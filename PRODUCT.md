@@ -9,8 +9,8 @@ web
 ## Users
 
 People who keep encrypted secrets in one or more Nook vaults and need to
-understand, recover, and control how browsers, devices, passkeys, and local
-PIN/passphrases grant access.
+understand, recover, and control how browsers, devices, passkeys, and
+recovery methods grant access.
 
 ## Product Purpose
 
@@ -29,13 +29,12 @@ sync providers carry encrypted event data but do not become vault identities.
 
 Simple Vault and Sentinel are separate origin-isolated web applications that
 share audited Rust/WASM and Svelte building blocks. A person may use several
-vaults, several enrolled devices, passkey-PRF device protection, a local
-PIN/passphrase fallback, and multiple encrypted sync replicas.
+vaults, several enrolled devices, passkey-PRF device protection and multiple
+encrypted sync replicas.
 
 ## Capabilities and Constraints
 
-- A passkey or local PIN/passphrase protects a browser-local age device
-  identity; it is not itself a vault key.
+- A passkey protects each browser-local age identity. Vault keys remain separate.
 - One device identity may be authorized for multiple independent vaults.
 - Each vault owns independent encryption keys, enrolled-device relationships,
   and sync-provider configuration.
@@ -43,7 +42,7 @@ PIN/passphrase fallback, and multiple encrypted sync replicas.
   passkey providers and does not reliably disclose which provider the user
   selected. Nook must label observed, user-supplied, last-known, and unknown
   information honestly.
-- Private device keys, vault keys, PIN/passphrases, passkey PRF output, and
+- Private device keys, vault keys, recovery passphrases, passkey PRF output, and
   plaintext secrets never enter URLs, logs, analytics, or durable plaintext UI
   state.
 - Simple, Sentinel, and the browser extension retain separate application and
@@ -59,7 +58,7 @@ explain; uncertainty is stated rather than hidden behind reassuring copy.
 
 The repository contains the shipping Simple and Sentinel vault applications,
 typed Rust/WASM device-protection and vault-access domains, encrypted local
-storage, passkey and PIN browser journeys, and Playwright demo/e2e fixtures.
+storage, passkey browser journeys, and Playwright demo/e2e fixtures.
 Future work must not fabricate passkey-provider detection or security claims.
 
 ## Product Principles

@@ -17,7 +17,7 @@
   import ManageSection from '$lib/components/settings/ManageSection.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
   import VaultAdminVaults from '$lib/components/VaultAdminVaults.svelte'
-  import IdentityMountsPanel from '$lib/components/identity-control/IdentityMountsPanel.svelte'
+  import KeyringMountsPanel from '$lib/components/keyring-control/KeyringMountsPanel.svelte'
   import PasswordManagerImportPanel from '$lib/components/PasswordManagerImportPanel.svelte'
   import { PASSWORD_IMPORT_PRESETS } from '$lib/components/password-manager-import-presets'
   import BitwardenImportPanel from '$lib/components/BitwardenImportPanel.svelte'
@@ -111,7 +111,7 @@
     onImportProtonPass: (
       request: PasswordFileImportInput,
     ) => Promise<SecretOperationResult<NookImportResult>>
-    /** Create a vault for this identity; it opens once created. */
+    /** Create a vault for this keyring; it opens once created. */
     onCreateVault: (label: string) => Promise<void>
     vaultBack?: Snippet
     section: WorkspaceSection
@@ -219,7 +219,7 @@
         {onCancelSetup}
       />
       {#if isAuthenticated && !cloudSetup}
-        <IdentityMountsPanel {vault} />
+        <KeyringMountsPanel {vault} />
       {/if}
     </ManageSection>
   {/if}

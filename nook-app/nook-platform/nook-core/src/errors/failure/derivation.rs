@@ -20,6 +20,8 @@ mod tests {
         VaultFormatErrorKind, VaultSyncError,
     };
 
+    use nook_event_log::EventQuarantineReason;
+
     #[test]
     fn a_wrapped_error_derives_its_innermost_reason() -> anyhow::Result<()> {
         let quarantined = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
@@ -53,7 +55,7 @@ mod tests {
             (
                 VaultError::Event(EventError::LocalAppendQuarantined {
                     event_id: quarantined,
-                    reason: "detail".to_owned(),
+                    reason: EventQuarantineReason::AncestorRejected,
                 }),
                 NookFailure::Vault(VaultFailure::Event(EventErrorKind::LocalAppendQuarantined)),
             ),
@@ -73,8 +75,8 @@ mod tests {
     fn membership_refusals_a_person_acts_on_become_refusals() {
         for (error, failure) in [
             (
-                MultiDeviceError::AppKeyBelongsToAnotherIdentity {
-                    identity_id: "idn_private".to_owned(),
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
+                    keyring_id: "idn_private".to_owned(),
                 },
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
             ),

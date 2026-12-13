@@ -14,11 +14,11 @@ Add RFC 6238 TOTP authenticators as a first-class secure-item type.
 - When the website URL is empty at create/import time, Nook may infer
   `https://{host}` from a domain-like issuer or a bundled popular-issuer map
   (`nook-core/data/authenticator_issuer_hosts.json`, e.g. `OpenAI` →
-  `openai.com`). Existing vault items without a URL keep working; clustering
-  still uses the same inference for display keys.
+  `openai.com`). An empty website field permits the same inference for
+  display keys.
 - Encrypted payload data contains the Base32 shared secret and TOTP parameters.
-  Existing items may also contain service-issued recovery codes for backward
-  compatibility, but recovery codes are not part of TOTP setup.
+  The backup-code list stores service-issued recovery codes separately
+  from TOTP setup.
 - Generated TOTP values are ephemeral. They are derived in Rust from the
   encrypted shared secret and current Unix time; they are never stored in the
   vault event log.
@@ -32,16 +32,23 @@ Add RFC 6238 TOTP authenticators as a first-class secure-item type.
   15–300 second period. Rust parses those parameters without exposing protocol
   controls in the ordinary form.
 
+## Stored fields
+
+Require `issuer`, `account`, `websiteUrl`, `secret`, `algorithm`, `digits`,
+`period` and `backupCodes`. Account, website and backup codes can be
+explicitly empty. Validate trimmed, deduplicated backup codes with at
+most 64 codes and 64 Unicode scalar values per code. Keep import defaults
+at the external protocol boundary.
+
 ## UI and security
 
 - The create/edit form exposes service, account, optional website URL, and setup
   key/URI.
 - The vault list exposes issuer, account, optional website URL, and the
-  recovery-code count for backward-compatible items that already contain
-  recovery codes.
+  recovery-code count.
 - Expanding an item requests the current code from Rust/WASM. The browser owns
   only the one-second display timer and refresh request.
-- The shared secret and legacy recovery-code values stay masked until explicit
+- The shared secret and recovery-code values stay masked until explicit
   reveal.
 - No authenticator shared secret, recovery code, or generated TOTP value may be
   logged.

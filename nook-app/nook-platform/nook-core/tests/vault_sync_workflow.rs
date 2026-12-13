@@ -3,7 +3,7 @@
 //! Two (or more) [`MemoryVaultStore`] values stand in for local `IndexedDB` and
 //! sync providers — no browser or network required.
 
-use nook_core::RecordTypeDeclaration;
+use nook_core::RecordTypeDeclarationV1;
 use nook_core::{VaultStoreIdentity, VaultStoreIdentityRef, VaultVersionWrite};
 
 use nook_core::{
@@ -21,7 +21,7 @@ impl VaultSyncFixture {
     fn sample_yaml(version: u64, armor_line: &str) -> anyhow::Result<String> {
         Ok(VaultRecordSet::serialize_yaml_with_store(&[StoredSecretRecord {
             key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Secret(nook_core::SecretType::Login),
             value: StoredRecordPayload::from_trusted(format!(
                 "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
             )),

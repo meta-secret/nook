@@ -7,10 +7,11 @@ use crate::event::VaultEvent;
 use crate::{EventCount, EventError, EventResult};
 use nook_replication::{
     CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus, CausalQuarantine,
-    EventParents,
+    CausalQuarantineReason, EventParents,
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 
 /// Why an event is not yet applicable to projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,12 +19,26 @@ pub enum EventPendingReason {
     MissingParents(Vec<EventId>),
 }
 
+pub type EventQuarantineReason = CausalQuarantineReason<VaultRejection>;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum VaultRejection {
+    #[error("Event actor {0} was not authorized in causal history")]
+    UnauthorizedActor(nook_auth2::AuthKeyId),
+    #[error("Invalid security epoch checkpoint: {0}")]
+    InvalidCheckpoint(crate::EpochCheckpointIssue),
+    #[error("Same event id with different canonical bytes")]
+    ConflictingBytes,
+    #[error("hash mismatch at event path")]
+    HashMismatch,
+}
+
 /// Validation outcome when inserting into the graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventInsertStatus {
     Applied,
     Pending(EventPendingReason),
-    Quarantined(String),
+    Quarantined(EventQuarantineReason),
     Duplicate,
 }
 
@@ -66,15 +81,15 @@ pub enum EventGraphVaultArchitecture {
 #[derive(Debug, Clone, Default)]
 pub struct EventGraph {
     events: BTreeMap<EventId, VaultEvent>,
-    causal: CausalGraph<EventId>,
+    causal: CausalGraph<EventId, VaultRejection>,
 }
 
-/// Both identity and vault graphs populate their causal index from verified,
+/// Both keyring and vault graphs populate their causal index from verified,
 /// signed envelopes. Inspect every advertised edge once, including on warm
 /// devices where an omitted parent might happen to exist in local storage.
-pub(crate) struct ManifestClosure<'a>(pub(crate) &'a CausalGraph<EventId>);
+pub(crate) struct ManifestClosure<'a, Policy>(pub(crate) &'a CausalGraph<EventId, Policy>);
 
-impl ManifestClosure<'_> {
+impl<Policy: Clone + Display> ManifestClosure<'_, Policy> {
     pub(crate) fn validate(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
         let mut roots = 0;
         for id in ids {
@@ -191,7 +206,7 @@ impl EventGraph {
     }
 
     #[must_use]
-    pub fn quarantined(&self) -> &BTreeMap<EventId, String> {
+    pub fn quarantined(&self) -> &BTreeMap<EventId, EventQuarantineReason> {
         self.causal.quarantined()
     }
 
@@ -226,13 +241,13 @@ impl EventGraph {
             Ok(EventGraphAdmission::Conflict(event_id)) => {
                 self.causal = self.causal.quarantine(CausalQuarantine {
                     id: event_id,
-                    reason: "Same event id with different canonical bytes".to_owned(),
+                    reason: EventQuarantineReason::Policy(VaultRejection::ConflictingBytes),
                 });
                 return Ok(EventGraphInsertion {
                     graph: self,
-                    status: EventInsertStatus::Quarantined(
-                        "hash mismatch at event path".to_owned(),
-                    ),
+                    status: EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+                        VaultRejection::HashMismatch,
+                    )),
                 });
             }
             Ok(EventGraphAdmission::Insert(event_id)) => event_id,
@@ -257,9 +272,9 @@ impl EventGraph {
                     EventInsertStatus::Quarantined(reason)
                 }
                 CausalInsertStatus::Duplicate => EventInsertStatus::Duplicate,
-                CausalInsertStatus::Conflict => EventInsertStatus::Quarantined(
-                    "Conflicting causal parent sets for the same event id".to_owned(),
-                ),
+                CausalInsertStatus::Conflict => {
+                    EventInsertStatus::Quarantined(CausalQuarantineReason::ConflictingParents)
+                }
             }
         };
         Ok(EventGraphInsertion {
@@ -384,12 +399,12 @@ mod tests {
         let root = VaultEvent::fixture_genesis(&key)?;
         let middle = ChildSecret {
             parents: vec![root.id()?],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
         let tip = ChildSecret {
             parents: vec![middle.id()?, root.id()?],
-            secret_id: "secret_child00002",
+            secret_id: "secret_child000020",
         }
         .sign(&key)?;
         let complete = BTreeSet::from([root.id()?, middle.id()?, tip.id()?]);
@@ -416,7 +431,7 @@ mod tests {
         let genesis = VaultEvent::fixture_genesis(&key)?;
         let child = ChildSecret {
             parents: vec![genesis.id()?],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
 
@@ -476,7 +491,7 @@ mod tests {
 
         let child = ChildSecret {
             parents: vec![genesis_id.clone()],
-            secret_id: "secret_pending001",
+            secret_id: "secret_pending0010",
         }
         .sign(&key)?;
 
@@ -533,7 +548,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
         let child = ChildSecret {
             parents: vec![head.clone()],
-            secret_id: "secret_child00001",
+            secret_id: "secret_child000010",
         }
         .sign(&key)?;
         let child_id = child.id()?;
@@ -583,7 +598,7 @@ mod tests {
 
         let join = ChildSecret {
             parents: vec![a_id, b_id],
-            secret_id: "secret_joinmerge1",
+            secret_id: "secret_joinmerge10",
         }
         .sign(&key)?;
         graph = graph.insert_fixture_event(join)?.graph;
@@ -664,7 +679,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
                 members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-                rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+                rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             },
             &key,
         )?;
@@ -673,9 +688,11 @@ mod tests {
 
         let insertion = graph.insert_fixture_event(checkpoint)?;
         graph = insertion.graph;
-        assert!(matches!(insertion.status,
-            EventInsertStatus::Quarantined(reason)
-                if reason.contains("parent must be one security rotation trigger")
+        assert!(matches!(
+            insertion.status,
+            EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+                VaultRejection::InvalidCheckpoint(crate::EpochCheckpointIssue::ParentNotRotation)
+            ))
         ));
         assert!(matches!(
             graph.replacement_evidence(),
@@ -717,7 +734,7 @@ mod tests {
 
         let child = ChildSecret {
             parents: vec![genesis_id],
-            secret_id: "secret_replacement_evidence",
+            secret_id: "secret_replacement",
         }
         .sign(&root_key)?;
         let child_id = child.id()?;
@@ -736,7 +753,7 @@ mod tests {
 
         let pending = ChildSecret {
             parents: vec![unknown],
-            secret_id: "secret_pending_evidence",
+            secret_id: "secret_pending_evi",
         }
         .sign(&root_key)?;
         let pending_graph = EventGraph::new()

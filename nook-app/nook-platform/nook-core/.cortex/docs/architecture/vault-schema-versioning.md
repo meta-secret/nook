@@ -15,11 +15,10 @@ This vault-specific contract follows the repository-wide
 
 ## Version axes
 
-The Nook product, each versioned package and each independently persisted
-or transmitted schema have separate SemVer numbers. The Rust owner of a
-schema declares its semantic version alongside the identifier used by
-readers to select the correct decoding rules. Existing records keep their
-stored identifiers and signed bytes.
+The product, each package and each writer format have separate
+semantic versions. Each registered struct or enum declares its own
+`ObjectVersion`. Keep the signed body schema, protocol versions and
+vault save counter distinct from this value.
 
 - **App semver**
   - **Current value:** Release tag
@@ -34,21 +33,337 @@ stored identifiers and signed bytes.
     Its lineage lists supported predecessors through that target.
   - **Owned by:** `nook-core` defines the format and transition, and
     `nook-wasm` stages and activates it in IndexedDB.
-- **Projection `schema_version`**
-  - **Current value:** `1`
-  - **Owned by:** `nook-core` `vault_format.rs`
+- **Projection**
+  - `nook-core` reads and writes only `StoredVaultYamlVersions::V2`,
+    including [in-place saves](#saving-a-projection-in-place).
+    Its `data` contains the projection without a `schema_version` field.
 - **Vault event `schema_version`**
   - **Current value:** `3`
   - **Owned by:** `nook-event-log` `event.rs`
-- **Identity event and local identity keyring**
-  - Each has its own writer version and its own Rust owner. The current
-    writers both report version `1`. Changing one does not change the other.
+- **Keyring event**
+  - The signed body keeps `schema_version: 1`.
+    `KeyringEventVersions::V2` carries `body`, `signature` and
+    [`provenance`](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#site-hints-on-keyring-events).
+    Both the envelope and its provenance require the `"V2"` tag.
+- **Local key store**
+  - `LocalKeyStoreVersions::V2` stores `entries` in `data`
+    without a second version field. Each `wrappedAppKey` has its
+    own tag. [Storage](#reading-and-saving-a-local-key-store) requires
+    V2 at both levels.
+- **Persisted object version**
+  - The `vault-operation` family owns a stable `ObjectId`.
+    Its current payload `VaultOperationV2` belongs to signed vault
+    schema `3`, as do `VaultEventV2` and `EpochMetadataStateV2`.
+    The object numbers add no tags inside the signed body.
 
-Current builds write event schema `3` and read schemas `2` and `3`. Schema `3`
-adds checkpoint replacement fields, so schema-2 readers reject those events
-before persistence. Other unsupported versions fail with an actionable error.
-These readers verify each signature over the canonical event body under its
-recorded schema.
+## Supported inputs
+
+Ship only current Nook payloads. An active type can still be V1.
+Retain historical descriptors as evidence without compiling retired
+readers, writers or conversion steps. Reject unsupported inputs before
+writing. Never guess their shape, supply missing required values, try
+a retired decoder or delete data to make a read succeed. A browser
+generation change can move eligible current records between layouts.
+It cannot upgrade unsupported payloads.
+
+The static review used the 975 Rust sources tracked at `2de8c706c`,
+including platform, preflight, tools, tests and fuzz targets.
+It distinguished obsolete Nook compatibility code from active external
+protocols, import formats, authenticated operations and migration
+fixtures. This review supplies no runtime migration evidence.
+
+## Migrating one persisted object
+
+Each persisted struct or enum that can evolve independently must own
+its version. Compare the stored value with the target of its own family.
+When a contract explicitly supports several versions, a current parent
+can hold an older child. Upgrading that child leaves its siblings at
+their own versions.
+
+### Rules for persisted types
+
+Apply these rules to independently stored objects, including private
+types, encrypted records, caches and provider checkpoints. Follow
+[package ownership](../../../../../.cortex/docs/architecture/packages.md#persisted-type-ownership)
+to the Rust crate that reads and writes each type.
+
+1. **Declare the version once.** Give each payload a concrete name
+   such as `FooV1`. Its `Versioned` implementation declares
+   `const VERSION: ObjectVersion = ObjectVersion::new(1);` and
+   `type Family = FooVersions;`. The family owns one stable ID
+   and one variant for each supported payload.
+2. **Use the family enum as the version list.** Match its variants
+   exhaustively in `version()`. Set `VersionFamily::Current` to the
+   payload with the highest numeric `VERSION`. Declaration order has
+   no effect. Use `Current<FooVersions>` in application code. Keep
+   each adjacent `From<Old> for New` beside its concrete payloads.
+   In the family’s `advance()`, call `New::from(value)` or `value.into()`
+   for one step and leave the current variant unchanged. A family with
+   one variant uses the default `advance()`.
+3. **Persist the family enum directly.** Use `FooVersions` for roots
+   and child fields, including inside collections. Derive `Serialize`
+   and `Deserialize` on the enum with
+   `#[serde(tag = "version", content = "data", deny_unknown_fields)]`.
+   The variant name supplies the [wire tag](#family-wire-format).
+   Never add version wrappers, custom Serde implementations, visitors
+   or intermediate readers for version selection. Keep one tag list.
+4. **Resolve every decoded variant.** Each family implements
+   `fn curr(self) -> Current<Self>`. Match the variants exhaustively
+   and chain the same conversions. Resolve each child with `.curr()`
+   even when the parent is current. Reject malformed storage
+   during decoding. Never use a migration loop, error, panic or
+   fallback in `curr()`.
+5. **Keep frozen encodings explicit.** Never pin a new independent field
+   to `FooV1` or the moving `Current<FooVersions>` alias. Use a concrete
+   type directly only where a supported codec or signed layout fixes
+   its shape. Isolate that codec, document which bytes must survive
+   and test it against stored fixtures.
+6. **Register the family.** Add its stable ID, current descriptor and
+   [history](#auditing-versioned-structs-and-enums) at the first version.
+   Exercise real storage reads and writes. Test mixed versions when
+   children can advance independently. Verify unaffected values, invalid
+   tags, source mismatches and unsupported destinations.
+
+### Family wire format
+
+Store exactly two fields. The string `version` names a family variant.
+The `data` field contains its payload. Both `{"version":"V2","data":"Offline"}`
+and `{"data":"Offline","version":"V2"}` represent the same V2 mode.
+
+The projection, local key store and keyring event all use this shape
+at the root. For example, an empty V2 local key store serializes as
+`{"version":"V2","data":{"entries":[]}}`. Original V1 readers cannot
+open these tagged V2 roots.
+
+At the storage boundary, enforce these rules.
+
+- Require both fields exactly once, a string tag and no extra fields.
+- Let the derived family decoder select the payload type. Reject unknown
+  tags and malformed payloads. Never infer a version from field order
+  or payload shape.
+- Reject retired layouts and intermediate drafts such as `[2,"Offline"]`,
+  numeric V2 envelopes, `schema_version: 2` projections and events
+  tagged with the string `"2.0.0"`.
+
+### Validating an object version
+
+[`ObjectVersion`](../../../../nook-app-common/src/versioned.rs) wraps
+`NonZeroU32`. It guarantees a positive number. The family enum defines
+which numbers it supports. For a family with versions
+1, 2 and 4, `ObjectVersion::try_from(3_u32)` succeeds but a migration to
+version 3 fails with `Unsupported`.
+
+- Declare `VERSION` with a direct call such as `ObjectVersion::new(1)`.
+  Use a positive decimal literal without a suffix. Zero fails during
+  constant evaluation. The registry rejects expressions such as `1 + 1`.
+- Rustdoc omits the constructor argument. The registry checks the
+  compiler-resolved type and reads the literal from the declaration's
+  source span. It checks the payload name against the declared version.
+- At a boundary that supplies a raw `u32`, use
+  `ObjectVersion::try_from(raw)` and handle invalid input.
+- Use `ObjectVersion` for `VERSION`, `CURRENT`, descriptors, both
+  `Migration` endpoints and all version fields in `MigrationError`.
+  Use `.get()` only where the underlying number is required, such as
+  a fixed integer codec or a constant comparison.
+- Serde encodes `ObjectVersion` itself as a positive integer. Family
+  maps carry the matching variant name, such as `"V2"` for version 2.
+
+### Distinguishing storage from protocol fields
+
+- **Local records.** Register the persisted object. For example,
+  `SecretSearchCatalog` groups entries in memory. The encrypted
+  `SecretSearchCatalogBucket` is the persisted unit.
+- **Existing encodings.** Map the original wire tag to the concrete
+  type's `ObjectVersion`. V1 search buckets keep their `u8` field.
+  The sealed GitHub discovery checkpoint keeps its string tag `"V1"`.
+  Registering these families requires no rewrite.
+- **Versioned storage keys.** The [local keyring directory](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#local-directory-phase)
+  uses `identity_directory_v1` to select `KeyringDirectoryV1`. Preserve
+  the original JSON without adding a tag. The directory's format stays
+  independent of the protected local key store's envelope version.
+- **Pending operations.** The [browser transaction records](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#pending-keyring-operations)
+  use their existing keys to select the active payload. Tagged states
+  inside these records belong to the enclosing format. A scalar list
+  alone does not establish an independent versioned object.
+- **Shared protocols.** The S3 placement record in `S3PlacementClaim`,
+  the inventory `Pointer` and `SegmentWire` use their protocol's wire
+  versions. Sentinel exchanges also use their own protocol rules.
+  Handle changes under the corresponding protocol contract.
+- **Signed bytes.** Preserve canonical event bodies and
+  `SearchCatalogHintBody` under the original signing codec. Migrate a
+  separately versioned envelope without changing the signed bytes.
+- **Cryptographic choices.** A share algorithm tag or key protection
+  selector chooses a cryptographic operation. Never use that choice
+  as a migration version. For example, `WrappedDeviceIdentityVersions`
+  uses the outer family tag. Inside its V2 payload, the
+  [`protection` tag](../../../../nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags)
+  selects the record type and its allowed algorithms.
+
+### Which fields migrate independently?
+
+In the [migration tests](../../../../nook-app-common/src/versioned.rs),
+a V1 profile keeps its V1 label while its mode moves from V2 to V4.
+The mode family supports V1, V2 and V4. Even if V4 appears first in
+the enum, V4 is current and V2 is its immediate predecessor. From V1,
+`curr()` reaches V4 with `ModeV4::from(ModeV2::from(value))`.
+An explicit migration can stop at V2. A request for V3 fails.
+
+Adding a version tag to a previously untagged field changes the parent
+format. Once a parent accepts a tagged child, the child can advance
+independently.
+
+- **[Projection](../../../src/vault/vault_format/vault_yaml.rs).**
+  `StoredVaultYamlV2` uses `VaultNameVersions` and `VaultStoreIdentityVersions`.
+  Its architecture requires `DeviceModeV2`, `VaultTypeV2` and
+  `ReplicationTypeV2` in their respective family enums. Each requires
+  an explicit mode. An empty string is invalid. The sibling Sentinel
+  configuration remains V1. Rows in `secrets`, `joins` and `sentinel_shares`
+  carry `RecordTypeDeclarationVersions`. Its V2 `Secret` variant contains
+  `SecretTypeVersions`.
+- **[Local key store](../../../../nook-auth2/src/auth/local_key_store.rs).**
+  Each `LocalKeyStoreV2` entry holds `WrappedDeviceIdentityVersions`.
+  Its only supported variant is `V2(WrappedDeviceIdentityV2)`.
+- **[Keyring event](../../../../nook-event-log/src/keyring_control/wire.rs).**
+  `KeyringEventV2` stores `KeyringProvenanceVersions` directly.
+  `KeyringProvenanceV2` stores `CreationRpIdVersions` in recorded evidence.
+
+Keep the current signed representation fixed. For example,
+`RecordTypeDeclarationV1` is a scalar in signed metadata, outside the
+tagged `RecordTypeDeclarationVersions` family used by projections.
+`VaultMetaRecordV2::Secret` requires a declared `SecretTypeV1`.
+A join must carry a signing key.
+
+### Reading and saving a local key store
+
+Pass an owned `LocalKeyStore` to [IndexedDB](../../../../nook-wasm/src/storage/keyring/local_key_store.rs).
+Validate it and serialize `LocalKeyStoreVersions::from(key_store)`
+directly, moving the store without cloning it. Verify the stored text
+matches the write exactly. Keep JSON out of the public domain API.
+
+IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
+share `VaultGenerationValue::read_key_store()`. It deserializes tagged JSON
+directly into `LocalKeyStoreVersions`, then calls `.curr()` and
+`.validate()` before use.
+Generation migration also checks directory bindings and copies the
+original local key store bytes unchanged.
+
+Serde can accept positional arrays and numeric variant indices.
+Keep checks for named objects and text tags private to storage.
+Never dispatch through dynamic JSON maps or a custom family deserializer.
+The physical key `local_identity_keyring_v1` stays unchanged. Require
+`"V2"` on the root and on each `data.entries[].wrappedAppKey`. Reject
+numeric headers, V1 tags and unsupported protection methods. Neither
+family has a V1 reader or upgrade path. The passkey protection record
+versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
+
+### Reading a keyring event
+
+The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
+requires tagged V2 events and V2 provenance. A recorded relying party ID
+uses `CreationRpIdVersions::V1`. Verify the canonical body signature
+and the separate signature on recorded evidence. Reject a flat event or
+missing evidence instead of inventing an `Unrecorded` value.
+
+### Adding a version to a nested enum
+
+Add a migration only for an explicitly supported transition. The
+[mode fixture](../../../../nook-app-common/src/versioned.rs) demonstrates
+the rule without keeping obsolete production variants.
+
+1. Keep `ProfileV1.mode` typed as `ModeVersions`. Give `ModeV4` its own
+   `Versioned` declaration with `type Family = ModeVersions;` and
+   `const VERSION: ObjectVersion = ObjectVersion::new(4);`. Include
+   one variant per admitted version.
+
+   ```rust
+   #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+   #[serde(tag = "version", content = "data", deny_unknown_fields)]
+   enum ModeVersions {
+       V4(ModeV4),
+       V1(ModeV1),
+       V2(ModeV2),
+   }
+   ```
+
+2. Implement `From<ModeV2> for ModeV4` beside the existing V1-to-V2
+   conversion. For example, `ModeV2::Offline` becomes a V4 payload
+   with `Location::Local`. Set `type Current = ModeV4;` in
+   `VersionFamily`. Return the matched payload's declared version.
+   In `advance()` take one adjacent step, leaving V4 unchanged.
+   In `curr()` return V4 directly.
+
+   ```rust
+   fn version(&self) -> ObjectVersion {
+       match self {
+           Self::V1(value) => VersionedObject::version_of(value),
+           Self::V2(value) => VersionedObject::version_of(value),
+           Self::V4(value) => VersionedObject::version_of(value),
+       }
+   }
+
+   fn advance(self) -> Self {
+       match self {
+           Self::V1(value) => Self::V2(value.into()),
+           Self::V2(value) => Self::V4(value.into()),
+           current @ Self::V4(_) => current,
+       }
+   }
+
+   fn curr(self) -> Current<Self> {
+       match self {
+           Self::V1(value) => ModeV4::from(ModeV2::from(value)),
+           Self::V2(value) => ModeV4::from(value),
+           Self::V4(value) => value,
+       }
+   }
+   ```
+
+3. Target a specific version with the child's own source and destination.
+
+   ```rust
+   let mode = ModeVersions::V1(ModeV1);
+   let from = mode.version();
+   let intermediate = mode.migrate(Migration {
+       from,
+       to: ModeV2::VERSION,
+   })?;
+   ```
+
+   `.migrate()` checks the request against the decoded variant. A
+   mismatched source returns `SourceMismatch`. Equal versions preserve
+   the variant. A higher supported target requires one or more calls
+   to `advance()`.
+   A downgrade or unknown destination fails with `Unsupported`.
+   A step that fails to increase the version returns `TargetMismatch`.
+
+4. Round-trip a V1 profile with a V2 mode and V1 label. Calling the
+   parent's `curr()` changes only the mode to V4. For a production
+   change, update the registered descriptor and append its history.
+
+### What checks the migration?
+
+- **Compile time.** Exhaustive matches expose missing variants.
+  Rust requires `Current` to belong to the family and restricts
+  `descriptor()` to that type.
+  Rust checks the input and output types of each conversion. The standard
+  library supplies `From<T> for T`. Rust does not compare version numbers.
+- **Version lookup.** `VersionedObject::version_of` is a `const fn`
+  that returns `T::VERSION` directly, without an assertion or comparison
+  against `Current`. `VersionFamily::version` returns the matched
+  payload's `ObjectVersion`. Both lookups are infallible, as are
+  `curr()` and the descriptor getters.
+- **Registry.** The [declaration audit](#auditing-versioned-structs-and-enums)
+  verifies each `Vn` name against its payload's `ObjectVersion` and
+  checks the family's Serde derives and attributes. It rejects
+  duplicate numbers and sorts by numeric `VERSION` to check adjacency.
+  `Current` must name the highest version. A separate `CURRENT` override
+  fails the audit. For distinct registered payloads, the registry
+  requires a `From` implementation for each adjacent forward step
+  within a family and rejects other declared `From` conversions.
+  Multiple variants require an `advance()` override.
+- **Storage tests.** Exercise each supported tag and conversion. The
+  registry checks declarations. Tests must verify that the methods
+  choose the right decoder, preserve the data and reject bad inputs.
 
 ## Choosing a schema version
 
@@ -67,7 +382,7 @@ durable representation. Use the highest bump required by that change.
 
 The owner declares each association explicitly. An integer discriminator
 or named browser layout may stay fixed while its semantic version advances.
-Never calculate a semantic version from the discriminator, generation
+Never calculate the writer's SemVer from its discriminator, generation
 order, product tag, package version or manifest envelope version.
 
 ## Storage contract
@@ -78,6 +393,13 @@ order, product tag, package version or manifest envelope version.
   projection cache in their designated object stores.
 - Projection cache bytes are never treated as authoritative sync input.
 - `store_id` mismatches are hard errors.
+
+### Saving a projection in place
+
+The baseline and isolated layouts both require tagged V2 projections.
+A save or label edit uses the same V2 writer. Reject an unsupported
+destination or mismatched `store_id`. A projection rewrite leaves the
+signed events and local key store untouched.
 
 ## Choosing a release version
 
@@ -101,10 +423,10 @@ whether local data needs conversion by comparing its format to the target
 supported by the selected build.
 
 Simple `v3.0.1` and `v3.1.0` both target the original browser vault
-format. Their catalog entries both report `["baseline"]`. A populated
-baseline vault opens in either release without conversion. The release
-picker uses lineage from the shipped WASM and the pinned baseline record
-to identify format transitions. See [Simple Vault release compatibility](../../../../../.cortex/docs/spec/simple-vault-migration.md).
+format. Their catalog entries both report `["baseline"]`. Both readers
+support the V1 local key store. A V2 store rules out both releases even
+on that layout. The release picker checks the observed store version
+alongside the layout. See [Simple Vault release compatibility](../../../../../.cortex/docs/spec/simple-vault-migration.md).
 
 Release tags are immutable. A rollback deploys the chosen commit under a
 new release tag.
@@ -113,17 +435,18 @@ new release tag.
 
 The checked-in [release-manifest.json](../../../../../../release-manifest.json)
 inventories versions for its source tree. Its integer `manifestVersion`
-(currently `1`) identifies the JSON envelope. Each object under `schemas` pairs the emitted integer
-`wireVersion` with the contract’s SemVer string `version`. Reader support
-and migration preconditions remain part of the owning format contract.
+(currently `1`) identifies the JSON envelope. Each entry under `schemas`
+pairs the current integer `wireVersion` with the writer's SemVer string
+`version`. The format owner defines supported reads and writes.
 
 - **Vault event.** `schemas.vaultEvent` initially pairs wire discriminator
-  `3` with contract version `3.0.0`. The current reader also accepts wire
-  discriminator `2`.
-- **Other writer schemas.** `schemas.vaultProjection`,
-  `schemas.identityEvent` and `schemas.localIdentityKeyring` each
-  initially pair discriminator `1` with contract version `1.0.0`.
-  Each contract can advance independently.
+  `3` with contract version `3.0.0`. Only schema `3` is readable.
+- **Keyring event.** `schemas.identityEvent` reports the signed body's
+  discriminator `1`. The writer contract is `2.0.0` and the enclosing
+  event carries the tag `"V2"`.
+- **Projection and local key store.** `schemas.vaultProjection` and
+  `schemas.localIdentityKeyring` each pair inventory ID `2` with
+  contract version `2.0.0`. The stored tag is `"V2"` for both.
 - **Browser layout.** The tagged build reports its compiled target in
   `simple.vaultSchema`. Its initial declared associations are format
   `baseline` with version `1.0.0` and format `isolated` with version
@@ -172,31 +495,67 @@ alone cannot establish an earlier semantic version or its change summary.
 
 ### Auditing versioned structs and enums
 
-Implement `nook_app_common::Versioned` on the owning struct or enum and
-declare its stable ID and version. Each participating crate explicitly
-lists its versioned types in `src/versioned_types.rs`. Its
-`VersionedTypes::all()` method calls
-`<T as Versioned>::descriptor()` for each. Listing a nonconforming type
-fails Rust compilation. A workspace aggregation collects those results. An independent check
-compares the crate lists against the implementations found in compiler
-Rustdoc JSON, including private items, in both directions. This includes
-versioned types that ordinary application code never constructs.
-An omitted implementation, an extra registration or a duplicate ID
-fails the registry check.
-The separate coverage check follows
-durable types reachable from the four writer schemas and the browser
-layout. It requires registration for persisted enums in that scope.
-Ordinary transient structs acquire no automatic version. Wire descriptors
-reflect Serde structure or an explicit adapter for a custom encoding.
+Implement `nook_app_common::Versioned` on each concrete type.
+Register the current payload once per family through the owning
+crate's `VersionedTypes::all()`. Listing a type without a version
+declaration fails Rust compilation.
 
-- Supply the authored chronological change history at
-  `tools/format-registry/history/<id>.json`. Pair its current entry with
-  the owner’s `Versioned::VERSION`. The aggregate
-  `tools/format-registry/history.json` contains `schemaVersion: 1` and
-  `objects` sorted by stable ID. An object’s revisions run oldest first.
-  They record the kind, Rust type, affected formats, semantic version,
-  wire descriptor, predecessor and reason for the change. The release
-  manifest embeds the complete snapshot under `formatRegistry`.
+The registry compares the compiled descriptor with the declarations
+Rustdoc finds, including private types the application never constructs.
+Each variant must carry one matching payload, such as
+`V2(KeyringEventV2)` for version `2`. An omitted family,
+an extra registration or a duplicate ID fails the check.
+
+The separate coverage check follows types reachable from the
+[durable roots](../../../../../../tools/format-registry/src/discovery.rs).
+Include the writer schemas, browser layout and independently stored
+records such as the local keyring directory, device access profiles,
+passkey payloads, encrypted search buckets, GitHub discovery checkpoints
+and pending keyring operations. Register each new durable root even when
+another format cannot reach it. Wire descriptors reflect Serde structure
+or an explicitly frozen encoding.
+
+- The projection, local key store and keyring event V2 descriptors record
+  the root tag, content field and variant in `wire.envelope`.
+- A family field refers to the child's stable ID and its
+  `{version:Vn,data}` encoding, including inside a container.
+  The parent descriptor stays fixed as child versions advance.
+- Preserve retired V1 descriptors as archive evidence only. The V2-only
+  families cover the projection, device mode, vault type, replication
+  type, record type declaration, keyring event and provenance, local
+  key store and wrapped app key, vault event, vault operation, epoch
+  metadata state, vault metadata record and browser generation state.
+  Check each compiled payload against its descriptor.
+- The registry checks the exact parent and child versions allowed in
+  `tools/format-registry/src/discovery/frozen.rs`.
+  An exception never carries over to a new parent version. The exact
+  parent version owns the descriptor for components without independent
+  tags. For example, `PendingKeyringReconciliationV2` owns its progress
+  states. Give independently evolving children their own families.
+- Keep the published names `identityEvent`, `identityDirectory`,
+  `localIdentityKeyring`, `pendingIdentityReconciliation` and
+  `localIdentityRecovery`. Discovery checks both Serde read and write
+  names before mapping the exact source members to archived Rust names.
+  Never rename the archived descriptors to match the source.
+- The `identityDirectory` root records the frozen V1 reference from
+  `KeyringMember.signing_public_key` to `DeviceSigningPublicKeyV1`.
+  Preserve the signing key's existing V1 archive entry and format list.
+  This exception applies only to that field of `KeyringDirectoryV1`.
+- Supply the chronological change history at
+  `tools/format-registry/history/<id>.json`. The archive renders object
+  version `2` as `2.0.0` to preserve its established history format.
+  Migration code uses `ObjectVersion`. Choose the writer's SemVer
+  separately.
+- The aggregate `tools/format-registry/history.json` contains
+  `schemaVersion: 1` and `objects` sorted by stable ID. Each object's
+  history lists the kind, Rust type, affected formats, version, wire
+  descriptor, predecessor and reason for each change in order.
+  The release manifest embeds the snapshot under `formatRegistry`.
+- Discovery checks concrete Rust paths such as
+  `nook_event_log::event::VaultOperationV2`. At `1.0.0`, the
+  archive preserves the original unsuffixed name
+  `nook_event_log::event::VaultOperation`. This preserves the existing
+  descriptor and nested references. Later revisions keep their suffix.
 - For a new ID, append an addition. For a retired ID, retain its history
   and append a retirement tombstone with a null `wire` descriptor. For an
   ID rename, link the retirement’s `renamedTo` to the addition’s ID and
@@ -239,14 +598,15 @@ reflect Serde structure or an explicit adapter for a custom encoding.
    the captured predecessor’s `descriptorSha256` in its successor’s
    `previousDescriptorSha256`. The source check rejects an unbound
    intermediate descriptor.
-   Use `task release:manifest:write` and
-   `task release:manifest:check` to rebuild and verify the release inventory.
+   Run `task release:manifest:test` for the local registry unit tests.
+   Use `task release:manifest:write` and `task release:manifest:check`
+   to rebuild and verify the release inventory.
 
 ### Finding a persisted enum change
 
 To inspect a packaged object’s full revisions offline, query its stable
 ID in the unpacked Simple distribution. The initial `vault-operation`
-type declaration is `1.0.0`. Its baseline notes cite the earlier checkpoint
+type declares version `1`. Its archive entry `1.0.0` cites the checkpoint
 change in the enclosing vault-event schema, whose contract is `3.0.0`.
 
 ```sh
@@ -311,11 +671,12 @@ asset `nook-release-manifest.json` contains those same bytes.
 ## Changing a durable contract
 
 Version an independently persisted or transmitted representation at its
-owning Rust boundary. Browser storage layout, keyring records, projection
+owning Rust boundary. Browser storage layout, local key store records, projection
 documents, signed events and provider messages can have distinct contracts.
 Keep a component on its current format while its supported readers and
-writers preserve the contract. Ordinary UI state and private Rust types
-need no durable version of their own.
+writers preserve the contract. Private types that cross a storage
+boundary follow the same rules. Transient UI state needs no durable
+version of its own.
 
 1. Identify the supported readers and writers, including deployed older
    versions. For an added optional field, check that new readers accept its

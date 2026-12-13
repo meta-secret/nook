@@ -1,6 +1,6 @@
 //! What a provider already holds, for the setup and import screens.
 //!
-//! The listing reads transport metadata, plus the events of vaults no identity
+//! The listing reads transport metadata, plus the events of vaults no keyring
 //! here holds to see whether a member granted this device access. Nothing is
 //! decrypted: a vault is named only from this browser's own vault registry,
 //! and any other vault's name stays sealed under its key.
@@ -102,7 +102,7 @@ mod tests {
         let found = serde_json::to_value(NookGoogleDriveVaultListing::Found {
             listing: ProviderVaultListing {
                 vaults: Vec::new(),
-                identities: Vec::new(),
+                keyrings: Vec::new(),
             },
         })?;
         assert_eq!(
@@ -111,7 +111,7 @@ mod tests {
                 "root": "found",
                 "listing": {
                     "vaults": [],
-                    "identities": [],
+                    "keyrings": [],
                 },
             })
         );

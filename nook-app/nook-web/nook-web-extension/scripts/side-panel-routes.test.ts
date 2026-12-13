@@ -172,7 +172,7 @@ describe('side-panel sender (T-1)', () => {
         type: SidePanelSiteMessageType.FillLogin,
         payload: {
           windowId: 7,
-          itemId: { vaultStoreId: 'store_workvaultxx', secretId: 'secret_two' },
+          itemId: RouteData.workLogin,
         },
       })
       expect(await fill.run({ message, sender })).toEqual({
@@ -186,7 +186,7 @@ describe('side-panel sender (T-1)', () => {
 })
 
 describe('side-panel This-site listing (T-2)', () => {
-  test("lists every grant's Rust-matched site secrets for the tab the worker read itself, one identity:vault section per grant", async () => {
+  test("lists every grant's Rust-matched site secrets for the tab the worker read itself, one keyring:vault section per grant", async () => {
     const fixture = new SidePanelRouteFixture()
 
     const listing = await fixture.list()
@@ -195,18 +195,12 @@ describe('side-panel This-site listing (T-2)', () => {
       throw new Error('expected a ready listing')
     expect(listing.display_host).toBe('www.example.com')
     expect(listing.listing.summary).toEqual({ kind: 'Listed' })
-    // One section per grant in grant order, headed by identity and vault.
+    // One section per grant in grant order, headed by keyring and vault.
     expect(
-      listing.listing.sections.map(({ identity, vault }) => [identity, vault]),
+      listing.listing.sections.map(({ keyring, vault }) => [keyring, vault]),
     ).toEqual([
-      [
-        { kind: 'Named', name: 'Personal identity' },
-        { kind: 'Named', name: 'Personal' },
-      ],
-      [
-        { kind: 'Named', name: 'Work identity' },
-        { kind: 'Named', name: 'Work' },
-      ],
+      ['Personal keyring', { kind: 'Named', name: 'Personal' }],
+      ['Work keyring', { kind: 'Named', name: 'Work' }],
     ])
     // Rows in Rust's kind order under their own vault's section.
     expect(
@@ -218,12 +212,12 @@ describe('side-panel This-site listing (T-2)', () => {
       ),
     ).toEqual([
       [
-        ['Login', 'secret_one'],
-        ['Passkey', 'passkey_one'],
+        ['Login', RouteData.loginOne],
+        ['Passkey', RouteData.passkeyOne],
       ],
       [
-        ['Login', 'secret_two'],
-        ['Authenticator', 'totp_two'],
+        ['Login', RouteData.loginTwo],
+        ['Authenticator', RouteData.codeTwo],
       ],
     ])
     expect(fixture.tabsQuery).toHaveBeenCalledWith({
@@ -342,7 +336,10 @@ describe('side-panel This-site listing (T-2)', () => {
         ok: true,
         matches: {
           items: [
-            { ...RouteData.secret('Login', 'secret_two', 'w'), password: 'x' },
+            {
+              ...RouteData.secret('Login', RouteData.loginTwo, 'w'),
+              password: 'x',
+            },
           ],
         },
       }),
@@ -483,7 +480,7 @@ describe('side-panel This-site listing (T-2)', () => {
     unpaired.expectNoSideEffects()
 
     const locked = new SidePanelRouteFixture()
-    locked.status = DeviceProtectionStatus.Pin
+    locked.status = DeviceProtectionStatus.Passkey
     expect(await locked.list()).toEqual({
       kind: SidePanelSiteListingKind.Locked,
     })
@@ -585,7 +582,7 @@ describe('side-panel Fill route (T-3)', () => {
             origin: 'https://www.example.com:8443',
             account: {
               vaultStoreId: 'store_workvaultxx',
-              secretId: 'secret_two',
+              secretId: RouteData.loginTwo,
               authorizationGeneration: 'generation-1',
             },
           },
@@ -633,7 +630,7 @@ describe('side-panel Fill route (T-3)', () => {
 
   test('extra request fields are not admitted and nothing reaches the tab', async () => {
     const fixture = new SidePanelRouteFixture()
-    const itemId = { vaultStoreId: 'store_workvaultxx', secretId: 'secret_two' }
+    const itemId = RouteData.workLogin
     for (const payload of [
       { windowId: 7, itemId, origin: 'https://www.example.com' },
       { windowId: 7, itemId, tabId: 41 },
@@ -653,7 +650,7 @@ describe('side-panel Fill route (T-3)', () => {
     expect(
       await missing.fill({
         vaultStoreId: 'store_workvaultxx',
-        secretId: 'secret_elsewhere',
+        secretId: 'secret_missing0001',
       }),
     ).toEqual({ kind: SidePanelLoginFillKind.ItemNotFound })
     expect(missing.pageDeliveries).toEqual([])
@@ -662,7 +659,7 @@ describe('side-panel Fill route (T-3)', () => {
     expect(
       await ungranted.fill({
         vaultStoreId: 'store_unpairedxxx',
-        secretId: 'secret_two',
+        secretId: RouteData.loginTwo,
       }),
     ).toEqual({ kind: SidePanelLoginFillKind.ItemNotFound })
     expect(ungranted.sessionMessages).toEqual([])
@@ -807,7 +804,7 @@ describe('side-panel Fill code route', () => {
             origin: 'https://www.example.com:8443',
             account: {
               vaultStoreId: 'store_workvaultxx',
-              secretId: 'totp_two',
+              secretId: RouteData.codeTwo,
               authorizationGeneration: 'generation-1',
             },
           },
@@ -824,10 +821,10 @@ describe('side-panel Fill code route', () => {
 
   test('a login, an unmatched or an ungranted item is not found and nothing reaches the tab', async () => {
     const itemIds = [
-      { vaultStoreId: 'store_workvaultxx', secretId: 'secret_two' },
-      { vaultStoreId: 'store_workvaultxx', secretId: 'totp_elsewhere' },
-      { vaultStoreId: 'store_personalvlt', secretId: 'totp_two' },
-      { vaultStoreId: 'store_unpairedxxx', secretId: 'totp_two' },
+      RouteData.workLogin,
+      { vaultStoreId: 'store_workvaultxx', secretId: 'secret_missing0002' },
+      { vaultStoreId: 'store_personalvlt', secretId: RouteData.codeTwo },
+      { vaultStoreId: 'store_unpairedxxx', secretId: RouteData.codeTwo },
     ]
     for (const itemId of itemIds) {
       const fixture = new SidePanelRouteFixture()
@@ -840,14 +837,14 @@ describe('side-panel Fill code route', () => {
 
   test('the same gates as Fill: sender, payload, lock, tab change and listing failure', async () => {
     const extra = new SidePanelRouteFixture()
-    const itemId = { vaultStoreId: 'store_workvaultxx', secretId: 'totp_two' }
+    const itemId = RouteData.workCode
     expect(
       await extra.fillCode(itemId, { windowId: 7, itemId, tabId: 41 }),
     ).toEqual({ kind: SidePanelCodeFillKind.Forbidden })
     expect(extra.sessionMessages).toEqual([])
 
     const locked = new SidePanelRouteFixture()
-    locked.status = DeviceProtectionStatus.Pin
+    locked.status = DeviceProtectionStatus.Passkey
     expect(await locked.fillCode()).toEqual({
       kind: SidePanelCodeFillKind.Locked,
     })
@@ -938,7 +935,7 @@ describe('website routes stay website-only (T-5)', () => {
         payload: {
           origin: 'https://www.example.com',
           vaultStoreId: 'store_workvaultxx',
-          secretId: 'secret_two',
+          secretId: RouteData.loginTwo,
           authorizationGeneration,
         },
       },

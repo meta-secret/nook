@@ -266,15 +266,15 @@ describe('ExtensionSessionMessageDispatcher vault import', () => {
           message && typeof message === 'object' && 'type' in message
             ? String(message.type)
             : ''
-        if (type === ExtensionSessionMessageType.CreatePin) await blocker
+        if (type === ExtensionSessionMessageType.UnlockPasskey) await blocker
         return ok({ ok: true })
       },
     })
 
     const blockerResponse = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '123456',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     })
@@ -318,7 +318,7 @@ describe('ExtensionSessionMessageDispatcher vault import', () => {
       decodeProviders: async () => stagedProviders,
       handleMessage: async (message) => {
         handledTypes.push(message.type)
-        if (message.type === ExtensionSessionMessageType.CreatePin) {
+        if (message.type === ExtensionSessionMessageType.UnlockPasskey) {
           await blocker
         }
         return ok({ ok: true })
@@ -326,9 +326,9 @@ describe('ExtensionSessionMessageDispatcher vault import', () => {
     })
 
     const blockerResponse = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '123456',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     })
@@ -351,7 +351,7 @@ describe('ExtensionSessionMessageDispatcher vault import', () => {
       err(new SessionOperationFailure(SessionOperationFailureKind.Expired)),
     )
     await Promise.resolve()
-    expect(handledTypes).toEqual([ExtensionSessionMessageType.CreatePin])
+    expect(handledTypes).toEqual([ExtensionSessionMessageType.UnlockPasskey])
     expect(stagedProviders).toEqual(
       ProviderRowFixture.afterWipe([
         ProviderRowFixture.github(ProviderRowFixture.OTHER),

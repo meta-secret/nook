@@ -19,8 +19,6 @@ const PBKDF2_ITERATIONS: u32 = 210_000;
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 const KEY_LEN: usize = 32;
-const ENROLLMENT_KDF: &str = "pbkdf2-sha256";
-const ENROLLMENT_CIPHER: &str = "aes-gcm-256";
 
 struct EnrollmentKeyDerivation<'a> {
     password: &'a str,
@@ -28,13 +26,13 @@ struct EnrollmentKeyDerivation<'a> {
     iterations: EnrollmentKeyDerivationIterations,
 }
 impl EnrollmentKeyDerivation<'_> {
-    fn derive(self) -> [u8; KEY_LEN] {
-        let mut key = [0u8; KEY_LEN];
+    fn derive(self) -> zeroize::Zeroizing<[u8; KEY_LEN]> {
+        let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
         pbkdf2_hmac::<Sha256>(
             self.password.as_bytes(),
             self.salt,
             self.iterations.into(),
-            &mut key,
+            key.as_mut_slice(),
         );
         key
     }

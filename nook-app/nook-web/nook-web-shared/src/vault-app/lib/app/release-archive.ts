@@ -26,6 +26,7 @@ export enum StorageObservationStatus {
   Absent = "absent",
   Unsupported = "unsupported",
   Unversioned = "unversioned",
+  Unknown = "unknown",
 }
 
 export enum DeviceCheckPhase {
@@ -115,7 +116,7 @@ class SimpleReleaseArchive {
     if (disclosure) disclosure.open = true;
     const target =
       link ||
-      document.querySelector<HTMLElement>('[data-testid="identity-switcher"]');
+      document.querySelector<HTMLElement>('[data-testid="keyring-switcher"]');
     target?.focus();
   }
 

@@ -22,8 +22,11 @@ pub const EXTENSION_KEYRING_KEY_PREFIX: &str = "nook:extension-keyring:";
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredExtensionKeyring {
-    pub identity_id: String,
-    pub identity_label: String,
+    // These field names are part of the IndexedDB record.
+    #[serde(rename = "identityId")]
+    pub keyring_id: String,
+    #[serde(rename = "identityLabel")]
+    pub keyring_label: String,
     /// The extension's app key in this keyring.
     pub device_id: String,
     pub device_public_key: String,
@@ -35,17 +38,18 @@ pub struct StoredExtensionKeyring {
 
 impl StoredExtensionKeyring {
     #[must_use]
-    pub fn storage_key_for(identity_id: &str) -> String {
-        format!("{EXTENSION_KEYRING_KEY_PREFIX}{identity_id}")
+    pub fn storage_key_for(keyring_id: &str) -> String {
+        format!("{EXTENSION_KEYRING_KEY_PREFIX}{keyring_id}")
     }
 
     pub(super) fn validate_for_key(&self, key: &str) -> Result<(), ExtensionPairingStateError> {
-        let Some(identity_id) = key.strip_prefix(EXTENSION_KEYRING_KEY_PREFIX) else {
+        let Some(keyring_id) = key.strip_prefix(EXTENSION_KEYRING_KEY_PREFIX) else {
             return Err(ExtensionPairingStateError::UnsupportedKey);
         };
-        if identity_id != self.identity_id
+        if keyring_id != self.keyring_id
             || [
-                &self.identity_id,
+                &self.keyring_id,
+                &self.keyring_label,
                 &self.device_id,
                 &self.device_public_key,
                 &self.device_signing_public_key,
@@ -95,7 +99,7 @@ impl ExtensionPairingState {
     pub fn for_keyring(
         keyring: StoredExtensionKeyring,
     ) -> Result<ExtensionPairingState, ExtensionPairingStateError> {
-        let key = StoredExtensionKeyring::storage_key_for(&keyring.identity_id);
+        let key = StoredExtensionKeyring::storage_key_for(&keyring.keyring_id);
         keyring.validate_for_key(&key)?;
         Ok(ExtensionPairingState {
             entries: vec![super::ExtensionPairingEntry {
@@ -132,10 +136,10 @@ mod tests {
     use super::*;
     use crate::{ExtensionPairingEntry, StoredExtensionPairingGrant};
 
-    fn keyring(identity_id: &str, approved_at: &str) -> anyhow::Result<StoredExtensionKeyring> {
+    fn keyring(keyring_id: &str, approved_at: &str) -> anyhow::Result<StoredExtensionKeyring> {
         Ok(StoredExtensionKeyring {
-            identity_id: identity_id.to_owned(),
-            identity_label: "Personal".to_owned(),
+            keyring_id: keyring_id.to_owned(),
+            keyring_label: "Personal".to_owned(),
             device_id: "device-test".to_owned(),
             device_public_key: "age1test".to_owned(),
             device_signing_public_key: "signing-test".to_owned(),
@@ -146,8 +150,25 @@ mod tests {
     }
 
     #[test]
-    fn a_keyring_with_no_vault_is_stored_under_its_identity() -> anyhow::Result<()> {
+    fn a_keyring_with_no_vault_is_stored_under_its_id() -> anyhow::Result<()> {
         let joined = keyring("identity-personal", "1753401600000")?;
+        let record = serde_json::to_value(&joined)?;
+        assert_eq!(
+            record.get("identityId").and_then(serde_json::Value::as_str),
+            Some(joined.keyring_id.as_str())
+        );
+        assert_eq!(
+            record
+                .get("identityLabel")
+                .and_then(serde_json::Value::as_str),
+            Some(joined.keyring_label.as_str())
+        );
+        assert!(record.get("keyringId").is_none());
+        assert!(record.get("keyringLabel").is_none());
+        assert_eq!(
+            serde_json::from_value::<StoredExtensionKeyring>(record)?,
+            joined
+        );
         let state = ExtensionPairingState::for_keyring(joined.clone())?;
 
         state.validate()?;
@@ -170,7 +191,7 @@ mod tests {
         let state = ExtensionPairingState {
             entries: vec![
                 ExtensionPairingEntry {
-                    key: StoredExtensionKeyring::storage_key_for(&older.identity_id),
+                    key: StoredExtensionKeyring::storage_key_for(&older.keyring_id),
                     record: ExtensionPairingRecord::Keyring(older.clone()),
                 },
                 ExtensionPairingEntry {
@@ -178,7 +199,7 @@ mod tests {
                     record: ExtensionPairingRecord::Grant(Fixture::grant()),
                 },
                 ExtensionPairingEntry {
-                    key: StoredExtensionKeyring::storage_key_for(&newer.identity_id),
+                    key: StoredExtensionKeyring::storage_key_for(&newer.keyring_id),
                     record: ExtensionPairingRecord::Keyring(newer.clone()),
                 },
             ],
@@ -228,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_keyring_under_another_identity_or_without_its_app_key() -> anyhow::Result<()> {
+    fn rejects_a_keyring_under_another_id_or_without_its_app_key() -> anyhow::Result<()> {
         let joined = keyring("identity-personal", "1753401600000")?;
         let record = ExtensionPairingRecord::Keyring(joined.clone());
         assert_eq!(
@@ -238,6 +259,14 @@ mod tests {
         assert_eq!(
             record.validate_for_key("nook:extension-setup"),
             Err(ExtensionPairingStateError::UnsupportedKey)
+        );
+        let unnamed = StoredExtensionKeyring {
+            keyring_label: " ".to_owned(),
+            ..joined.clone()
+        };
+        assert_eq!(
+            ExtensionPairingState::for_keyring(unnamed),
+            Err(ExtensionPairingStateError::InvalidKeyring)
         );
         let keyless = StoredExtensionKeyring {
             device_public_key: " ".to_owned(),

@@ -4,16 +4,15 @@ use crate::manager::session::VaultSessionGraphProjection;
 use crate::manager::{NookVaultManager, VaultCryptoState, VaultSessionState};
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    DeviceAuthorization, DeviceId, DeviceIdentity, DevicePublicKey, DeviceSigningPublicKey,
-    EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, StoreId, VaultApplication,
-    VaultCrypto, VaultProjectionObservation, VaultProjectionRefresh, VaultSessionProjection,
-    VaultType,
+    AppId, AppKey, DeviceAuthorization, DevicePublicKey, DeviceSigningPublicKey, EventGraph,
+    EventGraphDeviceAccess, EventGraphDeviceAccessRequest, StoreId, VaultApplication, VaultCrypto,
+    VaultProjectionObservation, VaultProjectionRefresh, VaultSessionProjection, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
 struct ExtensionVaultOpenRequest {
     store_id: StoreId,
-    app_id: DeviceId,
+    app_id: AppId,
     encryption_public_key: DevicePublicKey,
     signing_public_key: DeviceSigningPublicKey,
 }
@@ -21,13 +20,13 @@ struct ExtensionVaultOpenRequest {
 #[derive(Clone, Copy)]
 struct ExtensionVaultProjectionRequest<'a> {
     grant: &'a ExtensionVaultOpenRequest,
-    identity: &'a DeviceIdentity,
+    identity: &'a AppKey,
     graph: &'a EventGraph,
 }
 
 #[derive(Clone, Copy)]
 struct ExtensionUnlockedIdentity<'a> {
-    identity: &'a DeviceIdentity,
+    identity: &'a AppKey,
     signing_public_key: &'a DeviceSigningPublicKey,
 }
 
@@ -132,11 +131,12 @@ impl NookVaultManager {
         let crypto = VaultCrypto::new(&secrets_key)?;
         let mut vault = VaultSessionState::from_event_graph(&VaultSessionGraphProjection {
             graph,
+            members_key: &members_key,
             store_id: &request.store_id,
             architecture: &self.vault.architecture,
         })?;
-        vault.secrets_key = secrets_key.as_str().to_owned();
-        vault.members_key = members_key.as_str().to_owned();
+        vault.secrets_key = secrets_key.as_str().to_owned().into();
+        vault.members_key = members_key.as_str().to_owned().into();
         vault.crypto = VaultCryptoState::Unlocked(crypto);
         vault.projection = VaultSessionProjection::Hydrated(snapshot);
         // Switching or refreshing adopts only keys from the current graph grant.
@@ -145,9 +145,6 @@ impl NookVaultManager {
         self.event_log.observe_graph(graph);
         self.event_log.key_epoch.clear();
         self.vault = vault;
-        if let Ok(identity) = self.device_identity() {
-            drop(self.maybe_sync_self_into_roster(&identity));
-        }
         Ok(())
     }
 
@@ -166,7 +163,7 @@ impl NookVaultManager {
                 "Website passkeys are available only for Simple Vault.".to_owned(),
             ));
         }
-        if self.device.identity_private_key.is_empty() {
+        if !self.device.has_private_key() {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ProtectedIdentityMissing,
             ));
@@ -187,7 +184,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.open_extension_passkey_vault(&ExtensionVaultOpenRequest {
             store_id: StoreId::parse(expected_store_id)?,
-            app_id: DeviceId::parse(expected_device_id)?,
+            app_id: AppId::parse(expected_device_id)?,
             encryption_public_key: DevicePublicKey::parse(expected_device_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(expected_device_signing_public_key)?,
         })
@@ -205,13 +202,13 @@ mod tests {
     use crate::NookError;
     use crate::manager::{SearchCatalogState, VaultCryptoState};
     use nook_core::{
-        CanonicalEventBodyBytes, DeviceIdentity, DeviceMode, EncryptedSecretPayload,
-        EpochMetadataState, EventGraph, EventGraphInsert, EventGraphRejection, EventId,
-        IsoTimestamp, MemberLabel, SecretFingerprint, SecretId, SecretSearchCatalog, SecretType,
-        Sha256Hex, SigningIdentity, StoreId, VaultApplication, VaultArchitecture, VaultCrypto,
-        VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation,
-        VaultSessionProjection,
+        AppKey, CanonicalEventBodyBytes, DeviceMode, EncryptedSecretPayload, EpochMetadataState,
+        EventGraph, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp, MemberLabel,
+        SecretFingerprint, SecretId, SecretSearchCatalog, SecretType, Sha256Hex, SigningIdentity,
+        StoreId, ValidationError, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent,
+        VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
     };
+    use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     enum FixtureEnvelopeKey {
@@ -220,7 +217,7 @@ mod tests {
     }
 
     struct ExtensionProjectionFixture {
-        identity: DeviceIdentity,
+        identity: AppKey,
         grant: ExtensionVaultOpenRequest,
         graph: EventGraph,
         signing: SigningIdentity,
@@ -235,7 +232,7 @@ mod tests {
 
     impl ExtensionProjectionFixture {
         fn new(envelope_key: FixtureEnvelopeKey) -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let keys = VaultKeys::generate()?;
             let envelope_secrets_key = match envelope_key {
                 FixtureEnvelopeKey::Generated => keys.secrets_key.as_str(),
@@ -263,7 +260,7 @@ mod tests {
             let secrets = (0..1_300)
                 .map(|index| {
                     EncryptedSecretPayload::from_armored(
-                        &SecretId::from_vault_record(&format!("secret_projection{index:05}")),
+                        &SecretId::from_vault_record(&format!("secret_projec{index:05}")),
                         SecretType::Login,
                         ciphertext.as_str(),
                         SecretFingerprint::from_trusted("fixture identity".to_owned()),
@@ -320,7 +317,7 @@ mod tests {
 
         fn manager(&self) -> NookVaultManager {
             let mut manager = NookVaultManager::new();
-            manager.device.identity_private_key = self.identity.secret_string().into_inner();
+            manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager
         }
 
@@ -349,7 +346,7 @@ mod tests {
                     vault_name: nook_core::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_bytes(b"empty roster"),
-                    rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                    rotated_meta_records: EpochMetadataState::from(Vec::new()),
                 }],
             })?;
             for event in [trigger, checkpoint] {
@@ -385,7 +382,7 @@ mod tests {
                 nook_core::EnginePrecondition::ExtensionGrantMismatch
             ))
         ));
-        let other_identity = DeviceIdentity::generate()?;
+        let other_identity = AppKey::generate()?;
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &other_identity,
@@ -420,6 +417,46 @@ mod tests {
             VaultCryptoState::Unlocked(_)
         ));
         assert!(manager.vault.search_catalog_dirty);
+        assert_eq!(manager.vault.meta.secrets.len(), 1_300);
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn a_failed_projection_refresh_leaves_the_loaded_session_intact() -> anyhow::Result<()> {
+        let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
+        let mut manager = fixture.manager();
+        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.vault.search_catalog_dirty = false;
+
+        // A replacement graph would clear the encrypted rows. Missing member
+        // key material must prevent all projection changes from being published.
+        let replacement = EventGraph::new();
+        let members_key = mem::take(&mut manager.vault.members_key);
+        assert!(matches!(
+            manager.apply_loaded_event_projection(&replacement),
+            Err(NookError::Validation(ValidationError::SymmetricKeyInvalid))
+        ));
+        assert_eq!(manager.vault.meta.secrets.len(), 1_300);
+        assert!(manager.event_log.observes(&fixture.graph.heads()));
+        assert!(!manager.vault.search_catalog_dirty);
+        assert!(matches!(
+            manager.vault.projection,
+            VaultSessionProjection::Hydrated(_)
+        ));
+
+        manager.vault.members_key = members_key;
+        manager.apply_loaded_event_projection(&replacement)?;
+        assert!(manager.vault.meta.secrets.is_empty());
+        assert!(manager.event_log.heads.is_empty());
+        assert!(manager.vault.search_catalog_dirty);
+        assert!(matches!(
+            manager.vault.projection,
+            VaultSessionProjection::Unhydrated
+        ));
+
+        // Reopening the original graph must hydrate it again.
+        manager.hydrate_extension_vault_projection(fixture.request())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         Ok(())
     }
@@ -491,9 +528,9 @@ mod tests {
         let locked = NookVaultManager::new();
         assert!(locked.ensure_passkey_extension_capability().is_err());
 
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut ready = NookVaultManager::new();
-        ready.device.identity_private_key = identity.secret_string().into_inner();
+        ready.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(ready.ensure_passkey_extension_capability().is_ok());
 
         ready.vault.architecture = VaultArchitecture::sentinel_personal(
@@ -516,16 +553,16 @@ mod tests {
 mod browser_tests {
     use super::NookVaultManager;
     use crate::NookError;
-    use nook_core::{DeviceIdentity, StoreId};
+    use nook_core::{AppKey, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
     async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), NookError>
     {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let store_id = StoreId::generate()?.to_string();
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         assert!(
             manager
@@ -543,7 +580,7 @@ mod browser_tests {
             manager
                 .open_extension_passkey_vault_js(
                     &store_id,
-                    &identity.device_id().to_string(),
+                    &identity.app_id().to_string(),
                     &identity.public_key().to_string(),
                     "",
                 )

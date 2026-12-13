@@ -108,16 +108,16 @@ test.describe('local folder backup provider', () => {
     })
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
     const card = page.locator(
-      `[data-testid="provider-identity"][data-store-ids~="${kept.storeId}"]`,
+      `[data-testid="provider-keyring"][data-store-ids~="${kept.storeId}"]`,
     )
-    await card.getByTestId('provider-identity-find-passkey').click()
+    await card.getByTestId('provider-keyring-find-passkey').click()
     await expect(card).toHaveAttribute('data-standing', 'openedByPasskey')
     await page.evaluate(() => {
       localStorage.setItem('nook_e2e_passkey_mode', 'cancel')
     })
     await card
       .locator(
-        '[data-testid="provider-identity-decision"][data-decision="addToBrowser"]',
+        '[data-testid="provider-keyring-decision"][data-decision="addToBrowser"]',
       )
       .click()
 
@@ -207,7 +207,8 @@ test.describe('local folder backup provider', () => {
               /^meta-secret-nook\/idn_[^/]+\/store_[^/]+\/events\/[A-Za-z0-9_-]{43}\.yaml$/.test(
                 record.path,
               ) &&
-              record.content.includes('schema_version:') &&
+              record.content.includes('schema_version: 3') &&
+              record.content.includes('signature: ed25519:') &&
               record.content.includes('operations:'),
           ).length
         },
@@ -222,10 +223,10 @@ test.describe('local folder backup provider', () => {
     await installLocalFolderPickerMock(page)
     const { sharedFolder } = await backUpTwoVaultsToOneFolder(page)
 
-    // Each browser filed its vault under the identity it created.
+    // Each browser filed its vault under the keyring it created.
     const vaults = filedVaults(sharedFolder)
     expect(vaults).toHaveLength(2)
-    expect(new Set(vaults.map((vault) => vault.identityId)).size).toBe(2)
+    expect(new Set(vaults.map((vault) => vault.keyringId)).size).toBe(2)
   })
 
   test('lists each keyring when a folder holds several', async ({ page }) => {
@@ -246,18 +247,18 @@ test.describe('local folder backup provider', () => {
     await expect(page.getByTestId('remote-vault-choice')).toBeVisible({
       timeout: 30_000,
     })
-    // Two identities wrote here; each is recovered as a whole.
-    await expect(page.getByTestId('provider-identity')).toHaveCount(2)
+    // Two keyrings wrote here; each is recovered as a whole.
+    await expect(page.getByTestId('provider-keyring')).toHaveCount(2)
     expect(await localFolderSnapshot(page)).toEqual(sharedFolder)
 
-    // This browser's passkey belongs to the identity that wrote last;
-    // recovering it is that identity's decision, run by its button.
+    // This browser's passkey belongs to the keyring that wrote last;
+    // recovering it is that keyring's decision, run by its button.
     await page
       .locator(
-        `[data-testid="provider-identity"][data-store-ids~="${latestStoreId}"]`,
+        `[data-testid="provider-keyring"][data-store-ids~="${latestStoreId}"]`,
       )
       .locator(
-        '[data-testid="provider-identity-decision"][data-decision="addToBrowser"]',
+        '[data-testid="provider-keyring-decision"][data-decision="addToBrowser"]',
       )
       .click()
     await expect(page.getByTestId('remote-vault-choice')).toHaveCount(0, {

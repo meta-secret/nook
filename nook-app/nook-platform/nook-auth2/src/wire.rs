@@ -1,20 +1,25 @@
 //! Typed key-access and crypto strings.
 
-use crate::CompactToken;
 use crate::errors::{ValidationError, ValidationResult};
 use age::pq::{Identity, Recipient};
 use age::secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
+use std::str::Utf8Error;
 use std::{fmt, mem};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod metadata;
-pub use metadata::{DeviceSigningPublicKey, IdentityVaultEventId, IsoTimestamp, Sha256Hex};
+pub use metadata::{
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
+    KeyringVaultEventId, Sha256Hex,
+};
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Zeroize, ZeroizeOnDrop,
+)]
 #[serde(try_from = "String")]
 pub struct SymmetricKey(String);
 
@@ -186,7 +191,7 @@ impl AsRef<str> for OpaqueCiphertext {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Zeroize, ZeroizeOnDrop)]
 pub struct DecryptedPlaintext(String);
 
 impl DecryptedPlaintext {
@@ -204,6 +209,17 @@ impl DecryptedPlaintext {
     pub(crate) fn from_trusted(value: String) -> Self {
         Self(value)
     }
+
+    /// Transfer the plaintext allocation on success and wipe malformed bytes on failure.
+    pub(crate) fn from_utf8(mut bytes: Zeroizing<Vec<u8>>) -> Result<Self, Utf8Error> {
+        String::from_utf8(mem::take(&mut *bytes))
+            .map(Self::from_trusted)
+            .map_err(|error| {
+                let reason = error.utf8_error();
+                error.into_bytes().zeroize();
+                reason
+            })
+    }
 }
 
 impl fmt::Debug for DecryptedPlaintext {
@@ -218,7 +234,9 @@ impl AsRef<str> for DecryptedPlaintext {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Zeroize, ZeroizeOnDrop,
+)]
 #[serde(try_from = "String")]
 pub struct SigningSeedHex(String);
 
@@ -246,25 +264,15 @@ impl AsRef<str> for SigningSeedHex {
     }
 }
 
-impl Drop for SigningSeedHex {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
-
 impl DecryptedPlaintext {
     pub fn zeroize_plaintext(&mut self) {
         self.0.zeroize();
     }
 }
 
-impl Drop for DecryptedPlaintext {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Zeroize, ZeroizeOnDrop,
+)]
 #[serde(try_from = "String")]
 pub struct DeviceIdentitySecret(String);
 
@@ -297,33 +305,34 @@ impl AsRef<str> for DeviceIdentitySecret {
     }
 }
 
-impl Drop for DeviceIdentitySecret {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
-
 impl SymmetricKey {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let key = raw.trim();
+        Self::validate(raw.trim()).map(|key| Self(key.to_owned()))
+    }
+
+    fn validate(key: &str) -> ValidationResult<&str> {
         if key.len() != HEX_32_BYTE_LEN || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(ValidationError::SymmetricKeyInvalid);
         }
-        Ok(Self(key.to_owned()))
+        Ok(key)
     }
 
     pub fn generate() -> ValidationResult<Self> {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|_| ValidationError::SymmetricKeyInvalid)?;
-        Ok(Self(hex::encode(bytes)))
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SymmetricKeyInvalid)?;
+        Ok(Self(hex::encode(bytes.as_slice())))
     }
 }
 
 impl TryFrom<String> for SymmetricKey {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let value = zeroize::Zeroizing::new(value);
-        Self::parse(&value)
+        let value = Self(value);
+        let trimmed = Self::validate(value.as_str().trim())?;
+        if trimmed.len() == value.as_str().len() {
+            return Ok(value);
+        }
+        Ok(Self(trimmed.to_owned()))
     }
 }
 
@@ -366,10 +375,13 @@ impl TryFrom<String> for DevicePublicKey {
 
 impl DeviceIdentitySecret {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let secret = raw.trim();
+        Self::validate(raw.trim()).map(|secret| Self(secret.to_owned()))
+    }
+
+    fn validate(secret: &str) -> ValidationResult<&str> {
         secret
             .parse::<Identity>()
-            .map(|_| Self(secret.to_owned()))
+            .map(|_| secret)
             .map_err(|_| ValidationError::DeviceIdentitySecretInvalid)
     }
 }
@@ -377,8 +389,12 @@ impl DeviceIdentitySecret {
 impl TryFrom<String> for DeviceIdentitySecret {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let value = zeroize::Zeroizing::new(value);
-        Self::parse(&value)
+        let value = Self(value);
+        let trimmed = Self::validate(value.as_str().trim())?;
+        if trimmed.len() == value.as_str().len() {
+            return Ok(value);
+        }
+        Ok(Self(trimmed.to_owned()))
     }
 }
 
@@ -406,9 +422,10 @@ impl ProviderSecretText {
 impl TryFrom<String> for ProviderSecretText {
     type Error = ValidationError;
     fn try_from(text: String) -> ValidationResult<Self> {
-        match text.trim() {
+        let secret = Self(text);
+        match secret.expose().trim() {
             "" => Err(ValidationError::ProviderSecretRequired),
-            _ => Ok(Self(text)),
+            _ => Ok(secret),
         }
     }
 }
@@ -421,19 +438,26 @@ impl fmt::Debug for ProviderSecretText {
 
 impl SigningSeedHex {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let seed = raw.trim();
+        Self::validate(raw.trim()).map(|seed| Self(seed.to_owned()))
+    }
+
+    fn validate(seed: &str) -> ValidationResult<&str> {
         if seed.len() != HEX_32_BYTE_LEN || !seed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(ValidationError::SigningSeedInvalid);
         }
-        Ok(Self(seed.to_owned()))
+        Ok(seed)
     }
 }
 
 impl TryFrom<String> for SigningSeedHex {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let value = zeroize::Zeroizing::new(value);
-        Self::parse(&value)
+        let value = Self(value);
+        let trimmed = Self::validate(value.as_str().trim())?;
+        if trimmed.len() == value.as_str().len() {
+            return Ok(value);
+        }
+        Ok(Self(trimmed.to_owned()))
     }
 }
 
@@ -449,15 +473,13 @@ impl From<String> for OpaqueCiphertext {
     }
 }
 
-/// Alias for compact URL-safe base64 ids (`generate_id` — 11 chars).
-pub type Url64EncodedString = CompactToken;
-
 #[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
     use age::pq::Identity;
     use age::secrecy::ExposeSecret;
+    use std::cmp::Ordering;
     use tsify::Tsify;
 
     struct WipedOnDrop;
@@ -509,12 +531,29 @@ mod tests {
     }
 
     #[test]
+    fn secret_owners_wipe_on_drop_and_plaintext_errors_omit_input() -> anyhow::Result<()> {
+        WipedOnDrop::check::<SymmetricKey>();
+        WipedOnDrop::check::<SigningSeedHex>();
+        WipedOnDrop::check::<DeviceIdentitySecret>();
+        WipedOnDrop::check::<DecryptedPlaintext>();
+        let mut key = SymmetricKey::generate()?;
+        key.zeroize();
+        assert!(key.as_str().is_empty());
+        let invalid = Zeroizing::new(b"private-test-marker\xff".to_vec());
+        let Err(error) = DecryptedPlaintext::from_utf8(invalid) else {
+            anyhow::bail!("invalid UTF-8 was admitted");
+        };
+        assert!(!format!("{error:?} {error}").contains("private-test-marker"));
+        Ok(())
+    }
+
+    #[test]
     fn symmetric_key_roundtrip_and_generate() -> anyhow::Result<()> {
         let key = SymmetricKey::generate()?;
         assert_eq!(key.as_str().len(), 64);
         assert_eq!(SymmetricKey::parse(key.as_str())?, key);
         assert_eq!(format!("{key:?}"), "SymmetricKey([REDACTED])");
-        assert_eq!(key.into_inner().len(), 64);
+        assert_eq!(Zeroizing::new(key.into_inner()).len(), 64);
         Ok(())
     }
 
@@ -532,12 +571,13 @@ mod tests {
     fn device_keys_parse_from_generated_identity() -> anyhow::Result<()> {
         let identity = Identity::generate();
         let public = identity.to_public().to_string();
-        let secret = identity.to_string().expose_secret().to_owned();
+        let encoded = identity.to_string();
+        let secret = encoded.expose_secret();
         let pk = DevicePublicKey::parse(&public)?;
         assert!(pk.as_str().starts_with("age1pq1"));
         assert_eq!(pk.as_str(), public);
-        let sk = DeviceIdentitySecret::parse(&secret)?;
-        assert_eq!(sk.as_str(), secret);
+        let sk = DeviceIdentitySecret::parse(secret)?;
+        assert_eq!(sk.as_str().cmp(secret), Ordering::Equal);
         assert_eq!(format!("{sk:?}"), "DeviceIdentitySecret([REDACTED])");
         Ok(())
     }
@@ -596,12 +636,20 @@ mod tests {
     #[test]
     fn device_identity_secret_can_be_unwrapped_without_debug_leak() -> anyhow::Result<()> {
         let identity = Identity::generate();
-        let secret = identity.to_string().expose_secret().to_owned();
-        let wrapped = DeviceIdentitySecret::parse(&secret)?;
-        assert_eq!(wrapped.as_ref(), secret);
+        let encoded = identity.to_string();
+        let secret = encoded.expose_secret();
+        let wrapped = DeviceIdentitySecret::parse(secret)?;
+        assert_eq!(wrapped.as_ref().cmp(secret), Ordering::Equal);
         assert_eq!(format!("{wrapped:?}"), "DeviceIdentitySecret([REDACTED])");
-        assert_eq!(serde_json::to_string(&wrapped)?, format!("\"{secret}\""));
-        assert_eq!(wrapped.into_inner(), secret);
+        let json = Zeroizing::new(serde_json::to_string(&wrapped)?);
+        assert_eq!(
+            serde_json::from_str::<DeviceIdentitySecret>(&json)?,
+            wrapped
+        );
+        assert_eq!(
+            Zeroizing::new(wrapped.into_inner()).as_str().cmp(secret),
+            Ordering::Equal
+        );
         Ok(())
     }
 }

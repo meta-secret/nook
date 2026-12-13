@@ -4,7 +4,7 @@ import {
   DeviceProtectionStatus,
   NookVaultManager,
   type EventLogStorageRecord,
-  type IdentityControlSnapshot,
+  type KeyringControlSnapshot,
   type NookEventLogRecords,
   type NookKeyringProviderShares,
 } from '$app-wasm'
@@ -23,9 +23,9 @@ import { ExtensionKeyringApproval } from '$lib/extension/keyring-approval'
 import { VaultStorageFailureKind } from '$lib/runtime/storage-failure'
 import type { VaultState } from '$lib/vault.svelte'
 import {
-  IdentityActionOutcome,
-  IdentityControlViewKind,
-} from '$lib/vault/identity-control.svelte'
+  KeyringActionOutcome,
+  KeyringControlViewKind,
+} from '$lib/vault/keyring-control.svelte'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
@@ -53,7 +53,7 @@ const personalRecords: EventLogStorageRecord[] = [
   {
     eventId: 'event-1',
     event: {
-      schema_version: 2,
+      schema_version: 3,
       store_id: 'store_personal0',
       actor_id: `key_${'0'.repeat(64)}`,
       actor_signing_public_key: '0'.repeat(64),
@@ -78,12 +78,12 @@ type HeldVault = {
 }
 
 function keyringSnapshot(
-  identityId: string,
+  keyringId: string,
   storeIds: readonly string[],
-): IdentityControlSnapshot {
+): KeyringControlSnapshot {
   return {
-    identityId,
-    identityLabel: 'Personal',
+    keyringId,
+    keyringLabel: 'Personal',
     standing: 'member',
     members: [
       {
@@ -96,6 +96,7 @@ function keyringSnapshot(
     ],
     devices: [],
     deviceCount: 1,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     vaults: storeIds.map((storeId) => ({
@@ -119,11 +120,11 @@ class UnlockedKeyringFixture {
   readonly steps: string[] = []
   /** Store IDs whose exported records handle was freed. */
   readonly freed: string[] = []
-  private keyring: IdentityControlSnapshot
+  private keyring: KeyringControlSnapshot
 
   constructor(held: readonly HeldVault[]) {
     this.keyring = keyringSnapshot(
-      'identity-1',
+      'keyring-1',
       held.map(({ storeId }) => storeId),
     )
     const records = new Map(held.map((vault) => [vault.storeId, vault.records]))
@@ -134,24 +135,24 @@ class UnlockedKeyringFixture {
     const project = (step: string) => async () => {
       this.steps.push(step)
       this.project()
-      return ok(IdentityActionOutcome.Completed)
+      return ok(KeyringActionOutcome.Completed)
     }
-    vi.spyOn(vault.identityControl, 'refresh').mockImplementation(
+    vi.spyOn(vault.keyringControl, 'refresh').mockImplementation(
       project('keyring log ensured'),
     )
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockImplementation(
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockImplementation(
       project('keyring change published'),
     )
-    vi.spyOn(this.manager, 'add_identity_member').mockImplementation(
+    vi.spyOn(this.manager, 'add_keyring_member').mockImplementation(
       async () => {
         this.steps.push('extension added')
         return true
       },
     )
-    vi.spyOn(this.manager, 'export_identity_log').mockImplementation(
+    vi.spyOn(this.manager, 'export_keyring_log').mockImplementation(
       async () => ({
-        identityId: this.keyring.identityId,
-        events: ['identity-event-1'],
+        keyringId: this.keyring.keyringId,
+        events: ['keyring-event-1'],
       }),
     )
     vi.spyOn(
@@ -176,14 +177,14 @@ class UnlockedKeyringFixture {
   }
 
   /** Another keyring is unlocked on this browser now. */
-  switchKeyring(identityId: string): void {
-    this.keyring = keyringSnapshot(identityId, [])
+  switchKeyring(keyringId: string): void {
+    this.keyring = keyringSnapshot(keyringId, [])
     this.project()
   }
 
   private project(): void {
-    this.vault.identityControl.view = {
-      kind: IdentityControlViewKind.Ready,
+    this.vault.keyringControl.view = {
+      kind: KeyringControlViewKind.Ready,
       snapshot: this.keyring,
     }
   }
@@ -208,8 +209,8 @@ describe('approving the extension into the keyring', () => {
 
     const member = await approval.authorize()
 
-    expect(member._unsafeUnwrap()).toEqual({ identityId: 'identity-1' })
-    expect(fixture.manager.add_identity_member).toHaveBeenCalledWith(
+    expect(member._unsafeUnwrap()).toEqual({ keyringId: 'keyring-1' })
+    expect(fixture.manager.add_keyring_member).toHaveBeenCalledWith(
       request.deviceId,
       request.devicePublicKey,
       request.deviceSigningPublicKey,
@@ -234,9 +235,9 @@ describe('approving the extension into the keyring', () => {
         deviceLabel: request.deviceLabel,
         approvedAt,
         scopes: [ExtensionConnectScope.VaultAccess],
-        identityId: 'identity-1',
+        identityId: 'keyring-1',
         identityLabel: 'Personal',
-        identityEvents: ['identity-event-1'],
+        identityEvents: ['keyring-event-1'],
         vaults: [
           { storeId: 'store_personal0', eventLogRecords: personalRecords },
         ],
@@ -254,11 +255,11 @@ describe('approving the extension into the keyring', () => {
     ])
     fixture.vault.isAuthenticated = true
     vi.spyOn(
-      fixture.vault.identityControl,
+      fixture.vault.keyringControl,
       'followOpenVault',
     ).mockImplementation(async () => {
       fixture.steps.push('open vault registered')
-      return ok(IdentityActionOutcome.Completed)
+      return ok(KeyringActionOutcome.Completed)
     })
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
 
@@ -282,8 +283,8 @@ describe('approving the extension into the keyring', () => {
 
     const payload = prepared._unsafeUnwrap().payload
     expect(payload.vaults).toEqual([])
-    expect(payload.identityId).toBe('identity-1')
-    expect(payload.identityEvents).toEqual(['identity-event-1'])
+    expect(payload.identityId).toBe('keyring-1')
+    expect(payload.identityEvents).toEqual(['keyring-event-1'])
     expect(
       fixture.manager.export_vault_event_log_records_js,
     ).not.toHaveBeenCalled()
@@ -341,12 +342,12 @@ describe('approving the extension into the keyring', () => {
     const second = await approval.authorize()
 
     expect(second._unsafeUnwrap()).toEqual(first._unsafeUnwrap())
-    expect(fixture.manager.add_identity_member).toHaveBeenCalledOnce()
+    expect(fixture.manager.add_keyring_member).toHaveBeenCalledOnce()
   })
 
   test('an engine failure while adding the extension hands nothing over', async () => {
     const fixture = new UnlockedKeyringFixture([])
-    vi.mocked(fixture.manager.add_identity_member).mockRejectedValueOnce(
+    vi.mocked(fixture.manager.add_keyring_member).mockRejectedValueOnce(
       new Error('member rejected'),
     )
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
@@ -354,12 +355,12 @@ describe('approving the extension into the keyring', () => {
     const member = await approval.authorize()
 
     expect(member.isErr()).toBe(true)
-    expect(fixture.vault.identityControl.syncWithMounts).not.toHaveBeenCalled()
+    expect(fixture.vault.keyringControl.syncWithMounts).not.toHaveBeenCalled()
     const prepared = await approval.prepareAuthorizedGrant()
     expect(prepared.isErr() ? prepared.error.kind : prepared.value).toBe(
       VaultStorageFailureKind.ExtensionApprovalContextChanged,
     )
-    expect(fixture.manager.export_identity_log).not.toHaveBeenCalled()
+    expect(fixture.manager.export_keyring_log).not.toHaveBeenCalled()
   })
 })
 
@@ -379,7 +380,7 @@ describe('an approval whose keyring changed meanwhile', () => {
         I18N_KEYS.ExtensionConsentApprovalFailed,
       )
     }
-    expect(fixture.manager.add_identity_member).not.toHaveBeenCalled()
+    expect(fixture.manager.add_keyring_member).not.toHaveBeenCalled()
   })
 
   test('adds the extension to no other keyring when another engine opens while the log refreshes', async () => {
@@ -387,12 +388,12 @@ describe('an approval whose keyring changed meanwhile', () => {
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
     const replacement = new NookVaultManager()
     const replacementAdd = vi
-      .spyOn(replacement, 'add_identity_member')
+      .spyOn(replacement, 'add_keyring_member')
       .mockResolvedValue(true)
-    vi.mocked(fixture.vault.identityControl.refresh).mockImplementation(
+    vi.mocked(fixture.vault.keyringControl.refresh).mockImplementation(
       async () => {
         fixture.vault.openManager(replacement)
-        return ok(IdentityActionOutcome.Completed)
+        return ok(KeyringActionOutcome.Completed)
       },
     )
 
@@ -402,7 +403,7 @@ describe('an approval whose keyring changed meanwhile', () => {
       VaultStorageFailureKind.ExtensionApprovalContextChanged,
     )
     expect(replacementAdd).not.toHaveBeenCalled()
-    expect(fixture.manager.add_identity_member).not.toHaveBeenCalled()
+    expect(fixture.manager.add_keyring_member).not.toHaveBeenCalled()
   })
 
   test('hands nothing over when the engine changed after the extension was added', async () => {
@@ -412,7 +413,7 @@ describe('an approval whose keyring changed meanwhile', () => {
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
     expect((await approval.authorize()).isOk()).toBe(true)
     const replacement = new NookVaultManager()
-    const replacementLog = vi.spyOn(replacement, 'export_identity_log')
+    const replacementLog = vi.spyOn(replacement, 'export_keyring_log')
     fixture.vault.openManager(replacement)
 
     const prepared = await approval.prepareAuthorizedGrant()
@@ -420,7 +421,7 @@ describe('an approval whose keyring changed meanwhile', () => {
     expect(prepared.isErr() ? prepared.error.kind : prepared.value).toBe(
       VaultStorageFailureKind.ExtensionApprovalContextChanged,
     )
-    expect(fixture.manager.export_identity_log).not.toHaveBeenCalled()
+    expect(fixture.manager.export_keyring_log).not.toHaveBeenCalled()
     expect(replacementLog).not.toHaveBeenCalled()
     const completion = approval.admitCompletion()
     expect(completion.isErr() ? completion.error.kind : completion.value).toBe(
@@ -434,14 +435,14 @@ describe('an approval whose keyring changed meanwhile', () => {
     ])
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
     expect((await approval.authorize()).isOk()).toBe(true)
-    fixture.switchKeyring('identity-2')
+    fixture.switchKeyring('keyring-2')
 
     const prepared = await approval.prepareAuthorizedGrant()
 
     expect(prepared.isErr() ? prepared.error.kind : prepared.value).toBe(
       VaultStorageFailureKind.ExtensionApprovalContextChanged,
     )
-    expect(fixture.manager.export_identity_log).not.toHaveBeenCalled()
+    expect(fixture.manager.export_keyring_log).not.toHaveBeenCalled()
     expect(
       fixture.manager.export_vault_event_log_records_js,
     ).not.toHaveBeenCalled()
@@ -453,9 +454,9 @@ describe('an approval whose keyring changed meanwhile', () => {
     ])
     const approval = new ExtensionKeyringApproval(fixture.vault, request)
     expect((await approval.authorize()).isOk()).toBe(true)
-    vi.mocked(fixture.manager.export_identity_log).mockResolvedValueOnce({
-      identityId: 'identity-2',
-      events: ['identity-event-2'],
+    vi.mocked(fixture.manager.export_keyring_log).mockResolvedValueOnce({
+      keyringId: 'keyring-2',
+      events: ['keyring-event-2'],
     })
 
     const prepared = await approval.prepareAuthorizedGrant()
@@ -483,7 +484,7 @@ describe('an approval whose keyring changed meanwhile', () => {
     expect(again.isErr() ? again.error.kind : again.value).toBe(
       VaultStorageFailureKind.ExtensionApprovalContextChanged,
     )
-    expect(fixture.manager.add_identity_member).toHaveBeenCalledOnce()
+    expect(fixture.manager.add_keyring_member).toHaveBeenCalledOnce()
   })
 })
 

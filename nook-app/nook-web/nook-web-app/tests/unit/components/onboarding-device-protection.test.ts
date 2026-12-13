@@ -113,7 +113,6 @@ test.each([en, ru])(
     vault.isVerifying = false
     expect(progress.querySelector('a, button, [tabindex]')).toBeFalsy()
 
-    vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
     vault.errorMsg = locale.device_protection.not_found_title
     await waitFor(() => expect(protect.getByRole('alert')).toBeTruthy())
     expect(first.getAttribute('aria-current')).toBe('step')
@@ -341,99 +340,60 @@ test('a locally registered passkey unlocks the original credential and keeps res
   expect(ready).toHaveBeenCalledOnce()
 })
 
-test('an unsupported passkey offers the PIN form and submits the entered values to native protection', async () => {
-  const { vault, view, ready } = dock()
-  vi.spyOn(
-    DeviceProtectionActions.prototype,
-    'setupDeviceProtection',
-  ).mockImplementation(async () => {
-    vault.deviceProtectionStatus = DeviceProtectionStatus.PinSetup
-    return DeviceProtectionActionOutcome.Incomplete
-  })
-  const pin = vi
-    .spyOn(DeviceProtectionActions.prototype, 'setupPinDeviceProtection')
-    .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
-  await fireEvent.click(view.getByTestId('device-protection-create-new-choice'))
-  await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
-  expect(ready).not.toHaveBeenCalled()
-  await waitFor(() =>
-    expect(document.activeElement).toBe(
-      view.getByTestId('device-protection-pin-input'),
-    ),
-  )
-  await fireEvent.input(view.getByTestId('device-protection-pin-input'), {
-    target: { value: 'test-PIN' },
-  })
-  await fireEvent.input(view.getByTestId('device-protection-pin-confirm'), {
-    target: { value: 'test-PIN' },
-  })
-  await fireEvent.click(view.getByTestId('device-protection-pin-setup-btn'))
-  expect(pin).toHaveBeenCalledExactlyOnceWith({
-    pin: 'test-PIN',
-    confirmPin: 'test-PIN',
-    initializeSession: true,
-  })
-  expect(ready).toHaveBeenCalledOnce()
-})
+test.each([en, ru])(
+  'unsupported passkeys leave setup open with guidance and no password form',
+  async (locale) => {
+    const { vault, view, ready } = dock(DeviceProtectionStatus.Missing, locale)
+    const create = vi
+      .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
+      .mockImplementation(async () => {
+        vault.errorMsg = locale.device_protection.passkey_unlock_unavailable
+        return DeviceProtectionActionOutcome.Incomplete
+      })
+    await fireEvent.click(
+      view.getByTestId('device-protection-create-new-choice'),
+    )
+    await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
+    expect(create).toHaveBeenCalledOnce()
+    expect(ready).not.toHaveBeenCalled()
+    expect(view.getByRole('alert').textContent).toContain(
+      locale.device_protection.passkey_unlock_unavailable,
+    )
+    expect(
+      view.container.querySelectorAll('input[type="password"]'),
+    ).toHaveLength(0)
+    expect(view.getByTestId('device-protection-setup-btn')).toBeTruthy()
+  },
+)
 
-test('a failed PIN setup clears both fields for retry', async () => {
-  const setup = vi
-    .spyOn(DeviceProtectionActions.prototype, 'setupPinDeviceProtection')
+test('an interrupted passkey unlock can be retried without creating a new key', async () => {
+  const unlock = vi
+    .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
     .mockResolvedValueOnce(DeviceProtectionActionOutcome.Incomplete)
     .mockResolvedValueOnce(DeviceProtectionActionOutcome.Ready)
-  const { view, ready } = dock(DeviceProtectionStatus.PinSetup)
-  const pin = view.getByTestId('device-protection-pin-input')
-  const confirmation = view.getByTestId('device-protection-pin-confirm')
-  const submit = view.getByTestId('device-protection-pin-setup-btn')
-  const first: Parameters<typeof fireEvent.input>[1] = {
-    target: { value: '123456' },
-  }
-  const second: Parameters<typeof fireEvent.input>[1] = {
-    target: { value: '012345' },
-  }
-  await fireEvent.input(pin, first)
-  await fireEvent.input(confirmation, second)
-  await fireEvent.click(submit)
-  expect(setup).toHaveBeenCalledOnce()
+  const { view, ready } = dock(DeviceProtectionStatus.Passkey)
+  await fireEvent.click(view.getByTestId('device-protection-unlock-btn'))
   expect(ready).not.toHaveBeenCalled()
-  expect(pin).toHaveProperty('value', '')
-  expect(confirmation).toHaveProperty('value', '')
-  await fireEvent.input(pin, second)
-  await fireEvent.input(confirmation, second)
-  await fireEvent.click(submit)
-  type SetupRequest = Parameters<
-    DeviceProtectionActions['setupPinDeviceProtection']
-  >[0]
-  const retry: SetupRequest = {
-    pin: '012345',
-    confirmPin: '012345',
-    initializeSession: true,
-  }
-  expect(setup).toHaveBeenLastCalledWith(retry)
+  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('device-protection-unlock-btn'))
+  expect(unlock).toHaveBeenCalledTimes(2)
   expect(ready).toHaveBeenCalledOnce()
-  expect(pin).toHaveProperty('value', '')
-  expect(confirmation).toHaveProperty('value', '')
 })
 
-test('an existing PIN offers a single unlock field without passkey registration', async () => {
-  const pin = vi
-    .spyOn(DeviceProtectionActions.prototype, 'unlockPinDeviceProtection')
-    .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
-  const { view, ready } = dock(DeviceProtectionStatus.Pin)
-  expect(view.queryByTestId('device-protection-pin-confirm')).toBeFalsy()
-  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
-  await fireEvent.input(
-    view.getByTestId('device-protection-pin-unlock-input'),
-    { target: { value: 'test-PIN' } },
-  )
-  await fireEvent.click(view.getByTestId('device-protection-pin-unlock-btn'))
-  expect(view.getByTestId('device-protection-pin-unlock-input')).toHaveProperty(
-    'value',
-    '',
-  )
-  expect(pin).toHaveBeenCalledExactlyOnceWith({
-    pin: 'test-PIN',
-    initializeSession: true,
-  })
-  expect(ready).toHaveBeenCalledOnce()
+test('adding a keyring offers a separate passkey beside an existing one', () => {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+  const props: ComponentProps<typeof DeviceProtectionGate> = {
+    vault,
+    creationOnly: true,
+    frame: DeviceProtectionGateFrame.Embedded,
+    initializeSession: false,
+    recoveryAppId: '',
+    onBeforeProtectionAction: vi.fn(),
+    onProtectionReady: vi.fn(),
+  }
+  const view = render(DeviceProtectionGate, props)
+  expect(view.getByTestId('device-protection-setup-btn')).toBeTruthy()
+  expect(view.queryByTestId('device-protection-unlock-btn')).toBeFalsy()
 })

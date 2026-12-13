@@ -4,16 +4,16 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! An S3 location as the provider vault listing reads it: the setup and
-//! recovery listings, Check access, and identity joins read it the way they
+//! recovery listings, Check access, and keyring joins read it the way they
 //! read a Google Drive account or a local folder.
 //!
 //! S3 reports how many event objects a namespace holds, not when they were
 //! made, so each vault is observed by its event count. S3 has no folders of
-//! its own: an identity's log is at the location only while it holds an
+//! its own: a keyring's log is at the location only while it holds an
 //! event. Nothing is decrypted.
 
 use nook_core::{
-    EventId, EventLogLocation, EventLogNamespaceKind, IdentityId, LocalEventWrite, PlacedNamespace,
+    EventId, EventLogLocation, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace,
     ProviderVaultObservation, S3Request, S3RequestFailure, StoreId, VaultPlacement,
 };
 
@@ -54,7 +54,7 @@ impl S3EventStore<'_> {
         inventory: &Inventory,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         if inventory.ids.is_empty()
-            && self.placed.location().kind() == EventLogNamespaceKind::Identity
+            && self.placed.location().kind() == EventLogNamespaceKind::Keyring
         {
             return Ok(Vec::new());
         }
@@ -133,7 +133,7 @@ impl ProviderLocation for S3VaultListing<'_> {
                 })
                 .map(|inventory| {
                     CountedVaultNamespace {
-                        identity: vault.namespace.placed.identity().clone(),
+                        keyring: vault.namespace.placed.keyring().clone(),
                         store_id: vault.store_id,
                         event_count: inventory.ids.len(),
                     }
@@ -167,12 +167,12 @@ impl ProviderLocation for S3VaultListing<'_> {
         .await
     }
 
-    fn identity_log(
+    fn keyring_log(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<S3Namespace, NookError>> {
         future::ready(Ok(S3Namespace {
-            placed: PlacedNamespace::identity_log(identity_id.clone()),
+            placed: PlacedNamespace::keyring_log(keyring_id.clone()),
             inventory: None,
         }))
     }
@@ -200,13 +200,13 @@ mod browser_tests {
 
     use super::{ProviderLocation, S3VaultListing};
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::storage::provider_vault_listing::IdentityEventPut;
+    use crate::storage::provider_vault_listing::KeyringEventPut;
     use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        AppKey, DeviceId, EventId, EventStorageBytes, IdentityEvent, IdentityEventSigning,
-        IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp, MemberLabel,
-        PlacedNamespace, S3Connection, S3Placement, SigningIdentity, StoreId,
+        AppId, AppKey, EventId, EventStorageBytes, IsoTimestamp, KeyringEvent, KeyringEventSigning,
+        KeyringGenesisRequest, KeyringId, KeyringMemberKeys, MemberLabel, PlacedNamespace,
+        S3Connection, S3Placement, SigningIdentity, StoreId,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -239,11 +239,11 @@ mod browser_tests {
         }
     }
 
-    /// A listing that lists the given identities' folders.
-    fn identity_folders(identities: &[&str]) -> FetchRoute {
-        let folders = identities
+    /// A listing that lists the given keyrings' folders.
+    fn keyring_folders(keyrings: &[&str]) -> FetchRoute {
+        let folders = keyrings
             .iter()
-            .map(|identity| format!("{ROOT}/{identity}/"))
+            .map(|keyring| format!("{ROOT}/{keyring}/"))
             .collect::<Vec<_>>();
         // Every later listing URL contains this prefix too; routes are taken
         // in order, so this one answers the first request, the root listing.
@@ -258,8 +258,8 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn an_identity_log_is_listed_once_per_read_and_an_absent_one_is_empty()
-    -> anyhow::Result<()> {
+    async fn a_keyring_log_is_listed_once_per_read_and_an_absent_one_is_empty() -> anyhow::Result<()>
+    {
         let connection = WasmFixture::s3_connection()?;
         let location = S3VaultListing {
             storage: S3Storage {
@@ -271,12 +271,12 @@ mod browser_tests {
             page(&[], &[]),
         )])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let stranger = IdentityId::parse("idn_strangerabc")?;
+        let stranger = KeyringId::parse("idn_strangerabc")?;
         // A log the location does not hold reads as empty; core refuses an
         // empty log before any flow writes into it.
         assert!(
             location
-                .identity_events(&stranger)
+                .keyring_events(&stranger)
                 .await
                 .map_err(|error| anyhow::anyhow!("{error}"))?
                 .is_empty()
@@ -285,10 +285,10 @@ mod browser_tests {
         // A malformed event is refused before any request.
         assert!(
             location
-                .put_identity_event(IdentityEventPut {
-                    identity_id: &stranger,
+                .put_keyring_event(KeyringEventPut {
+                    keyring_id: &stranger,
                     approved: &BTreeSet::new(),
-                    publisher: &DeviceId::parse("0123456789abcdef")?,
+                    publisher: &AppId::parse("0123456789abcdef")?,
                     event_id: &event_id,
                     bytes: &EventStorageBytes::from(b"kind: join\n".to_vec()),
                 })
@@ -316,8 +316,7 @@ mod browser_tests {
         let connection = WasmFixture::s3_connection()?;
         let store_id = StoreId::parse("store_abcdefghijk")?;
         let vault = format!("{ROOT}/idn_abcdefghijk/store_abcdefghijk/");
-        let placed =
-            PlacedNamespace::vault(IdentityId::parse("idn_abcdefghijk")?, store_id.clone());
+        let placed = PlacedNamespace::vault(KeyringId::parse("idn_abcdefghijk")?, store_id.clone());
         let store = S3EventStore {
             storage: S3Storage {
                 connection: &connection,
@@ -332,7 +331,7 @@ mod browser_tests {
         };
         let body = claim.create(store.storage.signer())?;
         let mut routes = vec![
-            identity_folders(&["idn_abcdefghijk"]),
+            keyring_folders(&["idn_abcdefghijk"]),
             listed("idn_abcdefghijk%2F", page(&[], slice::from_ref(&vault))),
             FetchRoute::ok("GET", "/placements/", str::from_utf8(body.body())?),
         ];
@@ -350,7 +349,7 @@ mod browser_tests {
             anyhow::bail!("one vault is listed: {observations:?}");
         };
         assert_eq!(observation.store_id, store_id);
-        assert_eq!(observation.identity, IdentityId::parse("idn_abcdefghijk")?);
+        assert_eq!(observation.keyring, KeyringId::parse("idn_abcdefghijk")?);
         assert_eq!(observation.events.len(), 1);
         Ok(())
     }
@@ -366,7 +365,7 @@ mod browser_tests {
     async fn empty_orphan_folders_do_not_advertise_a_vault() -> anyhow::Result<()> {
         let connection = WasmFixture::s3_connection()?;
         let _stub = FetchStub::install(vec![
-            identity_folders(&["idn_abcdefghijk", "idn_strangerabc"]),
+            keyring_folders(&["idn_abcdefghijk", "idn_strangerabc"]),
             listed(
                 "idn_abcdefghijk%2F",
                 page(&[], &[format!("{ROOT}/idn_abcdefghijk/store_abcdefghijk/")]),
@@ -394,20 +393,20 @@ mod browser_tests {
         Ok(())
     }
     impl WasmFixture {
-        fn s3_identity_genesis(
-            identity_id: &IdentityId,
+        fn s3_keyring_genesis(
+            keyring_id: &KeyringId,
             founder: &AppKey,
-        ) -> anyhow::Result<IdentityEvent> {
+        ) -> anyhow::Result<KeyringEvent> {
             let (signer, _) = SigningIdentity::generate()?;
-            let event = IdentityEvent::genesis(IdentityGenesisRequest {
-                identity_id,
-                founder: IdentityMemberKeys {
+            let event = KeyringEvent::genesis(KeyringGenesisRequest {
+                keyring_id,
+                founder: KeyringMemberKeys {
                     app_id: founder.app_id().clone(),
                     encryption_public_key: founder.public_key(),
                     signing_public_key: signer.public_key(),
                     label: MemberLabel::from_trusted("Founder".to_owned()),
                 },
-                signing: IdentityEventSigning {
+                signing: KeyringEventSigning {
                     signing_key: signer.signing_key(),
                     created_at: &IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned()),
                 },
@@ -415,19 +414,18 @@ mod browser_tests {
             Ok(event)
         }
 
-        pub(crate) fn s3_identity_routes(
+        pub(crate) fn s3_keyring_routes(
             connection: &S3Connection,
-            identity_id: &IdentityId,
+            keyring_id: &KeyringId,
         ) -> anyhow::Result<Vec<FetchRoute>> {
             let founder = AppKey::generate()?;
-            let event = Self::s3_identity_genesis(identity_id, &founder)?;
-            let placed = PlacedNamespace::identity_log(identity_id.clone());
+            let event = Self::s3_keyring_genesis(keyring_id, &founder)?;
+            let placed = PlacedNamespace::keyring_log(keyring_id.clone());
             let store = S3EventStore {
                 storage: S3Storage { connection },
                 placed: &placed,
             };
-            let marker =
-                Published::publisher(&store, &page(&[], &[]), founder.device_id().as_str())?;
+            let marker = Published::publisher(&store, &page(&[], &[]), founder.app_id().as_str())?;
             let committed = Published::new(&store, &marker.first(&event.id()?)?)?;
             let mut routes = Vec::from(committed.routes());
             routes.push(FetchRoute::ok(
@@ -447,15 +445,15 @@ mod browser_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn identity_publication_requires_the_pointer_even_on_an_exact_event_retry()
+    async fn keyring_publication_requires_the_pointer_even_on_an_exact_event_retry()
     -> anyhow::Result<()> {
-        let identity_id = IdentityId::generate()?;
+        let keyring_id = KeyringId::generate()?;
         let founder = AppKey::generate()?;
-        let event = WasmFixture::s3_identity_genesis(&identity_id, &founder)?;
+        let event = WasmFixture::s3_keyring_genesis(&keyring_id, &founder)?;
         let bytes = event.serialize_storage_yaml()?;
-        let put = IdentityEventPut {
-            identity_id: &identity_id,
-            publisher: founder.device_id(),
+        let put = KeyringEventPut {
+            keyring_id: &keyring_id,
+            publisher: founder.app_id(),
             approved: &BTreeSet::new(),
             event_id: &event.id()?,
             bytes: &bytes,
@@ -478,9 +476,9 @@ mod browser_tests {
             FetchRoute::ok("PUT", "/manifests/", ""),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert!(location.put_identity_event(put).await.is_err());
+        assert!(location.put_keyring_event(put).await.is_err());
         location
-            .put_identity_event(put)
+            .put_keyring_event(put)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert_eq!(stub.calls().len(), 9);

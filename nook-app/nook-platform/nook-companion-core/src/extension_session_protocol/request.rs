@@ -4,9 +4,9 @@
 
 #![allow(dead_code)] // Serde reads the private wire fields during concrete decoding.
 
-use super::identity_membership::{
-    ActivateIdentityPayload, BeginIdentityConnectionPayload, ConnectIdentityVaultPayload,
-    JoinIdentityPayload, RefreshIdentityVaultsPayload,
+use super::keyring_membership::{
+    ActivateKeyringPayload, BeginKeyringConnectionPayload, ConnectKeyringVaultPayload,
+    JoinKeyringPayload, RefreshKeyringVaultsPayload,
 };
 use super::login_save::{
     DirectLoginSaveActionPayload, GrantedLoginSaveActionPayload, LoginSavePlanPayload,
@@ -26,13 +26,24 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 #[tsify(type = "0 | 1")]
 pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("device mode is not supported")]
+pub struct UnsupportedPasskeyDeviceMode;
+
 impl TryFrom<u32> for PasskeyDeviceModeWire {
-    type Error = String;
+    type Error = UnsupportedPasskeyDeviceMode;
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: decodes the extension passkey setup mode from its 0 or 1 tag"
+        )
+    )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self(
@@ -41,21 +52,24 @@ impl TryFrom<u32> for PasskeyDeviceModeWire {
             1 => Ok(Self(
                 nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker,
             )),
-            _ => Err("device mode is not supported".to_owned()),
+            _ => Err(UnsupportedPasskeyDeviceMode),
         }
     }
 }
 
-impl Serialize for PasskeyDeviceModeWire {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let value = match self.0 {
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0_u32,
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1_u32,
-        };
-        serializer.serialize_u32(value)
+impl From<PasskeyDeviceModeWire> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the extension passkey setup mode as 0 or 1"
+        )
+    )]
+    fn from(value: PasskeyDeviceModeWire) -> Self {
+        match value.0 {
+            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0,
+            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1,
+        }
     }
 }
 
@@ -66,7 +80,7 @@ pub enum ExtensionSessionRequestValidation {
     Rejected,
 }
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
+#[derive(PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct SessionSecretText(String);
 
@@ -96,9 +110,15 @@ impl Drop for SessionSecretText {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
+#[derive(PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct SessionSecretBytes(Vec<u8>);
+
+impl Debug for SessionSecretBytes {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+        formatter.write_str("[REDACTED]")
+    }
+}
 
 impl Zeroize for SessionSecretBytes {
     fn zeroize(&mut self) {
@@ -152,7 +172,7 @@ pub struct ClassifyGrantAuthorityPayload {
     queue: MessageDefaultQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FinishPasskeySetupPayload {
     credential_id: SessionSecretBytes,
@@ -164,7 +184,7 @@ pub struct FinishPasskeySetupPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RecoverPasskeyPayload {
     credential_id: SessionSecretBytes,
@@ -173,17 +193,10 @@ pub struct RecoverPasskeyPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct UnlockPasskeyPayload {
     prf_output: SessionSecretBytes,
-    queue: QueueDisposition,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields)]
-pub struct PinPayload {
-    pin: SessionSecretText,
     queue: QueueDisposition,
 }
 
@@ -293,14 +306,14 @@ pub struct SecretIdGrantPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct OtpauthPayload {
     otpauth_uri: SessionSecretText,
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct OtpauthGrantPayload {
     vault_store_id: String,
@@ -314,7 +327,7 @@ pub struct OtpauthGrantPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BackupAttachPayload {
     vault_store_id: String,
@@ -350,7 +363,7 @@ pub struct DirectRequestPayload {
     queue: MessageDefaultQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PasskeyCeremonyPayload {
     vault_store_id: String,
@@ -362,15 +375,13 @@ pub struct PasskeyCeremonyPayload {
     queue: PasskeyCeremonyQueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
+#[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, tag = "type", content = "payload")]
 pub enum ExtensionSessionRequest {
     #[serde(rename = "nook:extension-session-classify-grant-authority")]
     ClassifyGrantAuthority(ClassifyGrantAuthorityPayload),
     #[serde(rename = "nook:extension-session-reset")]
     Reset(EmptyPayload),
-    #[serde(rename = "nook:extension-session-migrate-auth-providers")]
-    MigrateAuthProviders(EmptyPayload),
     #[serde(rename = "nook:extension-session-status")]
     Status(EmptyPayload),
     #[serde(rename = "nook:extension-session-begin-passkey-setup")]
@@ -383,24 +394,20 @@ pub enum ExtensionSessionRequest {
     UnlockOptions(EmptyPayload),
     #[serde(rename = "nook:extension-session-unlock-passkey")]
     UnlockPasskey(UnlockPasskeyPayload),
-    #[serde(rename = "nook:extension-session-create-pin")]
-    CreatePin(PinPayload),
-    #[serde(rename = "nook:extension-session-unlock-pin")]
-    UnlockPin(PinPayload),
     #[serde(rename = "nook:extension-session-import-vault")]
     ImportVault(ImportVaultPayload),
-    #[serde(rename = "nook:extension-session-join-identity")]
-    JoinIdentity(JoinIdentityPayload),
-    #[serde(rename = "nook:extension-session-connect-identity-vault")]
-    ConnectIdentityVault(ConnectIdentityVaultPayload),
-    #[serde(rename = "nook:extension-session-refresh-identity-vaults")]
-    RefreshIdentityVaults(RefreshIdentityVaultsPayload),
-    #[serde(rename = "nook:extension-session-begin-identity-connection")]
-    BeginIdentityConnection(BeginIdentityConnectionPayload),
-    #[serde(rename = "nook:extension-session-cancel-identity-connection")]
-    CancelIdentityConnection(EmptyPayload),
-    #[serde(rename = "nook:extension-session-activate-identity")]
-    ActivateIdentity(ActivateIdentityPayload),
+    #[serde(rename = "nook:extension-session-join-keyring")]
+    JoinKeyring(JoinKeyringPayload),
+    #[serde(rename = "nook:extension-session-connect-keyring-vault")]
+    ConnectKeyringVault(ConnectKeyringVaultPayload),
+    #[serde(rename = "nook:extension-session-refresh-keyring-vaults")]
+    RefreshKeyringVaults(RefreshKeyringVaultsPayload),
+    #[serde(rename = "nook:extension-session-begin-keyring-connection")]
+    BeginKeyringConnection(BeginKeyringConnectionPayload),
+    #[serde(rename = "nook:extension-session-cancel-keyring-connection")]
+    CancelKeyringConnection(EmptyPayload),
+    #[serde(rename = "nook:extension-session-activate-keyring")]
+    ActivateKeyring(ActivateKeyringPayload),
     #[serde(rename = "nook:extension-session-update-vault")]
     UpdateVault(UpdateVaultPayload),
     ExportVaultEventLog(ExportVaultEventLogPayload),
@@ -453,87 +460,17 @@ pub enum ExtensionSessionRequest {
 /// A concrete session request decoded directly from the browser value.
 ///
 /// The generated boundary exposes the exact request union rather than a generic
-/// JavaScript value. Every Rust-owned sensitive allocation is erased when its
-/// validation or typed-projection copy is dropped; the browser remains
-/// responsible for clearing the projected transport value after staging.
+/// JavaScript value. Secret fields own their cleanup, including on decode
+/// failure. Projection transfers ownership and the browser clears its transport
+/// value after staging.
 #[derive(Debug, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 pub struct ExtensionSessionRequestWire(ExtensionSessionRequest);
 
 impl ExtensionSessionRequestWire {
     #[must_use]
-    pub fn decoded(&self) -> ExtensionSessionRequest {
-        self.0.clone()
-    }
-}
-
-impl Drop for ExtensionSessionRequestWire {
-    fn drop(&mut self) {
-        match &mut self.0 {
-            ExtensionSessionRequest::FinishPasskeySetup(payload) => {
-                payload.credential_id.zeroize();
-                payload.user_handle.zeroize();
-                payload.prf_input.zeroize();
-                payload.prf_output.zeroize();
-            }
-            ExtensionSessionRequest::RecoverPasskey(payload) => {
-                payload.credential_id.zeroize();
-                payload.user_handle.zeroize();
-                payload.prf_output.zeroize();
-            }
-            ExtensionSessionRequest::UnlockPasskey(payload) => payload.prf_output.zeroize(),
-            ExtensionSessionRequest::CreatePin(payload)
-            | ExtensionSessionRequest::UnlockPin(payload) => payload.pin.zeroize(),
-            ExtensionSessionRequest::AuthenticatorEnrollPreview(payload)
-            | ExtensionSessionRequest::AuthenticatorEnrollCode(payload) => {
-                payload.otpauth_uri.zeroize();
-            }
-            ExtensionSessionRequest::AuthenticatorEnrollConfirm(payload) => {
-                payload.otpauth_uri.zeroize();
-            }
-            ExtensionSessionRequest::AuthenticatorBackupAttach(payload) => {
-                payload.codes.zeroize();
-            }
-            ExtensionSessionRequest::PlanLoginSave(payload) => {
-                payload.username.zeroize();
-                payload.password.zeroize();
-                payload.captured_values.zeroize();
-            }
-            ExtensionSessionRequest::RegisterPasskey(payload)
-            | ExtensionSessionRequest::AssertPasskey(payload) => {
-                payload.request_json.zeroize();
-            }
-            ExtensionSessionRequest::Reset(_)
-            | ExtensionSessionRequest::ClassifyGrantAuthority(_)
-            | ExtensionSessionRequest::MigrateAuthProviders(_)
-            | ExtensionSessionRequest::Status(_)
-            | ExtensionSessionRequest::BeginPasskeySetup(_)
-            | ExtensionSessionRequest::UnlockOptions(_)
-            | ExtensionSessionRequest::ImportVault(_)
-            | ExtensionSessionRequest::JoinIdentity(_)
-            | ExtensionSessionRequest::ConnectIdentityVault(_)
-            | ExtensionSessionRequest::RefreshIdentityVaults(_)
-            | ExtensionSessionRequest::BeginIdentityConnection(_)
-            | ExtensionSessionRequest::CancelIdentityConnection(_)
-            | ExtensionSessionRequest::ActivateIdentity(_)
-            | ExtensionSessionRequest::UpdateVault(_)
-            | ExtensionSessionRequest::ExportVaultEventLog(_)
-            | ExtensionSessionRequest::VaultSummary(_)
-            | ExtensionSessionRequest::ListPasskeys(_)
-            | ExtensionSessionRequest::ListLogins(_)
-            | ExtensionSessionRequest::ListSiteSecrets(_)
-            | ExtensionSessionRequest::RevealLogin(_)
-            | ExtensionSessionRequest::RevealFocusedLogin(_)
-            | ExtensionSessionRequest::ListPersonalRecords(_)
-            | ExtensionSessionRequest::RevealPersonalFill(_)
-            | ExtensionSessionRequest::ListAuthenticators(_)
-            | ExtensionSessionRequest::AuthenticatorCode(_)
-            | ExtensionSessionRequest::PendingLoginSave(_)
-            | ExtensionSessionRequest::CommitLoginSave(_)
-            | ExtensionSessionRequest::DismissLoginSave(_)
-            | ExtensionSessionRequest::CancelPasskey(_)
-            | ExtensionSessionRequest::Lock(_) => {}
-        }
+    pub fn decoded(self) -> ExtensionSessionRequest {
+        self.0
     }
 }
 
@@ -553,6 +490,7 @@ impl ExtensionSessionRequestValidation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
 
     struct ProviderTypeWire {
         tag: &'static str,
@@ -630,7 +568,7 @@ mod tests {
             user_handle: SessionSecretBytes(vec![2]),
             prf_input: SessionSecretBytes(vec![3]),
             prf_output: SessionSecretBytes(vec![4]),
-            device_mode: PasskeyDeviceModeWire::try_from(1).map_err(anyhow::Error::msg)?,
+            device_mode: PasskeyDeviceModeWire::try_from(1)?,
             passkey_label: "  Extension 🔑  ".to_owned(),
             queue: QueueDisposition::MessageDefault {},
         };
@@ -647,18 +585,46 @@ mod tests {
     }
 
     #[test]
-    fn decoded_request_owns_its_copy_and_secret_values_remain_zeroizable() -> anyhow::Result<()> {
-        let wire: ExtensionSessionRequestWire = serde_json::from_str(
+    fn session_rejects_retired_requests() {
+        for request in [
+            r#"{"type":"nook:extension-session-migrate-auth-providers","payload":{"queue":{"kind":"message-default"}}}"#,
             r#"{"type":"nook:extension-session-create-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
+            r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
+        ] {
+            assert_eq!(
+                ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+                ExtensionSessionRequestValidation::Rejected
+            );
+        }
+        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-create-pin"));
+        assert!(!ExtensionSessionRequest::DECL.contains("nook:extension-session-unlock-pin"));
+    }
+
+    #[test]
+    fn passkey_unlock_moves_and_clears_redacted_prf_bytes() -> anyhow::Result<()> {
+        let wire: ExtensionSessionRequestWire = serde_json::from_str(
+            r#"{"type":"nook:extension-session-unlock-passkey","payload":{"prfOutput":[191,242,238],"queue":{"kind":"message-default"}}}"#,
         )?;
+        let ExtensionSessionRequest::UnlockPasskey(original) = &wire.0 else {
+            anyhow::bail!("missing passkey unlock");
+        };
+        let allocation = original.prf_output.0.as_ptr();
+        let rendering = format!("{wire:?}");
+        assert!(rendering.contains("[REDACTED]"));
+        assert!(!rendering.contains("191"));
         let mut decoded = wire.decoded();
-        drop(wire);
-        let ExtensionSessionRequest::CreatePin(payload) = &mut decoded else {
+        let ExtensionSessionRequest::UnlockPasskey(payload) = &mut decoded else {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
-        assert_eq!(payload.pin.0, "123456");
-        payload.pin.zeroize();
-        assert!(payload.pin.0.is_empty());
+        assert_eq!(payload.prf_output.0.as_ptr(), allocation);
+        assert_eq!(
+            serde_json::to_string(&payload.prf_output)?
+                .as_str()
+                .cmp("[191,242,238]"),
+            Ordering::Equal
+        );
+        payload.prf_output.zeroize();
+        assert!(payload.prf_output.0.is_empty());
         Ok(())
     }
 
@@ -691,9 +657,9 @@ mod tests {
     }
 
     #[test]
-    fn validates_concrete_provider_and_event_log_elements() {
+    fn validates_concrete_provider_and_event_log_elements() -> anyhow::Result<()> {
         let valid_event = serde_json::json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "store_id": "store_testtoken11",
             "actor_id": format!("key_{}", "0".repeat(64)),
             "actor_signing_public_key": "0".repeat(64),
@@ -724,6 +690,16 @@ mod tests {
             ExtensionSessionRequestValidation::Accepted
         );
 
+        let mut with_pin = valid_request;
+        let Some(payload) = with_pin
+            .get_mut("payload")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            anyhow::bail!("expected an object payload");
+        };
+        payload.insert("pin".to_owned(), "123456".into());
+        assert!(serde_json::from_value::<ExtensionSessionRequestWire>(with_pin).is_err());
+
         let malformed_provider = valid.replace(
             r#"{"id":"provider","type":"github"}"#,
             r#"{"githubPat":"secret"}"#,
@@ -743,6 +719,7 @@ mod tests {
             ),
             ExtensionSessionRequestValidation::Rejected
         );
+        Ok(())
     }
 
     #[test]
@@ -799,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_each_migrated_session_request_family() {
+    fn validates_each_session_request_family() {
         let cases = [
             (
                 "recovery",
@@ -807,9 +784,9 @@ mod tests {
                 r#""prfOutput":[3],"#,
             ),
             (
-                "pin",
-                r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
-                r#""pin":"123456","#,
+                "passkey unlock",
+                r#"{"type":"nook:extension-session-unlock-passkey","payload":{"prfOutput":[3],"queue":{"kind":"message-default"}}}"#,
+                r#""prfOutput":[3],"#,
             ),
             (
                 "passkey lookup",

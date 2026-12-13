@@ -1,4 +1,4 @@
-import type { IdentityMemberApprovalView } from "$app-wasm";
+import type { KeyringMemberApprovalView } from "$app-wasm";
 
 export enum MemberDetailsKind {
   Collapsed = "collapsed",
@@ -40,7 +40,7 @@ export type MemberApprovalTag =
 
 /** The tag a device row shows for who let the app in. */
 export function memberApprovalTag(
-  approvedBy: IdentityMemberApprovalView,
+  approvedBy: KeyringMemberApprovalView,
 ): MemberApprovalTag {
   switch (approvedBy.kind) {
     case "founder":

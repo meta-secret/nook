@@ -7,7 +7,7 @@ use nook_companion_core::{
     ConsumedCompanionPairingAuthority, ExtensionConnectScope,
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
-use nook_core::{AuthProvidersSnapshot, SigningIdentity, VaultApplication, VaultType};
+use nook_core::{AuthProvidersSnapshot, VaultApplication, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod activation;
@@ -99,11 +99,11 @@ impl NookCompanionPairingApprovalAuthority {
         let identity = manager
             .device_identity()
             .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
-        let signing = SigningIdentity::from_seed_hex_stored(&manager.event_log.signing_seed)
-            .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
-        if identity.device_id().as_str() != approval.request.installation.app_id
+        let signing = &manager.event_log.signing_public_key;
+        if identity.app_id().as_str() != approval.request.installation.app_id
             || identity.public_key().as_str() != approval.request.installation.encryption_public_key
-            || signing.public_key().as_str() != approval.request.installation.signing_public_key
+            || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
+            || signing.as_str() != approval.request.installation.signing_public_key
         {
             return Err(CompanionPairingFailure::InstallationMismatch);
         }
@@ -172,7 +172,7 @@ mod tests {
     #[cfg(test)]
     use nook_core::ProviderCredentialRejection;
     use nook_core::StoreId;
-    use nook_core::{ActiveVaultScope, DeviceIdentity, ProviderVaultScope};
+    use nook_core::{ActiveVaultScope, AppKey, ProviderVaultScope};
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -189,15 +189,15 @@ mod tests {
         }
 
         fn new(with_provider: bool) -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?;
-            let (signing, signing_seed) = SigningIdentity::generate()?;
+            let identity = AppKey::generate()?;
+            let (signing, _) = nook_core::SigningIdentity::generate()?;
             let mut manager = NookVaultManager::new();
             manager.application = VaultApplication::Extension;
             manager.vault.store_id = StoreId::before_genesis_placeholder().into_inner();
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
-            manager.device.id = identity.device_id().as_str().to_owned();
-            manager.device.identity_private_key = identity.secret_string().into_inner();
-            manager.event_log.signing_seed = signing_seed.into_inner();
+            manager.device.id = identity.app_id().as_str().to_owned();
+            manager.device.identity_private_key = identity.secret_string().into_inner().into();
+            manager.event_log.signing_public_key = signing.public_key();
 
             let mut providers = AuthProvidersSnapshot {
                 providers: Vec::new(),
@@ -225,7 +225,7 @@ mod tests {
                 vault_type: ExtensionPairingVaultType::Simple,
                 installation: CompanionPairingInstallation {
                     extension_runtime_id: "runtime-1".to_owned(),
-                    app_id: identity.device_id().as_str().to_owned(),
+                    app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: identity.public_key().as_str().to_owned(),
                     signing_public_key: signing.public_key().as_str().to_owned(),
                     installation_label: "Extension".to_owned(),
@@ -373,12 +373,15 @@ mod tests {
         for case in 0..3 {
             let mut fixture = PairingFixture::new(false)?;
             match case {
-                0 => fixture.manager.device.identity_private_key.clear(),
+                0 => fixture.manager.device.identity_private_key = Default::default(),
                 1 => {
                     fixture.manager.device.identity_private_key =
-                        DeviceIdentity::generate()?.secret_string().into_inner();
+                        AppKey::generate()?.secret_string().into_inner().into();
                 }
-                2 => fixture.manager.event_log.signing_seed = "malformed".to_owned(),
+                2 => {
+                    fixture.manager.event_log.signing_public_key =
+                        nook_core::DeviceSigningPublicKey::Unavailable
+                }
                 _ => unreachable!(),
             }
             assert!(matches!(
@@ -474,7 +477,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn sealed_provider_must_authenticate_for_exact_manager_recipient() -> anyhow::Result<()> {
         let mut fixture = PairingFixture::new(true)?;
-        let other = DeviceIdentity::generate()?;
+        let other = AppKey::generate()?;
         let mut replacement = AuthProvidersSnapshot {
             providers: vec![WasmFixture::github_row(
                 "github-other",

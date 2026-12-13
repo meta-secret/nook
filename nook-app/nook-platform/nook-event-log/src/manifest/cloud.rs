@@ -215,7 +215,7 @@ impl Observed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_auth2::{IdentityId, StoreId};
+    use nook_auth2::{KeyringId, StoreId};
 
     struct Feed {
         scope: Sha256Hex,
@@ -226,7 +226,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 scope: Sha256Hex::from_bytes(b"native target"),
-                placed: PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?),
+                placed: PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?),
             })
         }
 
@@ -351,7 +351,7 @@ mod tests {
         invalid.insert(EventId::from_trusted("malformed".to_owned()));
         assert!(feed.stage(&accepted, &invalid).is_err());
         feed.placed = PlacedNamespace::vault(
-            feed.placed.identity().clone(),
+            feed.placed.keyring().clone(),
             StoreId::parse("store_abcdefghijk")?,
         );
         assert!(feed.stage(&accepted, &ids).is_err());

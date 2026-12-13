@@ -4,18 +4,18 @@ import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import initNookWasm, {
   NookVaultManager,
-  type IdentityControlSnapshot,
-  type IdentityRecoveryPassphraseView,
+  type KeyringControlSnapshot,
+  type KeyringRecoveryPassphraseView,
   type NookRecoveryWordsCheck,
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
-  IdentityActionOutcome,
-  IdentityControlViewKind,
-  type IdentityControlView,
+  KeyringActionOutcome,
+  KeyringControlViewKind,
+  type KeyringControlView,
   type RecoveryPassphraseRemoval,
   type RecoveryPassphraseRequest,
-} from '$lib/vault/identity-control.svelte'
+} from '$lib/vault/keyring-control.svelte'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import type { VaultState } from '$lib/vault.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
@@ -26,7 +26,7 @@ import {
   keysCoverage,
   keysCoverageMessage,
   type KeysCoverageRequest,
-} from '../../../../nook-web-shared/src/vault-app/lib/components/identity-control/identity-keys-coverage'
+} from '../../../../nook-web-shared/src/vault-app/lib/components/keyring-control/keyring-keys-coverage'
 
 beforeAll(async () => {
   await initNookWasm()
@@ -38,7 +38,7 @@ afterEach(() => {
 
 const WORDS = ['amber', 'canyon', 'harbor', 'meadow']
 
-const SAFE: IdentityRecoveryPassphraseView = {
+const SAFE: KeyringRecoveryPassphraseView = {
   id: 'app_recoverysafe',
   label: 'Paper in the safe',
   strength: 'high',
@@ -52,28 +52,29 @@ class KeyringFixture {
   readonly removed: RecoveryPassphraseRemoval[] = []
   readonly checks: NookRecoveryWordsCheck[] = []
 
-  constructor(passphrases: IdentityRecoveryPassphraseView[]) {
-    const snapshot: IdentityControlSnapshot = {
-      identityId: 'idn_test',
-      identityLabel: 'Personal',
+  constructor(passphrases: KeyringRecoveryPassphraseView[]) {
+    const snapshot: KeyringControlSnapshot = {
+      keyringId: 'idn_test',
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],
       mounts: [],
       recoveryPassphrases: passphrases,
     }
-    const ready: IdentityControlView = {
-      kind: IdentityControlViewKind.Ready,
+    const ready: KeyringControlView = {
+      kind: KeyringControlViewKind.Ready,
       snapshot,
     }
-    const control = this.vault.identityControl
+    const control = this.vault.keyringControl
     control.view = ready
     vi.spyOn(control, 'loadSnapshot').mockResolvedValue(
-      ok(IdentityActionOutcome.Completed),
+      ok(KeyringActionOutcome.Completed),
     )
     vi.spyOn(control, 'beginRecoveryPassphrase').mockImplementation(
       (request) => {
@@ -94,7 +95,7 @@ class KeyringFixture {
     vi.spyOn(control, 'removeRecoveryPassphrase').mockImplementation(
       (removal) => {
         this.removed.push(removal)
-        return Promise.resolve(ok(IdentityActionOutcome.Completed))
+        return Promise.resolve(ok(KeyringActionOutcome.Completed))
       },
     )
   }
@@ -220,7 +221,7 @@ describe('recovery passphrases on the keyring', () => {
   test('cancelling drops the pending passphrase in Rust', async () => {
     const fixture = new KeyringFixture([])
     const cancelled = vi
-      .spyOn(fixture.vault.identityControl, 'cancelRecoveryPassphrase')
+      .spyOn(fixture.vault.keyringControl, 'cancelRecoveryPassphrase')
       .mockResolvedValue()
     fixture.render()
     await fixture.generate()
@@ -293,8 +294,8 @@ describe('the device list', () => {
         },
       ],
       isBusy: false,
-      onRenameApp: () => Promise.resolve(ok(IdentityActionOutcome.Completed)),
-      onRevokeApp: () => Promise.resolve(ok(IdentityActionOutcome.Completed)),
+      onRenameApp: () => Promise.resolve(ok(KeyringActionOutcome.Completed)),
+      onRevokeApp: () => Promise.resolve(ok(KeyringActionOutcome.Completed)),
     }
     render(VaultDevicesCard, props)
 
@@ -318,15 +319,15 @@ describe('saving accepted words', () => {
     vi.spyOn(vault, 'admitManager').mockReturnValue(ok(manager))
     VaultStateTestFixture.runStorageImmediately(vault)
     const failure = new NativeVaultStorageFailure('provider unreachable')
-    vi.spyOn(vault.identityControl, 'syncWithMounts').mockResolvedValue(
+    vi.spyOn(vault.keyringControl, 'syncWithMounts').mockResolvedValue(
       err(failure),
     )
     const reloaded = vi
-      .spyOn(vault.identityControl, 'loadSnapshot')
-      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+      .spyOn(vault.keyringControl, 'loadSnapshot')
+      .mockResolvedValue(ok(KeyringActionOutcome.Completed))
 
     const confirmed =
-      await vault.identityControl.confirmRecoveryPassphrase('amber canyon')
+      await vault.keyringControl.confirmRecoveryPassphrase('amber canyon')
 
     expect(confirmed.isOk() && confirmed.value).toEqual({ state: 'accepted' })
     expect(reloaded).toHaveBeenCalled()
@@ -336,7 +337,7 @@ describe('saving accepted words', () => {
   test('the add flow closes on saved words and leaves the copy failure shown', async () => {
     const fixture = new KeyringFixture([])
     vi.spyOn(
-      fixture.vault.identityControl,
+      fixture.vault.keyringControl,
       'confirmRecoveryPassphrase',
     ).mockImplementation(() => {
       fixture.vault.errorMsg = 'copy failed'
@@ -360,15 +361,16 @@ describe('saving accepted words', () => {
 
 describe('what the Keys page says about one key', () => {
   function snapshot(
-    passphrases: IdentityRecoveryPassphraseView[],
-  ): IdentityControlSnapshot {
+    passphrases: KeyringRecoveryPassphraseView[],
+  ): KeyringControlSnapshot {
     return {
-      identityId: 'idn_test',
-      identityLabel: 'Personal',
+      keyringId: 'idn_test',
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       vaults: [],

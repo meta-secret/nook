@@ -3,15 +3,15 @@
 ## Overview
 
 How Nook persists **replication-provider** credentials, the **login gate**, and
-how provider transports relate independently to identities and vaults.
+how provider transports relate independently to keyrings and vaults.
 
 > **Canonical model:**
-> [identity-vault-architecture.md](identity-vault-architecture.md),
+> [keyring-vault-architecture.md](keyring-vault-architecture.md),
 > [unified-vault.md](unified-vault.md), and
 > [vault-session-and-lock.md](vault-session-and-lock.md).
 > Providers are neutral
-> **replication targets** mounted independently by identity control logs and
-> vault event logs; they are not identities, vaults, or unlock factors.
+> **replication targets** mounted independently by keyring control logs and
+> vault event logs; they are not keyrings, vaults, or unlock factors.
 > Provider **event-log sync** mechanics live in
 > [vault-event-log.md](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md); this doc owns credentials, sealing,
 > shared provider targets, authorized accounts, login UX, and OAuth origin
@@ -29,12 +29,12 @@ how provider transports relate independently to identities and vaults.
   clears the session and returns to the login gate.
 - **Remember sync credentials:** GitHub PAT and provider labels persist in
   IndexedDB — no repeated token prompts.
-- **Identity mounts:** Providers are mounted on an identity. One mount
-  replicates the identity control log and every vault the identity owns.
-  An identity may mount providers before any vault exists.
+- **Keyring mounts:** Providers are mounted on a keyring. One mount
+  replicates the keyring control log and every vault the keyring owns.
+  A keyring may mount providers before any vault exists.
 - **Separation of concerns:** Provider tokens are storage convenience. Vault keys
   remain vault authorization material; provider credentials are sealed locally
-  to an installation-specific device key and never prove identity membership.
+  to an installation-specific device key and never prove keyring membership.
 
 ---
 
@@ -60,13 +60,12 @@ marker.
 The web layer **re-exports** the semantic types. It does **not** hand-author
 mirror interfaces.
 
-A future incompatible persisted shape must ship an explicit, documented
-forward migration in the same change. A domain-type refactor alone never
+Document the admission policy for each changed shape. Add a migration only
+for an explicitly supported transition. A domain-type refactor alone never
 authorizes a wire format change.
 
-- **Migration decision: none: new format only.** Nook has no released
-  versions, so the provider restructure ships no migration, no old-format
-  reader, and no compatibility branch.
+- **Current format only.** Reject obsolete provider snapshots without
+  converting them.
   - **What changed shape:** the stored row (a common part plus one nested
     `provider` field), the save and active-credential requests, the stored
     `nook_auth` snapshot, the extension pairing manifest digest, and the
@@ -81,8 +80,8 @@ authorizes a wire format change.
 
 ### Rows and vaults
 
-- **Remote rows** (`github`, `oauth-file`, `local-folder`, `s3`) are identity
-  mounts. Each replicates the identity control log and every vault the identity
+- **Remote rows** (`github`, `oauth-file`, `local-folder`, `s3`) are keyring
+  mounts. Each replicates the keyring control log and every vault the keyring
   owns, each in its own namespace. Their `storeId` is `unscoped`.
 - **Browser rows** (`local`) hold one vault in this browser's own store and are
   scoped to that vault's `storeId`.
@@ -98,7 +97,7 @@ variant, and no field is present on a row that does not use it.
   - **Notes:** Row identity, display label, and creation time
 - **`storeId`**
   - **Notes:** The vault a browser row holds (`store_{token}`); `unscoped` for
-    identity mounts. See [secret-store-identity.md](../../../nook-core/.cortex/docs/architecture/secret-store-identity.md)
+    keyring mounts. See [secret-store-identity.md](../../../nook-core/.cortex/docs/architecture/secret-store-identity.md)
 - **`syncCheckpoint`**
   - **Notes:** Sync bookkeeping
 - **`provider`**
@@ -150,7 +149,7 @@ constant `nook-events`.
 - **`endpoint`, `region`, `bucket`**
   - **Notes:** The location. The endpoint is an origin, see the
     [endpoint rule](#s3-compatible-storage). The region signs requests, and
-    the identity log's mount record leaves it out
+    the keyring log's mount record leaves it out
 - **`keyPrefix`**
   - **Notes:** Where the objects start in the bucket, in one of two states.
     `bucketRoot` keeps them at the root. `prefix` carries the path as
@@ -277,17 +276,17 @@ TypeScript handles browser integration.
   - Keep crypto out of TypeScript. See [architecture/packages.md](../../../../.cortex/docs/architecture/packages.md).
 - **Current storage mapping:** Existing code names the device key a “device
   identity.” Do not mint another key for provider storage.
-  - Reuse this browser's **hybrid age device key**: `device_id` /
-    `device_identity_wrapped` in the `nook_db` `vault` store.
+  - Reuse the selected app's hybrid age key from the local key store.
   - This is the same identity that unwraps `auth:` envelopes.
-  - Authorize it first with the saved passkey's WebAuthn PRF result, or the local
-    PIN fallback on PRF-missing platforms.
+  - Authorize it with the app's passkey.
   - Seal to the device's public key with age self-recipient
-    `DeviceIdentity::seal_utf8`.
+    `AppKey::seal_utf8`.
   - Unseal with the in-memory device secret through
-    `DeviceIdentity::open_utf8`.
-  - Treat `BEGIN AGE ENCRYPTED FILE` armored values as sealed ciphertext,
-    distinct from plaintext credential fields.
+    `AppKey::open_utf8`.
+  - For locked imports, check the complete age envelope for every
+    credential. An armor marker alone is insufficient. Structural checks
+    cannot prove the recipient or authenticity. Require successful
+    decryption with the intended app key before using a credential.
 - **Extension pairing:** `seal_auth_providers_for_device_public_key` can seal a
   snapshot for another device's public key without writing IndexedDB.
   - Use it when staging credentials for the browser extension.
@@ -329,10 +328,10 @@ repository unverified and records a `RepositoryCreate` failure.
 
 Every Google Drive provider is shared. Each Google account holds one
 app-owned Nook root folder in My Drive, always named `meta-secret-nook`
-(`NOOK_PROVIDER_ROOT_NAME` in `nook-core`). Inside it, each identity has a
+(`NOOK_PROVIDER_ROOT_NAME` in `nook-core`). Inside it, each keyring has a
 folder holding its log in `log` and each vault it filed in a `{store_id}`
 subfolder, independently of vault replication or membership. See
-[the identity control log](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#store-the-log-once-per-provider-mount). Writes remain limited to app-created files below
+[the keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount). Writes remain limited to app-created files below
 the root.
 
 - **Scopes:** Sign-in and silent refresh request only the non-sensitive
@@ -390,63 +389,74 @@ anything is written. `list_google_drive_vaults` looks the root up without
 creating it. Rust lists its vault namespaces from Drive metadata, as
 [the vault event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#provider-vault-listing)
 describes. Rust verifies each signed control log before reading its keyring
-name, devices, and registered vaults. Vault names stay encrypted at the
-provider.
+name, site hints, device count and registered vaults. Vault names stay
+encrypted at the provider.
 
-Rust `provider_identity_choices` combines the listing with passkey checks
-from the page. Each `ProviderIdentityChoice` carries the keyring's standing,
+Rust `provider_keyring_choices` combines the listing with passkey checks
+from the page. Each `ProviderKeyringChoice` carries the keyring's standing,
 allowed decisions, and read-only details. The
-[identity decisions](provider-identity-decisions.md) record owns the rules
+[keyring decisions](provider-keyring-decisions.md) record owns the rules
 and operations behind each decision.
 
 Each Drive keyring card shows these details.
 
 - **Keyring name and ID.** Three BIP39 words derived from its ID
-  (`IdentityWords`) identify the keyring. A readable name from the verified
+  (`KeyringWords`) identify the keyring. A readable name from the verified
   log appears alongside those words before a passkey check in both
   recovery and setup. The words identify an unfamiliar keyring whose log
   has only a sealed name or no name.
+- **Site.** The log’s genesis gives the creation time. Display the
+  [signed site hints](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#site-hints-on-keyring-events)
+  when recorded. They never select a WebAuthn relying party or start
+  authentication.
 - **Standing.** On the recovery screen, the tag reports how the keyring can
   open or where its join request stands. In setup, it reports this
   browser's membership or join status.
-- **Devices.** The verified log supplies one row per active device. Apps
-  sharing a device contribute one row. The row shows the installation's full
-  app ID with its signed label when present. It can wrap on narrow
-  screens. An absent control log leaves device information unavailable.
-  A verified empty roster has a known count of zero.
+- **Devices.** Initial discovery withholds individual device rows.
+  An absent control log leaves the count unknown. After a passkey check
+  proves active membership, the picker can show the founder and one row
+  per active device. Apps sharing a device contribute one row. The
+  founder’s reported platform requires a matching decryption key.
 - **Vaults.** The verified log supplies one row per currently registered
   vault, including a vault whose namespace has yet to replicate to this
   provider. If the control log is absent, the card can show the namespaces
   observed under that keyring. Each row shows the vault's full store ID
-  alongside its name when available.
+  alongside its name when available. A recorded site belongs to the
+  vault’s registration in that keyring. Once the passkey check proves
+  membership, show the registration time, signing app and reported
+  platform where available.
 
-The local identity directory and vault registry can supply names this
-browser already knows. **Reveal names** calls `check_passkey_access` with
-the signed-in Drive source for names that require authenticated access.
+The local keyring directory and vault registry can supply names this
+browser already knows. An explicit passkey check uses the signed-in
+Drive source for details that require authenticated access.
 A historical sealed keyring name requires its member key. A vault name
 requires access to its encrypted metadata. The read-only check keeps its
-results in memory for the current Drive listing.
+results in memory for the current Drive listing. Opening a vault alone
+does not establish keyring membership.
 
 The picker receives typed Rust/WASM details from the verified records.
 Mounted replication carries the
-[signed keyring name](../../../nook-event-log/.cortex/docs/architecture/identity-control-log.md#readable-keyring-names-in-the-signed-log).
+[signed keyring name](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#readable-keyring-names-in-the-signed-log).
 Anyone with access to a sync folder can read the keyring's current signed
-name and previous readable names in its event history.
+name and previous readable names in its event history. This also applies
+to signed member labels and public app IDs even when the picker hides
+them. Nook no longer publishes an automatic device name for an unnamed
+installation. Explicit member renames remain public.
 
 The Drive wizard runs each keyring action when pressed.
 
-- **Identity in use.** The card carries the
-  [setup action](provider-identity-decisions.md#setup-action) Rust allows.
+- **Keyring in use.** The card carries the
+  [setup action](provider-keyring-decisions.md#setup-action) Rust allows.
   A member can continue, a nonmember can request to join, or a pending
-  request can be checked again. **Create a new identity** below the list
-  saves the identity in use on the provider as a new one and connects.
-- **No identity in use.** The card offers the permitted ways to open,
-  recover, or join the keyring. The passkey check inspects names without
+  request can be checked again. **Create a new keyring** below the list
+  saves the keyring in use on the provider as a new one and connects.
+- **No keyring in use.** The card offers the permitted ways to open,
+  recover, or join the keyring. The passkey check reveals details without
   adding the keyring.
 
 ### Create a keyring from an empty Drive listing
 
-Initial recovery offers **Create a keyring** after the local identity
+Initial recovery offers **Create a keyring** after the local keyring
 directory has loaded and the browser has no local keyring or vault. The
 current signed-in Drive listing must succeed. It must find either no Nook
 root or a Nook root with no keyrings or vaults.
@@ -454,7 +464,7 @@ root or a Nook root with no keyrings or vaults.
 1. Choose **Create a keyring** to enter first-run setup. Carry the same
    signed-in Drive draft in memory. The listing is read-only, and the
    button only switches workflows.
-2. Complete the website's usual device authorization with passkey or PIN.
+2. Complete the website's usual passkey setup.
    Continue to naming and first-vault creation through the regular setup.
 3. Use the signed-in draft to connect Drive and save it as the keyring's
    sync provider. The normal connection step owns any Drive folder or
@@ -466,10 +476,10 @@ offers the applicable recovery actions for the keyrings it found.
 ### Check access
 
 The Check access page answers the same question outside any setup flow, and
-before an identity is unlocked: the header, the first-run screen, and the
+before a keyring is unlocked: the header, the first-run screen, and the
 unlock screen link to it, and so does Manage → Sync providers.
 
-- **Sources:** this browser's identities and vaults, a Google Drive account
+- **Sources:** this browser's keyrings and vaults, a Google Drive account
   (signed in for this page only), or a local folder.
   - Once unlocked, the connected sync provider (iCloud, GitHub, Drive, S3, or
     folder) is a source too. It is read with the session's own credentials.
@@ -478,16 +488,16 @@ unlock screen link to it, and so does Manage → Sync providers.
     provider is the connected sync provider.
 - **Checks:** one passkey at a time (`check_passkey_access`, and the
   manager's `check_passkey_access_from` for a `NookProviderSource`). Each
-  adds a numbered column to a grid whose rows are the identities, each
+  adds a numbered column to a grid whose rows are the keyrings, each
   listing the vaults it keeps. A cell says whether the passkey opens the
-  identity.
+  keyring.
 - **One live action:** a source that still needs a sign-in or a folder keeps
   Check disabled until it is ready.
 
 Rust `ProviderVaultListingRequest` still decides, for each listed vault, how
-this device can open it (`ProviderVaultAccess`). The identity standing
-folds those accesses in: a vault that syncs makes its identity open here,
-and a vault another identity here holds makes it open from there.
+this device can open it (`ProviderVaultAccess`). The keyring standing
+folds those accesses in: a vault that syncs makes its keyring open here,
+and a vault another keyring here holds makes it open from there.
 
 ### iCloud share target
 
@@ -517,7 +527,7 @@ owner's private database or accepts an existing share.
 ### Authorized accounts
 
 The provider's own sharing state is the authorized-account list. Nook keeps no
-second copy of it in `nook_auth`, the identity log, or a vault log.
+second copy of it in `nook_auth`, the keyring log, or a vault log.
 
 - **Google Drive:** The list contains the Nook root's individual `user`
   permissions. Domain, group, link, and deleted permissions name no account a
@@ -561,7 +571,7 @@ Each provider manages its list through its own sharing API:
   Apple's sharing sheet (`shareWithUI`).
 - **Presentation:** The setup wizard has no storage-mode toggle. After step 2
   creates or connects the target, it shows the Authorized accounts panel.
-  **Identity → Sync** shows an Authorized accounts toggle for each Drive and
+  **Keyring → Sync** shows an Authorized accounts toggle for each Drive and
   iCloud provider. **Add device** picks one account with write access from the
   same panel.
 
@@ -573,13 +583,13 @@ The invite then names that account from the provider's list.
 
 ### Shared-provider onboarding
 
-This section documents the identity enrollment wire. A code invites an
-installation into an identity through one mount. Identity approval then grants
+This section documents the keyring enrollment wire. A code invites an
+installation into a keyring through one mount. Keyring approval then grants
 every owned vault, as
-[identity-vault-architecture.md](identity-vault-architecture.md#join-an-installation-to-an-identity)
+[keyring-vault-architecture.md](keyring-vault-architecture.md#join-an-installation-to-a-keyring)
 describes.
 
-The same credential-free provider-target rule applies to both identity-control
+The same credential-free provider-target rule applies to both keyring-control
 and vault event-log replication. The payload names `identity` instead of a
 vault. Earlier vault-named codes fail closed as invalid codes.
 
@@ -661,9 +671,9 @@ WASM/database error.
 
 ### S3-compatible storage
 
-An S3 provider syncs the identity log and every vault the identity owns to one
-bucket of an S3-compatible service. Its row is an identity mount, and its
-`storeId` is `unscoped`. The mount record in the identity log holds the
+An S3 provider syncs the keyring log and every vault the keyring owns to one
+bucket of an S3-compatible service. Its row is a keyring mount, and its
+`storeId` is `unscoped`. The mount record in the keyring log holds the
 endpoint, bucket, and key prefix, and never a key or a region. The
 [vault event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-objects-and-create-only-writes)
 defines object keys, immutable writes and conditional manifest updates.
@@ -728,13 +738,13 @@ inviter's connection and key instead.
   a quiet second row that opens the connection form.
   - **Connect** validates the form. `list_s3_vaults` then reads the location
     with this app's key, before anything is saved.
-  - Rust lists the identities there, as for Drive, and decides each card's one
-    [setup action](provider-identity-decisions.md#setup-action).
-  - An empty location leads with **Create a new identity**.
-  - A second app with a key of its own sees an identity it is no member of as
-    **Request to join**. A device of the identity approves the request, and
+  - Rust lists the keyrings there, as for Drive, and decides each card's one
+    [setup action](provider-keyring-decisions.md#setup-action).
+  - An empty location leads with **Create a new keyring**.
+  - A second app with a key of its own sees a keyring it is no member of as
+    **Request to join**. A device of the keyring approves the request, and
     **Check again** on the Join step finishes joining.
-- **Sync page and login wizard:** one step, **Connect & sync**, with no identity
+- **Sync page and login wizard:** one step, **Connect & sync**, with no keyring
   list. On the recovery screen, the recovery list follows the connection, as
   for GitHub.
 - **Invite:** a `PersonalCredentialTransfer` payload built from the inviter's
@@ -826,17 +836,17 @@ Shared components live under
 `nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/`.
 
 - **`DeviceProtectionGate`**
-  - **When shown:** Device-key unlock selected while identity is locked, or identity needs migration
-  - **Purpose:** Create/authorize passkey, or PIN fallback when PRF is unavailable, before loading device-sealed data
+  - **When shown:** Device-key unlock selected while keyring is locked
+  - **Purpose:** Require passkey PRF for setup, changes and unlock.
 - **`LoginGate`**
   - **When shown:** Vault locked
-  - **Purpose:** Get started chooser, unlock local cache, recover an identity from a sync provider, enrollment
+  - **Purpose:** Get started chooser, unlock local cache, recover a keyring from a sync provider, enrollment
 - **`SecretVault`**
   - **When shown:** Authenticated
   - **Purpose:** Primary app — secrets CRUD
 - **`AuthStorage`**
-  - **When shown:** Identity → Sync
-  - **Purpose:** Manage the identity's mounts and their per-vault replication
+  - **When shown:** Keyring → Sync
+  - **Purpose:** Manage the keyring's mounts and their per-vault replication
 - **Header** **Lock vault**
   - **When shown:** Authenticated
   - **Purpose:** `VaultState.lockVault()` — clear session
@@ -845,10 +855,9 @@ Shared components live under
 
 See [vault-session-and-lock.md](vault-session-and-lock.md). **Lock** is **not**
 “delete vault” — it clears the WASM typed session database, the in-memory device
-identity, and sensitive Svelte state. The normal vault login gate remains
-visible; choosing device keys starts passkey authorization directly, while PIN
-input, passkey recovery, and failed/cancelled attempts use the device-protection
-gate.
+keyring, and sensitive Svelte state. The normal vault login gate remains
+visible; choosing device keys starts passkey authorization directly. Passkey
+recovery and failed or cancelled attempts use the device-protection gate.
 
 **Test ids:** `header-lock-vault-btn`, `login-create-device-vault-btn`,
 `login-connect-storage-btn`, `unlock-vault-btn`, `add-provider-btn`,
@@ -857,7 +866,7 @@ gate.
 ### Login gate (current)
 
 - **No**
-  - **Primary UI:** **Get started** — create local vault (device keys), or recover or join an identity from a sync provider ([recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider))
+  - **Primary UI:** **Get started** — create local vault (device keys), or recover or join a keyring from a sync provider ([recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider))
 - **Yes**
   - **Primary UI:** Unlock with device keys
 
@@ -869,7 +878,7 @@ by the unified login gate; see git history before Phase 8 if needed.
 ## 4. VaultState integration
 
 `VaultState` discovers local vaults on `init()` without unsealing the device
-identity. Only after device-key authorization puts the identity in WASM memory
+keyring. Only after device-key authorization puts the keyring in WASM memory
 does it load providers, apply `activeProvider` credentials to `storageMode` /
 `githubPat`, and call `ensureProviderSaved()` after successful
 connect/enroll/join.
@@ -903,9 +912,9 @@ extension and flushes eligible outboxes without refreshing the roster.
 - **Multi-vault on one browser profile**
   - **Status:** Partial — e2e coverage in `nook-web-app/e2e/multi-vault.spec.ts`; full picker UX still evolving ([vault-session-and-lock.md](vault-session-and-lock.md) §3)
 
-**Do not confuse:** adding a sync provider mounts it on the identity, so it
-replicates every vault that identity owns. Opening a vault of another identity
-still requires selecting that identity.
+**Do not confuse:** adding a sync provider mounts it on the keyring, so it
+replicates every vault that keyring owns. Opening a vault of another keyring
+still requires selecting that keyring.
 
 Whole-blob reconciliation and scalar `vault_version` comparison are
 historical context in [unified-vault.md](unified-vault.md), not the primary
@@ -951,15 +960,15 @@ pulls and `runFanOutSyncToProviders`, check each mount separately.
 A successful event-log or local-folder pull supplies join requests only
 for the same mount, vault and session in this round.
 One final roster refresh checks outstanding mounts for remote joins,
-projects the local roster and syncs the identity control log. Standalone
+projects the local roster and syncs the keyring control log. Standalone
 provider and roster requests still run independently.
 
 S3 uses [publisher manifests](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#s3-publisher-manifests)
-for vault and identity discovery. Only an extra browser wake can defer a
+for vault and keyring discovery. Only an extra browser wake can defer a
 confirmed vault pull and its remote join read when the publisher listing
 is unchanged. The vault must be unlocked, the mount and credentials must
 match and its outbox must be empty. Deferral leaves sync status and
-pending invalidations untouched. Identity sync, other mounts, scheduled
+pending invalidations untouched. Keyring sync, other mounts, scheduled
 pulls and manual sync still run.
 
 ---
@@ -973,13 +982,10 @@ pulls and manual sync still run.
 - [Native discovery checkpoints](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#resuming-native-cloud-discovery)
   protect provider cursors separately in `nook_db.provider_receipts`.
   Restoring one still requires a fresh authenticated provider request.
-- The device secret is itself wrapped at rest in `nook_db.device_identity_wrapped`
-  with AES-256-GCM. The preferred wrapping key is derived in Rust/WASM from a
-  WebAuthn PRF result with HKDF-SHA256. On PRF-missing platforms, a versioned PIN
-  fallback uses PBKDF2-SHA256 parameters authenticated in the wrapped record.
-  Neither PRF output, PIN, nor derived key is persisted.
+- A passkey PRF result derives the local app key or its AES-GCM wrapping
+  key. Never persist PRF output or derived keys in plaintext.
 - This protects passive copies of both IndexedDB databases. Code already executing
-  in the page after authorization can use the in-memory identity. Code before
+  in the page after authorization can use the in-memory keyring. Code before
   authorization can request a user-verifying passkey ceremony. Passkey protection
   is therefore not a substitute for XSS prevention.
 - GitHub PAT in IndexedDB is **storage convenience**, not vault encryption.
@@ -997,7 +1003,7 @@ pulls and manual sync still run.
 
 Browser OAuth providers are origin-bound.
 
-- **Google Drive origins:** Nook uses Google Identity Services in the browser.
+- **Google Drive origins:** Nook uses Google Keyring Services in the browser.
   Configure the current Google web client for:
   - `https://localhost:5173`
   - `https://localhost:5175`
@@ -1072,7 +1078,7 @@ Browser OAuth providers are origin-bound.
   - `https://cdn.apple-cloudkit.com` in `script-src`; and
   - GIS `frame-src` / `https://accounts.google.com/gsi/` allowances.
   - A CSP that allows only `'self'` scripts fails before any OAuth client-ID or
-    origin check. Treat **Failed to load Google Identity Services** or CloudKit
+    origin check. Treat **Failed to load Google Keyring Services** or CloudKit
     JS as an app-header bug, not a provider-console misconfiguration.
   - `connect-src 'self' https:` already admits HTTPS S3 endpoints. Do not widen
     it for S3. A loopback HTTP endpoint is a development and e2e transport,
@@ -1081,8 +1087,12 @@ Browser OAuth providers are origin-bound.
   means CloudKit issued the unauthenticated web-auth challenge.
   - It does not by itself prove the API token or origin is wrong.
   - The failure signal is whether the real Apple-controlled sign-in click
-    produces a `ckWebAuthToken` through CloudKit's token store, cookie, or
-    session storage.
+    produces a `ckWebAuthToken` through the in-memory token store,
+    an Apple message or an existing provider cookie.
+  - Keep the Nook sign-in handoff in memory and clear it on teardown.
+    Do not scan `sessionStorage` for tokens. Only Rust-sealed credentials
+    may persist in Nook.
+    Dropping a JavaScript reference cannot guarantee memory erasure.
   - Nook logs the native click path, control shape, sanitized redirect metadata,
     and token-storage presence under `icloud-oauth`.
   - Debug from those entries before rewriting the provider flow.

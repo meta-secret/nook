@@ -1,15 +1,31 @@
 mod catalogs;
 
-use catalogs::{Application, Catalogs, Locale};
+use catalogs::{Application, CatalogError, Catalogs, Locale};
 use flate2::{Compression, write::ZlibEncoder};
 use std::env;
-use std::error::Error;
 use std::fs::File;
+use std::io;
 use std::path::PathBuf;
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let app_root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../..");
-    let out = PathBuf::from(env::var("OUT_DIR")?);
+#[derive(Debug, thiserror::Error)]
+enum BuildError {
+    #[error("cannot read CARGO_MANIFEST_DIR")]
+    ManifestDirectory(#[source] env::VarError),
+    #[error("cannot read OUT_DIR")]
+    OutputDirectory(#[source] env::VarError),
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error("cannot serialize translation catalog")]
+    Serialize(#[from] serde_json::Error),
+    #[error("cannot write compressed translation catalog")]
+    Write(#[from] io::Error),
+}
+
+fn main() -> Result<(), BuildError> {
+    let app_root =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").map_err(BuildError::ManifestDirectory)?)
+            .join("../..");
+    let out = PathBuf::from(env::var("OUT_DIR").map_err(BuildError::OutputDirectory)?);
     println!("cargo:rerun-if-changed=catalogs.rs");
     println!("cargo:rerun-if-changed=build.rs");
     for path in Catalogs::source_files(&app_root).flatten() {

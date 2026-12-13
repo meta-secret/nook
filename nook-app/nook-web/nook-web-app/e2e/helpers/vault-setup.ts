@@ -6,7 +6,8 @@ import {
   waitForStorageChainIdle,
   waitForVaultAppMount,
 } from './vault-runtime'
-import { openVaultPage, showIdentityCards } from './workspace-navigation'
+import { openVaultPage, showKeyringCards } from './workspace-navigation'
+import { VaultWorkspace } from './vault-workspace'
 
 /** Fresh Simple devices reach their invite and backup from the returning chooser. */
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
@@ -65,13 +66,13 @@ export async function openLoginProviderSetup(page: Page) {
 }
 
 /**
- * A vault is created from an identity: the first-identity card shows the
- * setup directly, and an identity without vaults opens it from its card's
+ * A vault is created from a keyring: the first-keyring card shows the
+ * setup directly, and a keyring without vaults opens it from its card's
  * New vault row.
  */
 export async function openFirstVaultSetup(page: Page) {
   const chooser = page.getByTestId('login-create-vault-chooser')
-  const newVaultRow = page.getByTestId('identity-new-vault')
+  const newVaultRow = page.getByTestId('keyring-new-vault')
   await expect(chooser.or(newVaultRow).first()).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -80,17 +81,17 @@ export async function openFirstVaultSetup(page: Page) {
   }
 }
 
-/** The open vault's row on its identity card. The first-run setup renders
- * inside the identities hub and the cards follow it, so the row, not the
+/** The open vault's row on its keyring card. The first-run setup renders
+ * inside the keyrings hub and the cards follow it, so the row, not the
  * hub, shows that setup has finished. */
 export function openVaultRow(page: Page): Locator {
-  return page.locator('[data-testid="identity-vault-row"][data-state="open"]')
+  return page.locator(VaultWorkspace.current.openRow)
 }
 
-/** First run's first screen: create the identity. Its passkey comes next;
- * no vault exists until the identity is settled. */
+/** First run's first screen: create the keyring. Its passkey comes next;
+ * no vault exists until the keyring is settled. */
 export async function startFirstRun(page: Page): Promise<void> {
-  const create = page.getByTestId('first-run-create-identity-btn')
+  const create = page.locator(VaultWorkspace.current.selectors.firstRun)
   await expect(create).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
 }
@@ -180,13 +181,14 @@ export async function nameFirstVault(
 export async function createFirstLocalVault(
   page: Page,
   vaultName: string,
+  workspace = VaultWorkspace.current,
 ): Promise<void> {
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, vaultName)
-  await expect(openVaultRow(page)).toBeVisible({
+  await expect(page.locator(workspace.openRow)).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await openVaultPage(page)
+  await openVaultPage(page, workspace)
 }
 
 /** Explicitly create in the selected cloud after discovery has completed. */
@@ -201,17 +203,17 @@ export async function createFirstCloudVault(
 
 /** A deliberately established vaultless keyring differs from an installation
  * still choosing storage. Establish it with the normal signed naming command. */
-export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
+export async function keepKeyringWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
   await page.evaluate(async () => {
     const vault = window.__nookVault
     if (!vault) throw new Error('Vault runtime is not exposed')
-    // The unlocked dashboard can still be reading the identity snapshot.
+    // The unlocked dashboard can still be reading the keyring snapshot.
     // Queue naming with that read, as first-run setup does.
     const named = await vault.enqueueStorage(async () => {
       const manager = vault.admitManager()
-      if (manager.isOk()) await manager.value.name_fresh_identity('Personal')
+      if (manager.isOk()) await manager.value.name_fresh_keyring('Personal')
       return manager
     })
     if (named.isErr()) throw new Error(named.error.translationKey)
@@ -220,18 +222,18 @@ export async function keepIdentityWithoutVault(page: Page): Promise<Locator> {
   await page.evaluate(() =>
     localStorage.setItem('nook_e2e_manual_passkey', 'true'),
   )
-  // An identity with no vault can be managed through its own address.
+  // A keyring with no vault can be managed through its own address.
   await page.goto('/identities')
-  return unlockVaultlessIdentity(page)
+  return unlockVaultlessKeyring(page)
 }
 
-/** Unlock the existing identity from its card, leaving its first vault uncreated. */
-export async function unlockVaultlessIdentity(page: Page): Promise<Locator> {
+/** Unlock the existing keyring from its card, leaving its first vault uncreated. */
+export async function unlockVaultlessKeyring(page: Page): Promise<Locator> {
   await waitForVaultInitialized(page)
-  await showIdentityCards(page)
-  const card = page.getByTestId('identity-card')
+  await showKeyringCards(page)
+  const card = page.getByTestId('keyring-card')
   await expect(card).toHaveAttribute('data-status', 'locked')
-  await card.getByTestId('identity-unlock').click()
+  await card.getByTestId('keyring-unlock').click()
   await expect(card).toHaveAttribute('data-status', 'unlocked', {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -274,7 +276,7 @@ export async function expectFirstVaultOpen(
   const ready = vaultPanel.or(openVaultRow(page)).first()
   await waitForFirstVault(page, vaultName, ready)
   // The e2e idle lock is 2.5 s: under load it can lock the new vault before
-  // the identities page leads into it.
+  // the keyrings page leads into it.
   await disableVaultIdleLock(page)
   await openVaultPage(page)
 }
@@ -291,13 +293,13 @@ export async function createLocalVaultOnLogin(
   })
 
   // Fresh setup protects the device before naming its offline vault.
-  // A browser that already has an identity names its next vault immediately.
-  const createIdentity = page.getByTestId('first-run-create-identity-btn')
+  // A browser that already has a keyring names its next vault immediately.
+  const createKeyring = page.locator(VaultWorkspace.current.selectors.firstRun)
   const nameInput = page.getByTestId('login-vault-name-input')
-  await expect(createIdentity.or(nameInput).first()).toBeVisible({
+  await expect(createKeyring.or(nameInput).first()).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await createIdentity.isVisible()) {
+  if (await createKeyring.isVisible()) {
     await startFirstRun(page)
   } else {
     await expect(nameInput).toBeEnabled({
@@ -343,7 +345,7 @@ export async function createLocalVaultOnLogin(
     readySurface.or(openVaultRow(page)).first(),
   )
   // The vault exists now: keep the 2.5 s e2e idle lock from locking it while
-  // the identities page leads into it.
+  // the keyrings page leads into it.
   await disableVaultIdleLock(page)
   if (readyTestId === 'vault-panel' || readyTestId === 'authenticated-shell')
     await openVaultPage(page)
@@ -382,11 +384,11 @@ export async function connectLocalVault(page: Page) {
   }
 
   const chooser = page.getByTestId('login-create-vault-chooser')
-  const newVaultRow = page.getByTestId('identity-new-vault')
+  const newVaultRow = page.getByTestId('keyring-new-vault')
   const vaultRow = page.locator(
-    '[data-testid="identity-vault-row"][data-state="available"], [data-testid="login-vault-option"]',
+    '[data-testid="keyring-vault-row"][data-state="available"], [data-testid="login-vault-option"]',
   )
-  // The first-vault setup appears once the identity cards have loaded, so
+  // The first-vault setup appears once the keyring cards have loaded, so
   // wait for a settled login state before choosing between create and unlock.
   await expect(
     chooser

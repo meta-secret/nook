@@ -36,20 +36,22 @@ describe('device protection recovery', () => {
     vi.clearAllMocks()
   })
 
-  test('adopts a surviving identity protection status after cleanup fails', async () => {
+  test('adopts a surviving keyring protection status after cleanup fails', async () => {
     const manager = {
-      local_identity_recovery_app_id: vi.fn(async () => '0123456789abcdef'),
+      local_keyring_recovery_app_id: vi.fn(async () => '0123456789abcdef'),
       reset_device_protection_for_recovery: vi.fn(async () => {
         throw new Error('provider cleanup failed')
       }),
-      device_protection_status: vi.fn(async () => DeviceProtectionStatus.Pin),
+      device_protection_status: vi.fn(
+        async () => DeviceProtectionStatus.Passkey,
+      ),
     }
     const state = {
       hasManager: true,
       isVerifying: false,
       errorMsg: '',
-      deviceProtectionStatus: DeviceProtectionStatus.Passkey,
-      deviceProtectionLockedStatus: DeviceProtectionStatus.Passkey,
+      deviceProtectionStatus: DeviceProtectionStatus.Error,
+      deviceProtectionLockedStatus: DeviceProtectionStatus.Error,
       deviceId: 'retired',
       devicePublicKey: 'retired-key',
       providers: [],
@@ -76,8 +78,10 @@ describe('device protection recovery', () => {
     ).resetDeviceProtectionForRecovery(request)
 
     expect(manager.device_protection_status).toHaveBeenCalledOnce()
-    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Pin)
-    expect(state.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.Pin)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Passkey)
+    expect(state.deviceProtectionLockedStatus).toBe(
+      DeviceProtectionStatus.Passkey,
+    )
     expect(state.errorMsg).toBe('Recovery failed')
     const warnings = JSON.stringify(warnWithContext.mock.calls)
     expect(warnings).toContain(I18N_KEYS.DeviceProtectionRecoveryFailed)

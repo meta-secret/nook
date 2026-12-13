@@ -93,9 +93,7 @@ pub fn decode_extension_session_device_response(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value
-        .into_device()
-        .map_err(|error| NookError::invariant(&error))?;
+    let result = value.into_device()?;
     Ok(result.encode()?)
 }
 #[wasm_bindgen]
@@ -109,9 +107,7 @@ pub fn decode_extension_session_status_details(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value
-        .into_status()
-        .map_err(|error| NookError::invariant(&error))?;
+    let result = value.into_status()?;
     Ok(result.encode()?)
 }
 
@@ -138,7 +134,6 @@ pub fn admit_extension_storage_providers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::Error;
     #[cfg(test)]
     use nook_companion_core::ExtensionSessionStatus;
 
@@ -182,7 +177,7 @@ mod tests {
             r#"{"ok":true,"status":1}"#,
         )?;
         assert!(matches!(
-            status.0.into_status().map_err(Error::msg)?,
+            status.0.into_status()?,
             ExtensionSessionStatus::Inactive { .. }
         ));
         Ok(())

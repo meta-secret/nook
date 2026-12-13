@@ -3,7 +3,7 @@
 mod login_picker;
 mod login_save;
 pub use login_save::*;
-mod identity_membership;
+mod keyring_membership;
 mod personal_fill;
 mod queue;
 mod request;

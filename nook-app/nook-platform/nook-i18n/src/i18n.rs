@@ -31,15 +31,28 @@ impl SupportedAppLocale {
         Self::preferred(None, tags)
     }
 }
+impl From<SupportedAppLocale> for AppLocale {
+    fn from(locale: SupportedAppLocale) -> Self {
+        match locale {
+            SupportedAppLocale::English => Self::English,
+            SupportedAppLocale::Russian => Self::Russian,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum AppLocaleError {
+    #[error("unsupported locale does not have an application locale code")]
+    Unsupported,
+}
+
 impl TryFrom<AppLocale> for SupportedAppLocale {
-    type Error = &'static str;
+    type Error = AppLocaleError;
     fn try_from(locale: AppLocale) -> Result<Self, Self::Error> {
         match locale {
             AppLocale::English => Ok(Self::English),
             AppLocale::Russian => Ok(Self::Russian),
-            AppLocale::Unsupported => {
-                Err("unsupported locale does not have an application locale code")
-            }
+            AppLocale::Unsupported => Err(AppLocaleError::Unsupported),
         }
     }
 }
@@ -51,7 +64,8 @@ pub struct TranslationCatalog {
     document: TranslationNode,
 }
 
-/// Typed recursive catalog wire nodes preserve scalar and array merge semantics.
+/// Catalog JSON uses native strings, arrays and objects without a discriminator.
+/// Custom catalogs use this same shape.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum TranslationNode {
@@ -62,24 +76,6 @@ enum TranslationNode {
     Null,
     Group(BTreeMap<String, TranslationNode>),
 }
-impl TranslationNode {
-    fn overlay(self, overlay: Self) -> Self {
-        match (self, overlay) {
-            (Self::Group(mut base), Self::Group(overlay)) => {
-                for (key, value) in overlay {
-                    let updated = match base.remove(&key) {
-                        Some(existing) => existing.overlay(value),
-                        None => value,
-                    };
-                    base.insert(key, updated);
-                }
-                Self::Group(base)
-            }
-            (_, overlay) => overlay,
-        }
-    }
-}
-
 /// A runtime key in one bundled locale, without an English fallback.
 #[derive(Clone, Copy)]
 pub struct BundledLookupRequest<'a> {
@@ -111,30 +107,11 @@ pub struct TranslateWithReplacementsRequest<'a, K> {
     pub replacements: &'a [(String, String)],
 }
 
-/// Named values required by `TranslationCatalog::merge_translation_catalogs`.
-#[derive(Clone, Copy)]
-pub struct MergeTranslationCatalogsRequest<'a> {
-    pub base_json: &'a str,
-    pub overlay_json: &'a str,
-}
-
-/// Named values required by `TranslationCatalog::resolve_translation_catalog`.
-#[derive(Clone, Copy)]
-pub enum TranslationCatalogSource<'a> {
-    Bundled,
-    Supplied(&'a str),
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TranslationLookup {
     Found(String),
     Missing,
     InvalidCatalog,
-}
-
-#[derive(Clone, Copy)]
-pub struct ResolveTranslationCatalogRequest<'a> {
-    pub locale: &'a str,
-    pub wasm_catalog_json: TranslationCatalogSource<'a>,
 }
 
 /// Named values required by `TranslationCatalog::translate`.
@@ -238,7 +215,7 @@ impl TranslationCatalog {
     }
 }
 
-/// Translates a key from a resolved catalog, with fallback to English if not found.
+/// Translates a key from a catalog, with fallback to English if not found.
 impl TranslationCatalog {
     #[must_use]
     pub fn translate_from_catalog<K: TranslationKey>(
@@ -267,14 +244,12 @@ impl TranslationCatalog {
     pub fn translate_with_replacements<K: TranslationKey>(
         request: TranslateWithReplacementsRequest<'_, K>,
     ) -> String {
-        CatalogApplication::Full.translate_with_replacements_dynamic(
-            TranslateWithReplacementsRequest {
-                catalog_json: request.catalog_json,
-                locale: request.locale,
-                replacements: request.replacements,
-                key: request.key.as_str(),
-            },
-        )
+        Self::translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
+            catalog_json: request.catalog_json,
+            locale: request.locale,
+            replacements: request.replacements,
+            key: request.key.as_str(),
+        })
     }
 
     /// Accepts translation paths supplied at runtime.
@@ -282,53 +257,7 @@ impl TranslationCatalog {
     pub fn translate_with_replacements_dynamic(
         request: TranslateWithReplacementsRequest<'_, &str>,
     ) -> String {
-        CatalogApplication::Full.translate_with_legacy_replacements(request)
-    }
-}
-
-/// Deep-merges two JSON catalogs. Overlay wins on scalar and array conflicts.
-///
-/// This keeps newer bundled keys available when an older wasm/catalog copy is
-/// passed in, while preserving keys that only exist in the base catalog.
-///
-/// # Errors
-///
-/// Returns an error when either input is not valid JSON or when the merged
-/// catalog cannot be serialized.
-impl TranslationCatalog {
-    /// Deep-merges two serialized translation catalogs, preferring overlay values.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when either catalog cannot be parsed or the merged catalog
-    /// cannot be serialized.
-    pub fn merge_translation_catalogs(
-        request: MergeTranslationCatalogsRequest<'_>,
-    ) -> serde_json::Result<String> {
-        let MergeTranslationCatalogsRequest {
-            base_json,
-            overlay_json,
-        } = request;
-        let base = Self::parse(base_json)?;
-        let overlay = Self::parse(overlay_json)?;
-        let base = Self {
-            document: base.document.overlay(overlay.document),
-        };
-        serde_json::to_string(&base)
-    }
-}
-
-impl TranslationCatalog {
-    /// Resolves the active catalog for a locale. The embedded catalog is used as the
-    /// overlay so bundled keys win when a caller supplies a stale wasm catalog.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a supplied catalog cannot be parsed or merged.
-    pub fn resolve_translation_catalog(
-        request: ResolveTranslationCatalogRequest<'_>,
-    ) -> serde_json::Result<String> {
-        CatalogApplication::Full.resolve_translation_catalog(request)
+        CatalogApplication::Full.translate_with_replacements_dynamic(request)
     }
 }
 
@@ -473,21 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn resolving_the_current_bundle_reuses_it_for_lookups() -> serde_json::Result<()> {
-        for locale in ["en", "ru"] {
-            let bundled = AppLocale::get_translation_catalog(locale);
-            let resolved = TranslationCatalog::resolve_translation_catalog(
-                ResolveTranslationCatalogRequest {
-                    locale,
-                    wasm_catalog_json: TranslationCatalogSource::Supplied(bundled),
-                },
-            )?;
-            assert_eq!(resolved, bundled);
-        }
-        Ok(())
-    }
-
-    #[test]
     fn test_lookup_translation_reads_nested_catalog_key() {
         assert_eq!(
             TranslationCatalog::lookup_translation(LookupTranslationRequest {
@@ -520,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_templates_preserve_inserted_text_and_legacy_dynamic_calls_keep_ordered_replacement() {
+    fn typed_and_dynamic_templates_keep_inserted_placeholders_literal() {
         let catalog_json = r#"{"common":{"back":"{participant} — {vault}"}}"#;
         let replacements = [
             ("participant".to_owned(), "{vault}".to_owned()),
@@ -544,7 +458,7 @@ mod tests {
                     replacements: &replacements,
                 }
             ),
-            "Home — Home"
+            "{vault} — Home"
         );
     }
 
@@ -570,83 +484,6 @@ mod tests {
             ),
             // A message that names a value twice shows it both times.
             "first first"
-        );
-    }
-
-    #[test]
-    fn test_merge_translation_catalogs_overlay_wins_recursively() -> serde_json::Result<()> {
-        let base = r#"{"provider_picker":{"this_device":"Это устройство","github":"GitHub"}}"#;
-        let overlay =
-            r#"{"provider_picker":{"github":"GitHub updated","google_drive":"Google Drive"}}"#;
-        let merged =
-            TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
-                base_json: base,
-                overlay_json: overlay,
-            })?;
-        assert_eq!(
-            TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: &merged,
-                key: ProviderPickerKey::ThisDevice
-            }),
-            TranslationLookup::Found("Это устройство".to_owned())
-        );
-        assert_eq!(
-            TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: &merged,
-                key: ProviderPickerKey::Github
-            }),
-            TranslationLookup::Found("GitHub updated".to_owned())
-        );
-        assert_eq!(
-            TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: &merged,
-                key: ProviderPickerKey::GoogleDrive
-            }),
-            TranslationLookup::Found("Google Drive".to_owned())
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn test_resolve_translation_catalog_overlays_bundled_keys() -> serde_json::Result<()> {
-        let stale_ru = r#"{"provider_picker":{"this_device":"Это устройство","github":"GitHub"}}"#;
-        let resolved =
-            TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
-                locale: "ru",
-                wasm_catalog_json: TranslationCatalogSource::Supplied(stale_ru),
-            })?;
-        assert_eq!(
-            TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: &resolved,
-                key: ProviderPickerKey::GoogleDrive
-            }),
-            TranslationLookup::Found("Google Drive".to_owned())
-        );
-        assert_eq!(
-            TranslationCatalog::lookup_translation(LookupTranslationRequest {
-                catalog_json: &resolved,
-                key: ProviderPickerKey::ThisDevice
-            }),
-            TranslationLookup::Found("Это устройство".to_owned())
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn test_resolve_translation_catalog_rejects_malformed_supplied_catalog() {
-        assert!(
-            TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
-                locale: "en",
-                wasm_catalog_json: TranslationCatalogSource::Supplied("{"),
-            })
-            .is_err()
-        );
-        assert!(
-            TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
-                locale: "en",
-                wasm_catalog_json: TranslationCatalogSource::Bundled,
-            })
-            .is_ok()
         );
     }
 
@@ -722,6 +559,10 @@ mod tests {
         assert_eq!(AppLocale::parse_app_locale("ru"), AppLocale::Russian);
         assert_eq!(AppLocale::parse_app_locale("en-US"), AppLocale::Unsupported);
         assert_eq!(AppLocale::parse_app_locale(" de "), AppLocale::Unsupported);
+        assert_eq!(
+            SupportedAppLocale::try_from(AppLocale::Unsupported),
+            Err(AppLocaleError::Unsupported)
+        );
     }
 
     #[test]
@@ -759,32 +600,22 @@ mod tests {
             "en"
         );
     }
+
     #[test]
-    fn heterogeneous_catalog_merge_preserves_unrelated_translation_nodes() -> serde_json::Result<()>
-    {
-        let merged = TranslationCatalog::merge_translation_catalogs(
-            MergeTranslationCatalogsRequest {
-                base_json: r#"{"custom":{"text":"kept","array":[1,true,null]},"number":1,"flag":false,"empty":null,"replace":{"old":"value"}}"#,
-                overlay_json: r#"{"custom":{"added":"new"},"number":2,"flag":true,"replace":["replacement"],"text":"visible"}"#,
-            },
+    fn only_text_leaves_are_messages_in_a_heterogeneous_catalog() -> serde_json::Result<()> {
+        let catalog = TranslationCatalog::parse(
+            r#"{"custom":{"text":"kept","array":[1,true,null]},"number":2,"flag":true,"empty":null,"replace":["replacement"]}"#,
         )?;
-        let catalog = TranslationCatalog::parse(&merged)?;
         assert_eq!(
             catalog.lookup_dynamic("custom.text"),
             TranslationLookup::Found("kept".to_owned())
         );
-        assert_eq!(
-            catalog.lookup_dynamic("custom.added"),
-            TranslationLookup::Found("new".to_owned())
-        );
         for key in ["number", "flag", "empty", "replace", "custom.array"] {
             assert_eq!(catalog.lookup_dynamic(key), TranslationLookup::Missing);
         }
-        // The exact wire round trip proves non-text nodes were preserved,
-        // rather than merely ignored by lookup.
         assert_eq!(
             serde_json::to_string(&catalog)?,
-            r#"{"custom":{"added":"new","array":[1,true,null],"text":"kept"},"empty":null,"flag":true,"number":2,"replace":["replacement"],"text":"visible"}"#
+            r#"{"custom":{"array":[1,true,null],"text":"kept"},"empty":null,"flag":true,"number":2,"replace":["replacement"]}"#
         );
         Ok(())
     }

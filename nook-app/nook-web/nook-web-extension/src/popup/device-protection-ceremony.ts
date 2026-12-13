@@ -8,9 +8,7 @@ import {
   type ExtensionSessionDeviceWire,
 } from '../lib/nook-wasm'
 import {
-  failure_report,
   passkey_failure_report,
-  type FailureReportRequest,
   type MessageKey,
   type NookFailure,
   type PasskeyAction,
@@ -24,25 +22,13 @@ import { DeviceActionFollowUp } from './popup-app-state'
 
 /**
  * The extension's device-protection ceremony: set up its key with an
- * existing passkey (the default), a new passkey (explicit) or a PIN, and
- * unlock it again. The Nook tab and the side panel render this one
- * ceremony; each surface only frames it.
+ * existing or new passkey.
+ * The Nook tab and side panel render the same ceremony.
  */
 export enum DeviceProtectionStage {
   /** No key yet: authenticate with an existing passkey or create one. */
   Setup = 'setup',
-  /** Passkeys cannot protect this browser: a PIN or passphrase does. */
-  PinSetup = 'pin-setup',
-  PinUnlock = 'pin-unlock',
   PasskeyUnlock = 'passkey-unlock',
-}
-
-/** Which kind of key the stage sets up or unlocks. */
-export enum DeviceProtectionKeyKind {
-  /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  Passkey = 'passkey',
-  /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  Pin = 'pin',
 }
 
 /** Whether the stage creates the key or opens an existing one. */
@@ -56,23 +42,23 @@ export enum DeviceProtectionPhase {
 export enum DeviceProtectionPurposeKind {
   /** The key that unlocks this extension. */
   ExtensionKey = 'extension-key',
-  /** A further key, for the next identity this extension connects. */
-  IdentityKey = 'identity-key',
+  /** A further key, for the next keyring this extension connects. */
+  KeyringKey = 'keyring-key',
 }
 
-export enum IdentityKeyCancelOutcome {
+export enum KeyringKeyCancelOutcome {
   Cancelled = 'cancelled',
   Failed = 'failed',
 }
 
-export type IdentityKeyCancel = () => Promise<IdentityKeyCancelOutcome>
+export type KeyringKeyCancel = () => Promise<KeyringKeyCancelOutcome>
 
 export type DeviceProtectionPurpose =
   | { readonly kind: DeviceProtectionPurposeKind.ExtensionKey }
   | {
-      readonly kind: DeviceProtectionPurposeKind.IdentityKey
-      /** Drop the identity staged for this key. */
-      readonly cancel: IdentityKeyCancel
+      readonly kind: DeviceProtectionPurposeKind.KeyringKey
+      /** Drop the keyring staged for this key. */
+      readonly cancel: KeyringKeyCancel
     }
 
 /** A key that was just set up or unlocked, and what the host does next. */
@@ -94,12 +80,7 @@ export class DeviceProtectionStageMap {
   static from(status: DeviceProtectionStatus): DeviceProtectionStage {
     switch (status) {
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
         return DeviceProtectionStage.Setup
-      case DeviceProtectionStatus.PinSetup:
-        return DeviceProtectionStage.PinSetup
-      case DeviceProtectionStatus.Pin:
-        return DeviceProtectionStage.PinUnlock
       // A status the ceremony cannot set up asks for the connected passkey,
       // as the Nook tab always did; the side panel shows its failure view
       // for those before the ceremony mounts.
@@ -112,50 +93,24 @@ export class DeviceProtectionStageMap {
     }
   }
 
-  static noticePlace(
-    stage: DeviceProtectionStage,
-  ): DeviceProtectionNoticePlace {
-    switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-      case DeviceProtectionStage.PinUnlock:
-        return DeviceProtectionNoticePlace.InForm
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PasskeyUnlock:
-        return DeviceProtectionNoticePlace.AfterControls
-    }
-  }
-
-  static keyKind(stage: DeviceProtectionStage): DeviceProtectionKeyKind {
-    switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-      case DeviceProtectionStage.PinUnlock:
-        return DeviceProtectionKeyKind.Pin
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PasskeyUnlock:
-        return DeviceProtectionKeyKind.Passkey
-    }
-  }
-
   static phase(stage: DeviceProtectionStage): DeviceProtectionPhase {
     switch (stage) {
       case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PinSetup:
         return DeviceProtectionPhase.Setup
-      case DeviceProtectionStage.PinUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
         return DeviceProtectionPhase.Unlock
     }
   }
 
   /** Setup starts by authenticating with an existing passkey; a further
-   * identity's key is always a new one. */
+   * keyring's key is always a new one. */
   static initialWorkflow(
     purpose: DeviceProtectionPurposeKind,
   ): DeviceProtectionSetupWorkflow {
     switch (purpose) {
       case DeviceProtectionPurposeKind.ExtensionKey:
         return DeviceProtectionSetupWorkflow.Authenticate
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return DeviceProtectionSetupWorkflow.Create
     }
   }
@@ -167,22 +122,13 @@ export class DeviceProtectionCopy {
 
   static title(request: DeviceProtectionCopyRequest): I18nKey {
     const { stage, purpose, workflow } = request
-    switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-        return I18N_KEYS.ExtensionDeviceSetupPinSetupTitle
-      case DeviceProtectionStage.Setup:
-      case DeviceProtectionStage.PinUnlock:
-      case DeviceProtectionStage.PasskeyUnlock:
-        break
-    }
     switch (purpose) {
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return I18N_KEYS.ExtensionDeviceSetupIdentityKeyTitle
       case DeviceProtectionPurposeKind.ExtensionKey:
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.PinUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockTitle
       case DeviceProtectionStage.Setup:
@@ -193,16 +139,12 @@ export class DeviceProtectionCopy {
   static description(request: DeviceProtectionCopyRequest): I18nKey {
     const { stage, purpose, workflow } = request
     switch (purpose) {
-      case DeviceProtectionPurposeKind.IdentityKey:
+      case DeviceProtectionPurposeKind.KeyringKey:
         return I18N_KEYS.ExtensionDeviceSetupIdentityKeyDescription
       case DeviceProtectionPurposeKind.ExtensionKey:
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.PinSetup:
-        return I18N_KEYS.ExtensionDeviceSetupPinSetupDescription
-      case DeviceProtectionStage.PinUnlock:
-        return I18N_KEYS.ExtensionDeviceSetupPinUnlockDescription
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockDescription
       case DeviceProtectionStage.Setup:
@@ -236,8 +178,6 @@ export class DeviceProtectionCopy {
 }
 
 export enum DeviceProtectionFailureKind {
-  /** Passkeys cannot protect this browser: offer the PIN instead. */
-  PinFallback = 'pin-fallback',
   /** Stay on the stage and say why. */
   Message = 'message',
   /** The browser closed the passkey prompt or found nothing to offer:
@@ -245,17 +185,10 @@ export enum DeviceProtectionFailureKind {
   NotAllowed = 'not-allowed',
 }
 
-export type DeviceProtectionFailure =
-  | {
-      readonly kind: DeviceProtectionFailureKind.PinFallback
-      readonly notice: MessageKey
-    }
-  | {
-      readonly kind:
-        | DeviceProtectionFailureKind.Message
-        | DeviceProtectionFailureKind.NotAllowed
-      readonly message: MessageKey
-    }
+export type DeviceProtectionFailure = {
+  readonly kind: DeviceProtectionFailureKind
+  readonly message: MessageKey
+}
 
 /** What a passkey step does when the browser did not let it finish. */
 export enum PasskeyNotAllowedReaction {
@@ -348,24 +281,12 @@ export class DeviceProtectionFocus {
   }
 }
 
-/** Where a stage shows its message: a PIN form shows it by its field,
- * above the button; a passkey stage under its controls. */
-export enum DeviceProtectionNoticePlace {
-  InForm = 'in-form',
-  AfterControls = 'after-controls',
-}
-
-export enum PinProtectionOperation {
-  Setup = 'pinSetup',
-  Unlock = 'pinUnlock',
-}
-
 export type DeviceProtectionFailureRequest = {
   readonly reported: NookFailure | SessionOperationFailure
-  readonly operation: PasskeyAction | PinProtectionOperation
+  readonly operation: PasskeyAction
 }
 
-/** The UI owns its step. Only Rust decides which passkey failures offer a PIN. */
+/** The UI owns its step. Rust selects the localized failure message. */
 export class DeviceProtectionFailureMap {
   private constructor() {}
 
@@ -396,51 +317,23 @@ export class DeviceProtectionFailureMap {
       case true:
         failure = reported
     }
-    switch (operation) {
-      case PinProtectionOperation.Setup:
-      case PinProtectionOperation.Unlock: {
-        const keys = {
-          [PinProtectionOperation.Setup]:
-            I18N_KEYS.DeviceProtectionPinSetupFailed,
-          [PinProtectionOperation.Unlock]:
-            I18N_KEYS.DeviceProtectionPinUnlockFailed,
+    const request: PasskeyFailureRequest = {
+      action: operation,
+      hostname: new URL(import.meta.url).hostname,
+      failure,
+    }
+    const report = passkey_failure_report(request)
+    switch (report.disposition) {
+      case 'notAllowed':
+        return {
+          kind: DeviceProtectionFailureKind.NotAllowed,
+          message: report.messageKey,
         }
-        const request: FailureReportRequest = {
-          operation: keys[operation],
-          failure,
-        }
+      case 'unchanged':
         return {
           kind: DeviceProtectionFailureKind.Message,
-          message: failure_report(request).messageKey,
+          message: report.messageKey,
         }
-      }
-      case 'create':
-      case 'recover':
-      case 'unlock': {
-        const request: PasskeyFailureRequest = {
-          action: operation,
-          hostname: new URL(import.meta.url).hostname,
-          failure,
-        }
-        const report = passkey_failure_report(request)
-        switch (report.disposition) {
-          case 'offerPin':
-            return {
-              kind: DeviceProtectionFailureKind.PinFallback,
-              notice: report.messageKey,
-            }
-          case 'notAllowed':
-            return {
-              kind: DeviceProtectionFailureKind.NotAllowed,
-              message: report.messageKey,
-            }
-          case 'unchanged':
-            return {
-              kind: DeviceProtectionFailureKind.Message,
-              message: report.messageKey,
-            }
-        }
-      }
     }
   }
 }

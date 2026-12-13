@@ -27,6 +27,7 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -41,6 +42,7 @@ dependencies = [
  "ctr",
  "ctutils",
  "ghash",
+ "zeroize",
 ]
 
 [[package]]
@@ -354,6 +356,7 @@ dependencies = [
  "bitcoin_hashes",
  "serde",
  "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -1209,6 +1212,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
+ "zeroize",
 ]
 
 [[package]]
@@ -2026,6 +2030,13 @@ dependencies = [
 [[package]]
 name = "nook-app-common"
 version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "strum",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "nook-auth2"
@@ -2046,10 +2057,10 @@ dependencies = [
  "nook-i18n",
  "pbkdf2",
  "percent-encoding",
+ "secrecy",
  "semver",
  "serde",
  "serde_json",
- "serde_yaml",
  "sha2",
  "strum",
  "thiserror 2.0.21",
@@ -2082,6 +2093,7 @@ dependencies = [
  "nook-i18n",
  "percent-encoding",
  "proptest",
+ "secrecy",
  "serde",
  "serde_json",
  "strum",
@@ -2148,6 +2160,7 @@ dependencies = [
  "rand_core",
  "rmp-serde",
  "rust-embed",
+ "secrecy",
  "semver",
  "serde",
  "serde_json",
@@ -2187,17 +2200,21 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tsify",
+ "url",
  "wasm-bindgen",
+ "zeroize",
 ]
 
 [[package]]
 name = "nook-i18n"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "flate2",
  "serde",
  "serde_json",
  "strum",
+ "thiserror 2.0.21",
  "tsify",
  "wasm-bindgen",
 ]
@@ -2238,9 +2255,11 @@ dependencies = [
  "passkey-types",
  "reqwest",
  "rexie",
+ "secrecy",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "strum",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -2264,6 +2283,7 @@ dependencies = [
  "nook-companion-wasm",
  "nook-core",
  "nook-wasm",
+ "secrecy",
  "serde_json",
 ]
 
@@ -2507,6 +2527,7 @@ dependencies = [
  "cpubits",
  "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -2969,6 +2990,7 @@ version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
 dependencies = [
+ "serde",
  "zeroize",
 ]
 
@@ -4210,6 +4232,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

@@ -12,10 +12,11 @@ use nook_companion_core::{
 use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AuthEnvelopes, AuthProvidersSnapshot, DeviceIdentity, EventId, EventStorageBytes,
-    SigningIdentity, StoreId, SymmetricKey, VaultApplication, VaultType,
+    AppKey, AuthEnvelopes, AuthProvidersSnapshot, EventId, EventStorageBytes, StoreId,
+    SymmetricKey, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
+#[cfg(test)]
 use zeroize::Zeroizing;
 
 mod storage;
@@ -74,14 +75,12 @@ impl PairingActivationStorageAdmission<'_> {
         .validate()?;
         let mut role_keys = Vec::with_capacity(2);
         for envelope in [&self.envelopes.secrets_key, &self.envelopes.members_key] {
-            let plaintext = Zeroizing::new(
-                identity
-                    .open_utf8(envelope)
-                    .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?,
-            );
-            let key = SymmetricKey::parse(&plaintext)
+            let plaintext = identity
+                .open_utf8(envelope)
                 .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
-            role_keys.push(Zeroizing::new(key.into_inner()));
+            let key = SymmetricKey::parse(plaintext.as_str())
+                .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
+            role_keys.push(key);
         }
         let Some([secrets_key, members_key]) = role_keys.as_slice().first_chunk::<2>() else {
             return Err(CompanionPairingCandidateFailure::EventAuthorization);
@@ -237,7 +236,7 @@ struct CurrentActivationBinding<'a> {
 }
 
 impl CurrentActivationBinding<'_> {
-    fn validate(&self) -> Result<DeviceIdentity, CompanionPairingCandidateFailure> {
+    fn validate(&self) -> Result<AppKey, CompanionPairingCandidateFailure> {
         self.approval
             .revalidate_at(self.observed_at)
             .map_err(|error| match error {
@@ -271,12 +270,12 @@ impl CurrentActivationBinding<'_> {
             .manager
             .device_identity()
             .map_err(|_| CompanionPairingCandidateFailure::ManagerBinding)?;
-        let signing = SigningIdentity::from_seed_hex_stored(&self.manager.event_log.signing_seed)
-            .map_err(|_| CompanionPairingCandidateFailure::ManagerBinding)?;
+        let signing = &self.manager.event_log.signing_public_key;
         let installation = &self.approval.request.installation;
-        if identity.device_id().as_str() != installation.app_id
+        if identity.app_id().as_str() != installation.app_id
             || identity.public_key().as_str() != installation.encryption_public_key
-            || signing.public_key().as_str() != installation.signing_public_key
+            || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
+            || signing.as_str() != installation.signing_public_key
         {
             return Err(CompanionPairingCandidateFailure::ManagerBinding);
         }
@@ -323,6 +322,10 @@ impl NookPreparedCompanionPairingActivation {
             .0
             .into_iter()
             .map(|record| {
+                record
+                    .event
+                    .validate_encrypted_payloads()
+                    .map_err(|_| CompanionPairingCandidateFailure::Integrity)?;
                 Ok(PairingActivationEvent {
                     event_id: EventId::parse(&record.event_id)
                         .map_err(|_| CompanionPairingCandidateFailure::Integrity)?,
@@ -376,7 +379,7 @@ impl NookPreparedCompanionPairingActivation {
 mod tests {
     use super::super::tests::ActivationFixture;
     use super::*;
-    use nook_core::{ActiveVaultScope, DeviceIdentity, VaultKeys};
+    use nook_core::{ActiveVaultScope, AppKey, VaultKeys};
     use std::{cell::RefCell, collections::VecDeque};
 
     pub(super) struct DeterministicClock {
@@ -416,7 +419,7 @@ mod tests {
         Application,
         Store,
         VaultName,
-        Identity,
+        Keyring,
     }
 
     impl CandidateFixture {
@@ -425,7 +428,7 @@ mod tests {
                 capability,
                 records,
                 manager,
-                identity: _,
+                ..
             } = ActivationFixture::new()?;
             let prepared = capability
                 .prepare_with_event_log(records)
@@ -475,7 +478,7 @@ mod tests {
                 ManagerBindingScenario::Application,
                 ManagerBindingScenario::Store,
                 ManagerBindingScenario::VaultName,
-                ManagerBindingScenario::Identity,
+                ManagerBindingScenario::Keyring,
             ] {
                 let mut fixture = Self::new()?;
                 match scenario {
@@ -488,9 +491,9 @@ mod tests {
                     ManagerBindingScenario::VaultName => {
                         fixture.manager.vault.vault_name = VaultNameState::Unnamed;
                     }
-                    ManagerBindingScenario::Identity => {
+                    ManagerBindingScenario::Keyring => {
                         fixture.manager.device.identity_private_key =
-                            DeviceIdentity::generate()?.secret_string().into_inner();
+                            AppKey::generate()?.secret_string().into_inner().into();
                     }
                 }
                 assert!(matches!(
@@ -613,11 +616,11 @@ mod tests {
     }
 
     #[test]
-    fn event_dek_envelopes_must_open_for_current_identity() -> anyhow::Result<()> {
+    fn event_dek_envelopes_must_open_for_current_keyring() -> anyhow::Result<()> {
         let fixture = CandidateFixture::new()?;
         let manager = &fixture.manager;
         let mut prepared = fixture.prepared;
-        let other = DeviceIdentity::generate()?;
+        let other = AppKey::generate()?;
         prepared.envelopes.secrets_key = other
             .public_key()
             .seal_bytes(VaultKeys::generate()?.secrets_key.as_str().as_bytes())?;
@@ -630,9 +633,8 @@ mod tests {
         ));
         let mut fixture = CandidateFixture::new()?;
         let identity = fixture.manager.device_identity()?;
-        let secrets_key =
-            Zeroizing::new(identity.open_utf8(&fixture.prepared.envelopes.secrets_key)?);
-        let same_key = Zeroizing::new(secrets_key.to_ascii_uppercase());
+        let secrets_key = identity.open_utf8(&fixture.prepared.envelopes.secrets_key)?;
+        let same_key = Zeroizing::new(secrets_key.as_str().to_ascii_uppercase());
         fixture.prepared.envelopes.members_key =
             identity.public_key().seal_bytes(same_key.as_bytes())?;
         assert!(matches!(

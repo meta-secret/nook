@@ -1,7 +1,7 @@
 <!--
 One site-bound secret for This site, as Rust presented it: a type icon, its
 type label, its title, and "account · saved host"; its section header names
-the identity and vault. The row itself is not a control. A Login offers Fill
+the keyring and vault. The row itself is not a control. A Login offers Fill
 and an Authenticator Fill code; both send only the item's opaque id, and the
 service worker fills the active tab without submitting. Passkeys and API keys
 are shown for reference only.

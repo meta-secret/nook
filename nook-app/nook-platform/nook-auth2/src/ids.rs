@@ -29,8 +29,7 @@ impl TryFrom<String> for CompactToken {
 }
 
 impl CompactToken {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let token = raw.trim();
+    pub fn parse(token: &str) -> ValidationResult<Self> {
         if !Self::is_valid(token) {
             return Err(ValidationError::StoreIdInvalid);
         }
@@ -69,8 +68,6 @@ impl AsRef<str> for CompactToken {
 }
 
 /// Short app-key fingerprint (16 hex chars — first 8 bytes of SHA256).
-///
-/// Historical name was `DeviceId`. New code must use [`AppId`].
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
 )]
@@ -85,13 +82,8 @@ impl TryFrom<String> for AppId {
     }
 }
 
-/// Migration alias for [`AppId`].
-#[tsify::declare]
-pub type DeviceId = AppId;
-
 impl AppId {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let id = raw.trim();
+    pub fn parse(id: &str) -> ValidationResult<Self> {
         if !Self::is_valid(id) {
             return Err(ValidationError::DeviceIdInvalid);
         }
@@ -166,11 +158,10 @@ impl StoreId {
     }
 
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let trimmed = raw.trim();
-        match trimmed.strip_prefix(STORE_ID_PREFIX) {
-            Some(token) => Self::from_raw_token(token),
-            None => Self::from_raw_token(trimmed),
-        }
+        let token = raw
+            .strip_prefix(STORE_ID_PREFIX)
+            .ok_or(ValidationError::StoreIdInvalid)?;
+        Self::from_raw_token(token)
     }
 
     pub fn generate() -> MultiDeviceResult<Self> {
@@ -200,7 +191,7 @@ impl AsRef<str> for StoreId {
     }
 }
 
-/// On-disk secret label — prefixed compact id or legacy human label (e.g. `github.com`).
+/// On-disk secret ID or one of the metadata keys sharing the signed row format.
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
 )]
@@ -211,28 +202,33 @@ pub struct SecretId(String);
 impl TryFrom<String> for SecretId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        // Persisted row labels also include auth/join/member and historical user
-        // labels. Public secret-ID input still uses the stricter `parse` API.
-        if value.trim().is_empty() {
-            return Err(ValidationError::SecretIdRequired);
+        if AuthKeyId::is_valid(&value)
+            || AppId::is_valid(&value)
+            || value
+                .strip_prefix(crate::MEMBER_RECORD_PREFIX)
+                .is_some_and(AuthKeyId::is_valid)
+            || value
+                .strip_prefix(crate::SENTINEL_SHARE_RECORD_PREFIX)
+                .is_some_and(AppId::is_valid)
+        {
+            return Ok(Self(value));
         }
-        Ok(Self(value))
+        Self::parse(&value)
     }
 }
 
 impl SecretId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
+        if raw.trim().is_empty() {
             return Err(ValidationError::SecretIdRequired);
         }
-        let token = trimmed
+        let token = raw
             .strip_prefix(SECRET_ID_PREFIX)
             .ok_or(ValidationError::SecretIdInvalid)?;
         if !CompactToken::is_valid(token) {
             return Err(ValidationError::SecretIdInvalid);
         }
-        if AppId::parse(token).is_ok() || AuthKeyId::is_valid(trimmed) {
+        if AppId::parse(token).is_ok() || AuthKeyId::is_valid(raw) {
             return Err(ValidationError::SecretIdReserved);
         }
         Ok(Self(format!("{SECRET_ID_PREFIX}{token}")))
@@ -296,8 +292,7 @@ impl TryFrom<String> for AuthKeyId {
 
 impl AuthKeyId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let trimmed = raw.trim();
-        let digest = Self::digest_from(trimmed)?;
+        let digest = Self::digest_from(raw)?;
         Self::from_digest_hex(digest)
     }
 
@@ -377,7 +372,7 @@ mod tests {
         assert!(CompactToken::parse("too-short").is_err());
         assert!(CompactToken::parse("has/slash11").is_err());
 
-        let device_id = DeviceId::parse(DEVICE_ID)?;
+        let device_id = AppId::parse(DEVICE_ID)?;
         assert_eq!(device_id.as_str(), DEVICE_ID);
         assert_eq!(device_id.as_ref(), DEVICE_ID);
         assert_eq!(device_id.to_string(), DEVICE_ID);
@@ -388,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn store_ids_normalize_tokens_and_reject_reserved_device_ids() -> anyhow::Result<()> {
+    fn store_ids_require_prefixed_input_and_reject_reserved_app_ids() -> anyhow::Result<()> {
         let token = CompactToken::parse(TOKEN)?;
         let store = StoreId::from_token(&token);
         assert_eq!(store.as_str(), "store_Abcdef_1234");
@@ -397,8 +392,8 @@ mod tests {
         assert_eq!(store.clone().into_inner(), store.as_str());
 
         assert_eq!(StoreId::from_raw_token(TOKEN)?, store);
-        assert_eq!(StoreId::parse(TOKEN)?, store);
-        assert_eq!(StoreId::parse(" store_Abcdef_1234 ")?, store);
+        assert!(StoreId::parse(TOKEN).is_err());
+        assert!(StoreId::parse(" store_Abcdef_1234 ").is_err());
         assert_eq!(StoreId::parse(store.as_str())?, store);
         assert!(StoreId::from_raw_token(DEVICE_ID).is_err());
         assert!(StoreId::parse("store_not-valid!").is_err());
@@ -417,8 +412,8 @@ mod tests {
 
         assert_eq!(AuthKeyId::from_digest_hex(DIGEST)?, auth);
         assert!(AuthKeyId::parse(DIGEST).is_err());
-        assert_eq!(AuthKeyId::parse(&format!(" key_{DIGEST} "))?, auth);
-        assert_eq!(auth.digest()?, DIGEST);
+        assert_eq!(AuthKeyId::parse(auth.as_str())?, auth);
+        assert!(AuthKeyId::parse(&format!(" key_{DIGEST} ")).is_err());
         assert!(AuthKeyId::digest_from(DIGEST).is_err());
         assert!(AuthKeyId::is_valid(auth.as_str()));
         assert!(AuthKeyId::from_digest_hex("not-hex").is_err());
@@ -439,7 +434,27 @@ mod tests {
         assert!(SecretId::parse("pass_Abcdef_1234").is_err());
         assert!(SecretId::parse(TOKEN).is_err());
         assert!(SecretId::parse("github.com").is_err());
-        assert_eq!(SecretId::from_vault_record("auth:key").as_str(), "auth:key");
+        for invalid in [
+            "github.com",
+            "auth:key",
+            "secret_wrong",
+            "member:abcd",
+            "sentinel_share:bad",
+            " secret_Abcdef_1234 ",
+        ] {
+            assert!(SecretId::try_from(invalid.to_owned()).is_err());
+        }
+        let auth = AuthKeyId::from_digest_hex(DIGEST)?;
+        let app = AppId::parse(DEVICE_ID)?;
+        for current in [
+            secret.to_string(),
+            auth.to_string(),
+            app.to_string(),
+            auth.member_record_key(),
+            AppId::sentinel_share_record_key(&app),
+        ] {
+            assert_eq!(SecretId::try_from(current.clone())?.as_str(), current);
+        }
         assert!(SecretId::parse("").is_err());
         assert!(SecretId::parse(DEVICE_ID).is_err());
         assert!(SecretId::parse(DIGEST).is_err());

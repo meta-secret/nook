@@ -6,6 +6,7 @@
 
 //! Handle registry and bound browser operations for local-folder transport.
 use super::{NookLocalFolderConfig, OpenedLocalFolder};
+use crate::NookDatabase;
 use crate::NookError;
 use js_sys::{Boolean, Date, Function, JsString, Math, Object, Promise, Reflect};
 use nook_core::BrowserFailure;
@@ -218,7 +219,6 @@ impl LocalFolderHandles {
 
 impl LocalFolderHandles {
     pub(crate) async fn clear(&self) -> Result<(), NookError> {
-        self.memory.borrow_mut().clear();
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
@@ -231,9 +231,14 @@ impl LocalFolderHandles {
             .clear()
             .await
             .map_err(|e| NookError::IndexedDb(format!("Local folder clear error: {e:?}")))?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("Local folder clear completion error: {e:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("Local folder clear completion error: {e:?}"))
+            })?;
+        self.memory.borrow_mut().clear();
         Ok(())
     }
 }
@@ -241,10 +246,6 @@ impl LocalFolderHandles {
 impl LocalFolderHandles {
     async fn store(&self, registration: FolderRegistration<'_>) -> Result<(), NookError> {
         let FolderRegistration { handle_id, handle } = registration;
-        self.memory
-            .borrow_mut()
-            .insert(handle_id.to_owned(), handle.clone());
-
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
@@ -264,9 +265,16 @@ impl LocalFolderHandles {
             .put(&row, None)
             .await
             .map_err(|e| NookError::IndexedDb(format!("Local folder handle put error: {e:?}")))?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
+            })?;
+        self.memory
+            .borrow_mut()
+            .insert(handle_id.to_owned(), handle);
         Ok(())
     }
 }
@@ -313,8 +321,6 @@ impl LocalFolderHandles {
         if handle_id.trim().is_empty() {
             return Ok(());
         }
-        self.memory.borrow_mut().remove(&handle_id);
-
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
@@ -323,14 +329,19 @@ impl LocalFolderHandles {
             .store(STORE_NAME)
             .map_err(|e| NookError::IndexedDb(format!("Local folder store error: {e:?}")))?;
         store
-            .delete(JsString::from(handle_id).into())
+            .delete(JsString::from(handle_id.as_str()).into())
             .await
             .map_err(|e| {
                 NookError::IndexedDb(format!("Local folder handle delete error: {e:?}"))
             })?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
+            })?;
+        self.memory.borrow_mut().remove(&handle_id);
         Ok(())
     }
 }
@@ -345,6 +356,14 @@ impl NookLocalFolderConfig {
             )
         })
     }
+}
+
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum FolderPermission {
+    Granted,
+    Prompt,
+    Denied,
 }
 
 impl FolderObject<'_> {
@@ -367,7 +386,10 @@ impl FolderObject<'_> {
         .resolve("queryPermission failed")
         .await?
         .as_string();
-        if current.as_deref().is_none_or(|state| state == "granted") {
+        if current
+            .as_deref()
+            .is_none_or(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
+        {
             return Ok(());
         }
 
@@ -390,7 +412,10 @@ impl FolderObject<'_> {
         .resolve("requestPermission failed")
         .await?
         .as_string();
-        if requested.as_deref() != Some("granted") {
+        if !requested
+            .as_deref()
+            .is_some_and(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
+        {
             return Err(NookError::Database(
                 "Folder permission was not granted.".to_owned(),
             ));
@@ -508,7 +533,7 @@ mod private_folders {
     use super::super::LocalFolderEventWrite;
     use super::{FolderRegistration, LocalFolderHandles};
     use js_sys::{Boolean, Function, JsString, Object, Promise, Reflect};
-    use nook_core::{EventId, EventStorageBytes, IdentityId, PlacedNamespace};
+    use nook_core::{EventId, EventStorageBytes, KeyringId, PlacedNamespace};
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
@@ -559,12 +584,12 @@ mod private_folders {
             Ok(())
         }
 
-        /// Put an identity's control log into a registered folder, as a device
-        /// of the identity syncing there does.
-        pub(crate) async fn write_identity_log(
+        /// Put a keyring's control log into a registered folder, as a device
+        /// of the keyring syncing there does.
+        pub(crate) async fn write_keyring_log(
             &self,
             handle_id: &str,
-            identity_id: &IdentityId,
+            keyring_id: &KeyringId,
             events: &[(EventId, EventStorageBytes)],
         ) -> anyhow::Result<()> {
             let records = events
@@ -578,10 +603,7 @@ mod private_folders {
                 .collect::<anyhow::Result<Vec<_>>>()?;
             self.open_folder(handle_id)
                 .await?
-                .write_events(
-                    &PlacedNamespace::identity_log(identity_id.clone()),
-                    &records,
-                )
+                .write_events(&PlacedNamespace::keyring_log(keyring_id.clone()), &records)
                 .await?;
             Ok(())
         }
@@ -736,8 +758,7 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn registry_roundtrip_and_failed_persistence_keep_memory_first_order()
-    -> anyhow::Result<()> {
+    async fn registry_only_reopens_committed_handles_after_failed_writes() -> anyhow::Result<()> {
         let registry = LocalFolderHandles {
             memory: Rc::new(RefCell::new(HashMap::new())),
         };
@@ -765,27 +786,54 @@ mod tests {
             method: "queryPermission",
             value: Object::new(),
         })?;
-        match registry
-            .store(FolderRegistration {
-                handle_id,
-                handle: uncloneable.handle.clone(),
-            })
-            .await
-        {
-            Err(NookError::IndexedDb(message)) => {
-                assert!(message.starts_with("Local folder handle put error:"));
-            }
-            Err(error) => return Err(error.into()),
-            Ok(()) => anyhow::bail!("a function-bearing object must not be structured-cloned"),
-        }
-        assert!(registry.memory.borrow().contains_key(handle_id));
-        registry.remove(handle_id.to_owned()).await?;
+        let unregistered = "folder_failed_registration";
+        let original = Object::new();
+        Reflect::set(
+            &original,
+            &JsString::from("name"),
+            &JsString::from("original"),
+        )
+        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture name"))?;
         registry
             .store(FolderRegistration {
                 handle_id,
-                handle: Object::new(),
+                handle: original,
             })
             .await?;
+        for target in [unregistered, handle_id] {
+            match registry
+                .store(FolderRegistration {
+                    handle_id: target,
+                    handle: uncloneable.handle.clone(),
+                })
+                .await
+            {
+                Err(NookError::IndexedDb(message)) => {
+                    assert!(message.starts_with("Local folder handle put error:"));
+                }
+                Err(error) => return Err(error.into()),
+                Ok(()) => anyhow::bail!("a function-bearing object must not be structured-cloned"),
+            }
+        }
+        assert!(!registry.memory.borrow().contains_key(unregistered));
+        assert!(registry.memory.borrow().contains_key(handle_id));
+        let restarted = LocalFolderHandles {
+            memory: Rc::new(RefCell::new(HashMap::new())),
+        };
+        for current in [&registry, &restarted] {
+            assert!(matches!(
+                current.load(unregistered).await?,
+                SavedFolderHandle::Unregistered
+            ));
+            let reopened = current.open_folder(handle_id).await?;
+            assert_eq!(
+                FolderObject::new(&reopened.root)
+                    .property("name")?
+                    .as_string()
+                    .as_deref(),
+                Some("original")
+            );
+        }
         registry.clear().await?;
         assert!(registry.memory.borrow().is_empty());
         assert!(matches!(

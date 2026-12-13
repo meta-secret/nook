@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { err, ok } from 'neverthrow'
@@ -9,9 +10,9 @@ import {
 import type {
   CredentialCheckReport,
   ProviderDraft,
-  IdentityControlSnapshot,
+  KeyringControlSnapshot,
   NookGoogleDriveVaultListing,
-  ProviderListedIdentity,
+  ProviderListedKeyring,
 } from '$app-wasm'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -27,16 +28,16 @@ import type { OAuthProviderDraft } from '$lib/vault/provider-draft-reads'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { AccessCheckActions } from '$lib/vault/access-check'
 import {
-  IdentityPlanActions,
-  IdentityPlanFailure,
-  IdentityPlanFailureKind,
-  IdentityPlanOutcomeKind,
-  type IdentityPlanOutcome,
-} from '$lib/vault/identity-plan-actions'
+  KeyringPlanActions,
+  KeyringPlanFailure,
+  KeyringPlanFailureKind,
+  KeyringPlanOutcomeKind,
+  type KeyringPlanOutcome,
+} from '$lib/vault/keyring-plan-actions'
 import {
-  IdentityControlViewKind,
-  type IdentityControlView,
-} from '$lib/vault/identity-control.svelte'
+  KeyringControlViewKind,
+  type KeyringControlView,
+} from '$lib/vault/keyring-control.svelte'
 import type { VaultState } from '$lib/vault.svelte'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
@@ -55,7 +56,7 @@ class DecisionButtons {
   static async of(view: DecisionView, decision: string): Promise<HTMLElement> {
     return vi.waitFor(() => {
       const found = view
-        .getAllByTestId('provider-identity-decision')
+        .getAllByTestId('provider-keyring-decision')
         .find((button) => button.dataset.decision === decision)
       if (!found) throw new Error(`no ${decision} decision`)
       return found
@@ -89,11 +90,11 @@ const DRIVE_SOURCE = {
   },
 } as const
 
-/** Adding a sync provider runs with an identity in use. */
-function useIdentity(vault: VaultState): void {
-  const snapshot: IdentityControlSnapshot = {
-    identityId: 'idn_personalide',
-    identityLabel: 'Personal',
+/** Adding a sync provider runs with a keyring in use. */
+function useKeyring(vault: VaultState): void {
+  const snapshot: KeyringControlSnapshot = {
+    keyringId: 'idn_personalide',
+    keyringLabel: 'Personal',
     standing: 'member',
     members: [
       {
@@ -106,17 +107,18 @@ function useIdentity(vault: VaultState): void {
     ],
     devices: [],
     deviceCount: 1,
+    creation: { state: 'Unavailable' },
     extensionOnThisDevice: 'notJoined',
     joinRequests: [],
     vaults: [],
     mounts: [],
     recoveryPassphrases: [],
   }
-  const ready: IdentityControlView = {
-    kind: IdentityControlViewKind.Ready,
+  const ready: KeyringControlView = {
+    kind: KeyringControlViewKind.Ready,
     snapshot,
   }
-  vault.identityControl.view = ready
+  vault.keyringControl.view = ready
   vault.isAuthenticated = true
 }
 
@@ -144,7 +146,7 @@ function renderWizard(draft: OAuthProviderDraft) {
 }
 
 describe('Google Drive provider setup', () => {
-  test('before sign-in, the step draws where the identity goes instead of explaining it', () => {
+  test('before sign-in, the step draws where the keyring goes instead of explaining it', () => {
     const { view, vault } = renderWizard(
       oauthDraft(ProviderDraftFixture.googleDriveAwaitingSignIn()),
     )
@@ -207,7 +209,7 @@ describe('Google Drive provider setup', () => {
     ).toBe(false)
   })
 
-  test('with an identity in use, lists each identity once with its one action', async () => {
+  test('with a keyring in use, lists each keyring once with its one action', async () => {
     listVaults({
       root: 'found',
       listing: {
@@ -215,8 +217,8 @@ describe('Google Drive provider setup', () => {
           {
             ...summary('store_ownvault001', { state: 'syncs' }),
             name: { state: 'named', name: 'Family' },
-            identity: {
-              identityId: 'idn_personalide',
+            keyring: {
+              keyringId: 'idn_personalide',
               shortId: 'personal',
               name: { state: 'named', name: 'Personal' },
               words: ['amber', 'falcon', 'tide'],
@@ -226,25 +228,25 @@ describe('Google Drive provider setup', () => {
           summary('store_othervault1', { state: 'locked' }),
           summary('store_othervault2', { state: 'locked' }),
         ],
-        identities: [],
+        keyrings: [],
       },
     })
     const { view, vault } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
 
     await vi.waitFor(() =>
-      expect(view.getAllByTestId('setup-identity')).toHaveLength(2),
+      expect(view.getAllByTestId('setup-keyring')).toHaveLength(2),
     )
-    const [own, other] = view.getAllByTestId('setup-identity')
+    const [own, other] = view.getAllByTestId('setup-keyring')
     if (!other) throw new Error('the stranger is not listed')
-    // The identity in use has no action of its own: the step's button
+    // The keyring in use has no action of its own: the step's button
     // saves it here.
     expect(own?.dataset.setup).toBe('inUse')
     expect(own?.textContent).toContain('Personal')
     expect(own?.contains(view.getByText('amber-falcon-tide'))).toBe(true)
     expect(
       own
-        ?.querySelector('[data-testid="provider-identity-standing"]')
+        ?.querySelector('[data-testid="provider-keyring-standing"]')
         ?.textContent?.trim(),
     ).toBe(vault.t(I18N_KEYS.FirstRunIdentityInUse))
     // Vaults are linked facts. Only the keyring can be acted on.
@@ -255,7 +257,7 @@ describe('Google Drive provider setup', () => {
     expect(within(other).getAllByText('ripple-canvas-orbit')).toHaveLength(1)
     expect(
       other
-        .querySelector('[data-testid="provider-identity-standing"]')
+        .querySelector('[data-testid="provider-keyring-standing"]')
         ?.textContent?.trim(),
     ).toBe(vault.t(I18N_KEYS.AccessCheckIdentityUnchecked))
     const devices = within(other).getByTestId('provider-keyring-devices')
@@ -270,10 +272,10 @@ describe('Google Drive provider setup', () => {
     ).toContain('store_othervault1')
     // Its one action asks to join it; nothing is planned or decided.
     expect(
-      other.querySelectorAll('[data-testid="setup-identity-join"]'),
+      other.querySelectorAll('[data-testid="setup-keyring-join"]'),
     ).toHaveLength(1)
-    expect(view.queryAllByTestId('provider-identity-decision')).toHaveLength(0)
-    // Or the identity in use is saved there as a new identity.
+    expect(view.queryAllByTestId('provider-keyring-decision')).toHaveLength(0)
+    // Or the keyring in use is saved there as a new keyring.
     expect(view.getAllByTestId('connect-provider-btn')).toHaveLength(1)
     const create = view.getByTestId('connect-provider-btn').textContent
     expect(create).toContain(vault.t(I18N_KEYS.FirstRunSyncCreateTitle))
@@ -285,24 +287,24 @@ describe('Google Drive provider setup', () => {
     )
   })
 
-  test('with an identity in use, asking to join runs at once and lists again', async () => {
+  test('with a keyring in use, asking to join runs at once and lists again', async () => {
     const listed = listVaults({
       root: 'found',
       listing: {
         vaults: [summary('store_othervault1', { state: 'locked' })],
-        identities: [],
+        keyrings: [],
       },
     })
-    const applied: IdentityPlanOutcome = {
-      kind: IdentityPlanOutcomeKind.Applied,
+    const applied: KeyringPlanOutcome = {
+      kind: KeyringPlanOutcomeKind.Applied,
     }
     const run = vi
-      .spyOn(IdentityPlanActions.prototype, 'run')
+      .spyOn(KeyringPlanActions.prototype, 'run')
       .mockResolvedValue(ok(applied))
     const { view, vault, onConnect } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
 
-    await fireEvent.click(await view.findByTestId('setup-identity-join'))
+    await fireEvent.click(await view.findByTestId('setup-keyring-join'))
 
     await vi.waitFor(() => expect(listed).toHaveBeenCalledTimes(2))
     const call = run.mock.calls.at(0)
@@ -312,12 +314,12 @@ describe('Google Drive provider setup', () => {
     expect(request.planned.map((entry) => entry.decision)).toEqual([
       'askToJoin',
     ])
-    // Asking connects nothing: the step's button still saves the identity
+    // Asking connects nothing: the step's button still saves the keyring
     // in use.
     expect(onConnect).not.toHaveBeenCalled()
   })
 
-  test('with an identity in use, a member continues and the provider connects', async () => {
+  test('with a keyring in use, a member continues and the provider connects', async () => {
     listVaults({
       root: 'found',
       listing: {
@@ -325,14 +327,14 @@ describe('Google Drive provider setup', () => {
           joinedSummary('idn_approvedabc', 'approved'),
           joinedSummary('idn_requestedab', 'requested'),
         ],
-        identities: [],
+        keyrings: [],
       },
     })
-    const applied: IdentityPlanOutcome = {
-      kind: IdentityPlanOutcomeKind.Applied,
+    const applied: KeyringPlanOutcome = {
+      kind: KeyringPlanOutcomeKind.Applied,
     }
     const run = vi
-      .spyOn(IdentityPlanActions.prototype, 'run')
+      .spyOn(KeyringPlanActions.prototype, 'run')
       .mockResolvedValue(ok(applied))
     const connect = vi
       .spyOn(VaultOAuthActions.prototype, 'connectGoogleVaultFolder')
@@ -340,28 +342,28 @@ describe('Google Drive provider setup', () => {
         ok({ name: 'Nook', origin: NookDriveRootOrigin.Created }),
       )
     const { view, vault, onConnect } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
 
     await vi.waitFor(() =>
-      expect(view.getAllByTestId('setup-identity')).toHaveLength(2),
+      expect(view.getAllByTestId('setup-keyring')).toHaveLength(2),
     )
-    const [member, asked] = view.getAllByTestId('setup-identity')
-    if (!asked) throw new Error('the asked identity is not listed')
+    const [member, asked] = view.getAllByTestId('setup-keyring')
+    if (!asked) throw new Error('the asked keyring is not listed')
     expect(
       member
-        ?.querySelector('[data-testid="provider-identity-standing"]')
+        ?.querySelector('[data-testid="provider-keyring-standing"]')
         ?.textContent?.trim(),
     ).toBe(vault.t(I18N_KEYS.AccessCheckIdentityJoinApproved))
     expect(
       asked
-        .querySelector('[data-testid="provider-identity-standing"]')
+        .querySelector('[data-testid="provider-keyring-standing"]')
         ?.textContent?.trim(),
     ).toBe(vault.t(I18N_KEYS.AccessCheckIdentityRequested))
     expect(
-      asked.querySelectorAll('[data-testid="setup-identity-check"]'),
+      asked.querySelectorAll('[data-testid="setup-keyring-check"]'),
     ).toHaveLength(1)
 
-    await fireEvent.click(view.getByTestId('setup-identity-continue'))
+    await fireEvent.click(view.getByTestId('setup-keyring-continue'))
 
     await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
     const call = run.mock.calls.at(0)
@@ -369,33 +371,33 @@ describe('Google Drive provider setup', () => {
     const [request] = call
     expect(
       request.planned.map((entry) => [
-        entry.choice.identity.identityId,
+        entry.choice.keyring.keyringId,
         entry.decision,
       ]),
     ).toEqual([['idn_approvedabc', 'finishJoining']])
-    // Bringing the identity here completes the step: Drive connects.
+    // Bringing the keyring here completes the step: Drive connects.
     await vi.waitFor(() => expect(onConnect).toHaveBeenCalledOnce())
     expect(connect).toHaveBeenCalledOnce()
   })
 
-  test('an identity unlocked without a vault is the identity in use there', async () => {
+  test('a keyring unlocked without a vault is the keyring in use there', async () => {
     listVaults({
       root: 'found',
       listing: {
         vaults: [joinedSummary('idn_approvedabc', 'approved')],
-        identities: [],
+        keyrings: [],
       },
     })
     const { view, vault } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
     vault.isAuthenticated = false
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vault.identityPage = WorkspaceSection.Sync
+    vault.keyringPage = WorkspaceSection.Sync
 
     await vi.waitFor(() =>
-      expect(view.getAllByTestId('setup-identity')).toHaveLength(1),
+      expect(view.getAllByTestId('setup-keyring')).toHaveLength(1),
     )
-    expect(view.getByTestId('setup-identity-continue')).toBeTruthy()
+    expect(view.getByTestId('setup-keyring-continue')).toBeTruthy()
     expect(view.getByTestId('connect-provider-btn').textContent).toContain(
       vault.t(I18N_KEYS.FirstRunSyncCreateTitle),
     )
@@ -406,14 +408,14 @@ describe('Google Drive provider setup', () => {
       root: 'found',
       listing: {
         vaults: [summary('store_othervault1', { state: 'locked' })],
-        identities: [],
+        keyrings: [],
       },
     })
-    const applied: IdentityPlanOutcome = {
-      kind: IdentityPlanOutcomeKind.Applied,
+    const applied: KeyringPlanOutcome = {
+      kind: KeyringPlanOutcomeKind.Applied,
     }
     const run = vi
-      .spyOn(IdentityPlanActions.prototype, 'run')
+      .spyOn(KeyringPlanActions.prototype, 'run')
       .mockResolvedValue(ok(applied))
     const { view, vault, onConnect } = renderWizard(signedInDrive())
 
@@ -422,7 +424,7 @@ describe('Google Drive provider setup', () => {
       enLocale.provider_vaults.try_passkey,
     )
     expect(
-      view.getByTestId('provider-identity-standing').textContent?.trim(),
+      view.getByTestId('provider-keyring-standing').textContent?.trim(),
     ).toBe(enLocale.access_check.identity_unchecked)
     const join = view.getByRole('button', {
       name: enLocale.provider_identities.ask_to_join,
@@ -446,19 +448,19 @@ describe('Google Drive provider setup', () => {
       'askToJoin',
     ])
     expect(join.hasAttribute('aria-pressed')).toBe(false)
-    expect(view.queryAllByTestId('provider-identity-plan')).toHaveLength(0)
+    expect(view.queryAllByTestId('provider-keyring-plan')).toHaveLength(0)
     expect(onConnect).not.toHaveBeenCalled()
   })
 
-  test('this browser opens an identity it is a device of without a check', async () => {
+  test('this browser opens a keyring it is a device of without a check', async () => {
     listVaults({
       root: 'found',
       listing: {
         vaults: [
           {
             ...summary('store_ownvault001', { state: 'syncs' }),
-            identity: {
-              identityId: 'idn_personalide',
+            keyring: {
+              keyringId: 'idn_personalide',
               shortId: 'personal',
               name: { state: 'named', name: 'Personal' },
               words: ['amber', 'falcon', 'tide'],
@@ -474,21 +476,21 @@ describe('Google Drive provider setup', () => {
             },
           },
         ],
-        identities: [],
+        keyrings: [],
       },
     })
     const check = vi.spyOn(AccessCheckActions.prototype, 'checkKeyring')
     const { view, vault } = renderWizard(signedInDrive())
 
-    const identity = await view.findByTestId('provider-identity')
-    expect(identity.dataset.standing).toBe('thisBrowser')
+    const keyring = await view.findByTestId('provider-keyring')
+    expect(keyring.dataset.standing).toBe('thisBrowser')
     expect(
-      view.getByTestId('provider-identity-standing').textContent?.trim(),
+      view.getByTestId('provider-keyring-standing').textContent?.trim(),
     ).toBe(vault.t(I18N_KEYS.AccessCheckIdentityThisBrowser))
     // Membership is already known before the user opens the keyring.
-    expect(
-      view.queryAllByTestId('provider-identity-find-passkey'),
-    ).toHaveLength(0)
+    expect(view.queryAllByTestId('provider-keyring-find-passkey')).toHaveLength(
+      0,
+    )
     expect(
       (await DecisionButtons.of(view, 'finishJoining')).textContent?.trim(),
     ).toBe(enLocale.provider_vaults.open_keyring)
@@ -508,20 +510,20 @@ describe('Google Drive provider setup', () => {
       )
       listVaults({
         root: 'found',
-        listing: { vaults: [target], identities: [] },
+        listing: { vaults: [target], keyrings: [] },
       })
       const check = vi.spyOn(AccessCheckActions.prototype, 'checkKeyring')
       const { view } = renderWizard(signedInDrive())
-      const card = within(await view.findByTestId('provider-identity'))
+      const card = within(await view.findByTestId('provider-keyring'))
       expect(
-        card.getByTestId('provider-identity-standing').textContent?.trim(),
+        card.getByTestId('provider-keyring-standing').textContent?.trim(),
       ).toBe(enLocale.first_run.identity_not_member)
       expect(
-        card.queryAllByTestId('provider-identity-find-passkey'),
+        card.queryAllByTestId('provider-keyring-find-passkey'),
       ).toHaveLength(0)
       expect(
         card
-          .getAllByTestId('provider-identity-decision')
+          .getAllByTestId('provider-keyring-decision')
           .map((action) => action.dataset.decision),
       ).toEqual(decisions)
       expect(check).not.toHaveBeenCalled()
@@ -530,13 +532,13 @@ describe('Google Drive provider setup', () => {
 
   test('asking to join keeps the selected Drive account for the new key', async () => {
     const target = joinedSummary('idn_strangerabc', 'deviceKeyNotMember', 0)
-    listVaults({ root: 'found', listing: { vaults: [target], identities: [] } })
+    listVaults({ root: 'found', listing: { vaults: [target], keyrings: [] } })
     const draft = signedInDrive()
     const { view, vault } = renderWizard(draft)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
     await fireEvent.click(await DecisionButtons.of(view, 'askToJoin'))
     await vi.waitFor(() =>
-      expect(vault.identityJoin).toMatchObject({
+      expect(vault.keyringJoin).toMatchObject({
         join: { source: DRIVE_SOURCE, guidedDraft: draft },
       }),
     )
@@ -545,21 +547,22 @@ describe('Google Drive provider setup', () => {
   test('on the recovery screen, finding the passkey offers adding it, and the keyring it adds keeps Drive without opening a vault', async () => {
     const first = summary('store_othervault1', { state: 'unchecked' })
     const second = summary('store_othervault2', { state: 'unchecked' })
-    const listed: ProviderListedIdentity = {
-      identity: {
-        ...first.identity,
+    const listed: ProviderListedKeyring = {
+      keyring: {
+        ...first.keyring,
         name: { state: 'named', name: 'Signed keyring' },
       },
       details: {
-        devices: {
-          state: 'Listed',
-          devices: [
-            { label: 'Office laptop', app_id: '0011223344556677' },
-            { label: '', app_id: '8899aabbccddeeff' },
-          ],
+        site: {
+          state: 'RecordedWithPasskey',
+          origin: 'http://localhost:5173',
+          rp_id: 'localhost',
         },
+        created_at: first.created,
+        devices: { state: 'Locked' },
         vaults: [first, second].map(({ storeId, name }) => ({
           store_id: storeId,
+          site: { state: 'Recorded', origin: 'https://nokey.sh' },
           name,
         })),
       },
@@ -569,18 +572,19 @@ describe('Google Drive provider setup', () => {
       listing: {
         vaults: [first, second].map((entry) => ({
           ...entry,
-          identity: listed.identity,
+          keyring: listed.keyring,
         })),
-        identities: [listed],
+        keyrings: [listed],
       },
     })
     const opens: CredentialCheckReport = {
       credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
-      identities: [
+      keyrings: [
         {
-          identityId: 'idn_strangerabc',
+          keyringId: 'idn_strangerabc',
           words: ['ripple', 'canvas', 'orbit'],
           name: { state: 'named', name: 'Personal' },
+          devices: KeyringDetailsFixture.unlocked(),
           outcome: 'opens',
           vaults: [
             {
@@ -606,37 +610,33 @@ describe('Google Drive provider setup', () => {
     const check = vi
       .spyOn(AccessCheckActions.prototype, 'checkKeyring')
       .mockResolvedValue(ok(opens))
-    const applied: IdentityPlanOutcome = {
-      kind: IdentityPlanOutcomeKind.Applied,
+    const applied: KeyringPlanOutcome = {
+      kind: KeyringPlanOutcomeKind.Applied,
     }
     const run = vi
-      .spyOn(IdentityPlanActions.prototype, 'run')
+      .spyOn(KeyringPlanActions.prototype, 'run')
       .mockResolvedValue(ok(applied))
     const keep = vi
       .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
       .mockResolvedValue(true)
     const { view, vault, onConnect } = renderWizard(signedInDrive())
 
-    const identity = await view.findByTestId('provider-identity')
-    const card = within(identity)
-    expect(identity.dataset.standing).toBe('unchecked')
-    const heading = card.getByTestId('provider-vault-identity')
+    const keyring = await view.findByTestId('provider-keyring')
+    const card = within(keyring)
+    expect(keyring.dataset.standing).toBe('unchecked')
+    const heading = card.getByTestId('provider-vault-keyring')
     expect(heading.textContent?.trim()).toBe('Signed keyring')
     expect(card.getAllByText('ripple-canvas-orbit')).toHaveLength(1)
     expect(card.queryAllByText('Personal')).toHaveLength(0)
-    expect(identity.textContent).not.toContain('Family')
+    expect(keyring.textContent).not.toContain('Family')
     const deviceDisclosure = card.getByTestId('provider-keyring-devices')
     expect(deviceDisclosure.hasAttribute('open')).toBe(false)
-    expect(deviceDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
-      enLocale.provider_vaults.devices_disclosure.replace('{count}', '2'),
-    )
-    const devices = within(deviceDisclosure)
-    expect(devices.getByText('Office laptop').textContent).toBe('Office laptop')
-    const laptopId = devices.getByText('0011223344556677')
-    expect(laptopId.closest('li')?.textContent).toContain('Office laptop')
-    const phoneId = devices.getByText('8899aabbccddeeff')
-    expect(phoneId.closest('li')?.textContent?.trim()).toBe('8899aabbccddeeff')
-    expect(deviceDisclosure.querySelectorAll('details')).toHaveLength(0)
+    expect(check).not.toHaveBeenCalled()
+    expect(card.getByText('http://localhost:5173')).toBeTruthy()
+    expect(card.getByText('localhost')).toBeTruthy()
+    expect(keyring.textContent).not.toContain('Office laptop')
+    expect(keyring.textContent).not.toContain('0011223344556677')
+    expect(keyring.textContent).not.toContain('Android')
     const vaultDisclosure = card.getByTestId('provider-keyring-vaults')
     expect(vaultDisclosure.hasAttribute('open')).toBe(false)
     expect(vaultDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
@@ -651,20 +651,30 @@ describe('Google Drive provider setup', () => {
     expect(vaults.getByText('store_othervault1').textContent).toBe(
       'store_othervault1',
     )
-    // The check sits on the identity, not on each vault.
-    expect(view.getAllByTestId('provider-identity-find-passkey')).toHaveLength(
-      1,
-    )
+    // The check sits on the keyring, not on each vault.
+    expect(view.getAllByTestId('provider-keyring-find-passkey')).toHaveLength(1)
     expect(view.getAllByTestId('connect-provider-btn')).toHaveLength(1)
     expect(
-      view.getByTestId('provider-identity-find-passkey').textContent,
+      view.getByTestId('provider-keyring-find-passkey').textContent,
     ).toContain(enLocale.access_check.entry_link)
-    await fireEvent.click(view.getByTestId('provider-identity-find-passkey'))
+    await fireEvent.click(view.getByTestId('provider-keyring-find-passkey'))
 
     await vi.waitFor(() =>
-      expect(identity.dataset.standing).toBe('openedByPasskey'),
+      expect(keyring.dataset.standing).toBe('openedByPasskey'),
     )
     expect(check).toHaveBeenCalledWith(DRIVE_SOURCE)
+    expect(deviceDisclosure.querySelector('summary')?.textContent?.trim()).toBe(
+      enLocale.provider_vaults.devices_disclosure.replace('{count}', '2'),
+    )
+    const devices = within(deviceDisclosure)
+    expect(deviceDisclosure.textContent).toContain('macOS')
+    const laptopId = devices.getByText('0011223344556677')
+    expect(laptopId.closest('li')?.textContent).toContain('Office laptop')
+    const phoneId = devices.getByText('8899aabbccddeeff')
+    expect(phoneId.closest('li')?.textContent?.trim()).toBe('8899aabbccddeeff')
+    expect(deviceDisclosure.querySelectorAll('details')).toHaveLength(0)
+    expect(vaultDisclosure.textContent).toContain('Android')
+    expect(vaultDisclosure.textContent).toContain('2025')
     expect(heading.textContent?.trim()).toBe('Signed keyring')
     expect(heading.getAttribute('title')).toBe('idn_strangerabc')
     expect(card.getAllByText('ripple-canvas-orbit')).toHaveLength(1)
@@ -674,24 +684,24 @@ describe('Google Drive provider setup', () => {
     expect(run).not.toHaveBeenCalled()
     expect(onConnect).not.toHaveBeenCalled()
     expect(
-      view.getByTestId('provider-identity-standing').textContent?.trim(),
+      view.getByTestId('provider-keyring-standing').textContent?.trim(),
     ).toBe(
       vault.t({
         key: I18N_KEYS.AccessCheckIdentityOpenedBy,
         replacements: { id: 'a1b2c3d4' },
       }),
     )
-    expect(
-      view.queryAllByTestId('provider-identity-find-passkey'),
-    ).toHaveLength(0)
+    expect(view.queryAllByTestId('provider-keyring-find-passkey')).toHaveLength(
+      0,
+    )
     expect(
       (await DecisionButtons.of(view, 'addToBrowser')).textContent?.trim(),
     ).toBe(enLocale.provider_vaults.open_keyring)
-    // With no identity in use, one the passkey opens is added to this
+    // With no keyring in use, one the passkey opens is added to this
     // browser as a whole.
     expect(
       view
-        .getAllByTestId('provider-identity-decision')
+        .getAllByTestId('provider-keyring-decision')
         .map((button) => button.dataset.decision),
     ).toEqual(['addToBrowser'])
     await fireEvent.click(await DecisionButtons.of(view, 'addToBrowser'))
@@ -712,21 +722,21 @@ describe('Google Drive provider setup', () => {
     ])
   })
 
-  test('with an identity in use, an action that fails says so and connects nothing', async () => {
+  test('with a keyring in use, an action that fails says so and connects nothing', async () => {
     listVaults({
       root: 'found',
       listing: {
         vaults: [summary('store_othervault1', { state: 'locked' })],
-        identities: [],
+        keyrings: [],
       },
     })
-    vi.spyOn(IdentityPlanActions.prototype, 'run').mockResolvedValue(
-      err(new IdentityPlanFailure(IdentityPlanFailureKind.Join)),
+    vi.spyOn(KeyringPlanActions.prototype, 'run').mockResolvedValue(
+      err(new KeyringPlanFailure(KeyringPlanFailureKind.Join)),
     )
     const { view, vault, onConnect } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
 
-    await fireEvent.click(await view.findByTestId('setup-identity-join'))
+    await fireEvent.click(await view.findByTestId('setup-keyring-join'))
 
     await vi.waitFor(() =>
       expect(view.getByTestId('google-oauth-error').textContent).toContain(
@@ -748,16 +758,17 @@ describe('Google Drive provider setup', () => {
           vaults: [
             summary('store_othervault1', { state: 'unchecked' }, passphrases),
           ],
-          identities: [],
+          keyrings: [],
         },
       })
       const none: CredentialCheckReport = {
         credential: { fingerprint: 'passkey_ffffffffffffffff' },
-        identities: [
+        keyrings: [
           {
-            identityId: 'idn_strangerabc',
+            keyringId: 'idn_strangerabc',
             words: ['ripple', 'canvas', 'orbit'],
             name: { state: 'unknown' },
+            devices: { state: 'Locked' },
             outcome: 'doesNotOpen',
             vaults: [
               {
@@ -775,25 +786,23 @@ describe('Google Drive provider setup', () => {
       const { view, vault } = renderWizard(signedInDrive())
 
       await fireEvent.click(
-        await view.findByTestId('provider-identity-find-passkey'),
+        await view.findByTestId('provider-keyring-find-passkey'),
       )
 
-      const identity = view.getByTestId('provider-identity')
-      await vi.waitFor(() =>
-        expect(identity.dataset.standing).toBe('notOpened'),
-      )
+      const keyring = view.getByTestId('provider-keyring')
+      await vi.waitFor(() => expect(keyring.dataset.standing).toBe('notOpened'))
       expect(
-        view.getByTestId('provider-identity-standing').textContent?.trim(),
+        view.getByTestId('provider-keyring-standing').textContent?.trim(),
       ).toBe(vault.t(I18N_KEYS.AccessCheckIdentityNotOpened))
-      expect(
-        view.getAllByTestId('provider-identity-find-passkey'),
-      ).toHaveLength(1)
-      expect(within(identity).getByRole('status').textContent).toContain(
+      expect(view.getAllByTestId('provider-keyring-find-passkey')).toHaveLength(
+        1,
+      )
+      expect(within(keyring).getByRole('status').textContent).toContain(
         vault.t(I18N_KEYS.ProviderVaultsRevealNoMatch),
       )
       expect(
         view
-          .getAllByTestId('provider-identity-decision')
+          .getAllByTestId('provider-keyring-decision')
           .map((button) => button.dataset.decision),
       ).toEqual(decisions)
     },
@@ -804,10 +813,10 @@ describe('Google Drive provider setup', () => {
       root: 'found',
       listing: {
         vaults: [],
-        identities: [
+        keyrings: [
           {
-            identity: {
-              ...summary('store_othervault1', { state: 'unchecked' }).identity,
+            keyring: {
+              ...summary('store_othervault1', { state: 'unchecked' }).keyring,
               log: {
                 state: 'read',
                 devices: 0,
@@ -818,7 +827,10 @@ describe('Google Drive provider setup', () => {
                 join: 'notAsked',
               },
             },
-            details: { devices: { state: 'Listed', devices: [] }, vaults: [] },
+            details: {
+              ...KeyringDetailsFixture.unavailable(),
+              devices: { state: 'Locked' },
+            },
           },
         ],
       },
@@ -832,16 +844,16 @@ describe('Google Drive provider setup', () => {
       .spyOn(AccessCheckActions.prototype, 'checkKeyring')
       .mockReturnValue(pending)
     const { view, vault } = renderWizard(signedInDrive())
-    useIdentity(vault)
+    useKeyring(vault)
 
-    const card = within(await view.findByTestId('setup-identity'))
+    const card = within(await view.findByTestId('setup-keyring'))
     expect(card.getByTestId('provider-keyring-devices').textContent).toContain(
-      vault.t(I18N_KEYS.ProviderVaultsNoLinkedDevices),
+      vault.t(I18N_KEYS.ProviderVaultsDevicesLocked),
     )
     expect(card.getByTestId('provider-keyring-vaults').textContent).toContain(
       vault.t(I18N_KEYS.ProviderVaultsNoLinkedVaults),
     )
-    await fireEvent.click(card.getByTestId('provider-identity-find-passkey'))
+    await fireEvent.click(card.getByTestId('provider-keyring-find-passkey'))
     expect(check).toHaveBeenCalledOnce()
 
     const draft = oauthDraft(
@@ -859,15 +871,16 @@ describe('Google Drive provider setup', () => {
     vault.stageProviderDraft(draft)
     await view.rerender({ draft })
     await vi.waitFor(() => expect(listed).toHaveBeenCalledTimes(2))
-    await view.findByTestId('setup-identity')
+    await view.findByTestId('setup-keyring')
 
     finishCheck({
       credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
-      identities: [
+      keyrings: [
         {
-          identityId: 'idn_strangerabc',
+          keyringId: 'idn_strangerabc',
           words: ['ripple', 'canvas', 'orbit'],
           name: { state: 'named', name: 'Previous account label' },
+          devices: { state: 'Locked' },
           outcome: 'opens',
           vaults: [],
         },
@@ -875,14 +888,14 @@ describe('Google Drive provider setup', () => {
     })
     await pending
     await tick()
-    const current = within(view.getByTestId('setup-identity'))
+    const current = within(view.getByTestId('setup-keyring'))
     expect(current.queryAllByText('Previous account label')).toHaveLength(0)
     expect(
-      current.getByTestId('provider-vault-identity').textContent?.trim(),
+      current.getByTestId('provider-vault-keyring').textContent?.trim(),
     ).toBe('ripple-canvas-orbit')
     expect(
       current
-        .getByTestId('provider-identity-find-passkey')
+        .getByTestId('provider-keyring-find-passkey')
         .hasAttribute('disabled'),
     ).toBe(false)
   })
@@ -892,7 +905,7 @@ describe('Google Drive provider setup', () => {
       root: 'found',
       listing: {
         vaults: [],
-        identities: [],
+        keyrings: [],
       },
     })
     vi.spyOn(

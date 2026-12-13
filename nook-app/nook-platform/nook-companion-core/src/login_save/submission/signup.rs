@@ -3,6 +3,7 @@ use super::{
     LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionEvent, LoginSubmissionField,
     LoginSubmissionIntent, LoginSubmissionObservation, LoginSubmissionTarget,
 };
+use crate::AutocompleteDetail;
 use crate::credential_fill::field::{
     Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
 };
@@ -13,7 +14,7 @@ use crate::{
     AuthenticationWorkflowMatch, AuthenticationWorkflowStage, AutocompleteTokenQuery,
     PageInputFieldObservation,
 };
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 /// Registration wording on the submitted control, form, or route.
 pub(super) const REGISTRATION_WORDS: [&str; 6] = [
@@ -62,10 +63,9 @@ impl LoginCapturedValueMatches {
 
     /// Derive matches from browser-owned values, then wipe this copy.
     #[must_use]
-    pub fn from_owned_values(mut values: Vec<String>) -> Self {
-        let matches = Self::from_values(&values);
-        values.zeroize();
-        matches
+    pub fn from_owned_values(values: Vec<String>) -> Self {
+        let values = Zeroizing::new(values);
+        Self::from_values(values.as_slice())
     }
 
     #[must_use]
@@ -230,7 +230,7 @@ impl SignupScope<'_> {
             .is_some_and(|field| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,
-                    expected: "username",
+                    expected: AutocompleteDetail::Username,
                 })
             })
     }

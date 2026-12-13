@@ -34,16 +34,22 @@ impl NookVaultManager {
     pub(in crate::manager) fn ensure_sentinel_architecture_from_shares(
         &mut self,
     ) -> Result<(), NookError> {
-        if let SentinelConfiguration::Enabled(policy) =
-            Self::sentinel_policy_from_shares(&self.vault.meta)?
-        {
-            self.vault.architecture.vault_type = VaultType::Sentinel;
-            self.vault.architecture.sentinel = SentinelConfiguration::Enabled(policy);
-        }
+        let configuration = Self::sentinel_policy_from_shares(&self.vault.meta)?;
+        self.adopt_sentinel_configuration(configuration);
         Ok(())
     }
 
-    pub(super) fn sentinel_policy_from_shares(
+    pub(in crate::manager) fn adopt_sentinel_configuration(
+        &mut self,
+        configuration: SentinelConfiguration,
+    ) {
+        if let SentinelConfiguration::Enabled(_) = configuration {
+            self.vault.architecture.vault_type = VaultType::Sentinel;
+            self.vault.architecture.sentinel = configuration;
+        }
+    }
+
+    pub(in crate::manager) fn sentinel_policy_from_shares(
         meta: &VaultMetaState,
     ) -> Result<SentinelConfiguration, NookError> {
         nook_core::SentinelPolicy::from_share_records(meta).map_err(Into::into)
@@ -58,7 +64,7 @@ impl NookVaultManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AgeArmoredCiphertext, DeviceId, DeviceMode, VaultArchitecture};
+    use nook_core::{AgeArmoredCiphertext, AppId, DeviceMode, VaultArchitecture};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -83,7 +89,7 @@ mod tests {
         );
 
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -98,8 +104,8 @@ mod tests {
         );
 
         let keys = nook_core::VaultKeys::generate()?;
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
         assert_eq!(
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::Unlocked
@@ -108,10 +114,11 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn architecture_rejects_invalid_share_indexes_and_versions() -> anyhow::Result<()> {
+    fn architecture_rejects_invalid_share_indexes_and_conflicting_thresholds() -> anyhow::Result<()>
+    {
         let mut manager = NookVaultManager::new();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -124,17 +131,17 @@ mod tests {
 
         manager.vault.meta.sentinel_shares.clear();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
-                version: nook_core::SentinelShareVersion::LEGACY,
-                threshold: 2.into(),
+                version: nook_core::SentinelShareVersion::CURRENT,
+                threshold: 3.into(),
                 required_participants: 3.into(),
                 share_index: 1.into(),
                 ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
             },
         );
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("fedcba9876543210")?,
+            AppId::parse("fedcba9876543210")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),

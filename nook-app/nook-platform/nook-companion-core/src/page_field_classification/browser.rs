@@ -49,8 +49,12 @@ struct BrowserSecondFactorRoute(PageSecondFactorRoute);
 #[serde(transparent)]
 struct BrowserRouteCode(u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Invalid page second-factor route")]
+struct InvalidBrowserSecondFactorRoute;
+
 impl TryFrom<BrowserRouteCode> for BrowserSecondFactorRoute {
-    type Error = &'static str;
+    type Error = InvalidBrowserSecondFactorRoute;
 
     fn try_from(code: BrowserRouteCode) -> Result<Self, Self::Error> {
         [
@@ -60,7 +64,7 @@ impl TryFrom<BrowserRouteCode> for BrowserSecondFactorRoute {
         .into_iter()
         .find(|route| *route as u32 == code.0)
         .map(Self)
-        .ok_or("Invalid page second-factor route")
+        .ok_or(InvalidBrowserSecondFactorRoute)
     }
 }
 

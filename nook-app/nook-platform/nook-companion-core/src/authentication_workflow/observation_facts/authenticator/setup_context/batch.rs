@@ -1,7 +1,7 @@
 //! Bounded, non-secret visible instruction projections for one browser scan.
 use super::{
-    AuthenticationAuthenticatorSetupCopy, AuthenticationAuthenticatorSetupEvidence,
-    AuthenticationAuthenticatorSetupObservation, AuthenticationQrMediaObservation,
+    AuthenticationAuthenticatorSetupCopy, AuthenticationAuthenticatorSetupObservation,
+    AuthenticationQrMediaObservation,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -90,13 +90,11 @@ impl AuthenticationAuthenticatorSetupBatch {
     #[must_use]
     pub fn classify(&self) -> AuthenticationAuthenticatorSetupObservation {
         for copy in &self.visible_instruction_copies {
-            let evidence = AuthenticationAuthenticatorSetupEvidence {
-                visible_context_copy: copy.clone(),
-                qr_media: self.qr_media,
-            };
-            match AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&evidence) {
-                AuthenticationAuthenticatorSetupObservation::Absent => {},
-                AuthenticationAuthenticatorSetupObservation::Present => return AuthenticationAuthenticatorSetupObservation::Present,
+            match copy.classify_setup_instructions(self.qr_media) {
+                AuthenticationAuthenticatorSetupObservation::Absent => {}
+                AuthenticationAuthenticatorSetupObservation::Present => {
+                    return AuthenticationAuthenticatorSetupObservation::Present;
+                }
             }
         }
         AuthenticationAuthenticatorSetupObservation::Absent

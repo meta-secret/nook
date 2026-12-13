@@ -1,7 +1,7 @@
 <!--
-Manage → Vaults: the vaults the identity in use keeps on this browser, to
+Manage → Vaults: the vaults the keyring in use keeps on this browser, to
 create, rename, remove from this browser, or delete everywhere. Vaults that
-belong to another identity stored here stay on that identity's card.
+belong to another keyring stored here stay on that keyring's card.
 -->
 <script lang="ts">
   import { Input, type InputEditEvent, InputOwnership } from '$lib/components/ui/input'
@@ -27,8 +27,8 @@ belong to another identity stored here stay on that identity's card.
   import type { NookLocalVaultEntry } from '$app-wasm'
   import type { VaultState } from '$lib/vault.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
-  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
-  import { IdentityCards } from '$lib/components/identities/identity-cards.svelte'
+  import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
+  import { KeyringCards } from '$lib/components/keyrings/keyring-cards.svelte'
   import {
     VaultLabelEditorKind,
     VaultRenameOperationKind,
@@ -45,15 +45,15 @@ belong to another identity stored here stay on that identity's card.
     vault: VaultState
     isVerifying: boolean
     isInitializing: boolean
-    /** Create a vault for this identity; it opens once created. */
+    /** Create a vault for this keyring; it opens once created. */
     onCreateVault: (label: string) => Promise<void>
   } = $props()
 
-  const identityCards = new IdentityCards(untrack(() => vault))
-  const directory = $derived(identityCards.loader.state)
-  /** Ownership follows the identity cards: vaults another identity owns
-   * are not this identity's to rename or delete everywhere. */
-  const ownedStoreIds = $derived(identityCards.projection.currentStoreIds)
+  const keyringCards = new KeyringCards(untrack(() => vault))
+  const directory = $derived(keyringCards.loader.state)
+  /** Ownership follows the keyring cards: vaults another keyring owns
+   * are not this keyring's to rename or delete everywhere. */
+  const ownedStoreIds = $derived(keyringCards.projection.currentStoreIds)
 
   let newVaultOpen = $state(false)
 
@@ -75,7 +75,7 @@ belong to another identity stored here stay on that identity's card.
   let deleteName = $state('')
 
   async function deleteVault(entry: NookLocalVaultEntry): Promise<void> {
-    const deleted = await vault.identityControl.deleteVaultEverywhere(
+    const deleted = await vault.keyringControl.deleteVaultEverywhere(
       entry.storeId,
     )
     if (deleted.isOk()) deletingStoreId = ''
@@ -229,7 +229,7 @@ belong to another identity stored here stay on that identity's card.
       </div>
     {/if}
 
-    {#if directory.kind === IdentityDirectoryLoadKind.Loading}
+    {#if directory.kind === KeyringDirectoryLoadKind.Loading}
       <p
         class="flex items-center gap-2 text-sm text-muted-foreground"
         role="status"
@@ -237,7 +237,7 @@ belong to another identity stored here stay on that identity's card.
         <RefreshCw class="size-4 animate-spin" aria-hidden="true" />
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryLoading)}
       </p>
-    {:else if directory.kind === IdentityDirectoryLoadKind.Failed}
+    {:else if directory.kind === KeyringDirectoryLoadKind.Failed}
       <p class="nk-banner px-4 py-3 text-sm text-muted-foreground" role="alert">
         {vault.t(I18N_KEYS.DevicesAccessIdentityDirectoryFailed)}
       </p>

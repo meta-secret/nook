@@ -75,7 +75,7 @@ impl ICloudEventStore<'_> {
         Self::with_icloud_zone(
             ICloudCreate {
                 operations: [ICloudCreateOperation {
-                    operation_type: "create",
+                    operation_type: super::wire::RecordOperation::Create,
                     record: ICloudCreateRecord {
                         record_type: ICLOUD_EVENT_RECORD_TYPE,
                         record_name: record_name.to_owned(),
@@ -278,7 +278,7 @@ mod fetch_tests {
     async fn publication_creates_once_and_confirms_only_identical_replays() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
         let web_token = WasmFixture::secret("web-token")?;
@@ -335,7 +335,7 @@ mod fetch_tests {
     async fn create_conflicts_recheck_the_stored_record() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
         let web_token = WasmFixture::secret("web-token")?;

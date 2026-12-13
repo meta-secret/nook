@@ -164,7 +164,7 @@
 
       <main>
         <h1>Privacy Policy</h1>
-        <p class="updated">Last updated: October 26, 2026</p>
+        <p class="updated">Last updated: December 11, 2026</p>
 
         <h2>1. Introduction</h2>
         <p>
@@ -189,14 +189,30 @@
             vault is unlocked.
           </li>
           <li>
-            Sync providers receive encrypted vault files only, under credentials
-            you choose.
+            If you enable sync, your provider receives encrypted vault data and
+            a signed keyring log.
           </li>
           <li>
             Nook does not include advertising or third-party analytics in the
             core open-source application.
           </li>
         </ul>
+
+        <h3>What a backup reveals</h3>
+        <p>
+          Anyone who can read the backup, including your provider, can see the
+          keyring log. It contains dates, public keys, device labels, vault IDs,
+          published keyring names and sync destinations. Earlier labels can
+          remain in the log after you rename a device.
+        </p>
+        <p>
+          To help you recognize a backup before unlocking it, Nook can record
+          the site where the keyring log started or a vault was registered. This
+          includes the scheme, hostname and any nondefault port. The passkey
+          domain can also appear. These hints exclude page paths, credential IDs
+          and passkey cache contents. Nook encrypts the device type reported
+          when starting the log or registering a vault.
+        </p>
 
         <h2>3. Information stored on your device</h2>
         <p>
@@ -211,10 +227,10 @@
           </thead>
           <tbody>
             <tr>
-              <td>Encrypted vault (<code>nook_db</code>)</td>
+              <td>Vault and keyring (<code>nook_db</code>)</td>
               <td>
-                Your secrets, device roster, and vault metadata, encrypted
-                before storage.
+                Encrypted vault contents and the signed keyring log described
+                above.
               </td>
             </tr>
             <tr>
@@ -263,16 +279,14 @@
           If you choose Sign in with Google, Nook uses Google Identity Services
           in the browser to obtain an OAuth access token. At sign-in Nook
           requests <code>https://www.googleapis.com/auth/drive.file</code> to
-          open its one dedicated folder named Nook in your My Drive, or create
-          it when none exists, and write app-created encrypted event files
-          there, in one subfolder per vault. To show which vaults the folder
-          already holds, Nook reads the names and creation times of the files it
-          created there, not their contents. Only when the folder is shared
-          across Google accounts (when you authorize another account, or a
-          device joins with an onboarding link) Nook also requests
+          open or create the <code>meta-secret-nook</code> folder in My Drive.
+          To list backups, Nook reads file metadata and signed keyring logs in
+          that folder. Only when the folder is shared across Google accounts
+          (when you authorize another account, or a device joins with an
+          onboarding link) Nook also requests
           <code>https://www.googleapis.com/auth/drive.readonly</code> so each
-          authorized account can read encrypted event files created by another
-          account. Nook writes only app-created files in the Nook folder.
+          authorized account can read event files created by another account.
+          Nook writes only app-created files in the Nook folder.
         </p>
         <p>
           The Nook folder is visible in your Google Drive. Nook shares it only
@@ -295,7 +309,8 @@
             Google may email the invited account about the shared folder.
           </li>
           <li>
-            Nook sends ciphertext only to Google Drive, not plaintext secrets.
+            Google Drive can read the backup information described in section 2.
+            Your vault secrets stay encrypted.
           </li>
         </ul>
         <p>
@@ -312,9 +327,9 @@
         <p>
           If you connect GitHub, you provide a personal access token and
           repository name. Nook stores the token in your browser and uses
-          GitHub's API to read and write an encrypted vault file in a repository
-          you control. Nook sends ciphertext only to GitHub, not plaintext
-          secrets.
+          GitHub's API to sync encrypted vault data and signed keyring logs in a
+          repository you control. GitHub can read the backup information
+          described in section 2. Your vault secrets stay encrypted.
         </p>
 
         <h2>7. Multi-device and recovery passphrases</h2>

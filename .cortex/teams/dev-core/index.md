@@ -11,7 +11,7 @@ Load only the category that owns the assigned portable product functionality.
 Select the owning project catalog for the requested product behavior.
 
 - [Application specifications](../../../nook-app/.cortex/docs/spec/index.md)
-- [Identity and authorization specifications](../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/index.md)
+- [Keyring and authorization specifications](../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/index.md)
 - [Vault item specifications](../../../nook-app/nook-platform/nook-core/.cortex/docs/spec/index.md)
 
 ## Domain and storage design

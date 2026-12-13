@@ -1,8 +1,5 @@
 use super::passkey::PasskeyFieldContext;
-use super::{
-    AuthenticationDetailedPasskeyControlObservation, AuthenticationFieldObservationFacts,
-    AuthenticationPasskeyControlObservation,
-};
+use super::{AuthenticationDetailedPasskeyControlObservation, AuthenticationFieldObservationFacts};
 use crate::AuthenticationPasskeyAccountCount;
 use crate::BackupCodeCandidatePresence;
 use crate::recovery_code_language::RecoveryCopyRecognition;
@@ -54,16 +51,14 @@ impl AuthenticationBackupCodesObservation {
 
 /// Raw, non-secret authenticator and passkey facts for one authentication scope.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Tsify)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticationAuthenticatorObservationFacts {
     pub authenticator_setup: AuthenticationAuthenticatorSetupObservation,
     /// Bounded, non-secret heading/action copy; recovery candidates are never transported here.
-    pub backup_codes_copy: String,
-    pub passkey_control: AuthenticationPasskeyControlObservation,
+    #[tsify(type = "string")]
+    pub backup_codes_copy: zeroize::Zeroizing<String>,
     pub passkey_account_availability: AuthenticationPasskeyAccountAvailability,
     pub matching_passkey_account_count: AuthenticationPasskeyAccountCount,
-    /// Detailed evidence is classified in Rust; the legacy presence flag is ignored.
-    #[serde(default)]
     pub detailed_passkey_control: AuthenticationDetailedPasskeyControlObservation,
 }
 

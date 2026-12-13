@@ -2,7 +2,7 @@
 
 use nook_companion_core::ExtensionConnectScope;
 use nook_companion_core::ExtensionPairingVaultType;
-use nook_companion_core::PairingVaultId;
+use nook_companion_core::StoreId;
 use nook_companion_core::{
     ExtensionPairingState, ExtensionReadySetup, StoredExtensionPairingGrant,
 };
@@ -16,7 +16,7 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 )]
 pub fn extension_pairing_grant_storage_key(vault_store_id: &str) -> Result<String, JsError> {
     let store_id =
-        PairingVaultId::parse(vault_store_id).map_err(|error| JsError::new(&error.to_string()))?;
+        StoreId::parse(vault_store_id).map_err(|error| JsError::new(&error.to_string()))?;
     Ok(StoredExtensionPairingGrant::storage_key_for(&store_id))
 }
 
@@ -340,10 +340,10 @@ mod tests {
     #[cfg(test)]
     #[cfg(test)]
     use nook_companion_core::ExtensionSetupAfterRemoval;
-    use nook_companion_core::PairingVaultId;
     #[cfg(test)]
     #[cfg(test)]
     use nook_companion_core::SelectedExtensionPairingGrant;
+    use nook_companion_core::StoreId;
 
     struct PairingFixture;
 
@@ -355,9 +355,9 @@ mod tests {
                 device_public_key: "age1test".to_owned(),
                 device_signing_public_key: "signing-test".to_owned(),
                 device_label: "Nook Extension".to_owned(),
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal identity".to_owned(),
+                keyring_label: "Personal keyring".to_owned(),
                 approved_at: ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),
@@ -366,7 +366,7 @@ mod tests {
 
         fn imported_event_log(event_count: u32) -> nook_companion_core::ImportedExtensionEventLog {
             nook_companion_core::ImportedExtensionEventLog {
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 event_count: event_count.into(),
                 heads: vec![format!("event-{event_count}")],
                 access_granted: true,
@@ -450,7 +450,7 @@ mod tests {
             4.into()
         );
         assert!(matches!(
-            refreshed.setup_after_removal(&PairingVaultId::before_genesis_placeholder()),
+            refreshed.setup_after_removal(&StoreId::before_genesis_placeholder()),
             ExtensionSetupAfterRemoval::NoPairedVault
         ));
         Ok(())
@@ -535,7 +535,7 @@ mod tests {
             extension_setup_after_pairing_grant_removal(
                 &ExtensionPairingGrantRemovalInput {
                     state: refreshed.to_rust()?,
-                    removed_vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                    removed_vault_store_id: StoreId::before_genesis_placeholder(),
                 }
                 .into_ts()?
             )?

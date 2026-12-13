@@ -5,6 +5,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use nook_auth2::OpaqueCiphertext;
 use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
@@ -14,19 +17,46 @@ use serde::{Deserialize, Serialize};
 /// retired key is unreadable after the rotation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "OpaqueCiphertext")]
-pub enum EpochVaultName {
+pub enum EpochVaultNameV1 {
     #[default]
     Unnamed,
     Named(OpaqueCiphertext),
 }
 
-impl From<OpaqueCiphertext> for EpochVaultName {
+pub type EpochVaultName = Current<EpochVaultNameVersions>;
+
+impl Versioned for EpochVaultNameV1 {
+    type Family = EpochVaultNameVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+pub enum EpochVaultNameVersions {
+    V1(EpochVaultNameV1),
+}
+
+impl VersionFamily for EpochVaultNameVersions {
+    const ID: ObjectId = ObjectId::EpochVaultName;
+    type Current = EpochVaultNameV1;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
+}
+
+impl From<OpaqueCiphertext> for EpochVaultNameV1 {
     fn from(name: OpaqueCiphertext) -> Self {
         Self::Named(name)
     }
 }
 
-impl EpochVaultName {
+impl EpochVaultNameV1 {
     pub(crate) fn is_unnamed(&self) -> bool {
         matches!(self, Self::Unnamed)
     }

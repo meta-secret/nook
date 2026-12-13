@@ -154,7 +154,10 @@ pub enum OAuthFilePreset {
 }
 
 /// Which `CloudKit` database exposes a shared record hierarchy to this account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum ICloudShareRole {
     Owner,
@@ -389,7 +392,11 @@ mod tests {
     #[test]
     fn validate_oauth_access_token_rejects_empty() -> anyhow::Result<()> {
         assert!(OauthAccessToken::parse(" ").is_err());
-        assert_eq!(OauthAccessToken::parse(" token ")?.as_str(), "token");
+        let oauth = OauthAccessToken::parse(" token ")?;
+        let pat = GithubPat::parse(" token ")?;
+        let both_trimmed = oauth.as_str() == "token" && pat.as_str() == "token";
+        assert!(both_trimmed);
+        assert!(!format!("{oauth} {oauth:?} {pat} {pat:?}").contains("token"));
         Ok(())
     }
 

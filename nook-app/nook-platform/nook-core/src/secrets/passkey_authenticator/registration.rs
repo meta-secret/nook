@@ -4,13 +4,15 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Registration admission precedes credential randomness and generation.
+use super::PasskeyRequestField;
+use super::encoding::CeremonyType;
 use super::{
     AttestationObject, CanonicalPasskeyField, ClientData, CoseEncodedPoint, ES256_ALGORITHM,
     EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION, PasskeyAuthenticatorError,
     PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyOrigin, PasskeyPrivateKeyPkcs8,
     PasskeyPublicKeyCose, PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeySecret,
     PasskeySignatureCount, RegistrationAuthenticatorData, SecretKey, ToSec1Point, URL_SAFE_NO_PAD,
-    Zeroize,
+    Zeroizing,
 };
 use base64::Engine;
 /// Admitted request data, with the original request and exclusion input still borrowed.
@@ -76,14 +78,14 @@ impl PasskeyRegistrationRequest {
             return Err(PasskeyAuthenticatorError::UnsupportedAlgorithm);
         }
         let user_handle = CanonicalPasskeyField {
-            name: "user handle",
+            name: PasskeyRequestField::UserHandle,
             value: &request.user.id,
             min: 1,
             max: 64,
         }
         .decode()?;
         let client_data = ClientData {
-            ceremony_type: "webauthn.create",
+            ceremony_type: CeremonyType::Create,
             challenge: &request.challenge,
             origin: &request.origin,
             cross_origin: false,
@@ -108,10 +110,10 @@ impl CheckedPasskeyRegistration<'_> {
             client_data,
             ..
         } = self;
-        let mut credential_id = [0_u8; 32];
-        getrandom::fill(&mut credential_id)
+        let mut credential_id = Zeroizing::new([0_u8; 32]);
+        getrandom::fill(credential_id.as_mut_slice())
             .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
-        let credential_id_encoded = Engine::encode(&URL_SAFE_NO_PAD, credential_id);
+        let credential_id_encoded = Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_slice());
         let secret_key = SecretKey::try_generate()
             .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
         let pkcs8 = secret_key
@@ -146,12 +148,11 @@ impl CheckedPasskeyRegistration<'_> {
             .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
         let authenticator_data = RegistrationAuthenticatorData {
             rp_id: &credential.rp_id,
-            credential_id: &credential_id,
+            credential_id: credential_id.as_slice(),
             cose_key: &cose_key,
             user_verified: request.user_verification.verifies_user(),
         }
         .encode()?;
-        credential_id.zeroize();
         Ok(PasskeyRegistrationResult {
             credential,
             client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data),
@@ -159,7 +160,7 @@ impl CheckedPasskeyRegistration<'_> {
                 &URL_SAFE_NO_PAD,
                 AttestationObject(authenticator_data).encode()?,
             ),
-            transports: vec!["internal".to_owned()],
+            transports: vec![crate::PasskeyTransport::Internal],
         })
     }
 }
@@ -221,13 +222,13 @@ mod tests {
         request.algorithms = vec![ES256_ALGORITHM];
         RegistrationRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("user handle"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::UserHandle),
         }
         .check()?;
         request.user.id = Engine::encode(&URL_SAFE_NO_PAD, [1_u8]);
         RegistrationRejection {
             request: request.clone(),
-            expected: PasskeyAuthenticatorError::InvalidRequest("challenge"),
+            expected: PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Challenge),
         }
         .check()?;
         request.challenge = Engine::encode(&URL_SAFE_NO_PAD, [2_u8; 16]);

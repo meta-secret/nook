@@ -39,10 +39,10 @@ deployment behavior. Encryption at rest does not remove those dependencies.
 - **Vault keys**
   - `secrets_key` encrypts secret values.
   - `members_key` protects membership catalog material.
-  - Identity-owned envelopes distribute current keys to authorized apps.
+  - Keyring-owned envelopes distribute current keys to authorized apps.
 - **App encryption identity**
   - Uses a hybrid age identity (ML-KEM-768 + X25519) to open recipient envelopes.
-  - The private identity is passkey-derived, passkey-wrapped, or PIN-wrapped
+  - The private identity is passkey-derived or passkey-wrapped
     according to the stored protection record.
 - **Event-signing identity**
   - Uses a separate Ed25519 seed and public key.
@@ -52,7 +52,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
   - Each recovery path has its own format and acceptance rules.
 - **Provider credentials**
   - Replication credentials are sealed locally.
-  - They authorize storage transport. They do not prove identity membership or
+  - They authorize storage transport. They do not prove keyring membership or
     grant vault decryption by themselves.
 
 ## Trust boundaries
@@ -71,7 +71,50 @@ TypeScript and Svelte must not become alternate authorities for:
 - security-epoch rotation; or
 - protected storage formats.
 
+### Rust plaintext ownership
+
+Give each secret a Rust owner, a purpose and a cleanup event. Keep
+long-lived keys in validated, redacted types. Borrow the smallest value
+needed for an operation. Protect each owned plaintext buffer as soon
+as it exists, including input awaiting validation. Cleanup must cover
+success, rejection, cancellation, replacement, lock and teardown.
+
+Trace copies through decoding, formatting, serialization and error paths.
+Review `Debug`, logs, telemetry and test output separately from memory cleanup.
+Ciphertext and public metadata can use ordinary buffers. Encoding a key
+as hex or Base64 leaves it secret. Follow the
+[Rust handling rules](../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#record-validation-and-secret-handling)
+and [browser boundaries](../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#5-vault-secrets-at-the-js-boundary).
+
+### Static review scope
+
+At `4004e3319`, the review scope comprised all 973 tracked Rust sources,
+including tests and fuzz targets. The inventory contained 884 platform
+files, 64 preflight files and 25 tool files. Two examples illustrate
+why the review follows ownership through failure and drop.
+
+- [`SymmetricKey`](../../../../nook-app/nook-platform/nook-auth2/src/wire.rs)
+  redacted `Debug` but lacked cleanup on drop at that revision.
+- [`WebAuthnPrfOutput`](../../../../nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/webauthn_bytes.rs)
+  cleared an accepted value on drop but discarded an invalid input
+  vector without wiping it.
+
+Static review cannot establish runtime erasure or account for copies in
+allocators, dependencies, browsers or the operating system.
+
 ### Locked and unlocked boundary
+
+Never write plaintext private keys, signing seeds or vault decryption
+keys to a database, even temporarily. Require a PRF-capable passkey
+for setup, unlock, changes, recovery, import and restore on the web
+and in the extension. Stop if the required PRF result is missing.
+Never use a standalone seed for signing or recovery. Leave unknown
+vault rows untouched and reject them during generation migration.
+The app key opens its sealed Ed25519 seed and authorized vault key
+envelopes. Public keys, identifiers and protocol metadata can remain
+readable. Neither a vault listing nor a cached signing public key
+authorizes activation. See the
+[local signer rules](../../../../nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 
 Persisted IndexedDB state contains encrypted records, wrapped identities,
 public metadata, and replication configuration. Unlock reconstructs an
@@ -116,7 +159,7 @@ the stronger local evidence.
 
 1. An app owns a hybrid age encryption identity and a separate Ed25519 event
    signer.
-2. An identity owns vault key envelopes for authorized apps.
+2. A keyring owns vault key envelopes for authorized apps.
 3. A vault uses separate `secrets_key` and `members_key` values.
 4. Secret records are encrypted under vault key material.
 5. Membership changes and security triggers update authorization history and
@@ -126,12 +169,12 @@ The following values are intentionally not interchangeable:
 
 - provider credential and app identity;
 - app encryption key and event-signing key;
-- identity and vault;
+- keyring and vault;
 - vault identifier and vault key;
 - public device metadata and verified key possession; and
 - encrypted replica and trusted materialized state.
 
-See [Identity, app keys, passkeys, and vault keys](../../../../nook-app/nook-platform/.cortex/docs/architecture/identity-vault-architecture.md)
+See [Keyring, app keys, passkeys, and vault keys](../../../../nook-app/nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md)
 for the full ownership model.
 
 ## Encryption and integrity layers
@@ -146,10 +189,8 @@ for the full ownership model.
   - Passkey-derived mode uses WebAuthn PRF output and HKDF-SHA256.
   - The same PRF output derives the member's Ed25519 event signer under its
     own HKDF label.
-  - Passkey-wrapped and PIN fallback records use AES-256-GCM with bound
+  - Passkey-wrapped records use AES-256-GCM with bound
     metadata as additional authenticated data.
-  - PIN fallback derives its wrapping key with PBKDF2-SHA256 and the persisted
-    iteration count.
 - **Event authenticity**
   - Uses Ed25519 signatures over canonical event bodies.
   - Uses SHA-256-derived identifiers for content and actors.
@@ -183,7 +224,6 @@ Nook has several implemented access paths. They do not collapse into one
 generic recovery credential.
 
 - Passkey protection derives or unwraps an app encryption identity.
-- PIN fallback unwraps a locally stored app identity.
 - SLIP-0039 recovers encoded protected material from a threshold of mnemonic
   shares.
 - Sentinel recovery reconstructs protected material from authorized encrypted

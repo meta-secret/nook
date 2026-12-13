@@ -145,8 +145,6 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Reset]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.MigrateAuthProviders]:
-    ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Status]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.BeginPasskeySetup]:
@@ -159,23 +157,19 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.UnlockPasskey]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.CreatePin]:
-    ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.UnlockPin]:
-    ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.ImportVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.JoinIdentity]:
+  [ExtensionSessionMessageType.JoinKeyring]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.ConnectIdentityVault]:
+  [ExtensionSessionMessageType.ConnectKeyringVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.RefreshIdentityVaults]:
+  [ExtensionSessionMessageType.RefreshKeyringVaults]:
     ExtensionSessionRequestAudience.ServiceWorker,
-  [ExtensionSessionMessageType.BeginIdentityConnection]:
+  [ExtensionSessionMessageType.BeginKeyringConnection]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.CancelIdentityConnection]:
+  [ExtensionSessionMessageType.CancelKeyringConnection]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.ActivateIdentity]:
+  [ExtensionSessionMessageType.ActivateKeyring]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.UpdateVault]:
     ExtensionSessionRequestAudience.ServiceWorker,
@@ -317,10 +311,6 @@ class SessionRequests {
         type: ExtensionSessionMessageType.Reset,
         payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
       },
-      {
-        type: ExtensionSessionMessageType.MigrateAuthProviders,
-        payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
-      },
       vaultImportRequest([]),
     ]
   }
@@ -403,9 +393,9 @@ describe('installed offscreen listener gate', () => {
   test('only an admitted extension page receives its device operation cause', async () => {
     const fixture = new OffscreenGateFixture()
     const request: ExtensionSessionRequest = {
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '528431',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
@@ -417,7 +407,7 @@ describe('installed offscreen listener gate', () => {
     for (const [, sender] of SessionSenders.extensionPages()) {
       expect(await fixture.send(request, sender)).toEqual({
         ...generic,
-        stage: ExtensionSessionMessageType.CreatePin,
+        stage: ExtensionSessionMessageType.UnlockPasskey,
         cause: { kind: 'foreign', detail: { class: 'error' } },
       })
     }

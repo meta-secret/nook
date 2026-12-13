@@ -2,12 +2,12 @@
 use super::BackupCodePageText;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 #[derive(Serialize, Deserialize, Tsify)]
 #[serde(try_from = "String")]
 #[tsify(type = "string")]
-pub struct AuthenticationBackupCodeText(String);
+pub struct AuthenticationBackupCodeText(Zeroizing<String>);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("backup-code text exceeds the supported UTF-8 bound")]
@@ -18,18 +18,13 @@ impl AuthenticationBackupCodeText {
 }
 impl TryFrom<String> for AuthenticationBackupCodeText {
     type Error = AuthenticationBackupCodeTextError;
-    fn try_from(mut value: String) -> Result<Self, Self::Error> {
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let value = Zeroizing::new(value);
         if value.len() <= Self::MAX_BYTES {
             Ok(Self(value))
         } else {
-            value.zeroize();
             Err(AuthenticationBackupCodeTextError)
         }
-    }
-}
-impl Drop for AuthenticationBackupCodeText {
-    fn drop(&mut self) {
-        self.0.zeroize();
     }
 }
 
@@ -46,18 +41,14 @@ pub struct AuthenticationBackupCodeExtraction {
 #[derive(Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
-struct AuthenticationExtractedBackupCode(String);
-impl Drop for AuthenticationExtractedBackupCode {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
+struct AuthenticationExtractedBackupCode(Zeroizing<String>);
+
 impl AuthenticationBackupCodeExtractionRequest {
     #[must_use]
     pub fn extract(self) -> AuthenticationBackupCodeExtraction {
         AuthenticationBackupCodeExtraction {
             codes: BackupCodePageText::new(&self.text.0)
-                .extract_backup_code_candidates()
+                .protected_candidates()
                 .into_iter()
                 .map(AuthenticationExtractedBackupCode)
                 .collect(),
@@ -68,6 +59,7 @@ impl AuthenticationBackupCodeExtractionRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
     #[test]
     fn action_projection_backup_preserves_extraction_and_output_bounds() -> anyhow::Result<()> {
         let text = (0..65)
@@ -81,14 +73,11 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&request)?)?;
         let result = decoded.extract();
         assert_eq!(result.codes.len(), 64);
-        assert_eq!(
-            result
-                .codes
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("expected first extracted code"))?
-                .0,
-            "CODE-0000"
-        );
+        let first = result
+            .codes
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("missing code"))?;
+        assert_eq!(first.0.as_str().cmp("CODE-0000"), Ordering::Equal);
         let text = ["1".repeat(64), "2".repeat(65), "ordinary prose".to_owned()].join("\n");
         let result = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,

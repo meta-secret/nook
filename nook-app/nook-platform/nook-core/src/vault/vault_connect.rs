@@ -7,20 +7,21 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{DatabaseError, MultiDeviceError, VaultMetaRecord, VaultName, VaultStoreIdentity};
+use crate::{MultiDeviceError, VaultName, VaultStoreIdentity};
 use nook_auth2::AssessConnectAccessRequest;
 
 use crate::errors::{self, VaultResult};
 use crate::{
-    ConnectAccessStatus, Database, DeviceIdentity, StoredSecretRecord, VaultArchitecture,
-    VaultCrypto, VaultFormatDocument, VaultMetaState, VaultRecordView, VaultType,
+    AppKey, ConnectAccessStatus, Database, StoredSecretRecord, VaultArchitecture, VaultCrypto,
+    VaultFormatDocument, VaultMetaState, VaultRecordView, VaultType,
 };
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Connect pre-flight status shared by every host adapter.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum VaultAccessStatus {
     NewVault,
     Ready,
@@ -33,13 +34,7 @@ pub enum VaultAccessStatus {
 impl VaultAccessStatus {
     #[must_use]
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NewVault => "new_vault",
-            Self::Ready => "ready",
-            Self::NeedsEnrollment => "needs_enrollment",
-            Self::JoinPending => "join_pending",
-            Self::RemoteMissing => "remote_missing",
-        }
+        self.into()
     }
 }
 
@@ -117,7 +112,7 @@ impl<'a> VaultContent<'a> {
     }
 
     /// Pre-flight connect status tag for the web layer.
-    pub fn access_status(&self, identity: &DeviceIdentity) -> VaultResult<VaultAccessStatus> {
+    pub fn access_status(&self, identity: &AppKey) -> VaultResult<VaultAccessStatus> {
         if self.content.trim().is_empty() {
             return Ok(VaultAccessStatus::NewVault);
         }
@@ -147,9 +142,7 @@ impl<'a> VaultContent<'a> {
             VaultName::Named(name) => name,
             VaultName::Unnamed => crate::VaultStoreIdentity::default_name_for_store_id(&store_id),
         };
-        let version = crate::VaultFormatDocument::new(self.content)
-            .version()
-            .unwrap_or_default();
+        let version = crate::VaultFormatDocument::new(self.content).version()?;
         let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
         Ok(VaultContentMetadata {
             store_id,
@@ -160,14 +153,13 @@ impl<'a> VaultContent<'a> {
     }
 
     /// Resolve keys and retain encrypted records without decrypting user items.
-    pub fn unlock(self, identity: &DeviceIdentity) -> VaultResult<UnlockedVault> {
+    pub fn unlock(self, identity: &AppKey) -> VaultResult<UnlockedVault> {
         let format = VaultFormatDocument::new(self.content).detect()?;
         let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
         let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        Self::validate_user_secret_types(&stored_records)?;
         let record_view = VaultRecordView::new(&stored_records);
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
@@ -183,13 +175,13 @@ impl<'a> VaultContent<'a> {
     /// Sentinel vaults never unlock through per-device auth envelopes. A
     /// single identity is never enough for the default 2-of-N policy; use
     /// [`Self::load_sentinel`] when enough participant identities are available.
-    pub fn load(self, identity: &DeviceIdentity) -> VaultResult<LoadedVault> {
+    pub fn load(self, identity: &AppKey) -> VaultResult<LoadedVault> {
         self.unlock(identity)?.hydrate()
     }
 
     /// Reconstruct a sentinel vault when participant identities can open their
     /// encrypted shares locally. Browser unlock uses opened-share contributions.
-    pub fn load_sentinel(self, identities: &[DeviceIdentity]) -> VaultResult<LoadedVault> {
+    pub fn load_sentinel(self, identities: &[AppKey]) -> VaultResult<LoadedVault> {
         let stored_records = self.sentinel_records()?;
         let keys = crate::SentinelKeyReconstruction::from_identities(&stored_records, identities)
             .reconstruct()?;
@@ -224,23 +216,8 @@ impl<'a> VaultContent<'a> {
             return Err(MultiDeviceError::InvalidSentinelThreshold.into());
         }
         let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        Self::validate_user_secret_types(&stored_records)?;
         architecture.validate_records(&stored_records)?;
         Ok(stored_records)
-    }
-
-    fn validate_user_secret_types(records: &[StoredSecretRecord]) -> VaultResult<()> {
-        for record in records {
-            if record.secret_type.is_undeclared()
-                && matches!((record).classify()?, VaultMetaRecord::Secret(..))
-            {
-                return Err(DatabaseError::MissingSecretType {
-                    key: record.key.clone(),
-                }
-                .into());
-            }
-        }
-        Ok(())
     }
 }
 
@@ -271,10 +248,12 @@ impl UnlockedVault {
 
 #[cfg(test)]
 mod tests {
-    use crate::{CreateSentinelShareRecordsRequest, RecordTypeDeclaration, SentinelShareEnvelope};
     use crate::{
-        DatabaseError, SecretId, SentinelConfiguration, StoredRecordPayload, ValidationError,
-        VaultError, VaultFormatError, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
+        CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
+    };
+    use crate::{
+        SecretId, SentinelConfiguration, StoredRecordPayload, ValidationError, VaultFormatError,
+        VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
     };
 
     use super::*;
@@ -297,24 +276,20 @@ mod tests {
     };
 
     #[test]
-    fn encrypted_unlock_rejects_user_rows_without_a_secret_type() -> anyhow::Result<()> {
+    fn encrypted_unlock_rejects_user_rows_without_a_secret_type() {
         let record = StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_missing_type"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            key: SecretId::from_vault_record("secret_missingtype"),
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 "-----BEGIN AGE ENCRYPTED FILE-----\ninvalid".to_owned(),
             ),
         };
 
-        let error = VaultContent::validate_user_secret_types(&[record])
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("vault connect test should reject invalid input"))?;
-
         assert!(matches!(
-            error,
-            VaultError::Database(DatabaseError::MissingSecretType { .. })
+            record.classify(),
+            Err(MultiDeviceError::MissingSecretType { .. })
         ));
-        Ok(())
+        assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
     }
 
     #[test]
@@ -347,7 +322,7 @@ mod tests {
     #[test]
     fn sentinel_yaml_rejects_full_device_key_envelopes_before_write() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::Standard,
@@ -374,12 +349,24 @@ mod tests {
             error,
             VaultFormatError::Validation(ValidationError::SentinelVaultHasFullKeyEnvelopes)
         ));
+        let pending = VaultArchitecture::sentinel_personal(
+            DeviceMode::Standard,
+            SentinelPolicy {
+                threshold: 2.into(),
+                required_participants: 2.into(),
+                ready_participants: 0.into(),
+            },
+        );
+        let projection = VaultRecordSet::new(&[]).write_yaml_with_name_architecture(
+            VaultStoreIdentityRef::Assigned(store_id.as_str()),
+            VaultNameRef::Unnamed,
+            VaultVersionWrite::Initial,
+            &pending,
+        )?;
         assert!(
-            VaultContent::new(
-                "schema_version: 1\nstore_id: store_testtoken11\narchitecture:\n  device_mode: standard\n  vault_type: sentinel\n  replication_type: personal\n  sentinel:\n    threshold: 2\n    required_participants: 2\n    ready_participants: 0\nsecrets: []\n",
-            )
-            .load(&identity)
-            .is_err(),
+            VaultContent::new(projection.as_str())
+                .load(&identity)
+                .is_err(),
             "sentinel vault must reject ordinary single-device unlock even before shares exist"
         );
         Ok(())
@@ -387,13 +374,11 @@ mod tests {
 
     #[test]
     fn sentinel_yaml_reconstructs_with_threshold_identities() -> VaultResult<()> {
-        let keys = VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let third = DeviceIdentity::generate()?;
-        let records = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let third = AppKey::generate()?;
+        let (keys, records) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first.clone(), second.clone(), third],
                 threshold: 2.into(),
             },

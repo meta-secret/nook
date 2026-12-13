@@ -1,9 +1,9 @@
 <script lang="ts">
   import { WorkspacePath, WorkspaceRoute, WorkspaceRouteLookupKind } from '$lib/app/workspace-route'
   import type {
-    IdentitySectionTarget,
-    IdentityVaultTarget,
-  } from '$lib/components/identities/identity-card-model'
+    KeyringSectionTarget,
+    KeyringVaultTarget,
+  } from '$lib/components/keyrings/keyring-card-model'
   import type { SentinelActionResult } from '$lib/vault/sentinel-genesis'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
@@ -31,20 +31,20 @@
   import { LocalSetupStep } from '$lib/components/login/local-setup-step'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
-  import { IdentityDirectoryLoader } from '$lib/components/identities/identity-directory-loader.svelte'
-  import { IdentityDirectoryLoadKind } from '$lib/components/devices-access/identity-directory-view'
-  import IdentitiesHub from '$lib/components/identities/IdentitiesHub.svelte'
-  import ExtensionRequestPanel from '$lib/components/identities/ExtensionRequestPanel.svelte'
+  import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
+  import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
+  import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
+  import ExtensionRequestPanel from '$lib/components/keyrings/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
   import type { ExtensionConsentCloseOutcome } from '$lib/components/extension-connect-consent-outcome'
-  import type { IdentityCardView } from '$lib/components/identities/identity-card-model'
+  import type { KeyringCardView } from '$lib/components/keyrings/keyring-card-model'
   import {
     ExtensionConnectIntentKind,
     type ExtensionConnectIntent,
   } from '$lib/app/route-state'
   import {
     DeviceProtectionStatus,
-    type NookIdentityHealth,
+    type NookKeyringHealth,
     type StartSentinelGenesisArgs,
   } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
@@ -52,7 +52,7 @@
   import { VaultWorkspaceActions, WorkspaceSectionRoute } from '$lib/vault/ui'
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
-  import { IdentityPages } from '$lib/vault/identity-pages'
+  import { KeyringPages } from '$lib/vault/keyring-pages'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
   import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
   import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
@@ -72,20 +72,17 @@
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
   import {
     FirstRunStage,
-    NewIdentityStage,
+    NewKeyringStage,
     WorkspaceSection,
   } from '$lib/vault/state/ui.svelte'
-  import type { CloudSetupTarget } from '$lib/components/identities/protection-step'
-  import CardPinUnlock from '$lib/components/identities/CardPinUnlock.svelte'
+  import type { CloudSetupTarget } from '$lib/components/keyrings/protection-step'
   import {
-    PinPromptKind,
     UnlockPageKind,
     unlockLocation,
-    type PinPrompt,
     type UnlockDestination,
     type UnlockPage,
-  } from '$lib/components/identities/card-unlock'
-  import { LockedIdentitySwitch } from '$lib/components/identities/identity-switch'
+  } from '$lib/components/keyrings/card-unlock'
+  import { LockedKeyringSwitch } from '$lib/components/keyrings/keyring-switch'
   import { DeviceProtectionActions } from '$lib/vault/device-protection.svelte'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import SentinelCeremonyPanel from '$lib/components/login/SentinelCeremonyPanel.svelte'
@@ -118,7 +115,7 @@
     addProviderOpen = false,
     onUnlock,
     onUnlockOnCard,
-    identityHealth,
+    keyringHealth,
     onCancelAddProvider,
     onBeginSetup,
     onCancelSetup,
@@ -149,12 +146,12 @@
     isInitializing: boolean
     addProviderOpen?: boolean
     onUnlock: () => void | Promise<void>
-    /** Unlock the selected vault from its identity card: this browser's key
+    /** Unlock the selected vault from its keyring card: this browser's key
      * unlocks on the card, never in the page-level sheet. */
     onUnlockOnCard: () => void | Promise<void>
-    /** How the identity is protected; its unlocked card offers the
+    /** How the keyring is protected; its unlocked card offers the
      * checklist before any vault is open. */
-    identityHealth?: NookIdentityHealth
+    keyringHealth?: NookKeyringHealth
     onCancelAddProvider?: () => void
     onBeginSetup: (kind: ProviderKind) => void
     onCancelSetup: () => void
@@ -177,7 +174,7 @@
     sentinelParticipantResponse?: string
     sentinelOnboardingPackage?: string
     /** A browser extension asking to join a keyring: its request sits
-     * beside the current identity's card. */
+     * beside the current keyring's card. */
     extensionConnectRequest?: ExtensionConnectIntent
     /** The connection was approved or declined from the card. */
     onFinishExtensionConnect?: (outcome: ExtensionConsentCloseOutcome) => void
@@ -245,7 +242,7 @@
         const selection: RecoveredBackup = {
           binding: cloud.type === 'oauth-file' ? ProviderFolderBinding.DriveFolder : ProviderFolderBinding.Named,
           cloud,
-          identityId: backup.identityId,
+          keyringId: backup.keyringId,
           current: () => backup.current() && backupStep.kind === GuidedBackupStep.Restore &&
             backupStep.restore === restore && vault.keyringRecoveryOpen,
         }
@@ -260,7 +257,6 @@
   /** Close what is open beside the card (New vault, keyring recovery,
    * provider setup) when another panel opens there. */
   function closeSidePanels(): void {
-    pinPrompt = { kind: PinPromptKind.Closed }
     newVaultOpen = false
     endBackup()
     if (vault.keyringRecoveryOpen) {
@@ -278,7 +274,7 @@
   }
 
   // Recover keyring started from the unlocked workspace locked the
-  // identity to continue here.
+  // keyring to continue here.
   onMount(() => {
     if (vault.keyringRecoveryOpen && !vault.keyringRecoveryActive)
       vault.beginKeyringRecovery()
@@ -290,7 +286,7 @@
     await openVaultFromCard(storeId)
   }
 
-  /** "New vault" on the identity card creates a vault here. */
+  /** "New vault" on the keyring card creates a vault here. */
   function openNewVault(): void {
     newVaultOpen = true
   }
@@ -304,11 +300,11 @@
     if (returning) void focusAfterRender('login-access-heading')
   }
 
-  /** A page chosen from Manage on a locked card: unlock, then open it. An
-   * identity with no vault to open shows its pages without one. */
-  const identityPages = new IdentityPages(untrack(() => vault))
-  function manageSection(target: IdentitySectionTarget): void {
-    if (!target.storeId) return identityPages.manage(target.section)
+  /** A page chosen from Manage on a locked card: unlock, then open it. A
+   * keyring with no vault to open shows its pages without one. */
+  const keyringPages = new KeyringPages(untrack(() => vault))
+  function manageSection(target: KeyringSectionTarget): void {
+    if (!target.storeId) return keyringPages.manage(target.section)
     const destination: UnlockDestination = {
       storeId: target.storeId,
       page: target.section === WorkspaceSection.Import
@@ -321,57 +317,28 @@
     void unlockTo(destination)
   }
 
-  let pinPrompt = $state<PinPrompt>({ kind: PinPromptKind.Closed })
-  const pinProtected = $derived(
-    vault.deviceProtectionStatus === DeviceProtectionStatus.Pin,
-  )
   /** This browser has no protected key to unlock yet: it is set up first. */
   const setupNeeded = $derived(
     deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
 
-  /** Unlock on a locked card unlocks the identity, and no vault is opened:
+  /** Unlock on a locked card unlocks the keyring, and no vault is opened:
    * a vault opens from its row. */
-  async function unlockIdentity(): Promise<void> {
+  async function unlockKeyring(): Promise<void> {
     if (vault.deviceProtectionReady || isVerifying) return
-    if (pinProtected) {
-      pinPrompt = { kind: PinPromptKind.Identity }
-      void focusAfterRender('card-pin-input')
-      return
-    }
-    const identityOnly: Parameters<
+    const keyringOnly: Parameters<
       DeviceProtectionActions['unlockDeviceProtection']
     >[0] = { initializeSession: false }
     await new DeviceProtectionActions(vault).unlockDeviceProtection(
-      identityOnly,
+      keyringOnly,
     )
-    await loadUnlockedIdentityProviders()
+    await keyringSwitch.loadProvidersOnceUnlocked()
   }
 
-  const identitySwitch = new LockedIdentitySwitch(untrack(() => vault))
-  const loadUnlockedIdentityProviders = () =>
-    identitySwitch.loadProvidersOnceUnlocked()
+  const keyringSwitch = new LockedKeyringSwitch(untrack(() => vault))
 
-  async function unlockWithPin(pin: string): Promise<void> {
-    const prompt = pinPrompt
-    const pinRequest: Parameters<
-      DeviceProtectionActions['unlockPinDeviceProtection']
-    >[0] = { pin, initializeSession: false }
-    await new DeviceProtectionActions(vault).unlockPinDeviceProtection(
-      pinRequest,
-    )
-    if (!vault.deviceProtectionReady) return
-    pinPrompt = { kind: PinPromptKind.Closed }
-    await loadUnlockedIdentityProviders()
-    if (prompt.kind === PinPromptKind.FirstVault && confirmedFirstVault)
-      vault.firstRun = FirstRunStage.Vault
-    if (prompt.kind === PinPromptKind.Vault) {
-      await openSelectedVault(prompt.destination)
-    }
-  }
-
-  /** Lock on a card whose identity is unlocked without an open vault. */
-  const lockIdentity = (): void => vault.lockIdentityKey()
+  /** Lock on a card whose keyring is unlocked without an open vault. */
+  const lockKeyring = (): void => vault.lockKeyringKey()
 
   /** A vault row on a locked card unlocks that vault. Locking keeps the
    * page the URL names, so a management page resumes; otherwise the vault
@@ -389,7 +356,7 @@
     void unlockTo(destination)
   }
 
-  /** Unlock from a vault's panel: stay on the identities page, where the
+  /** Unlock from a vault's panel: stay on the keyrings page, where the
    * panel then offers Open vault and the vault's own pages. */
   function unlockVaultInPlace(storeId: string): void {
     const current = new WorkspacePath(window.location.pathname).route
@@ -404,7 +371,7 @@
             route:
               current.route === WorkspaceRoute.Setup
                 ? WorkspaceRoute.Setup
-                : WorkspaceRoute.Identities,
+                : WorkspaceRoute.Keyrings,
           }
     const destination: UnlockDestination = { storeId, page }
     void unlockTo(destination)
@@ -422,7 +389,7 @@
         (location.route === WorkspaceRoute.Import && vault.deviceProtectionReady)
       if (
         selectBeforeUnlock &&
-        !(await identityPages.selectCardVault(destination.storeId))
+        !(await keyringPages.selectCardVault(destination.storeId))
       ) return
       const navigation = location.navigate()
       if (navigation.isErr()) {
@@ -436,19 +403,15 @@
       if (selectBeforeUnlock) return onUnlockOnCard()
     }
     if (!vault.deviceProtectionReady && !setupNeeded) {
-      if (pinProtected) {
-        pinPrompt = { kind: PinPromptKind.Vault, destination }
-        return
-      }
       if (destination.storeId !== selectedCardStoreId) {
-        await unlockIdentity()
+        await unlockKeyring()
         if (!vault.deviceProtectionReady) return
       }
     }
     await openSelectedVault(destination)
   }
 
-  /** With the identity unlocked, select the destination's vault and open it. */
+  /** With the keyring unlocked, select the destination's vault and open it. */
   async function openSelectedVault(
     destination: UnlockDestination,
   ): Promise<void> {
@@ -463,22 +426,18 @@
   async function resumeLocalSetup(): Promise<void> {
     if (isVerifying) return
     if (!vault.deviceProtectionReady) {
-      if (pinProtected) {
-        pinPrompt = { kind: PinPromptKind.FirstVault }
-        return
-      }
-      await unlockIdentity()
+      await unlockKeyring()
     }
     if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
   }
 
-  function newIdentity(): void {
-    vault.newIdentity = NewIdentityStage.Name
+  function newKeyring(): void {
+    vault.newKeyring = NewKeyringStage.Name
   }
 
-  /** Identity cards carry the vaults; the storage sheet then opens only
+  /** Keyring cards carry the vaults; the storage sheet then opens only
    * when asked for (New vault, Add provider). */
-  let identityCardsShown = $state(false)
+  let keyringCardsShown = $state(false)
   const showSetup = $derived(loginSetup.kind === LoginSetupKind.Active)
   const storageOpen = $derived(showSetup || addProviderOpen || vault.keyringRecoveryOpen)
   /** Rust keeps the draft's kind equal to the setup's, so the draft picks
@@ -506,7 +465,7 @@
     ),
   )
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
-  const setupDirectory = new IdentityDirectoryLoader(untrack(() => vault))
+  const setupDirectory = new KeyringDirectoryLoader(untrack(() => vault))
   function setupCloud({ storeId, location }: CloudSetupTarget): void {
     const destination: UnlockDestination = {
       storeId,
@@ -522,23 +481,23 @@
       (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
       !showQrOnboarding && !storageOpen &&
       !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
-      !sentinelOnboardingPackage && vault.identityPage === WorkspaceSection.Identities &&
+      !sentinelOnboardingPackage && vault.keyringPage === WorkspaceSection.Keyrings &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
   )
   const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
-  const lockedMethod = $derived(pinProtected || vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
+  const lockedMethod = $derived(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey)
   const discovering = $derived(standaloneSetup && lockedMethod &&
-    vault.identityDirectory.kind !== IdentityDirectoryLoadKind.Ready)
+    vault.keyringDirectory.kind !== KeyringDirectoryLoadKind.Ready)
   $effect(() => {
-    if (discovering && vault.hasManager && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading)
+    if (discovering && vault.hasManager && vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Loading)
       untrack(() => void setupDirectory.reload())
   })
   let continuingUnlock = $state(false)
   const guidedUnlock = $derived(standaloneSetup && (setupCatalog.readingProtection || discovering || continuingUnlock ||
     (Boolean(guidedStore) && (lockedMethod || vault.deviceProtectionReady)) ||
-    ((setupCatalog.provisional || Boolean(setupCatalog.unfinishedIdentity)) && lockedMethod)))
+    ((setupCatalog.provisional || Boolean(setupCatalog.unfinishedKeyring)) && lockedMethod)))
   async function unlockStandalone(): Promise<void> {
     continuingUnlock = true
     try {
@@ -551,10 +510,6 @@
     } finally {
       continuingUnlock = false
     }
-  }
-  async function unlockGuidedPin(pin: string): Promise<void> {
-    continuingUnlock = true
-    try { await unlockWithPin(pin) } finally { continuingUnlock = false }
   }
   const deliveringShares = $derived(vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares)
   const showLocalUnlock = $derived(
@@ -582,23 +537,23 @@
       ? activeLoginVault.entry.storeId
       : '',
   )
-  // An identity this browser holds without any vault is shown as its card,
-  // with New vault, never as the first screen that creates an identity.
+  // A keyring this browser holds without any vault is shown as its card,
+  // with New vault, never as the first screen that creates a keyring.
   // Sentinel creates its vault from this chooser, beside the lone card that
   // making the initiator's key brings.
   const showCreateVault = $derived(
     (deliveringShares ||
-      (!hasKnownLocalVault && (!identityCardsShown || appKind === VaultApplication.Sentinel))) &&
+      (!hasKnownLocalVault && (!keyringCardsShown || appKind === VaultApplication.Sentinel))) &&
       !showQrOnboarding && !storageOpen && !showVaultPicker,
   )
   const invited = $derived(Boolean(sentinelInvitationRequest.trim()))
   const showVaultSetup = $derived(!showQrOnboarding && (showCreateVault || invited))
-  /** With identity cards on screen, storage setup and restore open beside
+  /** With keyring cards on screen, storage setup and restore open beside
    * the current card instead of as a sheet of their own. */
-  const accessBesideCard = $derived(identityCardsShown && storageOpen)
+  const accessBesideCard = $derived(keyringCardsShown && storageOpen)
   const setupPurpose = $derived.by(() => {
     switch (vault.keyringRecoveryOpen && vault.keyringRecoveryActive &&
-      !addProviderOpen && !vault.identityInUse &&
+      !addProviderOpen && !vault.keyringInUse &&
       setupView.kind === SetupDraftForm.OAuth && setupView.draft.preset === 'google-drive') {
       case true: return LoginSetupPurpose.DriveRecovery
       case false: return LoginSetupPurpose.Connect
@@ -716,18 +671,6 @@
 {#snippet sentinelCeremony()}
   <SentinelCeremonyPanel {vault} {isVerifying} {isInitializing} />
 {/snippet}
-{#snippet cardPinUnlock()}
-  <CardPinUnlock
-    {vault}
-    {isVerifying}
-    onUnlock={unlockWithPin}
-    onCancel={() => {
-      const fromIdentity = pinPrompt.kind === PinPromptKind.Identity
-      pinPrompt = { kind: PinPromptKind.Closed }
-      if (fromIdentity) void focusAfterRender('identity-unlock-action')
-    }}
-  />
-{/snippet}
 {#snippet vaultPicker()}
   <LoginVaultPicker
     {vault}
@@ -745,7 +688,7 @@
     onBack={showSetup ? leaveBackupProvider : leaveRecovery}
   />
 {/snippet}
-<!-- With identity cards, storage setup and restore sit beside the selected card. -->
+<!-- With keyring cards, storage setup and restore sit beside the selected card. -->
 {#snippet accessSheet(framed: boolean)}
   <section
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
@@ -765,7 +708,7 @@
           {...onSentinelUnlocked ? { onUnlocked: onSentinelUnlocked } : {}}
         />
       {:else if access.kind === LoginAccessKind.Setup}
-        {#if vault.remoteVaultChoices.identities.length > 0}
+        {#if vault.remoteVaultChoices.keyrings.length > 0}
           {#key vault.remoteVaultChoices}
             <RemoteVaultChoice
               {vault}
@@ -859,7 +802,7 @@
 
 <!-- The extension joins the keyring, not a vault: once the keyring is
      unlocked it is approved right here, with no vault opened. -->
-{#snippet extensionRequest(card: IdentityCardView)}
+{#snippet extensionRequest(card: KeyringCardView)}
   {#if extensionConnectRequest.kind === ExtensionConnectIntentKind.Requested}
     {#if !vault.deviceProtectionReady}
       <ExtensionRequestPanel
@@ -867,7 +810,7 @@
         request={extensionConnectRequest.request}
         {card}
         busy={isVerifying || isInitializing}
-        onUnlock={() => void unlockIdentity()}
+        onUnlock={() => void unlockKeyring()}
       />
     {:else if vault.firstRun === FirstRunStage.Off}
       <!-- A keyring still being set up finishes first: its steps own the
@@ -891,11 +834,11 @@
   data-local-vault={vault.localVaultPresent ? 'true' : 'false'}
 >
   {#snippet hub()}
-    <IdentitiesHub
+    <KeyringsHub
       {vault}
       selectedStoreId={selectedCardStoreId}
       showCards={!showQrOnboarding}
-      busy={isVerifying || isInitializing || vault.identityControl.busy}
+      busy={isVerifying || isInitializing || vault.keyringControl.busy}
       canAddVault={!showCreateVault && !showQrOnboarding}
       onOpenVault={unlockVault}
       onNewVault={openNewVault}
@@ -904,14 +847,14 @@
       onManageVault={manageSection}
       onManageSection={manageSection}
       {...appKind !== VaultApplication.Sentinel ? { onSetupCloud: setupCloud } : {}}
-      {...identityHealth ? { currentHealth: identityHealth } : {}}
-      onUnlock={() => unlockIdentity()}
-      onLock={lockIdentity}
-      onNewIdentity={newIdentity}
-      onRecoverIdentity={recoverKeyring}
-      onUseIdentity={(target: IdentityVaultTarget) =>
-        void identitySwitch.use(target.identityId)}
-      onCardsShown={(shown: boolean) => (identityCardsShown = shown)}
+      {...keyringHealth ? { currentHealth: keyringHealth } : {}}
+      onUnlock={() => unlockKeyring()}
+      onLock={lockKeyring}
+      onNewKeyring={newKeyring}
+      onRecoverKeyring={recoverKeyring}
+      onUseKeyring={(target: KeyringVaultTarget) =>
+        void keyringSwitch.use(target.keyringId)}
+      onCardsShown={(shown: boolean) => (keyringCardsShown = shown)}
       onClosePanels={closeSidePanels}
       {...accessBesideCard ? { accessPanel: accessSheetBeside } : {}}
       {...extensionConnectRequest.kind ===
@@ -921,16 +864,11 @@
       {...showLocalUnlock && !newVaultOpen && showSentinelCeremony
         ? { unlockPanel: sentinelCeremony }
         : {}}
-      {...pinPrompt.kind !== PinPromptKind.Closed &&
-      pinPrompt.kind !== PinPromptKind.FirstVault &&
-      !vault.deviceProtectionReady
-        ? { identityPrompt: cardPinUnlock }
-        : {}}
       {...showVaultPicker && !newVaultOpen ? { vaultPicker } : {}}
       {...showVaultSetup
         ? { vaultSetup: vaultSetupPanel }
         : newVaultOpen &&
-            (showLocalUnlock || showVaultPicker || identityCardsShown)
+            (showLocalUnlock || showVaultPicker || keyringCardsShown)
           ? { vaultSetup: newVaultPanel }
           : {}}
       vaultSetupOpen={newVaultOpen || invited || deliveringShares}
@@ -957,7 +895,7 @@
           {@render accessSheet(true)}
         {/if}
       </div>
-    </IdentitiesHub>
+    </KeyringsHub>
   {/snippet}
 
   {#if guidedBackup && vault.keyringRecoveryOpen}
@@ -980,15 +918,11 @@
       {vault}
       {isVerifying}
       {isInitializing}
-      {pinProtected}
-      discovering={setupCatalog.readingProtection ? !setupCatalog.protectionReadFailed : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Loading}
+      discovering={setupCatalog.readingProtection ? !setupCatalog.protectionReadFailed : discovering && vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Loading}
       {...setupCatalog.protectionReadFailed ? { onRetry: () => vault.init() }
-        : discovering && vault.identityDirectory.kind === IdentityDirectoryLoadKind.Failed
+        : discovering && vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Failed
           ? { onRetry: () => setupDirectory.reload() } : {}}
       onUnlock={unlockStandalone}
-      pinOpen={pinPrompt.kind === PinPromptKind.FirstVault || pinPrompt.kind === PinPromptKind.Vault}
-      onUnlockPin={unlockGuidedPin}
-      onCancelPin={() => (pinPrompt = { kind: PinPromptKind.Closed })}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}
     />
   {:else}

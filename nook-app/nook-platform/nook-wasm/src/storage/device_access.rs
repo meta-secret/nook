@@ -5,7 +5,7 @@
 )]
 //! Non-secret, versioned metadata for the Devices & access dashboard.
 //!
-//! This companion record is deliberately separate from `device_identity_wrapped`.
+//! This companion record is separate from the local key store.
 //! Corrupt or future descriptive metadata must never block device-key unlock.
 
 use crate::NookError;
@@ -29,8 +29,6 @@ mod verified_vault_access;
 pub(crate) use verified_vault_access::VerifiedVaultAccessUpdate;
 
 pub(crate) use profile_store::DeviceAccessProfileKey;
-#[cfg(test)]
-use profile_store::DeviceAccessProfileUpdate;
 use profile_store::{DeviceAccessProfileMutation, DeviceAccessProfileUpdateIntent};
 
 pub(super) const DEVICE_ACCESS_PROFILE_KEY: &str = "device_access_profile";
@@ -56,7 +54,6 @@ impl SelectedPasskeyCreation<'_> {
         DeviceAccessProfileKey::selected()
             .await?
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::BestEffort,
                 guard: StringUpdateGuard::WrappedCredentialFingerprint(credential_fingerprint),
                 update: move |profile: DeviceAccessProfile| {
                     Ok(profile.record_passkey_created(
@@ -105,7 +102,6 @@ impl AppPasskeyCreation<'_> {
         DeviceAccessProfileKey::for_app_id(app_id)
             .await?
             .update(DeviceAccessProfileMutation {
-                intent,
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                     app_id,
                     expected: credential_fingerprint,
@@ -154,7 +150,6 @@ impl AppPasskeyUse<'_> {
         DeviceAccessProfileKey::for_app_id(app_id)
             .await?
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::BestEffort,
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                     app_id,
                     expected: credential_fingerprint,
@@ -184,7 +179,6 @@ impl PasskeyProviderLabelUpdate<'_> {
         let result = DeviceAccessProfileKey::selected()
             .await?
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
                 guard: StringUpdateGuard::WrappedCredentialFingerprint(credential_fingerprint),
                 update: move |profile: DeviceAccessProfile| {
                     profile
@@ -220,7 +214,6 @@ impl AppPasskeyNameUpdate<'_> {
         let result = DeviceAccessProfileKey::for_app_id(app_id)
             .await?
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                     app_id,
                     expected: credential_fingerprint,
@@ -244,17 +237,14 @@ impl AppPasskeyNameUpdate<'_> {
 #[cfg(test)]
 mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    use crate::IdentityDbSaveNewProtectedLocalIdentity;
+    use crate::KeyringDbSaveNewProtectedLocalKeyring;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::{IdbPutStringRequest, StoredStringRecord};
     use crate::{NookDatabase, SaveWrappedDeviceIdentityRequest};
-    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    use nook_core::AppKey;
     use nook_core::{
-        AuthenticatorGuidEvidence, DeviceId, DeviceIdentity, DeviceKeyProtectionSetup,
-        DiscardedClientEnvironment, IsoTimestamp, PasskeyAuthenticatorAttachment,
-        PasskeyBackupState, PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
-        StoreId,
+        AppId, AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
+        PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
+        PasskeyObservedPlatform, PasskeyTransport, StoreId,
     };
     use rexie::Rexie;
 
@@ -263,11 +253,10 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use super::{DEVICE_ACCESS_PROFILE_KEY, VerifiedVaultAccessUpdate};
     use super::{
-        DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileKey,
-        DeviceAccessProfileUpdate, NookError, PasskeyAccessProfile, PasskeyBrowserObservation,
-        PasskeyCreatedAtEvidence, PasskeyCreationCeremony, PasskeyLastUsedAtEvidence,
-        PasskeyProviderLabelUpdate, PasskeyRecordMetadata, SelectedPasskeyCreation,
-        WrappedDeviceIdentity,
+        DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileKey, NookError,
+        PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
+        PasskeyCreationCeremony, PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate,
+        PasskeyRecordMetadata, SelectedPasskeyCreation, WrappedDeviceIdentity,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -290,7 +279,6 @@ mod tests {
                 aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
                 browser: self.browser,
                 platform: self.platform,
-                legacy_client_environment: DiscardedClientEnvironment,
             }
         }
     }
@@ -303,23 +291,14 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn corrupt_and_future_profiles_degrade_to_empty_metadata() {
+    fn reject_corrupt_and_future_profiles() {
         assert_eq!(
             nook_core::DeviceAccessProfile::decode("not-json"),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             nook_core::DeviceAccessProfile::decode(r#"{"version":999,"verifiedVaults":[]}"#),
             DeviceAccessProfileDecodeResult::FutureVersion
-        );
-    }
-
-    #[test]
-    fn future_profiles_reject_interactive_updates() {
-        assert!(
-            DeviceAccessProfileUpdate::PreserveFutureVersion
-                .into_interactive_profile()
-                .is_err()
         );
     }
 
@@ -378,7 +357,6 @@ mod tests {
             aaguid: AuthenticatorGuidEvidence::NotReported,
             browser: PasskeyObservedBrowser::Firefox,
             platform: PasskeyObservedPlatform::Linux,
-            legacy_client_environment: DiscardedClientEnvironment,
         };
         profile = profile.record_passkey_used(
             "passkey:replacement",
@@ -427,7 +405,6 @@ mod tests {
             aaguid: AuthenticatorGuidEvidence::NotReported,
             browser: PasskeyObservedBrowser::Firefox,
             platform: PasskeyObservedPlatform::Linux,
-            legacy_client_environment: DiscardedClientEnvironment,
         };
         profile = profile.record_passkey_used(
             "passkey:recovered",
@@ -504,28 +481,17 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn timestamp_evidence_deserializes_legacy_values_without_conflating_new_states()
-    -> anyhow::Result<()> {
-        let legacy_known = r#"{
-            "credentialFingerprint":"passkey:legacy",
-            "createdAt":"2026-01-01T00:00:00.000Z",
-            "lastUsedAt":null
-        }"#;
-        let profile: PasskeyAccessProfile = serde_json::from_str(legacy_known)?;
-        assert_eq!(
-            profile.created_at,
-            PasskeyCreatedAtEvidence::Known {
-                timestamp: IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned())
-            }
-        );
-        assert_eq!(profile.last_used_at, PasskeyLastUsedAtEvidence::Unavailable);
-
+    fn timestamp_evidence_round_trips_current_states() -> anyhow::Result<()> {
         let explicit = PasskeyAccessProfile {
+            created_at: PasskeyCreatedAtEvidence::Known {
+                timestamp: IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
+            },
             last_used_at: PasskeyLastUsedAtEvidence::NotYetObserved,
             ..PasskeyAccessProfile::default()
         };
         let serialized = serde_json::to_string(&explicit)?;
         let round_trip: PasskeyAccessProfile = serde_json::from_str(&serialized)?;
+        assert_eq!(round_trip.created_at, explicit.created_at);
         assert_eq!(
             round_trip.last_used_at,
             PasskeyLastUsedAtEvidence::NotYetObserved
@@ -541,12 +507,12 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn verified_access_is_scoped_by_identity_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
+    fn verified_access_is_scoped_by_keyring_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
     {
         let mut profile = DeviceAccessProfile::default();
-        let device_a = DeviceId::parse("0123456789abcdef")
+        let device_a = AppId::parse("0123456789abcdef")
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let device_b = DeviceId::parse("fedcba9876543210")
+        let device_b = AppId::parse("fedcba9876543210")
             .map_err(|error| NookError::Database(error.to_string()))?;
         let store_id = StoreId::parse("store_testtoken11")
             .map_err(|error| NookError::Database(error.to_string()))?;
@@ -625,7 +591,7 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
-        let identity = DeviceIdentity::from_secret_str(&secret)?;
+        let identity = AppKey::from_secret_str(&secret)?;
         let credential_id = [7u8; 32];
         let typed_credential = nook_core::WebAuthnCredentialId::try_from(credential_id.to_vec())?;
         let wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
@@ -676,11 +642,11 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn stale_passkey_ceremony_cannot_overwrite_replaced_identity_metadata()
+    async fn stale_passkey_ceremony_cannot_overwrite_replaced_keyring_metadata()
     -> Result<(), NookError> {
         drop(Rexie::delete("nook_db").await);
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let current_credential = [8u8; 32];
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
@@ -754,7 +720,7 @@ mod tests {
                 prf_input: first_setup.prf_input(),
                 prf_output: &output,
             })?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
             record: &first_wrapped,
             label: "Personal",
@@ -762,8 +728,7 @@ mod tests {
         .await?;
         let companion_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let companion_id = DeviceId::parse(companion_key.app_id().as_str())
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let companion_id = companion_key.app_id().clone();
         let companion_store = nook_core::StoreId::generate()
             .map_err(|error| NookError::Database(error.to_string()))?;
         VerifiedVaultAccessUpdate {
@@ -782,9 +747,8 @@ mod tests {
         );
         let second_key =
             AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let second_wrapped =
-            DeviceIdentityProtection::new(&second_key.secret_string()).with_pin("second-secret")?;
-        NookDatabase::save_new_protected_local_identity(IdentityDbSaveNewProtectedLocalIdentity {
+        let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
+        NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
             record: &second_wrapped,
             label: "Work",
@@ -842,16 +806,19 @@ mod tests {
         })
         .await?;
 
-        let device_id = DeviceId::parse("0123456789abcdef")
+        let device_id = AppId::parse("0123456789abcdef")
             .map_err(|error| NookError::Database(error.to_string()))?;
         let store_id = StoreId::parse("store_testtoken11")
             .map_err(|error| NookError::Database(error.to_string()))?;
-        VerifiedVaultAccessUpdate {
-            device_id: &device_id,
-            store_id: &store_id,
-        }
-        .apply()
-        .await?;
+        assert!(
+            VerifiedVaultAccessUpdate {
+                device_id: &device_id,
+                store_id: &store_id,
+            }
+            .apply()
+            .await
+            .is_err()
+        );
         assert!(
             PasskeyProviderLabelUpdate {
                 credential_fingerprint: "passkey:future",

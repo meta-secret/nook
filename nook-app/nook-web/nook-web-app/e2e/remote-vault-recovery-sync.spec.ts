@@ -36,7 +36,7 @@ async function connectBackup(page: Page, target: LocalFileSyncE2eTarget) {
   await createFirstRunKey(page)
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, 'Local recovery')
-  await page.getByTestId('identity-protection-action').click()
+  await page.getByTestId('keyring-protection-action').click()
   const guide = page.getByTestId('setup-guide')
   await guide.getByTestId('provider-option-oauth-file').click()
   await guide
@@ -46,7 +46,7 @@ async function connectBackup(page: Page, target: LocalFileSyncE2eTarget) {
     .getByTestId('add-device-skip')
     .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   // Skipping the device invite leads to the keyrings; the vault opens there.
-  await expect(page.getByTestId('identities-workspace')).toBeVisible({
+  await expect(page.getByTestId('keyrings-workspace')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await openVaultPage(page)
@@ -104,7 +104,7 @@ test('retains local secrets and refuses to refill an erased provider after resta
   const saved = uniqueSecretKey('backed-up')
   await addSecret(page, saved, 'local-copy', target)
   await waitForVaultOperationsIdle(page)
-  expect(target.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   const published = target.stub.getEventFileCount()
   expect(published).toBeGreaterThan(0)
 
@@ -145,7 +145,7 @@ test('retains local secrets and refuses to refill an erased provider after resta
   await waitForVaultOperationsIdle(page)
   expect(attempts.reads).toBeGreaterThan(beforeRefresh)
   expect(attempts.writes).toEqual([])
-  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getKeyringEventFileCount()).toBe(0)
   expect(target.stub.getEventFileCount()).toBe(0)
 
   await openManagePage(page, ManagePage.Sync)
@@ -169,9 +169,9 @@ test('retains local secrets and refuses to refill an erased provider after resta
     fresh,
     (snapshot) => snapshot.secretIds.length === 2,
   )
-  expect(fresh.stub.getIdentityEventFileCount()).toBeGreaterThan(0)
+  expect(fresh.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   await waitForVaultOperationsIdle(page)
   expect(attempts.writes).toEqual([])
-  expect(target.stub.getIdentityEventFileCount()).toBe(0)
+  expect(target.stub.getKeyringEventFileCount()).toBe(0)
   expect(target.stub.getEventFileCount()).toBe(0)
 })

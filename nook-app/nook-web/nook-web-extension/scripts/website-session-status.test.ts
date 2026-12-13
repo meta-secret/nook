@@ -42,6 +42,7 @@ const storedPasswordGrant: StoredExtensionPairingGrant = {
   devicePublicKey: 'device-public-key',
   deviceSigningPublicKey: 'device-signing-key',
   vaultName: 'Personal',
+  identityLabel: 'Personal',
   deviceLabel: 'Laptop',
   approvedAt: 1_786_320_000_000,
   scopes: ['password-filling'],
@@ -56,31 +57,34 @@ describe('passive website session status transport', () => {
     Object.assign(globalThis, {
       __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
     })
-    const { ExtensionSessionStatusAvailability, extensionPairingIdentity } =
-      await import('../src/background/service-worker/pairing-identity')
+    const { ExtensionSessionStatusAvailability, extensionPairingKeyring } =
+      await import('../src/background/service-worker/pairing-keyring')
     for (const malformed of [
-      { ok: false, status: DeviceProtectionStatus.Pin },
+      { ok: false, status: DeviceProtectionStatus.Passkey },
       { ok: true },
       { ok: true, status: 'future-protection-state' },
       { ok: true, status: DeviceProtectionStatus.Error },
       { ok: true, status: DeviceProtectionStatus.Loading },
-      { ok: true, status: DeviceProtectionStatus.PinSetup },
+      // Retired protection modes cannot act as locked or unlocked sessions.
+      { ok: true, status: 2 },
+      { ok: true, status: 4 },
+      { ok: true, status: 5 },
       { ok: true, status: DeviceProtectionStatus.Unlocked },
     ]) {
       expect(
-        extensionPairingIdentity.websiteSessionStatusTransport(malformed),
+        extensionPairingKeyring.websiteSessionStatusTransport(malformed),
       ).toBe(ExtensionSessionStatusAvailability.Unavailable)
     }
 
     expect(
-      extensionPairingIdentity.websiteSessionStatusTransport({
+      extensionPairingKeyring.websiteSessionStatusTransport({
         ok: true,
-        status: DeviceProtectionStatus.Pin,
+        status: DeviceProtectionStatus.Passkey,
       }),
     ).toBe(ExtensionSessionStatusAvailability.Locked)
 
     expect(
-      extensionPairingIdentity.websiteSessionStatusTransport({
+      extensionPairingKeyring.websiteSessionStatusTransport({
         ok: true,
         status: DeviceProtectionStatus.Unlocked,
         device: {
@@ -97,21 +101,21 @@ describe('passive website session status transport', () => {
       __NOOK_SIMPLE_VAULT_URL__: 'https://simple.example.test/',
       chrome: { runtime: { id: 'nook-extension' } },
     })
-    const { ExtensionSessionStatusAvailability, extensionPairingIdentity } =
-      await import('../src/background/service-worker/pairing-identity')
+    const { ExtensionSessionStatusAvailability, extensionPairingKeyring } =
+      await import('../src/background/service-worker/pairing-keyring')
     const { extensionSessionLifecycle } =
       await import('../src/background/service-worker/session-lifecycle')
     const grants = spyOn(
-      extensionPairingIdentity,
+      extensionPairingKeyring,
       'passwordPairingGrants',
     ).mockResolvedValue([storedPasswordGrant])
     const sessionResponse: ExtensionSessionResponse = { ok: true }
     const status = spyOn(
-      extensionPairingIdentity,
+      extensionPairingKeyring,
       'sendSessionMessage',
     ).mockResolvedValue(ok(sessionResponse))
     const sessionAvailability = spyOn(
-      extensionPairingIdentity,
+      extensionPairingKeyring,
       'websiteSessionStatusTransport',
     ).mockReturnValue(ExtensionSessionStatusAvailability.Locked)
     const sender = authorizedWebsiteSender()
@@ -121,7 +125,7 @@ describe('passive website session status transport', () => {
     )
 
     try {
-      const response = await extensionPairingIdentity.availableWebsiteGrants({
+      const response = await extensionPairingKeyring.availableWebsiteGrants({
         origin: 'https://example.test',
         sender,
         forbiddenReason: 'website-sender-not-authorized',
@@ -153,8 +157,8 @@ test('pending login save rejects missing password access but checks again after 
   })
   const { websiteLoginSavePending } =
     await import('../src/background/service-worker/login-operations')
-  const { extensionPairingIdentity } =
-    await import('../src/background/service-worker/pairing-identity')
+  const { extensionPairingKeyring } =
+    await import('../src/background/service-worker/pairing-keyring')
   const { extensionPairingGrantPolicyReady } =
     await import('../src/background/pairing-grants')
   const { decode_website_login_save_pending_response } =
@@ -165,10 +169,10 @@ test('pending login save rejects missing password access but checks again after 
     message: { payload: { origin: 'https://example.test' } },
     sender: { ...authorizedWebsiteSender(), frameId: 0 },
   }
-  const read = spyOn(extensionPairingIdentity, 'getPairingStorage')
+  const read = spyOn(extensionPairingKeyring, 'getPairingStorage')
   const waiting: ExtensionSessionResponse = { ok: true, state: 'unavailable' }
   const session = spyOn(
-    extensionPairingIdentity,
+    extensionPairingKeyring,
     'sendSessionMessage',
   ).mockResolvedValue(ok(waiting))
   try {
@@ -211,8 +215,8 @@ test('a confirmed or possibly staged save wakes only the submitting frame', asyn
   })
   const { websiteLoginSaveOffer, websiteLoginSavePending } =
     await import('../src/background/service-worker/login-operations')
-  const { extensionPairingIdentity } =
-    await import('../src/background/service-worker/pairing-identity')
+  const { extensionPairingKeyring } =
+    await import('../src/background/service-worker/pairing-keyring')
   const origin = 'https://example.test'
   const submit = (url: string) => {
     const request: Parameters<typeof websiteLoginSaveOffer>[0] = {
@@ -254,11 +258,11 @@ test('a confirmed or possibly staged save wakes only the submitting frame', asyn
     },
   }
   const grants = spyOn(
-    extensionPairingIdentity,
+    extensionPairingKeyring,
     'passwordPairingGrants',
   ).mockResolvedValue([storedPasswordGrant])
   const session = spyOn(
-    extensionPairingIdentity,
+    extensionPairingKeyring,
     'sendSessionMessage',
   ).mockResolvedValue(ok(staged))
   try {

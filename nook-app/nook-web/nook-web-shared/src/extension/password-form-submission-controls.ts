@@ -12,10 +12,7 @@ import {
   authenticationAdvanceControlSelector,
   semanticSubmitControlSelector,
 } from "./authentication-control-selectors";
-import {
-  authentication_advance_control_is_safe,
-  can_activate_authentication_route_control,
-} from "./nook-companion-wasm/nook_companion_wasm.js";
+import { authentication_advance_control_is_safe } from "./nook-companion-wasm/nook_companion_wasm.js";
 import type {
   AuthenticationAdvanceControlObservation,
   PageControlSubmissionMethod as PageControlSubmissionMethodValue,
@@ -112,20 +109,11 @@ type BoundedAuthenticationControlObservationsRequest<
   isNextPreferred?: AuthenticationControlPreference<AuthenticationControlObservation>;
 };
 
-type ImplicitAuthenticationSubmitCapabilityRequest = {
-  form: HTMLFormElement;
-  sourceOrigin: string;
-  destinationIdentity: string;
-  hasAuthenticationUsername: boolean;
-  hasAuthenticationPassword: boolean;
-};
-
 type ImplicitAuthenticationSubmitRequest = {
   form: HTMLFormElement;
-  hasAuthenticationUsername: boolean;
   hasAuthenticationPassword: boolean;
   approval: FormSubmissionApproval | false;
-  alternativeActuationIsSafe: () => boolean;
+  actuationIsSafe: () => boolean;
 };
 
 export const MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT =
@@ -333,38 +321,11 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
     ].join(" ");
   }
 
-  canRequestImplicitAuthenticationSubmit({
-    form,
-    sourceOrigin,
-    destinationIdentity,
-    hasAuthenticationUsername,
-    hasAuthenticationPassword,
-  }: ImplicitAuthenticationSubmitCapabilityRequest): boolean {
-    return (
-      authenticationFactBounds.controlTextsFit([
-        sourceOrigin,
-        this.rawOwnedFormIdentity(form),
-      ]) &&
-      can_activate_authentication_route_control(
-        sourceOrigin,
-        this.ownedFormIdentity(form),
-        destinationIdentity,
-        "",
-        "",
-        false,
-        hasAuthenticationUsername,
-        true,
-        hasAuthenticationPassword,
-      )
-    );
-  }
-
   requestImplicitAuthenticationSubmit({
     form,
-    hasAuthenticationUsername,
     hasAuthenticationPassword,
     approval,
-    alternativeActuationIsSafe,
+    actuationIsSafe,
   }: ImplicitAuthenticationSubmitRequest): FormSubmissionResult {
     const sourceOrigin = form.ownerDocument.defaultView?.location.origin;
     if (
@@ -372,41 +333,23 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
       this.formHasSemanticSubmitter(form) ||
       this.formHasAriaDisabledSemanticSubmitter(form) ||
       typeof form.requestSubmit !== "function" ||
-      (hasAuthenticationPassword && this.formBlocksCredentialDisclosure(form))
+      (hasAuthenticationPassword &&
+        this.formBlocksCredentialDisclosure(form)) ||
+      !actuationIsSafe()
     ) {
       return FormSubmissionResult.NotObserved;
     }
-    const destinationRequest: AuthenticationRouteDestinationRequest = {
-      form,
-    };
-    const capabilityRequest: ImplicitAuthenticationSubmitCapabilityRequest = {
-      form,
-      sourceOrigin,
-      destinationIdentity:
-        this.authenticationRouteDestination(destinationRequest),
-      hasAuthenticationUsername,
-      hasAuthenticationPassword,
-    };
-    const legacyActuationIsSafe =
-      !(typeof chrome === "object" && Boolean(chrome.runtime?.id)) &&
-      this.canRequestImplicitAuthenticationSubmit(capabilityRequest);
-    const alternativeIsSafe = alternativeActuationIsSafe();
-    if (!legacyActuationIsSafe && !alternativeIsSafe) {
-      return FormSubmissionResult.NotObserved;
-    }
-    const requestedApproval = approval;
-    const alternativeApproval: FormSubmissionApproval = {
+    const currentApproval: FormSubmissionApproval = {
       isApproved: () =>
-        alternativeActuationIsSafe() &&
-        (!requestedApproval || requestedApproval.isApproved()),
+        actuationIsSafe() && (!approval || approval.isApproved()),
       reject: () => {
-        if (requestedApproval) requestedApproval.reject();
+        if (approval) approval.reject();
       },
     };
     const submission: FormSubmissionObservation = {
       form,
       action: () => form.requestSubmit(),
-      approval: legacyActuationIsSafe ? approval : alternativeApproval,
+      approval: currentApproval,
       expectedSubmitter: false,
     };
     return this.observeSubmit(submission);
@@ -659,7 +602,7 @@ class AuthenticationSubmissionControls extends AuthenticationSubmissionSemantics
           observation.label,
         ]) &&
         authenticationFactBounds.machineIdentityFits(
-          ((v) => (v ? v : ""))(observation.machineIdentity),
+          observation.machineIdentity,
         );
       if (!transportable) return false;
       // The shortlist grants no action authority. In extension content worlds,

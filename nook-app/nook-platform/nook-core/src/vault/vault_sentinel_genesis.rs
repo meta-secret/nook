@@ -10,15 +10,15 @@
 
 use crate::{MemberLabel, MultiDeviceError, SentinelConfiguration, VaultOperation};
 
+use crate::{
+    AppKey, DeviceMode, ReadySentinelGenesis, ReplicationType, SentinelGenesisReadiness,
+    SentinelGenesisSession, SentinelGenesisShareDelivery, SentinelParticipantCount, SentinelPolicy,
+    SentinelThreshold, SigningIdentity, StoredSecretRecord, VaultArchitecture, VaultType,
+};
 #[cfg(test)]
 use crate::{
     CheckedSentinelGenesisResponse, IsoTimestamp, SentinelGenesisResponder,
     VaultMetaOperationApplier, VaultMetaOperationRequest,
-};
-use crate::{
-    DeviceIdentity, DeviceMode, ReadySentinelGenesis, ReplicationType, SentinelGenesisReadiness,
-    SentinelGenesisSession, SentinelGenesisShareDelivery, SentinelParticipantCount, SentinelPolicy,
-    SentinelThreshold, SigningIdentity, StoredSecretRecord, VaultArchitecture, VaultType,
 };
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
@@ -104,7 +104,7 @@ pub struct SentinelGenesisOutput {
 impl StartSentinelGenesisArgs {
     pub fn start(
         self,
-        identity: &DeviceIdentity,
+        identity: &AppKey,
         signing: &SigningIdentity,
     ) -> Result<SentinelGenesisSession, crate::MultiDeviceError> {
         SentinelGenesisSession::start(
@@ -166,8 +166,7 @@ impl SentinelGenesisOutput {
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::Standard,
             vault_type: VaultType::Sentinel,
-            // Compatibility-only persisted field; it does not affect Sentinel
-            // genesis, readiness, quorum, or later provider configuration.
+            // Replication starts personal until a provider is configured.
             replication_type: ReplicationType::Personal,
             sentinel: SentinelConfiguration::Enabled(SentinelPolicy {
                 threshold: policy.threshold,
@@ -229,7 +228,7 @@ mod tests {
             SentinelGenesisPhase::ReadyToFinalize.complete_delivery(),
             Err(SentinelDeliveryNotPending)
         );
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let (owner_signing, _) = SigningIdentity::generate()?;
         let session = StartSentinelGenesisArgs {
             label: "Owner".to_owned(),
@@ -241,7 +240,7 @@ mod tests {
             SentinelGenesisPhase::from_session(&session),
             SentinelGenesisPhase::CollectingParticipants
         );
-        let peer = DeviceIdentity::generate()?;
+        let peer = AppKey::generate()?;
         let (peer_signing, _) = SigningIdentity::generate()?;
         let response: SentinelGenesisParticipantResponse = session
             .request()

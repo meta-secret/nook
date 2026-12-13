@@ -11,7 +11,7 @@ import {
 
 await initNookWasm()
 
-// Codes are sealed inside WASM when an identity issues an invite; the
+// Codes are sealed inside WASM when a keyring issues an invite; the
 // round trip is covered by the nook-auth2 enrollment tests. A raw base64url
 // value is enough to exercise the link helpers.
 const RAW_CODE = 'eyJlbnRyeV9pZCI6ImVudHJ5LTEifQ'

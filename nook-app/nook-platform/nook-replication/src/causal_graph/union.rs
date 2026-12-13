@@ -1,8 +1,10 @@
 //! Owned causal graph union and its algebraic behavior.
-use super::CausalGraph;
 #[cfg(test)]
-use super::{CausalEventInsertion, CausalQuarantine, EventParents};
-impl<Id: Clone + Ord> CausalGraph<Id> {
+use super::{CausalEventInsertion, CausalQuarantine, EventParents, TestPolicy};
+use super::{CausalGraph, CausalQuarantineReason};
+use std::fmt::Display;
+
+impl<Id: Clone + Ord, Policy: Clone + Display> CausalGraph<Id, Policy> {
     #[must_use]
     pub fn union(self, other: &Self) -> Self {
         let mut merged = self;
@@ -16,7 +18,7 @@ impl<Id: Clone + Ord> CausalGraph<Id> {
                     merged.quarantine_roots = Self::merge_quarantine_reason(
                         merged.quarantine_roots,
                         id.clone(),
-                        "Conflicting causal parent sets for the same event id".to_owned(),
+                        CausalQuarantineReason::ConflictingParents,
                     );
                 }
                 Some(_) => {}
@@ -42,7 +44,7 @@ mod tests {
     }
     #[test]
     fn union_is_commutative_associative_and_idempotent() -> anyhow::Result<()> {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("root"),
@@ -60,7 +62,7 @@ mod tests {
             inserted.status
         };
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("root"),
@@ -78,7 +80,7 @@ mod tests {
             inserted.status
         };
 
-        let mut third = CausalGraph::new();
+        let mut third = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = third.insert(CausalEventInsertion {
                 id: id("join"),
@@ -98,7 +100,7 @@ mod tests {
     }
     #[test]
     fn union_quarantines_conflicting_parent_sets_commutatively() -> anyhow::Result<()> {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("a"),
@@ -116,7 +118,7 @@ mod tests {
             inserted.status
         };
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("b"),
@@ -146,7 +148,7 @@ mod tests {
     }
     #[test]
     fn union_preserves_the_deterministic_minimum_quarantine_reason() -> anyhow::Result<()> {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("a"),
@@ -173,10 +175,10 @@ mod tests {
         };
         left = left.quarantine(CausalQuarantine {
             id: id("same"),
-            reason: id("A-policy"),
+            reason: CausalQuarantineReason::Policy(TestPolicy::InvalidSignature),
         });
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("a"),
@@ -202,17 +204,23 @@ mod tests {
             inserted.status
         };
 
+        right = right.quarantine(CausalQuarantine {
+            id: id("same"),
+            reason: CausalQuarantineReason::Policy(TestPolicy::Rejected),
+        });
         let left_right = left.clone().union(&right);
         assert_eq!(left_right, right.clone().union(&left));
         assert_eq!(
-            left_right.quarantined().get("same").map(String::as_str),
-            Some("A-policy")
+            left_right.quarantined().get("same"),
+            Some(&CausalQuarantineReason::Policy(
+                TestPolicy::InvalidSignature
+            ))
         );
         Ok(())
     }
     #[test]
     fn union_recomputes_derived_quarantine_associatively() -> anyhow::Result<()> {
-        let mut left = CausalGraph::new();
+        let mut left = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = left.insert(CausalEventInsertion {
                 id: id("0"),
@@ -230,7 +238,7 @@ mod tests {
             inserted.status
         };
 
-        let mut middle = CausalGraph::new();
+        let mut middle = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = middle.insert(CausalEventInsertion {
                 id: id("0"),
@@ -241,10 +249,10 @@ mod tests {
         };
         middle = middle.quarantine(CausalQuarantine {
             id: id("0"),
-            reason: id("policy rejected"),
+            reason: CausalQuarantineReason::Policy(TestPolicy::Rejected),
         });
 
-        let mut right = CausalGraph::new();
+        let mut right = CausalGraph::<_, TestPolicy>::new();
         {
             let inserted = right.insert(CausalEventInsertion {
                 id: id("0"),
@@ -266,8 +274,8 @@ mod tests {
         let right_associative = left.clone().union(&middle.clone().union(&right));
         assert_eq!(left_associative, right_associative);
         assert_eq!(
-            left_associative.quarantined().get("1").map(String::as_str),
-            Some("Conflicting causal parent sets for the same event id")
+            left_associative.quarantined().get("1"),
+            Some(&CausalQuarantineReason::ConflictingParents)
         );
         Ok(())
     }

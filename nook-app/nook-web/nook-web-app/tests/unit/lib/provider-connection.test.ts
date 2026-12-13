@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { err, ok, type Result } from 'neverthrow'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
@@ -5,7 +6,7 @@ import {
   NookVaultManager,
   ProviderSyncFailureHandling,
   ProviderSyncVisibility,
-  type ProviderListedIdentity,
+  type ProviderListedKeyring,
   type ProviderKeyringDiscovery,
   type StorageConnection,
 } from '$app-wasm'
@@ -226,7 +227,7 @@ describe('local-folder provider connection', () => {
     expect(scenario.syncProviderById).not.toHaveBeenCalled()
   })
 
-  test('retries the exact saved mount after identity reconciliation fails, without registering it again', async () => {
+  test('retries the exact saved mount after keyring reconciliation fails, without registering it again', async () => {
     const scenario = providerConnectionScenario(() =>
       ok(ProviderSyncOutcome.Synced),
     )
@@ -311,15 +312,15 @@ describe('local-folder provider connection', () => {
 })
 
 describe('keyring recovery from a sync provider', () => {
-  const keyring: ProviderListedIdentity = {
-    identity: {
-      identityId: 'idn_strangerabc',
+  const keyring: ProviderListedKeyring = {
+    keyring: {
+      keyringId: 'idn_strangerabc',
       shortId: 'stranger',
       name: { state: 'unknown' },
       words: ['amber', 'falcon', 'tide'],
       log: { state: 'absent' },
     },
-    details: { devices: { state: 'Unavailable' }, vaults: [] },
+    details: KeyringDetailsFixture.unavailable(),
   }
 
   /** The recovery screen with a picked folder staged, and what the folder
@@ -346,13 +347,13 @@ describe('keyring recovery from a sync provider', () => {
     const { actions, discover, state } = recoveryScenario({
       state: 'listed',
       vaults: [],
-      identities: [keyring],
+      keyrings: [keyring],
     })
 
     await actions.listKeyringsForRecovery()
 
     expect(discover).toHaveBeenCalledOnce()
-    expect(state.remoteVaultChoices.identities).toEqual([keyring])
+    expect(state.remoteVaultChoices.keyrings).toEqual([keyring])
     expect(state.errorMsg).toBe('')
     expect(state.isVerifying).toBe(false)
   })
@@ -362,7 +363,7 @@ describe('keyring recovery from a sync provider', () => {
 
     await actions.listKeyringsForRecovery()
 
-    expect(state.remoteVaultChoices.identities).toEqual([])
+    expect(state.remoteVaultChoices.keyrings).toEqual([])
     expect(state.errorMsg).toBe(state.t(I18N_KEYS.AuthStorageKeyringNotFound))
     // The provider picker stays open for another provider.
     expect(state.keyringRecoveryActive).toBe(true)

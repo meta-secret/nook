@@ -1,4 +1,4 @@
-import type { ProviderIdentityJoin, ProviderVaultSummary } from '$app-wasm'
+import type { ProviderKeyringJoin, ProviderVaultSummary } from '$app-wasm'
 
 export function summary(
   storeId: string,
@@ -9,8 +9,8 @@ export function summary(
     storeId,
     shortId: storeId.slice('store_'.length, 'store_'.length + 8),
     name: { state: 'unknown' },
-    identity: {
-      identityId: 'idn_strangerabc',
+    keyring: {
+      keyringId: 'idn_strangerabc',
       shortId: 'stranger',
       name: { state: 'unknown' },
       words: ['ripple', 'canvas', 'orbit'],
@@ -31,20 +31,20 @@ export function summary(
   }
 }
 
-/** One vault of an identity of its own, whose log tells a join's answer. */
+/** One vault of a keyring of its own, whose log tells a join's answer. */
 export function joinedSummary(
-  identityId: string,
-  join: ProviderIdentityJoin,
+  keyringId: string,
+  join: ProviderKeyringJoin,
   recoveryPassphrases = 0,
 ): ProviderVaultSummary {
-  const base = summary(`store_${identityId.slice('idn_'.length)}`, {
+  const base = summary(`store_${keyringId.slice('idn_'.length)}`, {
     state: 'locked',
   })
   return {
     ...base,
-    identity: {
-      ...base.identity,
-      identityId,
+    keyring: {
+      ...base.keyring,
+      keyringId,
       log: {
         state: 'read',
         devices: 1,

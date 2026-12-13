@@ -1,21 +1,21 @@
 <!--
 What the signed-in Google account's Nook folder already holds, shown before
-anything is written, one card per identity.
+anything is written, one card per keyring.
 
-With an identity in use (adding a sync provider to it), each card carries
+With a keyring in use (adding a sync provider to it), each card carries
 the one action Rust decided from this browser's key, and it runs at once: a
 member continues, anyone else asks to join, a join asked before is checked
-again. Or "Create a new identity" saves the identity in use there as a new
+again. Or "Create a new keyring" saves the keyring in use there as a new
 one, and connects.
 
-On the recovery screen, with no identity yet, each identity offers the
+On the recovery screen, with no keyring yet, each keyring offers the
 decisions Rust allows, one button each, and a button runs its decision at
 once. A keyring it brings here keeps Drive, and the page lands on the
 keyrings page with it, its vaults on its card; otherwise the folder is read
 again. A keyring recovered with a passphrase asks for its words, typed in
 place of the list; once they let this browser in, it keeps Drive the same
 way. An empty Drive can start protected creation on a fresh browser.
-Checking which passkey opens an identity decrypts in memory.
+Checking which passkey opens a keyring decrypts in memory.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
@@ -23,46 +23,45 @@ Checking which passkey opens an identity decrypts in memory.
   import { Button } from '$lib/components/ui/button'
   import { Lock, Plus, RefreshCw } from '@lucide/svelte'
   import type {
-    IdentityDecision,
+    KeyringDecision,
     NookProviderSource,
-    ProviderIdentityChoice,
+    ProviderKeyringChoice,
   } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import ProviderIdentityList from '$lib/components/provider-vaults/ProviderIdentityList.svelte'
-  import SetupIdentityList from '$lib/components/provider-vaults/SetupIdentityList.svelte'
-  import DriveKeyringDetails from '$lib/components/provider-vaults/DriveKeyringDetails.svelte'
+  import ProviderKeyringList from '$lib/components/provider-vaults/ProviderKeyringList.svelte'
+  import SetupKeyringList from '$lib/components/provider-vaults/SetupKeyringList.svelte'
   import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
-  import { SetupRecoveryKind } from '$lib/components/provider-vaults/setup-identity-offer'
+  import { SetupRecoveryKind } from '$lib/components/provider-vaults/setup-keyring-offer'
   import {
     FirstRunActions,
-    FirstRunIdentityAction,
+    FirstRunKeyringAction,
     ProviderFolderBinding,
   } from '$lib/vault/first-run'
-  import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
+  import { KeyringControlViewKind } from '$lib/vault/keyring-control.svelte'
   import {
-    IdentityDecisionText,
-    IdentityRunKind,
-    identityChoices,
-    type IdentityChoicesFailure,
-    type IdentityChoicesRequest,
+    KeyringDecisionText,
+    KeyringRunKind,
+    keyringChoices,
+    type KeyringChoicesFailure,
+    type KeyringChoicesRequest,
     type PlannedDecision,
-  } from '$lib/components/provider-vaults/identity-plan.svelte'
-  import IdentityJoinKeyGate from '$lib/components/provider-vaults/IdentityJoinKeyGate.svelte'
+  } from '$lib/components/provider-vaults/keyring-plan.svelte'
+  import KeyringJoinKeyGate from '$lib/components/provider-vaults/KeyringJoinKeyGate.svelte'
   import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
   import {
-    localIdentityAction,
-    IdentityPlanActions,
-    IdentityPlanOutcomeKind,
-    type IdentityPlanRun,
-  } from '$lib/vault/identity-plan-actions'
+    localKeyringAction,
+    KeyringPlanActions,
+    KeyringPlanOutcomeKind,
+    type KeyringPlanRun,
+  } from '$lib/vault/keyring-plan-actions'
   import type { VaultState } from '$lib/vault.svelte'
-  import { IdentityPages, type AddedKeyring } from '$lib/vault/identity-pages'
+  import { KeyringPages, type AddedKeyring } from '$lib/vault/keyring-pages'
   import { VaultOAuthActions } from '$lib/vault/oauth'
   import {
-    IdentityJoinWaitKind,
+    KeyringJoinWaitKind,
     KeyringRecoveryKind,
-  } from '$lib/vault/identity-join-wait'
-  import { AccessCheckActions, identityOpens } from '$lib/vault/access-check'
+  } from '$lib/vault/keyring-join-wait'
+  import { AccessCheckActions, keyringOpens } from '$lib/vault/access-check'
   import {
     ConnectButtonLook,
     DrivePasskeyCheckKind,
@@ -106,39 +105,39 @@ Checking which passkey opens an identity decrypts in memory.
       inventory.passkeyCheck.kind === DrivePasskeyCheckKind.Checking,
   )
   // The recovery decision that runs now: one at a time.
-  const running = $derived(vault.identityControl.recoveryDecision)
-  const working = $derived(running.kind === IdentityRunKind.Running)
+  const running = $derived(vault.keyringControl.recoveryDecision)
+  const working = $derived(running.kind === KeyringRunKind.Running)
   // A join waiting for its key keeps the step still: one action at a time.
   const joinIdle = $derived(
-    vault.identityJoin.kind === IdentityJoinWaitKind.Idle,
+    vault.keyringJoin.kind === KeyringJoinWaitKind.Idle,
   )
   const disabled = $derived(busy || working || checking || !joinIdle)
 
   const choices = $derived.by(
-    (): Result<readonly ProviderIdentityChoice[], IdentityChoicesFailure> => {
+    (): Result<readonly ProviderKeyringChoice[], KeyringChoicesFailure> => {
       if (
         inventory.token !== accessToken ||
         inventory.kind !== DriveVaultInventoryKind.Loaded
       )
         return ok([])
       const listed = listedVaults(inventory.listing)
-      const request: IdentityChoicesRequest = {
+      const request: KeyringChoicesRequest = {
         vaults: listed.vaults,
-        identities: listed.identities,
+        keyrings: listed.keyrings,
         checks: inventory.checks,
-        authenticated: vault.identityInUse,
+        authenticated: vault.keyringInUse,
       }
-      return identityChoices(request)
+      return keyringChoices(request)
     },
   )
 
-  const listedIdentities = $derived(choices.isOk() ? choices.value.length : 0)
+  const listedKeyrings = $derived(choices.isOk() ? choices.value.length : 0)
   const firstRun = $derived(new FirstRunActions(vault))
   const verifiedEmpty = $derived(
     inventory.kind === DriveVaultInventoryKind.Loaded &&
       inventory.token === accessToken &&
       (inventory.listing.root === 'absent' ||
-        (choices.isOk() && listedIdentities === 0)),
+        (choices.isOk() && listedKeyrings === 0)),
   )
   const canCreate = $derived(
     driveRecovery &&
@@ -188,8 +187,22 @@ Checking which passkey opens an identity decrypts in memory.
     }
   })
 
-  /** One passkey tap: which listed identity it opens, decrypted in memory. */
-  async function checkPasskey(choice: ProviderIdentityChoice): Promise<void> {
+  $effect(() => {
+    void vault.keyringControl.evidenceEpoch
+    return () => {
+      passkeys.clearKeyring()
+      if (inventory.kind === DriveVaultInventoryKind.Loaded) {
+        inventory = {
+          ...inventory,
+          checks: [],
+          passkeyCheck: { kind: DrivePasskeyCheckKind.Idle },
+        }
+      }
+    }
+  })
+
+  /** One passkey tap: which listed keyring it opens, decrypted in memory. */
+  async function checkPasskey(choice: ProviderKeyringChoice): Promise<void> {
     const token = accessToken
     if (
       inventory.kind !== DriveVaultInventoryKind.Loaded ||
@@ -197,11 +210,11 @@ Checking which passkey opens an identity decrypts in memory.
       checking
     )
       return
-    const identityId = choice.identity.identityId
+    const keyringId = choice.keyring.keyringId
     const pending: DriveVaultInventory = {
       ...inventory,
       checks: [],
-      passkeyCheck: { kind: DrivePasskeyCheckKind.Checking, identityId },
+      passkeyCheck: { kind: DrivePasskeyCheckKind.Checking, keyringId },
     }
     inventory = pending
     const source: NookProviderSource = {
@@ -218,21 +231,21 @@ Checking which passkey opens an identity decrypts in memory.
       vault.errorMsg = vault.t(checked.error.translationKey)
       return
     }
-    const opened = checked.value.identities.some(
-      (identity) =>
-        identity.identityId === identityId && identityOpens(identity),
+    const opened = checked.value.keyrings.some(
+      (keyring) =>
+        keyring.keyringId === keyringId && keyringOpens(keyring),
     )
     inventory = {
       ...pending,
       checks: [checked.value],
       passkeyCheck: opened
         ? { kind: DrivePasskeyCheckKind.Idle }
-        : { kind: DrivePasskeyCheckKind.NoMatch, identityId },
+        : { kind: DrivePasskeyCheckKind.NoMatch, keyringId },
     }
   }
 
   async function keepAddedBeside(
-    choice: ProviderIdentityChoice,
+    choice: ProviderKeyringChoice,
   ): Promise<void> {
     // The added keyring syncs in this account's Nook folder: the
     // sign-in is bound to it, then saved for that keyring.
@@ -242,10 +255,10 @@ Checking which passkey opens an identity decrypts in memory.
       return
     }
     const added: AddedKeyring = {
-      identityId: choice.identity.identityId,
-      label: new IdentityDecisionText(vault).name(choice),
+      keyringId: choice.keyring.keyringId,
+      label: new KeyringDecisionText(vault).name(choice),
     }
-    await new IdentityPages(vault).keyringAddedBeside(added)
+    await new KeyringPages(vault).keyringAddedBeside(added)
   }
 
   /** Run one decision for its keyring, at once. A keyring it brings here
@@ -254,11 +267,11 @@ Checking which passkey opens an identity decrypts in memory.
    * Anything else, a failure included, reads the folder again. */
   async function runDecision(entry: PlannedDecision): Promise<void> {
     if (working) return
-    const connect = connectionFor(entry.choice.identity.identityId)
-    vault.identityControl.recoveryDecision = {
-      kind: IdentityRunKind.Running,
+    const connect = connectionFor(entry.choice.keyring.keyringId)
+    vault.keyringControl.recoveryDecision = {
+      kind: KeyringRunKind.Running,
       pick: {
-        identityId: entry.choice.identity.identityId,
+        keyringId: entry.choice.keyring.keyringId,
         decision: entry.decision,
       },
     }
@@ -267,8 +280,8 @@ Checking which passkey opens an identity decrypts in memory.
         kind: 'remote',
         source: { kind: 'googleDrive', accessToken },
       }
-      const run: IdentityPlanRun = { source, guidedDraft: vault.providerDraft, planned: [entry] }
-      const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
+      const run: KeyringPlanRun = { source, guidedDraft: vault.providerDraft, planned: [entry] }
+      const ran = await new KeyringPlanActions(localKeyringAction(vault)).run(run)
       if (
         entry.choice.standing.kind === 'openedByPasskey' &&
         entry.decision === 'addToBrowser' &&
@@ -281,7 +294,7 @@ Checking which passkey opens an identity decrypts in memory.
         return
       }
       switch (ran.value.kind) {
-        case IdentityPlanOutcomeKind.Applied:
+        case KeyringPlanOutcomeKind.Applied:
           if (
             entry.decision === 'addToBrowser' ||
             entry.decision === 'finishJoining'
@@ -290,86 +303,86 @@ Checking which passkey opens an identity decrypts in memory.
             return
           }
           break
-        case IdentityPlanOutcomeKind.AddedBeside:
+        case KeyringPlanOutcomeKind.AddedBeside:
           await keepAddedBeside(entry.choice)
           return
-        case IdentityPlanOutcomeKind.WaitsForKey:
-        case IdentityPlanOutcomeKind.RecoveryWordsNext:
+        case KeyringPlanOutcomeKind.WaitsForKey:
+        case KeyringPlanOutcomeKind.RecoveryWordsNext:
           return
       }
       await load(accessToken)
     } finally {
-      vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+      vault.keyringControl.recoveryDecision = { kind: KeyringRunKind.Idle }
     }
   }
 
-  /** Adding a sync provider to the identity in use: each identity runs its
+  /** Adding a sync provider to the keyring in use: each keyring runs its
    * one setup action at once, and nothing is planned. */
-  const setupMode = $derived(vault.identityInUse)
-  /** The identity a setup action runs for; empty while none runs. */
+  const setupMode = $derived(vault.keyringInUse)
+  /** The keyring a setup action runs for; empty while none runs. */
   let workingOn = $state('')
 
-  /** What a picked setup action runs for one identity: Continue on one
+  /** What a picked setup action runs for one keyring: Continue on one
    * already here runs nothing before connecting. */
   function decisionsFor(
-    action: FirstRunIdentityAction,
-  ): (choice: ProviderIdentityChoice) => readonly PlannedDecision[] {
+    action: FirstRunKeyringAction,
+  ): (choice: ProviderKeyringChoice) => readonly PlannedDecision[] {
     return (choice) => {
       const planned = (
-        decision: IdentityDecision,
+        decision: KeyringDecision,
       ): readonly PlannedDecision[] => [{ choice, decision }]
       switch (action) {
-        case FirstRunIdentityAction.Continue:
+        case FirstRunKeyringAction.Continue:
           return choice.setup.kind === 'continue'
             ? planned(choice.setup.decision)
             : []
-        case FirstRunIdentityAction.AskToJoin:
+        case FirstRunKeyringAction.AskToJoin:
           return planned('askToJoin')
-        case FirstRunIdentityAction.CheckJoin:
+        case FirstRunKeyringAction.CheckJoin:
           return planned('finishJoining')
       }
     }
   }
 
-  /** The handler of one setup action: it runs for the identity picked. An
-   * identity brought here (Continue, or a join found approved) completes the
+  /** The handler of one setup action: it runs for the keyring picked. A
+   * keyring brought here (Continue, or a join found approved) completes the
    * step as first run does: the provider connects and syncs. One added
-   * beside the identity in use ends adding the provider on the hub instead:
-   * nothing is set up for the identity in use. Otherwise the folder is read
+   * beside the keyring in use ends adding the provider on the hub instead:
+   * nothing is set up for the keyring in use. Otherwise the folder is read
    * again unless a join waits for its own key. */
   function act(
-    action: FirstRunIdentityAction,
-  ): (choice: ProviderIdentityChoice) => Promise<void> {
+    action: FirstRunKeyringAction,
+  ): (choice: ProviderKeyringChoice) => Promise<void> {
     const decide = decisionsFor(action)
     return async (choice) => {
-      workingOn = choice.identity.identityId
+      workingOn = choice.keyring.keyringId
       try {
         const source: NookProviderSource = {
           kind: 'remote',
           source: { kind: 'googleDrive', accessToken },
         }
-        const run: IdentityPlanRun = {
+        const run: KeyringPlanRun = {
           source,
           guidedDraft: vault.providerDraft,
           planned: decide(choice),
         }
-        const ran = await new IdentityPlanActions(localIdentityAction(vault)).run(run)
+        const ran = await new KeyringPlanActions(localKeyringAction(vault)).run(run)
         if (
           choice.standing.kind === 'openedByPasskey' &&
-          action === FirstRunIdentityAction.Continue &&
+          action === FirstRunKeyringAction.Continue &&
           inventory.kind === DriveVaultInventoryKind.Loaded
         )
           inventory = { ...inventory, checks: [] }
         if (ran.isErr()) vault.errorMsg = ran.error.message(vault)
         else if (
-          ran.value.kind === IdentityPlanOutcomeKind.WaitsForKey ||
-          ran.value.kind === IdentityPlanOutcomeKind.RecoveryWordsNext
+          ran.value.kind === KeyringPlanOutcomeKind.WaitsForKey ||
+          ran.value.kind === KeyringPlanOutcomeKind.RecoveryWordsNext
         )
           return
-        else if (ran.value.kind === IdentityPlanOutcomeKind.AddedBeside) {
+        else if (ran.value.kind === KeyringPlanOutcomeKind.AddedBeside) {
           await keepAddedBeside(choice)
           return
-        } else if (action !== FirstRunIdentityAction.AskToJoin) {
+        } else if (action !== FirstRunKeyringAction.AskToJoin) {
           await onConnect()
           return
         }
@@ -380,24 +393,24 @@ Checking which passkey opens an identity decrypts in memory.
     }
   }
 
-  /** The name of the identity in use, which the new-identity option saves. */
-  const identityInUse = $derived(
-    vault.identityControl.view.kind === IdentityControlViewKind.Ready
-      ? vault.identityControl.view.snapshot.identityLabel
+  /** The name of the keyring in use, which the new-keyring option saves. */
+  const keyringInUse = $derived(
+    vault.keyringControl.view.kind === KeyringControlViewKind.Ready
+      ? vault.keyringControl.view.snapshot.keyringLabel
       : '',
   )
 
   /** A keyring recovered or joined here keeps Drive: the Nook folder is
    * bound, the keyring's log syncs, and the page lands on the keyrings page
    * with it. */
-  function connectionFor(identityId: string): () => Promise<boolean> {
+  function connectionFor(keyringId: string): () => Promise<boolean> {
     const restore = backupRestore
     if (!restore)
       return () => new FirstRunActions(vault).connectRecoveredKeyring(ProviderFolderBinding.DriveFolder)
     const epoch = vault.sessionEpoch
     const account = accessToken
     const selection: Parameters<BackupRestore>[0] = {
-      identityId,
+      keyringId,
       current: () => vault.sessionEpoch === epoch && account === accessToken,
     }
     return () => restore(selection)
@@ -413,15 +426,15 @@ Checking which passkey opens an identity decrypts in memory.
     if (setupMode) {
       const detail: Parameters<typeof vault.t>[0] = {
         key: I18N_KEYS.ProviderIdentitiesNewIdentityDetail,
-        replacements: { identity: identityInUse },
+        replacements: { identity: keyringInUse },
       }
       return {
         busy,
         label: vault.t(I18N_KEYS.FirstRunSyncCreateTitle),
-        detail: identityInUse
+        detail: keyringInUse
           ? vault.t(detail)
           : vault.t(I18N_KEYS.FirstRunSyncCreateBody),
-        look: ConnectButtonLook.NewIdentity,
+        look: ConnectButtonLook.NewKeyring,
         run: onConnect,
       }
     }
@@ -435,18 +448,19 @@ Checking which passkey opens an identity decrypts in memory.
   })
 </script>
 
-{#snippet reveal(choice: ProviderIdentityChoice)}
+{#snippet reveal(choice: ProviderKeyringChoice)}
   {#if inventory.kind === DriveVaultInventoryKind.Loaded}
     {@const check = inventory.passkeyCheck}
     {#if choice.passkey_check === 'Available'}
       <Button
         variant="plain"
         class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
-        data-testid="provider-identity-find-passkey"
+        title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
+        data-testid="provider-keyring-find-passkey"
         disabled={disabled || workingOn !== ''}
         onclick={() => void checkPasskey(choice)}
       >
-        {#if check.kind === DrivePasskeyCheckKind.Checking && check.identityId === choice.identity.identityId}
+        {#if check.kind === DrivePasskeyCheckKind.Checking && check.keyringId === choice.keyring.keyringId}
           <RefreshCw class="size-4 animate-spin" aria-hidden="true" />
           {vault.t(I18N_KEYS.AccessCheckChecking)}
         {:else}
@@ -461,7 +475,7 @@ Checking which passkey opens an identity decrypts in memory.
         {/if}
       </Button>
     {/if}
-    {#if check.kind === DrivePasskeyCheckKind.NoMatch && check.identityId === choice.identity.identityId}
+    {#if check.kind === DrivePasskeyCheckKind.NoMatch && check.keyringId === choice.keyring.keyringId}
       <p class="text-xs text-muted-foreground" role="status">
         {vault.t(I18N_KEYS.ProviderVaultsRevealNoMatch)}
       </p>
@@ -469,16 +483,12 @@ Checking which passkey opens an identity decrypts in memory.
   {/if}
 {/snippet}
 
-{#snippet details(choice: ProviderIdentityChoice)}
-  <DriveKeyringDetails {vault} details={choice.details} />
-{/snippet}
-
 {#if vault.keyringRecovery.kind === KeyringRecoveryKind.Words}
   <KeyringRecoveryWords
     guided={Boolean(backupRestore)}
     {vault}
     join={vault.keyringRecovery.join}
-    connect={connectionFor(vault.keyringRecovery.join.identityId)}
+    connect={connectionFor(vault.keyringRecovery.join.keyringId)}
   />
 {:else if inventory.token !== accessToken || inventory.kind === DriveVaultInventoryKind.Loading}
   <p
@@ -520,7 +530,7 @@ Checking which passkey opens an identity decrypts in memory.
     <p class="text-xs text-destructive" role="alert">
       {vault.t(choices.error.translationKey)}
     </p>
-  {:else if listedIdentities === 0}
+  {:else if listedKeyrings === 0}
     <p
       class="text-[11px] text-pretty text-muted-foreground"
       data-testid="google-drive-vaults-empty"
@@ -528,26 +538,26 @@ Checking which passkey opens an identity decrypts in memory.
       {vault.t(I18N_KEYS.ProviderVaultsRootEmpty)}
     </p>
   {:else}
-    {@const compact = { reveal, details }}
+    {@const compact = { reveal }}
     <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
       <p class="nk-subpanel-head">
         {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}
       </p>
       {#if setupMode}
-        <SetupIdentityList
+        <SetupKeyringList
           {vault}
           guided={Boolean(backupRestore)}
           choices={choices.value}
           working={workingOn}
           {disabled}
           {compact}
-          onContinue={act(FirstRunIdentityAction.Continue)}
-          onAskToJoin={act(FirstRunIdentityAction.AskToJoin)}
-          onCheck={act(FirstRunIdentityAction.CheckJoin)}
+          onContinue={act(FirstRunKeyringAction.Continue)}
+          onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
+          onCheck={act(FirstRunKeyringAction.CheckJoin)}
           recovery={{ kind: SetupRecoveryKind.NotOffered }}
         />
       {:else}
-        <ProviderIdentityList
+        <ProviderKeyringList
           {vault}
           guided={Boolean(backupRestore)}
           choices={choices.value}
@@ -562,8 +572,8 @@ Checking which passkey opens an identity decrypts in memory.
     </div>
   {/if}
 {/if}
-<IdentityJoinKeyGate {vault} onRequested={() => load(accessToken)} />
-{#if setupMode && listedIdentities > 0}
+<KeyringJoinKeyGate {vault} onRequested={() => load(accessToken)} />
+{#if setupMode && listedKeyrings > 0}
   <OptionDivider {vault} />
 {/if}
 {#if vault.keyringRecovery.kind === KeyringRecoveryKind.None && !driveRecovery}

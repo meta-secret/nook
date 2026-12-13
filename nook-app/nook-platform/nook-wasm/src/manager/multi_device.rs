@@ -4,31 +4,20 @@
 //! `joins:` / `members:` sections of a vault use.
 
 use super::NookVaultManager;
-use super::verified_access::VerifiedVaultAccessFlow;
 use crate::BrowserTimestamp;
 use crate::NookError;
 use crate::{NookJoinRequest, NookVaultMember};
 use nook_core::{
-    BuildMembersRecordsRequest, MemberFromIdentityRequest, ResolveMemberRosterRequest,
-    RosterAddMemberRequest, VaultMember,
-};
-use nook_core::{CreateSentinelShareRecordsForRecipientsRequest, SentinelShareEnvelope};
-use nook_core::{
-    DeviceId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError,
-    SentinelConfiguration, SymmetricKey, VaultMetaState, VaultOperation, VaultType,
+    AppId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError, SymmetricKey,
+    VaultMetaState, VaultOperation, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-
-enum SentinelShareIssuance {
-    Unchanged,
-    Issued(VaultOperation),
-}
 
 #[wasm_bindgen]
 impl NookVaultManager {
     /// Verify that passkey authorization loaded this browser's device identity.
     pub fn init_device(&mut self) -> Result<(), crate::NookRejection> {
-        self.ensure_device_identity()?;
+        self.unlocked_app_key()?;
         Ok(())
     }
 
@@ -41,8 +30,7 @@ impl NookVaultManager {
         Ok(self.vault_members()?)
     }
 
-    /// Ensure the genesis / approver device appears in the roster when keys are
-    /// present but `members:` rows were not replayed from the event log.
+    /// Rebuild missing roster rows from signed approvals and the active checkpoint.
     #[wasm_bindgen]
     pub async fn ensure_vault_roster_hydrated_js(&mut self) -> Result<bool, crate::NookRejection> {
         Ok(self.ensure_vault_roster_hydrated().await?)
@@ -62,7 +50,7 @@ impl NookVaultManager {
                 .issue()?;
         self.vault.meta.apply_record(&record)?;
         self.persist_vault_change(vec![VaultOperation::JoinRequested {
-            device_id: identity.device_id().clone(),
+            device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key().clone(),
             signing_public_key: signing_pk,
             label: MemberLabel::from_trusted(String::new()),
@@ -71,17 +59,21 @@ impl NookVaultManager {
         Ok(())
     }
 
-    /// Device A approves a pending join by encrypting DEC for the requester.
+    /// Approve a Simple vault join by encrypting the vault keys for the requester.
     pub async fn approve_join_request(
         &mut self,
         join_device_id: String,
     ) -> Result<(), crate::NookRejection> {
         self.application
             .validate_session_access(self.vault.architecture.vault_type)?;
+        // Sentinel commits its entire roster and shares at genesis.
+        if self.vault.architecture.vault_type == VaultType::Sentinel {
+            return Err(MultiDeviceError::SentinelGenesisRosterFull.into());
+        }
         let identity = self.device_identity()?;
         let records = self.stored_records_snapshot();
         let pending = nook_core::VaultRecordView::new(&records).list_join_requests()?;
-        let join_device = DeviceId::parse(&join_device_id)?;
+        let join_device = AppId::parse(&join_device_id)?;
         let join = pending
             .into_iter()
             .find(|entry| entry.device_id == join_device)
@@ -92,155 +84,29 @@ impl NookVaultManager {
         let event_signing_public_key = join.signing_public_key.clone();
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
         let members_key = SymmetricKey::parse(&self.vault.members_key)?;
-        let mut operations = Vec::new();
-        match self.vault.architecture.vault_type {
-            VaultType::Simple => {
-                let (auth_record, join_key, member_records) = nook_core::JoinRequestApproval::new(
-                    &secrets_key,
-                    &members_key,
-                    join,
-                    &identity,
-                    &records,
-                )
-                .approve()?;
-                self.vault.meta.remove_key(&join_key);
-                self.vault.meta.apply_record(&auth_record)?;
-                self.vault.meta.replace_member_records(&member_records)?;
-                let envelopes: nook_core::AuthEnvelopes =
-                    serde_json::from_str(auth_record.value.as_str())
-                        .map_err(|e| NookError::Serialization(e.to_string()))?;
-                operations.push(VaultOperation::JoinApproved {
-                    device_id: event_device_id,
-                    encryption_public_key: event_public_key,
-                    signing_public_key: event_signing_public_key,
-                    label: MemberLabel::from_trusted(String::new()),
-                    secrets_key_ciphertext: envelopes.secrets_key,
-                    members_key_ciphertext: envelopes.members_key,
-                });
-            }
-            VaultType::Sentinel => {
-                if !self.vault.meta.sentinel_shares.is_empty() {
-                    return Err(MultiDeviceError::SentinelGenesisRosterFull.into());
-                }
-                let roster = if let Ok(existing) =
-                    VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-                        records: &records,
-                        members_key: &members_key,
-                    }) {
-                    VaultMember::roster_add_member(RosterAddMemberRequest {
-                        roster: existing,
-                        member: VaultMember::try_from(join)?,
-                    })
-                } else {
-                    let approver = VaultMember::member_from_identity(MemberFromIdentityRequest {
-                        identity: &identity,
-                        enrolled_at: &join.requested_at,
-                    });
-                    vec![approver, VaultMember::try_from(join)?]
-                };
-                let share_records = self.prepare_sentinel_shares(&roster)?;
-                let member_records =
-                    VaultMember::build_members_records(BuildMembersRecordsRequest {
-                        roster,
-                        members_key: &members_key,
-                    })?;
-                self.vault.meta.remove_key(event_device_id.as_str());
-                self.vault.meta.replace_member_records(&member_records)?;
-                operations.push(VaultOperation::SentinelParticipantEnrolled {
-                    device_id: event_device_id,
-                    encryption_public_key: event_public_key,
-                    signing_public_key: event_signing_public_key,
-                    label: MemberLabel::from_trusted(String::new()),
-                });
-                if let SentinelShareIssuance::Issued(share_op) =
-                    self.apply_sentinel_share_records(&share_records)?
-                {
-                    operations.push(share_op);
-                }
-            }
-        }
-        self.persist_vault_change(operations).await?;
+        let (auth_record, join_key, member_records) = nook_core::JoinRequestApproval::new(
+            &secrets_key,
+            &members_key,
+            join,
+            &identity,
+            &records,
+        )
+        .approve()?;
+        self.vault.meta.remove_key(&join_key);
+        self.vault.meta.apply_record(&auth_record)?;
+        self.vault.meta.replace_member_records(&member_records)?;
+        let envelopes: nook_core::AuthEnvelopes = serde_json::from_str(auth_record.value.as_str())
+            .map_err(|e| NookError::Serialization(e.to_string()))?;
+        self.persist_vault_change(vec![VaultOperation::JoinApproved {
+            device_id: event_device_id,
+            encryption_public_key: event_public_key,
+            signing_public_key: event_signing_public_key,
+            label: MemberLabel::from_trusted(String::new()),
+            secrets_key_ciphertext: envelopes.secrets_key,
+            members_key_ciphertext: envelopes.members_key,
+        }])
+        .await?;
         Ok(())
-    }
-
-    #[cfg(test)]
-    fn maybe_issue_sentinel_shares(
-        &mut self,
-        roster: &[nook_core::VaultMember],
-    ) -> Result<SentinelShareIssuance, NookError> {
-        let records = self.prepare_sentinel_shares(roster)?;
-        self.apply_sentinel_share_records(&records)
-    }
-
-    fn prepare_sentinel_shares(
-        &self,
-        roster: &[nook_core::VaultMember],
-    ) -> Result<Vec<nook_core::StoredSecretRecord>, NookError> {
-        let policy = self.vault.architecture.sentinel.policy_or_default();
-        if roster.len() > usize::from(u8::from(policy.required_participants)) {
-            return Err(MultiDeviceError::SentinelGenesisRosterFull.into());
-        }
-        if roster.len() < usize::from(u8::from(policy.required_participants)) {
-            return Ok(Vec::new());
-        }
-        if !self.vault.meta.sentinel_shares.is_empty() {
-            return Ok(Vec::new());
-        }
-        let keys = nook_core::VaultKeys {
-            secrets_key: SymmetricKey::parse(&self.vault.secrets_key)?,
-            members_key: SymmetricKey::parse(&self.vault.members_key)?,
-        };
-        let recipients: Vec<(nook_core::DeviceId, nook_core::DevicePublicKey)> = roster
-            .iter()
-            .map(|member| (member.device_id.clone(), member.public_key.clone()))
-            .collect();
-        let share_records = SentinelShareEnvelope::create_sentinel_share_records_for_recipients(
-            CreateSentinelShareRecordsForRecipientsRequest {
-                keys: &keys,
-                recipients: &recipients,
-                threshold: policy.threshold,
-            },
-        )?;
-        Ok(share_records)
-    }
-
-    fn apply_sentinel_share_records(
-        &mut self,
-        share_records: &[nook_core::StoredSecretRecord],
-    ) -> Result<SentinelShareIssuance, NookError> {
-        if share_records.is_empty() {
-            return Ok(SentinelShareIssuance::Unchanged);
-        }
-        let policy = self.vault.architecture.sentinel.policy_or_default();
-        let mut shares = Vec::with_capacity(share_records.len());
-        for record in share_records {
-            self.vault.meta.apply_record(record)?;
-            let envelope =
-                SentinelShareEnvelope::parse_sentinel_share_envelope(record.value.as_str())?;
-            let device_id = record
-                .key
-                .as_str()
-                .strip_prefix(nook_core::SENTINEL_SHARE_RECORD_PREFIX)
-                .ok_or_else(|| {
-                    NookError::Database("Invalid sentinel share record key.".to_owned())
-                })?;
-            shares.push(nook_core::SentinelShareIssuedPayload {
-                device_id: DeviceId::parse(device_id)?,
-                version: envelope.version,
-                threshold: envelope.threshold,
-                required_participants: envelope.required_participants,
-                share_index: envelope.share_index,
-                ciphertext: envelope.ciphertext,
-            });
-        }
-        self.vault.architecture.sentinel =
-            SentinelConfiguration::Enabled(nook_core::SentinelPolicy {
-                ready_participants: u8::try_from(shares.len()).unwrap_or(u8::MAX).into(),
-                ..policy
-            });
-        Ok(SentinelShareIssuance::Issued(
-            VaultOperation::SentinelSharesIssued { shares },
-        ))
     }
 }
 
@@ -259,7 +125,7 @@ impl NookVaultManager {
         let identity = self.device_identity()?;
         let records = self.stored_records_snapshot();
         let join = nook_core::JoinRequest {
-            device_id: DeviceId::parse(&join_device_id)?,
+            device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::parse(&join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
             requested_at: BrowserTimestamp::now().into_iso_string(),
@@ -308,7 +174,7 @@ impl NookVaultManager {
         join_device_id: String,
     ) -> Result<(), crate::NookRejection> {
         let records = self.stored_records_snapshot();
-        let join_device = DeviceId::parse(&join_device_id)?;
+        let join_device = AppId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
             nook_core::JoinRequest::parse_json(record.value.as_str())
                 .is_ok_and(|join| join.device_id == join_device)
@@ -321,174 +187,6 @@ impl NookVaultManager {
             device_id: join_device,
         }])
         .await?;
-        Ok(())
-    }
-
-    /// Device B self-enrolls when it already holds `secrets_key` and `members_key` out-of-band.
-    pub async fn enroll_with_keys(
-        &mut self,
-        secrets_key: String,
-        members_key: String,
-    ) -> Result<(), crate::NookRejection> {
-        if self.vault.architecture.vault_type == VaultType::Sentinel {
-            return Err(MultiDeviceError::SentinelCeremonyRequired.into());
-        }
-        let identity = self.device_identity()?;
-        let parsed_secrets = SymmetricKey::parse(&secrets_key)?;
-        let parsed_members = SymmetricKey::parse(&members_key)?;
-        let (auth, members) = nook_core::DeviceEnrollment::with_keys(
-            &parsed_secrets,
-            &parsed_members,
-            &identity,
-            &BrowserTimestamp::now().into_iso_string(),
-        )
-        .enroll()?;
-        self.apply_vault_keys(&secrets_key, &members_key)?;
-        self.vault.meta.apply_record(&auth)?;
-        for member in &members {
-            self.vault.meta.apply_record(member)?;
-        }
-        self.persist_vault_change(Vec::new()).await?;
-        self.purge_legacy_plaintext_search_catalog().await?;
-        VerifiedVaultAccessFlow::EnrollWithKeys
-            .complete(Ok(()), identity.device_id(), &self.vault.store_id)
-            .await?;
-        Ok(())
-    }
-
-    /// Back-compat alias — `members_key` must equal `secrets_key` (legacy test path only).
-    pub async fn enroll_with_dec(&mut self, dec: String) -> Result<(), crate::NookRejection> {
-        self.enroll_with_keys(dec.clone(), dec).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn sentinel_share_issuance_waits_for_quorum_and_projects_ready_participants()
-    -> anyhow::Result<()> {
-        let first = nook_core::DeviceIdentity::generate()?;
-        let second = nook_core::DeviceIdentity::generate()?;
-        let keys = nook_core::VaultKeys::generate()?;
-        let policy = nook_core::SentinelPolicy {
-            threshold: 2.into(),
-            required_participants: 2.into(),
-            ready_participants: 0.into(),
-        };
-        let mut manager = NookVaultManager::new();
-        manager.vault.architecture = nook_core::VaultArchitecture::sentinel_personal(
-            nook_core::DeviceMode::Standard,
-            policy,
-        );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
-
-        let one = vec![VaultMember::member_from_identity(
-            MemberFromIdentityRequest {
-                identity: &first,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            },
-        )];
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&one)?,
-            SentinelShareIssuance::Unchanged
-        ));
-
-        let roster = vec![
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &first,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &second,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-        ];
-        let SentinelShareIssuance::Issued(operation) =
-            manager.maybe_issue_sentinel_shares(&roster)?
-        else {
-            anyhow::bail!("quorum should issue shares");
-        };
-        assert!(matches!(
-            operation,
-            VaultOperation::SentinelSharesIssued { ref shares } if shares.len() == 2
-        ));
-        assert_eq!(manager.vault.meta.sentinel_shares.len(), 2);
-        assert_eq!(
-            u8::from(
-                manager
-                    .vault
-                    .architecture
-                    .sentinel
-                    .policy()?
-                    .ready_participants
-            ),
-            2
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "non_local_effect_before_unhandled_error",
-        allow(
-            non_local_effect_before_unhandled_error,
-            reason = "the test intentionally observes a mutating overflow rejection before handling the result"
-        )
-    )]
-    fn sentinel_share_issuance_rejects_full_roster_and_reuses_existing_shares() -> anyhow::Result<()>
-    {
-        let first = nook_core::DeviceIdentity::generate()?;
-        let second = nook_core::DeviceIdentity::generate()?;
-        let third = nook_core::DeviceIdentity::generate()?;
-        let keys = nook_core::VaultKeys::generate()?;
-        let mut manager = NookVaultManager::new();
-        manager.vault.architecture = nook_core::VaultArchitecture::sentinel_personal(
-            nook_core::DeviceMode::Standard,
-            nook_core::SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 2.into(),
-                ready_participants: 0.into(),
-            },
-        );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
-        let roster = vec![
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &first,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &second,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &third,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-        ];
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&roster),
-            Err(NookError::MultiDevice(
-                MultiDeviceError::SentinelGenesisRosterFull
-            ))
-        ));
-
-        let quorum_roster = roster
-            .get(..2)
-            .ok_or_else(|| anyhow::anyhow!("quorum roster fixtures must be present"))?
-            .to_vec();
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&quorum_roster)?,
-            SentinelShareIssuance::Issued(_)
-        ));
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&quorum_roster)?,
-            SentinelShareIssuance::Unchanged
-        ));
         Ok(())
     }
 }
@@ -507,7 +205,8 @@ mod browser_tests {
         manager.vault.members_key = nook_core::VaultKeys::generate()?
             .members_key
             .as_str()
-            .to_owned();
+            .to_owned()
+            .into();
         assert!(manager.init_device().is_err());
         assert!(manager.list_pending_joins()?.is_empty());
         assert!(manager.list_vault_members()?.is_empty());
@@ -541,12 +240,6 @@ mod browser_tests {
         assert!(
             manager
                 .revoke_vault_member("key_invalid".to_owned())
-                .await
-                .is_err()
-        );
-        assert!(
-            manager
-                .enroll_with_keys(String::new(), String::new())
                 .await
                 .is_err()
         );
@@ -585,71 +278,12 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn sentinel_share_quorum_branches_are_deterministic() -> anyhow::Result<()> {
-        let first = nook_core::DeviceIdentity::generate()?;
-        let second = nook_core::DeviceIdentity::generate()?;
-        let third = nook_core::DeviceIdentity::generate()?;
-        let keys = nook_core::VaultKeys::generate()?;
-        let mut manager = NookVaultManager::new();
-        manager.vault.architecture = nook_core::VaultArchitecture::sentinel_personal(
-            nook_core::DeviceMode::Standard,
-            nook_core::SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 2.into(),
-                ready_participants: 0.into(),
-            },
-        );
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
-        let one = vec![VaultMember::member_from_identity(
-            MemberFromIdentityRequest {
-                identity: &first,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            },
-        )];
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&one)?,
-            SentinelShareIssuance::Unchanged
-        ));
-
-        let quorum = vec![
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &first,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &second,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-        ];
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&quorum)?,
-            SentinelShareIssuance::Issued(_)
-        ));
-        assert!(matches!(
-            manager.maybe_issue_sentinel_shares(&quorum)?,
-            SentinelShareIssuance::Unchanged
-        ));
-
-        let overflow = vec![
-            quorum[0].clone(),
-            quorum[1].clone(),
-            VaultMember::member_from_identity(MemberFromIdentityRequest {
-                identity: &third,
-                enrolled_at: "2026-09-06T00:00:00Z",
-            }),
-        ];
-        assert!(manager.maybe_issue_sentinel_shares(&overflow).is_err());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     async fn simple_keys_join_lifecycle_updates_pending_requests_and_roster() -> anyhow::Result<()>
     {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .finish_pin_device_protection("multi-device owner pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let identity = manager.device_identity()?;
@@ -679,14 +313,18 @@ mod browser_tests {
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
-        let joiner = nook_core::DeviceIdentity::generate()?;
-        let join_record =
-            nook_core::JoinRequestIssuance::new(&joiner, "2026-09-07T00:01:00Z").issue()?;
+        let joiner = nook_core::AppKey::generate()?;
+        let join_record = nook_core::JoinRequestIssuance::with_signing_key(
+            &joiner,
+            "2026-09-07T00:01:00Z",
+            &nook_core::SigningIdentity::generate()?.0.public_key(),
+        )
+        .issue()?;
         manager.vault.meta.apply_record(&join_record)?;
         assert_eq!(WasmFixture::js(manager.list_pending_joins())?.len(), 1);
 
         manager
-            .approve_join_request(joiner.device_id().to_string())
+            .approve_join_request(joiner.app_id().to_string())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
@@ -695,7 +333,7 @@ mod browser_tests {
         assert!(
             members
                 .iter()
-                .any(|member| member.device_id() == joiner.device_id().to_string())
+                .any(|member| member.device_id() == joiner.app_id().to_string())
         );
         manager
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
@@ -704,7 +342,7 @@ mod browser_tests {
         assert!(
             WasmFixture::js(manager.list_vault_members())?
                 .iter()
-                .any(|member| member.auth_id() == owner_auth_id)
+                .any(|member| member.auth_id() == owner_auth_id && member.label() == "Work laptop")
         );
 
         WasmFixture::js(manager.delete_local_browser_data().await)?;
@@ -712,12 +350,11 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn simple_member_mutations_cover_extension_enrollment_and_revocation()
-    -> anyhow::Result<()> {
+    async fn simple_member_mutations_preserve_the_approved_extension() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         manager
-            .finish_pin_device_protection("multi-device mutation pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let owner_identity = manager.device_identity()?;
@@ -731,11 +368,11 @@ mod browser_tests {
             .map(|member| member.auth_id())
             .ok_or_else(|| anyhow::anyhow!("genesis owner is missing from roster"))?;
         let owner_signing_key = WasmFixture::js(manager.device_signing_public_key_js().await)?;
-        let joiner = nook_core::DeviceIdentity::generate()?;
+        let joiner = nook_core::AppKey::generate()?;
         WasmFixture::js(
             manager
                 .approve_extension_device(
-                    joiner.device_id().to_string(),
+                    joiner.app_id().to_string(),
                     joiner.public_key().to_string(),
                     owner_signing_key,
                     "Browser extension".to_owned(),
@@ -746,44 +383,27 @@ mod browser_tests {
 
         let extension_member = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
-            .find(|member| member.device_id() == joiner.device_id().to_string())
+            .find(|member| member.device_id() == joiner.app_id().to_string())
             .ok_or_else(|| anyhow::anyhow!("approved extension is missing from roster"))?;
-        assert!(extension_member.label().is_empty());
+        assert_eq!(extension_member.label(), "Browser extension");
         assert!(
             WasmFixture::js(manager.list_vault_members())?
                 .into_iter()
                 .any(|member| member.auth_id() == owner_auth_id)
         );
 
-        let mut enrollee = NookVaultManager::new();
-        let enrollee_identity = nook_core::DeviceIdentity::generate()?;
-        enrollee.device.id = enrollee_identity.device_id().to_string();
-        enrollee.device.identity_private_key = enrollee_identity.secret_string().into_inner();
-        enrollee.vault.store_id = nook_core::StoreId::generate()?.to_string();
-        enrollee.bootstrap_event_log_genesis().await?;
-        let keys = nook_core::VaultKeys::generate()?;
-        WasmFixture::js(
-            enrollee
-                .enroll_with_keys(
-                    keys.secrets_key.as_str().to_owned(),
-                    keys.members_key.as_str().to_owned(),
-                )
-                .await,
-        )?;
-        assert!(enrollee.vault.meta.secrets.is_empty());
-        assert!(!WasmFixture::js(enrollee.list_vault_members())?.is_empty());
-
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    async fn sentinel_vaults_refuse_key_enrollment() -> anyhow::Result<()> {
+    async fn sentinel_vaults_reject_late_join_approval_without_mutating_the_roster()
+    -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().to_string();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().to_string();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
         manager.vault.architecture = nook_core::VaultArchitecture::sentinel_personal(
             nook_core::DeviceMode::Standard,
@@ -793,13 +413,22 @@ mod browser_tests {
                 ready_participants: 0.into(),
             },
         );
+        let candidate = nook_core::AppKey::generate()?;
+        let request = nook_core::JoinRequestIssuance::with_signing_key(
+            &candidate,
+            "2026-09-07T00:01:00Z",
+            &nook_core::SigningIdentity::generate()?.0.public_key(),
+        )
+        .issue()?;
+        manager.vault.meta.apply_record(&request)?;
         assert!(
             manager
-                .enroll_with_keys(String::new(), String::new())
+                .approve_join_request(candidate.app_id().to_string())
                 .await
                 .is_err()
         );
-        assert!(manager.enroll_with_dec(String::new()).await.is_err());
+        assert!(manager.vault.meta.sentinel_shares.is_empty());
+        assert!(manager.vault.meta.joins.contains_key(candidate.app_id()));
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }

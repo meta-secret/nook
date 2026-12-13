@@ -13,8 +13,8 @@ export type PairingCandidate =
       device: ExtensionSessionDeviceWire
     }
 
-/** The unlocked identity, checked for vaults it gained since. */
-export enum IdentitySyncKind {
+/** The unlocked keyring, checked for vaults it gained since. */
+export enum KeyringSyncKind {
   Idle = 'idle',
   Checking = 'checking',
   Checked = 'checked',
@@ -22,18 +22,18 @@ export enum IdentitySyncKind {
   Failed = 'failed',
 }
 
-export type IdentitySync =
-  | { kind: IdentitySyncKind.Idle }
-  | { kind: IdentitySyncKind.Checking }
-  | { kind: IdentitySyncKind.Checked; awaitingGrant: number }
-  | { kind: IdentitySyncKind.Failed }
+export type KeyringSync =
+  | { kind: KeyringSyncKind.Idle }
+  | { kind: KeyringSyncKind.Checking }
+  | { kind: KeyringSyncKind.Checked; awaitingGrant: number }
+  | { kind: KeyringSyncKind.Failed }
 
-/** What follows a successful passkey or PIN step in the popup. */
+/** What follows a successful passkey step in the popup. */
 export enum DeviceActionFollowUp {
   /** Show the vaults. */
   Menu = 'menu',
-  /** The extension just unlocked: pair the vaults its identity gained. */
-  RefreshIdentity = 'refresh-identity',
+  /** The extension just unlocked: pair the vaults its keyring gained. */
+  RefreshKeyring = 'refresh-keyring',
 }
 
 export enum CompanionSecretCountKind {

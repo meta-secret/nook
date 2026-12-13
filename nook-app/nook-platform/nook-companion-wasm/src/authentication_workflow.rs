@@ -301,17 +301,15 @@ mod tests {
 
     use nook_companion_core::AuthenticationWorkflowSnapshotResponseWire;
     use nook_companion_core::{
-        ApprovedAuthenticationWorkflowDecision, AuthenticationWorkflowSelectedFactsWire,
-        WebsiteLoginMatchAvailabilityKind,
-    };
-    use nook_companion_core::{
         AuthenticationApprovalRequirement, AuthenticationPageObservations,
         AuthenticationPilotPresentationCapability, AuthenticationSavedLoginCapability,
         AuthenticationWorkflowAction, AuthenticationWorkflowSnapshot, AuthenticationWorkflowStage,
     };
     use nook_companion_core::{AuthenticationEnrollmentObservation, AuthenticationWorkflowMatch};
-    use serde::de::Error as DeserializeError;
-    use serde::{Deserialize, Deserializer, Serialize};
+    use nook_companion_core::{
+        AuthenticationWorkflowSelectedFactsWire, WebsiteLoginMatchAvailabilityKind,
+    };
+    use serde::{Deserialize, Serialize};
     use serde_wasm_bindgen::Serializer;
     use std::fmt;
     use tsify::{Ts, Tsify};
@@ -320,7 +318,6 @@ mod tests {
 
     #[derive(Deserialize)]
     struct SnapshotKindProjection {
-        #[serde(deserialize_with = "WorkflowBridgeFixture::snapshot_kind")]
         kind: AuthenticationWorkflowSnapshotResponseKind,
     }
     #[derive(Deserialize)]
@@ -345,33 +342,12 @@ mod tests {
         total_steps: AuthenticationWorkflowTotalSteps,
     }
     #[derive(Deserialize)]
-    struct RevalidationProjection {
-        #[serde(deserialize_with = "WorkflowBridgeFixture::rejected_decision")]
-        kind: ApprovedAuthenticationWorkflowDecision,
+    #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+    enum RevalidationProjection {
+        Rejected {},
     }
     struct WorkflowBridgeFixture;
     impl WorkflowBridgeFixture {
-        fn snapshot_kind<'de, Decoder: Deserializer<'de>>(
-            decoder: Decoder,
-        ) -> Result<AuthenticationWorkflowSnapshotResponseKind, Decoder::Error> {
-            match u8::deserialize(decoder)? {
-                0 => Ok(AuthenticationWorkflowSnapshotResponseKind::Matched),
-                1 => Ok(AuthenticationWorkflowSnapshotResponseKind::NoMatch),
-                2 => Ok(AuthenticationWorkflowSnapshotResponseKind::Rejected),
-                _ => Err(DeserializeError::custom("Unknown snapshot response kind.")),
-            }
-        }
-        fn rejected_decision<'de, Decoder: Deserializer<'de>>(
-            decoder: Decoder,
-        ) -> Result<ApprovedAuthenticationWorkflowDecision, Decoder::Error> {
-            match String::deserialize(decoder)?.as_str() {
-                "rejected" => Ok(ApprovedAuthenticationWorkflowDecision::Rejected),
-                _ => Err(DeserializeError::custom(
-                    "Expected rejected revalidation projection.",
-                )),
-            }
-        }
-
         fn js_error(_error: impl fmt::Display) -> JsError {
             JsError::new("Workflow fixture conversion failed.")
         }
@@ -718,10 +694,7 @@ mod tests {
             super::revalidate_approved_authentication_workflow(&Ts::new_unchecked(request))?;
         let rejected: RevalidationProjection = serde_wasm_bindgen::from_value(rejected.js_value())
             .map_err(WorkflowBridgeFixture::js_error)?;
-        assert!(matches!(
-            rejected.kind,
-            ApprovedAuthenticationWorkflowDecision::Rejected
-        ));
+        assert!(matches!(rejected, RevalidationProjection::Rejected {}));
 
         Ok(())
     }

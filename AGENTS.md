@@ -28,6 +28,13 @@ changes in this repository. Nook context composes with
 [integration contract](.cortex/meta-cortex-integration.md). Meta-Cortex owns
 generic agents and skills; Nook owns product context and delivery constraints.
 
+## Fallbacks require explicit user approval
+
+Before implementing or executing any fallback, stop. Explain what failed
+on the primary path, the proposed alternative and its consequences. Ask
+the user for explicit approval and wait for it. Never infer permission.
+Follow the [fallback circuit breaker](.cortex/CIRCUIT-BREAKER.md#fallbacks-require-explicit-user-approval).
+
 ## Reactive design
 
 Nook is reactive by default. Every recurring operation must have an explicit owner, activation condition, bounded scope and termination condition. Ordinary browsing must incur no recurring authentication work without relevant evidence or user intent.

@@ -199,7 +199,7 @@ impl NookEnrollmentProvider {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 joiner_identity_kind,
                 ..
-            }) => Ok(joiner_identity_kind.clone()),
+            }) => Ok(joiner_identity_kind.as_str().to_owned()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
             )
@@ -247,21 +247,21 @@ impl NookEnrollmentProvider {
 #[wasm_bindgen]
 pub struct NookEnrollmentIssueInput {
     providers: EnrollmentProviders,
-    identity_id: String,
-    identity_label: String,
+    keyring_id: String,
+    keyring_label: String,
     entry_id: String,
     issued_at: String,
 }
 
 #[wasm_bindgen]
 impl NookEnrollmentIssueInput {
-    /// An invitation into one identity through the given provider mounts,
+    /// An invitation into one keyring through the given provider mounts,
     /// in the inviter's order. An invite needs at least one.
     #[wasm_bindgen]
-    pub fn for_identity(
+    pub fn for_keyring(
         providers: Vec<NookEnrollmentProvider>,
-        identity_id: String,
-        identity_label: String,
+        keyring_id: String,
+        keyring_label: String,
         entry_id: String,
         issued_at: String,
     ) -> Result<Self, crate::NookRejection> {
@@ -273,8 +273,8 @@ impl NookEnrollmentIssueInput {
         )?;
         Ok(Self {
             providers,
-            identity_id,
-            identity_label,
+            keyring_id,
+            keyring_label,
             entry_id,
             issued_at,
         })
@@ -288,13 +288,13 @@ impl NookEnrollmentIssueInput {
         Ok(nook_core::EnrollmentIssueInput {
             invite,
             providers: self.providers.clone(),
-            identity: nook_core::EnrollmentIdentityTarget {
-                identity_id: nook_core::IdentityId::parse(&self.identity_id).map_err(|_| {
+            keyring: nook_core::EnrollmentKeyringTarget {
+                keyring_id: nook_core::KeyringId::parse(&self.keyring_id).map_err(|_| {
                     nook_core::EnrollmentError::MissingField {
-                        field: "identity_id",
+                        field: "keyring_id",
                     }
                 })?,
-                label: self.identity_label.clone(),
+                label: self.keyring_label.clone(),
             },
             entry_id: self.entry_id.clone(),
             issued_at: self.issued_at.clone(),
@@ -322,11 +322,10 @@ impl NookEnrollmentIssueInput {
 }
 
 #[wasm_bindgen]
-#[derive(Clone)]
 pub struct NookDecryptedEnrollmentPayload {
     providers: EnrollmentProviders,
-    identity_id: String,
-    identity_label: String,
+    keyring_id: String,
+    keyring_label: String,
     entry_id: String,
     issued_at: String,
 }
@@ -336,8 +335,8 @@ impl NookDecryptedEnrollmentPayload {
     pub(crate) fn from_core(payload: nook_core::DecryptedEnrollmentPayload) -> Self {
         Self {
             providers: payload.providers,
-            identity_id: payload.identity.identity_id.to_string(),
-            identity_label: payload.identity.label,
+            keyring_id: payload.keyring.keyring_id.to_string(),
+            keyring_label: payload.keyring.label,
             entry_id: payload.entry_id,
             issued_at: payload.issued_at,
         }
@@ -353,14 +352,14 @@ impl NookDecryptedEnrollmentPayload {
             .collect()
     }
 
-    #[wasm_bindgen(getter, js_name = identityId)]
-    pub fn identity_id(&self) -> String {
-        self.identity_id.clone()
+    #[wasm_bindgen(getter, js_name = keyringId)]
+    pub fn keyring_id(&self) -> String {
+        self.keyring_id.clone()
     }
 
-    #[wasm_bindgen(getter, js_name = identityLabel)]
-    pub fn identity_label(&self) -> String {
-        self.identity_label.clone()
+    #[wasm_bindgen(getter, js_name = keyringLabel)]
+    pub fn keyring_label(&self) -> String {
+        self.keyring_label.clone()
     }
 
     #[wasm_bindgen(getter, js_name = entryId)]
@@ -553,7 +552,7 @@ mod tests {
     fn enrollment_inputs_keep_typed_values() -> anyhow::Result<()> {
         let invite = || -> anyhow::Result<nook_core::EnrollmentInvite> {
             Ok(nook_core::EnrollmentInvite {
-                invite_id: nook_core::IdentityInviteId::generate()?,
+                invite_id: nook_core::KeyringInviteId::generate()?,
                 signing_seed: nook_core::InviteSigningSeed::generate()?,
                 vaults: Vec::new(),
             })
@@ -561,16 +560,16 @@ mod tests {
         let provider = NookEnrollmentProvider::github("repo".into(), "pat".into())
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(
-            NookEnrollmentIssueInput::for_identity(
+            NookEnrollmentIssueInput::for_keyring(
                 Vec::new(),
-                nook_core::IdentityId::generate()?.to_string(),
+                nook_core::KeyringId::generate()?.to_string(),
                 "Personal".into(),
                 "entry-0".into(),
                 "2026-01-01".into(),
             )
             .is_err()
         );
-        let malformed = NookEnrollmentIssueInput::for_identity(
+        let malformed = NookEnrollmentIssueInput::for_keyring(
             vec![provider.clone()],
             "not-an-identity".into(),
             "Personal".into(),
@@ -581,32 +580,32 @@ mod tests {
         assert_eq!(malformed.entry_id(), "entry-1");
         assert_eq!(malformed.issued_at(), "2026-01-01");
         assert!(malformed.to_core(invite()?).is_err());
-        let identity_id = nook_core::IdentityId::generate()?;
-        let named = NookEnrollmentIssueInput::for_identity(
+        let keyring_id = nook_core::KeyringId::generate()?;
+        let named = NookEnrollmentIssueInput::for_keyring(
             vec![provider, NookEnrollmentProvider::local()],
-            identity_id.to_string(),
+            keyring_id.to_string(),
             "Personal".into(),
             "entry-2".into(),
             "2026-01-02".into(),
         )
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(named.providers().len(), 2);
-        assert_eq!(named.to_core(invite()?)?.identity.identity_id, identity_id);
-        assert_eq!(named.to_core(invite()?)?.identity.label, "Personal");
+        assert_eq!(named.to_core(invite()?)?.keyring.keyring_id, keyring_id);
+        assert_eq!(named.to_core(invite()?)?.keyring.label, "Personal");
 
         let payload =
             NookDecryptedEnrollmentPayload::from_core(nook_core::DecryptedEnrollmentPayload {
                 providers: EnrollmentProviders::single(NookEnrollmentProvider::local().0),
-                identity: nook_core::EnrollmentIdentityTarget {
-                    identity_id: identity_id.clone(),
+                keyring: nook_core::EnrollmentKeyringTarget {
+                    keyring_id: keyring_id.clone(),
                     label: "Family".into(),
                 },
                 entry_id: "entry-3".into(),
                 issued_at: "2026-01-03".into(),
                 invite: invite()?,
             });
-        assert_eq!(payload.identity_label(), "Family");
-        assert_eq!(payload.identity_id(), identity_id.to_string());
+        assert_eq!(payload.keyring_label(), "Family");
+        assert_eq!(payload.keyring_id(), keyring_id.to_string());
         assert_eq!(payload.entry_id(), "entry-3");
         assert_eq!(payload.issued_at(), "2026-01-03");
         let [provider] = payload

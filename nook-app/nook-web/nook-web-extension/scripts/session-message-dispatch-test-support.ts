@@ -35,16 +35,6 @@ beforeAll(async () => {
   })
 })
 class SessionMessageWireFixture {
-  pin(message: ParsedExtensionSessionTransportRequest): string {
-    if (
-      message.type !== ExtensionSessionMessageType.CreatePin &&
-      message.type !== ExtensionSessionMessageType.UnlockPin
-    ) {
-      throw new TypeError('test request does not contain a PIN')
-    }
-    return message.payload.pin
-  }
-
   loginSave(message: ParsedExtensionSessionTransportRequest): {
     username: string
     password: string

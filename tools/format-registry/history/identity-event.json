@@ -4,5 +4,12 @@
     "operation": "baseline",
     "summary": "Records the signed identity-control event envelope.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "The V2 envelope requires a signed body, signature and V2 provenance under data. Evidence can be explicitly unrecorded. The signed body retains its original field names.",
+    "details": []
   }
 ]

@@ -1,10 +1,10 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   saveVaultAuthenticator,
   saveVaultLogin,
-  unlockExtensionPopupPin,
-} from './helpers/paired-pin-extension'
+  unlockExtensionPopupPasskey,
+} from './helpers/paired-passkey-extension'
 import { getServiceWorker } from './helpers/extension-smoke-runtime'
 import { SidePanelPageNeedMessageType } from '../src/lib/side-panel-page-need'
 import { SitePageNeed } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
@@ -13,7 +13,7 @@ import { MockAuthProviderScenarios } from './mock-auth-provider-scenarios'
 import { NamedLoginScenario } from './login-form-named-properties'
 import { NamecheapOtpScenario } from './namecheap-otp-challenge'
 import { RealSidePanel } from './helpers/real-side-panel'
-test.describe('PIN Pilot mock-auth coverage', () => {
+test.describe('Passkey Pilot mock-auth coverage', () => {
   test.describe.configure({ timeout: 180_000 })
   test('fills the observed Namecheap GET challenge through the side-panel content receiver without submitting', ({
     browserName,
@@ -40,7 +40,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth empty vault',
     })
     try {
@@ -116,7 +116,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth quirks vault',
     })
     try {
@@ -171,7 +171,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock Google auth vault',
     })
     try {
@@ -181,7 +181,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
         'alice@nook.test',
         'extension-fill-password',
       )
-      await unlockExtensionPopupPin(paired.context, paired.extensionId)
+      await unlockExtensionPopupPasskey(paired.context, paired.extensionId)
 
       const page = await paired.context.newPage()
       await page.goto(`${mockAuth.origin}/v3/signin/identifier`)
@@ -231,7 +231,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
 
     const chatGpt = await startMockAuthServer()
     const openAi = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock OpenAI auth vault',
     })
     try {
@@ -338,7 +338,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock X auth vault',
     })
     try {
@@ -443,7 +443,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock Microsoft consumer auth vault',
     })
     try {
@@ -549,7 +549,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock GitHub auth vault',
     })
     try {
@@ -632,7 +632,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
 
     const accountSite = await startMockAuthServer()
     const appleAuthorization = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock Apple auth vault',
     })
     try {
@@ -721,7 +721,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth wrong-password vault',
     })
     try {
@@ -757,7 +757,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
     test.skip(browserName !== 'chromium', 'Chrome extensions require Chromium')
 
     await using mockAuth = await startMockAuthServer()
-    const paired = await launchPairedPinExtension(testInfo, {
+    const paired = await launchPairedPasskeyExtension(testInfo, {
       vaultName: 'Mock auth multi-2fa vault',
     })
     try {
@@ -832,7 +832,7 @@ test.describe('PIN Pilot mock-auth coverage', () => {
 })
 
 async function expectPilotPlainSuccess(
-  context: Awaited<ReturnType<typeof launchPairedPinExtension>>['context'],
+  context: Awaited<ReturnType<typeof launchPairedPasskeyExtension>>['context'],
   url: string,
   beforeContinue?: (page: Page) => Promise<void>,
 ): Promise<void> {

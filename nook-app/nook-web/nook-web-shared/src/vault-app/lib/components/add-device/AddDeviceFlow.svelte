@@ -1,6 +1,6 @@
 <!--
-Adding a device: a focused page outside identity management. A hero names
-it, leads back to the identities hub, and draws this device, the cloud copy
+Adding a device: a focused page outside keyring management. A hero names
+it, leads back to the keyrings hub, and draws this device, the cloud copy
 and the new device; a progress bar counts cloud copy and invite; one card
 holds the stage at hand. The invite carries the vault keys, so once it is
 out the new device joins by itself: nothing here waits for it.
@@ -11,8 +11,8 @@ Every place that offers "Add a device" opens this.
   import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import OnboardDevice from '$lib/components/OnboardDevice.svelte'
-  import IdentityStandingNotices from '$lib/components/identity-control/IdentityStandingNotices.svelte'
-  import { IdentityStandingPresentation } from '$lib/components/identity-control/identity-standing'
+  import KeyringStandingNotices from '$lib/components/keyring-control/KeyringStandingNotices.svelte'
+  import { KeyringStandingPresentation } from '$lib/components/keyring-control/keyring-standing'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import StepProgress from '$lib/components/login/StepProgress.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -33,7 +33,7 @@ Every place that offers "Add a device" opens this.
 
   let {
     vault,
-    identityName,
+    keyringName,
     keyringId,
     vaultName,
     onBack,
@@ -48,15 +48,15 @@ Every place that offers "Add a device" opens this.
     onManageAccounts,
   }: {
     vault: VaultState
-    identityName: string
+    keyringName: string
     /** An explicitly selected and unlocked keyring, independently of any open vault. */
     keyringId?: string
-    /** Open vault shown in the guided setup. Identity-only and Sentinel flows use their own frame. */
+    /** Open vault shown in the guided setup. Keyring-only and Sentinel flows use their own frame. */
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
     backLabel?: string
-    /** Add a sync provider so the identity has a cloud copy. */
+    /** Add a sync provider so the keyring has a cloud copy. */
     onOpenSync: () => void
     onBackToCloud?: () => void
     /** Leave this guided invite for the cloud step it followed. */
@@ -72,7 +72,7 @@ Every place that offers "Add a device" opens this.
 
   let preparing = $state(false)
   let surface: HTMLElement
-  const guideLabel = $derived(keyringId ? identityName : vaultName)
+  const guideLabel = $derived(keyringId ? keyringName : vaultName)
   const guided = $derived(typeof guideLabel === 'string')
   const returnLabel = $derived(
     backLabel || vault.t(
@@ -82,9 +82,9 @@ Every place that offers "Add a device" opens this.
     ),
   )
   const guidedMount = $derived(Boolean(onBackToCloud || keyringId))
-  const control = $derived(vault.identityControl)
+  const control = $derived(vault.keyringControl)
   const snapshot = $derived(control.snapshot)
-  const standing = $derived(new IdentityStandingPresentation(snapshot))
+  const standing = $derived(new KeyringStandingPresentation(snapshot))
   const isBusy = $derived(
     control.busy || vault.isSaving || vault.isVerifying || vault.isInviteBusy,
   )
@@ -140,11 +140,11 @@ Every place that offers "Add a device" opens this.
   })
 
   /** Why the key in use cannot invite: this browser's key has not joined
-   * the identity. */
+   * the keyring. */
   const notMember = $derived.by(() => {
     const notMemberRequest: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.AddDeviceNotMemberBrowser,
-      replacements: { identity: identityName },
+      replacements: { identity: keyringName },
     }
     return vault.t(notMemberRequest)
   })
@@ -264,7 +264,7 @@ Every place that offers "Add a device" opens this.
 {/snippet}
 
 {#snippet actions()}
-  <IdentityStandingNotices {vault} />
+  <KeyringStandingNotices {vault} />
 
   {#if vault.errorMsg}
     <p
@@ -283,7 +283,7 @@ Every place that offers "Add a device" opens this.
       data-stage={stage}
     >
       {#if stage === PairingStage.Cloud}
-        <div class="grid gap-6" data-testid="onboard-no-identity-mount">
+        <div class="grid gap-6" data-testid="onboard-no-keyring-mount">
           <div
             class="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
           >

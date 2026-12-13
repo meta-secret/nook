@@ -13,7 +13,7 @@ import {
 } from './fixtures'
 import {
   addSecret,
-  expectIdentityMembers,
+  expectKeyringMembers,
   assertVaultReady,
   createIsolatedContext,
   disableLoginAutoUnlock,
@@ -24,10 +24,10 @@ import {
   expandSecretRow,
   triggerVaultSyncRefresh,
   openStorageSettings,
-  issueIdentityEnrollmentCode,
+  issueKeyringEnrollmentCode,
   localizeAppLinkForE2e,
-  openVaultAfterIdentityJoin,
-  redeemIdentityEnrollmentCode,
+  openVaultAfterKeyringJoin,
+  redeemKeyringEnrollmentCode,
   revealSecretValue,
   uniqueSecretKey,
   UI_TIMEOUT_MS,
@@ -39,7 +39,7 @@ import {
   openVaultPage,
   openManagePage,
   ManagePage,
-  type IssuedIdentityCode,
+  type IssuedKeyringCode,
 } from './helpers'
 import { assertGenesisVaultYaml } from './vault-yaml'
 import {
@@ -83,7 +83,7 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
   const genesisSecretValue = 'genesis-device-password'
   const joinerSecretKey = uniqueSecretKey('e2e-md-joiner')
   const joinerSecretValue = 'joiner-device-password-пароль'
-  let issued: IssuedIdentityCode
+  let issued: IssuedKeyringCode
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(120_000)
@@ -121,29 +121,29 @@ test.describe(`multi-device ${providerLabel} vault`, () => {
     await contextB?.close()
   })
 
-  test('device B redeems an identity code and waits for approval', async () => {
-    issued = await issueIdentityEnrollmentCode(deviceA)
+  test('device B redeems a keyring code and waits for approval', async () => {
+    issued = await issueKeyringEnrollmentCode(deviceA)
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
     await expect(deviceB.getByTestId('join-this-device')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)
+    await redeemKeyringEnrollmentCode(deviceB, issued.passphrase)
   })
 
-  test('device A approves the identity join from Devices', async () => {
-    await expectIdentityMembers(deviceA, 2)
+  test('device A approves the keyring join from Devices', async () => {
+    await expectKeyringMembers(deviceA, 2)
     await openVaultPage(deviceA)
   })
 
   test('device B opens the vault and reads the genesis secret', async () => {
-    await openVaultAfterIdentityJoin(deviceB)
+    await openVaultAfterKeyringJoin(deviceB)
     await assertVaultReady(deviceB)
 
     await waitForSecretOnDevice(deviceB, genesisSecretKey, target)
     const revealed = await revealSecretValue(deviceB, genesisSecretKey)
     expect(revealed).toBe(genesisSecretValue)
 
-    // Opening the vault self-enrolls B with the DEK its identity granted.
+    // Opening the vault self-enrolls B with the DEK its keyring granted.
     const enrolledYaml = await waitForGithubVaultState(
       target,
       (snapshot) => snapshot.authPkIds.length >= 2,
@@ -406,13 +406,13 @@ test.describe(`multi-device approve from the vault page (${providerLabel})`, () 
   })
 
   test('an invited app joins and opens the vault without approval', async () => {
-    const issued = await issueIdentityEnrollmentCode(deviceA)
+    const issued = await issueKeyringEnrollmentCode(deviceA)
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
-    await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)
+    await redeemKeyringEnrollmentCode(deviceB, issued.passphrase)
 
-    await openVaultAfterIdentityJoin(deviceB)
+    await openVaultAfterKeyringJoin(deviceB)
     await assertVaultReady(deviceB)
-    await expectIdentityMembers(deviceA, 2)
+    await expectKeyringMembers(deviceA, 2)
   })
 })
 
@@ -440,16 +440,16 @@ test.describe(`multi-device join background sync (${providerLabel})`, () => {
   })
 
   test('device A picks up an invite join while it refreshes', async () => {
-    const issued = await issueIdentityEnrollmentCode(deviceA)
+    const issued = await issueKeyringEnrollmentCode(deviceA)
     await openVaultPage(deviceA)
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
-    await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)
+    await redeemKeyringEnrollmentCode(deviceB, issued.passphrase)
 
     await expect
       .poll(
         async () =>
           deviceA.evaluate(async () => {
-            const control = window.__nookVault?.identityControl
+            const control = window.__nookVault?.keyringControl
             await control?.syncWithMounts()
             const snapshot = control?.snapshot
             return snapshot ? snapshot.members.length : 0

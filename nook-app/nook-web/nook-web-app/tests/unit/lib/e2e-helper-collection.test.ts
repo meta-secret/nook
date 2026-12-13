@@ -7,7 +7,9 @@ import {
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { stringify } from 'yaml'
 import { LogLevel } from '$lib/runtime/log-level'
+import { storeIdOfVaultYaml } from '../../../e2e/helpers/local-sync'
 import {
   deviceProtectionAuthorizationGateState,
   DeviceProtectionAuthorizationGateState,
@@ -61,6 +63,52 @@ class PlaywrightCollectorProbe {
     }
   }
 }
+
+test('vault selectors use the stored ID regardless of current envelope field order', () => {
+  const storeId = 'store_SMypl8K0w9Y'
+  const current = {
+    version: 'V2',
+    data: { store_id: { version: 'V1', data: storeId } },
+  }
+  const reversed = {
+    data: { store_id: { data: storeId, version: 'V1' } },
+    version: 'V2',
+  }
+  expect(storeIdOfVaultYaml(stringify(current))).toBe(storeId)
+  expect(storeIdOfVaultYaml(stringify(reversed))).toBe(storeId)
+})
+
+describe('vault selectors', () => {
+  const store = { version: 'V1', data: 'store_SMypl8K0w9Y' }
+  test.each([
+    { schema_version: 1, store_id: store.data },
+    { schema_version: 1, store_id: store },
+    { schema_version: 2, store_id: [1, store.data] },
+    { schema_version: 2, store_id: store },
+    { version: 'V3', data: { store_id: store } },
+    { version: 'V2', store_id: store },
+    { version: 'V2', data: { store_id: store }, schema_version: 2 },
+    { version: 'V2', data: { schema_version: 2, store_id: store } },
+    { version: 'V2', data: { store_id: [1, store.data] } },
+    { version: 'V2', data: { store_id: store.data } },
+  ])('reject unsupported projection shapes %#', (projection) => {
+    expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
+  })
+})
+
+test.each([
+  { version: 'V2', data: 'store_SMypl8K0w9Y' },
+  { version: 1, data: 'store_SMypl8K0w9Y' },
+  { version: 'V1' },
+  { data: 'store_SMypl8K0w9Y' },
+  { version: 'V1', data: 'store_SMypl8K0w9Y', extra: true },
+  { version: 'V1', data: '' },
+  { version: 'V1', data: ' ' },
+  { version: 'V1', data: 42 },
+])('vault selectors reject malformed store ID mapping %#', (storeId) => {
+  const projection = { version: 'V2', data: { store_id: storeId } }
+  expect(() => storeIdOfVaultYaml(stringify(projection))).toThrow()
+})
 
 describe('Playwright collection imports', () => {
   test('recognizes a ready device-protection authorization action', () => {

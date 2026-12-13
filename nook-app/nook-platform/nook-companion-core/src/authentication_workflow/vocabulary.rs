@@ -2,13 +2,23 @@
 
 //! Stable browser-companion vocabulary for authentication workflows.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticationWorkflowTagError {
+    #[error("invalid authentication workflow kind")]
+    Kind,
+    #[error("invalid authentication workflow stage")]
+    Stage,
+    #[error("invalid authentication workflow action")]
+    Action,
+}
+
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowKind {
     Login,
     Signup,
@@ -32,17 +42,21 @@ impl AuthenticationWorkflowKind {
     }
 }
 
-impl Serialize for AuthenticationWorkflowKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowKind> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric workflow kind used by the browser"
+        )
+    )]
+    fn from(value: AuthenticationWorkflowKind) -> Self {
+        value as u32
     }
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowKind {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -58,14 +72,14 @@ impl TryFrom<u32> for AuthenticationWorkflowKind {
             3 => Ok(Self::TotpChallenge),
             4 => Ok(Self::TotpEnrollment),
             5 => Ok(Self::Manual),
-            value => Err(format!("invalid authentication workflow kind: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Kind),
         }
     }
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowStage {
     Credentials,
     SecondFactor,
@@ -89,17 +103,21 @@ impl AuthenticationWorkflowStage {
     }
 }
 
-impl Serialize for AuthenticationWorkflowStage {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowStage> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric workflow stage used by the browser"
+        )
+    )]
+    fn from(value: AuthenticationWorkflowStage) -> Self {
+        value as u32
     }
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowStage {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -115,14 +133,14 @@ impl TryFrom<u32> for AuthenticationWorkflowStage {
             3 => Ok(Self::Setup),
             4 => Ok(Self::Recovery),
             5 => Ok(Self::Manual),
-            value => Err(format!("invalid authentication workflow stage: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Stage),
         }
     }
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationWorkflowAction {
     ContinueWithNook,
     GeneratePassword,
@@ -164,17 +182,21 @@ impl AuthenticationWorkflowAction {
     }
 }
 
-impl Serialize for AuthenticationWorkflowAction {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationWorkflowAction> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authentication action tag for the browser workflow"
+        )
+    )]
+    fn from(value: AuthenticationWorkflowAction) -> Self {
+        value as u32
     }
 }
 
 impl TryFrom<u32> for AuthenticationWorkflowAction {
-    type Error = String;
+    type Error = AuthenticationWorkflowTagError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -192,7 +214,7 @@ impl TryFrom<u32> for AuthenticationWorkflowAction {
             5 => Ok(Self::CreatePasskey),
             6 => Ok(Self::TakeOver),
             7 => Ok(Self::SaveBackupCodes),
-            value => Err(format!("invalid authentication workflow action: {value}")),
+            _ => Err(AuthenticationWorkflowTagError::Action),
         }
     }
 }

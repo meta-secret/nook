@@ -5,17 +5,33 @@
 )]
 //! Provider metadata recognition and note enrichment retain exact source rules.
 use zeroize::Zeroizing;
+#[derive(Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+enum ImportHeading {
+    #[strum(serialize = "## Bitwarden")]
+    Bitwarden,
+    #[strum(serialize = "## 1Password")]
+    OnePassword,
+    #[strum(serialize = "## LastPass")]
+    LastPass,
+    #[strum(serialize = "## Proton Pass")]
+    ProtonPass,
+    #[strum(serialize = "## Browser password manager")]
+    Browser,
+    #[strum(serialize = "## Apple Passwords")]
+    ApplePasswords,
+}
+
 struct ImportMetadataMarker {
-    heading: &'static str,
+    heading: ImportHeading,
     key_prefixes: &'static [&'static str],
 }
 
 const BITWARDEN_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## Bitwarden",
+    heading: ImportHeading::Bitwarden,
     key_prefixes: &["totp:", "uri[", "field.", "field["],
 };
 const ONEPASSWORD_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## 1Password",
+    heading: ImportHeading::OnePassword,
     key_prefixes: &[
         "format: 1PUX",
         "vault:",
@@ -27,11 +43,11 @@ const ONEPASSWORD_METADATA: ImportMetadataMarker = ImportMetadataMarker {
     ],
 };
 const LASTPASS_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## LastPass",
+    heading: ImportHeading::LastPass,
     key_prefixes: &["group:", "favorite:", "totp:"],
 };
 const PROTON_PASS_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## Proton Pass",
+    heading: ImportHeading::ProtonPass,
     key_prefixes: &[
         "vault:",
         "state:",
@@ -46,11 +62,11 @@ const PROTON_PASS_METADATA: ImportMetadataMarker = ImportMetadataMarker {
     ],
 };
 const BROWSER_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## Browser password manager",
+    heading: ImportHeading::Browser,
     key_prefixes: &["name:"],
 };
 const APPLE_PASSWORDS_METADATA: ImportMetadataMarker = ImportMetadataMarker {
-    heading: "## Apple Passwords",
+    heading: ImportHeading::ApplePasswords,
     key_prefixes: &["title:"],
 };
 
@@ -96,7 +112,7 @@ impl<'a> FingerprintText<'a> {
 }
 impl ImportMetadataMarker {
     fn recognizes(&self, bullet: &str) -> bool {
-        let is_dotted_onepassword_field = self.heading == "## 1Password"
+        let is_dotted_onepassword_field = self.heading == ImportHeading::OnePassword
             && bullet
                 .split_once(':')
                 .is_some_and(|(key, _)| key.contains('.'));
@@ -107,8 +123,9 @@ impl ImportMetadataMarker {
                 .any(|prefix| bullet.starts_with(prefix))
     }
     fn section_indices<'a>(&'a self, normalized: &'a str) -> impl Iterator<Item = usize> + 'a {
+        let heading: &'static str = self.heading.into();
         normalized
-            .match_indices(self.heading)
+            .match_indices(heading)
             .filter_map(move |(index, _)| {
                 let prefix: String = normalized
                     .char_indices()
@@ -119,7 +136,7 @@ impl ImportMetadataMarker {
                     return None;
                 }
                 let metadata = normalized
-                    .get(index + self.heading.len()..)?
+                    .get(index + heading.len()..)?
                     .strip_prefix('\n')?;
                 let first_bullet = metadata.strip_prefix("- ")?.lines().next()?;
                 self.recognizes(first_bullet).then_some(index)

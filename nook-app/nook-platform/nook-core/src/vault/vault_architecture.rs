@@ -15,6 +15,9 @@
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{StoredSecretRecord, VaultMetaRecord};
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -23,18 +26,18 @@ mod application;
 mod device_mode;
 mod provider_replication;
 
-pub use application::{VaultApplication, VaultConnectIntent};
-pub use device_mode::DeviceMode;
+pub use application::{UnknownVaultConnectIntent, VaultApplication, VaultConnectIntent};
+pub use device_mode::{DeviceMode, DeviceModeV2, DeviceModeVersions};
 pub use provider_replication::{
     ProviderJoinerIdentity, ProviderReplicationCapability, ReplicationSupport,
     SharedJoinerIdentityKind, SharedReplication,
 };
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = VaultType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum VaultType {
+pub enum VaultTypeV2 {
     /// Existing per-device full vault-key envelope model.
     #[default]
     Simple,
@@ -42,12 +45,42 @@ pub enum VaultType {
     Sentinel,
 }
 
-impl nook_app_common::Versioned for VaultType {
-    const ID: &'static str = "vault-type";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for VaultTypeV2 {
+    type Family = VaultTypeVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl VaultType {
+pub type VaultType = Current<VaultTypeVersions>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
+pub enum VaultTypeVersions {
+    V2(VaultTypeV2),
+}
+
+impl From<VaultTypeV2> for VaultTypeVersions {
+    fn from(value: VaultTypeV2) -> Self {
+        Self::V2(value)
+    }
+}
+
+impl VersionFamily for VaultTypeVersions {
+    type Current = VaultTypeV2;
+    const ID: ObjectId = ObjectId::VaultType;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V2(value) = self;
+        value
+    }
+}
+
+impl VaultTypeV2 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -58,7 +91,7 @@ impl VaultType {
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
         match value {
-            "" | "simple" => Ok(Self::Simple),
+            "simple" => Ok(Self::Simple),
             "sentinel" => Ok(Self::Sentinel),
             other => Err(ValidationError::UnknownVaultType {
                 vault_type: other.to_owned(),
@@ -67,18 +100,18 @@ impl VaultType {
     }
 }
 
-impl TryFrom<String> for VaultType {
+impl TryFrom<String> for VaultTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-#[wasm_bindgen]
+#[wasm_bindgen(js_name = ReplicationType)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum ReplicationType {
+pub enum ReplicationTypeV2 {
     /// Same owner / highly trusted devices may reuse sync-provider credentials.
     #[default]
     Personal,
@@ -86,19 +119,49 @@ pub enum ReplicationType {
     Shared,
 }
 
-impl nook_app_common::Versioned for ReplicationType {
-    const ID: &'static str = "replication-type";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for ReplicationTypeV2 {
+    type Family = ReplicationTypeVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl TryFrom<String> for ReplicationType {
+pub type ReplicationType = Current<ReplicationTypeVersions>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
+pub enum ReplicationTypeVersions {
+    V2(ReplicationTypeV2),
+}
+
+impl From<ReplicationTypeV2> for ReplicationTypeVersions {
+    fn from(value: ReplicationTypeV2) -> Self {
+        Self::V2(value)
+    }
+}
+
+impl VersionFamily for ReplicationTypeVersions {
+    type Current = ReplicationTypeV2;
+    const ID: ObjectId = ObjectId::ReplicationType;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V2(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V2(value) = self;
+        value
+    }
+}
+
+impl TryFrom<String> for ReplicationTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-impl ReplicationType {
+impl ReplicationTypeV2 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -109,18 +172,12 @@ impl ReplicationType {
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
         match value {
-            "" | "personal" => Ok(Self::Personal),
+            "personal" => Ok(Self::Personal),
             "shared" => Ok(Self::Shared),
             other => Err(ValidationError::UnknownReplicationType {
                 replication_type: other.to_owned(),
             }),
         }
-    }
-
-    #[must_use]
-    #[allow(clippy::trivially_copy_pass_by_ref)] // serde skip_serializing_if requires &T.
-    fn is_default(&self) -> bool {
-        *self == Self::Personal
     }
 }
 
@@ -154,18 +211,48 @@ pub struct SentinelPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "state", content = "policy", rename_all = "snake_case")]
-pub enum SentinelConfiguration {
+pub enum SentinelConfigurationV1 {
     #[default]
     Disabled,
     Enabled(SentinelPolicy),
 }
 
-impl nook_app_common::Versioned for SentinelConfiguration {
-    const ID: &'static str = "sentinel-configuration";
-    const VERSION: &'static str = "1.0.0";
+impl Versioned for SentinelConfigurationV1 {
+    type Family = SentinelConfigurationVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
 }
 
-impl SentinelConfiguration {
+pub type SentinelConfiguration = Current<SentinelConfigurationVersions>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "version", content = "data", deny_unknown_fields)]
+pub enum SentinelConfigurationVersions {
+    V1(SentinelConfigurationV1),
+}
+
+impl From<SentinelConfigurationV1> for SentinelConfigurationVersions {
+    fn from(value: SentinelConfigurationV1) -> Self {
+        Self::V1(value)
+    }
+}
+
+impl VersionFamily for SentinelConfigurationVersions {
+    type Current = SentinelConfigurationV1;
+    const ID: ObjectId = ObjectId::SentinelConfiguration;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
+}
+
+impl SentinelConfigurationV1 {
     #[must_use]
     pub fn policy_or_default(self) -> SentinelPolicy {
         match self {
@@ -222,39 +309,31 @@ impl SentinelPolicy {
 #[serde(try_from = "VaultArchitectureWire")]
 #[serde(rename_all = "snake_case")]
 pub struct VaultArchitecture {
-    #[serde(default)]
-    pub device_mode: DeviceMode,
-    #[serde(default)]
-    pub vault_type: VaultType,
+    pub device_mode: DeviceModeV2,
+    pub vault_type: VaultTypeV2,
     /// New vault genesis does not select or derive behavior from replication;
     /// providers are configured after creation.
-    #[serde(default, skip_serializing_if = "ReplicationType::is_default")]
-    pub replication_type: ReplicationType,
+    pub replication_type: ReplicationTypeV2,
     /// Sentinel quorum policy.
-    #[serde(default)]
-    pub sentinel: SentinelConfiguration,
+    pub sentinel: SentinelConfigurationV1,
 }
 
 #[derive(Deserialize)]
 struct VaultArchitectureWire {
-    #[serde(default)]
-    device_mode: DeviceMode,
-    #[serde(default)]
-    vault_type: VaultType,
-    #[serde(default)]
-    replication_type: ReplicationType,
-    #[serde(default)]
-    sentinel: SentinelConfiguration,
+    device_mode: DeviceModeV2,
+    vault_type: VaultTypeV2,
+    replication_type: ReplicationTypeV2,
+    sentinel: SentinelConfigurationV1,
 }
 
 impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
     type Error = ValidationError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: wire.device_mode,
-            vault_type: wire.vault_type,
-            replication_type: wire.replication_type,
-            sentinel: wire.sentinel,
+            device_mode: DeviceModeVersions::V2(wire.device_mode).curr(),
+            vault_type: VaultTypeVersions::V2(wire.vault_type).curr(),
+            replication_type: ReplicationTypeVersions::V2(wire.replication_type).curr(),
+            sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr(),
         };
         architecture.validate()?;
         Ok(architecture)
@@ -273,11 +352,6 @@ impl Default for VaultArchitecture {
 }
 
 impl VaultArchitecture {
-    /// Serde omission callback for the default architecture.
-    pub(crate) fn is_default(&self) -> bool {
-        self == &Self::default()
-    }
-
     pub fn draft(
         device_mode: DeviceMode,
         vault_type: VaultType,
@@ -441,23 +515,35 @@ impl VaultArchitecture {
 
 #[cfg(test)]
 mod tests {
-    use crate::{CreateSentinelShareRecordsRequest, RecordTypeDeclaration, SentinelShareEnvelope};
-    use crate::{DeviceIdentity, SecretId, StoredRecordPayload};
+    use crate::{AppKey, SecretId, StoredRecordPayload};
+    use crate::{
+        CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
+    };
 
     use std::slice;
 
     use super::*;
 
     #[test]
-    fn architecture_omits_default_personal_replication() -> anyhow::Result<()> {
+    fn empty_architecture_modes_cannot_select_security_defaults() {
+        assert!(DeviceMode::parse("").is_err());
+        assert!(VaultType::parse("").is_err());
+        assert!(ReplicationType::parse("").is_err());
+    }
+
+    #[test]
+    fn architecture_requires_explicit_modes_and_sentinel_state() -> anyhow::Result<()> {
         let architecture = VaultArchitecture::simple_personal(DeviceMode::Standard);
         let encoded = serde_json::to_value(&architecture)?;
-        assert!(encoded.get("replication_type").is_none());
-        let decoded: VaultArchitecture = serde_json::from_value(serde_json::json!({
-            "device_mode": "standard",
-            "vault_type": "simple",
-            "replication_type": "personal"
-        }))?;
+        for field in ["device_mode", "vault_type", "replication_type", "sentinel"] {
+            let mut missing = encoded.clone();
+            let Some(fields) = missing.as_object_mut() else {
+                anyhow::bail!("architecture should be an object");
+            };
+            fields.remove(field);
+            assert!(serde_json::from_value::<VaultArchitecture>(missing).is_err());
+        }
+        let decoded: VaultArchitecture = serde_json::from_value(encoded)?;
         assert_eq!(decoded, architecture);
         Ok(())
     }
@@ -581,12 +667,10 @@ mod tests {
 
     #[test]
     fn sentinel_secret_creation_requires_actual_share_records() -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],
                 threshold: 2.into(),
             },
@@ -613,9 +697,8 @@ mod tests {
     #[test]
     fn sentinel_record_validation_rejects_full_key_envelopes_and_mixed_share_sets()
     -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
         let architecture = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
             SentinelPolicy {
@@ -624,9 +707,8 @@ mod tests {
                 ready_participants: 2.into(),
             },
         );
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let (keys, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first.clone(), second.clone()],
                 threshold: 2.into(),
             },
@@ -691,12 +773,10 @@ mod tests {
 
     #[test]
     fn simple_record_validation_rejects_sentinel_shares() -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],
                 threshold: 2.into(),
             },
@@ -712,7 +792,7 @@ mod tests {
     fn malformed_sentinel_share_prefix_fails_closed_for_every_vault_type() {
         let malformed = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted("not-a-share-envelope".to_owned()),
         };
         let sentinel = VaultArchitecture::sentinel_personal(

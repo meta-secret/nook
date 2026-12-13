@@ -141,7 +141,7 @@ mod tests {
     use crate::canonical::Ed25519Signature;
     use crate::event::{
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultOperation,
+        VaultEventSchemaVersion, VaultEventV2, VaultOperation,
     };
     use crate::graph::EventInsertStatus;
     use crate::signing::SigningIdentity;
@@ -223,7 +223,7 @@ mod tests {
         }
     }
 
-    impl VaultEvent {
+    impl VaultEventV2 {
         fn remote_record(&self) -> EventResult<(EventId, EventStorageBytes)> {
             Ok((self.id()?, VaultEvent::serialize_event_storage_yaml(self)?))
         }
@@ -596,10 +596,11 @@ mod tests {
             .err()
             .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
         assert!(matches!(err, EventError::ParseRemoteEvent(_)));
-        assert!(
-            err.to_string()
-                .contains("failed to parse remote event: YAML parse failed:")
+        assert_eq!(
+            err.to_string(),
+            "failed to parse remote event: YAML parse failed at line 1, column 1"
         );
+        assert!(!format!("{err:?}").contains("not event yaml"));
         Ok(())
     }
 
@@ -651,7 +652,7 @@ mod tests {
         let child = SignedEventFixture {
             signing_key: &stranger_key,
         }
-        .signed_child(genesis_id.clone(), "secret_remoteuna1")?;
+        .signed_child(genesis_id.clone(), "secret_remoteuna10")?;
         let child_id = child.id()?;
         let child_bytes = VaultEvent::serialize_event_storage_yaml(&child)?;
 
@@ -704,7 +705,7 @@ mod tests {
         let child = SignedEventFixture {
             signing_key: &stranger_key,
         }
-        .signed_child(genesis_id.clone(), "secret_batchbad1")?;
+        .signed_child(genesis_id.clone(), "secret_batchbad100")?;
         let child_id = child.id()?;
         let child_bytes = VaultEvent::serialize_event_storage_yaml(&child)?;
 
@@ -868,7 +869,7 @@ mod tests {
         let child = SignedEventFixture {
             signing_key: &signing_key,
         }
-        .signed_child(genesis_id.clone(), "secret_remoteout1")?;
+        .signed_child(genesis_id.clone(), "secret_remoteout10")?;
         let child_id = child.id()?;
         let child_bytes = VaultEvent::serialize_event_storage_yaml(&child)?;
 

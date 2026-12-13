@@ -100,7 +100,7 @@ impl ProviderSaveRequest {
             Ok(provider) => provider,
             Err(gap) => return NewProviderStep::Stopped(ProviderSaveOutcome::Incomplete { gap }),
         };
-        // Every remote row is an identity mount that keeps each vault apart.
+        // Every remote row is a keyring mount that keeps each vault apart.
         let row = StorageProvider::never_synced(
             self.new_provider_id.clone(),
             ProviderVaultScope::Unscoped,
@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_provider_of_each_kind_is_an_unscoped_identity_mount() -> anyhow::Result<()> {
+    fn a_new_provider_of_each_kind_is_an_unscoped_keyring_mount() -> anyhow::Result<()> {
         for provider in StoredProvider::every_fixture()? {
             if matches!(provider, StoredProvider::Local {}) {
                 continue;

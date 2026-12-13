@@ -8,8 +8,8 @@ use crate::EventDbSaveEventBytes;
 use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
-    DeviceIdentity, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum,
-    SentinelUnlockSession, StoreId, VaultMetaState, VaultType,
+    AppKey, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum, SentinelUnlockSession,
+    StoreId, VaultMetaState, VaultType,
 };
 #[cfg(test)]
 use std::future;
@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     #[wasm_bindgen]
     pub async fn finalize_sentinel_unlock(&mut self) -> Result<(), crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let session = self.take_sentinel_unlock()?;
         let quorum = match session.into_quorum(&identity) {
             Ok(quorum) => quorum,
@@ -72,7 +72,7 @@ impl<'a> PendingUnlockCompletion<'a> {
     async fn complete(
         mut self,
         quorum: SentinelUnlockQuorum<'_>,
-        identity: &DeviceIdentity,
+        identity: &AppKey,
     ) -> Result<(), NookError> {
         if self.manager.vault.architecture.vault_type != VaultType::Sentinel {
             return Err(MultiDeviceError::InvalidSentinelUnlockSession.into());
@@ -112,13 +112,12 @@ impl<'a> PendingUnlockCompletion<'a> {
         self.checkpoint
             .before(self.manager, CompletionStep::CatalogPurge)
             .await?;
-        self.manager.purge_legacy_plaintext_search_catalog().await?;
         #[cfg(test)]
         self.checkpoint
             .before(self.manager, CompletionStep::AccessResult)
             .await?;
         VerifiedVaultAccessFlow::SentinelUnlock
-            .complete(Ok(()), identity.device_id(), &self.manager.vault.store_id)
+            .complete(Ok(()), identity.app_id(), &self.manager.vault.store_id)
             .await?;
         self.state = CompletionState::Committed;
         Ok(())
@@ -190,9 +189,9 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct Fixture {
-        identity: DeviceIdentity,
+        identity: AppKey,
         signer: SigningIdentity,
-        participant: DeviceIdentity,
+        participant: AppKey,
         participant_signer: SigningIdentity,
         output: nook_core::SentinelGenesisOutput,
     }
@@ -209,9 +208,9 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let signer = SigningIdentity::generate()?.0;
-            let participant = DeviceIdentity::generate()?;
+            let participant = AppKey::generate()?;
             let participant_signer = SigningIdentity::generate()?.0;
             let genesis = nook_core::StartSentinelGenesisArgs {
                 label: "Requester".to_owned(),
@@ -281,10 +280,11 @@ mod tests {
             manager.vault.store_id = self.output.store_id.to_string();
             manager.vault.architecture = self.output.architecture.clone();
             manager.vault.meta = VaultMetaState::from_stored_records(&self.output.stored_records)?;
-            manager.device.identity_private_key = self.identity.secret_string().as_str().to_owned();
+            manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager.storage.provider =
                 PreparedProvider::github_fixture("configured-test-provider", "owner/repository")?;
-            manager.event_log.signing_seed = "ephemeral-test-seed".to_owned();
+            manager.event_log.signing_public_key =
+                nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
             manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
                 provider: manager.storage.provider.cache_ref(),
                 connection: WasmFixture::github_connection(
@@ -312,15 +312,18 @@ mod tests {
                 CeremonyState::Inactive
             ));
             assert!(!manager.event_log.enabled);
-            assert!(manager.event_log.signing_seed.is_empty());
+            assert_eq!(
+                manager.event_log.signing_public_key,
+                nook_core::DeviceSigningPublicKey::Unavailable
+            );
             assert!(manager.event_log.key_epoch.is_empty());
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
             assert_eq!(manager.local_cache_ref(), "github:owner/repository:");
-            assert_eq!(
-                manager.device.identity_private_key,
-                self.identity.secret_string().as_str()
+            assert!(
+                secrecy::ExposeSecret::expose_secret(&manager.device.identity_private_key)
+                    == self.identity.secret_string().as_str()
             );
         }
     }
@@ -336,8 +339,8 @@ mod tests {
                     .manager
                     .apply_vault_keys("invalid", "partially-installed"),
             )?;
-            assert_eq!(completion.manager.vault.members_key, "partially-installed");
-            assert_eq!(completion.manager.vault.secrets_key, "invalid");
+            assert!(completion.manager.vault.members_key.as_str() == "partially-installed");
+            assert!(completion.manager.vault.secrets_key.as_str() == "invalid");
         }
         fixture.assert_reset(&manager);
         assert_eq!(

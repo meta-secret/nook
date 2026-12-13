@@ -11,7 +11,7 @@
 //! Each account signs in with its own token, which never leaves its browser
 //! except in the same-browser companion handoff.
 
-use nook_event_log::IdentityMountTarget;
+use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -144,12 +144,12 @@ impl OAuthFileProvider {
     }
 
     #[must_use]
-    pub fn mount_target(&self) -> IdentityMountTarget {
+    pub fn mount_target(&self) -> KeyringMountTarget {
         match self {
-            Self::GoogleDrive(drive) => IdentityMountTarget::GoogleDrive {
+            Self::GoogleDrive(drive) => KeyringMountTarget::GoogleDrive {
                 folder_id: drive.folder_id.as_str().to_owned(),
             },
-            Self::ICloud(icloud) => IdentityMountTarget::ICloud {
+            Self::ICloud(icloud) => KeyringMountTarget::ICloud {
                 share_target: icloud.share_target.as_str().to_owned(),
             },
         }
@@ -211,7 +211,7 @@ mod tests {
     use super::{GoogleDriveAuthorization, GoogleDriveProvider, ICloudProvider, OAuthFileProvider};
     use crate::{
         GoogleDriveFolderId, ICloudShareRole, ICloudShareTargetId, ICloudSharedTarget,
-        IdentityMountTarget, IsoTimestamp, OAuthAccountIdentity, ProviderSecretText,
+        IsoTimestamp, KeyringMountTarget, OAuthAccountIdentity, ProviderSecretText,
         ProviderStorageDetailLabels,
     };
     use serde_json::json;
@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(drive.storage_detail(&labels), "a@b.c");
         assert_eq!(
             drive.mount_target(),
-            IdentityMountTarget::GoogleDrive {
+            KeyringMountTarget::GoogleDrive {
                 folder_id: "folder-1".to_owned()
             }
         );
@@ -301,7 +301,7 @@ mod tests {
         );
         assert!(matches!(
             icloud.mount_target(),
-            IdentityMountTarget::ICloud { .. }
+            KeyringMountTarget::ICloud { .. }
         ));
         Ok(())
     }

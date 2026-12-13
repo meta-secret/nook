@@ -59,7 +59,7 @@ async function pickAccountIn(
 }
 
 /**
- * Issue an identity enrollment code with a one-time passphrase and return the
+ * Issue a keyring enrollment code with a one-time passphrase and return the
  * onboarding link input locator. The joining app enters the same passphrase.
  */
 export async function submitOnboardEnrollmentCode(
@@ -136,7 +136,7 @@ export async function openOnboardDevicePanel(page: Page) {
   await expect(
     page
       .getByTestId('onboard-device-panel')
-      .or(page.getByTestId('onboard-no-identity-mount'))
+      .or(page.getByTestId('onboard-no-keyring-mount'))
       .first(),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   // Returning through the keyring hub starts a sync. Its verification phase

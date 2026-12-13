@@ -2,10 +2,10 @@
 //! be obtained from today's compiled model. Never substitute it for a missing
 //! intermediate version, or overwrite a descriptor already in the trusted prefix.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use nook_format_registry::{ChangeOperation, Registry, TypeChange, TypeKind, TypeRecord};
@@ -15,7 +15,10 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
+mod snapshot;
 mod strict_json;
+
+use snapshot::Snapshot;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
@@ -36,13 +39,11 @@ pub(super) enum Error {
     },
     #[error("cannot encode the registry: {0}")]
     Json(#[from] serde_json::Error),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Snapshot {
-    schema_version: u32,
-    objects: Vec<Object>,
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,120 +210,6 @@ impl Revision {
     }
 }
 
-impl Snapshot {
-    fn index(&self) -> BTreeMap<&str, &[Revision]> {
-        self.objects
-            .iter()
-            .map(|o| (o.id.as_str(), o.history.as_slice()))
-            .collect()
-    }
-
-    fn validate(&self) -> Result<(), Error> {
-        if self.schema_version != 1 || self.objects.is_empty() {
-            return Err(invalid(
-                "history",
-                "unsupported schema or empty object list",
-            ));
-        }
-        let mut ids = BTreeSet::new();
-        for obj in &self.objects {
-            if !ids.insert(&obj.id) {
-                return Err(invalid(&obj.id, "duplicate object ID"));
-            }
-            let changes = obj
-                .history
-                .iter()
-                .map(|r| r.change.clone())
-                .collect::<Vec<_>>();
-            check_changes(&obj.id, &changes)?;
-            for revision in &obj.history {
-                revision.validate(&obj.id)?;
-            }
-        }
-        let all = self.index();
-        for obj in &self.objects {
-            let Some((first, remaining)) = obj.history.split_first() else {
-                return Err(invalid(&obj.id, "empty history"));
-            };
-            let last = &remaining.last().unwrap_or(first).change;
-            let first = &first.change;
-            if let Some(source) = &first.renamed_from
-                && all
-                    .get(source.as_str())
-                    .and_then(|h| h.last())
-                    .and_then(|r| r.change.renamed_to.as_ref())
-                    != Some(&obj.id)
-            {
-                return Err(invalid(
-                    &obj.id,
-                    "rename needs a matching retirement on its source",
-                ));
-            }
-            if let Some(target) = &last.renamed_to
-                && all
-                    .get(target.as_str())
-                    .and_then(|h| h.first())
-                    .and_then(|r| r.change.renamed_from.as_ref())
-                    != Some(&obj.id)
-            {
-                return Err(invalid(
-                    &obj.id,
-                    "retirement needs a matching added rename target",
-                ));
-            }
-        }
-        // A rename is a directed chain of permanent IDs, never a cycle.
-        let mut complete = BTreeSet::new();
-        for object in &self.objects {
-            let mut chain = BTreeSet::new();
-            let mut id = object.id.as_str();
-            while !complete.contains(id) {
-                if !chain.insert(id) {
-                    return Err(invalid(id, "cyclic rename lineage"));
-                }
-                let Some(next) = all
-                    .get(id)
-                    .and_then(|h| h.last())
-                    .and_then(|r| r.change.renamed_to.as_deref())
-                else {
-                    break;
-                };
-                id = next;
-            }
-            complete.extend(chain);
-        }
-        Ok(())
-    }
-
-    fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
-        let value = strict_json::parse(bytes)
-            .map_err(|error| invalid(&path.display().to_string(), &error.to_string()))?;
-        let mut history: Self = serde_json::from_value(value.clone())?;
-        // Flattened authored change records must not discard unknown fields.
-        if serde_json::to_value(&history)? != value {
-            return Err(invalid(
-                &path.display().to_string(),
-                "unknown or noncanonical fields in history",
-            ));
-        }
-        // Product dependencies enable serde_json's preserve_order. Canonicalize
-        // every archived wire map as well as the newly compiled descriptor.
-        for object in &mut history.objects {
-            for revision in &mut object.history {
-                revision.wire.sort_all_objects();
-            }
-        }
-        history.validate()?;
-        Ok(history)
-    }
-
-    fn canonical_bytes(&self) -> Result<Vec<u8>, Error> {
-        let mut result = serde_json::to_vec_pretty(self)?;
-        result.push(b'\n');
-        Ok(result)
-    }
-}
-
 fn merge(
     registry: Registry,
     anchor: Anchor,
@@ -384,6 +271,23 @@ fn merge(
                 "the declarations rewrite, omit or downgrade an archived revision",
             ));
         }
+        // An archived writer can outlive its decoder. Compare every live
+        // historical payload with its own writer, independent of position.
+        for payload in &record.historical {
+            let version = payload.archive_version();
+            match archive.iter().find(|entry| entry.change.version == version) {
+                Some(stored)
+                    if stored.rust_type == payload.archive_path
+                        && stored.type_kind == payload.type_kind
+                        && stored.wire == payload.wire => {}
+                _ => {
+                    return Err(invalid(
+                        &id,
+                        "historical payload differs from its archived writer",
+                    ));
+                }
+            }
+        }
         for (index, (revision, successor)) in archive
             .iter()
             .zip(record.changes.iter().skip(1))
@@ -391,7 +295,7 @@ fn merge(
         {
             // Independently committed prefix entries have already been checked. An
             // intermediate introduced together with its successor must carry the
-            // owner's explicit binding: only the current shape can be recompiled.
+            // owner's explicit binding to the exact previous descriptor.
             match &successor.previous_descriptor_sha256 {
                 Some(digest) if digest != &revision.descriptor_sha256 => {
                     return Err(invalid(
@@ -448,12 +352,7 @@ fn merge(
             ));
         }
     }
-    let snapshot = Snapshot {
-        schema_version: 1,
-        objects: objects.into_values().collect(),
-    };
-    snapshot.validate()?;
-    Ok(snapshot)
+    Snapshot::from_objects(objects.into_values().collect())
 }
 
 fn io_error(action: &'static str, path: &Path, source: io::Error) -> Error {
@@ -590,6 +489,47 @@ mod tests {
         let mut changed_same_version = beta;
         changed_same_version.wire = json!({"variants":["RemovedOrRenamed"]});
         assert!(compare(vec![alpha, changed_same_version], &base, Some(&base)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn historical_reader_payload_cannot_drift_from_its_archived_writer() -> Test {
+        let original = record("event", &["1.0.0"], &["Original"]);
+        let base = initial(vec![original.clone()]);
+        let mut current = record("event", &["1.0.0", "2.0.0"], &["New"]);
+        current
+            .historical
+            .push(nook_format_registry::HistoricalPayload {
+                archive_path: original.rust_type,
+                type_kind: original.type_kind,
+                version: nook_app_common::ObjectVersion::new(1),
+                wire: original.wire,
+            });
+        let updated = compare(vec![current.clone()], &base, Some(&base))?;
+        current.historical[0].wire = json!({"variants":["Wrong"]});
+        let error = compare(vec![current], &base, Some(&updated)).unwrap_err();
+        assert!(error.to_string().contains("historical payload"));
+        Ok(())
+    }
+
+    #[test]
+    fn retained_reader_after_retired_v1_still_matches_its_writer() -> Test {
+        let versions = ["1.0.0", "2.0.0", "3.0.0"];
+        let first = initial(vec![record("keyring", &versions[..1], &["Retired"])]);
+        let second = record("keyring", &versions[..2], &["Supported"]);
+        let base = compare(vec![second.clone()], &first, Some(&first))?;
+        let mut current = record("keyring", &versions, &["Latest"]);
+        current
+            .historical
+            .push(nook_format_registry::HistoricalPayload {
+                archive_path: second.rust_type,
+                type_kind: second.type_kind,
+                version: nook_app_common::ObjectVersion::new(2),
+                wire: second.wire,
+            });
+        let updated = compare(vec![current.clone()], &base, Some(&base))?;
+        current.historical[0].wire = base.objects[0].history[0].wire.clone();
+        assert!(compare(vec![current], &base, Some(&updated)).is_err());
         Ok(())
     }
 

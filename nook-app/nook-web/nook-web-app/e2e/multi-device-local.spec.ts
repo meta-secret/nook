@@ -1,24 +1,24 @@
 import { test, expect, type BrowserContext, type Page } from './fixtures'
 import {
   addSecret,
-  expectIdentityMembers,
+  expectKeyringMembers,
   assertVaultReady,
   connectLocalVault,
   createIsolatedContext,
   waitForVaultAppMount,
   E2E_SYNC_ONBOARD_PROVIDER,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  issueIdentityEnrollmentCode,
+  issueKeyringEnrollmentCode,
   localizeAppLinkForE2e,
-  openVaultAfterIdentityJoin,
+  openVaultAfterKeyringJoin,
   readLocalVaultYamlFromIdb,
-  redeemIdentityEnrollmentCode,
+  redeemKeyringEnrollmentCode,
   reloadUnlockLocalVaultWithSync,
   triggerVaultSyncRefresh,
   uniqueSecretKey,
   UI_TIMEOUT_MS,
   waitForSyncRemoteVaultState,
-  type IssuedIdentityCode,
+  type IssuedKeyringCode,
 } from './helpers'
 import { createLocalE2eFileSyncVaultStub } from './file-sync-stub'
 
@@ -27,13 +27,13 @@ test.describe('multi-device identity with a local sync provider', () => {
   test.setTimeout(120_000)
 
   const fileName = E2E_SYNC_ONBOARD_PROVIDER.fileName
-  const secretKey = uniqueSecretKey('e2e-identity-join')
+  const secretKey = uniqueSecretKey('e2e-keyring-join')
   let deviceA: Page
   let deviceB: Page
   let contextA: BrowserContext
   let contextB: BrowserContext
   let stub: ReturnType<typeof createLocalE2eFileSyncVaultStub>
-  let issued: IssuedIdentityCode
+  let issued: IssuedKeyringCode
 
   test.beforeAll(async ({ browser }) => {
     contextA = await createIsolatedContext(browser)
@@ -43,7 +43,7 @@ test.describe('multi-device identity with a local sync provider', () => {
 
     await connectLocalVault(deviceA)
     await assertVaultReady(deviceA)
-    await addSecret(deviceA, secretKey, 'shared-through-identity')
+    await addSecret(deviceA, secretKey, 'shared-through-keyring')
 
     const genesisYaml = await readLocalVaultYamlFromIdb(deviceA)
     stub = createLocalE2eFileSyncVaultStub(genesisYaml, fileName)
@@ -75,36 +75,36 @@ test.describe('multi-device identity with a local sync provider', () => {
     await contextB?.close()
   })
 
-  test('member publishes the identity log and issues an identity code', async () => {
-    issued = await issueIdentityEnrollmentCode(deviceA)
+  test('member publishes the keyring log and issues a keyring code', async () => {
+    issued = await issueKeyringEnrollmentCode(deviceA)
     await expect
-      .poll(() => stub.getIdentityEventFileCount(), {
+      .poll(() => stub.getKeyringEventFileCount(), {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       .toBeGreaterThan(0)
   })
 
-  test('joining app requests to join through the identity mount', async () => {
-    const identityEventsBefore = stub.getIdentityEventFileCount()
+  test('joining app requests to join through the keyring mount', async () => {
+    const keyringEventsBefore = stub.getKeyringEventFileCount()
     await deviceB.goto(localizeAppLinkForE2e(deviceA, issued.link))
     await waitForVaultAppMount(deviceB)
     await expect(deviceB.getByTestId('join-this-device')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await redeemIdentityEnrollmentCode(deviceB, issued.passphrase)
+    await redeemKeyringEnrollmentCode(deviceB, issued.passphrase)
     await expect
-      .poll(() => stub.getIdentityEventFileCount(), {
+      .poll(() => stub.getKeyringEventFileCount(), {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      .toBeGreaterThan(identityEventsBefore)
+      .toBeGreaterThan(keyringEventsBefore)
   })
 
   test('member sees the invited app on Devices without approving it', async () => {
-    await expectIdentityMembers(deviceA, 2)
+    await expectKeyringMembers(deviceA, 2)
   })
 
-  test('joined app opens the vault with its identity grant', async () => {
-    await openVaultAfterIdentityJoin(deviceB)
+  test('joined app opens the vault with its keyring grant', async () => {
+    await openVaultAfterKeyringJoin(deviceB)
     await expect(
       deviceB.getByTestId('secret-row').filter({ hasText: secretKey }),
     ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })

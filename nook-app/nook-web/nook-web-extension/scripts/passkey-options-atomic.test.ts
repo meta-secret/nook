@@ -7,7 +7,7 @@ import {
   WebsitePasskeyOptionsStatus,
 } from '../src/lib/webauthn-messages'
 import { companionWasmReady } from '../../nook-web-shared/src/extension/companion-ready'
-import type { WebsitePasskeyRequestContext } from '../src/background/service-worker/pairing-identity'
+import type { WebsitePasskeyRequestContext } from '../src/background/service-worker/pairing-keyring'
 import type {
   DecodedExtensionSessionTransportDelivery,
   ExtensionSessionTransport,
@@ -80,6 +80,7 @@ function pairingGrant(id: string): StoredExtensionPairingGrant {
     deviceId: `device-${id}`,
     devicePublicKey: `public-${id}`,
     deviceSigningPublicKey: `signing-${id}`,
+    identityLabel: 'Personal',
     deviceLabel: `device-${id}`,
     approvedAt: 1_786_320_000_000,
     scopes: [],
@@ -95,7 +96,7 @@ describe('website passkey options', () => {
     const [{ websitePasskeyRequests }, { WebsitePasskeyRequestContextKind }] =
       await Promise.all([
         import('../src/background/service-worker/passkey-operations'),
-        import('../src/background/service-worker/pairing-identity'),
+        import('../src/background/service-worker/pairing-keyring'),
       ])
     const sessionResponses: ExtensionSessionResponse[] = [
       { ok: true },
@@ -175,7 +176,7 @@ describe('website passkey options', () => {
     const [{ websitePasskeyRequests }, { WebsitePasskeyRequestContextKind }] =
       await Promise.all([
         import('../src/background/service-worker/passkey-operations'),
-        import('../src/background/service-worker/pairing-identity'),
+        import('../src/background/service-worker/pairing-keyring'),
       ])
     const registered = {
       credentialId: 'registered-credential',

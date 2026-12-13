@@ -8,6 +8,7 @@ use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
 use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
@@ -93,7 +94,7 @@ mod application_url_tests {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_connect_intent_permits_empty_remote_genesis(
     intent_name: &str,
 ) -> Result<bool, crate::NookRejection> {
-    let intent = VaultConnectIntent::parse(intent_name).map_err(|error| NookError::invariant(&error))?;
+    let intent = VaultConnectIntent::parse(intent_name)?;
     Ok(intent.permits_empty_remote_genesis())
 }
 
@@ -314,6 +315,7 @@ impl NookActiveVaultSelection {
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub async fn import_local_vault_blob(content: String) -> Result<String, crate::NookRejection> {
+    let content = Zeroizing::new(content);
     ConfiguredVaultApplication::validate_configured_application_for_content(&content)?;
     NookDatabase::import_vault_blob(ImportVaultBlobRequest {
         content: &content,

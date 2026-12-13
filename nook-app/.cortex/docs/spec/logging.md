@@ -113,8 +113,9 @@ inspect the join’s own step and source.
     included in the unsupported total.
 
 Only typed categories, counts, HTTP statuses and catalog keys belong in
-these diagnostics. Keep raw exceptions, response bodies, credentials,
-invite codes, account or device IDs, URLs and personal data out of the logs.
+these diagnostics. Never log an error's `Debug` output, `Display` text or
+source chain. Keep raw exceptions, response bodies, credentials, invite
+codes, account or device IDs, URLs and personal data out of the logs.
 The `nook.app-logs.v1` envelope remains unchanged.
 
 ## Levels are persistence-gated

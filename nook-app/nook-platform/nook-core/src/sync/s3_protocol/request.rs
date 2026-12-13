@@ -226,7 +226,7 @@ mod tests {
         S3HttpRequest, S3ListObjects, S3ListPage, S3ObjectUpload, S3RequestSigner, S3SigningError,
     };
     use crate::{
-        EventId, EventStorageBytes, IdentityId, PlacedNamespace, S3Connection, S3ConnectionDraft,
+        EventId, EventStorageBytes, KeyringId, PlacedNamespace, S3Connection, S3ConnectionDraft,
         S3EventAddress, StoreId,
     };
 
@@ -296,7 +296,7 @@ mod tests {
     fn a_create_only_put_signs_its_condition_and_its_body() -> anyhow::Result<()> {
         let connection = connection("http://127.0.0.1:8333")?;
         let vault = PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         let event_id = EventId::parse(&format!("sha256u:{DIGEST}"))?;
@@ -361,7 +361,7 @@ mod tests {
     fn a_listing_continues_with_its_token_encoded_and_no_credentials() -> anyhow::Result<()> {
         let connection = connection("https://s3.example.com")?;
         let mut listing = S3ListObjects {
-            prefix: connection.identity_folders_listing(),
+            prefix: connection.keyring_folders_listing(),
             page: S3ListPage::First,
         };
         let first = signer(&connection).list_objects(&listing)?;

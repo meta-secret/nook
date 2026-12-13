@@ -22,6 +22,7 @@
 //! logging never blocks callers. Levels are `tracing`'s own [`Level`]; a level
 //! string that names none of the five is refused, never read as another.
 
+use crate::NookDatabase;
 use crate::NookError;
 use crate::TypedOutput;
 use js_sys::Date;
@@ -235,6 +236,13 @@ impl LoggerState {
     }
 }
 
+#[derive(strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum ReservedLogField {
+    Message,
+    Scope,
+}
+
 /// Collects the `message`, an optional `scope` field, and any remaining fields
 /// (rendered as a JSON object) from a `tracing` event.
 #[derive(Default)]
@@ -246,10 +254,10 @@ struct FieldVisitor {
 
 impl FieldVisitor {
     fn push(&mut self, name: &str, value: String) {
-        match name {
-            "message" => self.message = value,
-            "scope" => self.scope = LogScope::Explicit(value),
-            _ => self.fields.push((name.to_owned(), value)),
+        match name.parse::<ReservedLogField>() {
+            Ok(ReservedLogField::Message) => self.message = value,
+            Ok(ReservedLogField::Scope) => self.scope = LogScope::Explicit(value),
+            Err(_) => self.fields.push((name.to_owned(), value)),
         }
     }
 
@@ -372,6 +380,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
         Ok(())
     }
@@ -723,6 +732,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
         Ok(())
     }
@@ -744,6 +754,7 @@ impl LoggerState {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("logs clear completion error: {e:?}")))?;
         Ok(())
     }

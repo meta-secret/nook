@@ -1,10 +1,16 @@
 import { createAuthenticator } from './helpers/native-passkey'
 import {
+  countCommittedGenerationLocators,
   HistoricalStore,
   type HistoricalRow,
   openHistoricalStorage,
+  readHistoricalRow,
 } from './helpers/historical-storage'
-import { catalogTest } from './helpers/historical-simple-release'
+import {
+  catalogTest,
+  createHistoricalSimpleVault,
+} from './helpers/historical-simple-release'
+import { VaultWorkspace } from './helpers/vault-workspace'
 import { expect, test } from './fixtures'
 import {
   createLocalVaultOnLogin,
@@ -13,6 +19,7 @@ import {
   saveApiKeyInVault,
   unlockVaultOnLogin,
   waitForVaultAppMount,
+  waitForVaultInitialized,
 } from './helpers'
 
 test('opens Simple storage only after explicit migration and retains the historical rows', async ({
@@ -31,32 +38,11 @@ test('opens Simple storage only after explicit migration and retains the histori
     expect(databases.map(({ name }) => name)).not.toContain(
       'nook_simple_generation_2',
     )
-    const locatorCount = await page.evaluate(
-      () =>
-        new Promise<number>((resolve, reject) => {
-          const request = indexedDB.open('nook_db', 2)
-          request.onerror = () =>
-            reject(new Error('Cannot read baseline database'))
-          request.onsuccess = () => {
-            const db = request.result
-            const tx = db.transaction('projections', 'readonly')
-            const count = tx
-              .objectStore('projections')
-              .count('simple_generation_2_committed_image_sha256')
-            tx.oncomplete = () => {
-              db.close()
-              resolve(count.result)
-            }
-            tx.onabort = () => {
-              db.close()
-              reject(new Error('Cannot inspect baseline projections'))
-            }
-          }
-        }),
-    )
+    const locatorCount = await countCommittedGenerationLocators(page)
     expect(locatorCount).toBe(0)
     return
   }
+  test.slow()
   const gate = page.getByTestId('vault-migration-gate')
   await expect(gate).toBeVisible({ timeout: 75_000 })
   await expect(gate.getByRole('link')).toHaveAttribute('href', '/releases/')
@@ -71,27 +57,36 @@ test('opens Simple storage only after explicit migration and retains the histori
   await gate.getByRole('button', { name: 'Create upgraded copy' }).click()
   await waitForVaultAppMount(page)
   await expect(gate).toHaveCount(0)
-  const retained = await page.evaluate(
-    (input) =>
-      new Promise<string>((resolve, reject) => {
-        const request = indexedDB.open('nook_db', 2)
-        request.onerror = () =>
-          reject(new Error('Cannot reopen historical database'))
-        request.onsuccess = () => {
-          const db = request.result
-          const tx = db.transaction(input.store, 'readonly')
-          const loaded = tx.objectStore(input.store).get(input.key)
-          loaded.onsuccess = () => resolve(String(loaded.result))
-          tx.onabort = () => {
-            db.close()
-            reject(new Error('Cannot read historical row'))
-          }
-          tx.oncomplete = () => db.close()
-        }
-      }),
-    row,
-  )
+  // The upgraded generation can hold a fresh protected keyring without
+  // changing the retained vault registry.
+  await createLocalVaultOnLogin(page, 'Upgraded Simple vault')
+  const label = 'Created after upgrade'
+  const value = 'fixture-only-after-upgrade'
+  await saveApiKeyInVault(page, label, value)
+  // Saving starts after the next paint. Navigation must follow the committed
+  // row, even when the click returns while the vault still reports idle.
+  await expect(page.getByTestId('add-secret-panel')).toBeHidden()
+  expect(await revealSecretValue(page, label)).toBe(value)
+  await disableLoginAutoUnlock(page)
+  await page.reload()
+  await unlockVaultOnLogin(page)
+  expect(await revealSecretValue(page, label)).toBe(value)
+  const retained = await readHistoricalRow(page, row)
   expect(retained).toBe(row.value)
+  await page.goto('/releases/')
+  await page.getByTestId('check-device-formats').click()
+  await expect(
+    page.getByRole('radio', { name: /Upgraded format/ }),
+  ).toBeChecked()
+  await expect(page.getByTestId('release-vault-schema')).toHaveText('2.0.0')
+  await expect(page.getByTestId('release-keyring-schema')).toHaveText('2.0.0')
+  await page.getByRole('radio', { name: /Original format/ }).check()
+  await expect(page.getByTestId('release-vault-schema')).toHaveText(
+    'No local vault found',
+  )
+  await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+    'No local keyring found',
+  )
 })
 
 test('keeps pending provider edits in the earlier Simple release', async ({
@@ -124,12 +119,20 @@ for (const sample of [
     keyring: 'No local keyring found',
   },
   {
-    name: 'keyring only',
+    name: 'obsolete numeric keyring envelope',
     store: HistoricalStore.Vault,
     key: 'local_identity_keyring_v1',
     value: '{"version":1,"entries":[]}',
     vault: 'No local vault found',
-    keyring: '1.0.0',
+    keyring: 'Keyring found, version unreadable',
+  },
+  {
+    name: 'current keyring only',
+    store: HistoricalStore.Vault,
+    key: 'local_identity_keyring_v1',
+    value: '{"version":"V2","data":{"entries":[]}}',
+    vault: 'No local vault found',
+    keyring: '2.0.0',
   },
   {
     name: 'unknown keyring envelope',
@@ -137,7 +140,7 @@ for (const sample of [
     key: 'local_identity_keyring_v1',
     value: '{"version":7,"entries":[]}',
     vault: 'No local vault found',
-    keyring: 'Unknown storage version · Envelope version 7',
+    keyring: 'Keyring found, version unreadable',
   },
   {
     name: 'keyring history without an envelope',
@@ -180,21 +183,20 @@ for (const sample of [
 }
 
 catalogTest(
-  'the V3.0.1 passkey opens the same vault in the baseline and a separate copy in the next format',
+  'the current app refuses the v3.0.1 keyring and preserves the original vault for its release',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name === 'sentinel-isolation',
       'Simple vault baseline',
     )
     const nextFormat = testInfo.project.name === 'simple-next-format'
-    // Three cold app mounts, two releases and real browser WebAuthn ceremonies.
     catalogTest.slow()
     const old = new URL('/simple/', baseURL)
     old.hostname = 'localhost'
     const latest = new URL('/', old.origin)
     const authenticator = await createAuthenticator(page)
     await page.goto(old.href)
-    await createLocalVaultOnLogin(page, 'Historical Simple vault')
+    await createHistoricalSimpleVault(page)
     expect(authenticator.registrations()).toBe(1)
     const label = 'Before upgrade'
     const originalValue = 'fixture-only-before-upgrade'
@@ -202,22 +204,29 @@ catalogTest(
     expect(await revealSecretValue(page, label)).toBe(originalValue)
     await disableLoginAutoUnlock(page)
     await page.goto(latest.href)
-    const upgrade = page.getByRole('button', { name: 'Create upgraded copy' })
     if (nextFormat) {
-      await expect(upgrade).toBeVisible({ timeout: 75_000 })
-      await upgrade.click()
+      const shell = page.getByTestId('vault-startup-shell')
+      await expect(shell).toHaveAttribute('data-state', 'unavailable', {
+        timeout: 75_000,
+      })
+      await expect(shell.getByRole('alert')).toContainText(
+        'Nook could not check the format of this browser’s vault storage.',
+      )
+      await expect(page.getByTestId('app-shell-content')).toHaveCount(0)
+    } else {
+      await waitForVaultAppMount(page)
+      await waitForVaultInitialized(page)
+      expect(
+        await page.evaluate(() => window.__nookVault?.errorMsg),
+      ).toBeTruthy()
+      expect(
+        await page.evaluate(() => window.__nookVault?.deviceProtectionReady),
+      ).toBe(false)
+      await expect(page.getByTestId('vault-panel')).toHaveCount(0)
     }
-    await waitForVaultAppMount(page)
-    await expect(upgrade).toHaveCount(0)
-    await unlockVaultOnLogin(page)
-    expect(await revealSecretValue(page, label)).toBe(originalValue)
-    const newLabel = 'Created after upgrade'
-    const newValue = 'fixture-only-after-upgrade'
-    await saveApiKeyInVault(page, newLabel, newValue)
     await expect(
-      page.getByTestId('secret-row').filter({ hasText: newLabel }),
-    ).toBeVisible()
-    await disableLoginAutoUnlock(page)
+      page.getByRole('button', { name: 'Create upgraded copy' }),
+    ).toHaveCount(0)
     await page.goto(new URL('/releases/', old.origin).href)
     const originalReader = page.getByRole('link', {
       name: 'Open matching release v3.0.1',
@@ -229,75 +238,43 @@ catalogTest(
     await expect(originalReader).toHaveCount(0)
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     await page.getByRole('button', { name: 'Check this device' }).click()
-    await expect(page.getByTestId('release-vault-schema').first()).toHaveText(
-      nextFormat ? '2.0.0' : '1.0.0',
+    await expect(page.getByTestId('release-vault-schema')).toHaveText('1.0.0')
+    await expect(page.getByTestId('release-keyring-schema')).toHaveText(
+      'Keyring found, version unreadable',
     )
-    await expect(page.getByTestId('release-keyring-schema').first()).toHaveText(
-      '1.0.0',
-    )
-    if (nextFormat) {
-      await expect(
-        page.getByRole('radio', { name: /Upgraded format/ }),
-      ).toBeChecked()
-      await expect(
-        page
-          .locator('#release-index')
-          .getByRole('listitem')
-          .filter({ hasText: 'v3.0.1' }),
-      ).toContainText('This release cannot open the selected local copy.')
-      await expect(originalReader).toHaveCount(0)
-      await expect(archiveReader).toHaveCount(0)
-      await page
-        .getByRole('button', {
-          name: 'Clear results',
-        })
-        .click()
-      await expect(archiveReader).toHaveAttribute('href', '/simple/')
-      await page.getByRole('button', { name: 'Check this device' }).click()
-      await page.getByRole('radio', { name: /Original format/ }).check()
-    }
+    await expect(originalReader).toHaveCount(0)
     const chooser = page.getByTestId('simple-releases')
     const language = chooser.getByTestId('header-language-select')
     await language.click()
     await chooser.getByRole('option', { name: 'Русский' }).click()
-    await expect(chooser.getByTestId('device-format-result')).toBeVisible()
-    await expect(
-      chooser.getByRole('link', {
-        name: 'Открыть подходящую версию v3.0.1',
-      }),
-    ).toHaveAttribute('href', '/simple/')
+    await expect(chooser.getByTestId('device-format-result')).toContainText(
+      'Для этой копии не найдена подтверждённая версия.',
+    )
+    await expect(chooser.getByTestId('release-keyring-schema')).toHaveText(
+      'Связка найдена, версию прочитать не удалось',
+    )
+    await expect(chooser.getByTestId('matching-reader')).toHaveCount(0)
     await language.click()
     await chooser.getByRole('option', { name: 'English' }).click()
-    await expect(archiveReader).toHaveAttribute('href', '/simple/')
-    await expect(originalReader).toHaveAttribute('href', '/simple/')
-    await expect(
-      page
-        .locator('#release-index')
-        .getByRole('listitem')
-        .filter({ hasText: 'v3.0.1' }),
-    ).toContainText('Reads your vault and keyring in their current formats.')
     const originalRow = page
       .locator('#release-index')
       .getByRole('listitem')
       .filter({ hasText: 'v3.0.1' })
-    await expect(originalRow.getByText('Reads as stored')).toBeVisible()
+    await expect(originalRow).toContainText(
+      'Could not verify whether this release can read the selected local copy.',
+    )
+    await expect(originalRow.getByText('Format match')).toHaveCount(0)
     await expect(originalRow.locator('.format-fact').first()).toContainText(
       'Vault 1.0.0',
     )
-    await expect(originalRow.locator('.format-fact').nth(1)).toContainText(
-      'Keyring 1.0.0',
-    )
+    await expect(originalRow.locator('.format-fact')).toHaveCount(1)
     await expect(originalRow).not.toContainText('→')
-    await originalReader.click()
+    await page.getByRole('button', { name: 'Clear results' }).click()
+    await expect(archiveReader).toHaveAttribute('href', '/simple/')
+    await archiveReader.click()
     await expect(page).toHaveURL(old.href)
-    await unlockVaultOnLogin(page)
+    await unlockVaultOnLogin(page, { workspace: VaultWorkspace.simpleV301 })
     expect(await revealSecretValue(page, label)).toBe(originalValue)
-    await expect(
-      page.getByTestId('secret-row').filter({ hasText: newLabel }),
-    ).toHaveCount(nextFormat ? 0 : 1)
-    if (!nextFormat) {
-      expect(await revealSecretValue(page, newLabel)).toBe(newValue)
-    }
     const { credentials } = await authenticator.session.send(
       'WebAuthn.getCredentials',
       { authenticatorId: authenticator.authenticatorId },
@@ -499,7 +476,7 @@ catalogTest(
       await expect(appSchema).toBeVisible()
       const keyringSchema = page.getByTestId('release-running-keyring-schema')
       await expect(keyringSchema).toBeVisible()
-      await expect(keyringSchema).toHaveText('1.0.0')
+      await expect(keyringSchema).toHaveText('2.0.0')
       const schemas = page.locator('dl[aria-labelledby="writer-schemas"]')
       await expect(schemas.locator('dt')).toHaveCount(2)
       await expect(schemas.getByTestId('release-running-schema')).toHaveText(
@@ -524,7 +501,7 @@ catalogTest(
 )
 
 catalogTest(
-  'opens the published v3.0.1 from the Simple release list before and after vault setup',
+  'offers v3.0.1 before setup and excludes it after checking a new Simple keyring',
   async ({ page, baseURL }, testInfo) => {
     catalogTest.skip(
       testInfo.project.name !== 'simple-isolation',
@@ -597,12 +574,21 @@ catalogTest(
     await page.goto(latest.href)
     await createAuthenticator(page)
     await createLocalVaultOnLogin(page, 'Release navigation vault')
-    await page.getByTestId('header-identities-btn').click()
-    await page.getByTestId('identity-switcher').click()
+    await page.getByTestId('header-keyrings-btn').click()
+    await page.getByTestId('keyring-switcher').click()
     // A shown keyring lists its utilities inline, without the ⋯ menu.
     const location = page.url()
     const documentStart = await page.evaluate(() => performance.timeOrigin)
     await releases.click()
+    await expect(baseline).toHaveAttribute('href', '/simple/')
+    await page.getByTestId('check-device-formats').click()
+    await expect(page.getByTestId('release-vault-schema')).toHaveText('1.0.0')
+    await expect(page.getByTestId('release-keyring-schema')).toHaveText('2.0.0')
+    await expect(page.locator('#release-index')).toContainText(
+      'This release cannot open the selected local copy.',
+    )
+    await expect(baseline).toHaveCount(0)
+    await expect(page.locator('a[href="/simple/"]')).toHaveCount(0)
     await page.getByRole('button', { name: 'Back to Nook' }).click()
     await expect(page).toHaveURL(location)
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(
@@ -615,7 +601,7 @@ catalogTest(
     await expect(localized).toBeVisible()
     await page.getByTestId('header-lock-vault-btn').click()
     await expect(page.getByTestId('login-gate')).toBeVisible()
-    await page.getByTestId('identity-switcher').click()
+    await page.getByTestId('keyring-switcher').click()
     await localized.click()
     await expect(
       page.getByRole('heading', { name: 'Выбор версии', exact: true }),
@@ -692,7 +678,7 @@ catalogTest(
     ).toBeVisible()
     await expect(
       versions.getByTestId('release-running-keyring-schema'),
-    ).toHaveText('1.0.0')
+    ).toHaveText('2.0.0')
     await expect(versions.getByRole('button')).toHaveCount(0)
     await expect(
       local.getByRole('button', { name: 'Check this device' }),
@@ -729,7 +715,7 @@ catalogTest(
     ).toBeVisible()
     await expect(runningSource.locator('code').last()).toHaveText(commit)
     await expect(runningSource.locator('code').last()).toBeVisible()
-    await expect(runningSource).toContainText('simple-browser-keyring-v1')
+    await expect(runningSource).toContainText('simple-browser-keyring-v2')
     await expect(runningSource.locator('#writer-schemas')).toHaveCount(0)
     await expect(
       versions.getByText('Preview build', { exact: true }),

@@ -1,7 +1,6 @@
 //! `IndexedDB` persistence for the immutable vault event log.
 
 use crate::StoredStringRecord;
-use nook_core::StoredSigningSeed;
 
 use crate::{NookDatabase, NookError};
 use nook_core::VaultEvent;
@@ -21,8 +20,11 @@ use std::collections::HashSet;
 use nook_core::{EventId, LocalEventStore};
 
 const EVENT_LOG_MODE_KEY: &str = "event_log:mode";
-pub(crate) const SIGNING_SEED_KEY: &str = "signing_seed";
-const EVENT_LOG_ACTIVE: &str = "event_log";
+#[derive(strum::EnumString, strum::AsRefStr)]
+#[strum(serialize_all = "snake_case")]
+enum StorageMode {
+    EventLog,
+}
 const STORE_VAULT: &str = "vault";
 const STORE_EVENTS: &str = "events";
 pub(super) const STORE_PROJECTIONS: &str = "projections";
@@ -179,7 +181,7 @@ impl NookDatabase {
             None => Ok(StoredStringRecord::MissingKey),
             Some(val) if val.is_undefined() || val.is_null() => Ok(StoredStringRecord::MissingKey),
             Some(val) => serde_wasm_bindgen::from_value(val)
-                .map_err(|e| NookError::IndexedDb(format!("Deserialization error: {e:?}")))
+                .map_err(|_| NookError::IndexedDb("Stored string decode error".to_owned()))
                 .map(StoredStringRecord::Stored),
         }
     }
@@ -204,6 +206,9 @@ impl NookDatabase {
             key,
             value,
         } = request;
+        if store_name == STORE_VAULT {
+            Self::check_vault_key(key)?;
+        }
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadWrite)
@@ -214,7 +219,7 @@ impl NookDatabase {
         let js_key = serde_wasm_bindgen::to_value(key)
             .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
         let js_value = serde_wasm_bindgen::to_value(value)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|_| NookError::IndexedDb("Stored string encode error".to_owned()))?;
         store
             .put(&js_value, Some(&js_key))
             .await
@@ -222,6 +227,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -246,6 +252,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -279,7 +286,7 @@ impl NookDatabase {
 impl NookDatabase {
     pub(crate) async fn is_event_log_mode() -> Result<bool, NookError> {
         Ok(
-            matches!(NookDatabase::vault_get(EVENT_LOG_MODE_KEY).await?, StoredStringRecord::Stored(value) if value == EVENT_LOG_ACTIVE),
+            matches!(NookDatabase::vault_get(EVENT_LOG_MODE_KEY).await?, StoredStringRecord::Stored(value) if value.parse::<StorageMode>().is_ok()),
         )
     }
 }
@@ -288,26 +295,7 @@ impl NookDatabase {
     pub(crate) async fn set_event_log_mode() -> Result<(), NookError> {
         NookDatabase::vault_put(EventDbVaultPut {
             key: EVENT_LOG_MODE_KEY,
-            value: EVENT_LOG_ACTIVE,
-        })
-        .await
-    }
-}
-
-impl NookDatabase {
-    pub(crate) async fn load_signing_seed() -> Result<StoredSigningSeed, NookError> {
-        Ok(match NookDatabase::vault_get(SIGNING_SEED_KEY).await? {
-            StoredStringRecord::MissingKey => StoredSigningSeed::Missing,
-            StoredStringRecord::Stored(seed) => StoredSigningSeed::Stored(seed),
-        })
-    }
-}
-
-impl NookDatabase {
-    pub(crate) async fn save_signing_seed(seed: &str) -> Result<(), NookError> {
-        NookDatabase::vault_put(EventDbVaultPut {
-            key: SIGNING_SEED_KEY,
-            value: seed,
+            value: StorageMode::EventLog.as_ref(),
         })
         .await
     }
@@ -575,9 +563,13 @@ impl NookDatabase {
             NookError::IndexedDb(format!("Event cleanup store error: {error:?}"))
         })?;
         Self::clear_event_rows(&store, store_id).await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
+            })?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_PROJECTIONS,
             key: &NookDatabase::heads_key(store_id),
@@ -615,14 +607,18 @@ impl NookDatabase {
             bytes,
         })
         .await?;
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!("Event transaction completion error: {error:?}"))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Event transaction completion error: {error:?}"))
+            })
     }
 }
 
 impl NookDatabase {
-    pub(crate) async fn save_event_bytes_to_store(
+    async fn save_event_bytes_to_store(
         request: EventDbSaveEventBytesToStore<'_>,
     ) -> Result<(), NookError> {
         let EventDbSaveEventBytesToStore {
@@ -631,8 +627,9 @@ impl NookDatabase {
             event_id,
             bytes,
         } = request;
-        let value = String::from_utf8(bytes.to_vec())
+        let value = str::from_utf8(bytes)
             .map_err(|e| NookError::Serialization(format!("Event bytes not UTF-8: {e}")))?;
+        Self::checked_vault_event(bytes)?;
         let index_key = serde_wasm_bindgen::to_value(&format!("event_index:{store_id}"))
             .map_err(|error| NookError::IndexedDb(format!("Event index key error: {error:?}")))?;
         let index_value = store
@@ -655,7 +652,7 @@ impl NookDatabase {
             event_id,
         }))
         .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
-        let event_value = serde_wasm_bindgen::to_value(&value)
+        let event_value = serde_wasm_bindgen::to_value(value)
             .map_err(|error| NookError::IndexedDb(format!("Event value error: {error:?}")))?;
         store
             .put(&event_value, Some(&event_key))
@@ -684,6 +681,7 @@ impl NookDatabase {
 
 #[cfg(test)]
 mod tests {
+    use crate::storage::checked_event_write::tests::EventFixture;
     use nook_core::{EventId, IsoTimestamp, SigningIdentity, VaultOperation};
     use rexie::TransactionMode;
 
@@ -854,7 +852,8 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    async fn malformed_index_is_rejected_before_event_row_write() -> Result<(), NookError> {
+    async fn malformed_index_is_rejected_before_event_row_write() -> anyhow::Result<()> {
+        let event = EventFixture::new()?;
         let store_id = "malformed-save-test";
         let event_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
         let row_key = NookDatabase::event_key(EventDbEventKey { store_id, event_id });
@@ -870,7 +869,7 @@ mod tests {
             NookDatabase::save_event_bytes(EventDbSaveEventBytes {
                 store_id,
                 event_id,
-                bytes: b"event bytes"
+                bytes: &event.bytes
             })
             .await
             .is_err()
@@ -883,7 +882,8 @@ mod tests {
             .await?,
             StoredStringRecord::MissingKey
         ));
-        NookDatabase::clear_local_event_store(store_id).await
+        NookDatabase::clear_local_event_store(store_id).await?;
+        Ok(())
     }
 
     #[wasm_bindgen_test]

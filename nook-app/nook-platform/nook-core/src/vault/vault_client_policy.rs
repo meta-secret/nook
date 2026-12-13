@@ -17,24 +17,35 @@ pub use connection::{
     ActiveVaultStore, JoinEnrollmentState, VaultConnectGateDecision, VaultConnectProbeDecision,
     VaultSwitchDecision,
 };
-pub use join_connect::{JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource};
+pub use join_connect::{
+    JoinConnectEnrollment, JoinConnectRequest, JoinConnectSource, UnknownJoinEnrollmentState,
+};
 pub use sync_policy::{
     UnauthenticatedSyncDecision, VaultAccessObservation, VaultStorageSyncDecision,
     VaultSyncTimerStartDecision, VaultSyncTimerTickDecision,
 };
 
 #[wasm_bindgen]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    strum::IntoStaticStr,
+    serde::Deserialize,
+    serde::Serialize,
+)]
+#[strum(serialize_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub enum DeviceProtectionStatus {
     #[default]
-    Loading,
-    Missing,
-    Plaintext,
-    Passkey,
-    Pin,
-    PinSetup,
-    Unlocked,
-    Error,
+    Loading = 0,
+    Missing = 1,
+    Passkey = 3,
+    Unlocked = 6,
+    Error = 7,
 }
 
 #[wasm_bindgen]
@@ -71,27 +82,20 @@ pub struct InvalidDeviceProtectionStatus;
 
 impl DeviceProtectionStatus {
     pub fn from_persisted(value: &str) -> Result<Self, InvalidDeviceProtectionStatus> {
-        match value {
-            "missing" => Ok(Self::Missing),
-            "plaintext" => Ok(Self::Plaintext),
-            "passkey" => Ok(Self::Passkey),
-            "pin" => Ok(Self::Pin),
-            _ => Err(InvalidDeviceProtectionStatus),
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+
+        let status = Self::deserialize(StrDeserializer::<Error>::new(value))
+            .map_err(|_| InvalidDeviceProtectionStatus)?;
+        match status {
+            Self::Missing | Self::Passkey => Ok(status),
+            Self::Loading | Self::Unlocked | Self::Error => Err(InvalidDeviceProtectionStatus),
         }
     }
 
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Loading => "loading",
-            Self::Missing => "missing",
-            Self::Plaintext => "plaintext",
-            Self::Passkey => "passkey",
-            Self::Pin => "pin",
-            Self::PinSetup => "pin-setup",
-            Self::Unlocked => "unlocked",
-            Self::Error => "error",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
@@ -449,13 +453,28 @@ mod tests {
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("pin"),
-            Ok(DeviceProtectionStatus::Pin)
+            Err(InvalidDeviceProtectionStatus)
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("future"),
             Err(InvalidDeviceProtectionStatus)
         );
+        for transient in [
+            DeviceProtectionStatus::Loading,
+            DeviceProtectionStatus::Unlocked,
+            DeviceProtectionStatus::Error,
+        ] {
+            assert_eq!(
+                DeviceProtectionStatus::from_persisted(transient.as_str()),
+                Err(InvalidDeviceProtectionStatus)
+            );
+        }
         assert_eq!(DeviceProtectionStatus::Unlocked.as_str(), "unlocked");
+        assert_eq!(DeviceProtectionStatus::Passkey as u32, 3);
+        assert!(DeviceProtectionStatus::from_persisted("plaintext").is_err());
+        assert_eq!(DeviceProtectionStatus::Unlocked as u32, 6);
+        assert_eq!(DeviceProtectionStatus::Error as u32, 7);
+        assert!(serde_json::from_str::<DeviceProtectionStatus>(r#""pin-setup""#).is_err());
     }
 
     #[test]

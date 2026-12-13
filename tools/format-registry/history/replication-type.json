@@ -4,5 +4,20 @@
     "operation": "baseline",
     "summary": "The personal or shared mode identifies replication behavior. Default personal replication can be omitted from the architecture document.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Replication type requires an explicit personal or shared value.",
+    "details": [
+      {
+        "variants": [
+          "Personal"
+        ],
+        "before": "An empty string selected personal replication.",
+        "after": "Personal replication requires the literal personal."
+      }
+    ]
   }
 ]

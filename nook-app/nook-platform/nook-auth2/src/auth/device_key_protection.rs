@@ -3,12 +3,11 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Passkey and PIN protection for browser age PQ device identities.
+//! Passkey PRF protection for browser age PQ device identities.
 //!
 //! Browser `navigator.credentials` calls stay in the presentation layer. This
 //! module accepts the 32-byte PRF output and derives a deterministic age
-//! identity from the passkey. PIN fallback still owns a versioned
-//! authenticated-encryption format persisted by the WASM storage adapter.
+//! identity from the passkey or decrypts a passkey-wrapped local identity.
 
 use aes_gcm::{
     Aes256Gcm,
@@ -19,7 +18,6 @@ use bech32::{Bech32, Hrp};
 use getrandom::fill;
 use hkdf::Hkdf;
 use nook_authenticator_domain::PasskeyDeviceProtectionMode;
-use pbkdf2::sha2::Sha256 as Pbkdf2Sha256;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::fmt;
@@ -27,7 +25,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     DeviceIdentitySecret, SigningSeedHex,
-    auth::multi_device::DeviceIdentity,
+    auth::multi_device::AppKey,
     errors::{DeviceKeyProtectionError, DeviceKeyProtectionResult},
 };
 
@@ -48,7 +46,6 @@ pub use webauthn_bytes::*;
 pub struct DeviceKeyProtectionVersion(u32);
 
 impl DeviceKeyProtectionVersion {
-    pub const PIN: Self = Self(2);
     pub const PASSKEY_DERIVED: Self = Self(3);
     pub const PASSKEY_WRAPPED_LOCAL: Self = Self(4);
 
@@ -70,7 +67,7 @@ impl fmt::Display for DeviceKeyProtectionVersion {
 }
 
 impl TryFrom<u32> for DeviceKeyProtectionVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -80,16 +77,13 @@ impl TryFrom<u32> for DeviceKeyProtectionVersion {
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
-            2 => Ok(Self::PIN),
             3 => Ok(Self::PASSKEY_DERIVED),
             4 => Ok(Self::PASSKEY_WRAPPED_LOCAL),
-            _ => Err("unsupported device-key protection version"),
+            _ => Err(crate::UnsupportedProtocolVersion::DeviceKeyProtection),
         }
     }
 }
 
-pub const PIN_DEVICE_KEY_PROTECTION_VERSION: DeviceKeyProtectionVersion =
-    DeviceKeyProtectionVersion::PIN;
 pub const PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION: DeviceKeyProtectionVersion =
     DeviceKeyProtectionVersion::PASSKEY_DERIVED;
 pub const PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION: DeviceKeyProtectionVersion =
@@ -99,22 +93,15 @@ const PRF_INPUT_LEN: usize = 32;
 const PRF_OUTPUT_LEN: usize = 32;
 const USER_HANDLE_MAX_LEN: usize = 64;
 const CREDENTIAL_ID_MAX_LEN: usize = 1024;
-const PIN_SALT_LEN: usize = 32;
 const PASSKEY_WRAPPING_SALT_LEN: usize = 32;
-const PIN_MIN_LEN: usize = 6;
-const PIN_PBKDF2_ITERATIONS: u32 = 600_000;
 const AES_KEY_LEN: usize = 32;
 const AES_GCM_NONCE_LEN: usize = 12;
-const KDF_NAME: &str = "hkdf-sha256";
-const PIN_KDF_NAME: &str = "pbkdf2-sha256";
-const CIPHER_NAME: &str = "aes-256-gcm";
 const DETERMINISTIC_PRF_INPUT_CONTEXT: &[u8] = b"nook/passkey-device-prf-input/v1";
 const DETERMINISTIC_IDENTITY_HKDF_INFO: &[u8] = b"nook/passkey-derived-age-pq/v1";
 /// The member's event signer, from the same PRF output as the app key.
 const DETERMINISTIC_SIGNER_HKDF_INFO: &[u8] = b"nook/passkey-derived-ed25519-signer/v1";
 const PASSKEY_WRAPPING_HKDF_INFO: &[u8] = b"nook/passkey-wrapped-local-age-pq/v1";
 const PASSKEY_WRAPPED_AAD_CONTEXT: &[u8] = b"nook/device-identity-passkey-wrapped-local/v1";
-const PIN_AAD_CONTEXT: &[u8] = b"nook/device-identity-pin-record/v2";
 const AGE_SECRET_KEY_PREFIX: &str = "age-secret-key-pq-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,14 +289,19 @@ mod tests {
     #[test]
     fn device_key_protection_version_validates_serde_input() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::from_str::<DeviceKeyProtectionVersion>("2")?,
-            DeviceKeyProtectionVersion::PIN
+            serde_json::from_str::<DeviceKeyProtectionVersion>("3")?,
+            DeviceKeyProtectionVersion::PASSKEY_DERIVED
         );
         assert_eq!(
             serde_json::from_str::<DeviceKeyProtectionVersion>("4")?,
             DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL
         );
         assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("1").is_err());
+        assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("2").is_err());
+        assert_eq!(
+            DeviceKeyProtectionVersion::try_from(2),
+            Err(crate::UnsupportedProtocolVersion::DeviceKeyProtection)
+        );
         assert!(serde_json::from_str::<DeviceKeyProtectionVersion>("4294967296").is_err());
         Ok(())
     }

@@ -19,19 +19,19 @@ import {
   prepareDeviceInvite,
   joinWithInvite,
   pairExtension,
-  protectExtensionWithPin,
-  reloadAndUnlockWithPin,
+  protectExtensionWithPasskey,
+  reloadAndUnlockWithPasskey,
   reopenAndUnlockKeyring,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 // Two devices, each its own Brave window and profile. The first keeps a
-// PIN-protected keyring on the local S3 server with a vault and a login,
+// passkey-protected keyring on the local S3 server with a vault and a login,
 // pairs its extension, reopens and unlocks, and issues a one-time invite
 // carrying its S3 key; the second opens the invite, protects its own key
-// with a PIN, joins, saves its offline vault, and reopens and unlocks too. Every
+// with a passkey, joins, saves its offline vault, and reopens and unlocks too. Every
 // step's console and app logs are audited on both devices; any error fails
 // the scenario. The second device's set-up journey then waits only for its
 // own extension, which it pairs. Both windows stay open, the keyring's
@@ -40,11 +40,11 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
   await runScenario(async (devices) => {
     const first = await devices.open('first-device')
     const vault = await firstPage(first)
-    await devices.step('first device: extension PIN', () =>
-      protectExtensionWithPin(first),
+    await devices.step('first device: extension passkey', () =>
+      protectExtensionWithPasskey(first),
     )
-    await devices.step('first device: vault PIN key', async () => {
-      await startVaultWithPin(first)
+    await devices.step('first device: vault passkey', async () => {
+      await startVaultWithPasskey(first)
     })
     await devices.step('first device: discover S3 and create the vault', () =>
       connectS3InFirstRun(
@@ -64,7 +64,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       pairExtension(first, vault),
     )
     await devices.step('first device: reload and unlock', () =>
-      reloadAndUnlockWithPin(vault),
+      reloadAndUnlockWithPasskey(vault),
     )
     await devices.step('first device: setup offers the device link', () =>
       prepareDeviceInvite(vault, '2 of 3 done'),
@@ -81,7 +81,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       () => joinWithInvite(joiner, invite),
     )
     await devices.step('second device: reload and unlock', () =>
-      reloadAndUnlockWithPin(joiner),
+      reloadAndUnlockWithPasskey(joiner),
     )
     await devices.step('first device: keyring counts both devices', () =>
       expectBothDevicesCounted(vault, 'Personal'),
@@ -100,16 +100,16 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
           lead: 'Connect extension',
         })
         if (process.env.LOOK_OUT) {
-          await joiner.getByTestId('identity-protection-toggle').click()
+          await joiner.getByTestId('keyring-protection-toggle').click()
           await joiner
-            .getByTestId('identity-card-protection')
+            .getByTestId('keyring-card-protection')
             .screenshot({ path: `${process.env.LOOK_OUT}/second-journey.png` })
-          await joiner.getByTestId('identity-protection-close').click()
+          await joiner.getByTestId('keyring-protection-close').click()
         }
       },
     )
-    await devices.step('second device: extension PIN', () =>
-      protectExtensionWithPin(second),
+    await devices.step('second device: extension passkey', () =>
+      protectExtensionWithPasskey(second),
     )
     await devices.step('second device: extension paired', () =>
       pairExtension(second, joiner),
@@ -121,7 +121,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
       await expectDevicesGrouped(vault)
       if (process.env.LOOK_OUT)
         await vault
-          .getByTestId('identity-panel-devices')
+          .getByTestId('keyring-panel-devices')
           .screenshot({ path: `${process.env.LOOK_OUT}/devices-grouped.png` })
     })
     for (const [name, page] of [
@@ -135,7 +135,7 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
     }
     let laterStoreId = ''
     await devices.step('first device: adds a second vault', async () => {
-      await vault.getByTestId('identity-new-vault').click()
+      await vault.getByTestId('keyring-new-vault').click()
       await vault.getByTestId('login-vault-name-input').fill('Later')
       await vault.getByTestId('login-create-additional-vault-btn').click()
       await openVaultPage(vault)
@@ -151,10 +151,10 @@ test('two devices on one S3 keyring, the second joined from an invite', async ()
         // this browser yet: Open vault reads it from S3 and goes into it,
         // and stays there.
         await openManagePage(joiner, ManagePage.Devices)
-        await joiner.getByTestId('identity-sync-now-btn').click()
-        await joiner.getByTestId('header-identities-btn').click()
+        await joiner.getByTestId('keyring-sync-now-btn').click()
+        await joiner.getByTestId('header-keyrings-btn').click()
         const away = joiner.locator(
-          `[data-testid="identity-vault-row"][data-store-id="${laterStoreId}"]`,
+          `[data-testid="keyring-vault-row"][data-store-id="${laterStoreId}"]`,
         )
         await expect(away).toHaveAttribute('data-state', 'unavailable')
         // Its name, read from S3 with the key the keyring granted, before

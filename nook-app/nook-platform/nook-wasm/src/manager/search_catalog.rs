@@ -5,12 +5,13 @@
 )]
 
 use super::session::SessionCatalogAvailability;
-use super::{NookError, NookVaultManager, SearchCatalogRestore, SearchCatalogState, Zeroize};
+use super::{NookError, NookVaultManager, SearchCatalogRestore, SearchCatalogState};
 use crate::storage::indexed_db::SecretSearchBucketMutation;
 use crate::{NookDatabase, SaveSecretSearchCatalogBucketsRequest};
 use nook_core::{
     AgeArmoredCiphertext, SearchCatalogBucketPayload, SecretSearchCatalog, SymmetricKey,
 };
+use secrecy::ExposeSecret;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 pub(super) mod extension_hint;
@@ -74,9 +75,8 @@ impl<'a> PreparedSearchCatalogWrite<'a> {
                 continue;
             }
             let mutation = match catalog.bucket_json(bucket.into())? {
-                SearchCatalogBucketPayload::Json(mut json) => {
-                    let ciphertext = crypto.encrypt_value(&json)?;
-                    json.zeroize();
+                SearchCatalogBucketPayload::Json(json) => {
+                    let ciphertext = crypto.encrypt_value(json.expose_secret())?;
                     SecretSearchBucketMutation::Write {
                         bucket,
                         ciphertext: ciphertext.as_str().to_owned(),
@@ -106,15 +106,6 @@ impl<'a> PreparedSearchCatalogWrite<'a> {
 
 #[wasm_bindgen]
 impl NookVaultManager {
-    pub(in crate::manager) async fn purge_legacy_plaintext_search_catalog(
-        &self,
-    ) -> Result<(), NookError> {
-        if self.vault.store_id.is_empty() {
-            return Ok(());
-        }
-        NookDatabase::delete_legacy_secret_search_catalog(&self.vault.store_id).await
-    }
-
     pub(crate) async fn prepare_secret_search_catalog(&mut self) -> Result<(), NookError> {
         if self.vault.store_id.is_empty() {
             return Err(NookError::Database(
@@ -322,15 +313,14 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn manager_catalog_guards_rebuild_invalid_cache_and_purge_legacy_data()
-    -> anyhow::Result<()> {
+    async fn manager_catalog_guards_rebuild_invalid_cache() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         assert!(manager.prepare_secret_search_catalog().await.is_err());
 
         let keys = nook_core::VaultKeys::generate()?;
         let store_id = nook_core::StoreId::generate()?;
         manager.vault.store_id = store_id.to_string();
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
         manager.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&keys.secrets_key)?);
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
             store_id: store_id.as_str(),
@@ -344,7 +334,6 @@ mod tests {
         manager.prepare_secret_search_catalog().await?;
         assert!(manager.vault.search_catalog.is_ready());
         assert_eq!(manager.vault.search_catalog_pending_bucket_mask, 0);
-        manager.purge_legacy_plaintext_search_catalog().await?;
 
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
             store_id: store_id.as_str(),

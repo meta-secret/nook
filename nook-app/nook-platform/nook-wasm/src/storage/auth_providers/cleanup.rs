@@ -1,6 +1,7 @@
 //! Lifecycle operations for identity-scoped provider snapshots in `nook_auth`.
 
 use super::{AuthProviderDatabase, DB_NAME, NookError, STORE};
+use crate::NookDatabase;
 use rexie::{Rexie, TransactionMode};
 
 impl AuthProviderDatabase {
@@ -31,12 +32,16 @@ impl AuthProviderDatabase {
             .map_err(|e| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_auth scoped delete error", e))
             })?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_auth scoped delete completion error", e
-            ))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_auth scoped delete completion error", e
+                ))
+            })?;
         Ok(())
     }
 }
@@ -65,9 +70,13 @@ impl AuthProviderDatabase {
             .clear()
             .await
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear error", e)))?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear completion error", e))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear completion error", e))
+            })?;
         Ok(())
     }
 }
@@ -77,7 +86,7 @@ pub mod tests {
     use super::super::{ProviderDbWriteSnapshotAt, ProviderSnapshotPublication};
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity};
+    use nook_core::{ActiveVaultScope, AppKey, AuthProvidersSnapshot};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn github_snapshot(pat: &str) -> anyhow::Result<AuthProvidersSnapshot> {
@@ -90,8 +99,8 @@ pub mod tests {
     #[wasm_bindgen_test]
     async fn retiring_an_app_key_removes_only_its_providers() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let retired = DeviceIdentity::generate()?;
-        let kept = DeviceIdentity::generate()?;
+        let retired = AppKey::generate()?;
+        let kept = AppKey::generate()?;
         ProviderSnapshotPublication {
             identity: &retired,
             snapshot: &github_snapshot("github_pat_retired")?,

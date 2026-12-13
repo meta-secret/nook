@@ -1,7 +1,91 @@
 # Nook Typed Values and Lint Rollout
 
 Generic modeling and construction rules come from Meta-Cortex Rust development.
-This document owns the existing Nook value inventory and compiler-lint rollout.
+This document covers Nook's closed sets, typed errors, value inventory
+and compiler-lint rollout.
+
+## Closed sets in Rust
+
+Use an enum for each closed set of choices in all Nook Rust code.
+This applies to fields, parameters, return values, comparisons and
+control flow, including private code. Compare variants or match exhaustively.
+Do not store or compare raw strings for these choices, even through
+constants, a string newtype or a conversion back to text.
+
+- For a discriminated payload, derive `Serialize` and `Deserialize`
+  directly on the enum. Use the contract's tag, field names and variant
+  spellings. Keep the payload on its variant. Never duplicate the tag
+  in a field, try payload shapes in turn or dispatch with a manual codec.
+- Limit each variant's fields to its legal choices. An algorithm field
+  with one supported value can use a single-variant enum. See the
+  [wrapped device identity example](../../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags).
+- Keep open text such as user labels and externally assigned identifiers
+  in their appropriate text or validated value types. Preserve external
+  protocol representations at their boundaries. Keep indispensable
+  checks for duplicate keys, lengths, ranges, cross-field relationships
+  and authenticity.
+- Keep field-presence or scalar/null alternatives at an external
+  protocol boundary only when the protocol lacks a suitable tag.
+  Nook's [passkey timestamps](../../../../../nook-app/nook-platform/nook-core/src/vault/device_access/passkey_observation.rs)
+  require `kind`-tagged evidence. Reject bare timestamps and null.
+- Preserve released wire names, signed and authenticated bytes, and
+  [numeric and boolean JavaScript contracts](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#closed-choices-at-the-wasm-boundary).
+  Verify those contracts independently when changing a Rust type.
+
+## Typed errors in Rust
+
+Use `Result<T, E>` for fallible operations throughout Nook. Define domain
+errors with `thiserror::Error` in the crate that owns the operation.
+This applies to private helpers, libraries, WASM, binaries, examples,
+preflight, generators, tools and build scripts. A `build.rs` that derives
+errors needs `thiserror` in `[build-dependencies]`. Keep infallible
+operations infallible.
+
+**Prohibited.** A catch-all message compiles but loses the distinction
+between failure cases. Never classify errors by parsing display text.
+Do not erase an error into `String`, `&str`, `()`, `Box<dyn Error>` or
+a wrapper around one of them.
+
+```rust
+#[derive(Debug, thiserror::Error)]
+enum MigrationError {
+    #[error("{0}")]
+    Message(String),
+}
+```
+
+**Required.** Give callers a variant for each failure and retain the
+typed facts they need. These two variants from
+[`MigrationError`](../../../../../nook-app/nook-platform/nook-app-common/src/versioned.rs)
+distinguish a source mismatch from an unsupported request.
+
+```rust
+use nook_app_common::{Migration, ObjectVersion};
+
+#[derive(Debug, thiserror::Error)]
+enum MigrationError {
+    #[error("declared source {declared} differs from the decoded version {actual}")]
+    SourceMismatch {
+        declared: ObjectVersion,
+        actual: ObjectVersion,
+    },
+    #[error("unsupported object migration {0:?}")]
+    Unsupported(Migration),
+    // Other variants omitted.
+}
+```
+
+- Preserve safe causes with `#[from]` and `?`. Use `#[source]` and
+  `map_err` when the caller must distinguish operations with the same
+  source type. A JSON-only helper can return `serde_json::Result<T>`.
+- If a cause can expose sensitive input, classify it immediately and
+  discard the unsafe details. Keep them out of `Debug`, `Display`,
+  source chains, browser exceptions and logs.
+- Honor error types required by Rust traits and foreign interfaces at
+  the adapter. Convert to the owning domain's error before propagation.
+  See [WASM failures](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures).
+- Only tests may use `anyhow`. Declare it under `[dev-dependencies]`.
+  Propagate setup failures and assert the expected error variant.
 
 ## Inventory
 
@@ -21,9 +105,9 @@ This document owns the existing Nook value inventory and compiler-lint rollout.
 - **`AuthKeyId`**
   - **Module:** `vault_ids`
   - **Wire / meaning:** `key_{sha256_hex}` actor / auth row
-- **`DeviceId`**
-  - **Module:** `vault_ids`
-  - **Wire / meaning:** 16-hex device fingerprint
+- **`AppId`**
+  - **Module:** `nook_auth2`
+  - **Wire / meaning:** 16-hex installation fingerprint
 - **`EventId`**
   - **Module:** `event_canonical`
   - **Wire / meaning:** `sha256u:{base64url_no_pad}` content-addressed event
@@ -97,8 +181,22 @@ Keep identifiers and counts wrapped across the Rust/WASM boundary. Unwrap a
 primitive only through an explicit edge getter when JavaScript must consume it.
 
 `nook-wasm` getters may still return a wire `String` when the external API owns
-that representation. Parse it into a newtype inside Rust before calling core.
+that representation. Parse incoming values into the owning enum or validated
+value type before calling core.
 Do not duplicate validation in TypeScript.
+
+### Persisted version numbers
+
+Use [`nook_app_common::ObjectVersion`](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#validating-an-object-version)
+for persisted payload versions. It wraps `NonZeroU32` and serializes as
+a positive integer. Keep the type in migration requests, descriptors
+and errors. The family enum defines the supported versions. Store
+the enum directly at roots and in child fields. Its `version` tag is
+the variant name, such as `"V2"` for version 2.
+
+Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Reserve `.get()`
+for a boundary that needs the primitive. Schema discriminators, protocol
+tags and save counters keep their own types.
 
 ### Legitimately raw (for now)
 
@@ -149,7 +247,7 @@ Reachable external reexports and inherited methods must pass before staged crate
 - [x] `sentinel_genesis` command — typed participant count and threshold
 - [x] `sentinel_unlock` — validated `SentinelUnlockVersion`
 - [x] `sentinel_onboarding` — validated `SentinelOnboardingVersion`
-- [x] `identity` — `IdentityControlEpoch`
+- [x] `keyring` — `KeyringControlEpoch`
 - [x] password generation — `PasswordCharacterCount` for requested length
 - [x] passkey secrets — validated `PasskeySecretVersion`
 - [x] passkey secrets — `PasskeySignatureCount`

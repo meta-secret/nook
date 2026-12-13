@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "added",
+    "summary": "Register the current device access profile with verified vaults, typed passkey timestamps and explicit browser and platform observations.",
+    "details": []
+  }
+]

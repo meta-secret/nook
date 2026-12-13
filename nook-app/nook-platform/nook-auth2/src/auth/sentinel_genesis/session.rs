@@ -15,12 +15,12 @@ use super::{
 use crate::MemberLabelState;
 use crate::VaultMember;
 use crate::{
-    BuildMembersRecordsRequest, CreateSentinelRootShareRecordsForRecipientsRequest,
-    SentinelShareEnvelope,
+    AppKey, DeviceSigningPublicKey, MultiDeviceError, MultiDeviceResult, SentinelParticipantCount,
+    SentinelThreshold, StoreId,
 };
 use crate::{
-    DeviceIdentity, DeviceSigningPublicKey, MultiDeviceError, MultiDeviceResult,
-    SentinelParticipantCount, SentinelThreshold, StoreId,
+    BuildMembersRecordsRequest, CreateSentinelRootShareRecordsForRecipientsRequest,
+    SentinelShareEnvelope,
 };
 use ed25519_dalek::{Signer, SigningKey};
 use multi_device::VaultMetaRecord;
@@ -156,7 +156,7 @@ pub struct ReadySentinelGenesis<'signing> {
 
 impl SentinelGenesisSession {
     pub fn start(
-        identity: &DeviceIdentity,
+        identity: &AppKey,
         signing_key: &SigningKey,
         participant_count: SentinelParticipantCount,
         threshold: SentinelThreshold,
@@ -173,7 +173,7 @@ impl SentinelGenesisSession {
             version: GENESIS_VERSION,
             session_id: session_id.clone(),
             policy,
-            initiator_device_id: identity.device_id().clone(),
+            initiator_device_id: identity.app_id().clone(),
             initiator_signing_public_key: signing_public_key,
             signature: String::new(),
         };
@@ -425,7 +425,7 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn start(signer: &SigningKey) -> anyhow::Result<SentinelGenesisSession> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             Ok(SentinelGenesisSession::start(
                 &identity,
                 signer,
@@ -437,7 +437,7 @@ mod tests {
         fn response(
             session: &SentinelGenesisSession,
         ) -> anyhow::Result<SentinelGenesisParticipantResponse> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             Ok(session
                 .request()
                 .prepare_response(genesis::SentinelGenesisResponder {
@@ -516,7 +516,7 @@ mod tests {
             "Peer"
         );
         // Distinct signing key too: capacity rejection must follow uniqueness checks.
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let extra = session
             .request()
             .prepare_response(genesis::SentinelGenesisResponder {

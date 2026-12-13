@@ -7,19 +7,19 @@ describe('Open vault after unlocking from a panel', () => {
     const unlockReturn = new UnlockReturn()
     unlockReturn.remember(WorkspaceRoute.Import)
 
-    expect(unlockReturn.routeFrom(WorkspaceRoute.Identities)).toBe(
+    expect(unlockReturn.routeFrom(WorkspaceRoute.Keyrings)).toBe(
       WorkspaceRoute.Import,
     )
-    expect(unlockReturn.routeFrom(WorkspaceRoute.Identities)).toBe(
+    expect(unlockReturn.routeFrom(WorkspaceRoute.Keyrings)).toBe(
       WorkspaceRoute.Vault,
     )
   })
 
-  test('opens the vault when the unlock started on the identities page', () => {
+  test('opens the vault when the unlock started on the keyrings page', () => {
     const unlockReturn = new UnlockReturn()
-    unlockReturn.remember(WorkspaceRoute.Identities)
+    unlockReturn.remember(WorkspaceRoute.Keyrings)
 
-    expect(unlockReturn.routeFrom(WorkspaceRoute.Identities)).toBe(
+    expect(unlockReturn.routeFrom(WorkspaceRoute.Keyrings)).toBe(
       WorkspaceRoute.Vault,
     )
   })
@@ -29,7 +29,7 @@ describe('Open vault after unlocking from a panel', () => {
     unlockReturn.remember(WorkspaceRoute.Import)
     unlockReturn.forget()
 
-    expect(unlockReturn.routeFrom(WorkspaceRoute.Identities)).toBe(
+    expect(unlockReturn.routeFrom(WorkspaceRoute.Keyrings)).toBe(
       WorkspaceRoute.Vault,
     )
   })
@@ -41,7 +41,7 @@ describe('Open vault after unlocking from a panel', () => {
     expect(unlockReturn.routeFrom(WorkspaceRoute.Sync)).toBe(
       WorkspaceRoute.Sync,
     )
-    expect(unlockReturn.routeFrom(WorkspaceRoute.Identities)).toBe(
+    expect(unlockReturn.routeFrom(WorkspaceRoute.Keyrings)).toBe(
       WorkspaceRoute.Vault,
     )
   })

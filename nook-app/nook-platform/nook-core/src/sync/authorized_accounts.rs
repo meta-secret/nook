@@ -158,28 +158,79 @@ impl AuthorizedAccountList {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "String")]
+pub enum DrivePermissionType {
+    User,
+    Group,
+    Domain,
+    Anyone,
+    #[default]
+    Unknown,
+}
+
+impl From<String> for DrivePermissionType {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unknown)
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "String")]
+pub enum DrivePermissionRole {
+    Owner,
+    Organizer,
+    FileOrganizer,
+    Writer,
+    Commenter,
+    Reader,
+    #[default]
+    Unknown,
+}
+
+impl From<String> for DrivePermissionRole {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unknown)
+    }
+}
+
 /// One entry of a Drive `permissions.list` response.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DrivePermissionObservation {
     pub id: String,
     #[serde(rename = "type")]
-    pub permission_type: String,
-    pub role: String,
+    pub permission_type: DrivePermissionType,
+    pub role: DrivePermissionRole,
     pub email_address: String,
     pub deleted: bool,
 }
 
 impl DrivePermissionObservation {
     fn account(&self) -> Option<AuthorizedAccount> {
-        if self.deleted || self.permission_type != "user" || self.id.trim().is_empty() {
+        if self.deleted
+            || self.permission_type != DrivePermissionType::User
+            || self.id.trim().is_empty()
+        {
             return None;
         }
-        let role = match self.role.as_str() {
-            "owner" | "organizer" => AuthorizedAccountRole::Owner,
-            "writer" | "fileOrganizer" => AuthorizedAccountRole::Writer,
-            "commenter" | "reader" => AuthorizedAccountRole::Reader,
-            _ => return None,
+        let role = match self.role {
+            DrivePermissionRole::Owner | DrivePermissionRole::Organizer => {
+                AuthorizedAccountRole::Owner
+            }
+            DrivePermissionRole::Writer | DrivePermissionRole::FileOrganizer => {
+                AuthorizedAccountRole::Writer
+            }
+            DrivePermissionRole::Commenter | DrivePermissionRole::Reader => {
+                AuthorizedAccountRole::Reader
+            }
+            DrivePermissionRole::Unknown => return None,
         };
         Some(AuthorizedAccount {
             email: AuthorizedAccountEmail::parse(&self.email_address).ok()?,
@@ -204,6 +255,64 @@ impl AuthorizedAccountList {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE", from = "String")]
+pub enum ICloudParticipantType {
+    Owner,
+    Administrator,
+    PrivateUser,
+    PublicUser,
+    #[default]
+    Unknown,
+}
+
+impl From<String> for ICloudParticipantType {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unknown)
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE", from = "String")]
+pub enum ICloudParticipantPermission {
+    ReadWrite,
+    ReadOnly,
+    #[default]
+    Unknown,
+}
+
+impl From<String> for ICloudParticipantPermission {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unknown)
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::EnumString,
+)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE", from = "String")]
+pub enum ICloudAcceptanceStatus {
+    Accepted,
+    Invited,
+    Pending,
+    Removed,
+    #[default]
+    Unknown,
+}
+
+impl From<String> for ICloudAcceptanceStatus {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Unknown)
+    }
+}
+
 /// One participant of a `CloudKit` share as `CloudKit` JS reports it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase", default)]
@@ -211,26 +320,36 @@ pub struct ICloudParticipantObservation {
     pub participant_id: String,
     /// `OWNER`, `ADMINISTRATOR`, `PRIVATE_USER`, or `PUBLIC_USER`.
     #[serde(rename = "type")]
-    pub participant_type: String,
+    #[tsify(type = "string")]
+    pub participant_type: ICloudParticipantType,
     /// `READ_WRITE` or `READ_ONLY`.
-    pub permission: String,
+    #[tsify(type = "string")]
+    pub permission: ICloudParticipantPermission,
     /// `ACCEPTED`, `INVITED`, `PENDING`, or `REMOVED`.
-    pub acceptance_status: String,
+    #[tsify(type = "string")]
+    pub acceptance_status: ICloudAcceptanceStatus,
     pub email_address: String,
 }
 
 impl ICloudParticipantObservation {
     fn account(&self) -> Option<AuthorizedAccount> {
-        let status = match self.acceptance_status.as_str() {
-            "ACCEPTED" => AuthorizedAccountStatus::Active,
-            "INVITED" | "PENDING" => AuthorizedAccountStatus::Invited,
-            _ => return None,
+        let status = match self.acceptance_status {
+            ICloudAcceptanceStatus::Accepted => AuthorizedAccountStatus::Active,
+            ICloudAcceptanceStatus::Invited | ICloudAcceptanceStatus::Pending => {
+                AuthorizedAccountStatus::Invited
+            }
+            ICloudAcceptanceStatus::Removed | ICloudAcceptanceStatus::Unknown => return None,
         };
-        let role = match (self.participant_type.as_str(), self.permission.as_str()) {
-            ("OWNER", _) => AuthorizedAccountRole::Owner,
-            (_, "READ_WRITE") => AuthorizedAccountRole::Writer,
-            (_, "READ_ONLY") => AuthorizedAccountRole::Reader,
-            _ => return None,
+        let role = match self.participant_type {
+            ICloudParticipantType::Owner => AuthorizedAccountRole::Owner,
+            ICloudParticipantType::Unknown => return None,
+            ICloudParticipantType::Administrator
+            | ICloudParticipantType::PrivateUser
+            | ICloudParticipantType::PublicUser => match self.permission {
+                ICloudParticipantPermission::ReadWrite => AuthorizedAccountRole::Writer,
+                ICloudParticipantPermission::ReadOnly => AuthorizedAccountRole::Reader,
+                ICloudParticipantPermission::Unknown => return None,
+            },
         };
         Some(AuthorizedAccount {
             email: AuthorizedAccountEmail::parse(&self.email_address).ok()?,
@@ -283,28 +402,38 @@ impl JoinerAccountCheck<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use DrivePermissionRole::{Owner, Reader, Writer};
+    use DrivePermissionType::{Anyone, Domain, User};
+    use ICloudAcceptanceStatus::{Accepted, Invited, Removed};
+    use ICloudParticipantPermission::{ReadOnly, ReadWrite};
+    use ICloudParticipantType::PrivateUser;
 
-    fn drive(id: &str, kind: &str, role: &str, email: &str) -> DrivePermissionObservation {
+    fn drive(
+        id: &str,
+        permission_type: DrivePermissionType,
+        role: DrivePermissionRole,
+        email: &str,
+    ) -> DrivePermissionObservation {
         DrivePermissionObservation {
             id: id.to_owned(),
-            permission_type: kind.to_owned(),
-            role: role.to_owned(),
+            permission_type,
+            role,
             email_address: email.to_owned(),
             deleted: false,
         }
     }
 
     fn participant(
-        kind: &str,
-        permission: &str,
-        status: &str,
+        participant_type: ICloudParticipantType,
+        permission: ICloudParticipantPermission,
+        acceptance_status: ICloudAcceptanceStatus,
         email: &str,
     ) -> ICloudParticipantObservation {
         ICloudParticipantObservation {
             participant_id: format!("p-{email}"),
-            participant_type: kind.to_owned(),
-            permission: permission.to_owned(),
-            acceptance_status: status.to_owned(),
+            participant_type,
+            permission,
+            acceptance_status,
             email_address: email.to_owned(),
         }
     }
@@ -317,18 +446,74 @@ mod tests {
     }
 
     #[test]
+    fn external_roles_are_scalar_and_unknown_permissions_do_not_grant_access() -> anyhow::Result<()>
+    {
+        let permission: DrivePermissionObservation = serde_json::from_value(serde_json::json!({
+            "type": "user", "role": "fileOrganizer", "id": "p", "emailAddress": "a@example.com"
+        }))?;
+        assert_eq!(permission.role, DrivePermissionRole::FileOrganizer);
+        assert_eq!(
+            permission.account().map(|a| a.role),
+            Some(AuthorizedAccountRole::Writer)
+        );
+        let unknown: DrivePermissionObservation = serde_json::from_value(serde_json::json!({
+            "type": "user", "role": "future", "id": "p", "emailAddress": "a@example.com"
+        }))?;
+        assert!(unknown.account().is_none());
+        for invalid in [serde_json::json!({"owner": null}), serde_json::json!(0)] {
+            assert!(serde_json::from_value::<DrivePermissionRole>(invalid).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cloudkit_unknown_participants_cannot_inherit_write_permission() -> anyhow::Result<()> {
+        let member = participant(PrivateUser, ReadWrite, Accepted, "member@example.com");
+        let wire = serde_json::to_value(&member)?;
+        assert_eq!(wire.get("type"), Some(&serde_json::json!("PRIVATE_USER")));
+        assert_eq!(
+            wire.get("permission"),
+            Some(&serde_json::json!("READ_WRITE"))
+        );
+        assert_eq!(
+            wire.get("acceptanceStatus"),
+            Some(&serde_json::json!("ACCEPTED"))
+        );
+        for key in ["type", "permission", "acceptanceStatus"] {
+            let mut unsupported = wire.clone();
+            *unsupported
+                .get_mut(key)
+                .ok_or_else(|| anyhow::anyhow!("missing participant field"))? =
+                serde_json::json!("FUTURE");
+            let observed: ICloudParticipantObservation = serde_json::from_value(unsupported)?;
+            assert!(observed.account().is_none());
+        }
+        let pending = participant(
+            PrivateUser,
+            ReadWrite,
+            ICloudAcceptanceStatus::Pending,
+            "member@example.com",
+        );
+        assert_eq!(
+            pending.account().map(|a| a.status),
+            Some(AuthorizedAccountStatus::Invited)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn drive_access_lists_only_individual_accounts_owner_first() {
-        let mut deleted = drive("gone", "user", "writer", "gone@example.com");
+        let mut deleted = drive("gone", User, Writer, "gone@example.com");
         deleted.deleted = true;
         let list = AuthorizedAccountList::from_drive_permissions(&[
-            drive("w2", "user", "writer", "zoe@example.com"),
-            drive("anyone", "anyone", "reader", ""),
-            drive("domain", "domain", "writer", "example.com"),
-            drive("o", "user", "owner", "owner@example.com"),
-            drive("r", "user", "reader", "Reader@Example.com"),
-            drive("w1", "user", "writer", "amy@example.com"),
-            drive("dup", "user", "writer", "AMY@example.com"),
-            drive("bad", "user", "writer", "not-an-email"),
+            drive("w2", User, Writer, "zoe@example.com"),
+            drive("anyone", Anyone, Reader, ""),
+            drive("domain", Domain, Writer, "example.com"),
+            drive("o", User, Owner, "owner@example.com"),
+            drive("r", User, Reader, "Reader@Example.com"),
+            drive("w1", User, Writer, "amy@example.com"),
+            drive("dup", User, Writer, "AMY@example.com"),
+            drive("bad", User, Writer, "not-an-email"),
             deleted,
         ]);
         assert_eq!(
@@ -356,11 +541,16 @@ mod tests {
     #[test]
     fn icloud_access_lists_named_participants_and_pending_invites() {
         let list = AuthorizedAccountList::from_icloud_participants(&[
-            participant("OWNER", "READ_WRITE", "ACCEPTED", "owner@icloud.com"),
-            participant("PRIVATE_USER", "READ_WRITE", "INVITED", "new@icloud.com"),
-            participant("PRIVATE_USER", "READ_ONLY", "ACCEPTED", "viewer@icloud.com"),
-            participant("PRIVATE_USER", "READ_WRITE", "REMOVED", "left@icloud.com"),
-            participant("PRIVATE_USER", "READ_WRITE", "ACCEPTED", ""),
+            participant(
+                ICloudParticipantType::Owner,
+                ReadWrite,
+                Accepted,
+                "owner@icloud.com",
+            ),
+            participant(PrivateUser, ReadWrite, Invited, "new@icloud.com"),
+            participant(PrivateUser, ReadOnly, Accepted, "viewer@icloud.com"),
+            participant(PrivateUser, ReadWrite, Removed, "left@icloud.com"),
+            participant(PrivateUser, ReadWrite, Accepted, ""),
         ]);
         assert_eq!(
             emails(&list),
@@ -379,9 +569,9 @@ mod tests {
     #[test]
     fn invites_name_a_listed_account_with_write_access() -> anyhow::Result<()> {
         let list = AuthorizedAccountList::from_drive_permissions(&[
-            drive("o", "user", "owner", "owner@example.com"),
-            drive("w", "user", "writer", "member@example.com"),
-            drive("r", "user", "reader", "viewer@example.com"),
+            drive("o", User, Owner, "owner@example.com"),
+            drive("w", User, Writer, "member@example.com"),
+            drive("r", User, Reader, "viewer@example.com"),
         ]);
         assert_eq!(list.invite_account(" MEMBER@example.com ")?.access_id, "w");
         assert_eq!(list.invite_account("owner@example.com")?.access_id, "o");
@@ -399,8 +589,8 @@ mod tests {
     #[test]
     fn additions_and_removals_respect_the_existing_list() -> anyhow::Result<()> {
         let list = AuthorizedAccountList::from_drive_permissions(&[
-            drive("o", "user", "owner", "owner@example.com"),
-            drive("w", "user", "writer", "member@example.com"),
+            drive("o", User, Owner, "owner@example.com"),
+            drive("w", User, Writer, "member@example.com"),
         ]);
         assert_eq!(
             list.addition(" new@example.com ")?.as_str(),

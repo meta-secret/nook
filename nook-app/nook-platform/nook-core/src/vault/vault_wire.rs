@@ -1,11 +1,11 @@
-//! Typed wire strings for vault storage plus compatibility exports for auth/key-access strings.
+//! Typed wire strings for vault storage and auth/key-access exports.
 
 use crate::{SecretValue, VaultFormat};
 
 use std::{fmt, mem};
 
 use crate::errors;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -17,10 +17,10 @@ use serde::Deserialize;
 pub use nook_auth2::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
     DeviceSigningPublicKey, IsoTimestamp, MemberLabel, OpaqueCiphertext, Sha256Hex, SigningSeedHex,
-    SymmetricKey, Url64EncodedString,
+    SymmetricKey,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct StoredVaultYaml(String);
 
@@ -53,13 +53,7 @@ impl AsRef<str> for StoredVaultYaml {
     }
 }
 
-impl serde::Serialize for StoredVaultYaml {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(from = "String")]
 pub struct SecretPayloadYaml(String);
 
@@ -80,21 +74,21 @@ impl SecretPayloadYaml {
     }
 }
 
+impl fmt::Debug for SecretPayloadYaml {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretPayloadYaml([REDACTED])")
+    }
+}
+
 impl fmt::Display for SecretPayloadYaml {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        fmt::Debug::fmt(self, formatter)
     }
 }
 
 impl AsRef<str> for SecretPayloadYaml {
     fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl serde::Serialize for SecretPayloadYaml {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
     }
 }
 
@@ -162,5 +156,21 @@ impl TryFrom<String> for StoredVaultYaml {
 impl From<String> for SecretPayloadYaml {
     fn from(value: String) -> Self {
         Self(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payload_formatting_redacts_the_yaml_without_changing_serialization() -> anyhow::Result<()> {
+        let marker = "private-payload";
+        let payload = SecretPayloadYaml::from_trusted(marker.to_owned());
+        assert!(!format!("{payload} {payload:?}").contains(marker));
+        let unchanged = payload.as_str() == marker
+            && serde_json::to_string(&payload)? == serde_json::to_string(marker)?;
+        assert!(unchanged);
+        Ok(())
     }
 }

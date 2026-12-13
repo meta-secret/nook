@@ -30,22 +30,19 @@ import {
   simple_vault_url,
 } from '../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { ExtensionConnectScope } from '../../nook-web-shared/src/extension/extension-connect-scope'
-import {
-  ensurePinProtectedPopup,
-  installForcePinDeviceProtection,
-} from './helpers/pin-device'
+import { ensurePasskeyProtectedPopup } from './helpers/passkey-device'
 import {
   approveExtensionConnect,
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   leaveFirstRunReady,
 } from './helpers/extension-approval'
-import { lockExtensionSession } from './helpers/paired-pin-extension'
+import { lockExtensionSession } from './helpers/paired-passkey-extension'
 import { unlockExtensionThroughCompanion } from './helpers/paired-vault-companion-unlock'
 import { ExtensionSessionMessageType } from '../src/offscreen/session-message-dispatch'
 import { ExtensionPairingApprovedMessageType } from '../../nook-web-shared/src/extension/runtime-messages'
 import { waitForVaultInitialized } from '../../nook-web-app/e2e/helpers/settings-auth'
 import {
-  openIdentitiesPage,
+  openKeyringsPage,
   openVaultPage,
 } from '../../nook-web-app/e2e/helpers/workspace-navigation'
 
@@ -548,7 +545,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     const simplePage = await openSimpleVaultConnection(context, popupPage)
 
     await advanceCreateVaultWizardToFinalStep(simplePage)
-    await createWebsiteIdentityForConnect(simplePage, 'Unpair test vault')
+    await createWebsiteKeyringForConnect(simplePage, 'Unpair test vault')
 
     await approveExtensionConnect(simplePage)
     const receipt: ExtensionPairingReceipt = {
@@ -564,7 +561,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
       url.pathname.endsWith('/identities'),
     )
     await leaveFirstRunReady(simplePage)
-    // The first run ends on the identities; the vault's shell opens there.
+    // The first run ends on the keyrings page; the vault's shell opens there.
     await openVaultPage(simplePage)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible()
 
@@ -572,14 +569,14 @@ test('keeps the extension in its keyring while the website locks it out and dele
     // open, and its next local vault needs nothing from the extension.
     await lockExtensionSession(context)
     await expect(simplePage.getByTestId('authenticated-shell')).toBeVisible()
-    await openIdentitiesPage(simplePage)
+    await openKeyringsPage(simplePage)
     const unlockedCard = simplePage
-      .locator('[data-testid="identity-card"][data-status="unlocked"]')
+      .locator('[data-testid="keyring-card"][data-status="unlocked"]')
       .first()
     await expect(unlockedCard).toBeVisible({
       timeout: EXTENSION_UNLOCK_TIMEOUT_MS,
     })
-    await unlockedCard.getByTestId('identity-new-vault').click()
+    await unlockedCard.getByTestId('keyring-new-vault').click()
     await simplePage
       .getByTestId('login-vault-name-input')
       .fill('Second local vault')
@@ -587,7 +584,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     // The new vault opens on the keyrings page, beside its card.
     await expect(
       simplePage
-        .locator('[data-testid="identity-vault-row"][data-state="open"]')
+        .locator('[data-testid="keyring-vault-row"][data-state="open"]')
         .or(simplePage.getByTestId('vault-panel'))
         .first(),
     ).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
@@ -598,7 +595,7 @@ test('keeps the extension in its keyring while the website locks it out and dele
     await unlockExtensionThroughCompanion(companionUnlock)
     await simplePage
       .locator(
-        '[data-testid="identity-card"][data-status="unlocked"] [data-testid="identity-overview-toggle"]',
+        '[data-testid="keyring-card"][data-status="unlocked"] [data-testid="keyring-overview-toggle"]',
       )
       .first()
       .click()
@@ -669,21 +666,21 @@ test('translates malformed device-action responses in the popup', async ({
 
   const userDataDir = testInfo.outputPath('chromium-profile-translated-error')
   const context = await launchExtensionContext(userDataDir)
-  await context.addInitScript(installForcePinDeviceProtection)
+  await context.addInitScript(installMockPasskeyRuntime)
 
   try {
     const worker = await getServiceWorker(context)
     const extensionId = new URL(worker.url()).host
     const popupPage = await context.newPage()
     await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
-    await ensurePinProtectedPopup(popupPage)
+    await ensurePasskeyProtectedPopup(popupPage)
     await lockExtensionSession(context)
     await popupPage.evaluate(() => {
       localStorage.setItem('nook_locale', 'ru')
     })
     await popupPage.reload()
     await expect(
-      popupPage.getByTestId('device-protection-pin-unlock-btn'),
+      popupPage.getByTestId('device-protection-unlock-btn'),
     ).toBeVisible()
 
     await popupPage.evaluate(
@@ -696,23 +693,23 @@ test('translates malformed device-action responses in the popup', async ({
             deviceSigningPublicKey: string
           }
         }
-        type UnlockPinRuntimeMessage = {
+        type UnlockPasskeyRuntimeMessage = {
           type: ExtensionSessionMessageType
         }
-        type UnlockPinRuntimeCallback = (
+        type UnlockPasskeyRuntimeCallback = (
           response: MalformedDeviceResponse,
         ) => void
-        type UnlockPinRuntimeArguments =
-          | [message: UnlockPinRuntimeMessage]
+        type UnlockPasskeyRuntimeArguments =
+          | [message: UnlockPasskeyRuntimeMessage]
           | [
-              message: UnlockPinRuntimeMessage,
-              callback: UnlockPinRuntimeCallback,
+              message: UnlockPasskeyRuntimeMessage,
+              callback: UnlockPasskeyRuntimeCallback,
             ]
         const runtime = globalThis.chrome.runtime
         const originalSendMessage = runtime.sendMessage.bind(runtime)
         const descriptor: PropertyDescriptor = {
           configurable: true,
-          value(...args: UnlockPinRuntimeArguments) {
+          value(...args: UnlockPasskeyRuntimeArguments) {
             const [message, callback] = args
             if (message.type === unlockMessageType && callback) {
               const malformedResponse: MalformedDeviceResponse = {
@@ -735,16 +732,13 @@ test('translates malformed device-action responses in the popup', async ({
         }
         Object.defineProperty(runtime, 'sendMessage', descriptor)
       },
-      ExtensionSessionMessageType.UnlockPin,
+      ExtensionSessionMessageType.UnlockPasskey,
     )
 
-    await popupPage
-      .getByTestId('device-protection-pin-unlock-input')
-      .fill('123456')
-    await popupPage.getByTestId('device-protection-pin-unlock-btn').click()
+    await popupPage.getByTestId('device-protection-unlock-btn').click()
     const error = popupPage.getByTestId('device-protection-error')
     await expect(error).toHaveText(
-      'PIN или кодовая фраза не разблокировали этот браузер. Проверьте их и повторите попытку.',
+      'Не удалось разблокировать устройство. Попробуйте ещё раз с ключом доступа, которым вы его защитили.',
     )
     await expect(error).not.toContainText(
       'Extension session returned malformed device identity.',

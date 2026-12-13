@@ -269,7 +269,7 @@ impl EventGraph {
             }
             if event.body.parents.as_slice() != [event.body.key_epoch.clone()] {
                 return Err(EventError::InvalidEpochCheckpointStructure {
-                    reason: "checkpoint does not directly commit its key epoch",
+                    reason: crate::EpochCheckpointIssue::UncommittedEpoch,
                 });
             }
             checkpoints.push(event_id);
@@ -285,7 +285,7 @@ impl EventGraph {
             .collect::<Vec<_>>();
         if current.len() > 1 {
             return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "multiple concurrent epoch checkpoints remain",
+                reason: crate::EpochCheckpointIssue::ConcurrentCheckpoints,
             });
         }
         Ok(match current.into_iter().next() {
@@ -316,7 +316,7 @@ mod tests {
     use crate::{EventGraphRejection, EventResult, GenesisImportRequest, SecretFingerprint};
     use ed25519_dalek::SigningKey;
     use nook_auth2::SecretType;
-    use nook_auth2::{DeviceId, IsoTimestamp, OpaqueCiphertext, SecretId, Sha256Hex};
+    use nook_auth2::{AppId, IsoTimestamp, OpaqueCiphertext, SecretId, Sha256Hex};
 
     pub(super) const STORE: &str = "store_testtoken11";
 
@@ -375,7 +375,7 @@ mod tests {
                 signing_key,
                 vec![parent.clone()],
                 VaultOperation::SecretReplaced {
-                    old_id: Self::sid("secret_original1"),
+                    old_id: Self::sid("secret_original100"),
                     new_secret: EncryptedSecretPayload {
                         id: Self::sid(new_id),
                         secret_type: SecretType::ApiKey,
@@ -485,16 +485,16 @@ mod tests {
         };
         let base = ProjectionFixtures::secret_created(
             vec![genesis_id.clone()],
-            "secret_original1",
+            "secret_original100",
             &signing_key,
         )?;
         let base_id = base.id()?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: base })?;
 
         let r1 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa")?;
+            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa0")?;
         let r2 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newbbbbbbb")?;
+            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newbbbbbbb0")?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r1 })?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r2 })?;
 
@@ -503,7 +503,7 @@ mod tests {
         assert!(
             projection
                 .replacement_conflicts
-                .contains_key(&ProjectionFixtures::sid("secret_original1"))
+                .contains_key(&ProjectionFixtures::sid("secret_original100"))
         );
         Ok(())
     }
@@ -514,7 +514,7 @@ mod tests {
         let prepared = ProjectionFixtures::genesis(EventGraph::new(), &signing_key)?;
         let base = ProjectionFixtures::secret_created(
             vec![prepared.event_id],
-            "secret_original1",
+            "secret_original100",
             &signing_key,
         )?;
         let base_id = base.id()?;
@@ -524,14 +524,14 @@ mod tests {
         })?;
 
         let first =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa")?;
+            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa0")?;
         let first_id = first.id()?;
         let graph = ProjectionFixtures::insert(ProjectionGraphInsert {
             graph,
             event: first,
         })?;
         let second =
-            ProjectionFixtures::replacement_event(&signing_key, &first_id, "secret_newbbbbbbb")?;
+            ProjectionFixtures::replacement_event(&signing_key, &first_id, "secret_newbbbbbbb0")?;
         let graph = ProjectionFixtures::insert(ProjectionGraphInsert {
             graph,
             event: second,
@@ -626,16 +626,16 @@ mod tests {
         };
         let base = ProjectionFixtures::secret_created(
             vec![genesis_id.clone()],
-            "secret_original1",
+            "secret_original100",
             &signing_key,
         )?;
         let base_id = base.id()?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: base })?;
 
         let r1 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa")?;
+            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa0")?;
         let r2 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newbbbbbbb")?;
+            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newbbbbbbb0")?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r1 })?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r2 })?;
 
@@ -648,9 +648,9 @@ mod tests {
             created_at: ProjectionFixtures::ts("2026-06-28T00:00:01Z"),
             key_epoch: epoch()?,
             operations: vec![VaultOperation::SecretConflictResolved {
-                old_id: ProjectionFixtures::sid("secret_original1"),
-                chosen_secret_id: ProjectionFixtures::sid("secret_newaaaaaaa"),
-                rejected_secret_ids: vec![ProjectionFixtures::sid("secret_newbbbbbbb")],
+                old_id: ProjectionFixtures::sid("secret_original100"),
+                chosen_secret_id: ProjectionFixtures::sid("secret_newaaaaaaa0"),
+                rejected_secret_ids: vec![ProjectionFixtures::sid("secret_newbbbbbbb0")],
             }],
         };
         let resolved = VaultEvent::sign(resolve_body, &signing_key)?;
@@ -662,8 +662,8 @@ mod tests {
         let projection = VaultProjection::from_graph(&graph, STORE)?;
         assert!(!projection.has_blocking_conflicts());
         let live = projection.live_secrets(&graph);
-        assert!(live.contains_key("secret_newaaaaaaa"));
-        assert!(!live.contains_key("secret_newbbbbbbb"));
+        assert!(live.contains_key("secret_newaaaaaaa0"));
+        assert!(!live.contains_key("secret_newbbbbbbb0"));
         Ok(())
     }
 
@@ -730,7 +730,7 @@ mod tests {
             &signing_key,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("0123456789abcdef")?,
+                device_id: AppId::parse("0123456789abcdef")?,
             },
         )?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert {
@@ -764,17 +764,17 @@ mod tests {
 
         let a = ProjectionFixtures::secret_created(
             vec![genesis_id.clone()],
-            "secret_forkaaaaaa",
+            "secret_forkaaaaaa0",
             &signing_key,
         )?;
         let b = ProjectionFixtures::secret_created(
             vec![genesis_id.clone()],
-            "secret_forkbbbbbb",
+            "secret_forkbbbbbb0",
             &signing_key,
         )?;
         let c = ProjectionFixtures::secret_created(
             vec![genesis_id],
-            "secret_forkcccccc",
+            "secret_forkcccccc0",
             &signing_key,
         )?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: a })?;
@@ -796,7 +796,7 @@ mod partial_visibility {
     use crate::VaultEvent;
     use crate::test_support::{public_key, signing_key};
     use ed25519_dalek::SigningKey;
-    use nook_auth2::{AgeArmoredCiphertext, DeviceId, DevicePublicKey, MemberLabel};
+    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, MemberLabel};
 
     struct Fork {
         laptop: SigningKey,
@@ -814,7 +814,7 @@ mod partial_visibility {
                 &laptop,
                 vec![genesis.event_id],
                 VaultOperation::JoinApproved {
-                    device_id: DeviceId::parse("0123456789abcdef")?,
+                    device_id: AppId::parse("0123456789abcdef")?,
                     encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
                     signing_public_key: public_key(&phone),
                     label: MemberLabel::from_trusted("phone".to_owned()),
@@ -827,16 +827,16 @@ mod partial_visibility {
                 },
             )?;
             let common =
-                Fixture::secret_created(vec![approval.id()?], "secret_original1", &laptop)?;
-            let d = Fixture::secret_created(vec![common.id()?], "secret_laptop001", &laptop)?;
+                Fixture::secret_created(vec![approval.id()?], "secret_original100", &laptop)?;
+            let d = Fixture::secret_created(vec![common.id()?], "secret_laptop00100", &laptop)?;
             let e = Self::retime(
-                Fixture::secret_created(vec![common.id()?], "secret_phone0001", &phone)?,
+                Fixture::secret_created(vec![common.id()?], "secret_phone000100", &phone)?,
                 &phone,
                 phone_clock,
             )?;
-            let fa = Fixture::replacement_event(&laptop, &d.id()?, "secret_newaaaaaaa")?;
+            let fa = Fixture::replacement_event(&laptop, &d.id()?, "secret_newaaaaaaa0")?;
             let fb = Self::retime(
-                Fixture::replacement_event(&phone, &e.id()?, "secret_newbbbbbbb")?,
+                Fixture::replacement_event(&phone, &e.id()?, "secret_newbbbbbbb0")?,
                 &phone,
                 phone_clock,
             )?;
@@ -886,18 +886,18 @@ mod partial_visibility {
             assert_eq!(expected.live_secrets(&joined).len(), 4);
             let conflict = expected
                 .replacement_conflicts
-                .get(&Fixture::sid("secret_original1"))
+                .get(&Fixture::sid("secret_original100"))
                 .ok_or_else(|| anyhow::anyhow!("both edits must require resolution"))?;
             assert_eq!(conflict.candidates.len(), 2);
             assert!(
                 conflict
                     .candidates
-                    .contains(&(fa.id()?, Fixture::sid("secret_newaaaaaaa")))
+                    .contains(&(fa.id()?, Fixture::sid("secret_newaaaaaaa0")))
             );
             assert!(
                 conflict
                     .candidates
-                    .contains(&(fb.id()?, Fixture::sid("secret_newbbbbbbb")))
+                    .contains(&(fb.id()?, Fixture::sid("secret_newbbbbbbb0")))
             );
             let verify = |graph: EventGraph| -> EventResult<()> {
                 assert!(graph.pending_events().is_empty());
@@ -948,8 +948,8 @@ mod partial_visibility {
         assert_eq!(a.heads().len(), 2);
         // Ordinary writes acknowledge the same past independently. Neither
         // writer may silently choose a password just by covering both tips.
-        let first = Fixture::secret_created(a.heads(), "secret_after0001", &fork.laptop)?;
-        let second = Fixture::secret_created(b.heads(), "secret_after0002", &fork.phone)?;
+        let first = Fixture::secret_created(a.heads(), "secret_after000100", &fork.laptop)?;
+        let second = Fixture::secret_created(b.heads(), "secret_after000200", &fork.phone)?;
         let mut forged = first.clone();
         forged.body.parents.truncate(1);
         assert_eq!(forged.body.parents.len(), 1);

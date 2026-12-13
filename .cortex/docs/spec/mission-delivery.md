@@ -45,5 +45,8 @@ through bounded specialists, passes every required PR check, squash-merges into
 15. Delete the remote feature branch.
 16. Confirm upstream local cleanup completed for finished worker branches.
 
-Reviews and approvals are optional. The owning Prime may merge its own
-pull request. Required checks and known defects remain blocking.
+Pull request reviews and reviewer approvals are optional. The owning
+Prime may merge its own pull request. Required checks and known defects
+remain blocking. Before implementing or executing any fallback, stop,
+explain the failure, proposal and consequences, ask the user and
+[wait for explicit approval](../../CIRCUIT-BREAKER.md#fallbacks-require-explicit-user-approval).

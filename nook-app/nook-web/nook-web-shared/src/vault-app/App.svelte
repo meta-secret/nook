@@ -32,7 +32,7 @@
     ApplicationShellLayout,
   } from '$lib/app/shell-layout'
   import {
-    assess_identity_health,
+    assess_keyring_health,
     provider_carries_device_join,
     configured_vault_application_is_simple,
     configured_vault_application_is_sentinel,
@@ -100,18 +100,18 @@
   const extensionSetupOffer = new ExtensionSetupOfferModel(
     extensionSetupOfferSource,
   )
-  /** Day-2 health of the identity: a copy elsewhere, then a second device,
+  /** Day-2 health of the keyring: a copy elsewhere, then a second device,
    * then the browser extension where this app offers it. */
-  const identityHealth = $derived(
-    assess_identity_health(
+  const keyringHealth = $derived(
+    assess_keyring_health(
       vault.syncProviders.length,
       vault.syncProviders.filter((provider) =>
         provider_carries_device_join(provider),
       ).length,
-      vault.identityControl.deviceCount(vault.vaultMembers.length),
+      vault.keyringControl.deviceCount(vault.vaultMembers.length),
       vault.secretTotal,
       extensionInstallationFor(extensionSetupOffer.browser),
-      vault.identityControl.extensionMembership(),
+      vault.keyringControl.extensionMembership(),
     ),
   )
   $effect(() => {
@@ -175,7 +175,7 @@
     await unlockVault(request)
   }
 
-  /** A vault unlocked from its identity card: the same path, but this
+  /** A vault unlocked from its keyring card: the same path, but this
    * browser's key is unlocked on the card. */
   async function handleCardUnlock(): Promise<void> {
     const request: VaultUnlockRequest = {
@@ -487,7 +487,7 @@
     sentinelOnboardingPackage: routeCoordinator.sentinelOnboardingPackage,
     onUnlock: handleUnlock,
     onUnlockOnCard: handleCardUnlock,
-    identityHealth,
+    keyringHealth,
     onUseEnrollmentCode: handleUseEnrollmentCode,
     onAcceptSentinelOnboardingPackage: handleAcceptSentinelOnboarding,
     onSentinelUnlocked: () => {
@@ -510,7 +510,7 @@
   authenticatedWorkspaceProps={{
     vault,
     extensionSetupState: extensionSetupOffer.offer,
-    identityHealth,
+    keyringHealth,
     onExtensionOpenPanel: () => void extensionSetupOffer.openSidePanel(),
     onSettingsReconnect: handleSettingsReconnect,
     onEditorOpenChange: setSecretsAddOpen,

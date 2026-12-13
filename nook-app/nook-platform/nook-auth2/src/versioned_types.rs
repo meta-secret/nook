@@ -1,49 +1,57 @@
 //! Explicit inventory of independently versioned persisted objects owned by this crate.
 
+use crate::multi_device_api::VaultMetaRecord;
 use crate::{
-    DeviceSigningPublicKey, LocalIdentityKeyring, RecordTypeDeclaration, RecoveryStrength,
-    S3KeyPrefix, WrappedDeviceIdentity,
+    DeviceSigningPublicKey, KeyringDirectory, LocalKeyStore, RecordTypeDeclaration,
+    RecoveryStrength, S3KeyPrefix, SecretType, WrappedDeviceIdentity,
 };
 use nook_app_common::{Versioned, VersionedObject};
 
-impl Versioned for LocalIdentityKeyring {
-    const ID: &'static str = "local-identity-keyring";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for WrappedDeviceIdentity {
-    const ID: &'static str = "wrapped-device-identity";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for DeviceSigningPublicKey {
-    const ID: &'static str = "device-signing-public-key";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for RecoveryStrength {
-    const ID: &'static str = "recovery-strength";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for S3KeyPrefix {
-    const ID: &'static str = "s3-key-prefix";
-    const VERSION: &'static str = "1.0.0";
-}
-
+/// Only the current payload can be registered. The signed scalar has no descriptor.
+///
+/// ```compile_fail,E0271
+/// use nook_app_common::Versioned;
+/// use nook_auth2::RecordTypeDeclarationV1;
+/// let _ = RecordTypeDeclarationV1::descriptor();
+/// ```
+///
+/// The current declaration cannot be downgraded to the signed scalar.
+///
+/// ```compile_fail,E0277
+/// use nook_auth2::{RecordTypeDeclarationV1, RecordTypeDeclarationV2};
+/// let _: RecordTypeDeclarationV1 = RecordTypeDeclarationV2::Undeclared.into();
+/// ```
 pub struct VersionedTypes;
 
 impl VersionedTypes {
     #[must_use]
     pub fn all() -> Vec<VersionedObject> {
-        let mut objects = RecordTypeDeclaration::projection_versioned_types();
-        objects.extend([
-            LocalIdentityKeyring::descriptor(),
+        vec![
+            RecordTypeDeclaration::descriptor(),
+            SecretType::descriptor(),
+            VaultMetaRecord::descriptor(),
+            KeyringDirectory::descriptor(),
+            LocalKeyStore::descriptor(),
             WrappedDeviceIdentity::descriptor(),
             DeviceSigningPublicKey::descriptor(),
             RecoveryStrength::descriptor(),
             S3KeyPrefix::descriptor(),
-        ]);
-        objects
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsify::Tsify;
+
+    #[test]
+    fn concrete_rust_revisions_keep_the_public_wire_names() {
+        assert!(
+            DeviceSigningPublicKey::DECL.contains("export type DeviceSigningPublicKey = string;")
+        );
+        assert!(RecoveryStrength::DECL.contains("export type RecoveryStrength ="));
+        assert!(S3KeyPrefix::DECL.contains("export type S3KeyPrefix ="));
+        assert!(SecretType::DECL.contains("export type SecretTypeWire ="));
     }
 }

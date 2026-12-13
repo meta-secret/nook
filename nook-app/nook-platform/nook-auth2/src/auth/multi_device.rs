@@ -9,16 +9,14 @@ mod compressed_json;
 mod join;
 mod key_actions;
 mod roster;
-#[path = "multi_device_secret_sharing.rs"]
-mod secret_sharing;
 mod sentinel;
 mod state;
 
 pub(super) use compressed_json::DeflatedJson;
 pub use state::*;
 
-pub use access::{ConnectAccessStatus, DeviceJoinStatus, SelfRosterSync};
-pub use join::{DeviceEnrollment, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance};
+pub use access::{ConnectAccessStatus, DeviceJoinStatus};
+pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance};
 pub use key_actions::{AuthRecordIssuance, VaultRecordView};
 
 pub use sentinel::{
@@ -42,7 +40,7 @@ pub struct AuthEnvelopes {
 #[cfg(test)]
 mod fixtures {
     use super::*;
-    use crate::RecordTypeDeclaration;
+    use crate::RecordTypeDeclarationV1;
     use std::io;
 
     pub(super) struct EnrollmentFixture<'a> {
@@ -50,17 +48,15 @@ mod fixtures {
     }
 
     pub(super) struct PendingEnrollment<'a> {
-        pub(super) approver: &'a DeviceIdentity,
+        pub(super) approver: &'a AppKey,
         pub(super) records: Vec<StoredSecretRecord>,
-        pub(super) joiner: &'a DeviceIdentity,
+        pub(super) joiner: &'a AppKey,
     }
 
     impl EnrollmentFixture<'_> {
         pub(super) const ENROLLED_AT: &'static str = "2026-06-21T00:00:00Z";
-        pub(super) fn genesis_vault(
-            &self,
-        ) -> anyhow::Result<(DeviceIdentity, Vec<StoredSecretRecord>)> {
-            let genesis = DeviceIdentity::generate()?;
+        pub(super) fn genesis_vault(&self) -> anyhow::Result<(AppKey, Vec<StoredSecretRecord>)> {
+            let genesis = AppKey::generate()?;
             let mut records =
                 vec![genesis.auth_record(&self.keys.secrets_key, &self.keys.members_key)?];
             records.extend(VaultMember::genesis_members_records(
@@ -84,7 +80,7 @@ mod fixtures {
             } = request;
             let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
                 records: &records,
-                device_id: joiner.device_id(),
+                device_id: joiner.app_id(),
             })? {
                 DeviceJoinStatus::Pending(join) => join,
                 DeviceJoinStatus::NotRequested => {
@@ -117,7 +113,7 @@ mod fixtures {
         pub(super) fn stored(self) -> StoredSecretRecord {
             StoredSecretRecord {
                 key: SecretId::from_vault_record(self.id),
-                secret_type: RecordTypeDeclaration::Secret(SecretType::Login),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted(self.value.to_owned()),
             }
         }
@@ -131,6 +127,7 @@ mod tests {
 
     use super::*;
     use crate::DeviceSigningPublicKey;
+    use crate::errors::{MultiDeviceError, VaultCryptoError};
 
     #[test]
     fn genesis_device_can_decrypt_vault_keys() -> anyhow::Result<()> {
@@ -152,8 +149,15 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
 
-        let joiner = DeviceIdentity::generate()?;
-        records.push(JoinRequestIssuance::new(&joiner, EnrollmentFixture::ENROLLED_AT).issue()?);
+        let joiner = AppKey::generate()?;
+        records.push(
+            JoinRequestIssuance::with_signing_key(
+                &joiner,
+                EnrollmentFixture::ENROLLED_AT,
+                &crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        );
 
         records = EnrollmentFixture { keys: &keys }.approve_pending_join(PendingEnrollment {
             approver: &genesis,
@@ -169,14 +173,22 @@ mod tests {
             VaultRecordView::new(&records).members_key(&joiner)?,
             keys.members_key
         );
-        assert_eq!(
-            VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+        assert!(matches!(
+            VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
                 records: &records,
-                members_key: &keys.members_key
-            })?
-            .len(),
-            2
-        );
+                device_id: joiner.app_id(),
+            })?,
+            DeviceJoinStatus::NotRequested
+        ));
+        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+            records: &records,
+            members_key: &keys.members_key,
+        })?;
+        assert_eq!(roster.len(), 2);
+        for member in [&genesis, &joiner] {
+            assert!(roster.iter().any(|entry| entry.auth_id == member.auth_id()
+                && entry.public_key == member.public_key()));
+        }
         Ok(())
     }
 
@@ -185,15 +197,15 @@ mod tests {
     {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = DeviceIdentity::generate()?;
-        let sentinel_participant = DeviceIdentity::generate()?;
-        let sentinel_record = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let joiner = AppKey::generate()?;
+        let sentinel_participant = AppKey::generate()?;
+        let sentinel_record = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[genesis.clone(), sentinel_participant.clone()],
                 threshold: 2.into(),
             },
         )?
+        .1
         .pop()
         .ok_or_else(|| io::Error::other("sentinel share record must exist"))?;
         let join_record = JoinRequestIssuance::with_signing_key(
@@ -203,7 +215,7 @@ mod tests {
         )
         .issue()?;
         let user_secret = LoginRecord {
-            id: "secret_login001",
+            id: "secret_login001abc",
             value: "encrypted-user-secret",
         }
         .stored();
@@ -220,7 +232,7 @@ mod tests {
         assert_eq!(
             state
                 .joins
-                .get(joiner.device_id())
+                .get(joiner.app_id())
                 .ok_or_else(|| io::Error::other("joining member must exist"))?
                 .signing_public_key
                 .as_str(),
@@ -237,7 +249,7 @@ mod tests {
         state.remove_key(user_secret.key.as_str());
         state.remove_key(genesis.auth_id().as_str());
         state.remove_key(&genesis.auth_id().member_record_key());
-        state.remove_key(joiner.device_id().as_str());
+        state.remove_key(joiner.app_id().as_str());
         state.remove_key(sentinel_record.key.as_str());
         assert!(state.is_empty());
 
@@ -255,20 +267,30 @@ mod tests {
         ));
 
         let mut invalid_sentinel = sentinel_record;
-        invalid_sentinel.value = StoredRecordPayload::from_trusted(
-            invalid_sentinel
-                .value
-                .as_str()
-                .replacen("\"version\":1", "\"version\":3", 1),
+        let mut share: serde_json::Value = serde_json::from_str(invalid_sentinel.value.as_str())?;
+        let version = share
+            .get_mut("version")
+            .ok_or_else(|| anyhow::anyhow!("missing share version"))?;
+        assert_eq!(
+            *version,
+            serde_json::to_value(SentinelShareVersion::CURRENT)?
         );
+        *version = serde_json::json!(1);
+        invalid_sentinel.value = StoredRecordPayload::from_trusted(serde_json::to_string(&share)?);
         let before = state.clone();
-        assert!((&invalid_sentinel).classify().is_err());
-        match state.apply_record(&invalid_sentinel) {
-            Err(_) => {}
-            Ok(()) => return Err(anyhow::anyhow!("invalid share must be rejected")),
-        }
+        assert!(matches!(
+            (&invalid_sentinel).classify(),
+            Err(MultiDeviceError::SentinelShareJson(_))
+        ));
+        assert!(matches!(
+            state.apply_record(&invalid_sentinel),
+            Err(MultiDeviceError::SentinelShareJson(_))
+        ));
         assert_eq!(state, before);
-        assert!(VaultMetaState::from_stored_records(&[invalid_sentinel]).is_err());
+        assert!(matches!(
+            VaultMetaState::from_stored_records(&[invalid_sentinel]),
+            Err(MultiDeviceError::SentinelShareJson(_))
+        ));
         Ok(())
     }
 
@@ -278,28 +300,41 @@ mod tests {
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
         records.push(
             LoginRecord {
-                id: "secret_api001",
+                id: "secret_api001abcde",
                 value: "encrypted-user-secret",
             }
             .stored(),
         );
 
-        let stale_joiner = DeviceIdentity::generate()?;
-        records.push(JoinRequestIssuance::new(&stale_joiner, "2026-06-20T00:00:00Z").issue()?);
+        let stale_joiner = AppKey::generate()?;
+        records.push(
+            JoinRequestIssuance::with_signing_key(
+                &stale_joiner,
+                "2026-06-20T00:00:00Z",
+                &crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        );
         let mut state = VaultMetaState::from_stored_records(&records)?;
 
-        let fresh_joiner = DeviceIdentity::generate()?;
-        let fresh_records =
-            vec![JoinRequestIssuance::new(&fresh_joiner, EnrollmentFixture::ENROLLED_AT).issue()?];
+        let fresh_joiner = AppKey::generate()?;
+        let fresh_records = vec![
+            JoinRequestIssuance::with_signing_key(
+                &fresh_joiner,
+                EnrollmentFixture::ENROLLED_AT,
+                &crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        ];
         state.replace_join_records(&fresh_records)?;
 
         assert_eq!(state.secrets.len(), 1);
         assert_eq!(state.auth.len(), 1);
         assert_eq!(state.members.len(), 1);
-        assert!(!state.joins.contains_key(stale_joiner.device_id()));
+        assert!(!state.joins.contains_key(stale_joiner.app_id()));
         assert_eq!(
             state.joins.keys().collect::<Vec<_>>(),
-            vec![fresh_joiner.device_id()]
+            vec![fresh_joiner.app_id()]
         );
         assert_eq!(
             VaultRecordView::new(&state.to_stored_records()).secrets_key(&genesis)?,
@@ -309,31 +344,21 @@ mod tests {
     }
 
     #[test]
-    fn approve_join_falls_back_to_approver_when_roster_is_missing() -> anyhow::Result<()> {
+    fn approve_join_rejects_missing_and_undecryptable_rosters() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let genesis = DeviceIdentity::generate()?;
-        let joiner = DeviceIdentity::generate()?;
-        let wrong_members_key = SymmetricKey::generate_for_vault()?;
-        let corrupt_member_record =
-            VaultMember::build_members_records(BuildMembersRecordsRequest {
-                roster: vec![VaultMember::member_from_identity(
-                    MemberFromIdentityRequest {
-                        identity: &genesis,
-                        enrolled_at: EnrollmentFixture::ENROLLED_AT,
-                    },
-                )],
-                members_key: &wrong_members_key,
-            })?
-            .into_iter()
-            .next()
-            .ok_or_else(|| io::Error::other("member record must exist"))?;
-        let records = vec![
-            JoinRequestIssuance::new(&joiner, EnrollmentFixture::ENROLLED_AT).issue()?,
-            corrupt_member_record,
+        let genesis = AppKey::generate()?;
+        let joiner = AppKey::generate()?;
+        let mut records = vec![
+            JoinRequestIssuance::with_signing_key(
+                &joiner,
+                EnrollmentFixture::ENROLLED_AT,
+                &DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
         ];
         let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
             records: &records,
-            device_id: joiner.device_id(),
+            device_id: joiner.app_id(),
         })? {
             DeviceJoinStatus::Pending(join) => join,
             DeviceJoinStatus::NotRequested => {
@@ -341,37 +366,37 @@ mod tests {
             }
         };
 
-        let (auth_record, join_key, member_records) = JoinRequestApproval::new(
-            &keys.secrets_key,
-            &keys.members_key,
-            join,
-            &genesis,
-            &records,
-        )
-        .approve()?;
-        let mut approved_records = vec![auth_record];
-        approved_records.extend(member_records);
+        assert!(matches!(
+            JoinRequestApproval::new(
+                &keys.secrets_key,
+                &keys.members_key,
+                join.clone(),
+                &genesis,
+                &records
+            )
+            .approve(),
+            Err(MultiDeviceError::KeyringEnrollmentRequired)
+        ));
 
-        assert_eq!(join_key, joiner.device_id().to_string());
-        assert_eq!(
-            VaultRecordView::new(&approved_records).secrets_key(&joiner)?,
-            keys.secrets_key
-        );
-        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: &approved_records,
-            members_key: &keys.members_key,
-        })?;
-        assert_eq!(roster.len(), 2);
-        assert!(
-            roster
-                .iter()
-                .any(|member| member.auth_id == genesis.auth_id())
-        );
-        assert!(
-            roster
-                .iter()
-                .any(|member| member.auth_id == joiner.auth_id())
-        );
+        let wrong_members_key = SymmetricKey::generate_for_vault()?;
+        records.extend(VaultMember::genesis_members_records(
+            GenesisMembersRecordsRequest {
+                identity: &genesis,
+                members_key: &wrong_members_key,
+                enrolled_at: EnrollmentFixture::ENROLLED_AT,
+            },
+        )?);
+        assert!(matches!(
+            JoinRequestApproval::new(
+                &keys.secrets_key,
+                &keys.members_key,
+                join,
+                &genesis,
+                &records
+            )
+            .approve(),
+            Err(MultiDeviceError::VaultCrypto(VaultCryptoError::Decrypt(_)))
+        ));
         Ok(())
     }
 }
@@ -383,13 +408,11 @@ pub use roster::{
 };
 
 pub use access::{
-    AssessConnectAccessRequest, DeviceIsEnrolledRequest, EnsureSelfInRosterRequest,
-    PendingJoinForDeviceRequest,
+    AssessConnectAccessRequest, DeviceIsEnrolledRequest, PendingJoinForDeviceRequest,
 };
 
 pub use roster::RosterAddMemberRequest;
 
 pub use sentinel::{
-    CreateSentinelRootShareRecordsForRecipientsRequest,
-    CreateSentinelShareRecordsForRecipientsRequest, CreateSentinelShareRecordsRequest,
+    CreateSentinelRootShareRecordsForRecipientsRequest, CreateSentinelRootShareRecordsRequest,
 };

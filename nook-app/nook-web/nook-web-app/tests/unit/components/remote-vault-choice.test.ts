@@ -1,3 +1,4 @@
+import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { ok } from 'neverthrow'
@@ -6,9 +7,9 @@ import initNookWasm, {
   NookVaultManager,
   DeviceProtectionStatus,
   type CredentialCheckReport,
-  type FilingIdentity,
-  type NookIdentityAdded,
-  type ProviderIdentityJoin,
+  type FilingKeyring,
+  type NookKeyringAdded,
+  type ProviderKeyringJoin,
   type ProviderVaultSummary,
 } from '$app-wasm'
 import { AccessCheckActions } from '$lib/vault/access-check'
@@ -17,16 +18,16 @@ import {
   DeviceProtectionActionOutcome,
 } from '$lib/vault/device-protection.svelte'
 import {
-  IdentityPlanActions,
-  IdentityPlanOutcomeKind,
-} from '$lib/vault/identity-plan-actions'
+  KeyringPlanActions,
+  KeyringPlanOutcomeKind,
+} from '$lib/vault/keyring-plan-actions'
 import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
-import { IdentityRunKind } from '$lib/components/provider-vaults/identity-plan.svelte'
+import { KeyringRunKind } from '$lib/components/provider-vaults/keyring-plan.svelte'
 import {
-  IdentityJoinWaitKind,
+  KeyringJoinWaitKind,
   KeyringRecoveryKind,
-} from '$lib/vault/identity-join-wait'
-import { IdentityPages } from '$lib/vault/identity-pages'
+} from '$lib/vault/keyring-join-wait'
+import { KeyringPages } from '$lib/vault/keyring-pages'
 import { FirstRunActions, ProviderFolderBinding } from '$lib/vault/first-run'
 import {
   RemoteVaultChoices,
@@ -42,16 +43,16 @@ beforeAll(async () => {
 
 afterEach(() => vi.restoreAllMocks())
 
-const family: FilingIdentity = {
-  identityId: 'idn_familyident',
+const family: FilingKeyring = {
+  keyringId: 'idn_familyident',
   shortId: 'familyid',
   name: { state: 'unknown' },
   words: ['ripple', 'canvas', 'orbit'],
   log: { state: 'absent' },
 }
 
-const stranger: FilingIdentity = {
-  identityId: 'idn_strangerabc',
+const stranger: FilingKeyring = {
+  keyringId: 'idn_strangerabc',
   shortId: 'stranger',
   name: { state: 'unknown' },
   words: ['amber', 'falcon', 'tide'],
@@ -59,7 +60,7 @@ const stranger: FilingIdentity = {
 }
 
 /** The stranger, with its log telling where this browser's join stands. */
-function strangerWhoseJoinIs(join: ProviderIdentityJoin): FilingIdentity {
+function strangerWhoseJoinIs(join: ProviderKeyringJoin): FilingKeyring {
   return {
     ...stranger,
     log: {
@@ -74,15 +75,15 @@ function strangerWhoseJoinIs(join: ProviderIdentityJoin): FilingIdentity {
   }
 }
 
-/** One recoverable vault filed under one identity. */
-type ChoiceRequest = { storeId: string; identity: FilingIdentity }
+/** One recoverable vault filed under one keyring. */
+type ChoiceRequest = { storeId: string; keyring: FilingKeyring }
 
-function choice({ storeId, identity }: ChoiceRequest): ProviderVaultSummary {
+function choice({ storeId, keyring }: ChoiceRequest): ProviderVaultSummary {
   return {
     storeId,
     shortId: storeId.slice('store_'.length, 'store_'.length + 8),
     name: { state: 'unknown' },
-    identity,
+    keyring,
     created: { state: 'unreported' },
     lastActivity: { state: 'unreported' },
     eventCount: 3,
@@ -92,14 +93,14 @@ function choice({ storeId, identity }: ChoiceRequest): ProviderVaultSummary {
 
 function renderChoice(
   vaults: ProviderVaultSummary[],
-  identities: FilingIdentity[] = [],
+  keyrings: FilingKeyring[] = [],
 ) {
   const vault = VaultStateTestFixture.create()
   const choices: RemoteVaultChoiceList = {
     vaults,
-    identities: identities.map((identity) => ({
-      identity,
-      details: { devices: { state: 'Unavailable' }, vaults: [] },
+    keyrings: keyrings.map((keyring) => ({
+      keyring,
+      details: KeyringDetailsFixture.unavailable(),
     })),
   }
   vault.remoteVaultChoices = new RemoteVaultChoices(choices)
@@ -113,34 +114,35 @@ function renderChoice(
 /** One card from a listing, which may be missing. */
 type ListedCard = ReturnType<HTMLElement[]['at']>
 
-/** The decisions an identity card offers, in order. */
+/** The decisions a keyring card offers, in order. */
 function decisionsOf(card: ListedCard): string[] {
-  if (!card) throw new Error('no identity card')
+  if (!card) throw new Error('no keyring card')
   return Array.from(
     card.querySelectorAll<HTMLElement>(
-      '[data-testid="provider-identity-decision"]',
+      '[data-testid="provider-keyring-decision"]',
     ),
   ).map((button) => String(button.dataset.decision))
 }
 
 const familyVault: ChoiceRequest = {
   storeId: 'store_familyvault',
-  identity: family,
+  keyring: family,
 }
 const strangerVault: ChoiceRequest = {
   storeId: 'store_othervault1',
-  identity: stranger,
+  keyring: stranger,
 }
 
 describe('Recovery vault choice', () => {
-  test('vaults are grouped by identity, and a found passkey opens its whole identity', async () => {
+  test('vaults are grouped by keyring, and a found passkey opens its whole keyring', async () => {
     const report: CredentialCheckReport = {
       credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
-      identities: [
+      keyrings: [
         {
-          identityId: family.identityId,
+          keyringId: family.keyringId,
           words: family.words,
           name: { state: 'named', name: 'Family' },
+          devices: KeyringDetailsFixture.unlocked(),
           outcome: 'opens',
           vaults: [
             {
@@ -154,9 +156,10 @@ describe('Recovery vault choice', () => {
           ],
         },
         {
-          identityId: stranger.identityId,
+          keyringId: stranger.keyringId,
           words: stranger.words,
           name: { state: 'unknown' },
+          devices: { state: 'Locked' },
           outcome: 'doesNotOpen',
           vaults: [
             {
@@ -171,21 +174,25 @@ describe('Recovery vault choice', () => {
     const check = vi
       .spyOn(AccessCheckActions.prototype, 'checkKeyring')
       .mockResolvedValue(ok(report))
-    const { view } = renderChoice([choice(familyVault), choice(strangerVault)])
+    const listed = { ...family, log: strangerWhoseJoinIs('notAsked').log }
+    const { view } = renderChoice(
+      [{ ...choice(familyVault), keyring: listed }, choice(strangerVault)],
+      [listed],
+    )
 
     expect(
       view
-        .getAllByTestId('provider-identity')
+        .getAllByTestId('provider-keyring')
         .map((card) => card.dataset.standing),
     ).toEqual(['unchecked', 'unchecked'])
-    const [whichPasskey] = view.getAllByTestId('provider-identity-find-passkey')
+    const [whichPasskey] = view.getAllByTestId('provider-keyring-find-passkey')
     if (!whichPasskey) throw new Error('no passkey check offered')
     await fireEvent.click(whichPasskey)
 
     await vi.waitFor(() =>
       expect(
         view
-          .getAllByTestId('provider-identity')
+          .getAllByTestId('provider-keyring')
           .map((card) => card.dataset.standing),
       ).toEqual(['openedByPasskey', 'notOpened']),
     )
@@ -193,28 +200,69 @@ describe('Recovery vault choice', () => {
     expect(check).toHaveBeenCalledWith({
       kind: 'currentProvider',
     })
-    const [familyCard, strangerCard] = view.getAllByTestId('provider-identity')
+    const [familyCard, strangerCard] = view.getAllByTestId('provider-keyring')
     expect(familyCard?.textContent).toContain('Family')
+    expect(familyCard?.textContent).toContain('Office laptop')
+    expect(strangerCard?.textContent).not.toContain('Office laptop')
     expect(decisionsOf(familyCard)).toEqual(['addToBrowser'])
-    // The identity no passkey opened can only be asked to let this browser in.
+    // The keyring no passkey opened can only be asked to let this browser in.
     expect(decisionsOf(strangerCard)).toEqual(['askToJoin'])
 
     // A second selection replaces the first match and its Open action.
     const neither: CredentialCheckReport = {
       credential: { fingerprint: 'passkey_ffffffffffffffff' },
-      identities: report.identities.map((identity) => ({
-        ...identity,
+      keyrings: report.keyrings.map((keyring) => ({
+        ...keyring,
         name: { state: 'unknown' },
+        devices: { state: 'Locked' },
         outcome: 'doesNotOpen',
         vaults: [],
       })),
     }
     check.mockResolvedValueOnce(ok(neither))
-    await fireEvent.click(view.getByTestId('provider-identity-find-passkey'))
+    await fireEvent.click(view.getByTestId('provider-keyring-find-passkey'))
     await vi.waitFor(() =>
       expect(familyCard?.dataset.standing).toBe('notOpened'),
     )
     expect(decisionsOf(familyCard)).toEqual(['askToJoin'])
+    expect(familyCard?.textContent).not.toContain('Office laptop')
+  })
+
+  test('a late passkey result cannot restore members after the keyring locks', async () => {
+    const listed = strangerWhoseJoinIs('notAsked')
+    const { view, vault } = renderChoice([], [listed])
+    const report: CredentialCheckReport = {
+      credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
+      keyrings: [
+        {
+          keyringId: listed.keyringId,
+          words: listed.words,
+          name: listed.name,
+          devices: KeyringDetailsFixture.unlocked(),
+          outcome: 'opens',
+          vaults: [],
+        },
+      ],
+    }
+    let complete = () => {}
+    const paused = new Promise<void>((resume) => {
+      complete = resume
+    })
+    const checking = vi
+      .spyOn(AccessCheckActions.prototype, 'checkKeyring')
+      .mockReturnValue(paused.then(() => ok(report)))
+    const card = view.getByTestId('provider-keyring')
+    await fireEvent.click(view.getByTestId('provider-keyring-find-passkey'))
+    expect(checking).toHaveBeenCalledOnce()
+    vault.keyringControl.forgetKeyring()
+    complete()
+    await vi.waitFor(() =>
+      expect(
+        view.getByTestId('provider-keyring-find-passkey').matches(':disabled'),
+      ).toBe(false),
+    )
+    expect(card.textContent).not.toContain('Office laptop')
+    expect(card.dataset.standing).toBe('unchecked')
   })
 
   test('guided backup Back leaves words for the same inventory before returning to service settings', async () => {
@@ -224,13 +272,13 @@ describe('Recovery vault choice', () => {
     const draft = vault.providerDraft
     const join = {
       source: { kind: 'currentProvider' as const },
-      identityId: 'family',
+      keyringId: 'family',
       label: 'Family',
     }
     vault.keyringRecovery = { kind: KeyringRecoveryKind.Words, join }
-    vault.identityControl.recoveryDecision = {
-      kind: IdentityRunKind.Running,
-      pick: { identityId: join.identityId, decision: 'recoverWithPassphrase' },
+    vault.keyringControl.recoveryDecision = {
+      kind: KeyringRunKind.Running,
+      pick: { keyringId: join.keyringId, decision: 'recoverWithPassphrase' },
     }
     const exit = vi.fn()
     const navigation = render(GuidedBackupBack, {
@@ -242,7 +290,7 @@ describe('Recovery vault choice', () => {
     })
     const back = navigation.getByTestId('cancel-provider-setup')
     expect(back.matches(':disabled')).toBe(true)
-    vault.identityControl.recoveryDecision = { kind: IdentityRunKind.Idle }
+    vault.keyringControl.recoveryDecision = { kind: KeyringRunKind.Idle }
     await vi.waitFor(() => expect(back.matches(':disabled')).toBe(false))
     await fireEvent.click(back)
     expect(vault.keyringRecovery.kind).toBe(KeyringRecoveryKind.None)
@@ -258,21 +306,22 @@ describe('Recovery vault choice', () => {
   test('a keyring that owns no vault is listed with its ways in', () => {
     const { view } = renderChoice([], [strangerWhoseJoinIs('notAsked')])
 
-    const [card] = view.getAllByTestId('provider-identity')
+    const [card] = view.getAllByTestId('provider-keyring')
     expect(card?.dataset.storeIds).toBe('')
     expect(decisionsOf(card)).toEqual(['addToBrowser', 'askToJoin'])
   })
 
-  test.each(['inUse', 'besideIdentityInUse'] as const)(
+  test.each(['inUse', 'besideKeyringInUse'] as const)(
     'a keyring opened after a single passkey selection keeps the provider (%s)',
     async (selection) => {
       const report: CredentialCheckReport = {
         credential: { fingerprint: 'passkey_a1b2c3d4e5f60708' },
-        identities: [
+        keyrings: [
           {
-            identityId: family.identityId,
+            keyringId: family.keyringId,
             words: family.words,
             name: { state: 'named', name: 'Family' },
+            devices: { state: 'Locked' },
             outcome: 'opens',
             vaults: [
               {
@@ -289,12 +338,12 @@ describe('Recovery vault choice', () => {
         choice(strangerVault),
       ])
       const manager = new NookVaultManager()
-      const addedFamily: NookIdentityAdded = {
-        identityId: family.identityId,
+      const addedFamily: NookKeyringAdded = {
+        keyringId: family.keyringId,
         selection,
       }
       const beside = vi
-        .spyOn(IdentityPages.prototype, 'keyringAddedBeside')
+        .spyOn(KeyringPages.prototype, 'keyringAddedBeside')
         .mockResolvedValue()
       const check = vi
         .spyOn(manager, 'check_keyring_passkey')
@@ -302,7 +351,7 @@ describe('Recovery vault choice', () => {
       const clear = vi
         .spyOn(manager, 'clear_keyring_passkey_check')
         .mockImplementation(() => {})
-      const promptAgain = vi.spyOn(manager, 'add_identity_with_passkey')
+      const promptAgain = vi.spyOn(manager, 'add_keyring_with_passkey')
       vi.spyOn(manager, 'device_protection_status').mockResolvedValue(
         DeviceProtectionStatus.Unlocked,
       )
@@ -315,13 +364,13 @@ describe('Recovery vault choice', () => {
         .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
         .mockResolvedValue(true)
       const [whichPasskey] = view.getAllByTestId(
-        'provider-identity-find-passkey',
+        'provider-keyring-find-passkey',
       )
       if (!whichPasskey) throw new Error('no passkey check offered')
       await fireEvent.click(whichPasskey)
       const recover = await vi.waitFor(() => {
         const button = view
-          .getAllByTestId('provider-identity-decision')
+          .getAllByTestId('provider-keyring-decision')
           .find((each) => each.dataset.decision === 'addToBrowser')
         if (!button) throw new Error('no recovery offered')
         return button
@@ -341,10 +390,10 @@ describe('Recovery vault choice', () => {
           )
           expect(vault.deviceProtectionReady).toBe(true)
           break
-        case 'besideIdentityInUse':
+        case 'besideKeyringInUse':
           await vi.waitFor(() =>
             expect(beside).toHaveBeenCalledWith({
-              identityId: family.identityId,
+              keyringId: family.keyringId,
               label: 'Family',
             }),
           )
@@ -354,7 +403,7 @@ describe('Recovery vault choice', () => {
       }
       expect(added).toHaveBeenCalledExactlyOnceWith(
         { kind: 'currentProvider' },
-        family.identityId,
+        family.keyringId,
       )
       expect(check).toHaveBeenCalledOnce()
       expect(promptAgain).not.toHaveBeenCalled()
@@ -367,13 +416,13 @@ describe('Recovery vault choice', () => {
   test('asking to join with no protected key queues the join for the device protection gate', async () => {
     const { view, vault, onApplied } = renderChoice([choice(strangerVault)])
     const ask = view
-      .getAllByTestId('provider-identity-decision')
+      .getAllByTestId('provider-keyring-decision')
       .find((button) => button.dataset.decision === 'askToJoin')
     if (!ask) throw new Error('no join offered')
     await fireEvent.click(ask)
 
     await vi.waitFor(() =>
-      expect(vault.identityJoin.kind).toBe(IdentityJoinWaitKind.Device),
+      expect(vault.keyringJoin.kind).toBe(KeyringJoinWaitKind.Device),
     )
     expect(view.getByTestId('passkey-auth-overlay')).toBeTruthy()
     // Nothing is recovered yet: the join asks once a key exists.
@@ -391,12 +440,12 @@ describe('Recovery vault choice', () => {
       const draft = makeDraft()
       vault.stageProviderDraft(draft)
       const ask = view
-        .getAllByTestId('provider-identity-decision')
+        .getAllByTestId('provider-keyring-decision')
         .find((button) => button.dataset.decision === 'askToJoin')
       if (!ask) throw new Error('no join offered')
       await fireEvent.click(ask)
       await vi.waitFor(() =>
-        expect(vault.identityJoin).toMatchObject({
+        expect(vault.keyringJoin).toMatchObject({
           join: {
             source: { kind: 'remote', source: { kind } },
             guidedDraft: draft,
@@ -413,7 +462,7 @@ describe('Recovery vault choice', () => {
       .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
       .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
     const ask = view
-      .getAllByTestId('provider-identity-decision')
+      .getAllByTestId('provider-keyring-decision')
       .find((button) => button.dataset.decision === 'askToJoin')
     if (!ask) throw new Error('no join offered')
     await fireEvent.click(ask)
@@ -421,27 +470,26 @@ describe('Recovery vault choice', () => {
       await view.findByTestId('device-protection-unlock-btn'),
     )
     expect(unlock).toHaveBeenCalledExactlyOnceWith({ initializeSession: false })
-    expect(vault.identityJoin.kind).toBe(IdentityJoinWaitKind.Device)
+    expect(vault.keyringJoin.kind).toBe(KeyringJoinWaitKind.Device)
   })
 
   test.each([
     DeviceProtectionStatus.Unlocked,
-    DeviceProtectionStatus.Pin,
     DeviceProtectionStatus.Passkey,
   ] as const)(
     'a known member opens using its existing device protection (%s)',
     async (protection) => {
-      const identity = strangerWhoseJoinIs('notAsked')
-      if (identity.log.state !== 'read') throw new Error('expected keyring log')
+      const keyring = strangerWhoseJoinIs('notAsked')
+      if (keyring.log.state !== 'read') throw new Error('expected keyring log')
       const member = {
-        ...identity,
-        log: { ...identity.log, thisBrowser: true },
+        ...keyring,
+        log: { ...keyring.log, thisBrowser: true },
       }
       const { view, vault } = renderChoice([], [member])
       vault.deviceProtectionStatus = protection
       const run = vi
-        .spyOn(IdentityPlanActions.prototype, 'run')
-        .mockResolvedValue(ok({ kind: IdentityPlanOutcomeKind.Applied }))
+        .spyOn(KeyringPlanActions.prototype, 'run')
+        .mockResolvedValue(ok({ kind: KeyringPlanOutcomeKind.Applied }))
       const keep = vi
         .spyOn(FirstRunActions.prototype, 'connectRecoveredKeyring')
         .mockResolvedValue(true)
@@ -449,37 +497,20 @@ describe('Recovery vault choice', () => {
         vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
         return Promise.resolve(DeviceProtectionActionOutcome.Ready)
       }
-      const pin = vi
-        .spyOn(DeviceProtectionActions.prototype, 'unlockPinDeviceProtection')
-        .mockImplementation(unlock)
       const passkey = vi
         .spyOn(DeviceProtectionActions.prototype, 'unlockDeviceProtection')
         .mockImplementation(unlock)
 
-      const open = view.getByTestId('provider-identity-decision')
+      const open = view.getByTestId('provider-keyring-decision')
       await fireEvent.click(open)
-      if (protection !== DeviceProtectionStatus.Unlocked) {
-        expect(run).not.toHaveBeenCalled()
-        await fireEvent.click(view.getByTestId('passkey-auth-overlay-dismiss'))
-        expect(run).not.toHaveBeenCalled()
-        await fireEvent.click(open)
-      }
       switch (protection) {
-        case DeviceProtectionStatus.Pin:
-          await fireEvent.input(
-            view.getByTestId('device-protection-pin-unlock-input'),
-            { target: { value: '123456' } },
-          )
-          await fireEvent.click(
-            view.getByTestId('device-protection-pin-unlock-btn'),
-          )
-          expect(pin).toHaveBeenCalledWith({
-            pin: '123456',
-            initializeSession: false,
-          })
-          expect(passkey).not.toHaveBeenCalled()
-          break
         case DeviceProtectionStatus.Passkey:
+          expect(run).not.toHaveBeenCalled()
+          await fireEvent.click(
+            view.getByTestId('passkey-auth-overlay-dismiss'),
+          )
+          expect(run).not.toHaveBeenCalled()
+          await fireEvent.click(open)
           await fireEvent.click(
             view.getByTestId('device-protection-unlock-btn'),
           )
@@ -488,7 +519,6 @@ describe('Recovery vault choice', () => {
         case DeviceProtectionStatus.Unlocked:
           expect(view.queryAllByTestId('passkey-auth-overlay')).toHaveLength(0)
           expect(passkey).not.toHaveBeenCalled()
-          expect(pin).not.toHaveBeenCalled()
       }
       await vi.waitFor(() =>
         expect(keep).toHaveBeenCalledWith(ProviderFolderBinding.Named),
@@ -503,12 +533,12 @@ describe('Recovery vault choice', () => {
       const { view, vault } = renderChoice([
         choice({
           storeId: 'store_othervault1',
-          identity: strangerWhoseJoinIs('approved'),
+          keyring: strangerWhoseJoinIs('approved'),
         }),
       ])
       vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-      vi.spyOn(IdentityPlanActions.prototype, 'run').mockResolvedValue(
-        ok({ kind: IdentityPlanOutcomeKind.Applied }),
+      vi.spyOn(KeyringPlanActions.prototype, 'run').mockResolvedValue(
+        ok({ kind: KeyringPlanOutcomeKind.Applied }),
       )
       let finishSave: (result: boolean) => void = () => {}
       const keep = vi
@@ -519,11 +549,11 @@ describe('Recovery vault choice', () => {
               finishSave = resolve
             }),
         )
-      await fireEvent.click(view.getByTestId('provider-identity-decision'))
+      await fireEvent.click(view.getByTestId('provider-keyring-decision'))
       await vi.waitFor(() => expect(keep).toHaveBeenCalledOnce())
-      expect(vault.identityControl.busy).toBe(true)
+      expect(vault.keyringControl.busy).toBe(true)
       finishSave(saved)
-      await vi.waitFor(() => expect(vault.identityControl.busy).toBe(false))
+      await vi.waitFor(() => expect(vault.keyringControl.busy).toBe(false))
     },
   )
 
@@ -531,32 +561,30 @@ describe('Recovery vault choice', () => {
     const { view } = renderChoice([
       choice({
         storeId: 'store_othervault1',
-        identity: strangerWhoseJoinIs('requested'),
+        keyring: strangerWhoseJoinIs('requested'),
       }),
     ])
-    const [requested] = view.getAllByTestId('provider-identity')
+    const [requested] = view.getAllByTestId('provider-keyring')
     expect(requested?.dataset.standing).toBe('joinRequested')
     expect(decisionsOf(requested)).toEqual([])
 
     const denied = renderChoice([
       choice({
         storeId: 'store_othervault1',
-        identity: strangerWhoseJoinIs('denied'),
+        keyring: strangerWhoseJoinIs('denied'),
       }),
     ])
-    const deniedCard = denied.view.getAllByTestId('provider-identity').at(-1)
+    const deniedCard = denied.view.getAllByTestId('provider-keyring').at(-1)
     expect(deniedCard?.dataset.standing).toBe('joinDenied')
     expect(decisionsOf(deniedCard)).toEqual(['askToJoin'])
 
     const approved = renderChoice([
       choice({
         storeId: 'store_othervault1',
-        identity: strangerWhoseJoinIs('approved'),
+        keyring: strangerWhoseJoinIs('approved'),
       }),
     ])
-    const approvedCard = approved.view
-      .getAllByTestId('provider-identity')
-      .at(-1)
+    const approvedCard = approved.view.getAllByTestId('provider-keyring').at(-1)
     expect(approvedCard?.dataset.standing).toBe('joinApproved')
     expect(decisionsOf(approvedCard)).toEqual(['finishJoining'])
   })

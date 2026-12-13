@@ -12,7 +12,7 @@ import {
   type PairedVaultsLoad,
 } from '../src/lib/paired-vaults'
 import {
-  IdentitySyncKind,
+  KeyringSyncKind,
   PopupInitializationPhase,
 } from '../src/popup/popup-app-state'
 import {
@@ -21,13 +21,12 @@ import {
   SidePanelChipState,
   SidePanelContinuity,
   SidePanelGateIcon,
-  SidePanelIdentityRelation,
+  SidePanelKeyringRelation,
   SidePanelLockReasonKind,
   SidePanelPageKind,
   SidePanelReadFreshness,
   SidePanelReadSequence,
   SidePanelSessionControls,
-  SidePanelSetupOrigin,
   SidePanelVaultsKind,
   SidePanelViewKind,
   SidePanelViews,
@@ -46,7 +45,7 @@ const activeDevice: ExtensionSessionDeviceState = {
 const personalVault: PairedVaultSummary = {
   vaultStoreId: 'store-personal',
   vaultName: 'Personal',
-  identityLabel: 'Me',
+  keyringLabel: 'Me',
   deviceId: 'device-personal',
   isDefault: true,
   fillsPasswords: true,
@@ -57,7 +56,7 @@ const workVault: PairedVaultSummary = {
   ...personalVault,
   vaultStoreId: 'store-work',
   vaultName: 'Work',
-  identityLabel: 'Acme',
+  keyringLabel: 'Acme',
   deviceId: 'device-work',
   isDefault: false,
 }
@@ -70,18 +69,9 @@ function unlockedView(): SidePanelView {
 }
 
 describe('side panel views', () => {
-  test('setup, PIN and passkey statuses each get their own view', () => {
+  test('setup, passkey and unlocked statuses each get their own view', () => {
     expect(SidePanelViews.kind(DeviceProtectionStatus.Missing)).toBe(
       SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.Plaintext)).toBe(
-      SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.PinSetup)).toBe(
-      SidePanelViewKind.Setup,
-    )
-    expect(SidePanelViews.kind(DeviceProtectionStatus.Pin)).toBe(
-      SidePanelViewKind.PinLocked,
     )
     expect(SidePanelViews.kind(DeviceProtectionStatus.Passkey)).toBe(
       SidePanelViewKind.PasskeyLocked,
@@ -111,28 +101,31 @@ describe('side panel views', () => {
 
   test('a Fill that found the extension locked says so on the locked view', () => {
     const request: Parameters<typeof SidePanelViews.locked>[0] = {
-      status: DeviceProtectionStatus.Pin,
+      status: DeviceProtectionStatus.Passkey,
       reason: SidePanelLockReasonKind.FillLocked,
     }
     const view = SidePanelViews.locked(request)
     expect(view).toEqual({
-      kind: SidePanelViewKind.PinLocked,
+      kind: SidePanelViewKind.PasskeyLocked,
       reason: SidePanelLockReasonKind.FillLocked,
     })
     expect(SidePanelViews.ceremony(view)).toEqual({
       kind: SidePanelCeremonyKind.Shown,
-      icon: SidePanelGateIcon.PinLocked,
-      status: DeviceProtectionStatus.Pin,
+      icon: SidePanelGateIcon.PasskeyLocked,
+      status: DeviceProtectionStatus.Passkey,
       reason: SidePanelLockReasonKind.FillLocked,
     })
   })
 
-  test('setup and both locked views run the shared ceremony in place', () => {
-    const setup = SidePanelViews.pinFallback()
+  test('setup and unlock run the shared ceremony in place', () => {
+    const setup: SidePanelView = {
+      kind: SidePanelViewKind.Setup,
+      status: DeviceProtectionStatus.Missing,
+    }
     expect(SidePanelViews.ceremony(setup)).toEqual({
       kind: SidePanelCeremonyKind.Shown,
       icon: SidePanelGateIcon.Setup,
-      status: DeviceProtectionStatus.PinSetup,
+      status: DeviceProtectionStatus.Missing,
       reason: SidePanelLockReasonKind.None,
     })
     const passkey: SidePanelView = {
@@ -177,7 +170,6 @@ describe('side panel views', () => {
     )
     for (const kind of [
       SidePanelViewKind.Setup,
-      SidePanelViewKind.PinLocked,
       SidePanelViewKind.PasskeyLocked,
       SidePanelViewKind.Failure,
     ]) {
@@ -185,7 +177,7 @@ describe('side panel views', () => {
         SidePanelSessionControls.Hidden,
       )
     }
-    // All connections waits for connected identities to list.
+    // All connections waits for connected keyrings to list.
     const site = SidePanelPageKind.Site
     expect(SidePanelViews.footer({ view: unlockedView(), page: site })).toBe(
       SidePanelSessionControls.Hidden,
@@ -194,7 +186,7 @@ describe('side panel views', () => {
       kind: SidePanelViewKind.Unlocked,
       device: activeDevice,
       vaults: { kind: SidePanelVaultsKind.NoVault },
-      identitySync: { kind: IdentitySyncKind.Idle },
+      keyringSync: { kind: KeyringSyncKind.Idle },
     }
     expect(SidePanelViews.footer({ view: none, page: site })).toBe(
       SidePanelSessionControls.Hidden,
@@ -215,13 +207,13 @@ describe('side panel views', () => {
     ).toBe(SidePanelSessionControls.Hidden)
   })
 
-  test('All connections shows only while connected identities are listed', () => {
+  test('All connections shows only while connected keyrings are listed', () => {
     const connections = SidePanelPageKind.Connections
     const paired: SidePanelView = {
       kind: SidePanelViewKind.Unlocked,
       device: activeDevice,
       vaults: { kind: SidePanelVaultsKind.Paired, groups: [] },
-      identitySync: { kind: IdentitySyncKind.Idle },
+      keyringSync: { kind: KeyringSyncKind.Idle },
     }
     expect(SidePanelViews.page({ view: paired, page: connections })).toBe(
       connections,
@@ -234,7 +226,7 @@ describe('side panel views', () => {
       { ...paired, vaults: { kind: SidePanelVaultsKind.Loading } },
       { ...paired, vaults: { kind: SidePanelVaultsKind.Failed } },
       {
-        kind: SidePanelViewKind.PinLocked,
+        kind: SidePanelViewKind.PasskeyLocked,
         reason: SidePanelLockReasonKind.None,
       },
     ] as const satisfies readonly SidePanelView[]) {
@@ -265,37 +257,7 @@ describe('side panel continuity', () => {
     )
   })
 
-  test('a PIN fallback from the passkey view survives a passkey status read', () => {
-    const fallback = SidePanelViews.pinFallback()
-    expect(fallback).toEqual({
-      kind: SidePanelViewKind.Setup,
-      status: DeviceProtectionStatus.PinSetup,
-      origin: SidePanelSetupOrigin.PinFallback,
-    })
-    for (const status of [
-      DeviceProtectionStatus.Passkey,
-      DeviceProtectionStatus.Missing,
-    ]) {
-      const request: Parameters<typeof SidePanelViews.continuity>[0] = {
-        view: fallback,
-        status,
-      }
-      expect(SidePanelViews.continuity(request)).toBe(SidePanelContinuity.Same)
-    }
-    for (const status of [
-      DeviceProtectionStatus.Pin,
-      DeviceProtectionStatus.Unlocked,
-      DeviceProtectionStatus.Error,
-    ]) {
-      const request: Parameters<typeof SidePanelViews.continuity>[0] = {
-        view: fallback,
-        status,
-      }
-      expect(SidePanelViews.continuity(request)).toBe(
-        SidePanelContinuity.Changed,
-      )
-    }
-    // Setup the extension needs because it has no key follows its status.
+  test('setup follows the protected status when a passkey was created elsewhere', () => {
     const lockedRequest: Parameters<typeof SidePanelViews.locked>[0] = {
       status: DeviceProtectionStatus.Missing,
       reason: SidePanelLockReasonKind.None,
@@ -312,7 +274,7 @@ describe('side panel continuity', () => {
 })
 
 describe('side panel vaults', () => {
-  test('an unreadable vault list is a failure, not "no identity connected"', () => {
+  test('an unreadable vault list is a failure, not "no keyring connected"', () => {
     const unavailable: PairedVaultsLoad = {
       kind: PairedVaultsLoadKind.Unavailable,
     }
@@ -332,12 +294,12 @@ describe('side panel vaults', () => {
     const joinedOnly: PairedVaultsLoad = {
       kind: PairedVaultsLoadKind.Ready,
       connections: {
-        keyrings: [{ identityLabel: 'Me', deviceId: 'device-personal' }],
+        keyrings: [{ keyringLabel: 'Me', deviceId: 'device-personal' }],
         vaults: [],
       },
     }
     const keyring: PairedVaultGroup = {
-      identityLabel: 'Me',
+      keyringLabel: 'Me',
       deviceId: 'device-personal',
       vaults: [],
     }
@@ -347,39 +309,39 @@ describe('side panel vaults', () => {
       groups: [keyring],
     })
     // The connected keyring is the unlocked one, and All connections lists it.
-    const relation: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+    const relation: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group: keyring,
       device: activeDevice,
     }
-    expect(SidePanelViews.identityRelation(relation)).toBe(
-      SidePanelIdentityRelation.Current,
+    expect(SidePanelViews.keyringRelation(relation)).toBe(
+      SidePanelKeyringRelation.Current,
     )
     const view: SidePanelView = {
       kind: SidePanelViewKind.Unlocked,
       device: activeDevice,
       vaults,
-      identitySync: { kind: IdentitySyncKind.Idle },
+      keyringSync: { kind: KeyringSyncKind.Idle },
     }
     const connections = SidePanelPageKind.Connections
     expect(SidePanelViews.page({ view, page: connections })).toBe(connections)
   })
 
-  test('paired vaults are grouped by identity in the order they arrive', () => {
+  test('paired vaults are grouped by keyring in the order they arrive', () => {
     const ready: PairedVaultsLoad = {
       kind: PairedVaultsLoadKind.Ready,
       connections: {
         // A keyring that has a paired vault is listed with it, once.
-        keyrings: [{ identityLabel: 'Acme', deviceId: 'device-work' }],
+        keyrings: [{ keyringLabel: 'Acme', deviceId: 'device-work' }],
         vaults: [personalVault, workVault],
       },
     }
     const personal: PairedVaultGroup = {
-      identityLabel: 'Me',
+      keyringLabel: 'Me',
       deviceId: 'device-personal',
       vaults: [personalVault],
     }
     const work: PairedVaultGroup = {
-      identityLabel: 'Acme',
+      keyringLabel: 'Acme',
       deviceId: 'device-work',
       vaults: [workVault],
     }
@@ -387,30 +349,30 @@ describe('side panel vaults', () => {
       kind: SidePanelVaultsKind.Paired,
       groups: [personal, work],
     })
-    const current: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+    const current: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group: personal,
       device: activeDevice,
     }
-    const other: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+    const other: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group: work,
       device: activeDevice,
     }
-    expect(SidePanelViews.identityRelation(current)).toBe(
-      SidePanelIdentityRelation.Current,
+    expect(SidePanelViews.keyringRelation(current)).toBe(
+      SidePanelKeyringRelation.Current,
     )
-    expect(SidePanelViews.identityRelation(other)).toBe(
-      SidePanelIdentityRelation.Other,
+    expect(SidePanelViews.keyringRelation(other)).toBe(
+      SidePanelKeyringRelation.Other,
     )
-    const locked: Parameters<typeof SidePanelViews.identityRelation>[0] = {
+    const locked: Parameters<typeof SidePanelViews.keyringRelation>[0] = {
       group: personal,
       device: { kind: ExtensionSessionDeviceStateKind.Locked },
     }
-    expect(SidePanelViews.identityRelation(locked)).toBe(
-      SidePanelIdentityRelation.Other,
+    expect(SidePanelViews.keyringRelation(locked)).toBe(
+      SidePanelKeyringRelation.Other,
     )
   })
 
-  test("a This site section is current only when the unlocked identity's loaded group holds its vault", () => {
+  test("a This site section is current only when the unlocked keyring's loaded group holds its vault", () => {
     const familyVault: PairedVaultSummary = {
       ...personalVault,
       vaultStoreId: 'store-family',
@@ -419,45 +381,45 @@ describe('side panel vaults', () => {
     }
     const groups: PairedVaultGroup[] = [
       {
-        identityLabel: 'Me',
+        keyringLabel: 'Me',
         deviceId: 'device-personal',
         vaults: [personalVault, familyVault],
       },
-      { identityLabel: 'Acme', deviceId: 'device-work', vaults: [workVault] },
+      { keyringLabel: 'Acme', deviceId: 'device-work', vaults: [workVault] },
     ]
     const locked: ExtensionSessionDeviceState = {
       kind: ExtensionSessionDeviceStateKind.Locked,
     }
     type SectionRelationCase = {
       readonly request: Parameters<typeof SidePanelViews.sectionRelation>[0]
-      readonly relation: SidePanelIdentityRelation
+      readonly relation: SidePanelKeyringRelation
     }
     const cases: readonly SectionRelationCase[] = [
-      // Every vault of the unlocked identity is current, not only its first.
+      // Every vault of the unlocked keyring is current, not only its first.
       {
         request: {
           vaultStoreId: 'store-personal',
           groups,
           device: activeDevice,
         },
-        relation: SidePanelIdentityRelation.Current,
+        relation: SidePanelKeyringRelation.Current,
       },
       {
         request: { vaultStoreId: 'store-family', groups, device: activeDevice },
-        relation: SidePanelIdentityRelation.Current,
+        relation: SidePanelKeyringRelation.Current,
       },
       {
         request: { vaultStoreId: 'store-work', groups, device: activeDevice },
-        relation: SidePanelIdentityRelation.Other,
+        relation: SidePanelKeyringRelation.Other,
       },
-      // A vault no loaded group holds is not claimed for the unlocked identity.
+      // A vault no loaded group holds is not claimed for the unlocked keyring.
       {
         request: {
           vaultStoreId: 'store-unloaded',
           groups,
           device: activeDevice,
         },
-        relation: SidePanelIdentityRelation.Other,
+        relation: SidePanelKeyringRelation.Other,
       },
       {
         request: {
@@ -465,12 +427,12 @@ describe('side panel vaults', () => {
           groups: [],
           device: activeDevice,
         },
-        relation: SidePanelIdentityRelation.Other,
+        relation: SidePanelKeyringRelation.Other,
       },
-      // A locked extension has no current identity.
+      // A locked extension has no current keyring.
       {
         request: { vaultStoreId: 'store-personal', groups, device: locked },
-        relation: SidePanelIdentityRelation.Other,
+        relation: SidePanelKeyringRelation.Other,
       },
     ]
     for (const { request, relation } of cases) {

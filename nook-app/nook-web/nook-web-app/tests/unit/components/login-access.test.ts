@@ -4,9 +4,9 @@ import { expect, test, vi } from 'vitest'
 import { VaultApplication } from '$app-wasm'
 import LoginGate from '$lib/components/LoginGate.svelte'
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from '$lib/components/devices-access/identity-directory-view'
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from '$lib/components/devices-access/keyring-directory-view'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { en } from '../../fixtures/locales'
 import { ProviderDraftFixture } from '../provider-fixtures'
@@ -28,11 +28,11 @@ class LoginFixture {
     const { vault } = this
     vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
     vault.translations = JSON.stringify(en)
-    vault.identityDirectory = {
-      kind: IdentityDirectoryLoadKind.Ready,
+    vault.keyringDirectory = {
+      kind: KeyringDirectoryLoadKind.Ready,
       view: {
-        identities: [],
-        selection: { kind: IdentityDirectorySelectionKind.Empty },
+        keyrings: [],
+        selection: { kind: KeyringDirectorySelectionKind.Empty },
       },
     }
     const props: LoginProps = {

@@ -5,14 +5,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use syn::{Expr, Lit, Meta, Token, parse::Parser, punctuated::Punctuated};
 
-use super::{Result, err};
+use super::{DiscoveryError, Result};
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, strum::EnumString, strum::Display)]
+#[strum(serialize_all = "snake_case")]
+pub(super) enum Conversion {
+    From,
+    TryFrom,
+    Into,
+}
 
 #[derive(Default)]
-pub(super) struct Conversions(BTreeMap<(String, String, String), BTreeSet<String>>);
+pub(super) struct Conversions(BTreeMap<(String, Conversion, String), BTreeSet<String>>);
 
 fn spelling(ty: &Value, short: bool) -> Option<String> {
     if let Some(primitive) = ty["primitive"].as_str() {
         return Some(primitive.to_owned());
+    }
+    // A derived IntoStaticStr conversion targets a primitive reference,
+    // outside rustdoc's resolved_path table. Match its exact lifetime and type.
+    if let Some(reference) = ty.get("borrowed_ref") {
+        return (reference["lifetime"] == "'static"
+            && reference["is_mutable"] == false
+            && reference["type"]["primitive"] == "str")
+            .then(|| "&'staticstr".to_owned());
     }
     let path = ty.get("resolved_path").unwrap_or(ty);
     let name = path["path"].as_str()?;
@@ -35,7 +51,7 @@ impl Conversions {
     pub(super) fn record(
         &mut self,
         owner: &Value,
-        operation: &str,
+        operation: Conversion,
         input: &Value,
         canonical: &Value,
         links: BTreeSet<String>,
@@ -47,10 +63,15 @@ impl Conversions {
             spelling(input, false),
             spelling(canonical, false),
             spelling(canonical, true),
+            owner.rsplit_once("::").and_then(|(module, _)| {
+                spelling(canonical, false)?
+                    .strip_prefix(&format!("{module}::"))
+                    .map(str::to_owned)
+            }),
         ];
         for name in candidates.into_iter().flatten() {
             self.0
-                .entry((owner.into(), operation.into(), name))
+                .entry((owner.into(), operation, name))
                 .or_default()
                 .extend(links.iter().cloned());
         }
@@ -64,13 +85,9 @@ impl Conversions {
             .flatten()
             .filter_map(Value::as_str)
         {
-            let parsed = syn::Attribute::parse_outer
-                .parse_str(text)
-                .map_err(|e| err(e.to_string()))?;
+            let parsed = syn::Attribute::parse_outer.parse_str(text)?;
             for attr in parsed {
-                let args = attr
-                    .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                    .map_err(|e| err(e.to_string()))?;
+                let args = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
                 for arg in args {
                     let Meta::NameValue(pair) = arg else {
                         continue;
@@ -78,21 +95,63 @@ impl Conversions {
                     let Some(operation) = pair.path.get_ident().map(ToString::to_string) else {
                         continue;
                     };
-                    if !matches!(operation.as_str(), "from" | "try_from" | "into") {
+                    let Ok(operation) = operation.parse::<Conversion>() else {
                         continue;
-                    }
+                    };
                     let Expr::Lit(lit) = pair.value else {
-                        return Err(err("expected Serde wire type literal"));
+                        return Err(DiscoveryError::ExpectedWireLiteral);
                     };
                     let Lit::Str(ty) = lit.lit else {
-                        return Err(err("expected Serde wire type name"));
+                        return Err(DiscoveryError::ExpectedWireName);
                     };
                     let name = ty.value().split_whitespace().collect::<String>();
-                    let resolved=self.0.get(&(owner.into(),operation.clone(),name.clone())).ok_or_else(||err(format!("unresolved Serde {operation} wire type {name} in {owner}; require a compiler-resolved conversion")))?;
+                    let resolved = self
+                        .0
+                        .get(&(owner.into(), operation, name.clone()))
+                        .ok_or_else(|| DiscoveryError::UnresolvedConversion {
+                            operation: operation.to_string(),
+                            name: name.to_string(),
+                            owner: owner.to_string(),
+                        })?;
                     links.extend(resolved.iter().cloned());
                 }
             }
         }
         Ok(links)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn static_string_conversion_requires_the_exact_compiler_reference() -> Result<()> {
+        let owner = json!({"path":"fixture::Cipher","args":null});
+        let attrs = json!([r#"#[serde(into = "&'static str")]"#]);
+        let target = json!({"borrowed_ref":{
+            "lifetime":"'static","is_mutable":false,"type":{"primitive":"str"}
+        }});
+        let mut conversions = Conversions::default();
+        for (key, value) in [
+            ("lifetime", json!("'a")),
+            ("is_mutable", json!(true)),
+            ("type", json!({"primitive":"u8"})),
+        ] {
+            let mut invalid = target.clone();
+            invalid["borrowed_ref"][key] = value;
+            conversions.record(
+                &owner,
+                Conversion::Into,
+                &invalid,
+                &invalid,
+                BTreeSet::new(),
+            );
+        }
+        assert!(conversions.links("fixture::Cipher", &attrs).is_err());
+        conversions.record(&owner, Conversion::Into, &target, &target, BTreeSet::new());
+        assert!(conversions.links("fixture::Cipher", &attrs)?.is_empty());
+        Ok(())
     }
 }

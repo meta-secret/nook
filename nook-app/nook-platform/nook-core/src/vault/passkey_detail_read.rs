@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use crate::{
     AgeArmoredCiphertext, EventGraph, EventLookup, PasskeyDetails, ProjectedSecret,
-    ProjectedSecretLifecycle, ProjectedSecretOrigin, RecordTypeDeclaration, SecretId, SecretType,
+    ProjectedSecretLifecycle, ProjectedSecretOrigin, RecordTypeDeclarationV1, SecretId, SecretType,
     SecretValue, StoreId, VaultCrypto, VaultError, VaultOperation, VaultProjection,
 };
 
@@ -63,17 +63,13 @@ impl PasskeyDetailRead<'_> {
             .map_err(VaultError::from)?;
         let parsed = SecretValue::from_yaml_str(SecretType::Passkey, plaintext.as_str());
         plaintext.zeroize_plaintext();
-        let mut value = parsed.map_err(VaultError::from)?;
-        let details = if let SecretValue::Passkey(passkey) = &value {
-            passkey.details().map_err(VaultError::from)
-        } else {
-            value.zeroize_plaintext();
+        let value = parsed.map_err(VaultError::from)?;
+        let SecretValue::Passkey(passkey) = &value else {
             return Err(PasskeyDetailReadError::WrongKind);
         };
-        value.zeroize_plaintext();
         Ok(ResolvedPasskeyDetails {
             current_record_id: record.record.key.clone(),
-            details: details?,
+            details: passkey.details().map_err(VaultError::from)?,
         })
     }
 
@@ -93,7 +89,7 @@ impl PasskeyDetailRead<'_> {
             remaining = remaining
                 .checked_sub(1)
                 .ok_or(PasskeyDetailReadError::BrokenLineage)?;
-            let RecordTypeDeclaration::Secret(SecretType::Passkey) = record.record.secret_type
+            let RecordTypeDeclarationV1::Secret(SecretType::Passkey) = record.record.secret_type
             else {
                 return Err(PasskeyDetailReadError::WrongKind);
             };
@@ -511,7 +507,7 @@ mod tests {
             .get_mut(&fixture.original_id)
             .ok_or_else(|| anyhow::anyhow!("missing original"))?
             .record
-            .secret_type = RecordTypeDeclaration::Secret(SecretType::Login);
+            .secret_type = RecordTypeDeclarationV1::Secret(SecretType::Login);
         let read = super::PasskeyDetailRead {
             projection: &projection,
             graph: &fixture.graph,

@@ -46,11 +46,7 @@ type BrowserObservation<Value> = Value extends string | number | boolean
     ? BrowserObservation<Entry>[]
     : { [Key in keyof Value]: BrowserObservation<Value[Key]> }
 type ObservationFields<Value> = {
-  readonly [Key in keyof Value]-?: Pick<Value, Key> extends Required<
-    Pick<Value, Key>
-  >
-    ? Schema.Codec<BrowserObservation<Value[Key]>>
-    : Schema.optionalKey<Schema.Codec<BrowserObservation<Required<Value>[Key]>>>
+  readonly [Key in keyof Value]-?: Schema.Codec<BrowserObservation<Value[Key]>>
 }
 
 /** Browser-envelope validation; portable eligibility remains in Rust. */
@@ -94,8 +90,8 @@ export class LoginSaveObservationCodecs {
       formIdentity: Schema.String,
       destinationIdentity: Schema.String,
       label: Schema.String,
-      machineIdentity: Schema.optionalKey(Schema.String),
-      submissionMethod: Schema.optionalKey(this.method),
+      machineIdentity: Schema.String,
+      submissionMethod: this.method,
       submissionDestinationSource: Schema.Literals(['omitted', 'authored']),
     }
   private readonly control = Schema.Struct(this.controlFields)
@@ -154,33 +150,19 @@ export class LoginSaveObservationCodecs {
     }
   private readonly ceremonyFields: ObservationFields<AuthenticationCeremonyObservationFacts> =
     {
-      oneTimeCodeProgression: Schema.Literals([
-        'advance-control-required',
-        'auto-submit-observed',
-      ]),
-      oneTimeCodeHandlerSignal: Schema.optionalKey(Schema.String),
-      oneTimeCodeHandlerSignals: Schema.optionalKey(
-        Schema.mutable(Schema.Array(Schema.String)),
-      ),
-      authenticationContext: Schema.optionalKey(
-        Schema.Struct(this.contextIdentityFields),
-      ),
+      oneTimeCodeHandlerSignals: Schema.mutable(Schema.Array(Schema.String)),
+      authenticationContext: Schema.Struct(this.contextIdentityFields),
       manualCheckpoint: Schema.Literals(['absent', 'present']),
-      advanceControl: Schema.Literals([
-        'absent',
-        'present',
-        'implicit-submission',
-      ]),
-      implicitSubmissionMethod: Schema.optionalKey(this.method),
+      advanceControl: Schema.Literals(['absent', 'implicit-submission']),
+      implicitSubmissionMethod: this.method,
     }
   private readonly authenticatorFields: ObservationFields<AuthenticationAuthenticatorObservationFacts> =
     {
       authenticatorSetup: Schema.Literals(['absent', 'present']),
       backupCodesCopy: Schema.String,
-      passkeyControl: Schema.Literals(['absent', 'present']),
       passkeyAccountAvailability: Schema.Literals(['unavailable', 'ready']),
       matchingPasskeyAccountCount: Schema.Number,
-      detailedPasskeyControl: Schema.optionalKey(this.passkey),
+      detailedPasskeyControl: this.passkey,
     }
   private readonly fieldCountFields: ObservationFields<AuthenticationFieldObservationFacts> =
     {
@@ -218,9 +200,10 @@ export class LoginSaveObservationCodecs {
         this.absent,
         Schema.Struct(this.submissionFields),
       ]),
-      detailedAdvanceControl: Schema.optionalKey(
-        Schema.Union([this.absent, Schema.Struct(this.advanceFields)]),
-      ),
+      detailedAdvanceControl: Schema.Union([
+        this.absent,
+        Schema.Struct(this.advanceFields),
+      ]),
     }
   private readonly scopeTargetFields: ObservationFields<
     Extract<

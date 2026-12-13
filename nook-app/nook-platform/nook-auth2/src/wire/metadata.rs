@@ -2,7 +2,10 @@
 
 use super::HEX_32_BYTE_LEN;
 use crate::errors::{ValidationError, ValidationResult};
-use serde::{Deserialize, Serialize, Serializer};
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -70,23 +73,23 @@ impl TryFrom<String> for Sha256Hex {
     }
 }
 
-/// Content-addressed event reference used to version an identity-owned vault DEK.
+/// Content-addressed event reference used to version a keyring-owned vault DEK.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(try_from = "String")]
-pub struct IdentityVaultEventId(String);
+pub struct KeyringVaultEventId(String);
 
-impl IdentityVaultEventId {
+impl KeyringVaultEventId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let value = raw.trim();
         let Some(digest) = value.strip_prefix("sha256u:") else {
-            return Err(ValidationError::IdentityVaultEventIdInvalid);
+            return Err(ValidationError::KeyringVaultEventIdInvalid);
         };
         if digest.len() != 43
             || !digest
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         {
-            return Err(ValidationError::IdentityVaultEventIdInvalid);
+            return Err(ValidationError::KeyringVaultEventIdInvalid);
         }
         Ok(Self(value.to_owned()))
     }
@@ -97,19 +100,19 @@ impl IdentityVaultEventId {
     }
 }
 
-impl fmt::Display for IdentityVaultEventId {
+impl fmt::Display for KeyringVaultEventId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl AsRef<str> for IdentityVaultEventId {
+impl AsRef<str> for KeyringVaultEventId {
     fn as_ref(&self) -> &str {
         &self.0
     }
 }
 
-impl TryFrom<String> for IdentityVaultEventId {
+impl TryFrom<String> for KeyringVaultEventId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -118,17 +121,54 @@ impl TryFrom<String> for IdentityVaultEventId {
 
 /// Ed25519 verifying-key state used by persisted membership and event records.
 #[derive(
-    Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify,
+    Debug,
+    Clone,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Deserialize,
+    Serialize,
+    tsify::Tsify,
 )]
-#[tsify(type = "string")]
-#[serde(try_from = "String")]
-pub enum DeviceSigningPublicKey {
+#[tsify(type = "string", rename = "DeviceSigningPublicKey")]
+#[serde(try_from = "String", into = "String")]
+pub enum DeviceSigningPublicKeyV1 {
     #[default]
     Unavailable,
     Ed25519Hex(String),
 }
 
-impl DeviceSigningPublicKey {
+pub type DeviceSigningPublicKey = Current<DeviceSigningPublicKeyVersions>;
+
+impl Versioned for DeviceSigningPublicKeyV1 {
+    type Family = DeviceSigningPublicKeyVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+pub enum DeviceSigningPublicKeyVersions {
+    V1(DeviceSigningPublicKeyV1),
+}
+
+impl VersionFamily for DeviceSigningPublicKeyVersions {
+    type Current = DeviceSigningPublicKeyV1;
+    const ID: ObjectId = ObjectId::DeviceSigningPublicKey;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
+}
+
+impl DeviceSigningPublicKeyV1 {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();
         if hex.is_empty() {
@@ -171,25 +211,25 @@ impl DeviceSigningPublicKey {
     }
 }
 
-impl fmt::Display for DeviceSigningPublicKey {
+impl fmt::Display for DeviceSigningPublicKeyV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
 }
 
-impl AsRef<str> for DeviceSigningPublicKey {
+impl AsRef<str> for DeviceSigningPublicKeyV1 {
     fn as_ref(&self) -> &str {
         self.as_str()
     }
 }
 
-impl Serialize for DeviceSigningPublicKey {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
+impl From<DeviceSigningPublicKeyV1> for String {
+    fn from(value: DeviceSigningPublicKeyV1) -> Self {
+        value.into_inner()
     }
 }
 
-impl TryFrom<String> for DeviceSigningPublicKey {
+impl TryFrom<String> for DeviceSigningPublicKeyV1 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -266,13 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn identity_vault_event_id_parse_and_serde() -> anyhow::Result<()> {
-        let event_id = IdentityVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
+    fn keyring_vault_event_id_parse_and_serde() -> anyhow::Result<()> {
+        let event_id = KeyringVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
         assert!(
-            IdentityVaultEventId::parse(event_id.as_str().trim_start_matches("sha256u:")).is_err()
+            KeyringVaultEventId::parse(event_id.as_str().trim_start_matches("sha256u:")).is_err()
         );
-        assert!(IdentityVaultEventId::parse("sha256u:short").is_err());
-        let roundtripped: IdentityVaultEventId =
+        assert!(KeyringVaultEventId::parse("sha256u:short").is_err());
+        let roundtripped: KeyringVaultEventId =
             serde_json::from_str(&serde_json::to_string(&event_id)?)?;
         assert_eq!(roundtripped, event_id);
         Ok(())

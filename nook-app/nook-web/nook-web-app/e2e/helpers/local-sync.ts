@@ -1,4 +1,6 @@
+import { ok } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { isMap, parseDocument } from 'yaml'
 import {
   githubBlobSha,
   githubCommitRepository,
@@ -41,11 +43,25 @@ export type E2eOauthFileStub =
   | ReturnType<typeof createLocalE2eGoogleDriveVaultStub>
   | ReturnType<typeof createLocalE2eFileSyncVaultStub>
 
-/** The `store_id` a local vault's YAML names. */
+/** Read the stored ID used by the exact vault row selector. */
 export function storeIdOfVaultYaml(yaml: string): string {
-  const storeId = yaml.match(/^store_id:\s*(\S+)/m)?.[1]
-  if (!storeId) throw new Error('store_id missing from vault yaml')
-  return storeId
+  const projection = parseDocument(yaml)
+  ok(projection.errors.length === 0, 'Invalid local vault YAML')
+  const root = projection.contents
+  ok(isMap(root), 'Invalid local vault projection')
+  ok(
+    root.getIn(['version']) === 'V2',
+    'Unsupported local vault projection version',
+  )
+  ok(root.items.length === 2, 'Invalid vault projection envelope')
+  const data = root.get('data')
+  ok(isMap(data) && !data.has('schema_version'), 'Invalid projection data')
+  const field = data.get('store_id')
+  ok(isMap(field) && field.items.length === 2, 'Invalid store ID mapping')
+  ok(field.getIn(['version']) === 'V1', 'Unsupported store ID version')
+  const id = field.getIn(['data'])
+  ok(typeof id === 'string' && id.trim().length > 0, 'Missing store ID')
+  return id
 }
 
 /** Read canonical local vault YAML bytes stored in IndexedDB (active vault). */
@@ -133,12 +149,12 @@ export async function stubGithubVaultForLocalE2e(
   await stub.install(page, opts)
 }
 
-/** Every identity and vault lives under one root; an identity's control log
+/** Every keyring and vault lives under one root; a keyring's control log
  * sits in its folder's `log`, apart from its vaults. */
 // Only fall through to another installed local repository, never a live GraphQL write.
 const githubRepos = new WeakMap<BrowserContext, Set<string>>()
 const GITHUB_PROVIDER_ROOT_PREFIX = 'meta-secret-nook/'
-const GITHUB_IDENTITY_LOG_PATH = /^meta-secret-nook\/[^/]+\/log\//
+const GITHUB_KEYRING_LOG_PATH = /^meta-secret-nook\/[^/]+\/log\//
 
 export enum ListGithubStubDirResultType {
   File = 'file',
@@ -213,11 +229,9 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
     revision += 1
     sha = `e2e-stub-sha-${revision}`
   }
-  /** Vault events in any identity's folder, never identity logs. */
+  /** Vault events in any keyring's folder, never keyring logs. */
   const vaultEventPaths = () =>
-    [...eventFiles.keys()].filter(
-      (path) => !GITHUB_IDENTITY_LOG_PATH.test(path),
-    )
+    [...eventFiles.keys()].filter((path) => !GITHUB_KEYRING_LOG_PATH.test(path))
 
   return {
     getVaultYaml: () => vaultYaml,
@@ -233,7 +247,7 @@ export function createLocalE2eGithubVaultStub(initialYaml = '') {
         const content = eventFiles.get(path)
         return typeof content === 'string' ? [content] : []
       }),
-    getIdentityEventFileCount: () => eventFiles.size - vaultEventPaths().length,
+    getKeyringEventFileCount: () => eventFiles.size - vaultEventPaths().length,
     getFailureResponses: () => [...failureResponses],
     setFailureScenario: (scenario: GithubStubFailureScenario) => {
       failureScenario = scenario

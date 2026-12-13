@@ -1,5 +1,5 @@
 //! Google Drive folders that mirror the provider layout: under the root, one
-//! folder per identity, holding its control log in `log` and each vault it
+//! folder per keyring, holding its control log in `log` and each vault it
 //! filed in a folder named by the store id.
 
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -12,7 +12,7 @@ use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::ProviderSecretText;
 use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
-use nook_core::{DriveEventParent, EventLogNamespaceKind, IdentityId, PlacedNamespace};
+use nook_core::{DriveEventParent, EventLogNamespaceKind, KeyringId, PlacedNamespace};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -22,9 +22,8 @@ use super::drive::wire::{
 };
 use super::omittable_list::OmittableList;
 use crate::NookError;
-use serde::de::IgnoredAny;
 
-const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
+use nook_core::DRIVE_FOLDER_MIME_TYPE;
 
 /// One page of a namespace-folder listing.
 #[derive(Deserialize)]
@@ -32,17 +31,8 @@ const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 struct NamespaceFolderList {
     #[serde(default)]
     incomplete_search: bool,
-    files: OmittableList<NamespaceFolderRow>,
+    files: OmittableList<NamespaceFolder>,
     next_page_token: PageCompletion,
-}
-
-/// A listed row: a folder with every field the listing asks for, or a
-/// malformed row that makes placement ambiguous.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum NamespaceFolderRow {
-    Folder(NamespaceFolder),
-    Unrelated(IgnoredAny),
 }
 
 #[derive(Deserialize)]
@@ -50,7 +40,7 @@ enum NamespaceFolderRow {
 struct NamespaceFolder {
     id: String,
     name: String,
-    mime_type: String,
+    mime_type: nook_core::DriveMimeType,
     created_time: CreatedTime,
 }
 
@@ -71,7 +61,7 @@ pub(crate) struct ListedNamespaceFolder {
 #[serde(rename_all = "camelCase")]
 struct NamespaceFolderMetadata<'a> {
     name: &'a str,
-    mime_type: &'a str,
+    mime_type: nook_core::DriveMimeType,
     parents: [&'a str; 1],
 }
 
@@ -172,13 +162,8 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
                 );
             }
-            for row in files.into_rows() {
-                let NamespaceFolderRow::Folder(folder) = row else {
-                    return Err(
-                        DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)
-                    );
-                };
-                if folder.mime_type == DRIVE_FOLDER_MIME_TYPE
+            for folder in files.into_rows() {
+                if folder.mime_type == nook_core::DriveMimeType::Folder
                     && match query {
                         FolderQuery::Children => true,
                         FolderQuery::Named(name) => folder.name == name,
@@ -203,7 +188,7 @@ impl DriveNamespace<'_> {
                     .header("User-Agent", "nook-wasm")
                     .json(&NamespaceFolderMetadata {
                         name,
-                        mime_type: DRIVE_FOLDER_MIME_TYPE,
+                        mime_type: nook_core::DriveMimeType::Folder,
                         parents: [Self::parent_id(parent)],
                     }),
             )
@@ -254,35 +239,35 @@ impl DriveNamespace<'_> {
         root: &DriveEventParent,
         kind: EventLogNamespaceKind,
     ) -> Result<Vec<ListedNamespaceFolder>, NookError> {
-        let identities = Self::folders(FolderLookup {
+        let keyrings = Self::folders(FolderLookup {
             token,
             parent: root,
             query: FolderQuery::Children,
         })
         .await?;
         let mut listed = Vec::new();
-        let mut identity_names = BTreeSet::new();
-        for identity in identities {
-            // Only a folder named exactly by an identity id is an identity's.
-            match IdentityId::parse(&identity.name) {
-                Ok(id) if id.as_str() == identity.name => {}
+        let mut keyring_names = BTreeSet::new();
+        for keyring in keyrings {
+            // Only a folder named exactly by a keyring id is a keyring's.
+            match KeyringId::parse(&keyring.name) {
+                Ok(id) if id.as_str() == keyring.name => {}
                 Ok(_) | Err(_) => continue,
             }
-            if identity.id.trim().is_empty() || !identity_names.insert(identity.name.clone()) {
+            if keyring.id.trim().is_empty() || !keyring_names.insert(keyring.name.clone()) {
                 return Err(
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
                 );
             }
-            let identity_folder = Self::child_parent(identity.id.trim().to_owned());
+            let keyring_folder = Self::child_parent(keyring.id.trim().to_owned());
             let mut namespace_names = BTreeSet::new();
             for folder in Self::folders(FolderLookup {
                 token,
-                parent: &identity_folder,
+                parent: &keyring_folder,
                 query: FolderQuery::Children,
             })
             .await?
             {
-                let Some(placed) = PlacedNamespace::from_folders(&identity.name, &folder.name)
+                let Some(placed) = PlacedNamespace::from_folders(&keyring.name, &folder.name)
                 else {
                     continue;
                 };
@@ -317,13 +302,13 @@ impl DriveNamespace<'_> {
             .collect())
     }
 
-    /// Resolve or create the namespace's folder inside its identity's folder;
+    /// Resolve or create the namespace's folder inside its keyring's folder;
     /// a duplicate at either level fails closed.
     pub(crate) async fn resolve(&self) -> Result<DriveEventParent, NookError> {
-        let identity_folder = self
-            .ensure(self.parent, self.placed.identity().as_str())
+        let keyring_folder = self
+            .ensure(self.parent, self.placed.keyring().as_str())
             .await?;
-        self.ensure(&identity_folder, self.placed.folder_name())
+        self.ensure(&keyring_folder, self.placed.folder_name())
             .await
     }
 }
@@ -372,13 +357,8 @@ mod tests {
             "createdTime": "2026-11-01T12:00:00Z",
         }))?;
         assert!(DriveNamespace::select(&[folder, duplicate]).is_err());
-        // A page may omit files and token; a row missing a field is skipped.
-        let page: NamespaceFolderList = serde_json::from_str(r#"{"files":[{"id":"x"}]}"#)?;
-        assert_eq!(page.next_page_token, PageCompletion::Complete);
-        assert!(matches!(
-            page.files.into_rows().first(),
-            Some(NamespaceFolderRow::Unrelated(_))
-        ));
+        // Missing files are allowed, but incomplete rows make placement ambiguous.
+        assert!(serde_json::from_str::<NamespaceFolderList>(r#"{"files":[{"id":"x"}]}"#).is_err());
         assert!(serde_json::from_str::<NamespaceFolderList>("{}").is_ok());
         Ok(())
     }
@@ -400,12 +380,12 @@ mod fetch_tests {
 
     const FILES: &str = "drive/v3/files";
     const LIST: &str = "drive/v3/files?";
-    const IDENTITY: &str = "idn_abcdefghijk";
+    const KEYRING: &str = "idn_abcdefghijk";
     const STORE: &str = "store_abcdefghijk";
 
     fn placed() -> anyhow::Result<PlacedNamespace> {
         Ok(PlacedNamespace::vault(
-            IdentityId::parse(IDENTITY)?,
+            KeyringId::parse(KEYRING)?,
             StoreId::parse(STORE)?,
         ))
     }
@@ -429,11 +409,11 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn resolve_reuses_the_identity_and_vault_folders_across_pages() -> anyhow::Result<()> {
+    async fn resolve_reuses_the_keyring_and_vault_folders_across_pages() -> anyhow::Result<()> {
         let token = WasmFixture::secret("drive-token")?;
         let placed = placed()?;
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", LIST, &listing(&[folder("identity", IDENTITY)])),
+            FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
             FetchRoute::ok("GET", LIST, r#"{"files":[],"nextPageToken":"page-2"}"#),
             FetchRoute::ok("GET", LIST, &listing(&[folder("existing", STORE)])),
         ])?;
@@ -446,11 +426,11 @@ mod fetch_tests {
         .await?;
         assert_eq!(resolved, DriveEventParent::shared_folder_id("existing"));
         let calls = stub.calls();
-        let [root, identity, continuation] = calls.as_slice() else {
+        let [root, keyring, continuation] = calls.as_slice() else {
             anyhow::bail!("expected three namespace lookups")
         };
         assert!(root.contains("root-folder"));
-        assert!(identity.contains("identity"));
+        assert!(keyring.contains("keyring"));
         assert!(continuation.contains("pageToken=page-2"));
         Ok(())
     }
@@ -469,8 +449,8 @@ mod fetch_tests {
         let root = DriveEventParent::shared_folder_id("root-folder");
         let stub = FetchStub::install(vec![
             FetchRoute::ok("GET", LIST, &listing(&[])),
-            FetchRoute::ok("POST", FILES, &folder("identity", IDENTITY)),
-            FetchRoute::ok("GET", LIST, &listing(&[folder("identity", IDENTITY)])),
+            FetchRoute::ok("POST", FILES, &folder("keyring", KEYRING)),
+            FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
             FetchRoute::ok("GET", LIST, &listing(&[])),
             FetchRoute::ok("POST", FILES, &folder("created", STORE)),
             FetchRoute::ok("GET", LIST, &listing(&[])),
@@ -487,7 +467,7 @@ mod fetch_tests {
 
         drop(stub);
         let _stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", LIST, &listing(&[folder("identity", IDENTITY)])),
+            FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
             FetchRoute::ok("GET", LIST, &listing(&[])),
             FetchRoute::ok("POST", FILES, &folder("created", "another-name")),
         ])?;
@@ -523,12 +503,12 @@ mod fetch_tests {
         let stub = FetchStub::install(vec![FetchRoute::ok(
             "GET",
             LIST,
-            &listing(&[folder("one", IDENTITY), folder("two", IDENTITY)]),
+            &listing(&[folder("one", KEYRING), folder("two", KEYRING)]),
         )])?;
         assert!(namespace.resolve().await.is_err());
         drop(stub);
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", LIST, &listing(&[folder("identity", IDENTITY)])),
+            FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
             FetchRoute::ok(
                 "GET",
                 LIST,
@@ -564,7 +544,7 @@ mod fetch_tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn listing_walks_each_identity_folder() -> anyhow::Result<()> {
+    async fn listing_walks_each_keyring_folder() -> anyhow::Result<()> {
         let token = WasmFixture::secret("drive-token")?;
         let routes = || {
             vec![
@@ -593,8 +573,8 @@ mod fetch_tests {
             ]
         };
         let root = DriveEventParent::shared_folder_id("root-folder");
-        let first = IdentityId::parse("idn_aaaaaaaaaaa")?;
-        let second = IdentityId::parse("idn_bbbbbbbbbbb")?;
+        let first = KeyringId::parse("idn_aaaaaaaaaaa")?;
+        let second = KeyringId::parse("idn_bbbbbbbbbbb")?;
 
         let stub = FetchStub::install(routes())?;
         let vaults =
@@ -606,14 +586,14 @@ mod fetch_tests {
                 PlacedNamespace::vault(second, StoreId::parse("store_bbbbbbbbbbb")?),
             ]
         );
-        // A folder that names no identity is never opened.
+        // A folder that names no keyring is never opened.
         assert_eq!(stub.calls().len(), 3);
         drop(stub);
 
         let stub = FetchStub::install(routes())?;
         assert_eq!(
-            DriveNamespace::list_placed(&token, &root, EventLogNamespaceKind::Identity).await?,
-            [PlacedNamespace::identity_log(first)]
+            DriveNamespace::list_placed(&token, &root, EventLogNamespaceKind::Keyring).await?,
+            [PlacedNamespace::keyring_log(first)]
         );
         drop(stub);
 

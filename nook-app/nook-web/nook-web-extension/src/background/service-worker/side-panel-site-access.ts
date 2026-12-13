@@ -281,7 +281,7 @@ export class SidePanelSiteAccess {
   )
 
   /** Rust filters each vault's matches by the page need and presents one
-   * identity:vault section per vault. */
+   * keyring:vault section per vault. */
   presentSiteSecrets = Effect.fn(
     this.generatorContext,
     function* (request: SidePanelSiteSecretsPresentation) {
@@ -323,8 +323,7 @@ export class SidePanelSiteAccess {
     }
   }
 
-  /** The grant's labels a section header shows; a grant paired before
-   * identities has no name. */
+  /** The grant's labels for the section header. */
   private siteVault({
     grant,
     matches,
@@ -332,18 +331,12 @@ export class SidePanelSiteAccess {
     return {
       vault_store_id: grant.vaultStoreId,
       vault_name: grant.vaultName,
-      identity: {
+      keyring: {
         device_id: grant.deviceId,
-        name: this.identityName(grant),
+        name: grant.identityLabel,
       },
       matches,
     }
-  }
-
-  /** A grant stored before identities were recorded names none: an empty name. */
-  private identityName(grant: StoredExtensionPairingGrant): string {
-    const { identityLabel = '' } = grant
-    return identityLabel
   }
 
   /**

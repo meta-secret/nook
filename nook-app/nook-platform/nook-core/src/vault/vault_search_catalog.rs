@@ -18,10 +18,15 @@ use crate::{
     VaultSecretSession,
 };
 use hmac::{Hmac, KeyInit, Mac};
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
+use zeroize::Zeroizing;
 
 mod login_accounts;
 pub use login_accounts::{LoginAccountMetadata, LoginAccountUsername, LoginAccountWebsiteUrl};
@@ -35,7 +40,6 @@ pub use transfer::{
 };
 
 const SEARCH_CATALOG_VERSION: u8 = 2;
-const SEARCH_CATALOG_BUCKET_VERSION: u8 = 1;
 const PAYLOAD_DIGEST_BYTES: usize = 16;
 const SEARCH_CATALOG_INTEGRITY_DOMAIN: &[u8] = b"nook/secret-search-catalog/v1\0";
 pub const SECRET_SEARCH_CATALOG_BUCKET_COUNT: u8 = 64;
@@ -72,7 +76,7 @@ struct SecretSearchCatalogEntry {
     item: SecretListItem,
     integrity_tag: SecretSearchCatalogIntegrityTag,
     #[serde(skip)]
-    normalized_search_text: String,
+    normalized_search_text: SecretString,
 }
 
 struct SecretSearchCatalogEntryRequest<'a> {
@@ -94,7 +98,7 @@ impl SecretSearchCatalogEntry {
             item,
             integrity_key,
         } = request;
-        let normalized_search_text = item.normalized_search_text();
+        let normalized_search_text = SecretString::from(item.normalized_search_text());
         let integrity_request = SecretSearchCatalogIntegrityTagRequest {
             payload_digest,
             item: &item,
@@ -113,7 +117,7 @@ impl SecretSearchCatalogEntry {
         let Ok(tag) = hex::decode(self.integrity_tag.as_str()) else {
             return false;
         };
-        let Ok(item_json) = serde_json::to_vec(&self.item) else {
+        let Ok(item_json) = serde_json::to_vec(&self.item).map(Zeroizing::new) else {
             return false;
         };
         let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(integrity_key.as_str().as_bytes()) else {
@@ -126,7 +130,7 @@ impl SecretSearchCatalogEntry {
     }
 
     fn restore_search_text(&mut self) {
-        self.normalized_search_text = self.item.normalized_search_text();
+        self.normalized_search_text = SecretString::from(self.item.normalized_search_text());
     }
 
     fn payload_digest(payload: &str) -> SecretSearchCatalogPayloadDigest {
@@ -142,6 +146,7 @@ impl SecretSearchCatalogEntry {
         request: &SecretSearchCatalogIntegrityTagRequest<'_>,
     ) -> VaultResult<SecretSearchCatalogIntegrityTag> {
         let item_json = serde_json::to_vec(request.item)
+            .map(Zeroizing::new)
             .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?;
         let mut mac = Hmac::<Sha256>::new_from_slice(request.integrity_key.as_str().as_bytes())
             .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
@@ -190,10 +195,37 @@ pub struct ImportedSearchCatalogRows<'a, S: BuildHasher> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct SecretSearchCatalogBucket {
+pub(crate) struct SecretSearchCatalogBucketV1 {
     version: u8,
     bucket: u8,
     entries: BTreeMap<SecretId, SecretSearchCatalogEntry>,
+}
+
+impl Versioned for SecretSearchCatalogBucketV1 {
+    type Family = SecretSearchCatalogBucketVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+pub(crate) type SecretSearchCatalogBucket = Current<SecretSearchCatalogBucketVersions>;
+
+pub(crate) enum SecretSearchCatalogBucketVersions {
+    V1(SecretSearchCatalogBucketV1),
+}
+
+impl VersionFamily for SecretSearchCatalogBucketVersions {
+    type Current = SecretSearchCatalogBucketV1;
+    const ID: ObjectId = ObjectId::SecretSearchCatalogBucket;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -304,11 +336,22 @@ impl SecretSearchCatalog {
             ))
             .into());
         }
-        let mut bucket: SecretSearchCatalogBucket = serde_json::from_str(json)
-            .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
-        if bucket.version != SEARCH_CATALOG_BUCKET_VERSION
-            || bucket.bucket != u8::from(expected_bucket)
-        {
+        let stored: SecretSearchCatalogBucketV1 = serde_json::from_str(json)
+            .map_err(|_| SessionError::SearchCatalogInvalid("invalid bucket data".to_owned()))?;
+        // The original encrypted bucket uses a single byte as its discriminator.
+        let source = match ObjectVersion::try_from(u32::from(stored.version)) {
+            Ok(SecretSearchCatalogBucketV1::VERSION) => {
+                SecretSearchCatalogBucketVersions::V1(stored)
+            }
+            Ok(_) | Err(_) => {
+                return Err(SessionError::SearchCatalogInvalid(
+                    "unsupported search catalog bucket version".to_owned(),
+                )
+                .into());
+            }
+        };
+        let mut bucket = source.curr();
+        if bucket.bucket != u8::from(expected_bucket) {
             return Err(SessionError::SearchCatalogInvalid(
                 "catalog bucket header does not match its storage key".to_owned(),
             )
@@ -355,10 +398,12 @@ impl SecretSearchCatalog {
             return Ok(SearchCatalogBucketPayload::Empty);
         }
         serde_json::to_string(&SecretSearchCatalogBucket {
-            version: SEARCH_CATALOG_BUCKET_VERSION,
+            version: u8::try_from(SecretSearchCatalogBucket::VERSION.get())
+                .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?,
             bucket: u8::from(bucket),
             entries,
         })
+        .map(SecretString::from)
         .map(SearchCatalogBucketPayload::Json)
         .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()).into())
     }
@@ -404,9 +449,9 @@ impl SecretSearchCatalog {
             outcome
                 .changed_bucket_mask
                 .union_assign(Self::bucket_mask_for(id));
-            let mut record = VaultSecretSession::new(secrets, crypto).decrypt(id)?;
-            let item = record.list_item();
-            record.zeroize_plaintext();
+            let item = VaultSecretSession::new(secrets, crypto)
+                .decrypt(id)?
+                .list_item();
             next.insert(
                 id.clone(),
                 SecretSearchCatalogEntry::new(SecretSearchCatalogEntryRequest {
@@ -430,11 +475,15 @@ impl SecretSearchCatalog {
     ) -> SecretPage {
         let offset = usize::from(offset);
         let limit = usize::from(limit);
-        let needle = query.trim().to_lowercase();
+        let needle = Zeroizing::new(query.trim().to_lowercase());
         let limit = limit.clamp(1, MAX_SECRET_PAGE_SIZE);
         let matches = self.entries.values().filter(|entry| {
             secret_type_filter.matches(entry.item.secret_type())
-                && (needle.is_empty() || entry.normalized_search_text.contains(&needle))
+                && (needle.is_empty()
+                    || entry
+                        .normalized_search_text
+                        .expose_secret()
+                        .contains(needle.as_str()))
         });
         let total = matches.clone().count();
         let records = matches
@@ -451,10 +500,10 @@ impl SecretSearchCatalog {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum SearchCatalogBucketPayload {
     Empty,
-    Json(String),
+    Json(SecretString),
 }
 
 #[cfg(test)]
@@ -464,7 +513,7 @@ mod tests {
 
     fn login_item(index: usize, username: &str) -> SecretListItem {
         SecretRecord {
-            id: SecretId::from_vault_record(&format!("secret_catalog{index:05}")),
+            id: SecretId::from_vault_record(&format!("secret_catalo{index:05}")),
             secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: format!("https://site-{index}.example.com"),
@@ -507,9 +556,21 @@ mod tests {
         assert_eq!(usize::from(page.total), 1);
         assert_eq!(
             page.records.first().map(|record| &record.id),
-            Some(&SecretId::from_vault_record("secret_catalog09876"))
+            Some(&SecretId::from_vault_record("secret_catalo09876"))
         );
         Ok(())
+    }
+
+    #[test]
+    fn catalog_rejects_unknown_bucket_versions_and_mismatched_keys() {
+        let mut catalog = SecretSearchCatalog::default();
+        for invalid in [
+            r#"{"version":0,"bucket":1,"entries":{}}"#,
+            r#"{"version":2,"bucket":1,"entries":{}}"#,
+            r#"{"version":1,"bucket":2,"entries":{}}"#,
+        ] {
+            assert!(catalog.restore_bucket_json(1.into(), invalid).is_err());
+        }
     }
 
     #[test]
@@ -533,15 +594,22 @@ mod tests {
         let SearchCatalogBucketPayload::Json(json) = catalog.bucket_json(bucket)? else {
             panic!("bucket is non-empty");
         };
+        assert!(!format!("{json:?}").contains("visible-user"));
+        let json = json.expose_secret();
         assert!(json.contains("visible-user"));
+        assert!(json.starts_with(r#"{"version":1,"bucket":"#));
         assert!(!json.contains("never-catalogued"));
-        let ciphertext = crypto.encrypt_value(&json)?;
+        let ciphertext = crypto.encrypt_value(json)?;
         assert!(!ciphertext.as_str().contains("visible-user"));
         assert!(!ciphertext.as_str().contains("never-catalogued"));
 
         let plaintext = crypto.decrypt_value(&ciphertext)?;
         let mut restored = SecretSearchCatalog::default();
         restored.restore_bucket_json(bucket, plaintext.as_str())?;
+        assert!(matches!(
+            restored.bucket_json(bucket)?,
+            SearchCatalogBucketPayload::Json(rewritten) if rewritten.expose_secret() == json
+        ));
         assert_eq!(
             usize::from(
                 restored
@@ -560,7 +628,7 @@ mod tests {
         let mut secrets = HashMap::new();
         for index in 0..3 {
             let record = SecretRecord {
-                id: SecretId::from_vault_record(&format!("secret_reconcile{index}")),
+                id: SecretId::from_vault_record(&format!("secret_reconcile{index:02}")),
                 secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
                     website_url: format!("https://{index}.example.com"),
@@ -589,7 +657,7 @@ mod tests {
             SecretSearchCatalogReconcile::default()
         );
 
-        let changed_id = SecretId::from_vault_record("secret_reconcile1");
+        let changed_id = SecretId::from_vault_record("secret_reconcile01");
         let changed = SecretValue::Login(LoginSecret {
             website_url: "https://changed.example.com".to_owned(),
             username: "changed-user".to_owned(),
@@ -643,7 +711,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let record = SecretRecord {
-            id: SecretId::from_vault_record("secret_integrity1"),
+            id: SecretId::from_vault_record("secret_integrity10"),
             secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: "https://trusted.example.com".to_owned(),
@@ -667,7 +735,7 @@ mod tests {
         let SearchCatalogBucketPayload::Json(json) = catalog.bucket_json(bucket)? else {
             panic!("catalog bucket exists");
         };
-        let tampered_json = json.replace("trusted-user", "forged-user");
+        let tampered_json = json.expose_secret().replace("trusted-user", "forged-user");
         let mut tampered = SecretSearchCatalog::default();
         tampered.restore_bucket_json(bucket, &tampered_json)?;
         let outcome = tampered.reconcile(&secrets, &crypto, &keys.secrets_key)?;
@@ -697,8 +765,8 @@ mod tests {
     fn imported_rows_reuse_only_live_ciphertexts_with_verified_metadata() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
-        let id = SecretId::from_vault_record("secret_imported");
-        let removed_id = SecretId::from_vault_record("secret_removed");
+        let id = SecretId::from_vault_record("secret_imported000");
+        let removed_id = SecretId::from_vault_record("secret_removed0000");
         let imported = SecretValue::Login(LoginSecret {
             website_url: "https://imported.example.com".to_owned(),
             username: "imported-user".to_owned(),
@@ -734,9 +802,10 @@ mod tests {
         let SearchCatalogBucketPayload::Json(json) = catalog.bucket_json(bucket)? else {
             panic!("import produces the existing bucket format");
         };
+        let json = json.expose_secret();
         assert!(!json.contains("non-catalogued-password"));
         let mut restored = SecretSearchCatalog::default();
-        restored.restore_bucket_json(bucket, &json)?;
+        restored.restore_bucket_json(bucket, json)?;
         assert!(
             !restored
                 .reconcile(&live, &crypto, &keys.secrets_key)?
@@ -753,8 +822,8 @@ mod tests {
             1
         );
         let mut restored = SecretSearchCatalog::default();
-        restored.restore_bucket_json(bucket, &json)?;
-        let other_id = SecretId::from_vault_record("secret_missing");
+        restored.restore_bucket_json(bucket, json)?;
+        let other_id = SecretId::from_vault_record("secret_missing0000");
         let new_ciphertext = crypto.encrypt_value(imported.to_yaml()?)?;
         let payload = StoredRecordPayload::from_age_armored(new_ciphertext);
         live.insert(id.clone(), (SecretType::Login, payload.clone()));

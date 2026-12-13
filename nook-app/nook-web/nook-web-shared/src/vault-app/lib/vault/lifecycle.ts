@@ -161,11 +161,7 @@ export class VaultInitializationActions {
         ) {
           state.draftDeviceMode = DeviceMode.AntiHacker;
         }
-        if (state.deviceProtectionStatus === DeviceProtectionStatus.Pin) {
-          state.deviceProtectionLockedStatus = DeviceProtectionStatus.Pin;
-        } else if (
-          state.deviceProtectionStatus === DeviceProtectionStatus.Passkey
-        ) {
+        if (state.deviceProtectionStatus === DeviceProtectionStatus.Passkey) {
           state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
         }
 
@@ -330,7 +326,7 @@ export class VaultInitializationActions {
         ),
       );
     }
-    const identity = await state.enqueueStorage(() => {
+    const keyring = await state.enqueueStorage(() => {
       const admitted = state.admitManager();
       if (admitted.isErr()) return storageErr(admitted.error);
       try {
@@ -343,10 +339,10 @@ export class VaultInitializationActions {
         return storageErr(new NativeVaultStorageFailure(failure));
       }
     });
-    if (identity.isErr()) return storageErr(identity.error);
-    state.deviceId = identity.value.deviceId;
-    state.devicePublicKey = identity.value.devicePublicKey;
-    return storageOk(identity.value);
+    if (keyring.isErr()) return storageErr(keyring.error);
+    state.deviceId = keyring.value.deviceId;
+    state.devicePublicKey = keyring.value.devicePublicKey;
+    return storageOk(keyring.value);
   }
 
   async init() {

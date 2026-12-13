@@ -3,15 +3,13 @@
 use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
-use crate::storage::identity_record::LocalIdentitySigner;
-use crate::storage::identity_record::StoredIdentityProtection;
-use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest};
+use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
+use crate::storage::keyring::LocalKeyringSigner;
 use crate::{NookDatabase, NookError};
-use nook_core::StoredSigningSeed;
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
-    VaultMetaOperationApplier, VaultMetaOperationRequest, VaultNameRef, VaultProjection,
-    VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
+    VaultMetaOperationApplier, VaultMetaOperationRequest, VaultMetaState, VaultNameRef,
+    VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
 };
 mod extension_import;
 mod provider_io;
@@ -161,53 +159,22 @@ impl NookVaultManager {
     pub(in crate::manager) async fn ensure_signing_identity(
         &mut self,
     ) -> Result<SigningIdentity, NookError> {
+        Ok(self.authenticated_signer().await?.0)
+    }
+
+    async fn authenticated_signer(
+        &mut self,
+    ) -> Result<(SigningIdentity, zeroize::Zeroizing<String>), NookError> {
+        // A different tab may have removed this keyring since unlock. Never
+        // sign with a stale seed or mint a replacement for a missing member.
+        self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         let app_key = self.device_identity()?;
-        if matches!(
-            NookDatabase::load_entry_for_app_id(app_key.app_id()).await?,
-            StoredIdentityProtection::Protected(_)
-        ) {
-            self.event_log.signing_seed = LocalIdentitySigner { app_key: &app_key }
-                .load_or_create()
-                .await?;
-            return Ok(SigningIdentity::from_seed_hex_stored(
-                &self.event_log.signing_seed,
-            )?);
-        }
-        if self.event_log.signing_seed.is_empty() {
-            if let StoredSigningSeed::Stored(seed) = NookDatabase::load_signing_seed().await? {
-                self.event_log.signing_seed = seed;
-            } else {
-                // New devices still mint a signer so they can submit JoinRequested
-                // against an existing log. Unauthorized JoinApproved is blocked by
-                // the quarantine check in append_vault_operations.
-                let (identity, seed) = SigningIdentity::generate()?;
-                NookDatabase::save_signing_seed(seed.as_str()).await?;
-                self.event_log.signing_seed = seed.into_inner();
-                return Ok(identity);
-            }
-        } else {
-            // Prefer a durable authorized signer over an in-memory session seed
-            // when the vault already has events. Persist in-memory seeds only
-            // for empty-log create paths.
-            match NookDatabase::load_signing_seed().await? {
-                StoredSigningSeed::Stored(stored) if stored != self.event_log.signing_seed => {
-                    if self.event_log_has_events().await? {
-                        self.event_log.signing_seed = stored;
-                    } else {
-                        NookDatabase::save_signing_seed(&self.event_log.signing_seed).await?;
-                    }
-                }
-                StoredSigningSeed::Missing => {
-                    if !self.event_log_has_events().await? {
-                        NookDatabase::save_signing_seed(&self.event_log.signing_seed).await?;
-                    }
-                }
-                StoredSigningSeed::Stored(_) => {}
-            }
-        }
-        Ok(SigningIdentity::from_seed_hex_stored(
-            &self.event_log.signing_seed,
-        )?)
+        let seed = LocalKeyringSigner { app_key: &app_key }
+            .load_protected()
+            .await?;
+        let signing = SigningIdentity::from_seed_hex_stored(&seed)?;
+        self.event_log.signing_public_key = signing.public_key();
+        Ok((signing, seed))
     }
 
     pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<String>, NookError> {
@@ -436,31 +403,26 @@ impl NookVaultManager {
         &mut self,
         graph: &nook_core::EventGraph,
     ) -> Result<(), NookError> {
-        self.vault.projection = VaultSessionProjection::Unhydrated;
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name.clone())?;
-        let live = projection.live_secrets(graph);
-        let user_records: Vec<nook_core::StoredSecretRecord> = live.into_values().collect();
-        VaultUserRecordBatch::new(user_records).replace(&mut self.vault.meta);
-        self.vault.mark_search_catalog_dirty();
-        self.apply_event_membership(graph)?;
-        if let Ok(identity) = self.device_identity() {
-            drop(self.maybe_sync_self_into_roster(&identity));
+        let mut meta = VaultMetaState::default();
+        let membership = VaultMetaGraphProjection::new(graph);
+        match self.vault.architecture.vault_type {
+            nook_core::VaultType::Simple => {
+                let members_key = nook_core::SymmetricKey::parse(&self.vault.members_key)?;
+                membership.materialize_unlocked(&mut meta, &members_key)?;
+            }
+            nook_core::VaultType::Sentinel => membership.materialize(&mut meta)?,
         }
-        self.event_log.observe_graph(graph);
-        Ok(())
-    }
+        let configuration = Self::sentinel_policy_from_shares(&meta)?;
+        let records = projection.live_secrets(graph).into_values().collect();
+        VaultUserRecordBatch::new(records).replace(&mut meta);
 
-    /// Take the name the event log carries. A vault no event named keeps
-    /// the name it already has; a locked session keeps only the ciphertext.
-    fn adopt_projected_vault_name(
-        &mut self,
-        name: nook_core::ProjectedVaultName,
-    ) -> Result<(), NookError> {
+        // A locked session keeps the ciphertext. An unnamed graph leaves the
+        // current display name intact. Decryption is the last fallible step.
         if let (
             nook_core::ProjectedVaultName::Named(ciphertext),
             VaultCryptoState::Unlocked(crypto),
-        ) = (&name, &self.vault.crypto)
+        ) = (&projection.vault_name, &self.vault.crypto)
         {
             let armored = nook_core::AgeArmoredCiphertext::from_trusted_armored(
                 ciphertext.as_str().to_owned(),
@@ -468,20 +430,12 @@ impl NookVaultManager {
             let plaintext = crypto.decrypt_value(&armored)?;
             self.assign_vault_name(plaintext.as_str());
         }
-        self.vault.projected_name = name;
-        Ok(())
-    }
-
-    /// Name the open vault from its event log before the first unlock that
-    /// projects it, as a device that joined the identity does.
-    pub(in crate::manager) async fn adopt_vault_name_from_events(
-        &mut self,
-    ) -> Result<(), NookError> {
-        let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
-        let graph = store.load_graph(&self.vault.store_id)?;
-        let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        self.adopt_projected_vault_name(projection.vault_name)?;
-        self.event_log.observe_graph(&graph);
+        self.vault.projected_name = projection.vault_name;
+        self.vault.projection = VaultSessionProjection::Unhydrated;
+        self.vault.meta = meta;
+        self.adopt_sentinel_configuration(configuration);
+        self.vault.mark_search_catalog_dirty();
+        self.event_log.observe_graph(graph);
         Ok(())
     }
 
@@ -538,10 +492,13 @@ impl NookVaultManager {
         self.ensure_sentinel_architecture_from_shares()
     }
 
-    fn session_projection_yaml(&self) -> Result<nook_core::StoredVaultYaml, NookError> {
-        let records = self.vault.meta.to_stored_records();
-        let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
-            &records,
+    fn session_projection_yaml(
+        &self,
+        prior: &str,
+    ) -> Result<nook_core::StoredVaultYaml, NookError> {
+        let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
+        let records = records.replacing(&nook_core::VaultFormatDocument::new(prior))?;
+        let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
             match &self.vault.vault_name {
                 VaultNameState::Unnamed => VaultNameRef::Unnamed,
@@ -553,8 +510,23 @@ impl NookVaultManager {
         Ok(yaml)
     }
 
+    pub(in crate::manager) async fn destination_projection_yaml(
+        &self,
+    ) -> Result<nook_core::StoredVaultYaml, NookError> {
+        if self.vault.store_id.is_empty() {
+            return Err(NookError::Database(
+                "Vault store id is not initialized.".to_owned(),
+            ));
+        }
+        let prior = NookDatabase::load_vault_blob(&self.vault.store_id).await?;
+        self.session_projection_yaml(match &prior {
+            VaultSnapshotLookup::Stored(content) => content,
+            VaultSnapshotLookup::NotStored => "",
+        })
+    }
+
     pub(in crate::manager) async fn persist_projection_cache(&mut self) -> Result<(), NookError> {
-        let yaml = self.session_projection_yaml()?;
+        let yaml = self.destination_projection_yaml().await?;
         // The projection already contains its name. Update the registry during
         // this save rather than parsing and rewriting the same blob to label it.
         let label = match (&self.vault.projected_name, &self.vault.vault_name) {

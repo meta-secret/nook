@@ -20,14 +20,14 @@ mod secret_import;
 pub(super) struct SecretAdditionInput {
     pub(super) id: String,
     pub(super) secret_type: nook_core::SecretType,
-    pub(super) data: String,
+    pub(super) data: nook_core::SecretPayloadYaml,
 }
 
 pub(super) struct SecretReplacementInput {
     pub old_id: String,
     pub new_id: String,
     pub secret_type: nook_core::SecretType,
-    pub data: String,
+    pub data: nook_core::SecretPayloadYaml,
     pub verification: SecretProjectionVerification,
 }
 
@@ -57,7 +57,7 @@ impl NookVaultManager {
             ));
         }
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let mut typed_value = SecretValue::from_yaml_str(input.secret_type, &input.data)?;
+        let mut typed_value = SecretValue::from_yaml_str(input.secret_type, input.data.as_str())?;
         let identity_fingerprint = typed_value.identity_fingerprint(&secrets_key)?;
         let fingerprint = typed_value.fingerprint(&secrets_key)?;
         typed_value.zeroize_plaintext();
@@ -76,7 +76,7 @@ impl NookVaultManager {
             old_id: &input.old_id,
             new_id: &input.new_id,
             secret_type: input.secret_type,
-            data_yaml: &input.data,
+            data_yaml: input.data.as_str(),
         };
         match input.verification {
             SecretProjectionVerification::None => {
@@ -105,6 +105,7 @@ impl NookVaultManager {
                 .commit();
             }
         }
+        drop(input.data);
         let ciphertext = staged
             .secrets
             .get(&validated_new)
@@ -200,7 +201,7 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn decrypt_secret_js(&self, id: &str) -> Result<NookSecretRecord, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
-        let id = SecretId::from_vault_record(id);
+        let id = SecretId::parse(id)?;
         let record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
         tracing::info!(
@@ -226,7 +227,7 @@ impl NookVaultManager {
         unix_seconds: u32,
     ) -> Result<NookTotpCode, crate::NookRejection> {
         let crypto = self.vault.crypto.get()?;
-        let id = SecretId::from_vault_record(id);
+        let id = SecretId::parse(id)?;
         let mut record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
         let code = if let SecretValue::Authenticator(value) = &record.data {
@@ -263,7 +264,7 @@ impl NookVaultManager {
         self.add_secret_inner(SecretAdditionInput {
             id,
             secret_type,
-            data,
+            data: data.into(),
         })
         .await
         .map_err(Into::into)
@@ -292,14 +293,15 @@ impl NookVaultManager {
             ));
         }
         let id = nook_core::SecretId::parse(&id)?;
-        SecretValue::validate_secret_data(&data)?;
+        SecretValue::validate_secret_data(data.as_str())?;
         let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let mut typed_value = SecretValue::from_yaml_str(secret_type, &data)?;
+        let mut typed_value = SecretValue::from_yaml_str(secret_type, data.as_str())?;
         let identity_fingerprint = typed_value.identity_fingerprint(&secrets_key)?;
         let fingerprint = typed_value.fingerprint(&secrets_key)?;
         typed_value.zeroize_plaintext();
 
-        let armored = self.vault.crypto.get()?.encrypt_value(&data)?;
+        let armored = self.vault.crypto.get()?.encrypt_value(data.as_str())?;
+        drop(data);
         self.append_vault_operations(vec![VaultOperation::SecretCreated {
             secret: nook_core::EncryptedSecretPayload::from_armored(
                 &id,
@@ -337,7 +339,7 @@ impl NookVaultManager {
             old_id,
             new_id,
             secret_type,
-            data,
+            data: data.into(),
             verification: SecretProjectionVerification::None,
         })
         .await
@@ -498,7 +500,7 @@ mod wasm_tests {
             match session.append_operations(nook_core::VaultEventAppend {
                 operations: vec![VaultOperation::SecretCreated {
                     secret: EncryptedSecretPayload::from_armored(
-                        &SecretId::from_vault_record(secret_id),
+                        &SecretId::parse(secret_id)?,
                         SecretType::Login,
                         ciphertext.as_str(),
                         identity,
@@ -522,14 +524,10 @@ mod wasm_tests {
 
         let keys = VaultKeys::generate()?;
         let store_id = StoreId::generate()?;
-        let (signing, signing_seed) = SigningIdentity::generate()?;
+        let (signing, _) = SigningIdentity::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
 
-        let mut device_a = VaultEventSession::new(
-            store_id.to_string(),
-            signing.clone(),
-            signing_seed.clone().into_inner(),
-        );
+        let mut device_a = VaultEventSession::new(store_id.to_string(), signing.clone());
         match device_a.append_operations(nook_core::VaultEventAppend {
             operations: vec![VaultOperation::VaultImported {
                 source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
@@ -548,8 +546,7 @@ mod wasm_tests {
             }
         }?;
 
-        let mut device_b =
-            VaultEventSession::new(store_id.to_string(), signing, signing_seed.into_inner());
+        let mut device_b = VaultEventSession::new(store_id.to_string(), signing);
         let genesis_events: Vec<_> = device_a
             .store
             .event_ids()
@@ -633,10 +630,10 @@ mod wasm_tests {
             let plaintext =
                 crypto.decrypt_value(&AgeArmoredCiphertext::parse(record.value.as_str())?)?;
             let value = SecretValue::from_yaml_str(SecretType::Login, plaintext.as_str())?;
-            let SecretValue::Login(login) = value else {
+            let SecretValue::Login(mut login) = value else {
                 panic!("expected login");
             };
-            passwords.insert(login.password);
+            passwords.insert(std::mem::take(&mut login.password));
         }
         assert_eq!(
             passwords,
@@ -661,7 +658,7 @@ mod wasm_tests {
 mod projection_tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AuthenticatorSecret, DeviceIdentity, LoginSecret, SecretType, SecretValue};
+    use nook_core::{AppKey, AuthenticatorSecret, LoginSecret, SecretType, SecretValue};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -699,8 +696,8 @@ mod projection_tests {
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        let identity = AppKey::generate()?;
+        manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
@@ -797,8 +794,8 @@ mod projection_tests {
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = DeviceIdentity::generate()?;
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        let identity = AppKey::generate()?;
+        manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;

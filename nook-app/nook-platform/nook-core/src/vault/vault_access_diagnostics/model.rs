@@ -1,6 +1,6 @@
-use crate::VaultProjection;
 use crate::secret_types::SecretType;
-use crate::vault_ids::{AuthKeyId, DeviceId, SecretId};
+use crate::{AppId, AuthKeyId, SecretId};
+use crate::{EpochRotationReason, VaultProjection};
 use serde::{Deserialize, Serialize};
 
 /// Number of encrypted payloads carried by one vault event.
@@ -20,7 +20,8 @@ impl From<VaultEncryptedPayloadCount> for usize {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum VaultKeyAccessDiagnosticStatus {
     EnrolledDecryptable,
@@ -34,20 +35,13 @@ pub enum VaultKeyAccessDiagnosticStatus {
 
 impl VaultKeyAccessDiagnosticStatus {
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::EnrolledDecryptable => "enrolled_decryptable",
-            Self::AuthRowMissing => "auth_row_missing",
-            Self::JoinPending => "join_pending",
-            Self::DeviceIdentityMismatch => "device_identity_mismatch",
-            Self::EnvelopeDecryptFailed => "envelope_decrypt_failed",
-            Self::UnsupportedEpoch => "unsupported_epoch",
-            Self::CorruptCiphertext => "corrupt_ciphertext",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum VaultRecordDecryptabilityStatus {
     Decryptable,
@@ -62,21 +56,13 @@ pub enum VaultRecordDecryptabilityStatus {
 
 impl VaultRecordDecryptabilityStatus {
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Decryptable => "decryptable",
-            Self::AuthRowMissing => "auth_row_missing",
-            Self::JoinPending => "join_pending",
-            Self::DeviceIdentityMismatch => "device_identity_mismatch",
-            Self::EnvelopeDecryptFailed => "envelope_decrypt_failed",
-            Self::UnsupportedEpoch => "unsupported_epoch",
-            Self::UnknownEpoch => "unknown_epoch",
-            Self::CorruptCiphertext => "corrupt_ciphertext",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum VaultEpochDiagnosticStatus {
     CurrentEpoch,
@@ -87,13 +73,8 @@ pub enum VaultEpochDiagnosticStatus {
 
 impl VaultEpochDiagnosticStatus {
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CurrentEpoch => "current_epoch",
-            Self::OlderEpoch => "older_epoch",
-            Self::UnknownEpoch => "unknown_epoch",
-            Self::UnsupportedEpoch => "unsupported_epoch",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
@@ -101,7 +82,7 @@ impl VaultEpochDiagnosticStatus {
 #[serde(rename_all = "camelCase")]
 pub struct VaultKeyAccessDiagnostic {
     pub status: VaultKeyAccessDiagnosticStatus,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub auth_id: AuthKeyId,
     pub explanation: String,
 }
@@ -122,7 +103,7 @@ pub struct VaultSecretAccessDiagnostic {
 pub struct VaultEpochHistoryDiagnostic {
     pub epoch_id: String,
     pub started_by: String,
-    pub reason: String,
+    pub reason: EpochRotationReason,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,9 +267,45 @@ impl ProjectionDiagnosticInput<'_> {
                 .map(|record| VaultEpochHistoryDiagnostic {
                     epoch_id: record.epoch.as_str().to_owned(),
                     started_by: record.started_by.as_str().to_owned(),
-                    reason: record.reason.as_str().to_owned(),
+                    reason: record.reason,
                 })
                 .collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostics_keep_their_public_status_and_reason_spellings() -> anyhow::Result<()> {
+        assert_eq!(
+            VaultKeyAccessDiagnosticStatus::AuthRowMissing.as_str(),
+            "auth_row_missing"
+        );
+        assert_eq!(
+            VaultRecordDecryptabilityStatus::DeviceIdentityMismatch.as_str(),
+            "device_identity_mismatch"
+        );
+        assert_eq!(
+            VaultEpochDiagnosticStatus::OlderEpoch.as_str(),
+            "older_epoch"
+        );
+        let history = VaultEpochHistoryDiagnostic {
+            epoch_id: "epoch".to_owned(),
+            started_by: "event".to_owned(),
+            reason: EpochRotationReason::DeviceRevoked,
+        };
+        let wire = serde_json::to_value(&history)?;
+        assert_eq!(
+            wire.get("reason"),
+            Some(&serde_json::json!("device-revoked"))
+        );
+        assert_eq!(
+            serde_json::from_value::<VaultEpochHistoryDiagnostic>(wire)?,
+            history
+        );
+        Ok(())
     }
 }

@@ -24,7 +24,7 @@ import {
   accountPickerAuthorizationIsCurrent,
   accountPickerSessions,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { extensionSessionLifecycle } from './session-lifecycle'
 import {
   decodeLoginOperationResponse,
@@ -85,12 +85,12 @@ export async function websiteLoginSaveOffer({
   message.payload.password = ''
   try {
     const nookTypedArgs0_5: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: message.payload.origin,
     }
-    if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_5)) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_5)) {
       pendingPassword.value = ''
       return {
         kind: 'rejected',
@@ -98,12 +98,12 @@ export async function websiteLoginSaveOffer({
       }
     }
     const captureSender: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin: new URL(message.payload.capture.submitted_url).origin,
     }
-    switch (extensionPairingIdentity.isAuthorizedWebsiteSender(captureSender)) {
+    switch (extensionPairingKeyring.isAuthorizedWebsiteSender(captureSender)) {
       case true:
         break
       case false:
@@ -111,7 +111,7 @@ export async function websiteLoginSaveOffer({
     }
     const browserSender = new LoginSaveBrowserSender(sender).read()
 
-    const grants = await extensionPairingIdentity.passwordPairingGrants()
+    const grants = await extensionPairingKeyring.passwordPairingGrants()
     const [grant] = grants
     if (!grant) {
       pendingPassword.value = ''
@@ -135,7 +135,7 @@ export async function websiteLoginSaveOffer({
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }
-    const delivery0_7 = await extensionPairingIdentity
+    const delivery0_7 = await extensionPairingKeyring
 
       .sendSessionMessage(nookTypedArgs0_7)
       .finally(() => {
@@ -229,16 +229,16 @@ export async function websiteLoginSavePending({
   sender,
 }: WebsiteLoginSavePendingArgs): Promise<WebsiteLoginSavePendingResponse> {
   const nookTypedArgs0_8: Parameters<
-    typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+    typeof extensionPairingKeyring.isAuthorizedWebsiteSender
   >[0] = {
     sender,
     origin: message.payload.origin,
   }
-  if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_8)) {
+  if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_8)) {
     return { ok: false, reason: 'login-save-forbidden-origin' }
   }
   const browserSender = new LoginSaveBrowserSender(sender).read()
-  const grants = await extensionPairingIdentity.passwordPairingGrants()
+  const grants = await extensionPairingKeyring.passwordPairingGrants()
   if (grants.length === 0) {
     // Only an authorized submission can be staged across navigation.
     // An empty grant set ends this lookup without starting a polling window.
@@ -246,7 +246,7 @@ export async function websiteLoginSavePending({
   }
 
   const nookTypedArgs0_9: Parameters<
-    typeof extensionPairingIdentity.sendSessionMessage
+    typeof extensionPairingKeyring.sendSessionMessage
   >[0] = {
     type: 'nook:extension-session-pending-login-save',
     payload: {
@@ -256,7 +256,7 @@ export async function websiteLoginSavePending({
     },
   }
   const delivery0_9 =
-    await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_9)
+    await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_9)
   if (delivery0_9.isErr()) {
     return delivery0_9.error.response
   }
@@ -319,12 +319,12 @@ export async function websiteLoginSaveCommit({
   sender,
 }: WebsiteLoginSaveCommitArgs): Promise<WebsiteLoginSaveActionResponse> {
   const nookTypedArgs0_10: Parameters<
-    typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+    typeof extensionPairingKeyring.isAuthorizedWebsiteSender
   >[0] = {
     sender,
     origin: message.payload.origin,
   }
-  if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_10)) {
+  if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_10)) {
     return {
       kind: 'rejected',
       reason: 'login-save-forbidden-origin',
@@ -351,7 +351,7 @@ export async function websiteLoginSaveCommit({
       break
     }
   }
-  const grants = await extensionPairingIdentity.passwordPairingGrants()
+  const grants = await extensionPairingKeyring.passwordPairingGrants()
   if (grants.length === 0) {
     return {
       kind: 'rejected',
@@ -360,7 +360,7 @@ export async function websiteLoginSaveCommit({
   }
 
   const nookTypedArgs0_11: Parameters<
-    typeof extensionPairingIdentity.sendSessionMessage
+    typeof extensionPairingKeyring.sendSessionMessage
   >[0] = {
     type: 'nook:extension-session-pending-login-save',
     payload: {
@@ -370,7 +370,7 @@ export async function websiteLoginSaveCommit({
     },
   }
   const delivery0_11 =
-    await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_11)
+    await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_11)
   if (delivery0_11.isErr()) {
     return { kind: 'rejected', reason: delivery0_11.error.kind }
   }
@@ -398,13 +398,13 @@ export async function websiteLoginSaveCommit({
     if (matchingGrant) grant = matchingGrant
   }
   const nookTypedArgs0_12: Parameters<
-    typeof extensionPairingIdentity.sendSessionMessage
+    typeof extensionPairingKeyring.sendSessionMessage
   >[0] = {
     type: 'nook:extension-session-status',
     payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
   }
   const delivery0_12 =
-    await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_12)
+    await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_12)
   if (delivery0_12.isErr()) {
     return { kind: 'rejected', reason: delivery0_12.error.kind }
   }
@@ -420,7 +420,7 @@ export async function websiteLoginSaveCommit({
     }
   }
   const nookTypedArgs0_13: Parameters<
-    typeof extensionPairingIdentity.sendSessionMessage
+    typeof extensionPairingKeyring.sendSessionMessage
   >[0] = {
     type: 'nook:extension-session-commit-login-save',
     payload: {
@@ -433,7 +433,7 @@ export async function websiteLoginSaveCommit({
     },
   }
   const delivery =
-    await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_13)
+    await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_13)
   if (delivery.isErr()) return { kind: 'rejected', reason: delivery.error.kind }
   const action = decodeLoginSaveActionResponse(delivery.value)
   return action.ok
@@ -454,12 +454,12 @@ export async function websiteLoginSaveDismiss({
   sender,
 }: WebsiteLoginSaveDismissArgs): Promise<WebsiteLoginSaveActionResponse> {
   const nookTypedArgs0_14: Parameters<
-    typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+    typeof extensionPairingKeyring.isAuthorizedWebsiteSender
   >[0] = {
     sender,
     origin: message.payload.origin,
   }
-  if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_14)) {
+  if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_14)) {
     return {
       kind: 'rejected',
       reason: 'login-save-forbidden-origin',
@@ -468,7 +468,7 @@ export async function websiteLoginSaveDismiss({
 
   const browserSender = new LoginSaveBrowserSender(sender).read()
   const nookTypedArgs0_15: Parameters<
-    typeof extensionPairingIdentity.sendSessionMessage
+    typeof extensionPairingKeyring.sendSessionMessage
   >[0] = {
     type: 'nook:extension-session-dismiss-login-save',
     payload: {
@@ -479,7 +479,7 @@ export async function websiteLoginSaveDismiss({
     },
   }
   const delivery =
-    await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_15)
+    await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_15)
   if (delivery.isErr()) return { kind: 'rejected', reason: delivery.error.kind }
   const action = decodeLoginOperationResponse(delivery.value)
   return action.ok
@@ -538,7 +538,7 @@ export async function websiteLoginFill({
     origin: message.payload.origin,
     secretId: message.payload.secretId,
   }
-  const delivery = await extensionPairingIdentity.sendSessionMessage(
+  const delivery = await extensionPairingKeyring.sendSessionMessage(
     websiteLoginRevealSessionRequest(nookTypedArgs0_17),
   )
   if (delivery.isErr()) return delivery.error.response

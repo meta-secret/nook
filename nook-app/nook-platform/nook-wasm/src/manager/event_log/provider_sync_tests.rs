@@ -2,8 +2,8 @@ use super::*;
 use crate::EventDbRemoveOutboxEntry;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
 use nook_core::{
-    DeviceIdentity, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody,
-    VaultEventSchemaVersion, VaultMetaState, VaultOperation,
+    AppKey, IsoTimestamp, SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
+    VaultMetaState, VaultOperation,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -36,7 +36,7 @@ pub(super) fn event_fixture() -> anyhow::Result<(EventId, EventStorageBytes, Vau
 
 #[test]
 fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     let keys = nook_core::VaultKeys::generate()?;
     let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
     let meta = VaultMetaState::from_stored_records(&[auth])?;
@@ -156,7 +156,7 @@ fn event_export_rejects_corrupt_local_bytes() -> anyhow::Result<()> {
     )
 )]
 fn wasm_projected_epoch_keys_reject_an_unknown_device() -> anyhow::Result<()> {
-    let identity = DeviceIdentity::generate()?;
+    let identity = AppKey::generate()?;
     let Err(error) = NookVaultManager::projected_epoch_keys(&VaultMetaState::default(), &identity)
     else {
         anyhow::bail!("missing auth envelope must fail closed");
@@ -247,8 +247,8 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
 async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager.vault.architecture.vault_type = VaultType::Sentinel;
-    manager.vault.secrets_key = "sentinel-secret".to_owned();
-    manager.vault.members_key = "sentinel-members".to_owned();
+    manager.vault.secrets_key = "sentinel-secret".to_owned().into();
+    manager.vault.members_key = "sentinel-members".to_owned().into();
     let epoch = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
@@ -280,7 +280,7 @@ async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow
 async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -> anyhow::Result<()>
 {
     let mut manager = NookVaultManager::new();
-    let event_id = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
+    let (event_id, bytes, _) = event_fixture()?;
 
     manager
         .queue_event_outbox_for_current_provider(&event_id, b"no provider")
@@ -289,12 +289,25 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         provider: ProviderCacheRef::fixture("local-outbox-test"),
         connection: nook_core::StorageConnection::Local,
     });
-    manager
+    let rejected = manager
         .queue_event_outbox_for_current_provider(&event_id, b"queued")
+        .await;
+    assert!(matches!(
+        rejected,
+        Err(NookError::Serialization(message)) if message == "Invalid stored vault event"
+    ));
+    assert!(
+        NookDatabase::load_outbox("local-outbox-test")
+            .await?
+            .is_empty()
+    );
+
+    manager
+        .queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
         .await?;
     assert_eq!(
         NookDatabase::load_outbox("local-outbox-test").await?,
-        vec![(event_id.to_string(), b"queued".to_vec())]
+        vec![(event_id.to_string(), Vec::from(bytes))]
     );
     NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
         provider_id: "local-outbox-test",

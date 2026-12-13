@@ -54,10 +54,10 @@ describe('first-run diagrams', () => {
     expect(nodes.map((node) => node.label)).toContain('Google Drive')
   })
 
-  test('the passkey unlocks the identity, by name, which opens its vaults', () => {
+  test('the passkey unlocks the keyring, by name, which opens its vaults', () => {
     const request: FirstRunKeyDiagramRequest = {
       vault: VaultStateTestFixture.create(),
-      identity: 'Work',
+      keyring: 'Work',
     }
     const nodes = firstRunKeyDiagram(request).nodes
     expect(nodes.map((node) => node.label)).toContain('Work')

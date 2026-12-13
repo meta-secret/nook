@@ -2,9 +2,16 @@
 
 use crate::{EventError, EventResult};
 use serde_json::{Map, Value};
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
+
+impl fmt::Debug for CanonicalEventBodyBytes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("CanonicalEventBodyBytes([REDACTED])")
+    }
+}
 
 impl CanonicalEventBodyBytes {
     pub fn from_json(value: &Value) -> EventResult<Self> {
@@ -63,8 +70,14 @@ impl AsRef<[u8]> for CanonicalEventBodyBytes {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct EventStorageBytes(Vec<u8>);
+
+impl fmt::Debug for EventStorageBytes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("EventStorageBytes([REDACTED])")
+    }
+}
 
 impl From<Vec<u8>> for EventStorageBytes {
     #[cfg_attr(
@@ -102,5 +115,21 @@ impl AsRef<[u8]> for EventStorageBytes {
     )]
     fn as_ref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_hides_signed_and_unvalidated_payloads() {
+        let canonical = CanonicalEventBodyBytes::from(vec![1, 2, 3]);
+        let stored = EventStorageBytes::from(vec![4, 5, 6]);
+        assert_eq!(
+            format!("{canonical:?}"),
+            "CanonicalEventBodyBytes([REDACTED])"
+        );
+        assert_eq!(format!("{stored:?}"), "EventStorageBytes([REDACTED])");
     }
 }

@@ -49,7 +49,7 @@ type ExtensionEventLogImportOperation = (
 type ExtensionEventLogImportStatus = ReturnType<
   ExtensionEventLogImportStatusResource['to_object']
 >
-type ExtensionIdentityOperationOutcome = {
+type ExtensionKeyringOperationOutcome = {
   ok: boolean
   status: ExtensionEventLogImportStatus
 }
@@ -61,7 +61,7 @@ type RemoteEventFlushProviderSelection = Parameters<
 export type ExtensionVaultImportManager = Pick<
   NookVaultManager,
   | 'device_id'
-  | 'activate_local_identity_for_app_id'
+  | 'activate_local_keyring_for_app_id'
   | 'device_protection_status'
   | 'replace_auth_providers_for_vault'
   | 'save_presealed_auth_providers_snapshot'
@@ -107,9 +107,9 @@ export enum PasskeyEventProviderFlushOutcome {
   Flushed = 'flushed',
 }
 
-export type ActivatedExtensionIdentityOperation<
+export type ActivatedExtensionKeyringOperation<
   Outcome extends Result<
-    ExtensionIdentityOperationOutcome,
+    ExtensionKeyringOperationOutcome,
     SessionOperationFailure
   >,
 > = {
@@ -117,20 +117,20 @@ export type ActivatedExtensionIdentityOperation<
     NookVaultManager,
     | 'device_id'
     | 'device_protection_status'
-    | 'activate_local_identity_for_app_id'
+    | 'activate_local_keyring_for_app_id'
   >
   deviceId: string
   operation: () => Promise<Outcome>
 }
 
-export class ActivatedExtensionIdentityLifecycle<
+export class ActivatedExtensionKeyringLifecycle<
   Outcome extends Result<
-    ExtensionIdentityOperationOutcome,
+    ExtensionKeyringOperationOutcome,
     SessionOperationFailure
   >,
 > {
   constructor(
-    private readonly request: ActivatedExtensionIdentityOperation<Outcome>,
+    private readonly request: ActivatedExtensionKeyringOperation<Outcome>,
   ) {}
 
   async run(): Promise<Outcome | Err<never, SessionOperationFailure>> {
@@ -155,7 +155,7 @@ export class ActivatedExtensionIdentityLifecycle<
     let persistedPreviousDeviceId: string
     try {
       persistedPreviousDeviceId =
-        await activeManager.activate_local_identity_for_app_id(deviceId)
+        await activeManager.activate_local_keyring_for_app_id(deviceId)
     } catch {
       return err<never, SessionOperationFailure>(
         new SessionOperationFailure(SessionOperationFailureKind.Failed),
@@ -179,9 +179,7 @@ export class ActivatedExtensionIdentityLifecycle<
       previousSelection !== deviceId
     ) {
       try {
-        await activeManager.activate_local_identity_for_app_id(
-          previousSelection,
-        )
+        await activeManager.activate_local_keyring_for_app_id(previousSelection)
       } catch {
         return err<never, SessionOperationFailure>(
           new SessionOperationFailure(SessionOperationFailureKind.Failed),
@@ -237,10 +235,10 @@ export async function importExtensionVaultWithDependencies({
           const status = statusValue.to_object()
           statusValue.free()
           const protection = await activeManager.device_protection_status()
-          const grantMatchesUnlockedIdentity =
+          const grantMatchesUnlockedKeyring =
             protection === DeviceProtectionStatus.Unlocked &&
             activeManager.device_id === grant.deviceId
-          if (grantMatchesUnlockedIdentity) {
+          if (grantMatchesUnlockedKeyring) {
             const replaceArgs: Parameters<
               typeof activeManager.replace_auth_providers_for_vault
             >[0] = {
@@ -269,7 +267,7 @@ export async function importExtensionVaultWithDependencies({
               saveArgs,
             )
           }
-          const outcome: ExtensionIdentityOperationOutcome = {
+          const outcome: ExtensionKeyringOperationOutcome = {
             ok: true,
             status,
           }
@@ -280,14 +278,14 @@ export async function importExtensionVaultWithDependencies({
           )
         }
       }
-      const activationArgs: ActivatedExtensionIdentityOperation<
+      const activationArgs: ActivatedExtensionKeyringOperation<
         Awaited<ReturnType<typeof operation>>
       > = {
         activeManager,
         deviceId: grant.deviceId,
         operation,
       }
-      return await new ActivatedExtensionIdentityLifecycle(activationArgs).run()
+      return await new ActivatedExtensionKeyringLifecycle(activationArgs).run()
     } finally {
       new ProviderCredentialBuffer(grantedProviders).clear()
     }

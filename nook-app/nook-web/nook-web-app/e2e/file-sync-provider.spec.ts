@@ -7,7 +7,7 @@ import {
   revealSecretValue,
   seedExtraOauthFileProviders,
   invokeInitializedVaultProviderReload,
-  joinIdentityThroughCode,
+  joinKeyringThroughCode,
   openOpenVaultPanel,
   uniqueSecretKey,
   waitForLoadedSyncProviders,
@@ -81,10 +81,10 @@ test.describe('file sync provider event log', () => {
       ]),
     )
     expect(stub.getEventFileContents()).toEqual(
-      expect.arrayContaining([expect.stringContaining('schema_version:')]),
+      expect.arrayContaining([expect.stringContaining('schema_version: 3')]),
     )
 
-    await joinIdentityThroughCode({
+    await joinKeyringThroughCode({
       member: deviceA,
       joiner: deviceB,
       expectedMembers: 2,
@@ -119,9 +119,9 @@ test.describe('file sync provider event log', () => {
     })
     await expectFileTargetsToHaveSameEvents([commonVault, commonVaultBackup])
 
-    // The joining browser reaches the identity through the common vault mount.
+    // The joining browser reaches the keyring through the common vault mount.
     await installSyncRemote(deviceB, commonVault)
-    await joinIdentityThroughCode({
+    await joinKeyringThroughCode({
       member: deviceA,
       joiner: deviceB,
       expectedMembers: 2,
@@ -235,7 +235,7 @@ async function reopenMemberVault(page: Page) {
   await openOpenVaultPanel(page)
   await page.getByTestId('vault-panel-open').click()
   await expect(page.getByTestId('vault-panel')).toBeVisible()
-  // The Devices page syncs the identity roster. Pull the receiver's signed
+  // The Devices page syncs the keyring roster. Pull the receiver's signed
   // vault admission separately before the next local save fans out that log.
   await syncFileProviders(page)
 }

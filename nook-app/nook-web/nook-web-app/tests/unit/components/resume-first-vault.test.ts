@@ -2,48 +2,48 @@ import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { test, expect, vi } from 'vitest'
 import {
-  assess_identity_health,
+  assess_keyring_health,
   DeviceProtectionStatus,
   NookBrowserExtensionInstallation,
   NookBrowserExtensionMembership,
-  NookIdentityLocalAccessKind,
-  NookIdentitySetupState,
+  NookKeyringLocalAccessKind,
+  NookKeyringSetupState,
   VaultApplication,
   NookLocalVaultUnlockState,
 } from '$app-wasm'
-import { IdentityControlViewKind } from '$lib/vault/identity-control.svelte'
-import type { IdentityVaultView } from '$app-wasm'
-import { LockedIdentitySwitch } from '$lib/components/identities/identity-switch'
+import { KeyringControlViewKind } from '$lib/vault/keyring-control.svelte'
+import type { KeyringVaultView } from '$app-wasm'
+import { LockedKeyringSwitch } from '$lib/components/keyrings/keyring-switch'
 import { UnknownDashboardText } from '$lib/components/devices-access-dashboard-state'
 import LoginGate from '$lib/components/LoginGate.svelte'
 import {
-  IdentityDirectoryLoadKind,
-  IdentityDirectorySelectionKind,
-} from '$lib/components/devices-access/identity-directory-view'
+  KeyringDirectoryLoadKind,
+  KeyringDirectorySelectionKind,
+} from '$lib/components/devices-access/keyring-directory-view'
 import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 function renderReturningDevice(
-  vaults: IdentityVaultView[],
-  section = WorkspaceSection.Identities,
-  setupState = NookIdentitySetupState.Established,
+  vaults: KeyringVaultView[],
+  section = WorkspaceSection.Keyrings,
+  setupState = NookKeyringSetupState.Established,
 ) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.isInitializing = false
   vault.workspaceSection = section
-  const identityId = 'idn_personal'
-  vault.identityDirectory = {
-    kind: IdentityDirectoryLoadKind.Ready,
+  const keyringId = 'idn_personal'
+  vault.keyringDirectory = {
+    kind: KeyringDirectoryLoadKind.Ready,
     view: {
-      selection: { kind: IdentityDirectorySelectionKind.Selected, identityId },
-      identities: [
+      selection: { kind: KeyringDirectorySelectionKind.Selected, keyringId },
+      keyrings: [
         {
-          identityId,
+          keyringId,
           setupState,
           pendingJoin: false,
-          localAccess: NookIdentityLocalAccessKind.CurrentBrowser,
+          localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
           words: [],
           label: 'Personal',
           vaults: [],
@@ -52,15 +52,16 @@ function renderReturningDevice(
       ],
     },
   }
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: {
-      identityId,
-      identityLabel: 'Personal',
+      keyringId,
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [],
       devices: [],
       deviceCount: 1,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       mounts: [],
@@ -74,7 +75,7 @@ function renderReturningDevice(
     vault,
     appKind: VaultApplication.Simple,
     loginSetup: vault.loginSetup,
-    identityHealth: assess_identity_health(
+    keyringHealth: assess_keyring_health(
       0,
       0,
       1,
@@ -99,7 +100,7 @@ test('a protected key with no committed keyring resumes at the extension step, t
   const { vault, view } = renderReturningDevice(
     [],
     WorkspaceSection.Setup,
-    NookIdentitySetupState.Provisional,
+    NookKeyringSetupState.Provisional,
   )
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
   expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
@@ -113,15 +114,13 @@ test('leaving protection review and returning resumes the staged device without 
   const { vault, view, onCreateDeviceVault } = renderReturningDevice(
     [],
     WorkspaceSection.Setup,
-    NookIdentitySetupState.Provisional,
+    NookKeyringSetupState.Provisional,
   )
   await fireEvent.click(view.getByTestId('setup-local-back'))
   await fireEvent.click(view.getByTestId('setup-local-back'))
   expect(vault.firstRun).toBe(FirstRunStage.Off)
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
-  await fireEvent.click(
-    await view.findByTestId('first-run-create-identity-btn'),
-  )
+  await fireEvent.click(await view.findByTestId('first-run-create-keyring-btn'))
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
@@ -130,22 +129,22 @@ test('setup resumes only the selected pending key beside an established keyring'
   const { vault, view } = renderReturningDevice(
     [],
     WorkspaceSection.Setup,
-    NookIdentitySetupState.Provisional,
+    NookKeyringSetupState.Provisional,
   )
-  const directory = vault.identityDirectory
-  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+  const directory = vault.keyringDirectory
+  if (directory.kind !== KeyringDirectoryLoadKind.Ready)
     throw new Error('Missing test directory')
-  const [current] = directory.view.identities
+  const [current] = directory.view.keyrings
   if (!current) throw new Error('Missing test keyring')
-  vault.identityDirectory = {
+  vault.keyringDirectory = {
     ...directory,
     view: {
       ...directory.view,
-      identities: [
+      keyrings: [
         {
           ...current,
-          identityId: 'idn_other',
-          setupState: NookIdentitySetupState.Established,
+          keyringId: 'idn_other',
+          setupState: NookKeyringSetupState.Established,
           pendingJoin: false,
         },
         current,
@@ -160,48 +159,49 @@ test('setup resumes only the selected pending key beside an established keyring'
   expect(view.queryByTestId('first-run-extension-step')).toBeFalsy()
 })
 
-test('switching keyrings dismisses the previous PIN prompt and its destination', async () => {
-  const { vault, view } = renderReturningDevice([])
+test('switching locked keyrings leaves the previous keyring and its vault closed', async () => {
+  const { vault, view, onUnlockOnCard, onCreateDeviceVault } =
+    renderReturningDevice([])
   const change = vi
-    .spyOn(LockedIdentitySwitch.prototype, 'use')
+    .spyOn(LockedKeyringSwitch.prototype, 'use')
     .mockResolvedValue()
-  const directory = vault.identityDirectory
-  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+  const directory = vault.keyringDirectory
+  if (directory.kind !== KeyringDirectoryLoadKind.Ready)
     throw new Error('Missing test directory')
-  const [current] = directory.view.identities
+  const [current] = directory.view.keyrings
   if (!current) throw new Error('Missing test keyring')
-  vault.identityDirectory = {
+  vault.keyringDirectory = {
     ...directory,
     view: {
       ...directory.view,
-      identities: [
+      keyrings: [
         current,
         {
           ...current,
-          identityId: 'idn_other',
+          keyringId: 'idn_other',
           label: 'Other keyring',
-          localAccess: NookIdentityLocalAccessKind.ThisBrowser,
+          localAccess: NookKeyringLocalAccessKind.ThisBrowser,
         },
       ],
     },
   }
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Pin
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
   await tick()
-  await fireEvent.click(view.getByTestId('identity-unlock'))
-  expect(view.getByTestId('card-pin-unlock')).toBeTruthy()
-  await fireEvent.click(view.getByTestId('identity-switcher'))
+  expect(view.getByTestId('keyring-unlock')).toBeTruthy()
+  await fireEvent.click(view.getByTestId('keyring-switcher'))
   await fireEvent.click(view.getByRole('button', { name: /Other keyring/ }))
   expect(change).toHaveBeenCalledWith('idn_other')
-  expect(view.queryByTestId('card-pin-unlock')).toBeFalsy()
+  expect(onUnlockOnCard).not.toHaveBeenCalled()
+  expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
 
 test('cloud setup unlocks the current keyring’s only local vault even when another keyring comes first', async () => {
   const { view, vault, onUnlockOnCard, onCreateDeviceVault } =
     renderReturningDevice([])
-  const directory = vault.identityDirectory
-  if (directory.kind !== IdentityDirectoryLoadKind.Ready)
+  const directory = vault.keyringDirectory
+  if (directory.kind !== KeyringDirectoryLoadKind.Ready)
     throw new Error('Missing test directory')
-  const [current] = directory.view.identities
+  const [current] = directory.view.keyrings
   if (!current) throw new Error('Missing test keyring')
   const stores = ['other', 'mine']
   vault.localVaults = stores.map((storeId) => ({
@@ -213,17 +213,17 @@ test('cloud setup unlocks the current keyring’s only local vault even when ano
     free: vi.fn(),
     [Symbol.dispose]: vi.fn(),
   }))
-  vault.identityDirectory = {
+  vault.keyringDirectory = {
     ...directory,
     view: {
       ...directory.view,
-      identities: stores.map((storeId) => ({
+      keyrings: stores.map((storeId) => ({
         ...current,
-        identityId: storeId === 'mine' ? current.identityId : 'idn_other',
+        keyringId: storeId === 'mine' ? current.keyringId : 'idn_other',
         localAccess:
           storeId === 'mine'
-            ? NookIdentityLocalAccessKind.CurrentBrowser
-            : NookIdentityLocalAccessKind.ThisBrowser,
+            ? NookKeyringLocalAccessKind.CurrentBrowser
+            : NookKeyringLocalAccessKind.ThisBrowser,
         vaults: [
           {
             storeId,
@@ -247,7 +247,7 @@ test('cloud setup unlocks the current keyring’s only local vault even when ano
   await tick()
   const previous = window.location.href
   try {
-    await fireEvent.click(view.getByTestId('identity-protection-action'))
+    await fireEvent.click(view.getByTestId('keyring-protection-action'))
     await waitFor(() => expect(onUnlockOnCard).toHaveBeenCalledOnce())
     expect(select).toHaveBeenCalledExactlyOnceWith('mine')
     expect(window.location.pathname + window.location.search).toBe(
@@ -271,31 +271,29 @@ test('a receiver sees its granted vault before the first local download', () => 
     WorkspaceSection.Setup,
   )
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
-  expect(view.getByTestId('identity-vault-row')).toBeTruthy()
+  expect(view.getByTestId('keyring-vault-row')).toBeTruthy()
 })
 
 test('an open management checklist survives unlock and the signed vault list arriving', async () => {
   const { view, vault } = renderReturningDevice([])
-  const signed = vault.identityControl.view
+  const signed = vault.keyringControl.view
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
-  vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
+  vault.keyringControl.view = { kind: KeyringControlViewKind.Loading }
   await tick()
   expect(view.queryByTestId('setup-manage-vaults')).toBeFalsy()
-  const card = view.getByTestId('identity-card')
+  const card = view.getByTestId('keyring-card')
 
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   await tick()
   expect(
-    view
-      .getByTestId('identity-protection-toggle')
-      .getAttribute('aria-expanded'),
+    view.getByTestId('keyring-protection-toggle').getAttribute('aria-expanded'),
   ).toBe('true')
-  const action = view.getByTestId('identity-protection-action')
-  vault.identityControl.view = signed
+  const action = view.getByTestId('keyring-protection-action')
+  vault.keyringControl.view = signed
   await tick()
 
-  expect(view.getByTestId('identity-card')).toBe(card)
-  expect(view.getByTestId('identity-protection-action')).toBe(action)
+  expect(view.getByTestId('keyring-card')).toBe(card)
+  expect(view.getByTestId('keyring-protection-action')).toBe(action)
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
   expect(action.closest('[hidden]')).toBeFalsy()
 })
@@ -306,7 +304,7 @@ test('a returning device can finish the vault it stopped short of creating', asy
     WorkspaceSection.Setup,
   )
   expect(view.queryByTestId('setup-manage-vaults')).toBeFalsy()
-  expect(view.queryByTestId('identity-card')).toBeFalsy()
+  expect(view.queryByTestId('keyring-card')).toBeFalsy()
   const progress = within(view.getByTestId('local-setup-progress'))
   expect(progress.getAllByRole('listitem')).toHaveLength(3)
   expect(
@@ -330,7 +328,7 @@ test('focuses the one unlock action without showing stored names or stale errors
   const unlock = view.getByTestId('setup-unlock-device')
   expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
   await waitFor(() => expect(document.activeElement).toBe(unlock))
-  expect(view.queryByTestId('identity-card')).toBeFalsy()
+  expect(view.queryByTestId('keyring-card')).toBeFalsy()
   expect(view.queryByText('Personal')).toBeFalsy()
   expect(view.queryByText(vault.errorMsg)).toBeFalsy()
   expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
@@ -342,7 +340,7 @@ test('holds a local setup private before its protection method is known and can 
   vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
   await tick()
   const screen = view.getByTestId('setup-locked-device')
-  expect(view.queryByTestId('identity-card')).toBeFalsy()
+  expect(view.queryByTestId('keyring-card')).toBeFalsy()
   expect(screen.querySelector('[role="status"]')).toBeTruthy()
   expect(view.queryByTestId('setup-unlock-device')).toBeFalsy()
   expect(screen.querySelector('#setup-unlock-method')).toBeFalsy()

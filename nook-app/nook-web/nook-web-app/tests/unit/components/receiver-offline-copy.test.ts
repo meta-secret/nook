@@ -14,9 +14,9 @@ import type { NookLocalVaultEntry } from '$app-wasm'
 import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import {
-  IdentityControlViewKind,
-  IdentityActionOutcome,
-} from '$lib/vault/identity-control.svelte'
+  KeyringControlViewKind,
+  KeyringActionOutcome,
+} from '$lib/vault/keyring-control.svelte'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { en } from '../../fixtures/locales'
@@ -44,15 +44,15 @@ function admitted(
   vault.localVaults = held
   const received = {
     source,
-    identityId: 'personal',
+    keyringId: 'personal',
     cloud: ProviderSetupKinds.S3,
   }
   vault.receivedVaultAccess = received
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: {
-      identityId: received.identityId,
-      identityLabel: 'Personal',
+      keyringId: received.keyringId,
+      keyringLabel: 'Personal',
       standing: 'member',
       members: [
         {
@@ -65,6 +65,7 @@ function admitted(
       ],
       devices: [],
       deviceCount: 2,
+      creation: { state: 'Unavailable' },
       extensionOnThisDevice: 'notJoined',
       joinRequests: [],
       mounts: [],
@@ -83,10 +84,10 @@ function admitted(
       ],
     },
   }
-  vi.spyOn(vault.identityControl, 'readAwayVaultNames').mockResolvedValue()
+  vi.spyOn(vault.keyringControl, 'readAwayVaultNames').mockResolvedValue()
   const open = vi
-    .spyOn(vault.identityControl, 'openVault')
-    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    .spyOn(vault.keyringControl, 'openVault')
+    .mockResolvedValue(ok(KeyringActionOutcome.Completed))
   const view = render(ReceiverOfflineCopy, { vault, received })
   return { view, vault, open }
 }
@@ -120,7 +121,7 @@ test('saves only the explicitly chosen granted vault and requires the local cata
   expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
   open.mockImplementationOnce(async (id) => {
     vault.localVaults = [entry(id)]
-    return ok(IdentityActionOutcome.Completed)
+    return ok(KeyringActionOutcome.Completed)
   })
   await fireEvent.click(view.getByTestId('receiver-save-offline'))
   await waitFor(() =>
@@ -132,7 +133,7 @@ test('saves only the explicitly chosen granted vault and requires the local cata
   await fireEvent.click(view.getByRole('radio', { name: 'first' }))
   open.mockImplementationOnce(async (id) => {
     vault.localVaults = [...vault.localVaults, entry(id)]
-    return ok(IdentityActionOutcome.Completed)
+    return ok(KeyringActionOutcome.Completed)
   })
   await fireEvent.click(view.getByTestId('receiver-save-offline'))
   await fireEvent.click(
@@ -191,16 +192,14 @@ test.each([
   async ({ stores, held }) => {
     const { view, vault, open } = admitted(stores, held)
     const navigate = vi.spyOn(vault, 'openSection')
-    const identity = vault.identityControl.snapshot
+    const keyring = vault.keyringControl.snapshot
     await fireEvent.click(view.getByTestId('receiver-back-vaults'))
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(
-      WorkspaceSection.Identities,
-    )
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(WorkspaceSection.Keyrings)
     expect(vault.receivedVaultAccess).toBe(false)
     expect(vault.localVaults.map((row) => row.storeId)).toEqual(
       held.map((row) => row.storeId),
     )
-    expect(vault.identityControl.snapshot).toBe(identity)
+    expect(vault.keyringControl.snapshot).toBe(keyring)
     expect(open).not.toHaveBeenCalled()
   },
 )
@@ -228,14 +227,14 @@ test('keeps an already-held copy in Step 04 until the signed invitation finishes
 
 test('shows both stages of a named sync throughout a signed roster refresh, and waits for durable completion', async () => {
   const { vault, view, open } = admitted(['first', 'second'])
-  const initialView = vault.identityControl.view
+  const initialView = vault.keyringControl.view
   const renameHold = Effect.runSync(Deferred.make<void>())
   const syncHold = Effect.runSync(Deferred.make<void>())
   const rename = vi
-    .spyOn(vault.identityControl, 'rename')
+    .spyOn(vault.keyringControl, 'rename')
     .mockImplementation(async () => {
       await Effect.runPromise(Deferred.await(renameHold))
-      return ok(IdentityActionOutcome.Completed)
+      return ok(KeyringActionOutcome.Completed)
     })
   open.mockImplementation(async (storeId) => {
     vault.localVaults = [entry(storeId)]
@@ -243,7 +242,7 @@ test('shows both stages of a named sync throughout a signed roster refresh, and 
     vault.openActiveVault(storeId)
     vault.isAuthenticated = true
     vault.sessionEpoch += 1
-    return ok(IdentityActionOutcome.Completed)
+    return ok(KeyringActionOutcome.Completed)
   })
   await fireEvent.click(view.getByRole('radio', { name: 'second' }))
   await fireEvent.input(view.getByTestId('receiver-device-name'), {
@@ -260,7 +259,7 @@ test('shows both stages of a named sync throughout a signed roster refresh, and 
   )
   await waitFor(() => expect(rename).toHaveBeenCalledTimes(1))
   expect(open).not.toHaveBeenCalled()
-  vault.identityControl.view = { kind: IdentityControlViewKind.Loading }
+  vault.keyringControl.view = { kind: KeyringControlViewKind.Loading }
   await tick()
   expect(
     view.getByTestId('receiver-steps').querySelector('[aria-current=step]')
@@ -274,7 +273,7 @@ test('shows both stages of a named sync throughout a signed roster refresh, and 
     ),
   )
   await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith('second'))
-  vault.identityControl.view = initialView
+  vault.keyringControl.view = initialView
   await tick()
   expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
   expect(view.getByTestId('receiver-back-vaults').matches(':disabled')).toBe(
@@ -291,8 +290,8 @@ test.each(['rename', 'sync'])(
   async (phase) => {
     const { vault, view, open } = admitted(['first', 'second'])
     const rename = vi
-      .spyOn(vault.identityControl, 'rename')
-      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+      .spyOn(vault.keyringControl, 'rename')
+      .mockResolvedValue(ok(KeyringActionOutcome.Completed))
     if (phase === 'rename')
       rename.mockRejectedValueOnce(new Error('interrupted'))
     else open.mockRejectedValueOnce(new Error('interrupted'))
@@ -311,7 +310,7 @@ test.each(['rename', 'sync'])(
     expect(view.queryByTestId('receiver-open-vault')).toBeFalsy()
     open.mockImplementationOnce(async (id) => {
       vault.localVaults = [entry(id)]
-      return ok(IdentityActionOutcome.Completed)
+      return ok(KeyringActionOutcome.Completed)
     })
     await fireEvent.click(view.getByTestId('receiver-save-offline'))
     expect(await view.findByTestId('receiver-open-vault')).toBeTruthy()
@@ -323,10 +322,10 @@ test('a replaced receipt cannot start the download after an earlier name operati
   const { vault, view, open } = admitted()
   const paused = Effect.runSync(Deferred.make<void>())
   const rename = vi
-    .spyOn(vault.identityControl, 'rename')
+    .spyOn(vault.keyringControl, 'rename')
     .mockImplementation(async () => {
       await Effect.runPromise(Deferred.await(paused))
-      return ok(IdentityActionOutcome.Completed)
+      return ok(KeyringActionOutcome.Completed)
     })
   await fireEvent.input(view.getByTestId('receiver-device-name'), {
     target: { value: 'Kitchen Mac' },
@@ -372,10 +371,10 @@ test('opening an already-held vault handles rejection and navigates only after t
 test('a revoked vault is never implicitly replaced by the sole remaining grant', async () => {
   const { vault, view, open } = admitted(['first', 'second'])
   await fireEvent.click(view.getByRole('radio', { name: 'second' }))
-  const snapshot = vault.identityControl.snapshot
-  if (!snapshot) throw new Error('Expected admitted identity')
-  vault.identityControl.view = {
-    kind: IdentityControlViewKind.Ready,
+  const snapshot = vault.keyringControl.snapshot
+  if (!snapshot) throw new Error('Expected admitted keyring')
+  vault.keyringControl.view = {
+    kind: KeyringControlViewKind.Ready,
     snapshot: {
       ...snapshot,
       vaults: snapshot.vaults.filter((row) => row.storeId !== 'second'),
@@ -412,17 +411,17 @@ test('a refused navigation keeps the ready vault and focus for retry', async () 
   expect(open).not.toHaveBeenCalled()
 })
 
-test('a retry after failed name publication reuses the locally signed name on the admitted identity', async () => {
+test('a retry after failed name publication reuses the locally signed name on the admitted keyring', async () => {
   const { vault } = admitted()
   const receiver = vault.receivedVaultAccess
-  const snapshot = vault.identityControl.snapshot
+  const snapshot = vault.keyringControl.snapshot
   if (!receiver || !snapshot) throw new Error('Expected signed receiver')
   const manager = new NookVaultManager()
   try {
     VaultStateTestFixture.runStorageImmediately(vault)
     vi.spyOn(vault, 'admitManager').mockReturnValue(ok(manager))
     let durableName = 'Phone'
-    vi.spyOn(manager, 'identity_control_snapshot').mockImplementation(
+    vi.spyOn(manager, 'keyring_control_snapshot').mockImplementation(
       async () => ({
         ...snapshot,
         members: snapshot.members.map((member) => ({
@@ -432,26 +431,26 @@ test('a retry after failed name publication reuses the locally signed name on th
       }),
     )
     const appended = vi
-      .spyOn(manager, 'rename_identity_member')
+      .spyOn(manager, 'rename_keyring_member')
       .mockImplementation(async (...[, name]) => {
         durableName = name
       })
     const publish = vi
-      .spyOn(vault.identityControl, 'syncWithMounts')
+      .spyOn(vault.keyringControl, 'syncWithMounts')
       .mockResolvedValueOnce(
         err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
-      .mockResolvedValue(ok(IdentityActionOutcome.Completed))
-    const request: Parameters<typeof vault.identityControl.rename>[0] = {
+      .mockResolvedValue(ok(KeyringActionOutcome.Completed))
+    const request: Parameters<typeof vault.keyringControl.rename>[0] = {
       appId: 'receiver',
       label: 'Kitchen Mac',
       receiver,
     }
-    expect((await vault.identityControl.rename(request)).isErr()).toBe(true)
-    expect((await vault.identityControl.rename(request)).isOk()).toBe(true)
+    expect((await vault.keyringControl.rename(request)).isErr()).toBe(true)
+    expect((await vault.keyringControl.rename(request)).isOk()).toBe(true)
     expect(appended).toHaveBeenCalledExactlyOnceWith('receiver', 'Kitchen Mac')
     expect(publish).toHaveBeenCalledTimes(2)
-    expect(publish).toHaveBeenLastCalledWith(receiver.identityId)
+    expect(publish).toHaveBeenLastCalledWith(receiver.keyringId)
   } finally {
     manager.free()
   }

@@ -1,17 +1,11 @@
 <!--
-The panel's gate views (setup, locked, a new identity's key, failure) as one
+The panel's gate views (setup, locked, a new keyring's key, failure) as one
 companion keytag card centred in the page: the key chain or a square icon
 tile, then the view's own heading and controls.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import {
-    CircleAlert,
-    Fingerprint,
-    KeyRound,
-    Link2,
-    Lock,
-  } from '@lucide/svelte'
+  import { CircleAlert, Fingerprint, KeyRound, Link2 } from '@lucide/svelte'
   import { SidePanelGateIcon } from './side-panel-state'
 
   type SidePanelGateProps = {
@@ -44,8 +38,6 @@ tile, then the view's own heading and controls.
         <span class="side-panel-gate-icon" aria-hidden="true">
           {#if icon === SidePanelGateIcon.Setup}
             <KeyRound size={20} />
-          {:else if icon === SidePanelGateIcon.PinLocked}
-            <Lock size={20} />
           {:else if icon === SidePanelGateIcon.PasskeyLocked}
             <Fingerprint size={20} />
           {:else}

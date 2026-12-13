@@ -60,9 +60,9 @@ describe('extension pairing approved message', () => {
         deviceLabel: 'Nook Extension',
         approvedAt: 1_783_373_640_000,
         scopes: [ExtensionConnectScope.VaultAccess],
-        identityId: 'identity-1',
+        identityId: 'keyring-1',
         identityLabel: 'Personal',
-        identityEvents: ['identity-event-1'],
+        identityEvents: ['keyring-event-1'],
         vaults: [{ storeId: 'store_abcdefghijk', eventLogRecords }],
         providers: { apps: [] },
       },
@@ -317,7 +317,7 @@ describe('extension pairing approved message', () => {
     expect(admission._tag).toBe('Success')
     if (admission._tag === 'Failure') return
     expect(admission.success.payload.vaults).toEqual([])
-    expect(admission.success.payload.identityId).toBe('identity-1')
+    expect(admission.success.payload.identityId).toBe('keyring-1')
   })
 
   test('passes the sealed providers through for the extension to take in Rust', () => {
@@ -378,6 +378,16 @@ describe('extension pairing approved message', () => {
     {
       name: 'with a blank keyring id',
       payload: (approved) => ({ ...approved, identityId: '  ' }),
+      cause: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
+    },
+    {
+      name: 'without a keyring label',
+      payload: (approved) => without(approved, 'identityLabel'),
+      cause: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
+    },
+    {
+      name: 'with a blank keyring label',
+      payload: (approved) => ({ ...approved, identityLabel: '  ' }),
       cause: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
     },
     {
@@ -528,6 +538,7 @@ describe('extension pairing approved message', () => {
         deviceLabel: 'Nook Extension',
         vaultStoreId: 'store_abcdefghijk',
         vaultName: 'Personal',
+        keyringLabel: 'Family',
         approvedAt: 1_783_373_640_000,
         scopes: [
           ExtensionConnectScope.VaultAccess,
@@ -547,6 +558,7 @@ describe('extension pairing approved message', () => {
     expect(items[pairingGrantStorageKey('store_abcdefghijk')]).toMatchObject({
       deviceId: 'device-1',
       vaultStoreId: 'store_abcdefghijk',
+      identityLabel: 'Family',
       syncProviderCount: 2,
     })
     expect(
@@ -622,6 +634,7 @@ describe('extension pairing approved message', () => {
         deviceLabel: 'Nook Extension',
         vaultStoreId: 'store_abcdefghijk',
         vaultName: 'Personal',
+        keyringLabel: 'Family',
         approvedAt: 1_783_929_600_000,
         scopes: [ExtensionConnectScope.VaultAccess],
         syncProviderCount: 0,
@@ -681,6 +694,7 @@ describe('extension pairing approved message', () => {
         deviceLabel: 'Nook Extension',
         vaultStoreId: 'store_abcdefghijk',
         vaultName: 'Personal',
+        keyringLabel: 'Family',
         approvedAt: 1_783_843_200_000,
         scopes: [ExtensionConnectScope.VaultAccess],
         syncProviderCount: 0,
@@ -704,6 +718,7 @@ describe('extension pairing approved message', () => {
         deviceLabel: 'Nook Extension',
         vaultStoreId: 'store_otherid0001',
         vaultName: 'Work',
+        keyringLabel: 'Family',
         approvedAt: 1_783_929_600_000,
         scopes: [ExtensionConnectScope.VaultAccess],
         syncProviderCount: 0,

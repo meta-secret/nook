@@ -72,7 +72,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut manager = NookVaultManager::new();
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
         manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
 
         let request: nook_core::PasskeyRegistrationRequest =
@@ -122,7 +122,7 @@ mod browser_tests {
     use super::*;
     use js_sys::Function;
     #[cfg(test)]
-    use nook_core::DeviceIdentity;
+    use nook_core::AppKey;
     #[cfg(test)]
     use nook_core::VaultKeys;
     use wasm_bindgen_test::*;
@@ -143,9 +143,9 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn website_passkey_origin_validation_rejects_malformed_input() -> Result<(), NookError> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(
             manager
                 .list_website_passkey_accounts("", "not-an-origin")
@@ -158,10 +158,10 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn website_passkey_accounts_return_empty_for_an_unmatched_rp()
     -> Result<(), crate::NookRejection> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.apply_vault_keys(
             &keys.secrets_key.as_str().to_owned(),
             &keys.members_key.as_str().to_owned(),

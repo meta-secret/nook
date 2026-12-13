@@ -6,17 +6,17 @@
 //! Deterministic derivation and stored-identity checks, without browser authorization claims.
 use super::protected_identity::DeviceIdentitySecretEncoding;
 use super::{
-    DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
-    DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentity, DeviceIdentitySecret, DeviceKeyProtectionError,
+    AppKey, DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
+    DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentitySecret, DeviceKeyProtectionError,
     DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
     PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 pub struct PasskeyIdentityUnlock<'a> {
     pub stored_device_id: &'a str,
@@ -63,14 +63,10 @@ impl WebAuthnUserHandle {
         let mut secret_bytes = Zeroizing::new([0u8; 32]);
         hkdf.expand(DETERMINISTIC_IDENTITY_HKDF_INFO, secret_bytes.as_mut())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        let mut encoded = (DeviceIdentitySecretEncoding {
+        (DeviceIdentitySecretEncoding {
             bytes: secret_bytes.as_ref(),
         })
-        .encode()?;
-        let secret = DeviceIdentitySecret::parse(&encoded)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity);
-        encoded.zeroize();
-        secret
+        .encode()
     }
 
     /// The member's Ed25519 event-signing seed, from the same PRF output as
@@ -83,11 +79,11 @@ impl WebAuthnUserHandle {
         let mut seed_bytes = Zeroizing::new([0u8; 32]);
         hkdf.expand(DETERMINISTIC_SIGNER_HKDF_INFO, seed_bytes.as_mut())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        let encoded = Zeroizing::new(hex::encode(seed_bytes.as_slice()));
-        SigningSeedHex::parse(&encoded).map_err(|_| DeviceKeyProtectionError::KeyDerivation)
+        SigningSeedHex::try_from(hex::encode(seed_bytes.as_slice()))
+            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
-impl WrappedDeviceIdentity {
+impl WrappedDeviceIdentityV2 {
     pub fn assertion_request(&self) -> DeviceKeyProtectionResult<PasskeyAssertionRequest> {
         let record = self;
 
@@ -115,13 +111,10 @@ impl WrappedDeviceIdentity {
                 user_handle.derive_identity(prf_output)?
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,
-            WrappedDeviceIdentity::Pin(_) => {
-                return Err(DeviceKeyProtectionError::UnsupportedParameters);
-            }
         };
-        let identity = DeviceIdentity::from_secret_str(&secret)
+        let identity = AppKey::from_secret_str(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if identity.device_id().as_str() != stored_device_id {
+        if identity.app_id().as_str() != stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
         }
         Ok(secret)
@@ -179,7 +172,7 @@ mod tests {
         let WrappedDeviceIdentity::PasskeyDerived(inner) = &mut malformed else {
             anyhow::bail!("standard registration must produce a derived record");
         };
-        inner.version = DeviceKeyProtectionVersion::PIN;
+        inner.version = DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL;
         inner.user_handle = "!".to_owned();
         assert!(matches!(
             malformed.unlock_passkey(&PasskeyIdentityUnlock {
@@ -298,14 +291,15 @@ mod tests {
         let PasskeyMemberSigner::Derived(seed) = created.signer() else {
             anyhow::bail!("a passkey-derived app key has a derived signer");
         };
-        let (_, app_key_bytes) =
-            bech32::decode(&created.identity_secret().as_str().to_lowercase())?;
+        let encoded = Zeroizing::new(created.identity_secret().as_str().to_lowercase());
+        let (_, app_key_bytes) = bech32::decode(&encoded)?;
+        let app_key_bytes = Zeroizing::new(app_key_bytes);
 
         assert_ne!(
             DETERMINISTIC_SIGNER_HKDF_INFO,
             DETERMINISTIC_IDENTITY_HKDF_INFO
         );
-        assert_ne!(hex::decode(seed.as_str())?, app_key_bytes);
+        assert_ne!(Zeroizing::new(hex::decode(seed.as_str())?), app_key_bytes);
         Ok(())
     }
 

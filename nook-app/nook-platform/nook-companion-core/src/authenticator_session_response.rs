@@ -4,6 +4,18 @@ use crate::{AuthenticatorCodeExpiryEpochMilliseconds, AuthenticatorEnrollmentPre
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticatorSessionResponseError {
+    #[error("Extension session returned an invalid authenticator code.")]
+    InvalidCode,
+    #[error("Extension session returned an invalid preview.")]
+    InvalidPreview,
+    #[error("Extension session returned an invalid secret response.")]
+    InvalidSecretResponse,
+    #[error("Extension session did not verify persisted authenticator backup codes.")]
+    BackupUnverified,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticatorCodeSessionWire {
@@ -20,10 +32,10 @@ pub struct AuthenticatorCodeSessionResponse {
     expires_at: AuthenticatorCodeExpiryEpochMilliseconds,
 }
 impl TryFrom<AuthenticatorCodeSessionWire> for AuthenticatorCodeSessionResponse {
-    type Error = &'static str;
+    type Error = AuthenticatorSessionResponseError;
     fn try_from(wire: AuthenticatorCodeSessionWire) -> Result<Self, Self::Error> {
         if !wire.ok || !wire.expires_at.is_valid() {
-            return Err("Extension session returned an invalid authenticator code.");
+            return Err(AuthenticatorSessionResponseError::InvalidCode);
         }
         Ok(Self {
             ok: true,
@@ -45,10 +57,10 @@ pub struct AuthenticatorPreviewSessionResponse {
     preview: AuthenticatorEnrollmentPreview,
 }
 impl TryFrom<AuthenticatorPreviewSessionWire> for AuthenticatorPreviewSessionResponse {
-    type Error = &'static str;
+    type Error = AuthenticatorSessionResponseError;
     fn try_from(wire: AuthenticatorPreviewSessionWire) -> Result<Self, Self::Error> {
         if !wire.ok {
-            return Err("Extension session returned an invalid preview.");
+            return Err(AuthenticatorSessionResponseError::InvalidPreview);
         }
         Ok(Self {
             ok: true,
@@ -71,10 +83,10 @@ pub struct AuthenticatorSecretSessionResponse {
     secret_id: String,
 }
 impl TryFrom<AuthenticatorSecretSessionWire> for AuthenticatorSecretSessionResponse {
-    type Error = &'static str;
+    type Error = AuthenticatorSessionResponseError;
     fn try_from(wire: AuthenticatorSecretSessionWire) -> Result<Self, Self::Error> {
         if !wire.ok {
-            return Err("Extension session returned an invalid secret response.");
+            return Err(AuthenticatorSessionResponseError::InvalidSecretResponse);
         }
         Ok(Self {
             ok: true,
@@ -106,10 +118,10 @@ pub struct VerifiedAuthenticatorBackupAttachResponse {
 impl TryFrom<AuthenticatorBackupVerificationSessionWire>
     for VerifiedAuthenticatorBackupAttachResponse
 {
-    type Error = &'static str;
+    type Error = AuthenticatorSessionResponseError;
     fn try_from(wire: AuthenticatorBackupVerificationSessionWire) -> Result<Self, Self::Error> {
         if !wire.ok || !wire.backup_codes_verified || !wire.reviewed_input_persisted {
-            return Err("Extension session did not verify persisted authenticator backup codes.");
+            return Err(AuthenticatorSessionResponseError::BackupUnverified);
         }
         Ok(Self {
             ok: true,
@@ -152,8 +164,7 @@ mod tests {
     #[test]
     fn accepted_code_preserves_code_and_expiry_at_serialization_boundary() -> anyhow::Result<()> {
         let response =
-            AuthenticatorCodeSessionResponse::try_from(AuthenticatorSessionScenario::code()?)
-                .map_err(anyhow::Error::msg)?;
+            AuthenticatorCodeSessionResponse::try_from(AuthenticatorSessionScenario::code()?)?;
         let encoded = serde_json::to_string(&response)?;
         assert_eq!(
             encoded,
@@ -169,8 +180,7 @@ mod tests {
     fn accepted_preview_preserves_all_enrollment_fields() -> anyhow::Result<()> {
         let wire = AuthenticatorSessionScenario::preview()?;
         let expected = wire.preview.clone();
-        let response =
-            AuthenticatorPreviewSessionResponse::try_from(wire).map_err(anyhow::Error::msg)?;
+        let response = AuthenticatorPreviewSessionResponse::try_from(wire)?;
         let roundtrip: AuthenticatorPreviewSessionWire =
             serde_json::from_str(&serde_json::to_string(&response)?)?;
         assert!(roundtrip.ok);
@@ -182,8 +192,7 @@ mod tests {
     fn accepted_secret_and_persistence_receipt_preserve_identifier_and_proofs() -> anyhow::Result<()>
     {
         let secret =
-            AuthenticatorSecretSessionResponse::try_from(AuthenticatorSessionScenario::secret()?)
-                .map_err(anyhow::Error::msg)?;
+            AuthenticatorSecretSessionResponse::try_from(AuthenticatorSessionScenario::secret()?)?;
         let secret: AuthenticatorSecretSessionWire =
             serde_json::from_str(&serde_json::to_string(&secret)?)?;
         assert!(secret.ok);
@@ -191,8 +200,7 @@ mod tests {
 
         let receipt = VerifiedAuthenticatorBackupAttachResponse::try_from(
             AuthenticatorSessionScenario::verification()?,
-        )
-        .map_err(anyhow::Error::msg)?;
+        )?;
         let receipt: AuthenticatorBackupVerificationSessionWire =
             serde_json::from_str(&serde_json::to_string(&receipt)?)?;
         assert!(receipt.ok);
@@ -282,8 +290,7 @@ mod tests {
                 AuthenticatorCodeSessionResponse::try_from(AuthenticatorCodeSessionWire {
                     expires_at,
                     ..wire
-                })
-                .map_err(anyhow::Error::msg)?;
+                })?;
             assert_eq!(response.expires_at, expires_at);
         }
         Ok(())

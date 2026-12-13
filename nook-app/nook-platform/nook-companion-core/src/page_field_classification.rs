@@ -6,6 +6,7 @@
 //! which identity strings count as username, OTP, passkey, or manual-checkpoint
 //! signals used to build authentication workflow observations in the host.
 
+use crate::AutocompleteDetail;
 use control_identity::AuthenticationControlIdentity as ControlIdentity;
 use form_identity::{
     AuthenticationRouteIdentity as RouteIdentity, CredentialDestination, DestinationPolicy,
@@ -43,7 +44,7 @@ pub(crate) use authentication_advance_control::{
 };
 pub(crate) use authentication_route_evidence::MAX_AUTHENTICATION_POLICY_DESTINATION_TEXT_BYTES;
 pub use authentication_route_evidence::{
-    AuthenticationRouteActuation, AuthenticationRouteEvidence, CredentialUpdateRouteEvidence,
+    AuthenticationRouteEvidence, CredentialUpdateRouteEvidence,
     MAX_AUTHENTICATION_CONTROL_TEXT_BYTES, MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES,
     OneTimeCodeRouteEvidence,
 };
@@ -69,9 +70,11 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Portable HTML input type bucket for auth classification.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::EnumString)]
 #[serde(rename_all = "kebab-case")]
+#[strum(serialize_all = "kebab-case", ascii_case_insensitive)]
 pub enum PageInputType {
+    #[strum(serialize = "", serialize = "text")]
     Text,
     Email,
     Tel,
@@ -83,14 +86,7 @@ pub enum PageInputType {
 impl PageInputType {
     #[must_use]
     pub fn parse(value: &str) -> Self {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "" | "text" => Self::Text,
-            "email" => Self::Email,
-            "tel" => Self::Tel,
-            "number" => Self::Number,
-            "password" => Self::Password,
-            _ => Self::Other,
-        }
+        value.trim().parse().unwrap_or(Self::Other)
     }
 }
 
@@ -172,7 +168,7 @@ impl LoginContextObservation {
 #[derive(Clone, Copy)]
 pub struct AutocompleteTokenQuery<'a> {
     pub tokens: &'a [String],
-    pub expected: &'a str,
+    pub expected: AutocompleteDetail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -497,7 +493,7 @@ impl PageInputFieldObservation {
         }
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "username",
+            expected: AutocompleteDetail::Username,
         }) {
             return AuthenticationUsernameEvidence::Explicit;
         }
@@ -508,7 +504,7 @@ impl PageInputFieldObservation {
             && field.autocomplete_tokens.len() == 1
             && PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                 tokens: &field.autocomplete_tokens,
-                expected: "tel-national",
+                expected: AutocompleteDetail::TelNational,
             })
             && identity == "tel national phone number or email"
         {
@@ -516,13 +512,13 @@ impl PageInputFieldObservation {
         }
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
-            expected: "email",
+            expected: AutocompleteDetail::Email,
         }) {
             return if PageInputFieldObservation::username_negative(&identity) {
                 AuthenticationUsernameEvidence::Generic
             } else if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                 tokens: &field.autocomplete_tokens,
-                expected: "webauthn",
+                expected: AutocompleteDetail::Webauthn,
             }) {
                 AuthenticationUsernameEvidence::WebAuthnEmail
             } else if matches!(field.login_context, PageLoginContext::Authentication) {
@@ -569,85 +565,12 @@ impl AuthenticationUsernameEvidence {
     }
 }
 
-/// Decide whether a locally scoped control may advance a safe authentication route.
-impl AuthenticationAdvanceControlObservation {
-    #[must_use]
-    pub fn can_activate_authentication_route_control(
-        request: AuthenticationRouteActuation<'_>,
-    ) -> bool {
-        let AuthenticationRouteActuation {
-            source_origin,
-            form_identity,
-            destination_identity,
-            control_label,
-            control_machine_identity,
-            has_concrete_control,
-            has_authentication_username,
-            has_local_authentication_scope,
-            has_authentication_password,
-        } = request;
-        if !AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
-            AuthenticationRouteEvidence {
-                source_origin,
-                form_identity,
-                destination_identity,
-            },
-        ) || control_label.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            || control_machine_identity.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            || RouteIdentity::new(control_machine_identity).has_control_veto()
-        {
-            return false;
-        }
-        let has_matching_microsoft_authority =
-            CanonicalControlDestination::canonicalize_control_destination(
-                ControlDestinationEvidence {
-                    source_origin,
-                    destination_identity,
-                },
-            )
-            .is_ok_and(|destination| destination.has_microsoft_provider_authority)
-                && ControlIdentity::new(control_label).is_microsoft_primary_sign_in();
-        if ControlIdentity::new(control_label).label_names_provider()
-            && !has_matching_microsoft_authority
-        {
-            return false;
-        }
-        if AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
-            control_label,
-        ) {
-            return matches!(
-                has_authentication_username,
-                AuthenticationRouteUsernamePresence::Present
-            ) && matches!(
-                has_local_authentication_scope,
-                AuthenticationRouteScope::LocalAuthentication
-            );
-        }
-        control_label.is_empty()
-            && !matches!(
-                has_concrete_control,
-                AuthenticationRouteControlPresence::Present
-            )
-            && (matches!(
-                has_authentication_username,
-                AuthenticationRouteUsernamePresence::Present
-            ) || matches!(
-                has_authentication_password,
-                AuthenticationRoutePasswordPresence::Present
-            ))
-            && matches!(
-                has_local_authentication_scope,
-                AuthenticationRouteScope::LocalAuthentication
-            )
-    }
-}
-
 impl PageInputFieldObservation {
     pub(crate) fn has_autocomplete_token(request: AutocompleteTokenQuery<'_>) -> bool {
         let AutocompleteTokenQuery { tokens, expected } = request;
         tokens
             .iter()
-            .any(|token| token.eq_ignore_ascii_case(expected))
+            .any(|token| token.parse::<AutocompleteDetail>() == Ok(expected))
     }
 }
 
@@ -901,42 +824,6 @@ mod tests {
                 &oversized
             )
         );
-    }
-
-    #[test]
-    fn activation_accepts_only_bounded_semantic_username_scope_evidence() {
-        let decide =
-            |form: &str, label: &str, concrete: bool, user: bool, local: bool, pass: bool| {
-                let (machine, visible_label) = label
-                    .strip_prefix("machine:")
-                    .map_or(("", label), |machine| (machine, "Continue"));
-                AuthenticationAdvanceControlObservation::can_activate_authentication_route_control(
-                    AuthenticationRouteActuation {
-                        source_origin: "https://login.microsoftonline.com",
-                        form_identity: form,
-                        destination_identity: "https://login.microsoftonline.com/common/login",
-                        control_label: visible_label,
-                        control_machine_identity: machine,
-                        has_concrete_control: concrete.into(),
-                        has_authentication_username: user.into(),
-                        has_local_authentication_scope: local.into(),
-                        has_authentication_password: pass.into(),
-                    },
-                )
-            };
-        assert!(decide("", "", false, true, true, false));
-        assert!(!decide("", "", true, true, true, false));
-        for label in "Sign in to Microsoft 365|Continue with email address|Continue with your email|Continue with your email address|Use your password to sign in|Se connecter|Anmelden".split('|') {
-            assert!(decide("f", label, true, true, true, false));
-        }
-        assert!(decide("login-form", "Sign in", true, true, true, false));
-        for label in "Continue with Amazon|Sign in to Google|Sign in to Amazon|Amazon login|Discord login|machine:delete-account|machine:reset-password|machine:create-account|machine:google|machine:passkey|machine:provider=acme|Sign in to Microsoft and reset password|Sign in to Microsoft or Google".split('|') {
-            assert!(!decide("login-form", label, true, true, true, false));
-        }
-        assert!(!decide("f", "Entrar", true, true, false, false));
-        assert!(!decide("f", "Supprimer le compte", true, true, true, false));
-        assert!(decide("", "", false, false, true, true));
-        assert!(!decide("", "", false, false, true, false));
     }
 
     #[test]

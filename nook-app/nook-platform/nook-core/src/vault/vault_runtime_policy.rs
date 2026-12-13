@@ -9,28 +9,35 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use std::num::ParseIntError;
+
 pub const DEFAULT_VAULT_IDLE_TIMEOUT_MS: u32 = 5 * 60_000;
 pub const DEFAULT_VAULT_IDLE_WARNING_MS: u32 = 30_000;
 pub const MIN_VAULT_IDLE_TIMEOUT_MS: u32 = 1_000;
 pub const DEFAULT_VAULT_SYNC_INTERVAL_MS: u32 = 60_000;
 pub const MIN_VAULT_SYNC_INTERVAL_MS: u32 = 250;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ClientRunMode {
+    #[serde(alias = "development", alias = "test")]
     Local,
     Dev,
+    #[serde(alias = "production")]
     Prod,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown client run mode")]
+pub struct UnknownClientRunMode;
+
 impl TryFrom<&str> for ClientRunMode {
-    type Error = String;
+    type Error = UnknownClientRunMode;
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        match value {
-            "localDev" | "local" | "development" | "test" => Ok(Self::Local),
-            "dev" => Ok(Self::Dev),
-            "prod" | "production" => Ok(Self::Prod),
-            unknown => Err(format!("unknown client run mode: {unknown}")),
-        }
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+
+        Self::deserialize(StrDeserializer::<Error>::new(value)).map_err(|_| UnknownClientRunMode)
     }
 }
 
@@ -38,6 +45,18 @@ impl TryFrom<&str> for ClientRunMode {
 pub enum RuntimeConfigValue<'a> {
     Unset,
     Set(&'a str),
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+enum RuntimeMillisError {
+    #[error("timer setting is unset")]
+    Unset,
+    #[error("timer setting is empty")]
+    Empty,
+    #[error("invalid millisecond value")]
+    Invalid(#[from] ParseIntError),
+    #[error("timer setting is below the permitted minimum")]
+    BelowMinimum,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,17 +189,21 @@ impl VaultRuntimePolicy {
             .into()
     }
 
-    fn parse_config_millis(request: RuntimeMillisRequest<'_>) -> Result<u32, ()> {
+    fn parse_config_millis(request: RuntimeMillisRequest<'_>) -> Result<u32, RuntimeMillisError> {
         let RuntimeMillisRequest { raw, minimum } = request;
         let RuntimeConfigValue::Set(raw) = raw else {
-            return Err(());
+            return Err(RuntimeMillisError::Unset);
         };
         let raw = raw.trim();
         if raw.is_empty() {
-            return Err(());
+            return Err(RuntimeMillisError::Empty);
         }
-        let value = raw.parse::<u32>().map_err(|_| ())?;
-        if value >= minimum { Ok(value) } else { Err(()) }
+        let value = raw.parse::<u32>()?;
+        if value >= minimum {
+            Ok(value)
+        } else {
+            Err(RuntimeMillisError::BelowMinimum)
+        }
     }
 }
 
@@ -190,7 +213,8 @@ mod tests {
 
     #[test]
     fn run_mode_aliases_are_classified_in_core() {
-        for alias in ["localDev", "local", "development", "test"] {
+        assert!(ClientRunMode::try_from("localDev").is_err());
+        for alias in ["local", "development", "test"] {
             assert_eq!(ClientRunMode::try_from(alias), Ok(ClientRunMode::Local));
         }
         assert_eq!(ClientRunMode::try_from("dev"), Ok(ClientRunMode::Dev));
@@ -199,7 +223,37 @@ mod tests {
             ClientRunMode::try_from("production"),
             Ok(ClientRunMode::Prod)
         );
-        assert!(ClientRunMode::try_from("preview").is_err());
+        assert_eq!(
+            ClientRunMode::try_from("preview"),
+            Err(UnknownClientRunMode)
+        );
+    }
+
+    #[test]
+    fn timer_admission_distinguishes_missing_invalid_and_short_intervals() {
+        let parse = |raw| {
+            VaultRuntimePolicy::parse_config_millis(RuntimeMillisRequest {
+                raw,
+                minimum: MIN_VAULT_SYNC_INTERVAL_MS,
+            })
+        };
+        assert_eq!(
+            parse(RuntimeConfigValue::Unset),
+            Err(RuntimeMillisError::Unset)
+        );
+        assert_eq!(
+            parse(RuntimeConfigValue::Set("  ")),
+            Err(RuntimeMillisError::Empty)
+        );
+        assert_eq!(
+            parse(RuntimeConfigValue::Set("1")),
+            Err(RuntimeMillisError::BelowMinimum)
+        );
+        assert!(matches!(
+            parse(RuntimeConfigValue::Set("bad")),
+            Err(RuntimeMillisError::Invalid(_))
+        ));
+        assert_eq!(parse(RuntimeConfigValue::Set(" 250 ")), Ok(250));
     }
 
     #[test]

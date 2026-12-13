@@ -21,11 +21,10 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::{
-    CryptoFailure, FlowFailure, GitHubRequest, InviteJoinStep, InviteRefusal, NookFailure,
-    ProviderFailure, ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning,
-    VaultFailure,
+    FlowFailure, GitHubRequest, InviteJoinStep, InviteRefusal, NookFailure, ProviderFailure,
+    ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning, VaultFailure,
 };
-use crate::{DeviceKeyProtectionErrorKind, EnrollmentErrorKind};
+use crate::EnrollmentErrorKind;
 
 /// A key the bundled catalog holds a message at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -197,9 +196,6 @@ impl NookFailure {
                 FailureMessage::Operation => FailureMessage::Own(join.step.operation()),
             },
             Self::Flow(FlowFailure::ProviderSync(sync)) => sync.source.message(),
-            Self::Crypto(CryptoFailure::DeviceKeyProtection(
-                DeviceKeyProtectionErrorKind::PinTooShort,
-            )) => FailureMessage::Own(MessageKey::of(keys::DeviceProtectionKey::PinSecurityNote)),
             Self::Vault(VaultFailure::Enrollment(reason)) => FailureMessage::from(*reason),
             Self::LocalStore(_)
             | Self::Crypto(_)
@@ -550,7 +546,7 @@ mod tests {
 
     #[test]
     fn invite_decryption_and_authorization_keep_actionable_messages() {
-        use crate::{DeviceKeyProtectionError, EnrollmentError};
+        use crate::EnrollmentError;
 
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
         for (step, cause, key) in [
@@ -578,11 +574,6 @@ mod tests {
                 InviteJoinStep::ProviderGrant,
                 NookFailure::SignIn(SignInFailure::GooglePopupBlocked),
                 MessageKey::of(keys::JoinKey::GooglePopupBlocked),
-            ),
-            (
-                InviteJoinStep::DeviceIdentity,
-                NookFailure::from(&DeviceKeyProtectionError::PinTooShort),
-                MessageKey::of(keys::DeviceProtectionKey::PinSecurityNote),
             ),
         ] {
             let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {

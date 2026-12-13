@@ -38,7 +38,7 @@ impl ManifestDigest {
     }
 }
 
-/// The exact identity or vault path bound by a manifest.
+/// The exact keyring or vault path bound by a manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestPlacement(ManifestDigest);
 

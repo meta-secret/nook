@@ -4,5 +4,12 @@
     "operation": "baseline",
     "summary": "Stores the local identity key entries under the keyring wire version.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "The V2 envelope stores entries under data. Each entry carries an independently tagged wrapped app key. Readers reject V1 keyrings.",
+    "details": []
   }
 ]

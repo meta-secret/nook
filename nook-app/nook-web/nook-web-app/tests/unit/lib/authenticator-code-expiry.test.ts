@@ -17,9 +17,9 @@ vi.mock(
 )
 
 vi.mock(
-  '../../../../nook-web-extension/src/background/service-worker/pairing-identity',
+  '../../../../nook-web-extension/src/background/service-worker/pairing-keyring',
   () => ({
-    extensionPairingIdentity: {
+    extensionPairingKeyring: {
       sendSessionMessage: mocks.sendSessionMessage,
     },
   }),

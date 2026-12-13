@@ -46,7 +46,7 @@ class InstalledVaultEventLogListenerFixture {
     {
       eventId: 'sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo',
       event: {
-        schema_version: 2,
+        schema_version: 3,
         store_id: 'store_abcdefghijk',
         actor_id: `key_${'0'.repeat(64)}`,
         actor_signing_public_key: '0'.repeat(64),
@@ -128,22 +128,19 @@ class InstalledVaultEventLogListenerFixture {
         break
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
-      case ExtensionSessionMessageType.MigrateAuthProviders:
       case ExtensionSessionMessageType.Status:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
       case ExtensionSessionMessageType.RecoverPasskey:
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
-      case ExtensionSessionMessageType.CreatePin:
-      case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
-      case ExtensionSessionMessageType.JoinIdentity:
-      case ExtensionSessionMessageType.ConnectIdentityVault:
-      case ExtensionSessionMessageType.RefreshIdentityVaults:
-      case ExtensionSessionMessageType.BeginIdentityConnection:
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-      case ExtensionSessionMessageType.ActivateIdentity:
+      case ExtensionSessionMessageType.JoinKeyring:
+      case ExtensionSessionMessageType.ConnectKeyringVault:
+      case ExtensionSessionMessageType.RefreshKeyringVaults:
+      case ExtensionSessionMessageType.BeginKeyringConnection:
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+      case ExtensionSessionMessageType.ActivateKeyring:
       case ExtensionSessionMessageType.UpdateVault:
       case ExtensionSessionMessageType.VaultSummary:
       case ExtensionSessionMessageType.ListPasskeys:
@@ -198,21 +195,18 @@ class InstalledVaultEventLogListenerFixture {
       }
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
-      case ExtensionSessionMessageType.MigrateAuthProviders:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
       case ExtensionSessionMessageType.RecoverPasskey:
       case ExtensionSessionMessageType.UnlockOptions:
       case ExtensionSessionMessageType.UnlockPasskey:
-      case ExtensionSessionMessageType.CreatePin:
-      case ExtensionSessionMessageType.UnlockPin:
       case ExtensionSessionMessageType.ImportVault:
-      case ExtensionSessionMessageType.JoinIdentity:
-      case ExtensionSessionMessageType.ConnectIdentityVault:
-      case ExtensionSessionMessageType.RefreshIdentityVaults:
-      case ExtensionSessionMessageType.BeginIdentityConnection:
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-      case ExtensionSessionMessageType.ActivateIdentity:
+      case ExtensionSessionMessageType.JoinKeyring:
+      case ExtensionSessionMessageType.ConnectKeyringVault:
+      case ExtensionSessionMessageType.RefreshKeyringVaults:
+      case ExtensionSessionMessageType.BeginKeyringConnection:
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+      case ExtensionSessionMessageType.ActivateKeyring:
       case ExtensionSessionMessageType.UpdateVault:
       case ExtensionSessionMessageType.VaultSummary:
       case ExtensionSessionMessageType.ListPasskeys:

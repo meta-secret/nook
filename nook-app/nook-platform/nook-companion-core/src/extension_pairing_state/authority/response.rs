@@ -1,5 +1,5 @@
 //! Untrusted offscreen response decoding with requested-vault binding.
-use super::{ExtensionGrantAuthority, PairingVaultId, StoredExtensionPairingGrant};
+use super::{ExtensionGrantAuthority, StoreId, StoredExtensionPairingGrant};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -12,14 +12,16 @@ enum GrantAuthorityResponseWire {
     Authorized { grant: StoredExtensionPairingGrant },
 }
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
-pub struct GrantAuthorityResponseJson(String);
+#[tsify(type = "string")]
+pub struct GrantAuthorityResponseJson(Zeroizing<String>);
 
 impl From<String> for GrantAuthorityResponseJson {
     fn from(value: String) -> Self {
-        Self(value)
+        Self(Zeroizing::new(value))
     }
 }
 
@@ -30,7 +32,7 @@ pub struct GrantAuthorityResponseError;
 impl GrantAuthorityResponseJson {
     pub fn decode(
         self,
-        requested: &PairingVaultId,
+        requested: &StoreId,
     ) -> Result<ExtensionGrantAuthority, GrantAuthorityResponseError> {
         let requested_key = StoredExtensionPairingGrant::storage_key_for(requested);
         let wire: GrantAuthorityResponseWire =
@@ -72,7 +74,7 @@ mod tests {
         ] {
             assert!(
                 GrantAuthorityResponseJson::from(json.to_owned())
-                    .decode(&PairingVaultId::before_genesis_placeholder())
+                    .decode(&StoreId::before_genesis_placeholder())
                     .is_err()
             );
         }
@@ -96,7 +98,7 @@ mod tests {
         ] {
             assert_eq!(
                 GrantAuthorityResponseJson::from(json.to_owned())
-                    .decode(&PairingVaultId::before_genesis_placeholder())?,
+                    .decode(&StoreId::before_genesis_placeholder())?,
                 expected
             );
         }

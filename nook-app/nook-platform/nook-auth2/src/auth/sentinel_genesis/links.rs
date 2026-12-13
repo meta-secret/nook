@@ -11,8 +11,6 @@ use super::{
 };
 use crate::{MultiDeviceError, MultiDeviceResult, auth::multi_device::DeflatedJson};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde::Deserialize;
-use serde_json::Value;
 
 use super::payload::{SentinelPayloadClassification, SentinelPayloadHeader};
 
@@ -107,13 +105,10 @@ impl SentinelGenesisLinkInput<'_> {
         let input = self.input;
         let trimmed = input.trim();
         if trimmed.starts_with('{') {
-            let value: Value = serde_json::from_str(trimmed)
-                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
-            let header = SentinelPayloadHeader::deserialize(&value)
-                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            let header = SentinelPayloadHeader::parse(trimmed)?;
             if let SentinelPayloadClassification::PublicKeyAnnouncement = header.classification() {
                 let announcement: SentinelGenesisPublicKeyAnnouncement =
-                    serde_json::from_value(value)
+                    serde_json::from_str(trimmed)
                         .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
                 announcement.validate()?;
                 return Ok(announcement.fingerprint);
@@ -211,7 +206,7 @@ impl SentinelPublicLink<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::multi_device::DeviceIdentity;
+    use crate::auth::multi_device::AppKey;
     use crate::auth::sentinel_genesis::{
         CheckedSentinelGenesisResponse, SentinelGenesisReadiness, SentinelGenesisResponder,
         SentinelGenesisSession,
@@ -224,7 +219,7 @@ mod tests {
     }
     impl ResponseLinkFixture {
         fn new() -> anyhow::Result<Self> {
-            let owner = DeviceIdentity::generate()?;
+            let owner = AppKey::generate()?;
             let signing = Fixture::signing_key()?;
             let session = SentinelGenesisSession::start(
                 &owner,
@@ -389,7 +384,7 @@ mod tests {
             request: &SentinelGenesisRequest,
             label: &str,
         ) -> anyhow::Result<SentinelGenesisParticipantResponse> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let signing = Self::signing_key()?;
             Ok(request
                 .prepare_response(SentinelGenesisResponder {
@@ -403,7 +398,7 @@ mod tests {
 
     #[test]
     fn request_link_round_trips_as_canonical_validated_json() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -458,7 +453,7 @@ mod tests {
 
     #[test]
     fn request_link_preserves_a_canonical_route_without_a_trailing_slash() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -484,7 +479,7 @@ mod tests {
 
     #[test]
     fn participant_response_link_round_trips_and_remains_session_verified() -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -524,7 +519,7 @@ mod tests {
     #[test]
     fn participant_response_link_preserves_a_canonical_route_without_a_trailing_slash()
     -> anyhow::Result<()> {
-        let owner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -551,7 +546,7 @@ mod tests {
 
     #[test]
     fn local_announcement_fingerprint_remains_readable_but_not_enrollable() -> anyhow::Result<()> {
-        let peer = DeviceIdentity::generate()?;
+        let peer = AppKey::generate()?;
         let peer_signing = Fixture::signing_key()?;
         let announcement =
             SentinelGenesisPublicKeyAnnouncement::create(SentinelGenesisResponder {

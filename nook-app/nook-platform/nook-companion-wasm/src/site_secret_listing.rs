@@ -22,7 +22,7 @@ pub fn site_page_need(
         .map_err(|_| JsError::new("Invalid authentication workflow match."))
 }
 
-/// Presents one identity:vault section per paired vault, with each vault's
+/// Presents one keyring:vault section per paired vault, with each vault's
 /// matches filtered by the page need, for the side panel.
 #[wasm_bindgen]
 #[cfg_attr(
@@ -62,7 +62,7 @@ mod tests {
         assert!(SiteSecretListingSummary::DECL.contains(r#"kind: "Listed""#));
         assert!(SiteSecretListingSummary::DECL.contains(r#"kind: "Empty""#));
         assert!(SiteSecretSection::DECL.contains("vault_store_id: StoreId"));
-        assert!(SiteSecretSection::DECL.contains("identity: SiteSecretIdentityHeader"));
+        assert!(SiteSecretSection::DECL.contains("keyring: SiteSecretKeyringName"));
         assert!(SiteSecretSection::DECL.contains("vault: SiteSecretVaultLabel"));
         assert!(SiteSecretSection::DECL.contains("content: SiteSecretSectionContent"));
         assert!(SiteSecretSectionContent::DECL.contains("rows: SiteSecretRow[]"));

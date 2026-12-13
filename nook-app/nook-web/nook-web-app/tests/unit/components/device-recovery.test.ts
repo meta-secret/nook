@@ -11,7 +11,7 @@ function offer(request: DeviceRecoveryRequest): DeviceRecoveryKind {
 }
 
 describe('device recovery offer', () => {
-  test('offers the passkey or PIN reset only after that unlock fails', () => {
+  test('offers the passkey reset only after that unlock fails', () => {
     const passkeyBefore: DeviceRecoveryRequest = {
       status: DeviceProtectionStatus.Passkey,
       unlockFailed: false,
@@ -20,14 +20,9 @@ describe('device recovery offer', () => {
       status: DeviceProtectionStatus.Passkey,
       unlockFailed: true,
     }
-    const pinAfter: DeviceRecoveryRequest = {
-      status: DeviceProtectionStatus.Pin,
-      unlockFailed: true,
-    }
 
     expect(offer(passkeyBefore)).toBe(DeviceRecoveryKind.None)
     expect(offer(passkeyAfter)).toBe(DeviceRecoveryKind.Passkey)
-    expect(offer(pinAfter)).toBe(DeviceRecoveryKind.Pin)
   })
 
   test('offers a reset at once when the key cannot be read', () => {
@@ -43,7 +38,6 @@ describe('device recovery offer', () => {
     for (const status of [
       DeviceProtectionStatus.Unlocked,
       DeviceProtectionStatus.Missing,
-      DeviceProtectionStatus.PinSetup,
       DeviceProtectionStatus.Loading,
     ]) {
       const request: DeviceRecoveryRequest = { status, unlockFailed: true }

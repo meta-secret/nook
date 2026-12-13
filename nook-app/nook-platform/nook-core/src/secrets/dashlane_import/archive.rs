@@ -14,7 +14,7 @@ pub(super) struct DashlaneArchive<'a> {
 }
 struct ReadDashlaneEntry<'a> {
     archive: DashlaneArchive<'a>,
-    csv: String,
+    csv: zeroize::Zeroizing<String>,
 }
 impl<'a> DashlaneArchive<'a> {
     pub(super) fn open(bytes: &'a [u8]) -> Result<Self, DashlaneImportError> {
@@ -75,7 +75,7 @@ impl<'a> DashlaneArchive<'a> {
         if file.size() > MAX_CSV_BYTES as u64 {
             return Err(DashlaneImportError::CsvTooLarge);
         }
-        let mut csv = String::new();
+        let mut csv = zeroize::Zeroizing::new(String::new());
         file.take(MAX_CSV_BYTES as u64 + 1)
             .read_to_string(&mut csv)
             .map_err(DashlaneImportError::archive)?;
@@ -108,20 +108,9 @@ impl DashlaneEntryName<'_> {
         CsvHeader::new(self.basename().trim_end_matches(".csv")).normalized()
     }
     fn kind(&self) -> DashlaneEntryKind {
-        let base = self.normalized();
-        if base == "credentials" || base == "credential" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Credentials)
-        } else if base == "securenotes" || base == "securenote" || base == "notes" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::SecureNotes)
-        } else if base == "payments" || base == "payment" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Payments)
-        } else if base == "ids" || base == "id" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::Ids)
-        } else if base == "personalinfo" {
-            DashlaneEntryKind::Supported(DashlaneCsvKind::PersonalInfo)
-        } else {
-            DashlaneEntryKind::Ignored
-        }
+        self.normalized()
+            .parse()
+            .map_or(DashlaneEntryKind::Ignored, DashlaneEntryKind::Supported)
     }
 }
 #[cfg(test)]

@@ -3,6 +3,7 @@ use super::{AuthenticationBackupCodesObservation, AuthenticationPageObservationF
 use crate::{AuthenticationBackupCodesEvidence, BackupCodeCandidatePresence, BackupCodePageText};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 pub enum AuthenticationWorkflowTransportType {
@@ -49,16 +50,20 @@ impl AuthenticationWorkflowSnapshotTransport {
 
 #[derive(Debug, Serialize, Deserialize, Tsify)]
 pub struct AuthenticationRecoveryCopyRequest {
-    pub texts: Vec<String>,
+    // Each element owns its cleanup even if a later browser value fails to decode.
+    #[tsify(type = "string[]")]
+    pub texts: Vec<Zeroizing<String>>,
 }
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 pub struct AuthenticationRecoveryCopyEvidence {
-    pub copy: String,
+    #[tsify(type = "string")]
+    pub copy: Zeroizing<String>,
     pub hint: AuthenticationBackupCodesObservation,
 }
 impl AuthenticationRecoveryCopyRequest {
     #[must_use]
     pub fn project(self) -> AuthenticationRecoveryCopyEvidence {
+        const MAX_COPY_CHARS: usize = 128;
         let candidate_presence = if self
             .texts
             .iter()
@@ -90,10 +95,11 @@ impl AuthenticationRecoveryCopyRequest {
         } else {
             AuthenticationBackupCodesObservation::Present
         };
-        let mut copy = String::new();
+        // Reserve the full UTF-8 budget so appending cannot abandon earlier copies.
+        let mut copy = Zeroizing::new(String::with_capacity(MAX_COPY_CHARS * 4));
         for text in selected {
             let separator = if copy.is_empty() { "" } else { " " };
-            let remaining = 128usize.saturating_sub(copy.chars().count() + separator.len());
+            let remaining = MAX_COPY_CHARS.saturating_sub(copy.chars().count() + separator.len());
             if remaining == 0 {
                 break;
             }
@@ -107,19 +113,33 @@ impl AuthenticationRecoveryCopyRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
     #[test]
-    fn recovery_copy_never_discloses_candidates() {
-        let evidence = AuthenticationRecoveryCopyRequest {
-            texts: vec!["Save your recovery codes".into(), "A1B2-C3D4-E5F6".into()],
-        }
-        .project();
-        assert_eq!(evidence.copy, "Save your recovery codes");
+    fn recovery_copy_never_discloses_candidates() -> anyhow::Result<()> {
+        let encoded = r#"{"texts":["Save your recovery codes","A1B2-C3D4-E5F6"]}"#;
+        let request: AuthenticationRecoveryCopyRequest = serde_json::from_str(encoded)?;
+        assert!(!format!("{request:?}").contains("A1B2-C3D4-E5F6"));
+        assert_eq!(
+            serde_json::to_string(&request)?.as_str().cmp(encoded),
+            Ordering::Equal
+        );
+
+        let evidence = request.project();
+        assert!(!format!("{evidence:?}").contains("Save your recovery codes"));
+        assert_eq!(
+            evidence.copy.as_str().cmp("Save your recovery codes"),
+            Ordering::Equal
+        );
         assert_eq!(evidence.hint, AuthenticationBackupCodesObservation::Present);
+        Ok(())
     }
     #[test]
     fn recovery_copy_budget_counts_unicode_scalars() {
         let text = format!("Save your recovery codes {}", "🔐".repeat(150));
-        let evidence = AuthenticationRecoveryCopyRequest { texts: vec![text] }.project();
+        let evidence = AuthenticationRecoveryCopyRequest {
+            texts: vec![text.into()],
+        }
+        .project();
         assert!(evidence.copy.chars().count() <= 128);
         assert!(!evidence.copy.contains("A1B2-C3D4-E5F6"));
     }

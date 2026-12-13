@@ -1,10 +1,33 @@
 use regex::Regex;
 use std::{
     collections::BTreeSet,
-    error::Error,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Finding {
+    #[error("obsolete Rust key registry: {}", .0.display())]
+    ObsoleteRegistry(PathBuf),
+    #[error("{}: raw translation key {key}", .path.display())]
+    RawKey { path: PathBuf, key: String },
+    #[error("{}:{line}: literal translation lookup", .path.display())]
+    LiteralLookup { path: PathBuf, line: usize },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CheckError {
+    #[error("cannot compile source policy pattern: {0}")]
+    Pattern(#[from] regex::Error),
+    #[error("cannot scan {}: {source}", .path.display())]
+    Scan { path: PathBuf, source: io::Error },
+    #[error("cannot read {}: {source}", .path.display())]
+    Read { path: PathBuf, source: io::Error },
+    #[error("source file outside checkout: {0}")]
+    OutsideCheckout(#[from] std::path::StripPrefixError),
+    #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
+    Findings(Vec<Finding>),
+}
 
 const BROWSER_KEYS: &str = "nook-app/nook-web/nook-web-extension/src/lib/browser-message-keys.ts";
 
@@ -44,13 +67,20 @@ impl Checks {
         ) && !name.starts_with("__compile-contracts-")
     }
 
-    fn source_files(directory: &Path, result: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
+    fn source_files(directory: &Path, result: &mut Vec<PathBuf>) -> Result<(), CheckError> {
+        let scan = |source| CheckError::Scan {
+            path: directory.to_path_buf(),
+            source,
+        };
+        for entry in fs::read_dir(directory).map_err(scan)? {
+            let entry = entry.map_err(scan)?;
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            let kind = entry.file_type()?;
+            let kind = entry.file_type().map_err(|source| CheckError::Scan {
+                path: path.clone(),
+                source,
+            })?;
             if kind.is_dir() {
                 if Self::is_source_directory(&name) {
                     Self::source_files(&path, result)?;
@@ -72,10 +102,13 @@ pub(crate) fn source_policy(
     root: &Path,
     canonical: &BTreeSet<String>,
     generated: &BTreeSet<PathBuf>,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<(), CheckError> {
     let checks = Checks::new()?;
     let browser_keys = root.join(BROWSER_KEYS);
-    let source = fs::read_to_string(&browser_keys)?;
+    let source = fs::read_to_string(&browser_keys).map_err(|source| CheckError::Read {
+        path: browser_keys.clone(),
+        source,
+    })?;
     let browser: BTreeSet<_> = checks.literals(&source).collect();
     let extension = root.join("nook-app/nook-web/nook-web-extension/src");
     let mut findings = Vec::new();
@@ -84,8 +117,11 @@ pub(crate) fn source_policy(
             .join("nook-app/nook-platform")
             .join(obsolete)
             .join("src/generated/i18n_keys.rs");
-        if file.try_exists()? {
-            findings.push(format!("obsolete Rust key registry: {}", file.display()));
+        if file.try_exists().map_err(|source| CheckError::Scan {
+            path: file.clone(),
+            source,
+        })? {
+            findings.push(Finding::ObsoleteRegistry(file));
         }
     }
     let mut files = Vec::new();
@@ -95,12 +131,18 @@ pub(crate) fn source_policy(
         if generated.contains(&file) {
             continue;
         }
-        let source = fs::read_to_string(&file)?;
+        let source = fs::read_to_string(&file).map_err(|source| CheckError::Read {
+            path: file.clone(),
+            source,
+        })?;
         let path = file.strip_prefix(root)?;
         let is_extension = file.starts_with(&extension) && file != browser_keys;
         for literal in checks.literals(&source).collect::<BTreeSet<_>>() {
             if canonical.contains(literal) || (is_extension && browser.contains(literal)) {
-                findings.push(format!("{}: raw translation key {literal}", path.display()));
+                findings.push(Finding::RawKey {
+                    path: path.to_path_buf(),
+                    key: literal.to_owned(),
+                });
             }
         }
         for hit in checks.lookup.find_iter(&source) {
@@ -109,30 +151,31 @@ pub(crate) fn source_policy(
                 .filter(|&b| b == b'\n')
                 .count()
                 + 1;
-            findings.push(format!(
-                "{}:{line}: literal translation lookup",
-                path.display()
-            ));
+            findings.push(Finding::LiteralLookup {
+                path: path.to_path_buf(),
+                line,
+            });
         }
     }
     if findings.is_empty() {
         Ok(())
     } else {
-        Err(findings.join("\n").into())
+        Err(CheckError::Findings(findings))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
 
     #[test]
     fn policy_reports_authored_literals_and_ignores_generated_and_transient_sources()
-    -> Result<(), Box<dyn Error>> {
+    -> anyhow::Result<()> {
         let temporary = tempfile::tempdir()?;
         let root = temporary.path();
         let registry = root.join(BROWSER_KEYS);
-        let parent = registry.parent().ok_or("registry parent")?;
+        let parent = registry.parent().context("registry parent")?;
         fs::create_dir_all(parent)?;
         fs::write(
             &registry,
@@ -149,11 +192,13 @@ mod tests {
             "const title = 'personalPickerTitle'\nt('example.label')",
         )?;
         let obsolete = root.join("nook-app/nook-platform/nook-core/src/generated/i18n_keys.rs");
-        fs::create_dir_all(obsolete.parent().ok_or("registry parent")?)?;
+        fs::create_dir_all(obsolete.parent().context("registry parent")?)?;
         fs::write(&obsolete, "")?;
-        let result =
-            source_policy(root, &canonical, &generated).expect_err("invalid authored keys");
-        let diagnostic = result.to_string();
+        let Err(error @ CheckError::Findings(_)) = source_policy(root, &canonical, &generated)
+        else {
+            anyhow::bail!("expected policy findings for invalid authored keys");
+        };
+        let diagnostic = error.to_string();
         assert!(diagnostic.contains("obsolete Rust key registry"));
         assert!(diagnostic.contains("raw translation key personalPickerTitle"));
         assert!(diagnostic.contains("raw translation key example.label"));
@@ -171,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_literal_keys_and_multiline_lookups() -> Result<(), Box<dyn Error>> {
+    fn recognizes_literal_keys_and_multiline_lookups() -> anyhow::Result<()> {
         let checks = Checks::new()?;
         let input = r#""first.leaf" 'second.leaf' 'escaped\'quote' `dynamic`"#;
         assert_eq!(

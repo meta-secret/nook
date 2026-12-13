@@ -187,6 +187,12 @@ impl DomesticAccountView {
     }
 }
 
+impl Drop for PersonalDataView {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for PersonalDataView {
     fn zeroize(&mut self) {
         match self {

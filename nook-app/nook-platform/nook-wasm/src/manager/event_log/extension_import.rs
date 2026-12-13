@@ -1,21 +1,21 @@
 use super::{ExtensionEventLogImportStatus, ExternalEventLogRecord, NookVaultManager};
 use crate::manager::{CeremonyState, EventLogSessionState, SyncOutbox, VaultSessionState};
-use crate::storage::identity_record::ProtectedIdentityLookup;
-use crate::storage::identity_record::ProtectedLocalIdentity;
+use crate::storage::keyring::ProtectedKeyringLookup;
+use crate::storage::keyring::ProtectedLocalKeyring;
 use nook_core::ActiveVaultScope;
 
 use crate::{NookDatabase, NookError};
-use nook_core::{CheckedRemoteEvent, EventId, VaultEvent};
 use nook_core::{
-    DeviceId, DevicePublicKey, DeviceSigningPublicKey, EventGraphDeviceAccess,
+    AppId, DevicePublicKey, DeviceSigningPublicKey, EventGraphDeviceAccess,
     EventGraphDeviceAccessRequest, SentinelGenesisPhase, StoreId, VaultApplication,
     VaultMetaGraphProjection, VaultMetaState,
 };
+use nook_core::{CheckedRemoteEvent, EventId, VaultEvent};
 use std::mem;
 
 struct ExtensionImportTargets {
     store_id: nook_core::StoreId,
-    device_id: nook_core::DeviceId,
+    device_id: nook_core::AppId,
     device_public_key: nook_core::DevicePublicKey,
     device_signing_public_key: nook_core::DeviceSigningPublicKey,
 }
@@ -28,6 +28,7 @@ impl NookVaultManager {
         for record in records {
             let event_id = EventId::parse(&record.event_id)?;
             Self::validate_event_record_id(&event_id, &record.event)?;
+            record.event.validate_encrypted_payloads()?;
             let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
             let record_store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
                 .map(CheckedRemoteEvent::into_store_id)?;
@@ -68,17 +69,17 @@ impl NookVaultManager {
         expected_device_signing_public_key: &str,
     ) -> Result<ExtensionImportTargets, NookError> {
         let store_id = StoreId::parse(expected_store_id)?;
-        let device_id = DeviceId::parse(expected_device_id)?;
+        let device_id = AppId::parse(expected_device_id)?;
         let device_public_key = DevicePublicKey::parse(expected_device_public_key)?;
         let device_signing_public_key =
             DeviceSigningPublicKey::parse(expected_device_signing_public_key)?;
-        let ProtectedLocalIdentity {
+        let ProtectedLocalKeyring {
             app_id: stored_device_id,
             ..
         } = *match NookDatabase::load_wrapped_device_identity_for_app_id(device_id.as_str()).await?
         {
-            ProtectedIdentityLookup::Configured(value) => Ok(value),
-            ProtectedIdentityLookup::Unconfigured => Err({
+            ProtectedKeyringLookup::Configured(value) => Ok(value),
+            ProtectedKeyringLookup::Unconfigured => Err({
                 NookError::IndexedDb(
                     "Extension device protection must be configured before vault import."
                         .to_owned(),

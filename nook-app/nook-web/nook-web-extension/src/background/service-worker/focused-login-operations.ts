@@ -7,7 +7,7 @@ import {
   accountPickerAuthorizationIsCurrent,
   accountPickerSessions,
 } from './account-pickers'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import { websiteFocusedLoginRevealSessionRequest } from './session-request-projections'
 import type { StoredExtensionPairingGrant } from '../pairing-grants'
 import type { ExtensionSessionTransportResult } from './session-document'
@@ -173,8 +173,8 @@ export const focusedWebsiteLoginFillDependencies: FocusedWebsiteLoginFillDepende
     authorizedWebsiteGrant: accountPickerSessions.authorizedWebsiteGrant.bind(
       accountPickerSessions,
     ),
-    sendSessionMessage: extensionPairingIdentity.sendSessionMessage.bind(
-      extensionPairingIdentity,
+    sendSessionMessage: extensionPairingKeyring.sendSessionMessage.bind(
+      extensionPairingKeyring,
     ),
   }
 

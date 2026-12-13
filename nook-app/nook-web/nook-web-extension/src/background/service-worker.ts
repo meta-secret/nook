@@ -106,7 +106,7 @@ import {
   websiteLoginSaveOffer,
   websiteLoginSavePending,
 } from './service-worker/login-operations'
-import { extensionPairingIdentity } from './service-worker/pairing-identity'
+import { extensionPairingKeyring } from './service-worker/pairing-keyring'
 import { WorkerVaultPolicy } from './service-worker/worker-vault-policy'
 import {
   dismissAuthSidePanelFromSender,
@@ -119,7 +119,7 @@ import {
 import { handlePairingStateQuery } from './service-worker/pairing-state-query'
 import {
   handleDefaultVaultSelect,
-  handleIdentityVaultsRefresh,
+  handleKeyringVaultsRefresh,
   handlePairedVaultsQuery,
 } from './service-worker/paired-vaults'
 import { pairedVaultsMessages } from '../lib/paired-vaults'
@@ -203,11 +203,10 @@ const extensionLifecycleRoutingDependencies: Parameters<
   handlePairingStateQuery,
   handlePairedVaultsQuery,
   handleDefaultVaultSelect,
-  handleIdentityVaultsRefresh,
+  handleKeyringVaultsRefresh,
   decodePairedVaultsQueryMessage: pairedVaultsMessages.decodeQuery,
   decodeDefaultVaultSelectMessage: pairedVaultsMessages.decodeSelectDefault,
-  decodeIdentityVaultsRefreshMessage:
-    pairedVaultsMessages.decodeRefreshIdentity,
+  decodeKeyringVaultsRefreshMessage: pairedVaultsMessages.decodeRefreshKeyring,
   decodePairingApprovedMessage: ExtensionPairingApprovedMessageSchema.decode,
   importLocalEventLogUpdate,
   importPairingAfterCompanionReady,
@@ -226,8 +225,8 @@ const extensionLifecycleRoutingDependencies: Parameters<
   openCompanionLauncher: extensionSessionLifecycle.openCompanionLauncher.bind(
     extensionSessionLifecycle,
   ),
-  openExtensionPairing: extensionPairingIdentity.openExtensionPairing.bind(
-    extensionPairingIdentity,
+  openExtensionPairing: extensionPairingKeyring.openExtensionPairing.bind(
+    extensionPairingKeyring,
   ),
   openSimpleVault: extensionSessionLifecycle.openSimpleVault.bind(
     extensionSessionLifecycle,
@@ -590,7 +589,7 @@ class BackgroundRuntimeMessageRouter {
       if (
         !('origin' in message) ||
         typeof message.origin !== 'string' ||
-        !extensionPairingIdentity.isAuthorizedWebsiteSender({
+        !extensionPairingKeyring.isAuthorizedWebsiteSender({
           sender,
           origin: message.origin,
         })
@@ -608,7 +607,7 @@ class BackgroundRuntimeMessageRouter {
           break
       }
       const sessionMessage = message as CompanionWasmRuntimeMessage
-      void extensionPairingIdentity
+      void extensionPairingKeyring
         .sendSessionMessage(sessionMessage as CompanionWasmSessionMessage)
         .then((delivery) => {
           if (delivery.isErr()) {
@@ -647,15 +646,13 @@ class BackgroundRuntimeMessageRouter {
           }
           const decoded = admission.message
           const nookTypedArgs0_1: Parameters<
-            typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+            typeof extensionPairingKeyring.isAuthorizedWebsiteSender
           >[0] = {
             sender,
             origin: decoded.payload.origin,
           }
           if (
-            !extensionPairingIdentity.isAuthorizedWebsiteSender(
-              nookTypedArgs0_1,
-            )
+            !extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_1)
           ) {
             const nookTypedArgs0_2: Parameters<typeof sendResponse>[0] = {
               ok: false,
@@ -744,13 +741,13 @@ class BackgroundRuntimeMessageRouter {
       typeof message.payload.origin === 'string'
     ) {
       const nookTypedArgs0_4: Parameters<
-        typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+        typeof extensionPairingKeyring.isAuthorizedWebsiteSender
       >[0] = {
         sender,
         origin: message.payload.origin,
       }
       if (
-        !extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_4)
+        !extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_4)
       ) {
         const nookTypedArgs0_5: Parameters<typeof sendResponse>[0] = {
           ok: false,

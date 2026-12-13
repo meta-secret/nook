@@ -114,12 +114,19 @@ impl NookDatabase {
         let StoredStringRecord::Stored(json) = raw else {
             return Ok(VaultRegistry::default());
         };
-        let mut registry: VaultRegistry = serde_json::from_str(&json)
-            .map_err(|e| NookError::IndexedDb(format!("Vault registry parse error: {e}")))?;
-        for entry in &mut registry.vaults {
-            if entry.label.trim().is_empty() {
-                entry.label = NookDatabase::default_registry_label(&entry.store_id);
+        VaultRegistry::decode(&json)
+    }
+}
+
+impl VaultRegistry {
+    pub(in crate::storage) fn decode(json: &str) -> Result<Self, NookError> {
+        let registry: Self = serde_json::from_str(json)
+            .map_err(|_| NookError::IndexedDb("Vault registry parse error".to_owned()))?;
+        for entry in &registry.vaults {
+            if nook_core::StoreId::parse(&entry.store_id)?.as_str() != entry.store_id {
+                return Err(NookError::IndexedDb("Invalid registry store ID".to_owned()));
             }
+            RegistryLabelUpdate::validated_label(&entry.label)?;
         }
         Ok(registry)
     }
@@ -268,6 +275,7 @@ impl SaveVaultBlobRequest<'_> {
         label: RegistryLabelUpdate<'_>,
     ) -> Result<(), NookError> {
         let SaveVaultBlobRequest { store_id, content } = self;
+        nook_core::VaultFormatDocument::new(content).validate_for_storage()?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &NookDatabase::vault_blob_key(store_id),
             value: content,
@@ -283,14 +291,6 @@ impl SaveVaultBlobRequest<'_> {
         NookDatabase::save_vault_registry(&registry).await?;
         NookDatabase::set_active_vault_id(store_id).await?;
         NookDatabase::clear_pending_new_local_vault().await
-    }
-}
-
-impl NookDatabase {
-    pub(crate) async fn delete_legacy_secret_search_catalog(
-        store_id: &str,
-    ) -> Result<(), NookError> {
-        NookDatabase::idb_delete_key(&NookDatabase::secret_search_key(store_id)).await
     }
 }
 
@@ -438,6 +438,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
         Ok(())
     }
@@ -498,18 +499,22 @@ impl NookDatabase {
             label: RegistryLabelUpdate::Set(trimmed),
             touch_unlock: false,
         });
-        NookDatabase::save_vault_registry(&registry).await?;
         if let VaultSnapshotLookup::Stored(content) =
             NookDatabase::load_vault_blob(store_id).await?
         {
-            let named = nook_core::VaultFormatDocument::new(&content).rename(trimmed)?;
+            let document = nook_core::VaultFormatDocument::new(&content);
+            let named = document.rename_in_place(&nook_core::VaultLabelUpdate {
+                store_id,
+                name: trimmed,
+            })?;
+            nook_core::VaultFormatDocument::new(named.as_str()).validate_for_storage()?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),
             })
             .await?;
         }
-        Ok(())
+        NookDatabase::save_vault_registry(&registry).await
     }
 }
 
@@ -631,12 +636,10 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    /// Drop this browser's copy of a vault the identity deleted everywhere.
+    /// Drop this browser's copy of a vault the keyring deleted everywhere.
     /// Nothing to do when it is not stored here; an active copy stops being
     /// active, since the vault no longer exists to open.
-    pub(crate) async fn forget_vault_removed_from_identity(
-        store_id: &str,
-    ) -> Result<(), NookError> {
+    pub(crate) async fn forget_vault_removed_from_keyring(store_id: &str) -> Result<(), NookError> {
         let mut registry = NookDatabase::load_vault_registry().await?;
         let active = NookDatabase::get_active_vault_id().await?;
         if matches!(&active, ActiveVaultScope::StoreId(active_id) if active_id == store_id) {
@@ -659,10 +662,7 @@ impl NookDatabase {
 impl NookDatabase {
     /// A vault's encrypted snapshot, search catalog and event log here.
     pub(super) fn local_vault_cache_keys(store_id: &str) -> Vec<String> {
-        let mut keys = vec![
-            NookDatabase::vault_blob_key(store_id),
-            NookDatabase::secret_search_key(store_id),
-        ];
+        let mut keys = vec![NookDatabase::vault_blob_key(store_id)];
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             keys.push(NookDatabase::secret_search_bucket_key(
                 SecretSearchBucketKeyRequest { store_id, bucket },

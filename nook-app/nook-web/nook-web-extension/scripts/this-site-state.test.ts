@@ -39,7 +39,7 @@ class Rows {
   static login(secretId: string, account: string): SiteSecretRow {
     return {
       kind: 'Login',
-      item_id: { vault_store_id: 'store-work', secret_id: secretId },
+      item_id: { vault_store_id: 'store_workvaultxx', secret_id: secretId },
       type_label_key: I18N_KEYS.VaultTypesLogin,
       title: 'accounts.example.com',
       account,
@@ -55,7 +55,10 @@ class Rows {
   static authenticator(): SiteSecretRow {
     return {
       kind: 'Authenticator',
-      item_id: { vault_store_id: 'store-work', secret_id: 'totp-work' },
+      item_id: {
+        vault_store_id: 'store_workvaultxx',
+        secret_id: 'secret_totpcode002',
+      },
       type_label_key: I18N_KEYS.VaultTypesAuthenticator,
       title: 'Example',
       account: 'alice@company.example',
@@ -71,7 +74,10 @@ class Rows {
   static passkey(): SiteSecretRow {
     return {
       kind: 'Passkey',
-      item_id: { vault_store_id: 'store-personal', secret_id: 'passkey-one' },
+      item_id: {
+        vault_store_id: 'store_personalvlt',
+        secret_id: 'secret_passkey0001',
+      },
       type_label_key: I18N_KEYS.VaultTypesPasskey,
       title: 'Example',
       account: 'alice',
@@ -87,12 +93,12 @@ type ListedSectionRequest = {
   readonly rows: SiteSecretRow[]
 }
 
-/** Identity:vault sections as Rust presents them, in Rust's order. */
+/** Keyring:vault sections as Rust presents them, in Rust's order. */
 class Sections {
   static listed(request: ListedSectionRequest): SiteSecretSection {
     return {
       vault_store_id: request.vaultStoreId,
-      identity: { kind: 'Named', name: 'work' },
+      keyring: 'work',
       vault: { kind: 'Named', name: 'Work' },
       content: { kind: 'Listed', rows: request.rows },
     }
@@ -102,10 +108,7 @@ class Sections {
   static empty(vaultStoreId: string): SiteSecretSection {
     return {
       vault_store_id: vaultStoreId,
-      identity: {
-        kind: 'Unnamed',
-        message_key: I18N_KEYS.ExtensionCompanionOtherVaults,
-      },
+      keyring: 'Personal',
       vault: {
         kind: 'Unnamed',
         message_key: I18N_KEYS.LoginVaultPickerUnnamed,
@@ -118,15 +121,15 @@ class Sections {
   }
 }
 
-const work = Rows.login('login-work', 'alice@company.example')
-const personal = Rows.login('login-personal', 'alice@example.com')
+const work = Rows.login('secret_logintwo002', 'alice@company.example')
+const personal = Rows.login('secret_loginone001', 'alice@example.com')
 const workId: SidePanelLoginItemId = ThisSiteViews.itemId(work)
 const workVault: ListedSectionRequest = {
-  vaultStoreId: 'store-work',
+  vaultStoreId: 'store_workvaultxx',
   rows: [work, personal, Rows.authenticator()],
 }
 const personalVault: ListedSectionRequest = {
-  vaultStoreId: 'store-personal',
+  vaultStoreId: 'store_personalvlt',
   rows: [Rows.passkey()],
 }
 const sections: SiteSecretSection[] = [
@@ -172,7 +175,7 @@ function shownState(): ThisSiteState {
 }
 
 describe('This site listing', () => {
-  test("shows every identity:vault section Rust presented, empty ones included, in Rust's order", () => {
+  test("shows every keyring:vault section Rust presented, empty ones included, in Rust's order", () => {
     const listing: SidePanelSiteListing = {
       kind: SidePanelSiteListingKind.Ready,
       display_host: 'accounts.example.com',
@@ -204,7 +207,10 @@ describe('This site listing', () => {
         message_key: I18N_KEYS.ExtensionActionSiteEmptyHint,
       },
     }
-    const vaults = [Sections.empty('store-work'), Sections.empty('store-home')]
+    const vaults = [
+      Sections.empty('store_workvaultxx'),
+      Sections.empty('store_homevaultxx'),
+    ]
     const listing: SidePanelSiteListing = {
       kind: SidePanelSiteListingKind.Ready,
       display_host: 'www.namecheap.com',
@@ -266,8 +272,8 @@ describe('This site listing', () => {
       kind: ThisSiteFillChoiceKind.ViewOnly,
     })
     expect(ThisSiteViews.itemId(Rows.authenticator())).toEqual({
-      vaultStoreId: 'store-work',
-      secretId: 'totp-work',
+      vaultStoreId: 'store_workvaultxx',
+      secretId: 'secret_totpcode002',
     })
   })
 
@@ -533,16 +539,16 @@ describe('This site Fill', () => {
   test('one match gets the primary Fill, several share secondary ones', () => {
     // Empty sections list no row; the one row elsewhere stays primary.
     const workOnly: ListedSectionRequest = {
-      vaultStoreId: 'store-work',
+      vaultStoreId: 'store_workvaultxx',
       rows: [work],
     }
     const one: SiteSecretSection[] = [
-      Sections.empty('store-home'),
+      Sections.empty('store_homevaultxx'),
       Sections.listed(workOnly),
       Sections.empty('store-archive'),
     ]
     expect(ThisSiteViews.matchCount(one)).toBe(ThisSiteMatchCount.One)
-    // Rows count across sections, whichever identity or vault lists them.
+    // Rows count across sections, whichever keyring or vault lists them.
     const acrossVaults: SiteSecretSection[] = [
       Sections.listed(workOnly),
       Sections.listed(personalVault),
@@ -551,15 +557,15 @@ describe('This site Fill', () => {
       ThisSiteMatchCount.Several,
     )
     expect(ThisSiteViews.matchCount(sections)).toBe(ThisSiteMatchCount.Several)
-    expect(ThisSiteViews.matchCount([Sections.empty('store-home')])).toBe(
-      ThisSiteMatchCount.None,
-    )
+    expect(
+      ThisSiteViews.matchCount([Sections.empty('store_homevaultxx')]),
+    ).toBe(ThisSiteMatchCount.None)
     expect(ThisSiteViews.matchCount([])).toBe(ThisSiteMatchCount.None)
   })
 
   test("a section lists its own rows in Rust's order, or none with its empty line", () => {
     const twoLogins: ListedSectionRequest = {
-      vaultStoreId: 'store-work',
+      vaultStoreId: 'store_workvaultxx',
       rows: [work, personal],
     }
     const listed = Sections.listed(twoLogins)

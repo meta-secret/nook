@@ -160,8 +160,10 @@ simulations. Actual terminal GitHub Actions results supply execution evidence.
 
 ## No fallback or speculative recovery
 
-Agent-authored fallback behavior and speculative recovery machinery are
-prohibited. This is a universal P1 rule.
+Apply the [fallback circuit breaker](CIRCUIT-BREAKER.md#fallbacks-require-explicit-user-approval)
+to implementation and execution. Stop, explain the primary failure,
+alternative and consequences, ask the user for explicit approval and
+wait. Unapproved fallbacks and speculative recovery are P1 violations.
 
 ### Required actions
 
@@ -174,9 +176,8 @@ prohibited. This is a universal P1 rule.
 
 ### Prohibited actions
 
-- Do not add an alternate execution path when the intended path is unavailable
-  or fails.
-- Do not add compatibility branches, legacy branches, shims, or aliases.
+- Do not treat failure as permission to add an alternate execution path,
+  compatibility branch, legacy branch, shim or alias.
 - Do not add recovery, replay, resume, reconciliation, or repair engines for
   failures that are not part of the accepted scope.
 - Do not add journals, checkpoints, leases, tombstones, retry queues, or
@@ -185,8 +186,7 @@ prohibited. This is a universal P1 rule.
   failures, autonomy, or general reliability goals.
 - Do not generalize one required failure case into reusable recovery
   infrastructure.
-- Existing fallback behavior does not create an exception. Do not extend or
-  duplicate it.
+- Existing fallback behavior grants no authority to run, extend or duplicate it.
 - Lower-level Cortex guidance cannot authorize fallback behavior. Report the
   policy conflict and stop.
 - Do not silently degrade behavior or substitute a default result.

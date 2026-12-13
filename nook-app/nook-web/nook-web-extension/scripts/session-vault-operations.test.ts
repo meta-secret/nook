@@ -126,7 +126,7 @@ function importManager(state: ImportManagerState): ExtensionVaultImportManager {
       state.savedAppId = appId
       state.savedSnapshot = snapshot
     },
-    activate_local_identity_for_app_id: async (appId: string) => {
+    activate_local_keyring_for_app_id: async (appId: string) => {
       state.operationOrder.push('activate')
       if (state.rejectActivation) throw new Error('activation failed')
       const previousAppId = state.deviceId
@@ -195,7 +195,7 @@ describe('extension vault import operations', () => {
 
   test('saves the locked vault provider snapshot without requiring unlock', async () => {
     const provider = githubProvider()
-    const state = importState(DeviceProtectionStatus.Pin)
+    const state = importState(DeviceProtectionStatus.Passkey)
     const args: ImportExtensionVaultWithDependenciesArgs = {
       activeManager: importManager(state),
       message: importRequest(provider),
@@ -220,7 +220,7 @@ describe('extension vault import operations', () => {
     expect([provider]).toEqual(wipedGithubProvider())
   })
 
-  test('preserves another unlocked identity instead of rebinding it', async () => {
+  test('preserves another unlocked keyring instead of rebinding it', async () => {
     const provider = githubProvider()
     const state = importState(DeviceProtectionStatus.Unlocked)
     state.deviceId = 'other-device'
@@ -262,9 +262,9 @@ describe('extension vault import operations', () => {
     expect([provider]).toEqual(wipedGithubProvider())
   })
 
-  test('restores the prior locked identity selection when import rejects', async () => {
+  test('restores the prior locked keyring selection when import rejects', async () => {
     const provider = githubProvider()
-    const state = importState(DeviceProtectionStatus.Pin)
+    const state = importState(DeviceProtectionStatus.Passkey)
     state.deviceId = 'other-device'
     state.rejectImport = true
     const args: ImportExtensionVaultWithDependenciesArgs = {
@@ -284,7 +284,7 @@ describe('extension vault import operations', () => {
     expect([provider]).toEqual(wipedGithubProvider())
   })
 
-  test('aborts before event and provider mutation when identity activation rejects', async () => {
+  test('aborts before event and provider mutation when keyring activation rejects', async () => {
     const provider = githubProvider()
     const state = importState(DeviceProtectionStatus.Unlocked)
     state.rejectActivation = true

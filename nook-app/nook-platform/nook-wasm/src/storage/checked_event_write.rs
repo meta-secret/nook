@@ -10,21 +10,31 @@
 use crate::NookError;
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
-use nook_core::{EventId, EventLogLocation, IdentityEvent, VaultEvent};
+use nook_core::{EventCopyComparison, EventId, EventLogLocation, KeyringEvent, VaultEvent};
 
 /// Event bytes parsed with the schema of the namespace they are stored in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ParsedLogEvent {
     Vault(VaultEvent),
-    Identity(IdentityEvent),
+    Keyring(KeyringEvent),
 }
 
 impl ParsedLogEvent {
+    pub(super) fn compare_copy(&self, other: &Self) -> EventCopyComparison {
+        match (self, other) {
+            (Self::Keyring(existing), Self::Keyring(incoming)) => existing.compare_copy(incoming),
+            (Self::Vault(existing), Self::Vault(incoming)) if existing == incoming => {
+                EventCopyComparison::KeepExisting
+            }
+            _ => EventCopyComparison::Diverged,
+        }
+    }
+
     pub(super) fn parse(bytes: &[u8], location: &EventLogLocation) -> Result<Self, NookError> {
         let storage = bytes.to_vec().into();
         match location {
-            EventLogLocation::Identity(_) => {
-                IdentityEvent::parse_storage_bytes(&storage).map(Self::Identity)
+            EventLogLocation::Keyring(_) => {
+                KeyringEvent::parse_storage_bytes(&storage).map(Self::Keyring)
             }
             EventLogLocation::Vault(_) => {
                 VaultEvent::parse_remote_event_storage_bytes(&storage).map(Self::Vault)
@@ -36,9 +46,19 @@ impl ParsedLogEvent {
     pub(super) fn id(&self) -> Result<EventId, NookError> {
         match self {
             Self::Vault(event) => event.id(),
-            Self::Identity(event) => event.id(),
+            Self::Keyring(event) => event.id(),
         }
         .map_err(NookError::from)
+    }
+}
+
+impl crate::NookDatabase {
+    /// Check the actual serialized bytes before any journal or event row is staged.
+    pub(super) fn checked_vault_event(bytes: &[u8]) -> Result<VaultEvent, NookError> {
+        let event = VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())
+            .map_err(|_| NookError::Serialization("Invalid stored vault event".to_owned()))?;
+        event.validate_encrypted_payloads()?;
+        Ok(event)
     }
 }
 
@@ -68,6 +88,10 @@ impl<'a> CheckedEventWrite<'a> {
         } = request;
         let event = ParsedLogEvent::parse(bytes, location)
             .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
+        match &event {
+            ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
+            ParsedLogEvent::Keyring(value) => value.validate_encrypted_payloads()?,
+        }
         let actual = event.id()?;
         if actual != *event_id {
             return Err(NookError::Serialization(format!(
@@ -107,7 +131,8 @@ impl<'a> CheckedEventWrite<'a> {
     #[must_use]
     pub(crate) fn matches(&self, bytes: &[u8]) -> bool {
         self.bytes == bytes
-            || ParsedLogEvent::parse(bytes, self.location).is_ok_and(|event| event == self.event)
+            || ParsedLogEvent::parse(bytes, self.location)
+                .is_ok_and(|event| event.compare_copy(&self.event) != EventCopyComparison::Diverged)
     }
 }
 

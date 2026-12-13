@@ -5,6 +5,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
+use zeroize::Zeroizing;
 
 use super::{
     CHECKSUM_WORDS, EXTENDABLE_CUSTOMIZATION, METADATA_WORDS, MNEMONIC_WORDS_256, SECRET_BYTES,
@@ -18,7 +19,7 @@ pub(super) struct Share {
     pub(super) iteration_exponent: u8,
     pub(super) member_index: u8,
     pub(super) member_threshold: u8,
-    pub(super) value: Vec<u8>,
+    pub(super) value: Zeroizing<Vec<u8>>,
 }
 
 impl Share {
@@ -36,14 +37,17 @@ impl Share {
         // GI=0, GT-1=0, G-1=0, followed by I and T-1.
         let group_member_parameters =
             (u32::from(self.member_index) << 4) | u32::from(self.member_threshold - 1);
-        let mut indices = MnemonicWords::integer_words(id_ext_exponent, 2);
+        let mut indices = Zeroizing::new(Vec::with_capacity(MNEMONIC_WORDS_256));
+        indices.extend(MnemonicWords::integer_words(id_ext_exponent, 2));
         indices.extend(MnemonicWords::integer_words(group_member_parameters, 2));
-        indices.extend(MnemonicWords::bytes_to_words(&self.value)?);
-        indices.extend(Checksum::create(&indices));
+        let value_words = MnemonicWords::bytes_to_words(&self.value)?;
+        indices.extend_from_slice(&value_words);
+        let checksum = Checksum::create(&indices);
+        indices.extend(checksum);
         let words = WordList::values();
         indices
-            .into_iter()
-            .map(|index| {
+            .iter()
+            .map(|&index| {
                 words
                     .get(usize::from(index))
                     .copied()
@@ -55,18 +59,18 @@ impl Share {
 
     pub(super) fn decode(mnemonic: &str) -> MultiDeviceResult<Self> {
         let words = WordList::values();
-        let indices = mnemonic
-            .split_whitespace()
-            .map(|word| {
-                words
-                    .binary_search(&word)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)
-                    .and_then(|index| {
-                        u16::try_from(index)
-                            .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)
-                    })
-            })
-            .collect::<MultiDeviceResult<Vec<_>>>()?;
+        let mut indices = Zeroizing::new(Vec::with_capacity(MNEMONIC_WORDS_256));
+        for word in mnemonic.split_whitespace() {
+            if indices.len() == MNEMONIC_WORDS_256 {
+                return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            }
+            let index = words
+                .binary_search(&word)
+                .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
+            indices.push(
+                u16::try_from(index).map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?,
+            );
+        }
         if indices.len() != MNEMONIC_WORDS_256 || !Checksum::verify(&indices) {
             return Err(MultiDeviceError::InvalidSentinelShareEncoding);
         }
@@ -143,10 +147,10 @@ impl MnemonicWords {
             .fold(0_u32, |value, word| (value << 10) | u32::from(*word))
     }
 
-    fn bytes_to_words(bytes: &[u8]) -> MultiDeviceResult<Vec<u16>> {
+    fn bytes_to_words(bytes: &[u8]) -> MultiDeviceResult<Zeroizing<Vec<u16>>> {
         let word_count = (bytes.len() * 8).div_ceil(10);
         let padding = word_count * 10 - bytes.len() * 8;
-        let mut words = vec![0_u16; word_count];
+        let mut words = Zeroizing::new(vec![0_u16; word_count]);
         for bit in 0..bytes.len() * 8 {
             let byte = bytes
                 .get(bit / 8)
@@ -162,7 +166,7 @@ impl MnemonicWords {
         Ok(words)
     }
 
-    fn words_to_bytes(words: &[u16]) -> MultiDeviceResult<Vec<u8>> {
+    fn words_to_bytes(words: &[u16]) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
         let padded_bits = words.len() * 10;
         let padding = padded_bits % 16;
         if padding > 8 || words.iter().any(|word| *word > 1023) {
@@ -180,7 +184,7 @@ impl MnemonicWords {
         if byte_count < 16 {
             return Err(MultiDeviceError::InvalidSentinelShareEncoding);
         }
-        let mut bytes = vec![0_u8; byte_count];
+        let mut bytes = Zeroizing::new(vec![0_u8; byte_count]);
         for bit in 0..byte_count * 8 {
             let source = padding + bit;
             let word = words

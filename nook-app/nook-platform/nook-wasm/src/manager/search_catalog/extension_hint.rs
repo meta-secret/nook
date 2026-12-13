@@ -3,17 +3,17 @@
 use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
 use crate::{NookDatabase, NookError, TypedOutput};
 use nook_core::{
-    DeviceId, DevicePublicKey, DeviceSigningPublicKey, EncodedSearchCatalogHint,
+    AppId, DevicePublicKey, DeviceSigningPublicKey, EncodedSearchCatalogHint,
     EncryptedSearchCatalogBucket, EventGraphDeviceAccessRequest, EventId, ImportedSearchCatalogRow,
     ImportedSearchCatalogRows, PublishedSearchCatalogHintRequest,
     SECRET_SEARCH_CATALOG_BUCKET_COUNT, SearchCatalogBucketPayload, SearchCatalogHintAdmitRequest,
     SearchCatalogHintContext, SearchCatalogHintSignRequest, SecretSearchCatalog,
     SignedSearchCatalogHint, StoreId, SymmetricKey, VaultType,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use secrecy::ExposeSecret;
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 use super::NookVaultManager;
 
@@ -27,25 +27,13 @@ pub enum NookEncryptedSearchCatalogHint {
     },
 }
 
-impl NookEncryptedSearchCatalogHint {
-    // An invalid optional cache never prevents admission of canonical events.
-    fn deserialize_advisory<'de, D: Deserializer<'de>>(value: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(value)?;
-        Ok(serde_json::from_value(value).unwrap_or_default())
-    }
-}
-
 #[derive(Deserialize, Tsify)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NookExtensionLocalEventLogUpdate {
     pub(in crate::manager) vault_store_id: StoreId,
-    pub(in crate::manager) device_id: DeviceId,
+    pub(in crate::manager) device_id: AppId,
     pub(in crate::manager) device_public_key: DevicePublicKey,
     pub(in crate::manager) device_signing_public_key: DeviceSigningPublicKey,
-    #[serde(
-        default,
-        deserialize_with = "NookEncryptedSearchCatalogHint::deserialize_advisory"
-    )]
     pub(in crate::manager) catalog_hint: NookEncryptedSearchCatalogHint,
 }
 
@@ -101,15 +89,13 @@ impl NookVaultManager {
         let mut remaining = EncodedSearchCatalogHint::MAX_BYTES - ENVELOPE_OVERHEAD_BYTES;
         for index in 0..SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             let bucket = index.into();
-            if let SearchCatalogBucketPayload::Json(mut json) = sparse.bucket_json(bucket)? {
+            if let SearchCatalogBucketPayload::Json(json) = sparse.bucket_json(bucket)? {
                 // Base64 armor expands the payload by at least one third.
+                let json = json.expose_secret();
                 if BUCKET_OVERHEAD_BYTES + json.len() + json.len().div_ceil(3) > remaining {
-                    json.zeroize();
                     return Ok(NookEncryptedSearchCatalogHint::Absent);
                 }
-                let ciphertext = crypto.encrypt_value(&json);
-                json.zeroize();
-                let ciphertext = ciphertext?;
+                let ciphertext = crypto.encrypt_value(json)?;
                 let armor = ciphertext.as_str();
                 let escaped_newlines = armor
                     .bytes()
@@ -194,7 +180,7 @@ impl NookVaultManager {
             || self.vault.architecture.vault_type != VaultType::Simple
             || self.vault.store_id != store_id.as_str()
             || !self.vault.crypto.is_unlocked()
-            || self.device.identity_private_key.is_empty()
+            || !self.device.has_private_key()
         {
             return Ok(NookEncryptedSearchCatalogHint::Absent);
         }
@@ -298,8 +284,7 @@ impl NookVaultManager {
         let store_id = StoreId::parse(expected_store_id)?;
         let hint = self
             .current_extension_search_catalog_hint(&store_id)
-            .await
-            .unwrap_or_default();
+            .await?;
         Ok(hint.encode()?)
     }
 }

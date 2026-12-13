@@ -8,7 +8,6 @@ use nook_core::{EventId, ProviderSecretText, Sha256Hex};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use zeroize::Zeroize;
 
 // Opaque query parameter. Bound both encrypted hints and live feed responses.
 const MAX_CHANGE_TOKEN_BYTES: usize = 16 * 1024;
@@ -22,17 +21,28 @@ impl ChangeToken {
     }
 }
 
-impl TryFrom<String> for ChangeToken {
-    type Error = &'static str;
+#[derive(Debug, thiserror::Error)]
+pub(super) enum ChangeTokenError {
+    #[error("Invalid Drive change token")]
+    Blank(#[from] nook_core::ValidationError),
+    #[error("Invalid Drive change token")]
+    Padded,
+    #[error("Invalid Drive change token")]
+    TooLong,
+}
 
-    fn try_from(mut token: String) -> Result<Self, Self::Error> {
-        if token.is_empty() || token.trim() != token || token.len() > MAX_CHANGE_TOKEN_BYTES {
-            token.zeroize();
-            return Err("Invalid Drive change token");
+impl TryFrom<String> for ChangeToken {
+    type Error = ChangeTokenError;
+
+    fn try_from(token: String) -> Result<Self, Self::Error> {
+        let token = ProviderSecretText::try_from(token)?;
+        if token.expose().len() > MAX_CHANGE_TOKEN_BYTES {
+            return Err(ChangeTokenError::TooLong);
         }
-        ProviderSecretText::try_from(token)
-            .map(Self)
-            .map_err(|_| "Invalid Drive change token")
+        if token.expose().trim() != token.expose() {
+            return Err(ChangeTokenError::Padded);
+        }
+        Ok(Self(token))
     }
 }
 
@@ -94,7 +104,7 @@ impl From<Option<ChangedFile>> for ChangeDetails {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChangedFile {
-    mime_type: String,
+    mime_type: nook_core::DriveMimeType,
     trashed: bool,
     // Drive can omit parents when the user cannot see the containing folder.
     #[serde(default)]
@@ -136,7 +146,7 @@ impl DriveIndex {
             (true, ChangeDetails::Removed) if known => {}
             (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder(self)),
             (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
-                if file.mime_type == "application/vnd.google-apps.folder"
+                if file.mime_type == nook_core::DriveMimeType::Folder
                     || file_id == self.parent.folder_id
                     || file.parents.is_empty()
                 {
@@ -257,7 +267,7 @@ impl DriveEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-    use super::{ChangeToken, MAX_CHANGE_TOKEN_BYTES};
+    use super::{ChangeToken, ChangeTokenError, MAX_CHANGE_TOKEN_BYTES};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -277,6 +287,13 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<ChangeToken>(&serde_json::to_string(&value)?).is_err());
         }
+        let Err(error @ ChangeTokenError::Padded) =
+            ChangeToken::try_from(" private-token ".to_owned())
+        else {
+            anyhow::bail!("padded cursor was not rejected")
+        };
+        assert_eq!(error.to_string(), "Invalid Drive change token");
+        assert!(!format!("{error:?}").contains("private-token"));
         assert!(ChangeToken::try_from("x".repeat(MAX_CHANGE_TOKEN_BYTES)).is_ok());
         Ok(())
     }

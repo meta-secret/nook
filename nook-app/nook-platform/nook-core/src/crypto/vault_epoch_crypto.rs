@@ -6,7 +6,7 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use crate::RecordTypeDeclaration;
+use crate::RecordTypeDeclarationV1;
 use crate::{EncryptedSecretPayload, SecretValue};
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest, VaultMember};
 
@@ -49,20 +49,19 @@ impl<'a> SecretEpochReencryption<'a> {
         let new_crypto = VaultCrypto::new(new_secrets_key)?;
         let mut out = Vec::new();
         for record in records {
-            let RecordTypeDeclaration::Secret(secret_type) = record.secret_type else {
+            let RecordTypeDeclarationV1::Secret(secret_type) = record.secret_type else {
                 return Err(VaultEpochError::MissingSecretType {
                     key: record.key.to_string(),
                 });
             };
             let armored =
                 AgeArmoredCiphertext::from_trusted_armored(record.value.as_str().to_owned());
-            let mut plaintext = old_crypto.decrypt_value(&armored)?;
-            let mut value = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
+            let plaintext = old_crypto.decrypt_value(&armored)?;
+            let value = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
             let identity_fingerprint = value.identity_fingerprint(new_secrets_key)?;
             let fingerprint = value.fingerprint(new_secrets_key)?;
+            drop(value);
             let ciphertext = new_crypto.encrypt_value(&plaintext)?;
-            plaintext.zeroize_plaintext();
-            value.zeroize_plaintext();
             out.push(EncryptedSecretPayload {
                 id: record.key.clone(),
                 secret_type,
@@ -286,10 +285,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        ApiKeySecret, DeviceIdentity, GenesisMembersRecordsRequest, IsoTimestamp,
-        JoinRequestApproval, JoinRequestIssuance, PendingJoinForDeviceRequest,
-        ReplaceMemberRecordsRequest, SecretId, SecretValue, VaultMetaOperationApplier,
-        VaultMetaOperationRequest, VaultOperation, VaultRecordView, VaultResult,
+        ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
+        JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
+        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation,
+        VaultRecordView, VaultResult,
     };
 
     #[test]
@@ -334,8 +333,8 @@ mod tests {
             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
         )?;
         let record = StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_testtoken1"),
-            secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
+            key: SecretId::from_vault_record("secret_testtoken10"),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_age_armored(
                 VaultCrypto::new(&old_key)?.encrypt_value(
                     SecretValue::ApiKey(ApiKeySecret {
@@ -368,7 +367,7 @@ mod tests {
     fn members_checkpoint_hash_produces_hex_digest() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -388,7 +387,7 @@ mod tests {
     fn rewrap_vault_meta_updates_auth_and_member_rows() -> VaultResult<()> {
         let old_keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut records = vec![identity.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -414,8 +413,8 @@ mod tests {
     fn checkpoint_meta_replay_preserves_every_device_grant() -> anyhow::Result<()> {
         let old_keys = VaultKeys::generate()?;
         let new_keys = VaultKeys::generate()?;
-        let owner = DeviceIdentity::generate()?;
-        let joiner = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
+        let joiner = AppKey::generate()?;
         let mut records = vec![owner.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -424,10 +423,17 @@ mod tests {
                 enrolled_at: "2026-06-28T00:00:00Z",
             },
         )?);
-        records.push(JoinRequestIssuance::new(&joiner, "2026-06-28T00:01:00Z").issue()?);
+        records.push(
+            JoinRequestIssuance::with_signing_key(
+                &joiner,
+                "2026-06-28T00:01:00Z",
+                &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+            )
+            .issue()?,
+        );
         let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
             records: &records,
-            device_id: joiner.device_id(),
+            device_id: joiner.app_id(),
         })? {
             DeviceJoinStatus::Pending(join) => join,
             DeviceJoinStatus::NotRequested => {
@@ -458,7 +464,7 @@ mod tests {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
                 members_checkpoint_hash: Sha256Hex::from_bytes(b"members"),
-                rotated_meta_records: EpochMetadataState::Replace(rotated_meta_records),
+                rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
             },
             requested_at: &requested_at,
         })?;

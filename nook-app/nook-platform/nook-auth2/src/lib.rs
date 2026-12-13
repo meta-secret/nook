@@ -34,7 +34,7 @@
 //! Portable vault authentication and key-access primitives.
 //!
 //! This crate owns the browser-independent security layer for Nook vaults:
-//! device identities, passkey-PRF wrapping after the platform ceremony,
+//! device identities, keyrings, passkey-PRF wrapping after the platform ceremony,
 //! member authorization rows, and the vault key material
 //! those mechanisms resolve. Storage providers and replication stay outside
 //! this crate.
@@ -50,51 +50,53 @@ mod records;
 mod s3_key_prefix;
 mod wire;
 
-pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath};
+pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
-    AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
+    AwaitingPasskeyAssertion, DeviceCipher, DeviceIdentityProtection, DeviceKeyProtectionSetup,
     DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
-    PasskeyIdentityUnlock, PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata,
-    PasskeyRecoveryInput, PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
+    PasskeyIdentityUnlock, PasskeyKdf, PasskeyMemberSigner, PasskeyProtectionInput,
+    PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest, PasskeyRegistration,
+    PasskeyRegistrationInput, PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
+    PasskeyRegistrationResolution, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
+    WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2,
+    WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };
 pub use auth::enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
-    EnrollmentCodeEnvelope, EnrollmentEmail, EnrollmentEntryLabel, EnrollmentIdentityTarget,
+    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEmail, EnrollmentEntryLabel,
     EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
-    EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviders,
-    EnrollmentState, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
-    OAuthFileEnrollment, PersonalCredentialTransfer, PersonalEnrollmentProvider,
-    PersonalEnrollmentProviderData, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
-    SharedEnrollmentProvider, SharedEnrollmentProviderData, SharedProviderGrant,
+    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider,
+    EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentState, GithubEnrollmentToken,
+    InviteSigningSeed, JoinerIdentityKind, OAuthAccountIdentity, OAuthFileEnrollment,
+    PersonalCredentialTransfer, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
+    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
+    SharedEnrollmentProviderData, SharedOAuthPreset, SharedProviderGrant, SharedProviderType,
     TypedEnrollmentProvider,
 };
-pub use auth::identity::{
-    IdentityId, IdentityInviteId, IdentityLegacyVaultImport, IdentityLegacyVaultReconciliation,
-    IdentityMember, IdentityMemberKeyBinding, IdentityMemberSigningUpdate,
-    IdentityMemberVaultGrant, IdentityRecord, IdentityRecordRejection, IdentityVaultAppEnvelopes,
-    IdentityVaultBinding, IdentityVaultDek, IdentityVaultDekEpoch, IdentityVaultDekEpochUpdate,
-    IdentityVaultDekReconciliation, IdentityVaultKeyOpening, IdentityVaultKeys, MemberDekEnvelope,
+pub use auth::keyring::{
+    Keyring, KeyringId, KeyringInviteId, KeyringMember, KeyringMemberKeyBinding,
+    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection,
+    KeyringVaultAppEnvelopes, KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch,
+    KeyringVaultDekEpochUpdate, KeyringVaultDekReconciliation, KeyringVaultImport,
+    KeyringVaultKeyOpening, KeyringVaultKeys, KeyringVaultReconciliation, MemberDekEnvelope,
 };
-pub use auth::identity_directory::{
-    AdoptedIdentityLabel, AppKeyIdentityMembership, DirectoryLegacyVaultImport,
-    DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, FreshIdentityNaming,
-    IdentityConnectionKey, IdentityConnectionKeyRequest, IdentityCreation, IdentityDirectory,
-    IdentityDirectoryRejection, IdentityDirectoryResolution, IdentityDirectoryVaultKeys,
-    IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityPublicName,
-    IdentitySelection, LocalIdentityKeyRetirement, LocalIdentityLog, PublicKeyringLabel,
+pub use auth::keyring_directory::{
+    AdoptedKeyringLabel, AppKeyMembership, DirectoryMemberSigningUpdate,
+    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshKeyringNaming, KeyringConnectionKey,
+    KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
+    KeyringDirectoryResolution, KeyringDirectoryV1, KeyringDirectoryVaultKeys,
+    KeyringDirectoryVersions, KeyringInvitationBinding, KeyringInvitationBindingRequest,
+    KeyringPublicName, KeyringSelection, LocalKeyRetirement, LocalKeyringLog, PublicKeyringLabel,
     PublicKeyringLabelError, PublicKeyringLabelErrorKind, RecoveryRetirement,
-    ReplicatedIdentityAddition, ReplicatedIdentityAdoption, ReplicatedIdentityMembership,
+    ReplicatedKeyringAddition, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
     ReplicatedVaultGrant,
 };
 
-pub use auth::local_identity_keyring::{
-    KeyringEntryRejection, KeyringRejection, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    LocalIdentityKeyringEntry, LocalIdentityProtection, RemovedLocalIdentityKey,
-    WrappedAppKeyReplacement,
+pub use auth::local_key_store::{
+    LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntryRejection,
+    LocalKeyStoreEntryV2 as LocalKeyStoreEntry, LocalKeyStoreRejection, LocalKeyStoreV2,
+    LocalKeyStoreVersions, RemovedLocalKey, WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{
@@ -103,36 +105,35 @@ pub use auth::mock_passkey::{
     MockPasskeyUserAuthorization, StoredMockPasskey,
 };
 pub use auth::{
-    DeviceKeyDerivationIterations, EnrollmentKeyDerivationIterations, IdentityControlEpoch,
-    MockPasskeyCredentialCount, PasswordCharacterCount, PasswordWorkFactor,
-    SentinelParticipantCount, SentinelRecordCount, SentinelShareCount, SentinelShareIndex,
-    SentinelThreshold,
+    EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
+    PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
 pub use nook_authenticator_domain::PasskeyDeviceProtectionMode;
 pub mod multi_device_api {
     pub use crate::auth::multi_device::{
-        AppKey, AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceEnrollment,
-        DeviceIdentity, DeviceJoinStatus, JoinRequest, JoinRequestApproval, JoinRequestDenial,
-        JoinRequestIssuance, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
-        SENTINEL_SHARE_RECORD_PREFIX, SelfRosterSync, SentinelKeyReconstruction,
-        SentinelParticipantEntry, SentinelShareEnvelope, SentinelShareOpening,
-        SentinelShareVersion, VaultKeys, VaultMember, VaultMetaRecord, VaultMetaState,
-        VaultRecordView,
+        AppKey, AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceJoinStatus,
+        JoinRequest, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance,
+        MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX,
+        SentinelKeyReconstruction, SentinelParticipantEntry, SentinelShareEnvelope,
+        SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMember, VaultMetaRecord,
+        VaultMetaRecordV2, VaultMetaRecordVersions, VaultMetaState, VaultRecordView,
     };
 }
 pub use auth::recovery_passphrase::{
     RecoveryPassphraseError, RecoveryPassphraseErrorKind, RecoveryPhrase, RecoverySealedSecret,
-    RecoverySecret, RecoveryStrength, RecoveryWord, RecoveryWordCount, RecoveryWordDraw,
-    RecoveryWordPosition, RecoveryWordSample, RecoveryWordSuggestions, RecoveryWordTyping,
-    TypedRecoveryWord, TypedRecoveryWords, UnknownRecoveryWord,
+    RecoverySecret, RecoveryStrength, RecoveryStrengthV1, RecoveryStrengthVersions, RecoveryWord,
+    RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition, RecoveryWordSample,
+    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord, TypedRecoveryWords,
+    UnknownRecoveryWord,
 };
 pub use auth::sentinel_genesis::{
     CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, ReadySentinelGenesis,
-    SentinelGenesisDeliveryRecipient, SentinelGenesisIssued, SentinelGenesisLinkInput,
-    SentinelGenesisParticipant, SentinelGenesisParticipantResponse, SentinelGenesisPolicy,
-    SentinelGenesisPublicKeyAnnouncement, SentinelGenesisReadiness, SentinelGenesisRejection,
-    SentinelGenesisRequest, SentinelGenesisResponder, SentinelGenesisSession,
-    SentinelGenesisShareDelivery, SentinelGenesisVersion,
+    SentinelAnnouncementKind, SentinelGenesisDeliveryRecipient, SentinelGenesisIssued,
+    SentinelGenesisLinkInput, SentinelGenesisParticipant, SentinelGenesisParticipantResponse,
+    SentinelGenesisPolicy, SentinelGenesisPublicKeyAnnouncement, SentinelGenesisReadiness,
+    SentinelGenesisRejection, SentinelGenesisRequest, SentinelGenesisResponder,
+    SentinelGenesisSession, SentinelGenesisShareDelivery, SentinelGenesisVersion,
 };
 pub use auth::sentinel_unlock::{
     CheckedSentinelUnlockRequest, ContextBoundSentinelUnlock, SentinelUnlockPolicy,
@@ -145,24 +146,28 @@ pub use errors::{
     DeviceKeyProtectionResult, EnrollmentError, EnrollmentErrorKind, EnrollmentResult,
     MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind,
     PasswordResult, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
-    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
-    VaultCryptoResult,
+    UnsupportedProtocolVersion, ValidationError, ValidationKind, ValidationResult,
+    VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult,
 };
 pub use ids::{
-    AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, DeviceId, SECRET_ID_PREFIX,
-    STORE_ID_PREFIX, SecretId, StoreId,
+    AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,
+    SecretId, StoreId,
 };
 pub use multi_device_api::*;
+pub type RecordTypeDeclaration = nook_app_common::Current<RecordTypeDeclarationVersions>;
 pub use records::{
-    RecordTypeDeclaration, SecretCategory, SecretType, StoredRecordPayload, StoredSecretRecord,
+    RecordTypeDeclarationV1, RecordTypeDeclarationV2, RecordTypeDeclarationVersions,
+    SecretCategory, SecretType, SecretTypeV1, SecretTypeVersions, StoredRecordPayload,
+    StoredSecretRecord,
 };
 pub use wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
-    DeviceSigningPublicKey, IdentityVaultEventId, IsoTimestamp, MemberLabel, OpaqueCiphertext,
-    ProviderSecretText, Sha256Hex, SigningSeedHex, SymmetricKey, Url64EncodedString,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
+    KeyringVaultEventId, MemberLabel, OpaqueCiphertext, ProviderSecretText, Sha256Hex,
+    SigningSeedHex, SymmetricKey,
 };
 
-pub use auth::identity_genesis::IdentityVaultGenesisRecordsRequest;
+pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;
 
 pub use auth::multi_device::{
     BuildMembersRecordsRequest, DecryptMemberEntryRequest, EncryptMemberEntryRequest,
@@ -171,15 +176,13 @@ pub use auth::multi_device::{
 };
 
 pub use auth::multi_device::{
-    AssessConnectAccessRequest, DeviceIsEnrolledRequest, EnsureSelfInRosterRequest,
-    PendingJoinForDeviceRequest,
+    AssessConnectAccessRequest, DeviceIsEnrolledRequest, PendingJoinForDeviceRequest,
 };
 
 pub use auth::multi_device::RosterAddMemberRequest;
 
 pub use auth::multi_device::{
-    CreateSentinelRootShareRecordsForRecipientsRequest,
-    CreateSentinelShareRecordsForRecipientsRequest, CreateSentinelShareRecordsRequest,
+    CreateSentinelRootShareRecordsForRecipientsRequest, CreateSentinelRootShareRecordsRequest,
 };
 
 mod versioned_types;

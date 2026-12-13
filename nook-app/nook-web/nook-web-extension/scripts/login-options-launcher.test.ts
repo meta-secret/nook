@@ -213,6 +213,7 @@ describe('websiteLoginOptions', () => {
           deviceId: 'device-1',
           devicePublicKey: 'device-public-key',
           deviceSigningPublicKey: 'device-signing-key',
+          identityLabel: 'Personal',
           deviceLabel: 'Laptop',
           approvedAt: 1_786_320_000_000,
           scopes: ['password-filling'],

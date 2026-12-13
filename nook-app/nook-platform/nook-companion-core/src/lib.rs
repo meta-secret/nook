@@ -39,6 +39,8 @@ pub use personal_field_classification::{
     PersonalFieldGroup, PersonalFieldKind, PersonalFillField, PersonalFillOpportunity,
     PersonalFillPlan, PersonalFillScope, PersonalFillUnavailability,
 };
+mod autocomplete_detail;
+pub use autocomplete_detail::AutocompleteDetail;
 mod domain_numbers;
 mod extension_consent;
 mod extension_pairing_state;
@@ -69,8 +71,8 @@ pub use nook_auth2::StoreId;
 
 pub use site_secret_listing::{
     SitePageNeed, SiteSecretAccount, SiteSecretAction, SiteSecretActionLabels, SiteSecretEmptyHint,
-    SiteSecretIdentity, SiteSecretIdentityDevice, SiteSecretIdentityHeader, SiteSecretIdentityName,
-    SiteSecretItem, SiteSecretItemId, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
+    SiteSecretItem, SiteSecretItemId, SiteSecretKeyring, SiteSecretKeyringDevice,
+    SiteSecretKeyringName, SiteSecretKind, SiteSecretListing, SiteSecretListingRequest,
     SiteSecretListingSummary, SiteSecretMatches, SiteSecretMessageKey, SiteSecretRow,
     SiteSecretSavedHost, SiteSecretSection, SiteSecretSectionContent, SiteSecretTitle,
     SiteSecretVault, SiteSecretVaultLabel, SiteSecretVaultName, SiteSecretVaults,
@@ -107,7 +109,8 @@ pub use authentication_workflow::{
     AuthenticationSavedLoginCapability, AuthenticationWorkflowAction, AuthenticationWorkflowKind,
     AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot,
     AuthenticationWorkflowSnapshotError, AuthenticationWorkflowStage,
-    CurrentAuthenticationDisclosureControlRequest, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+    AuthenticationWorkflowTagError, CurrentAuthenticationDisclosureControlRequest,
+    InvalidAuthenticationFormPriority, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
     MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS, VersionedAuthenticationDisclosureControlObservation,
 };
 pub use authentication_workflow_response::{
@@ -118,8 +121,8 @@ pub use authentication_workflow_response::{
     AuthenticationWorkflowSnapshotResponseDecodeError, AuthenticationWorkflowSnapshotResponseKind,
     AuthenticationWorkflowSnapshotResponseWire, AuthenticationWorkflowSnapshotWire,
     WebsiteLoginMatchAvailability, WebsiteLoginMatchAvailabilityKind,
-    WebsiteLoginMatchAvailabilityWire, WebsiteLoginMatchAvailabilityWithCountWire,
-    WebsiteLoginMatchAvailabilityWithoutCountWire, WidgetLoginDescription, WidgetLoginMatches,
+    WebsiteLoginMatchAvailabilityWire, WebsiteLoginMatchCountWire, WidgetLoginDescription,
+    WidgetLoginMatches,
 };
 pub use authenticator_backup_attach_response::{
     AuthenticatorBackupAttachResponse, AuthenticatorBackupAttachResponseDecodeError,
@@ -186,13 +189,13 @@ pub use extension_pairing_state::{
     ExtensionPairingState, ExtensionPairingStateError, ExtensionPairingVaultType,
     ExtensionReadySetup, ExtensionReadySetupStatus, ExtensionSetupAfterRemoval,
     ExtensionVaultConnection, GrantAuthorityResponseError, GrantAuthorityResponseJson,
-    ImportedExtensionEventLog, PairingStorageJson, PairingVaultId,
-    RefreshExtensionPairingGrantInput, SelectedExtensionPairingGrant, StoredExtensionKeyring,
-    StoredExtensionPairingGrant, UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
+    ImportedExtensionEventLog, PairingStorageJson, RefreshExtensionPairingGrantInput,
+    SelectedExtensionPairingGrant, StoredExtensionKeyring, StoredExtensionPairingGrant,
+    UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
-    ExtensionPersistenceStoreState,
+    ExtensionPersistenceStoreState, InvalidExtensionPersistenceArea,
 };
 pub use extension_session_protocol::{
     ExtensionEventLogRecord, ExtensionSessionRequest, ExtensionSessionRequestValidation,
@@ -206,8 +209,10 @@ pub use extension_session_protocol::{
 };
 pub use extension_session_status_response::{
     ExtensionSessionDeviceProtectionStatusWire, ExtensionSessionDeviceResponse,
-    ExtensionSessionDeviceWire, ExtensionSessionOperationResponseWire, ExtensionSessionStatus,
+    ExtensionSessionDeviceWire, ExtensionSessionOperationError,
+    ExtensionSessionOperationResponseWire, ExtensionSessionStatus,
     ExtensionSessionStatusAvailability, ExtensionSessionStatusResponseWire,
+    InvalidSessionDeviceProtectionStatus,
 };
 pub use extension_vault_event::ExtensionVaultEventPayload;
 pub use generated_password_response::{
@@ -219,7 +224,7 @@ pub use oauth_origin_policy::{
     OAuthOriginUnsupportedReason,
 };
 pub use outcome_evidence::{
-    AuthenticationOutcomeClassification, AuthenticationOutcomeDecision,
+    AuthenticationOutcomeClassification, AuthenticationOutcomeDecision, AuthenticationOutcomeError,
     AuthenticationOutcomeObservation, AuthenticationOutcomeVerdict,
     DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS,
 };
@@ -262,8 +267,8 @@ pub use page_field_classification::AuthenticationContainerIdentity;
 pub use page_field_classification::AuthenticationControlText;
 
 pub use page_field_classification::{
-    AuthenticationRouteActuation, AuthenticationRouteEvidence, AutocompleteTokenQuery,
-    CredentialUpdateRouteEvidence, OneTimeCodeRouteEvidence,
+    AuthenticationRouteEvidence, AutocompleteTokenQuery, CredentialUpdateRouteEvidence,
+    OneTimeCodeRouteEvidence,
 };
 
 pub use page_field_classification::PasskeyControlMarking;
@@ -293,10 +298,7 @@ pub use passkey_session_material::*;
 mod recovery_code_language;
 pub use recovery_code_language::BackupCodeCandidatePresence;
 
-pub use page_field_classification::{
-    AuthenticationRouteControlPresence, AuthenticationRoutePasswordPresence,
-    AuthenticationRouteScope, AuthenticationRouteUsernamePresence, PageLoginContext,
-};
+pub use page_field_classification::PageLoginContext;
 
 mod authentication_navigation_path;
 pub use authentication_navigation_path::{

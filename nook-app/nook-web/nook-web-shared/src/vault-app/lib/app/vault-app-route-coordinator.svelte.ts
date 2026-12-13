@@ -141,7 +141,7 @@ export class VaultAppRouteCoordinator {
         window.location.origin,
       );
       const versionsPanel =
-        (route === WorkspaceRoute.Identities ||
+        (route === WorkspaceRoute.Keyrings ||
           route === WorkspaceRoute.Vault ||
           route === WorkspaceRoute.Setup) &&
         simpleReleaseArchive.supported &&
@@ -164,9 +164,9 @@ export class VaultAppRouteCoordinator {
   };
 
   finishExtensionConnect = (): void => {
-    // Approving or declining a connection returns to the identities, where
-    // the connected identity and its vaults are; no vault opens by itself.
-    this.navigateTo(WorkspaceRoute.Identities);
+    // Approving or declining a connection returns to the keyrings, where
+    // the connected keyring and its vaults are; no vault opens by itself.
+    this.navigateTo(WorkspaceRoute.Keyrings);
   };
 
   private navigateTo(route: WorkspaceRoute): void {

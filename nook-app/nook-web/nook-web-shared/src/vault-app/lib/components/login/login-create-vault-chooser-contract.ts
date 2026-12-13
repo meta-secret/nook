@@ -33,7 +33,7 @@ export type LoginCreateVaultChooserProps = {
   onCreateDeviceVault: (label: string) => void | Promise<void>;
   returning?: boolean;
   onConnectStorage: () => void;
-  /** Redeems an identity enrollment code so this app can join the identity. */
+  /** Redeems a keyring enrollment code so this app can join the keyring. */
   onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>;
   onStartSentinelGenesis: (args: StartSentinelGenesisArgs) => Promise<boolean>;
   onAddSentinelGenesisParticipantResponse?: (

@@ -40,13 +40,12 @@ impl NookVaultManager {
     async fn persist_authenticator_yaml(
         &mut self,
         id: String,
-        yaml: String,
+        yaml: nook_core::SecretPayloadYaml,
     ) -> Result<String, NookError> {
-        let yaml = Zeroizing::new(yaml);
         self.add_secret_inner(super::secrets::SecretAdditionInput {
             id: id.clone(),
             secret_type: SecretType::Authenticator,
-            data: yaml.as_str().to_owned(),
+            data: yaml,
         })
         .await?;
         Ok(id)
@@ -55,7 +54,7 @@ impl NookVaultManager {
     async fn attach_authenticator_backup_codes_inner(
         &mut self,
         secret_id: &str,
-        codes: Vec<String>,
+        codes: Zeroizing<Vec<String>>,
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         let mode = BackupCodeAttachMode::parse(mode)
@@ -86,7 +85,7 @@ impl NookVaultManager {
                 let yaml = SecretValue::Authenticator(authenticator)
                     .to_yaml()
                     .map_err(NookError::from)?;
-                Ok((yaml.as_str().to_owned(), expected_codes))
+                Ok((yaml, expected_codes))
             }
             mut other => {
                 other.zeroize_plaintext();
@@ -95,8 +94,8 @@ impl NookVaultManager {
                 ))
             }
         };
+        drop(codes);
         let (yaml, expected_codes) = result?;
-        let yaml = Zeroizing::new(yaml);
         let new_id = nook_core::SecretId::generate()
             .map_err(NookError::from)?
             .to_string();
@@ -104,7 +103,7 @@ impl NookVaultManager {
             old_id: secret_id.to_owned(),
             new_id: new_id.clone(),
             secret_type: SecretType::Authenticator,
-            data: yaml.as_str().to_owned(),
+            data: yaml,
             verification: SecretProjectionVerification::AuthenticatorBackupCodes {
                 intended: expected_codes,
                 reviewed: reviewed_codes,
@@ -138,7 +137,7 @@ mod wasm_tests {
             .await
             .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
         manager
-            .finish_pin_device_protection("correct horse battery staple".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|error| anyhow::anyhow!("protect extension identity: {error:?}"))?;
         let identity = manager.device_identity()?;
@@ -152,7 +151,7 @@ mod wasm_tests {
         let authenticator_yaml = SecretValue::Authenticator(authenticator).to_yaml()?;
         let original_id = nook_core::SecretId::generate()?.to_string();
         manager
-            .persist_authenticator_yaml(original_id.clone(), authenticator_yaml.into_inner())
+            .persist_authenticator_yaml(original_id.clone(), authenticator_yaml)
             .await
             .map_err(|error| anyhow::anyhow!("persist authenticator fixture: {error:?}"))?;
         let event_count_before_rejection = manager.export_event_log_records().await?.len();
@@ -162,7 +161,7 @@ mod wasm_tests {
             manager
                 .attach_authenticator_backup_codes_inner(
                     original_id.as_str(),
-                    invalid_codes,
+                    invalid_codes.into(),
                     "replace",
                 )
                 .await
@@ -184,7 +183,7 @@ mod wasm_tests {
         let proof = manager
             .attach_authenticator_backup_codes_inner(
                 original_id.as_str(),
-                reviewed_codes,
+                reviewed_codes.into(),
                 "replace",
             )
             .await
@@ -241,30 +240,26 @@ impl NookVaultManager {
         }
         .authenticator()
         .map_err(NookError::from)?;
-        let yaml = Zeroizing::new(
-            SecretValue::Authenticator(authenticator)
-                .to_yaml()
-                .map_err(NookError::from)?
-                .as_str()
-                .to_owned(),
-        );
+        let yaml = SecretValue::Authenticator(authenticator)
+            .to_yaml()
+            .map_err(NookError::from)?;
         let id = nook_core::SecretId::generate()
             .map_err(NookError::from)?
             .to_string();
-        self.persist_authenticator_yaml(id, yaml.as_str().to_owned())
+        self.persist_authenticator_yaml(id, yaml)
             .await
             .map_err(Into::into)
     }
 
     /// Attach reviewed recovery codes to an authenticator via replace/merge.
     #[wasm_bindgen]
-    #[allow(clippy::needless_pass_by_value)]
     pub async fn attach_authenticator_backup_codes_js(
         &mut self,
         secret_id: &str,
         codes: Vec<String>,
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, crate::NookRejection> {
+        let codes = Zeroizing::new(codes);
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
         self.attach_authenticator_backup_codes_inner(secret_id, codes, mode)

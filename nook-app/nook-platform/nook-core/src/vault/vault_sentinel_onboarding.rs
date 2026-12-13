@@ -31,8 +31,12 @@ impl From<SentinelOnboardingVersion> for u32 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unsupported Sentinel onboarding version")]
+pub struct UnsupportedSentinelOnboardingVersion;
+
 impl TryFrom<u32> for SentinelOnboardingVersion {
-    type Error = String;
+    type Error = UnsupportedSentinelOnboardingVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -43,7 +47,7 @@ impl TryFrom<u32> for SentinelOnboardingVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel onboarding version".to_owned()),
+            _ => Err(UnsupportedSentinelOnboardingVersion),
         }
     }
 }
@@ -83,9 +87,11 @@ impl OnboardingDelivery<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SentinelOnboardingPackage, SentinelOnboardingVersion};
+    use super::{
+        SentinelOnboardingPackage, SentinelOnboardingVersion, UnsupportedSentinelOnboardingVersion,
+    };
     use crate::{
-        ActiveVaultScope, AuthProvidersSnapshot, CheckedSentinelGenesisResponse, DeviceIdentity,
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, CheckedSentinelGenesisResponse,
         GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider, OAuthAccountIdentity,
         OAuthFileProvider, ProviderSecretText, SentinelGenesisRequest,
         SentinelGenesisShareDelivery, SentinelOnboardingIssuance, SentinelOnboardingRecipient,
@@ -94,15 +100,15 @@ mod tests {
     use std::io::Error as IoError;
 
     pub(super) struct OnboardingFixture {
-        pub(super) member: DeviceIdentity,
+        pub(super) member: AppKey,
         pub(super) request: SentinelGenesisRequest,
         pub(super) delivery: SentinelGenesisShareDelivery,
         pub(super) snapshot: AuthProvidersSnapshot,
     }
     impl OnboardingFixture {
         pub(super) fn new() -> anyhow::Result<Self> {
-            let owner = DeviceIdentity::generate()?;
-            let member = DeviceIdentity::generate()?;
+            let owner = AppKey::generate()?;
+            let member = AppKey::generate()?;
             let owner_signing = SigningIdentity::generate()?.0;
             let member_signing = SigningIdentity::generate()?.0;
             let session = crate::StartSentinelGenesisArgs {
@@ -128,7 +134,7 @@ mod tests {
             let delivery = issued
                 .deliveries
                 .into_iter()
-                .find(|delivery| delivery.device_id == *member.device_id())
+                .find(|delivery| delivery.device_id == *member.app_id())
                 .ok_or_else(|| IoError::other("member delivery must exist"))?;
 
             Ok(Self {
@@ -167,6 +173,10 @@ mod tests {
 
     #[test]
     fn onboarding_version_preserves_scalar_and_rejects_unsupported_values() -> anyhow::Result<()> {
+        assert_eq!(
+            SentinelOnboardingVersion::try_from(u32::MAX),
+            Err(UnsupportedSentinelOnboardingVersion)
+        );
         let encoded = serde_json::to_string(&SentinelOnboardingVersion::CURRENT)?;
         assert_eq!(encoded, "1");
         assert_eq!(

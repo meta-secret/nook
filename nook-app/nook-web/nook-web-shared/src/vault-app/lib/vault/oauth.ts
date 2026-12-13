@@ -316,15 +316,15 @@ export class VaultOAuthActions {
       return () => false;
     const epoch = state.sessionEpoch;
     const store = state.activeVault;
-    const identity = state.identityControl.snapshot;
-    if (!identity) return () => false;
-    const identityId = identity.identityId;
+    const keyring = state.keyringControl.snapshot;
+    if (!keyring) return () => false;
+    const keyringId = keyring.keyringId;
     return () => {
-      const current = state.identityControl.snapshot;
+      const current = state.keyringControl.snapshot;
       if (
         !state.isAuthenticated ||
         !current ||
-        current.identityId !== identityId ||
+        current.keyringId !== keyringId ||
         state.sessionEpoch !== epoch ||
         state.activeVault !== store ||
         !googleOAuthSession.isDriveAccessCurrent(signIn.access)
@@ -435,7 +435,7 @@ export class VaultOAuthActions {
 
   /**
    * Bind the draft to the account's one Nook root folder in My Drive: the
-   * existing root, or a new one when the account has none. Every identity
+   * existing root, or a new one when the account has none. Every keyring
    * and vault syncs in its own subfolder of it.
    */
   async connectGoogleVaultFolder(
@@ -502,7 +502,7 @@ export class VaultOAuthActions {
   /**
    * What the signed-in account's Nook root already holds, read without
    * creating it: each vault's created and last-activity times, event count,
-   * short id, and whether it belongs to this identity. Nothing is decrypted.
+   * short id, and whether it belongs to this keyring. Nothing is decrypted.
    */
   async listGoogleDriveVaults(): Promise<
     Result<NookGoogleDriveVaultListing, OAuthFailure>
@@ -639,6 +639,7 @@ export class VaultOAuthActions {
           tokenRequest,
         );
       if (tokens.isErr()) {
+        state.icloudOAuthReady = false;
         state.errorMsg = state.t(tokens.error.translationKey);
         return;
       }
@@ -646,8 +647,10 @@ export class VaultOAuthActions {
         tokens: tokens.value,
       };
       const applied = await this.applyICloudOAuthTokens(tokenApplication);
-      if (applied.isErr())
+      if (applied.isErr()) {
+        state.icloudOAuthReady = false;
         state.errorMsg = state.t(applied.error.translationKey);
+      }
     } finally {
       state.icloudOAuthBusy = false;
     }

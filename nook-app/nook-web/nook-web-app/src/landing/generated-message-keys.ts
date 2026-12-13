@@ -16,7 +16,6 @@ export const LANDING_MESSAGE_KEYS = {
   CryptoEpochs: 'crypto.epochs',
   CryptoHkdf: 'crypto.hkdf',
   CryptoPasskeyIdentity: 'crypto.passkey_identity',
-  CryptoPbkdf2: 'crypto.pbkdf2',
   CryptoScrypt: 'crypto.scrypt',
   CryptoSha256: 'crypto.sha256',
   CryptoShamir: 'crypto.shamir',

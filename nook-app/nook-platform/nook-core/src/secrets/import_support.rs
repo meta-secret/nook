@@ -244,12 +244,15 @@ where
     I: IntoIterator<Item = (String, String)>,
 {
     pub(crate) fn append_to(self, notes: &mut String) {
-        let metadata = self
+        let mut entries = self
             .entries
             .into_iter()
-            .filter(|(_, value)| !value.trim().is_empty())
-            .collect::<Vec<_>>();
-        if metadata.is_empty() {
+            .filter_map(|(key, value)| {
+                let value = zeroize::Zeroizing::new(value);
+                (!value.trim().is_empty()).then_some((zeroize::Zeroizing::new(key), value))
+            })
+            .peekable();
+        if entries.peek().is_none() {
             return;
         }
         if !notes.is_empty() {
@@ -257,7 +260,7 @@ where
         }
         notes.push_str("## ");
         notes.push_str(self.heading);
-        for (key, value) in metadata {
+        for (key, value) in entries {
             notes.push_str("\n- ");
             notes.push_str(&key);
             notes.push_str(": ");

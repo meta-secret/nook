@@ -2,23 +2,19 @@
 
 ## Overview
 
-**Status:** Vault modes and the device-local identity directory are implemented.
-Replicated identity control and cross-installation enrollment remain target
-architecture.
+See the [keyring architecture](keyring-vault-architecture.md) and
+[keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
+for membership, enrollment and replication status.
 
 Nook's security choices belong to their owning lifecycle. Rust owns policy in
 `nook-core` / `nook-auth2`; WASM exposes typed decisions to the web layer.
 Vault creation chooses only the vault key-access model. Replication is a
 post-creation storage concern, not a vault mode.
 
-In the target identity architecture, identity creation and device onboarding
-are separate from vault creation. A combined product journey may perform them
-consecutively, but a person may hold multiple virtual identities; each exists
-independently with zero or more registered keys and receives explicit grants
-to independently encrypted vaults. Local identity selection and identity-owned
-DEK records are implemented. Replicated identity-control storage,
-cross-installation enrollment, and revocation remain target architecture. See
-[identity-vault-architecture.md](identity-vault-architecture.md).
+Keyring creation and device onboarding are separate from vault creation.
+A setup flow may perform them consecutively. A person may hold multiple
+keyrings, each with its own members and grants to independently encrypted
+vaults.
 
 ## Architecture Groups
 
@@ -27,9 +23,8 @@ cross-installation enrollment, and revocation remain target architecture. See
   - **Owner:** `nook-auth2` / `nook-core`
   - **Notes:** Existing protection modes
     - `standard` deterministically derives the current age identity from passkey PRF.
-    - This is a compatibility boundary.
-    - The target model always wraps a fresh installation-specific device key.
-    - The UI calls the target model High security.
+    - `anti-hacker` wraps a fresh installation-specific app key.
+      The UI calls this mode High security.
 - **`vault_type`**
   - **Values:** `simple`, `sentinel`
   - **Owner:** `nook-core`
@@ -41,10 +36,9 @@ cross-installation enrollment, and revocation remain target architecture. See
 - **Replication provider**
   - **Values:** provider-specific connection/mount
   - **Owner:** `nook-replication` / `nook-core` / `nook-wasm`
-  - **Notes:** Neutral encrypted transport usable by identity control logs and vault event logs. Not a vault mode, identity, or unlock factor.
+  - **Notes:** Neutral encrypted transport usable by keyring control logs and vault event logs. Not a vault mode, keyring, or unlock factor.
 
-`replication_type` and its derived `onboarding_type` are legacy implementation
-concepts. Provider account ownership or sharing capability belongs to an
+The projection's `replication_type` describes transport. Provider account ownership or sharing capability belongs to an
 individual provider connection; it does not alter the vault's cryptographic
 access model. Google Drive and iCloud invites always use the credential-free
 shared grant, whatever the vault's `replication_type`.
@@ -56,7 +50,7 @@ protects the device before asking where to use it. Simple setup reads
 the chosen provider’s keyrings before offering creation. Adopting a
 keyring or joining after approval brings its vaults with it. Only local
 creation and explicit cloud creation ask for a first vault name.
-An `#enroll=` link starts device onboarding for the invited identity.
+An `#enroll=` link starts device onboarding for the invited keyring.
 
 The **Landing → Sentinel** handoff keeps its own path chooser. It
 collects the vault name before the user chooses Simple or Sentinel.
@@ -65,7 +59,7 @@ Sentinel participants join only through an owner-issued invitation URL.
 
 - **Existing vault unlock**
   - **Choice or state:** Device protection
-  - **Transition:** Passkey/PIN gate runs **first** when a local vault already exists on this browser.
+  - **Transition:** Passkey gate runs **first** when a local vault already exists on this browser.
 - **Create Sentinel**
   - **Choice or state:** Name (carried), then Sentinel policy
   - **Transition:** Choose participant count `N` and unlock threshold `T`; do not create/open a vault yet.
@@ -86,34 +80,34 @@ Sentinel participants join only through an owner-issued invitation URL.
   - **Transition:** List the provider's vaults without decrypting them, fetch the chosen one, then route Simple to its unlock/enrollment path or Sentinel to quorum access. Provider login never opens Sentinel. See [what the provider already holds](auth-providers.md#what-the-provider-already-holds).
 - **Unlocked provider management / Onboard**
   - **Choice or state:** Sync provider
-  - **Transition:** Add/remove post-genesis backup replicas, or onboard another browser after the vault exists: an invite code, an approved join request, or the keyring recovery passphrase adds its app key to the identity.
+  - **Transition:** Add/remove post-genesis backup replicas, or onboard another browser after the vault exists: an invite code, an approved join request, or the keyring recovery passphrase adds its app key to the keyring.
 
 See [sentinel-genesis.md](sentinel-genesis.md) for the complete two-round ceremony and
 security invariants. Product and persisted wire names use **Sentinel** consistently.
 
 ## Defaults and Persistence
 
-The default architecture is:
+The V2 projection requires all four fields in `data.architecture`.
+Persist the defaults explicitly.
 
 ```yaml
-architecture:
-  device_mode: standard
-  vault_type: simple
+device_mode: {version: V2, data: standard}
+vault_type: {version: V2, data: simple}
+replication_type: {version: V2, data: personal}
+sentinel: {version: V1, data: {state: disabled}}
 ```
 
-The default may be omitted on write to keep Simple vault YAML compact.
-Non-default vault architecture metadata is persisted as a top-level
-`architecture:` field in projection YAML and mirrored through WASM session
-state. Vault type is immutable once a vault has a `store_id`; changing Simple
-to Sentinel or Sentinel to Simple would reinterpret key-access records and must fail.
+Reject V1 tags and empty strings for the three mode fields. Mirror the
+architecture through WASM session state. Vault type is immutable once
+a vault has a `store_id`.
 
-`replication_type` values do not define new-vault
-behavior. Default personal replication is omitted from new architecture
-serialization, and vault creation does not ask for a replication mode.
+`replication_type` accepts `personal` or `shared`. Vault creation does
+not ask for a replication mode.
 
 Device-local High security material never belongs in vault YAML, provider
-snapshots, event logs, app logs, or onboarding payloads. The local record is the
-`passkey-wrapped-local` `device_identity_wrapped` IndexedDB value.
+snapshots, event logs, app logs, or onboarding payloads. In IndexedDB,
+the app's `local_identity_keyring_v1` entry holds the
+`passkey-wrapped-local` record in `wrappedAppKey`.
 
 ## Simple Lifecycle
 
@@ -122,9 +116,9 @@ device-key envelope for the initiating device. The vault is immediately
 openable on that device. Sync providers are optional and can be connected later
 as backup/replica targets.
 
-Opening a Simple vault that arrives with a recovered or joined identity
-retrieves its encrypted data first, then uses an existing device envelope, an
-identity invite code or approved join request, or the keyring recovery
+Opening a Simple vault that arrives with a recovered or joined keyring
+retrieves its encrypted data first, then uses an existing device envelope, a
+keyring invite code or approved join request, or the keyring recovery
 passphrase. Provider
 credentials grant storage access only.
 
@@ -154,7 +148,7 @@ credentials grant storage access only.
      requester.
   3. The requester combines at least `T` distinct verified contributions inside
      Rust/WASM.
-  - Peer `DeviceIdentity` secrets and plaintext shares never cross browsers.
+  - Peer `AppKey` secrets and plaintext shares never cross browsers.
   - Raw SLIP-0039 mnemonics never cross the WASM boundary.
 - **Cryptographic format:**
   - Use Nook's current-format extendable (`ext=1`), single-group SLIP-0039
@@ -183,7 +177,7 @@ credentials grant storage access only.
 
     1. The owner connects the account's one Nook root folder: the existing
        root is reused, otherwise it is created and shared with no other
-       account. Each identity and vault syncs in its own subfolder.
+       account. Each keyring and vault syncs in its own subfolder.
     2. The owner authorizes another Google account on the root
        (`permissions.create`, writer role) in the Authorized accounts panel.
     3. A device invite names that authorized account and the folder target

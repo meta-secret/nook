@@ -55,16 +55,16 @@ export type FirstRunDiagramView = {
 
 export type FirstRunKeyDiagramRequest = {
   readonly vault: VaultState;
-  /** The identity the passkey opens: its name, or "Your identity" while it
+  /** The keyring the passkey opens: its name, or "Your keyring" while it
    * has none. */
-  readonly identity: string;
+  readonly keyring: string;
 };
 
-/** The passkey, made on this step, opens the identity, which holds the
+/** The passkey, made on this step, opens the keyring, which holds the
  * vaults. */
 export function firstRunKeyDiagram({
   vault,
-  identity,
+  keyring,
 }: FirstRunKeyDiagramRequest): FirstRunDiagramView {
   return {
     label: vault.t(I18N_KEYS.FirstRunDiagramLabel),
@@ -79,8 +79,8 @@ export function firstRunKeyDiagram({
       },
       {
         icons: [KeyRound],
-        label: identity || vault.t(I18N_KEYS.FirstRunDiagramIdentity),
-        testId: "first-run-diagram-identity",
+        label: keyring || vault.t(I18N_KEYS.FirstRunDiagramIdentity),
+        testId: "first-run-diagram-keyring",
         current: false,
         arrow: {
           kind: FirstRunDiagramArrowKind.Forward,

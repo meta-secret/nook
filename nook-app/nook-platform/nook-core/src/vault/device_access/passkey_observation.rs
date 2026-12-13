@@ -1,7 +1,6 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use crate::IsoTimestamp;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -33,7 +32,10 @@ pub enum PasskeyObservedPlatform {
 }
 
 #[wasm_bindgen]
-#[derive(Clone, Copy, Debug, Deserialize, Ord, PartialEq, PartialOrd, Eq, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Ord, PartialEq, PartialOrd, Eq, Serialize, strum::EnumString,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyTransport {
     Ble,
@@ -43,7 +45,8 @@ pub enum PasskeyTransport {
     Usb,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum PasskeyAuthenticatorAttachment {
     #[default]
@@ -77,17 +80,8 @@ impl AuthenticatorGuidEvidence {
     }
 }
 
-/// Historical English metadata is admitted as string/null and immediately discarded.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DiscardedClientEnvironment;
-impl<'de> Deserialize<'de> for DiscardedClientEnvironment {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        IgnoredAny::deserialize(deserializer).map(|_| Self)
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeyBrowserObservation {
     pub attachment: PasskeyAuthenticatorAttachment,
     pub transports: Vec<PasskeyTransport>,
@@ -97,16 +91,8 @@ pub struct PasskeyBrowserObservation {
         skip_serializing_if = "AuthenticatorGuidEvidence::is_unreported"
     )]
     pub aaguid: AuthenticatorGuidEvidence,
-    #[serde(default)]
     pub browser: PasskeyObservedBrowser,
-    #[serde(default)]
     pub platform: PasskeyObservedPlatform,
-    // Version 1 persisted an English `clientEnvironment` sentence. Accept and
-    // discard it so old metadata remains readable without leaking presentation
-    // text into localized UI.
-    #[doc(hidden)]
-    #[serde(default, alias = "clientEnvironment", skip_serializing)]
-    pub legacy_client_environment: DiscardedClientEnvironment,
 }
 
 impl PasskeyBrowserObservation {
@@ -150,24 +136,6 @@ pub enum PasskeyCreatedAtEvidence {
     },
 }
 
-#[derive(Default, Deserialize)]
-#[serde(untagged)]
-pub(super) enum PasskeyCreatedAtEvidenceWire {
-    Explicit(PasskeyCreatedAtEvidence),
-    LegacyTimestamp(IsoTimestamp),
-    #[default]
-    LegacyUnavailable,
-}
-impl From<PasskeyCreatedAtEvidenceWire> for PasskeyCreatedAtEvidence {
-    fn from(wire: PasskeyCreatedAtEvidenceWire) -> Self {
-        match wire {
-            PasskeyCreatedAtEvidenceWire::Explicit(evidence) => evidence,
-            PasskeyCreatedAtEvidenceWire::LegacyTimestamp(timestamp) => Self::Known { timestamp },
-            PasskeyCreatedAtEvidenceWire::LegacyUnavailable => Self::Unavailable,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PasskeyLastUsedAtEvidence {
@@ -179,64 +147,24 @@ pub enum PasskeyLastUsedAtEvidence {
     },
 }
 
-#[derive(Default, Deserialize)]
-#[serde(untagged)]
-pub(super) enum PasskeyLastUsedAtEvidenceWire {
-    Explicit(PasskeyLastUsedAtEvidence),
-    LegacyTimestamp(IsoTimestamp),
-    #[default]
-    LegacyUnavailable,
-}
-impl From<PasskeyLastUsedAtEvidenceWire> for PasskeyLastUsedAtEvidence {
-    fn from(wire: PasskeyLastUsedAtEvidenceWire) -> Self {
-        match wire {
-            PasskeyLastUsedAtEvidenceWire::Explicit(evidence) => evidence,
-            PasskeyLastUsedAtEvidenceWire::LegacyTimestamp(timestamp) => Self::Known { timestamp },
-            PasskeyLastUsedAtEvidenceWire::LegacyUnavailable => Self::Unavailable,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn version_one_environment_is_discarded_without_inventing_browser_evidence()
-    -> serde_json::Result<()> {
-        let legacy = r#"{
-            "attachment": "platform",
-            "transports": ["internal"],
-            "backupState": "eligible",
-            "clientEnvironment": "Safari on macOS"
-        }"#;
-        let observation: PasskeyBrowserObservation = serde_json::from_str(legacy)?;
-        assert_eq!(
-            observation,
-            PasskeyBrowserObservation {
-                attachment: PasskeyAuthenticatorAttachment::Platform,
-                transports: vec![PasskeyTransport::Internal],
-                backup_state: PasskeyBackupState::Eligible,
-                ..PasskeyBrowserObservation::default()
-            }
-        );
-        let written = serde_json::to_string(&observation)?;
-        assert!(!written.contains("clientEnvironment"));
-        assert!(!written.contains("legacyClientEnvironment"));
-        assert!(!written.contains("Safari on macOS"));
-        assert_eq!(
-            serde_json::from_str::<PasskeyBrowserObservation>(&written)?,
-            observation
-        );
-        Ok(())
+    fn only_typed_timestamps_are_accepted() {
+        for old in [r#""2026-06-21T00:00:00Z""#, "null"] {
+            assert!(serde_json::from_str::<PasskeyCreatedAtEvidence>(old).is_err());
+            assert!(serde_json::from_str::<PasskeyLastUsedAtEvidence>(old).is_err());
+        }
     }
-
     #[test]
     fn conflicting_legacy_environment_aliases_are_rejected() {
         let ambiguous = r#"{
             "attachment": "platform",
             "transports": [],
             "backupState": "eligible",
+            "browser": "unknown", "platform": "unknown",
             "clientEnvironment": "Safari on macOS",
             "legacyClientEnvironment": null
         }"#;
@@ -252,7 +180,6 @@ mod tests {
             aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
             browser: PasskeyObservedBrowser::Safari,
             platform: PasskeyObservedPlatform::MacOs,
-            legacy_client_environment: DiscardedClientEnvironment,
         };
 
         creation = creation.merge_usage(PasskeyBrowserObservation {

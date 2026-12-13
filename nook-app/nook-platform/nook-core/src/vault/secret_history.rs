@@ -6,7 +6,7 @@
 //! is its last modification. No timestamps are stored on the item itself.
 
 use crate::{
-    DeviceId, DeviceSigningPublicKey, EventId, IsoTimestamp, MemberLabelState, ProjectedSecret,
+    AppId, DeviceSigningPublicKey, EventId, IsoTimestamp, MemberLabelState, ProjectedSecret,
     ProjectedSecretOrigin, SecretId, VaultEvent, VaultMember, VaultOperation,
 };
 use nook_i18n::keys;
@@ -65,11 +65,11 @@ pub enum SecretHistoryDevice {
     ThisDevice,
     /// A current vault member, matched through the signing key it joined with.
     Member {
-        device_id: DeviceId,
+        device_id: AppId,
         label: MemberLabelState,
     },
     /// A device that joined with this signing key but is no longer in the roster.
-    FormerMember { device_id: DeviceId },
+    FormerMember { device_id: AppId },
     /// The signing key was never declared by a join, for example the device
     /// that created the vault, seen from another device.
     Unrecorded,
@@ -320,9 +320,9 @@ impl SecretHistoryRequest<'_> {
 mod tests {
     use super::*;
     use crate::{
-        AgeArmoredCiphertext, DeviceIdentity, EncryptedSecretPayload, MemberLabel,
-        OpaqueCiphertext, ProjectedSecretLifecycle, SecretFingerprint, SecretType, Sha256Hex,
-        SigningIdentity, StoreId, VaultEventBody, VaultEventSchemaVersion,
+        AgeArmoredCiphertext, AppKey, EncryptedSecretPayload, MemberLabel, OpaqueCiphertext,
+        ProjectedSecretLifecycle, SecretFingerprint, SecretType, Sha256Hex, SigningIdentity,
+        StoreId, VaultEventBody, VaultEventSchemaVersion,
     };
     use ed25519_dalek::SigningKey;
 
@@ -457,26 +457,30 @@ mod tests {
             &creator,
             "2026-01-02T03:04:05Z",
             VaultOperation::SecretCreated {
-                secret: HistoryFixture::payload("secret_version1"),
+                secret: HistoryFixture::payload("secret_version1000"),
             },
         )?;
-        fixture.version("secret_version1", created, ProjectedSecretOrigin::Created);
+        fixture.version(
+            "secret_version1000",
+            created,
+            ProjectedSecretOrigin::Created,
+        );
         fixture.replace(
             &editor,
             "2026-02-01T00:00:00Z",
-            ("secret_version1", "secret_version2"),
+            ("secret_version1000", "secret_version2000"),
         )?;
         fixture.replace(
             &creator,
             "2026-03-01T00:00:00Z",
-            ("secret_version2", "secret_version3"),
+            ("secret_version2000", "secret_version3000"),
         )?;
         let creator_key = HistoryFixture::public_key(&creator);
 
         let history = fixture.derive(
             &[],
             SecretHistoryLocalSigner::Known(&creator_key),
-            "secret_version3",
+            "secret_version3000",
         )?;
 
         assert_eq!(
@@ -508,15 +512,19 @@ mod tests {
             &creator,
             "2026-01-02T03:04:05Z",
             VaultOperation::SecretCreated {
-                secret: HistoryFixture::payload("secret_version1"),
+                secret: HistoryFixture::payload("secret_version1000"),
             },
         )?;
-        fixture.version("secret_version1", created, ProjectedSecretOrigin::Created);
+        fixture.version(
+            "secret_version1000",
+            created,
+            ProjectedSecretOrigin::Created,
+        );
 
         let history = fixture.derive(
             &[],
             SecretHistoryLocalSigner::Unavailable,
-            "secret_version1",
+            "secret_version1000",
         )?;
 
         assert_eq!(history.revision, SecretRevision::Original);
@@ -536,26 +544,26 @@ mod tests {
             "2026-05-05T00:00:00Z",
             VaultOperation::EpochCheckpoint {
                 vault_name: crate::EpochVaultName::Unnamed,
-                secrets: vec![HistoryFixture::payload("secret_carried1")],
+                secrets: vec![HistoryFixture::payload("secret_carried1000")],
                 members_checkpoint_hash: Sha256Hex::from_trusted("ab".repeat(32)),
-                rotated_meta_records: crate::EpochMetadataState::LegacyRetain,
+                rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
             },
         )?;
         fixture.version(
-            "secret_carried1",
+            "secret_carried1000",
             checkpoint,
             ProjectedSecretOrigin::Created,
         );
         fixture.replace(
             &rotator,
             "2026-06-06T00:00:00Z",
-            ("secret_carried1", "secret_carried2"),
+            ("secret_carried1000", "secret_carried2000"),
         )?;
 
         let history = fixture.derive(
             &[],
             SecretHistoryLocalSigner::Unavailable,
-            "secret_carried2",
+            "secret_carried2000",
         )?;
 
         assert_eq!(
@@ -582,15 +590,15 @@ mod tests {
             "2026-04-04T00:00:00Z",
             VaultOperation::VaultImported {
                 source_content_hash: Sha256Hex::from_trusted("cd".repeat(32)),
-                secrets: vec![HistoryFixture::payload("secret_imported")],
+                secrets: vec![HistoryFixture::payload("secret_imported000")],
             },
         )?;
-        fixture.version("secret_imported", import, ProjectedSecretOrigin::Created);
+        fixture.version("secret_imported000", import, ProjectedSecretOrigin::Created);
 
         let history = fixture.derive(
             &[],
             SecretHistoryLocalSigner::Unavailable,
-            "secret_imported",
+            "secret_imported000",
         )?;
 
         assert_eq!(
@@ -611,8 +619,8 @@ mod tests {
         let owner = HistoryFixture::signer(5);
         let laptop = HistoryFixture::signer(6);
         let removed = HistoryFixture::signer(7);
-        let laptop_identity = DeviceIdentity::generate()?;
-        let removed_identity = DeviceIdentity::generate()?;
+        let laptop_identity = AppKey::generate()?;
+        let removed_identity = AppKey::generate()?;
         let mut fixture = HistoryFixture::new();
         // The last declaration re-binds the laptop key to another device; the
         // first declaration in causal order is the one that counts.
@@ -642,14 +650,18 @@ mod tests {
             &laptop,
             "2026-01-02T00:00:00Z",
             VaultOperation::SecretCreated {
-                secret: HistoryFixture::payload("secret_laptop1"),
+                secret: HistoryFixture::payload("secret_laptop10000"),
             },
         )?;
-        fixture.version("secret_laptop1", created, ProjectedSecretOrigin::Created);
+        fixture.version(
+            "secret_laptop10000",
+            created,
+            ProjectedSecretOrigin::Created,
+        );
         fixture.replace(
             &removed,
             "2026-01-03T00:00:00Z",
-            ("secret_laptop1", "secret_laptop2"),
+            ("secret_laptop10000", "secret_laptop20000"),
         )?;
         let roster = [VaultMember {
             auth_id: laptop_identity.auth_id(),
@@ -662,7 +674,7 @@ mod tests {
         let history = fixture.derive(
             &roster,
             SecretHistoryLocalSigner::Unavailable,
-            "secret_laptop2",
+            "secret_laptop20000",
         )?;
 
         let created_on = history.origin.device().cloned();
@@ -712,28 +724,32 @@ mod tests {
         let creator = HistoryFixture::signer(1);
         let mut fixture = HistoryFixture::new();
         assert_eq!(
-            fixture.derive(&[], SecretHistoryLocalSigner::Unavailable, "secret_absent1"),
+            fixture.derive(
+                &[],
+                SecretHistoryLocalSigner::Unavailable,
+                "secret_absent10000"
+            ),
             Err(SecretHistoryError::UnknownSecret)
         );
 
         fixture.version(
-            "secret_orphan01",
+            "secret_orphan01000",
             HistoryFixture::event_id(500),
             ProjectedSecretOrigin::Replacement {
-                from: SecretId::from_vault_record("secret_gone0001"),
+                from: SecretId::from_vault_record("secret_gone0001000"),
             },
         );
         assert_eq!(
             fixture.derive(
                 &[],
                 SecretHistoryLocalSigner::Unavailable,
-                "secret_orphan01"
+                "secret_orphan01000"
             ),
             Err(SecretHistoryError::BrokenReplacementChain)
         );
 
         fixture.version(
-            "secret_noevent1",
+            "secret_noevent1000",
             HistoryFixture::event_id(501),
             ProjectedSecretOrigin::Created,
         );
@@ -741,7 +757,7 @@ mod tests {
             fixture.derive(
                 &[],
                 SecretHistoryLocalSigner::Unavailable,
-                "secret_noevent1"
+                "secret_noevent1000"
             ),
             Err(SecretHistoryError::MissingEvent)
         );
@@ -750,15 +766,19 @@ mod tests {
             &creator,
             "2026-01-02T03:04:05Z",
             VaultOperation::SecretCreated {
-                secret: HistoryFixture::payload("secret_other001"),
+                secret: HistoryFixture::payload("secret_other001000"),
             },
         )?;
-        fixture.version("secret_mismatch", unrelated, ProjectedSecretOrigin::Created);
+        fixture.version(
+            "secret_mismatch000",
+            unrelated,
+            ProjectedSecretOrigin::Created,
+        );
         assert_eq!(
             fixture.derive(
                 &[],
                 SecretHistoryLocalSigner::Unavailable,
-                "secret_mismatch"
+                "secret_mismatch000"
             ),
             Err(SecretHistoryError::UnrecordedOrigin)
         );

@@ -9,7 +9,7 @@ import {
 } from '../../../nook-web-shared/src/extension/extension-connect-progress'
 import {
   DeviceProtectionStatus,
-  type NookIdentityConnectionStart,
+  type NookKeyringConnectionStart,
 } from '../lib/nook-wasm'
 import {
   SidePanelConnectEventKind,
@@ -18,17 +18,17 @@ import {
 import { SidePanelVaultsKind } from './side-panel-state'
 
 /**
- * Connecting an identity from the panel: one action opens (or reuses) the
+ * Connecting a keyring from the panel: one action opens (or reuses) the
  * Nook tab on the connect route, and the panel follows the steps the page
- * reports until the identity is approved or the tab goes away. Creating,
- * joining and choosing the identity all happen on the page.
+ * reports until the keyring is approved or the tab goes away. Creating,
+ * joining and choosing the keyring all happen on the page.
  */
 export enum SidePanelConnectKind {
   Idle = 'idle',
   /** Rust is choosing the connecting key, or the Nook tab is opening. */
   Starting = 'starting',
-  /** The next identity waits for its own passkey or PIN, set up in place. */
-  IdentityKey = 'identity-key',
+  /** The next keyring waits for its own passkey, set up in place. */
+  KeyringKey = 'keyring-key',
   /** The Nook tab shows the connect route; the panel follows it. */
   InTab = 'in-tab',
   Failed = 'failed',
@@ -82,9 +82,9 @@ export type SidePanelConnect =
   | { readonly kind: SidePanelConnectKind.Idle }
   | { readonly kind: SidePanelConnectKind.Starting }
   | {
-      readonly kind: SidePanelConnectKind.IdentityKey
-      /** Passkey setup, or PIN setup when passkeys cannot work here. */
-      readonly status: DeviceProtectionStatus
+      readonly kind: SidePanelConnectKind.KeyringKey
+      /** A staged keyring needs a new passkey. */
+      readonly status: DeviceProtectionStatus.Missing
     }
   | {
       readonly kind: SidePanelConnectKind.InTab
@@ -100,10 +100,10 @@ export type SidePanelConnect =
 
 /** Whether the connect card leads the panel or opened under This site. */
 export enum SidePanelConnectCardPlacement {
-  /** No identity is connected: the card cannot be closed.
+  /** No keyring is connected: the card cannot be closed.
    * @public Used from Svelte templates; Knip cannot trace enum members there. */
   First = 'first',
-  /** Connect another identity opened it; its close button closes it.
+  /** Connect another keyring opened it; its close button closes it.
    * @public Used from Svelte templates; Knip cannot trace enum members there. */
   Another = 'another',
 }
@@ -132,9 +132,9 @@ export type SidePanelTabPointerRequest = {
 
 /** What the panel does once Rust chose the connecting key. */
 export enum SidePanelConnectStep {
-  /** The unlocked key joins the identity: open the Nook tab now. */
+  /** The unlocked key joins the keyring: open the Nook tab now. */
   Pair = 'pair',
-  /** A new identity was staged: its key is set up first. */
+  /** A new keyring was staged: its key is set up first. */
   SetUpKey = 'set-up-key',
 }
 
@@ -147,7 +147,7 @@ export enum SidePanelConnectActivity {
 /** What a page event asks of the panel besides its new connect state. */
 export enum SidePanelConnectFollowUp {
   None = 'none',
-  /** The identity was approved: read the paired vaults again. */
+  /** The keyring was approved: read the paired vaults again. */
   ReadVaults = 'read-vaults',
 }
 
@@ -179,7 +179,7 @@ type SidePanelCardRequest = {
 export class SidePanelConnects {
   private constructor() {}
 
-  static step(start: NookIdentityConnectionStart): SidePanelConnectStep {
+  static step(start: NookKeyringConnectionStart): SidePanelConnectStep {
     switch (start) {
       case 'current-key':
         return SidePanelConnectStep.Pair
@@ -188,10 +188,10 @@ export class SidePanelConnects {
     }
   }
 
-  /** The new identity's key starts as a passkey, as the Nook tab's does. */
-  static identityKey(): SidePanelConnect {
+  /** The new keyring's key starts as a passkey, as the Nook tab's does. */
+  static keyringKey(): SidePanelConnect {
     return {
-      kind: SidePanelConnectKind.IdentityKey,
+      kind: SidePanelConnectKind.KeyringKey,
       status: DeviceProtectionStatus.Missing,
     }
   }
@@ -228,7 +228,7 @@ export class SidePanelConnects {
         break
       case SidePanelConnectKind.Idle:
       case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.Failed:
         return connect
     }
@@ -250,7 +250,7 @@ export class SidePanelConnects {
       case SidePanelConnectKind.Starting:
         break
       case SidePanelConnectKind.Idle:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.Failed:
         return { connect, followUp: SidePanelConnectFollowUp.None }
     }
@@ -388,7 +388,7 @@ export class SidePanelConnects {
     }
   }
 
-  /** Whether the card shows: always while no identity is connected,
+  /** Whether the card shows: always while no keyring is connected,
    * otherwise while a connect runs or just failed. */
   static cardShown(request: SidePanelCardRequest): boolean {
     switch (request.vaults) {
@@ -403,7 +403,7 @@ export class SidePanelConnects {
       case SidePanelConnectKind.Idle:
         return false
       case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.InTab:
       case SidePanelConnectKind.Failed:
         return true
@@ -413,14 +413,14 @@ export class SidePanelConnects {
   /** The key ceremony owns the panel until it finishes or is cancelled:
    * a status read meanwhile must not replace it. */
   static holdsPanel(connect: SidePanelConnect): boolean {
-    return connect.kind === SidePanelConnectKind.IdentityKey
+    return connect.kind === SidePanelConnectKind.KeyringKey
   }
 
   /** A connect already under way ignores another Connect. */
   static activity(connect: SidePanelConnect): SidePanelConnectActivity {
     switch (connect.kind) {
       case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.InTab:
         return SidePanelConnectActivity.Busy
       case SidePanelConnectKind.Idle:

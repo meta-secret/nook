@@ -25,14 +25,11 @@ a manifest is not evidence that every feature uses that crate.
     member's keys
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/recovery_passphrase/seal.rs`
 - **AES-256-GCM**
-  - **Implemented purpose:** Passkey-wrapped and PIN-wrapped local app encryption identities
+  - **Implemented purpose:** Passkey-wrapped local app encryption identities
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/protected_identity.rs`
 - **HKDF-SHA256**
   - **Implemented purpose:** Passkey PRF to app identity, member signer, or app-identity wrapping key; Sentinel derivation contexts
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection.rs`, `nook-app/nook-platform/nook-auth2/src/auth/multi_device/sentinel.rs`
-- **PBKDF2-SHA256**
-  - **Implemented purpose:** PIN fallback wrapping key
-  - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/device_key_protection/protected_identity.rs`
 - **Ed25519**
   - **Implemented purpose:** Event signatures and actor identity
   - **Primary evidence:** `nook-app/nook-platform/nook-event-log/src/signing.rs`, `nook-app/nook-platform/nook-event-log/src/event.rs`
@@ -52,16 +49,62 @@ a manifest is not evidence that every feature uses that crate.
   - **Implemented purpose:** Mnemonic recovery shares for protected material
   - **Primary evidence:** `nook-app/nook-platform/nook-auth2/src/auth/slip39.rs`
 
+## Wrapped device identity tags
+
+The [protection record](../../../src/auth/device_key_protection/protected_identity.rs)
+uses the existing `protection` tag to select one payload. This excerpt
+uses the module's record types and Serde imports.
+
+```rust
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "protection", rename_all = "kebab-case")]
+pub enum WrappedDeviceIdentityV2 {
+    PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
+    PasskeyDerived(PasskeyDerivedDeviceIdentity),
+}
+```
+
+The variant supplies `protection` exactly once. Each record type admits
+only its own fields and algorithms. Require `WrappedDeviceIdentityVersions::V2`
+and check the inner numeric record version separately.
+
+- **`passkey-wrapped-local`**
+  - Use record version `4`.
+  - Set `deviceMode` to `anti-hacker`.
+  - Set `kdf` to `hkdf-sha256`.
+  - Set `cipher` to `aes-256-gcm`.
+- **`passkey-derived`**
+  - Use record version `3`.
+  - Omit `deviceMode`.
+  - Set `kdf` to `hkdf-sha256`.
+  - Omit `cipher`.
+
+The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
+Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
+`DeviceCipher::Aes256Gcm`. Read the mode with `record.device_mode()`.
+Check the version and decoded lengths. Decoding alone cannot
+authenticate a record.
+
+### Authenticated wrapping metadata
+
+Preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
+byte for byte. Write the context without a prefix. Prefix every subsequent
+field with its byte length. Lengths and versions are
+four-byte big-endian integers. Call `.as_bytes()` directly on typed mode,
+KDF and cipher values. Keep text as stored UTF-8 without JSON quotes.
+
+The passkey-wrapped local record starts with
+`nook/device-identity-passkey-wrapped-local/v1`,
+followed by version 4, `passkey-wrapped-local`, `anti-hacker`,
+`credentialId`, `userHandle`, `prfInput`, `hkdf-sha256`, `hkdfSalt`,
+`aes-256-gcm` and `nonce`. Keep the encoded strings intact.
+
+The PRF input is metadata. Keep the PRF output, private keys and
+plaintext out of these bytes. Changing a token or field order prevents
+authentication of released records.
+
 ## Current protection parameters
 
-- **PIN-wrapped app identity**
-  - Record version: `2`.
-  - KDF: PBKDF2-SHA256.
-  - New-record iteration count: `600,000`.
-  - Salt: 32 random bytes.
-  - Cipher: AES-256-GCM.
-  - Nonce: 12 random bytes.
-  - Additional authenticated data binds the record context and parameters.
 - **Passkey-derived app identity**
   - Record version: `3`.
   - Input: 32-byte WebAuthn PRF output and bounded user handle.
@@ -112,7 +155,7 @@ parameters are not the production defaults.
   - Symmetric vault key for protected membership catalog entries.
 - Hybrid age app identity
   - Opens app-addressed vault-key envelopes.
-  - Private material is protected by passkey or PIN mode.
+  - Require passkey PRF to protect and unlock the app key.
 - App Ed25519 signing identity
   - Signs canonical event bodies.
   - Must remain distinct from the age encryption identity.
@@ -127,20 +170,27 @@ parameters are not the production defaults.
 Implemented crypto records validate version, declared algorithm names, lengths,
 work factors, and bound metadata before opening protected material.
 
-Sensitive Rust wrappers redact debug output or zeroize owned buffers where the
-implementation provides those wrappers. This reduces accidental exposure. It
-does not prove that every browser, platform, allocator, or third-party library
-copy is erased immediately.
+- Use secret-specific types that redact formatting and wipe owned storage
+  on drop. For example, pass `age::secrecy::SecretString` to age scrypt.
+- Guard temporary plaintext with `Zeroizing<String>`,
+  `Zeroizing<Vec<u8>>` or a zeroizing fixed array before fallible work.
+- Move or borrow the guarded value. Avoid cloning, collecting or formatting
+  it into a second unguarded buffer.
 
-Logs and errors must not include:
+Keep diagnostics redacted even when borrowing or dereferencing a guarded
+buffer. Omit or redact `Debug` for secret-bearing fields and their
+containers. Map parser and library errors to safe failures before they
+can expose input, even in test diagnostics.
 
-- secret plaintext;
-- private app identities;
-- event-signing seeds;
-- WebAuthn PRF output;
-- PINs or passwords;
-- vault keys; or
-- unsealed provider credentials.
+Keep the following values out of logs and errors.
+
+- Secret plaintext
+- Private app identities
+- Event-signing seeds
+- WebAuthn PRF output
+- Passwords
+- Vault keys
+- Unsealed provider credentials
 
 ## Import-only cryptography
 

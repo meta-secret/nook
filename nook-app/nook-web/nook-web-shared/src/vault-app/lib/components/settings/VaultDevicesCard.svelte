@@ -1,19 +1,19 @@
 <!--
-The devices in the current identity, with rename and removal. Membership is
-identity-level; every vault the identity owns follows it. Join requests and
+The devices in the current keyring, with rename and removal. Membership is
+keyring-level; every vault the keyring owns follows it. Join requests and
 adding a device live on the Devices page around this list.
 -->
 <script lang="ts">
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import type { Result } from "neverthrow";
-  import type { IdentityMemberView } from "$app-wasm";
+  import type { KeyringMemberView } from "$app-wasm";
   import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
   import type { OAuthFailure } from "$lib/auth/oauth-failure";
-  import type { IdentityActionOutcome } from "$lib/vault/identity-control.svelte";
+  import type { KeyringActionOutcome } from "$lib/vault/keyring-control.svelte";
   type AppRename = { readonly appId: string; readonly label: string };
-  type IdentityActionResult = Result<
-    IdentityActionOutcome,
+  type KeyringActionResult = Result<
+    KeyringActionOutcome,
     VaultStorageFailure | OAuthFailure
   >;
 
@@ -55,10 +55,10 @@ adding a device live on the Devices page around this list.
     onRevokeApp,
   }: {
     vault: VaultState;
-    members?: IdentityMemberView[];
+    members?: KeyringMemberView[];
     isBusy: boolean;
-    onRenameApp: (args: AppRename) => Promise<IdentityActionResult>;
-    onRevokeApp: (appId: string) => Promise<IdentityActionResult>;
+    onRenameApp: (args: AppRename) => Promise<KeyringActionResult>;
+    onRevokeApp: (appId: string) => Promise<KeyringActionResult>;
   } = $props();
 
   let detailsAppId = $state<MemberDetails>({
@@ -74,8 +74,8 @@ adding a device live on the Devices page around this list.
   );
 
   type MemberComparison = readonly [
-    left: IdentityMemberView,
-    right: IdentityMemberView,
+    left: KeyringMemberView,
+    right: KeyringMemberView,
   ];
 
   class MemberOrdering {
@@ -97,7 +97,7 @@ adding a device live on the Devices page around this list.
     return new CurrentDeviceName(nameRequest).text;
   }
 
-  function displayName(member: IdentityMemberView): string {
+  function displayName(member: KeyringMemberView): string {
     const label = member.label.trim();
     if (label) return label;
     if (member.isCurrentInstallation) return currentDeviceName();
@@ -109,13 +109,13 @@ adding a device live on the Devices page around this list.
     return vault.t(DeviceIdLabel.message(new DeviceIdLabel(idRequest).text));
   }
 
-  function beginRename(member: IdentityMemberView) {
+  function beginRename(member: KeyringMemberView) {
     renameAppId = { kind: MemberRenameKind.Editing, appId: member.appId };
     renameLabel = member.label.trim();
     revokeAppId = { kind: MemberRevocationKind.Idle };
   }
 
-  async function saveRename(member: IdentityMemberView) {
+  async function saveRename(member: KeyringMemberView) {
     const rename: AppRename = { appId: member.appId, label: renameLabel };
     const renamed = await onRenameApp(rename);
     if (renamed.isErr()) return;

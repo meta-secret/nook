@@ -6,7 +6,7 @@
 //! This module owns whether those signals are sufficient to treat a workflow
 //! as complete before durably creating or replacing credentials.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -62,11 +62,19 @@ struct DecisionWire {
     allows_credential_commit: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticationOutcomeError {
+    #[error("authentication outcome decision contradicts its verdict")]
+    ContradictoryDecision,
+    #[error("invalid authentication outcome verdict")]
+    InvalidVerdict,
+}
+
 impl TryFrom<DecisionWire> for AuthenticationOutcomeDecision {
-    type Error = &'static str;
+    type Error = AuthenticationOutcomeError;
     fn try_from(wire: DecisionWire) -> Result<Self, Self::Error> {
         if wire.allows_credential_commit != wire.verdict.allows_credential_commit() {
-            return Err("authentication outcome decision contradicts its verdict");
+            return Err(AuthenticationOutcomeError::ContradictoryDecision);
         }
         Ok(Self {
             verdict: wire.verdict,
@@ -91,8 +99,8 @@ impl AuthenticationOutcomeDecision {
 
 /// Classification of collected outcome evidence.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum AuthenticationOutcomeVerdict {
     Sufficient,
     Insufficient,
@@ -118,17 +126,21 @@ impl AuthenticationOutcomeVerdict {
     }
 }
 
-impl Serialize for AuthenticationOutcomeVerdict {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<AuthenticationOutcomeVerdict> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the numeric authentication verdict consumed by the browser"
+        )
+    )]
+    fn from(value: AuthenticationOutcomeVerdict) -> Self {
+        value as u32
     }
 }
 
 impl TryFrom<u32> for AuthenticationOutcomeVerdict {
-    type Error = String;
+    type Error = AuthenticationOutcomeError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -142,7 +154,7 @@ impl TryFrom<u32> for AuthenticationOutcomeVerdict {
             1 => Ok(Self::Insufficient),
             2 => Ok(Self::Conflicting),
             3 => Ok(Self::Timeout),
-            value => Err(format!("invalid authentication outcome verdict: {value}")),
+            _ => Err(AuthenticationOutcomeError::InvalidVerdict),
         }
     }
 }

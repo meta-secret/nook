@@ -12,7 +12,7 @@ import {
   type PendingLoginPicker,
   type SessionAccount,
 } from './account-picker-session-codec'
-import type { ExtensionSessionStorageValue } from './pairing-identity'
+import type { ExtensionSessionStorageValue } from './pairing-keyring'
 import type { ExtensionSessionResponse } from '../../offscreen/session'
 import {
   WebsiteAuthenticatorResponseStatus,
@@ -42,7 +42,7 @@ import {
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
   type ExtensionSessionQueue,
 } from '../../offscreen/session-request-adapter'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 import {
   SESSION_INTERACTIVE_QUEUE_TIMEOUT_MS,
   ExtensionSessionLifecycle,
@@ -150,12 +150,12 @@ type LoginAccountsForOriginArgs = {
   grants: StoredExtensionPairingGrant[]
   origin: string
   query?: string
-  sendMessage?: typeof extensionPairingIdentity.sendSessionMessage
+  sendMessage?: typeof extensionPairingKeyring.sendSessionMessage
 }
 
 type LoginAccountAvailabilityForOriginArgs = LoginAccountsForOriginArgs & {
   queue: ExtensionSessionQueue
-  sendMessage?: typeof extensionPairingIdentity.sendSessionMessage
+  sendMessage?: typeof extensionPairingKeyring.sendSessionMessage
 }
 
 type LoginAccountAvailability =
@@ -179,8 +179,8 @@ type WebsiteLoginOptionsDependencies = {
   accountPickerAuthorizationCleanupPending: typeof accountPickerAuthorizationCleanupPending
   accountPickerAuthorizationGeneration: typeof accountPickerAuthorizationGeneration
   accountPickerAuthorizationIsCurrent: typeof accountPickerAuthorizationIsCurrent
-  availableWebsiteGrants: typeof extensionPairingIdentity.availableWebsiteGrants
-  passiveAvailableWebsiteGrants: typeof extensionPairingIdentity.passiveAvailableWebsiteGrants
+  availableWebsiteGrants: typeof extensionPairingKeyring.availableWebsiteGrants
+  passiveAvailableWebsiteGrants: typeof extensionPairingKeyring.passiveAvailableWebsiteGrants
   loginAccountsForOrigin: typeof accountPickerSessions.loginAccountsForOrigin
   loginAccountAvailabilityForOrigin: typeof accountPickerSessions.loginAccountAvailabilityForOrigin
   openCompanionLauncherBestEffort: typeof extensionSessionLifecycle.openCompanionLauncherBestEffort
@@ -222,12 +222,12 @@ class AccountPickerSessions {
       accountPickerAuthorizationGeneration,
       accountPickerAuthorizationIsCurrent,
       availableWebsiteGrants:
-        extensionPairingIdentity.availableWebsiteGrants.bind(
-          extensionPairingIdentity,
+        extensionPairingKeyring.availableWebsiteGrants.bind(
+          extensionPairingKeyring,
         ),
       passiveAvailableWebsiteGrants:
-        extensionPairingIdentity.passiveAvailableWebsiteGrants.bind(
-          extensionPairingIdentity,
+        extensionPairingKeyring.passiveAvailableWebsiteGrants.bind(
+          extensionPairingKeyring,
         ),
       loginAccountsForOrigin: accountPickerSessions.loginAccountsForOrigin.bind(
         accountPickerSessions,
@@ -346,7 +346,7 @@ class AccountPickerSessions {
 
   private async clearPersistedAccountPickers(): Promise<void> {
     const plan = this.persistedAccountPickerCleanupPlan(
-      await extensionPairingIdentity.getAllSessionStorage(),
+      await extensionPairingKeyring.getAllSessionStorage(),
     )
     await Promise.allSettled(
       plan.cancellations.map((delivery) =>
@@ -355,8 +355,8 @@ class AccountPickerSessions {
     )
     const removals = await Promise.allSettled(
       plan.storageKeys.map(
-        extensionPairingIdentity.removeSessionStorage.bind(
-          extensionPairingIdentity,
+        extensionPairingKeyring.removeSessionStorage.bind(
+          extensionPairingKeyring,
         ),
       ),
     )
@@ -465,16 +465,16 @@ class AccountPickerSessions {
     if (await accountPickerAuthorizationCleanupPending()) return false
     this.pendingAuthenticatorPickers.set(request.requestId, request)
     const nookTypedArgs0_0: Parameters<
-      typeof extensionPairingIdentity.setSessionStorage
+      typeof extensionPairingKeyring.setSessionStorage
     >[0] = {
       [this.authenticatorPickerStorageKey(request.requestId)]: request,
     }
-    await extensionPairingIdentity.setSessionStorage(nookTypedArgs0_0)
+    await extensionPairingKeyring.setSessionStorage(nookTypedArgs0_0)
     if (accountPickerAuthorizationIsCurrent(authorizationGeneration)) {
       return true
     }
     this.pendingAuthenticatorPickers.delete(request.requestId)
-    await extensionPairingIdentity.removeSessionStorage(
+    await extensionPairingKeyring.removeSessionStorage(
       this.authenticatorPickerStorageKey(request.requestId),
     )
     return false
@@ -482,14 +482,14 @@ class AccountPickerSessions {
 
   async removeAuthenticatorPicker(requestId: string): Promise<void> {
     this.pendingAuthenticatorPickers.delete(requestId)
-    await extensionPairingIdentity.removeSessionStorage(
+    await extensionPairingKeyring.removeSessionStorage(
       this.authenticatorPickerStorageKey(requestId),
     )
   }
 
   /** Every Fill 2FA code request kept for this browser session. */
   async storedAuthenticatorPickerIds(): Promise<string[]> {
-    const stored = await extensionPairingIdentity.getAllSessionStorage()
+    const stored = await extensionPairingKeyring.getAllSessionStorage()
     return Object.keys(stored)
       .filter((key) => key.startsWith(AUTHENTICATOR_PICKER_STORAGE_PREFIX))
       .map((key) => key.slice(AUTHENTICATOR_PICKER_STORAGE_PREFIX.length))
@@ -502,7 +502,7 @@ class AccountPickerSessions {
     if (!accountPickerAuthorizationIsCurrent(authorizationGeneration)) {
       return { kind: AuthenticatorPickerLoadKind.Unavailable }
     }
-    const cleanupStorage = await extensionPairingIdentity.getSessionStorage(
+    const cleanupStorage = await extensionPairingKeyring.getSessionStorage(
       ACCOUNT_PICKER_CLEANUP_STORAGE_KEY,
     )
     if (
@@ -518,7 +518,7 @@ class AccountPickerSessions {
     } else {
       const key = this.authenticatorPickerStorageKey(requestId)
       const storedEntry = Object.entries(
-        await extensionPairingIdentity.getSessionStorage(key),
+        await extensionPairingKeyring.getSessionStorage(key),
       ).find(([storedKey]) => storedKey === key)
       if (!storedEntry) {
         return { kind: AuthenticatorPickerLoadKind.Unavailable }
@@ -534,7 +534,7 @@ class AccountPickerSessions {
         decoded.kind === ConcreteDecoderResultKind.Rejected ||
         decoded.value.requestId !== requestId
       ) {
-        if (stored) await extensionPairingIdentity.removeSessionStorage(key)
+        if (stored) await extensionPairingKeyring.removeSessionStorage(key)
         return { kind: AuthenticatorPickerLoadKind.Unavailable }
       }
       if (!accountPickerAuthorizationIsCurrent(authorizationGeneration)) {
@@ -572,7 +572,7 @@ class AccountPickerSessions {
     const accounts: WebsiteAuthenticatorOption[] = []
     for (const grant of grants) {
       const nookTypedArgs0_1: Parameters<
-        typeof extensionPairingIdentity.sendSessionMessage
+        typeof extensionPairingKeyring.sendSessionMessage
       >[0] = {
         type: 'nook:extension-session-list-authenticators',
         payload: {
@@ -582,7 +582,7 @@ class AccountPickerSessions {
         },
       }
       const delivery =
-        await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_1)
+        await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_1)
       if (delivery.isErr()) return err(delivery.error)
       const response = delivery.value
       for (const account of this.sessionResponseAccounts(response)) {
@@ -621,27 +621,27 @@ class AccountPickerSessions {
     | { response: { ok: false; reason: string } }
   > {
     const nookTypedArgs0_3: Parameters<
-      typeof extensionPairingIdentity.isAuthorizedWebsiteSender
+      typeof extensionPairingKeyring.isAuthorizedWebsiteSender
     >[0] = {
       sender,
       origin,
     }
-    if (!extensionPairingIdentity.isAuthorizedWebsiteSender(nookTypedArgs0_3)) {
+    if (!extensionPairingKeyring.isAuthorizedWebsiteSender(nookTypedArgs0_3)) {
       return { response: { ok: false, reason: reasons.forbidden } }
     }
-    const grant = (await extensionPairingIdentity.passwordPairingGrants()).find(
+    const grant = (await extensionPairingKeyring.passwordPairingGrants()).find(
       (candidate) => candidate.vaultStoreId === vaultStoreId,
     )
     if (!grant) return { response: { ok: false, reason: reasons.missing } }
     const queueExpiresAt = Date.now() + SESSION_INTERACTIVE_QUEUE_TIMEOUT_MS
     const nookTypedArgs0_4: Parameters<
-      typeof extensionPairingIdentity.sendSessionMessage
+      typeof extensionPairingKeyring.sendSessionMessage
     >[0] = {
       type: 'nook:extension-session-status',
       payload: { queue: extensionSessionInteractiveDeadline(queueExpiresAt) },
     }
     const delivery =
-      await extensionPairingIdentity.sendSessionMessage(nookTypedArgs0_4)
+      await extensionPairingKeyring.sendSessionMessage(nookTypedArgs0_4)
     if (delivery.isErr()) return { response: delivery.error.response }
     const status = delivery.value
     if (!extensionSessionLifecycle.isUnlockedSessionStatus(status)) {
@@ -655,8 +655,8 @@ class AccountPickerSessions {
     origin,
     query = '',
     queue,
-    sendMessage = extensionPairingIdentity.sendSessionMessage.bind(
-      extensionPairingIdentity,
+    sendMessage = extensionPairingKeyring.sendSessionMessage.bind(
+      extensionPairingKeyring,
     ),
     failClosed,
   }: LoginAccountListForOriginArgs): Promise<LoginAccountAvailability> {
@@ -665,7 +665,7 @@ class AccountPickerSessions {
     const needle = query.trim().toLowerCase()
     for (const grant of grants) {
       const request: Parameters<
-        typeof extensionPairingIdentity.sendSessionMessage
+        typeof extensionPairingKeyring.sendSessionMessage
       >[0] = {
         type: 'nook:extension-session-list-logins',
         payload: {
@@ -747,8 +747,8 @@ class AccountPickerSessions {
     grants,
     origin,
     query = '',
-    sendMessage = extensionPairingIdentity.sendSessionMessage.bind(
-      extensionPairingIdentity,
+    sendMessage = extensionPairingKeyring.sendSessionMessage.bind(
+      extensionPairingKeyring,
     ),
   }: LoginAccountsForOriginArgs): Promise<WebsiteLoginAccountOption[]> {
     const request: LoginAccountListForOriginArgs = {
@@ -782,7 +782,7 @@ class AccountPickerSessions {
       return { ok: false, reason: 'login-options-unavailable' }
     }
     const nookTypedArgs0_6: Parameters<
-      typeof extensionPairingIdentity.availableWebsiteGrants
+      typeof extensionPairingKeyring.availableWebsiteGrants
     >[0] = {
       origin: message.payload.origin,
       sender,
@@ -888,16 +888,16 @@ class AccountPickerSessions {
     if (await accountPickerAuthorizationCleanupPending()) return false
     this.pendingLoginPickers.set(request.requestId, request)
     const nookTypedArgs0_7: Parameters<
-      typeof extensionPairingIdentity.setSessionStorage
+      typeof extensionPairingKeyring.setSessionStorage
     >[0] = {
       [this.loginPickerStorageKey(request.requestId)]: request,
     }
-    await extensionPairingIdentity.setSessionStorage(nookTypedArgs0_7)
+    await extensionPairingKeyring.setSessionStorage(nookTypedArgs0_7)
     if (accountPickerAuthorizationIsCurrent(authorizationGeneration)) {
       return true
     }
     this.pendingLoginPickers.delete(request.requestId)
-    await extensionPairingIdentity.removeSessionStorage(
+    await extensionPairingKeyring.removeSessionStorage(
       this.loginPickerStorageKey(request.requestId),
     )
     return false
@@ -905,7 +905,7 @@ class AccountPickerSessions {
 
   async removeLoginPicker(requestId: string): Promise<void> {
     this.pendingLoginPickers.delete(requestId)
-    await extensionPairingIdentity.removeSessionStorage(
+    await extensionPairingKeyring.removeSessionStorage(
       this.loginPickerStorageKey(requestId),
     )
   }
@@ -915,7 +915,7 @@ class AccountPickerSessions {
     if (!accountPickerAuthorizationIsCurrent(authorizationGeneration)) {
       return { kind: LoginPickerLoadKind.Unavailable }
     }
-    const cleanupStorage = await extensionPairingIdentity.getSessionStorage(
+    const cleanupStorage = await extensionPairingKeyring.getSessionStorage(
       ACCOUNT_PICKER_CLEANUP_STORAGE_KEY,
     )
     if (
@@ -931,7 +931,7 @@ class AccountPickerSessions {
     } else {
       const key = this.loginPickerStorageKey(requestId)
       const storedEntry = Object.entries(
-        await extensionPairingIdentity.getSessionStorage(key),
+        await extensionPairingKeyring.getSessionStorage(key),
       ).find(([storedKey]) => storedKey === key)
       if (!storedEntry) {
         return { kind: LoginPickerLoadKind.Unavailable }
@@ -947,7 +947,7 @@ class AccountPickerSessions {
         decoded.kind === ConcreteDecoderResultKind.Rejected ||
         decoded.value.requestId !== requestId
       ) {
-        if (stored) await extensionPairingIdentity.removeSessionStorage(key)
+        if (stored) await extensionPairingKeyring.removeSessionStorage(key)
         return { kind: LoginPickerLoadKind.Unavailable }
       }
       if (!accountPickerAuthorizationIsCurrent(authorizationGeneration)) {

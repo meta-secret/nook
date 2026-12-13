@@ -56,8 +56,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum BitwardenImportError {
-    #[error("Bitwarden returned invalid JSON: {0}")]
-    InvalidJson(#[from] serde_json::Error),
+    #[error("Bitwarden returned invalid JSON.")]
+    InvalidJson,
     #[error("This is not a Bitwarden JSON export: the items list is missing.")]
     InvalidResponse,
     #[error("This password-protected Bitwarden export requires its export password.")]
@@ -117,7 +117,8 @@ pub struct BitwardenExport<'a> {
 }
 impl BitwardenExport<'_> {
     pub fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
-        let header: BitwardenExportHeader = serde_json::from_str(self.json)?;
+        let header: BitwardenExportHeader =
+            serde_json::from_str(self.json).map_err(|_| BitwardenImportError::InvalidJson)?;
         if matches!(
             header.encrypted.encryption(),
             BitwardenEncryption::Plaintext
@@ -144,6 +145,7 @@ impl BitwardenImportError {
 mod tests {
     use super::{BitwardenExport, BitwardenExportAccess, BitwardenImportError};
     use crate::{SecretValue, SecureNoteSecret};
+    use std::error::Error as _;
 
     #[test]
     fn dispatch_preserves_boolean_interpretation_and_restricted_precedence() -> anyhow::Result<()> {
@@ -322,6 +324,23 @@ mod tests {
         assert_eq!(login.username, "");
         assert_eq!(login.password, "pw");
         Ok(())
+    }
+
+    #[test]
+    fn invalid_encryption_metadata_never_echoes_imported_values() {
+        let Err(error) = (BitwardenExport {
+            json: r#"{"encrypted":true,"passwordProtected":true,"kdfType":"sensitive-token"}"#,
+            password: BitwardenExportAccess::WithoutPassword,
+        })
+        .plan() else {
+            panic!("invalid KDF metadata must be rejected");
+        };
+        assert!(matches!(
+            error,
+            BitwardenImportError::InvalidEncryptedExport(_)
+        ));
+        assert!(!format!("{error:?} {error}").contains("sensitive-token"));
+        assert!(error.source().is_none());
     }
 
     #[test]

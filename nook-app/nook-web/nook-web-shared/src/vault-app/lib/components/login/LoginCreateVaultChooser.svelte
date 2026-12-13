@@ -104,11 +104,11 @@
     ...(onCompleteSentinelGenesisDelivery && { onCompleteSentinelGenesisDelivery }),
   });
 
-  type JoinIdentityProps = Partial<
+  type JoinKeyringProps = Partial<
     Pick<ComponentProps<typeof LoginExistingKeyringPaths>, "onUseEnrollmentCode">
   >;
-  const joinIdentityProps = $derived.by(() => {
-    const props: JoinIdentityProps = {};
+  const joinKeyringProps = $derived.by(() => {
+    const props: JoinKeyringProps = {};
     // Sentinel apps join through their own invitation ceremony.
     if (onUseEnrollmentCode && appKind !== VaultApplication.Sentinel)
       props.onUseEnrollmentCode = onUseEnrollmentCode;
@@ -431,7 +431,7 @@
         {isVerifying}
         onCreate={onCreateDeviceVault}
         {onConnectStorage}
-        {...joinIdentityProps}
+        {...joinKeyringProps}
       />
     {:else}
       {@render dashboardUtilities()}
@@ -609,7 +609,7 @@
             {isVerifying}
             restoreDescription={keyringRecoveryDescription}
             {onConnectStorage}
-            {...joinIdentityProps}
+            {...joinKeyringProps}
           />
         {/if}
 

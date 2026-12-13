@@ -3,7 +3,7 @@
 use super::queue::QueueDisposition;
 use crate::{
     AuthorizedExtensionGrant, ExtensionEventLogRecord, ExtensionGrantAuthority,
-    GrantAuthorityResponseJson, PairingVaultId, StoreId,
+    GrantAuthorityResponseJson, StoreId,
 };
 use nook_auth2::{AppId, DevicePublicKey, DeviceSigningPublicKey};
 use serde::{Deserialize, Serialize};
@@ -156,7 +156,7 @@ impl From<ExtensionGrantAuthority> for ExtensionVaultEventLogGrantDecision {
 #[serde(deny_unknown_fields)]
 pub struct ExtensionVaultEventLogGrantDecodeRequest {
     pub authority_response: GrantAuthorityResponseJson,
-    pub vault_store_id: PairingVaultId,
+    pub vault_store_id: StoreId,
 }
 
 impl ExtensionVaultEventLogGrantDecodeRequest {
@@ -171,7 +171,6 @@ impl ExtensionVaultEventLogGrantDecodeRequest {
 mod tests {
     use super::*;
     use crate::{ExtensionSessionRequest, ExtensionSessionRequestValidation};
-    use anyhow::Error;
     use nook_auth2::AppKey;
 
     #[test]
@@ -246,10 +245,8 @@ mod tests {
                             &SecretId::parse("secret_abcdefghijk")?,
                             SecretType::Passkey,
                             "-----BEGIN AGE ENCRYPTED FILE-----\nfixture-ciphertext\n-----END AGE ENCRYPTED FILE-----",
-                            SecretFingerprint::parse("credential-fingerprint")
-                                .map_err(Error::msg)?,
-                            SecretFingerprint::parse("encrypted-revision-fingerprint")
-                                .map_err(Error::msg)?,
+                            SecretFingerprint::parse("credential-fingerprint")?,
+                            SecretFingerprint::parse("encrypted-revision-fingerprint")?,
                         ),
                     }],
                 },
@@ -260,7 +257,7 @@ mod tests {
                 vault_store_id: store_id,
                 event_log_records: vec![ExtensionEventLogRecord {
                     event_id: event.id()?.as_str().to_owned(),
-                    event: event.into(),
+                    event: event.try_into()?,
                 }],
             })
         }

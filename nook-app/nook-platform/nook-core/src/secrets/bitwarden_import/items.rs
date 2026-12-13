@@ -13,38 +13,53 @@ use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
 use identity::BitwardenIdentityPayload;
 use passkeys::BitwardenPasskeys;
-use serde::de::{self, Visitor};
-use serde::{Deserialize, Deserializer};
-use std::fmt;
+use serde::Deserialize;
 use std::mem;
 use std::ops::Deref;
-#[derive(Debug, Default)]
-struct BitwardenText(String);
-// Bitwarden owns null/missing text in its foreign export schema.
-impl<'de> Deserialize<'de> for BitwardenText {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct TextVisitor;
-        impl Visitor<'_> for TextVisitor {
-            type Value = BitwardenText;
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("Bitwarden text or null")
-            }
-            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-                Ok(BitwardenText::default())
-            }
-            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                Ok(BitwardenText(value.to_owned()))
-            }
-            fn visit_string<E: de::Error>(self, value: String) -> Result<Self::Value, E> {
-                Ok(BitwardenText(value))
-            }
+// Bitwarden encodes missing text as null or omits the field entirely.
+// There is no discriminator in this foreign scalar.
+#[derive(Default, Deserialize, zeroize::ZeroizeOnDrop)]
+#[serde(untagged)]
+enum BitwardenText {
+    Text(String),
+    #[default]
+    Empty,
+}
+
+impl From<BitwardenText> for String {
+    fn from(mut value: BitwardenText) -> Self {
+        match &mut value {
+            BitwardenText::Text(text) => mem::take(text),
+            BitwardenText::Empty => Self::new(),
         }
-        deserializer.deserialize_any(TextVisitor)
     }
 }
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(from = "u8")]
+enum BitwardenItemKind {
+    Login,
+    Note,
+    Card,
+    Identity,
+    Unsupported,
+}
+
+impl From<u8> for BitwardenItemKind {
+    fn from(code: u8) -> Self {
+        match code {
+            1 => Self::Login,
+            2 => Self::Note,
+            3 => Self::Card,
+            4 => Self::Identity,
+            _ => Self::Unsupported,
+        }
+    }
+}
+
 // These alternatives describe foreign Bitwarden payload declarations, before
 // item conversion classifies unsupported and incomplete exported records.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum BitwardenLoginPayload {
     Login(BitwardenLogin),
@@ -55,7 +70,7 @@ impl Default for BitwardenLoginPayload {
         Self::Undeclared(())
     }
 }
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum BitwardenCardPayload {
     Card(BitwardenCard),
@@ -80,14 +95,17 @@ impl Default for BitwardenItemsDeclaration {
 impl Deref for BitwardenText {
     type Target = str;
     fn deref(&self) -> &str {
-        &self.0
+        match self {
+            Self::Text(text) => text,
+            Self::Empty => "",
+        }
     }
 }
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BitwardenItem {
     #[serde(rename = "type")]
-    item_type: u8,
+    item_type: BitwardenItemKind,
     #[serde(default)]
     name: BitwardenText,
     #[serde(default)]
@@ -102,7 +120,7 @@ struct BitwardenItem {
     identity: BitwardenIdentityPayload,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BitwardenCard {
     #[serde(default)]
@@ -119,7 +137,7 @@ struct BitwardenCard {
     code: BitwardenText,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct BitwardenLogin {
     #[serde(default)]
     username: BitwardenText,
@@ -133,7 +151,7 @@ struct BitwardenLogin {
     passkeys: BitwardenPasskeys,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct BitwardenField {
     #[serde(default)]
     name: BitwardenText,
@@ -141,7 +159,7 @@ struct BitwardenField {
     value: BitwardenText,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct BitwardenUri {
     #[serde(default)]
     uri: BitwardenText,
@@ -158,7 +176,8 @@ pub(super) struct BitwardenItems {
 }
 impl BitwardenItems {
     pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
-        let wire: BitwardenItemsWire = serde_json::from_str(json)?;
+        let wire: BitwardenItemsWire =
+            serde_json::from_str(json).map_err(|_| BitwardenImportError::InvalidJson)?;
         Ok(Self {
             items: match wire.items {
                 BitwardenItemsDeclaration::Items(items) => items,
@@ -193,7 +212,9 @@ impl BitwardenItems {
 }
 impl BitwardenItem {
     fn take_passkeys(&mut self) -> passkeys::ConvertedCredentials {
-        let (1, BitwardenLoginPayload::Login(login)) = (self.item_type, &mut self.login) else {
+        let (BitwardenItemKind::Login, BitwardenLoginPayload::Login(login)) =
+            (self.item_type, &mut self.login)
+        else {
             return passkeys::ConvertedCredentials::default();
         };
         let mut credentials = mem::take(&mut login.passkeys).convert(&login.username);
@@ -206,7 +227,7 @@ impl BitwardenItem {
             || !self.notes.trim().is_empty()
             || self.fields.iter().any(|field| !field.value.trim().is_empty())
             || !login.username.trim().is_empty() && !credentials.records.iter().any(|value| {
-                matches!(value, SecretValue::Passkey(key) if key.user_name == login.username.0)
+                matches!(value, SecretValue::Passkey(key) if key.user_name == *login.username)
             });
         credentials
     }
@@ -235,7 +256,7 @@ impl BitwardenItem {
         {
             metadata.push(name);
         }
-        metadata.push(("totp".to_owned(), login.totp.0));
+        metadata.push(("totp".to_owned(), String::from(login.totp)));
         metadata.extend(
             uris.into_iter()
                 .skip(1)
@@ -248,13 +269,13 @@ impl BitwardenItem {
             }
             .metadata(),
         );
-        let mut notes = self.notes.0;
+        let mut notes = String::from(self.notes);
         BitwardenNotes { notes: &mut notes }.append(metadata);
 
         ImportItemDisposition::Imported(SecretValue::Login(LoginSecret {
             website_url: website_url.trim().to_owned(),
-            username: login.username.0,
-            password: login.password.0,
+            username: String::from(login.username),
+            password: String::from(login.password),
             notes,
         }))
     }
@@ -264,13 +285,13 @@ impl BitwardenItem {
         let BitwardenCardPayload::Card(card) = self.card else {
             return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
         };
-        let mut notes = self.notes.0;
+        let mut notes = zeroize::Zeroizing::new(String::from(self.notes));
         let mut metadata = BitwardenFields {
             fields: self.fields,
         }
         .metadata();
         if !card.brand.trim().is_empty() {
-            metadata.insert(0, ("brand".to_owned(), card.brand.0));
+            metadata.insert(0, ("brand".to_owned(), String::from(card.brand)));
         }
         BitwardenNotes { notes: &mut notes }.append(metadata);
         CreditCardSecret::from_fields(CreditCardFields {
@@ -291,9 +312,9 @@ impl BitwardenItem {
 impl BitwardenItem {
     fn convert(self) -> ImportItemDisposition {
         match self.item_type {
-            1 => self.login(),
-            2 => {
-                let mut notes = self.notes.0;
+            BitwardenItemKind::Login => self.login(),
+            BitwardenItemKind::Note => {
+                let mut notes = String::from(self.notes);
                 BitwardenNotes { notes: &mut notes }.append(
                     BitwardenFields {
                         fields: self.fields,
@@ -305,9 +326,11 @@ impl BitwardenItem {
                     note: notes,
                 }))
             }
-            3 => self.card(),
-            4 => self.identity.disposition(&self.name),
-            _ => ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind),
+            BitwardenItemKind::Card => self.card(),
+            BitwardenItemKind::Identity => self.identity.disposition(&self.name),
+            BitwardenItemKind::Unsupported => {
+                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
+            }
         }
     }
 }
@@ -326,7 +349,7 @@ impl BitwardenFields {
                 } else {
                     format!("field.{name}")
                 };
-                (key, field.value.0)
+                (key, String::from(field.value))
             })
             .collect()
     }
@@ -351,9 +374,12 @@ mod tests {
 
     #[test]
     fn nullable_text_preserves_exact_strings_and_rejects_other_shapes() -> anyhow::Result<()> {
-        assert_eq!(serde_json::from_str::<BitwardenText>("null")?.0, "");
         assert_eq!(
-            serde_json::from_str::<BitwardenText>(r#""  sécret 🔑  ""#)?.0,
+            String::from(serde_json::from_str::<BitwardenText>("null")?),
+            ""
+        );
+        assert_eq!(
+            String::from(serde_json::from_str::<BitwardenText>(r#""  sécret 🔑  ""#)?),
             "  sécret 🔑  "
         );
         for json in ["false", "42", "[]", "{}"] {

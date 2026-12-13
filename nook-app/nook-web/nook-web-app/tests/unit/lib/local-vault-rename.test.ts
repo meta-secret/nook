@@ -161,7 +161,7 @@ describe('selectVaultForUnlock', () => {
     unlockPresentationRefresh.mockResolvedValue(ok())
   })
 
-  test('prepares the selected vault without protected provider or identity access', async () => {
+  test('prepares the selected vault without protected provider or keyring access', async () => {
     const syncActiveVaultStoreIdToAuth = vi.fn(async () =>
       ok(ActiveVaultAuthSyncOutcome.Synchronized),
     )

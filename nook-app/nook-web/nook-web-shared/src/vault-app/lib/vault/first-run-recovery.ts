@@ -1,21 +1,21 @@
 import { err, ok, type Result } from "neverthrow";
 import type {
-  IdentityRecoveryPassphraseView,
+  KeyringRecoveryPassphraseView,
   NookRecoveryWordsCheck,
 } from "$app-wasm";
-import { IdentityDirectoryLoader } from "$lib/components/identities/identity-directory-loader.svelte";
+import { KeyringDirectoryLoader } from "$lib/components/keyrings/keyring-directory-loader.svelte";
 import {
   FirstRunJoinKind,
   KeyringRecoveryKind,
-  type IdentityJoinIntent,
-} from "$lib/vault/identity-join-wait";
+  type KeyringJoinIntent,
+} from "$lib/vault/keyring-join-wait";
 import {
-  IdentityManagerCalls,
-  IdentityPlanFailure,
-  IdentityPlanFailureKind,
+  KeyringManagerCalls,
+  KeyringPlanFailure,
+  KeyringPlanFailureKind,
   type ManagerCall,
-  type IdentityActionScope,
-} from "$lib/vault/identity-plan-actions";
+  type KeyringActionScope,
+} from "$lib/vault/keyring-plan-actions";
 import {
   RecoveryWordsOutcomeKind,
   recoveryWordsOutcome,
@@ -25,7 +25,7 @@ import { I18N_KEYS } from "../../../generated/i18n-keys";
 
 /** Named values required by `FirstRunRecovery.recover`. */
 export type FirstRunRecoveryAttempt = {
-  readonly join: IdentityJoinIntent;
+  readonly join: KeyringJoinIntent;
   /** The recovery passphrase picked by its label. */
   readonly recoveryId: string;
   readonly words: string;
@@ -62,26 +62,26 @@ type RecoveryKey =
  * is written for them.
  */
 export class FirstRunRecovery {
-  constructor(private readonly scope: IdentityActionScope) {}
+  constructor(private readonly scope: KeyringActionScope) {}
 
   /** The keyring's recovery passphrases, by label, from its log at the
    * provider. */
   async passphrases(
-    join: IdentityJoinIntent,
+    join: KeyringJoinIntent,
   ): Promise<
-    Result<readonly IdentityRecoveryPassphraseView[], IdentityPlanFailure>
+    Result<readonly KeyringRecoveryPassphraseView[], KeyringPlanFailure>
   > {
-    const call: ManagerCall<readonly IdentityRecoveryPassphraseView[]> = {
-      failure: new IdentityPlanFailure(IdentityPlanFailureKind.RecoveryRead),
+    const call: ManagerCall<readonly KeyringRecoveryPassphraseView[]> = {
+      failure: new KeyringPlanFailure(KeyringPlanFailureKind.RecoveryRead),
       run: async (manager) =>
         (
           await manager.recovery_passphrases_at_source(
             join.source,
-            join.identityId,
+            join.keyringId,
           )
         ).passphrases,
     };
-    return new IdentityManagerCalls(this.scope).run(call);
+    return new KeyringManagerCalls(this.scope).run(call);
   }
 
   /** Join with the typed words. Accepted, the keyring is set up here and
@@ -92,17 +92,17 @@ export class FirstRunRecovery {
     words,
     connect,
   }: FirstRunRecoveryAttempt): Promise<
-    Result<RecoveryWordsOutcome, IdentityPlanFailure>
+    Result<RecoveryWordsOutcome, KeyringPlanFailure>
   > {
     const vault = this.scope.vault;
-    const failure = new IdentityPlanFailure(IdentityPlanFailureKind.Recover);
+    const failure = new KeyringPlanFailure(KeyringPlanFailureKind.Recover);
     if (!vault.deviceProtectionReady)
       return err(failure.because(I18N_KEYS.ErrorsIdentityJoinPasskeyLocked));
     const call: ManagerCall<RecoveryKey> = {
       failure,
       run: async (manager) => {
-        const start = await manager.begin_identity_join(
-          join.identityId,
+        const start = await manager.begin_keyring_join(
+          join.keyringId,
           join.label,
         );
         switch (start) {
@@ -110,20 +110,20 @@ export class FirstRunRecovery {
             if (!this.scope.current()) throw failure;
             return {
               kind: RecoveryKeyKind.Checked,
-              check: await manager.recover_identity_with_passphrase(
+              check: await manager.recover_keyring_with_passphrase(
                 join.source,
-                join.identityId,
+                join.keyringId,
                 recoveryId,
                 words,
               ),
             };
           case "new-key-staged":
-            manager.cancel_local_identity_creation();
+            manager.cancel_local_keyring_creation();
             return { kind: RecoveryKeyKind.InUse };
         }
       },
     };
-    const ran = await new IdentityManagerCalls(this.scope).run(call);
+    const ran = await new KeyringManagerCalls(this.scope).run(call);
     if (ran.isErr()) return err(ran.error);
     switch (ran.value.kind) {
       case RecoveryKeyKind.InUse:
@@ -144,7 +144,7 @@ export class FirstRunRecovery {
       RecoveryJoin,
       RecoveryWordsOutcome,
     ]
-  ): Promise<Result<RecoveryWordsOutcome, IdentityPlanFailure>> {
+  ): Promise<Result<RecoveryWordsOutcome, KeyringPlanFailure>> {
     switch (outcome.kind) {
       case RecoveryWordsOutcomeKind.Refused:
         return ok(outcome);
@@ -156,9 +156,9 @@ export class FirstRunRecovery {
       await connect();
       return ok(outcome);
     }
-    await new IdentityDirectoryLoader(vault).reload();
+    await new KeyringDirectoryLoader(vault).reload();
     if (!this.scope.current()) return ok(outcome);
-    const loaded = await vault.identityControl.followInviteJoin(join.label);
+    const loaded = await vault.keyringControl.followInviteJoin(join.label);
     if (!this.scope.current()) return ok(outcome);
     vault.firstRunJoin = { kind: FirstRunJoinKind.None };
     vault.keyringRecovery = { kind: KeyringRecoveryKind.None };

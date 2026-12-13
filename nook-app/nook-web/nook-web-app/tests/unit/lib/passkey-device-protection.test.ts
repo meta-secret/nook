@@ -42,6 +42,7 @@ describe('passkey failure presentation', () => {
     ['unlock', I18N_KEYS.DeviceProtectionPasskeyUnlockFailed],
     ['recover', I18N_KEYS.DeviceProtectionPasskeyUseFailed],
     ['protectInvited', I18N_KEYS.DeviceProtectionPasskeyUseFailed],
+    ['protectSeparate', I18N_KEYS.DeviceProtectionPasskeyUseFailed],
   ] as const)(
     'ignores marker text in a foreign %s failure',
     async (operation, key) => {
@@ -61,6 +62,10 @@ describe('passkey failure presentation', () => {
         vi.spyOn(
           manager,
           'setup_invited_device_with_passkey',
+        ).mockRejectedValue(spoof)
+        vi.spyOn(
+          manager,
+          'protect_separate_keyring_with_passkey',
         ).mockRejectedValue(spoof)
         const result = await new PasskeyDeviceProtection(manager)[operation]()
         const rejection = result._unsafeUnwrapErr()
@@ -105,22 +110,20 @@ describe('passkey failure presentation', () => {
   )
 
   it.each(['prfUnavailable', 'unavailable'] as const)(
-    'offers a PIN for %s only during setup or recovery',
+    'keeps passkey protection required for %s throughout setup, recovery and unlock',
     (detail) => {
       const failure: NookFailure = {
         kind: 'refusal',
         detail: { kind: 'passkey', detail },
       }
-      for (const action of ['create', 'recover'] as const) {
+      for (const action of ['create', 'recover', 'unlock'] as const) {
         const input: PasskeyCeremonyDiagnostic = { action, failure }
-        expect(new PasskeyCeremonyFailure(input).disposition).toBe('offerPin')
+        const refusal = new PasskeyCeremonyFailure(input)
+        expect(refusal.disposition).toBe('unchanged')
+        expect(refusal.translationKey).toBe(
+          I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
+        )
       }
-      const input: PasskeyCeremonyDiagnostic = { action: 'unlock', failure }
-      const unlock = new PasskeyCeremonyFailure(input)
-      expect(unlock.disposition).toBe('unchanged')
-      expect(unlock.translationKey).toBe(
-        I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
-      )
     },
   )
 })

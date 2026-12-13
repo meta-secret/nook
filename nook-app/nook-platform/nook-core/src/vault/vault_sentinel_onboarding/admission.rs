@@ -1,7 +1,7 @@
 //! Signed-share admission followed by provider snapshot decryption.
 use super::{AcceptedSentinelOnboarding, OnboardingDelivery, SentinelOnboardingPackage};
 use crate::{
-    ActiveVaultScope, AuthProvidersSnapshot, CheckedSentinelGenesisDelivery, DeviceIdentity,
+    ActiveVaultScope, AppKey, AuthProvidersSnapshot, CheckedSentinelGenesisDelivery,
     MultiDeviceError, ProviderVaultScope, SentinelGenesisDeliveryRecipient, StorageProvider,
     StoredSecretRecord,
 };
@@ -24,7 +24,7 @@ use crate::{
 /// ```
 pub struct SentinelOnboardingRecipient<'a> {
     pub package: &'a SentinelOnboardingPackage,
-    pub identity: &'a DeviceIdentity,
+    pub identity: &'a AppKey,
 }
 struct CheckedOnboardingRecipient<'a> {
     recipient: SentinelOnboardingRecipient<'a>,
@@ -86,7 +86,7 @@ impl CheckedOnboardingRecipient<'_> {
 mod tests {
     use super::super::tests::OnboardingFixture;
     use super::SentinelOnboardingRecipient;
-    use crate::{DeviceIdentity, MultiDeviceError};
+    use crate::{AppKey, MultiDeviceError};
     use std::ptr;
 
     #[test]
@@ -97,7 +97,7 @@ mod tests {
             .delivery
             .encryption_public_key
             .seal_bytes(b"not-json")?;
-        let stranger = DeviceIdentity::generate()?;
+        let stranger = AppKey::generate()?;
         assert!(matches!(
             SentinelOnboardingRecipient {
                 package: &package,

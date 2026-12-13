@@ -7,7 +7,7 @@ use super::{
     VaultRegistry,
 };
 use crate::storage::event_db::STORE_PROJECTIONS;
-use crate::storage::identity_log::STORE_EVENTS;
+use crate::storage::keyring_log::STORE_EVENTS;
 use crate::{NookDatabase, NookError};
 use nook_core::{ActiveVaultScope, StoreId};
 use rexie::{Rexie, Store, Transaction, TransactionMode};
@@ -90,8 +90,7 @@ impl MembershipTransaction {
         let active = self.read(ACTIVE_VAULT_KEY).await?;
         let mut registry: VaultRegistry = match self.read(VAULT_REGISTRY_KEY).await? {
             StoredStringRecord::MissingKey => VaultRegistry::default(),
-            StoredStringRecord::Stored(raw) => serde_json::from_str(&raw)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            StoredStringRecord::Stored(raw) => VaultRegistry::decode(&raw)?,
         };
         let mut changed = false;
         for removed_id in removed {
@@ -195,7 +194,7 @@ mod tests {
             NookDatabase::idb_get_string(&key).await?,
             StoredStringRecord::Stored(_)
         ));
-        let registry = serde_json::json!({"vaults": [{"store_id": owned.as_str()}, {"store_id": other.as_str()}]}).to_string();
+        let registry = serde_json::json!({"vaults": [{"store_id": owned.as_str(), "label":"Personal"}, {"store_id": other.as_str(), "label":"Work"}]}).to_string();
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: VAULT_REGISTRY_KEY,
             value: &registry,

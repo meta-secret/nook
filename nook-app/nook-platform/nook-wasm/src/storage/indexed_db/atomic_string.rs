@@ -1,7 +1,7 @@
 //! Guarded string updates run inside one database transaction.
 use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
-use crate::IdentityDbLocalKeyringEntryForAppIdFromStore;
-use crate::storage::identity_record::StoredIdentityProtection;
+use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
+use crate::storage::keyring::StoredKeyringProtection;
 use crate::{NookDatabase, NookError};
 use nook_core::AppId;
 
@@ -10,8 +10,8 @@ pub(crate) struct IndexedDbUpdate<'a, F> {
     pub(crate) guard: StringUpdateGuard<'a>,
     pub(crate) update: F,
 }
-/// Named values required by `NookDatabase::guarded_keyring_entry`.
-pub(crate) struct GuardedKeyringEntryRequest<'a> {
+/// Named values required by `NookDatabase::guarded_local_key_entry`.
+pub(crate) struct GuardedLocalKeyEntryRequest<'a> {
     pub(crate) store: &'a rexie::Store,
     pub(crate) guard: StringUpdateGuard<'a>,
 }
@@ -29,18 +29,18 @@ pub(crate) enum StringUpdateResult {
 }
 
 impl NookDatabase {
-    async fn guarded_keyring_entry(
-        request: GuardedKeyringEntryRequest<'_>,
+    async fn guarded_local_key_entry(
+        request: GuardedLocalKeyEntryRequest<'_>,
     ) -> Result<StringUpdateResult, NookError> {
-        let GuardedKeyringEntryRequest { store, guard } = request;
+        let GuardedLocalKeyEntryRequest { store, guard } = request;
         let (wrapped, expected) = match guard {
             StringUpdateGuard::Unconditional => return Ok(StringUpdateResult::Applied),
             StringUpdateGuard::WrappedCredentialFingerprint(expected) => {
-                match NookDatabase::selected_local_keyring_entry_for_store(store).await? {
-                    StoredIdentityProtection::Protected(entry) => {
+                match NookDatabase::selected_local_key_entry_for_store(store).await? {
+                    StoredKeyringProtection::Protected(entry) => {
                         (entry.wrapped_app_key().clone(), expected)
                     }
-                    StoredIdentityProtection::Unprotected => {
+                    StoredKeyringProtection::Unprotected => {
                         return Ok(StringUpdateResult::GuardRejected);
                     }
                 }
@@ -48,18 +48,18 @@ impl NookDatabase {
             StringUpdateGuard::AppWrappedCredentialFingerprint { app_id, expected } => {
                 let app_id =
                     AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-                match NookDatabase::local_keyring_entry_for_app_id_from_store(
-                    IdentityDbLocalKeyringEntryForAppIdFromStore {
+                match NookDatabase::local_key_entry_for_app_id_from_store(
+                    KeyringDbLocalKeyEntryForAppIdFromStore {
                         store,
                         app_id: &app_id,
                     },
                 )
                 .await?
                 {
-                    StoredIdentityProtection::Protected(entry) => {
+                    StoredKeyringProtection::Protected(entry) => {
                         (entry.wrapped_app_key().clone(), expected)
                     }
-                    StoredIdentityProtection::Unprotected => {
+                    StoredKeyringProtection::Unprotected => {
                         return Ok(StringUpdateResult::GuardRejected);
                     }
                 }
@@ -84,6 +84,7 @@ impl NookDatabase {
         F: FnOnce(StoredStringRecord) -> Result<String, NookError>,
     {
         let IndexedDbUpdate { key, guard, update } = request;
+        Self::check_vault_key(key)?;
         let rexie = NookDatabase::open_nook_database().await?;
         // IndexedDB serializes read-write transactions that overlap one object
         // store. Keeping both operations in this transaction prevents two tabs
@@ -96,7 +97,7 @@ impl NookDatabase {
         let store = transaction.store("vault").map_err(|error| {
             NookError::IndexedDb(format!("Atomic string update store error: {error:?}"))
         })?;
-        let authorization = NookDatabase::guarded_keyring_entry(GuardedKeyringEntryRequest {
+        let authorization = NookDatabase::guarded_local_key_entry(GuardedLocalKeyEntryRequest {
             store: &store,
             guard,
         })
@@ -126,9 +127,13 @@ impl NookDatabase {
             .map_err(|error| {
                 NookError::IndexedDb(format!("Atomic string update write error: {error:?}"))
             })?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Atomic string update completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Atomic string update completion error: {error:?}"))
+            })?;
         Ok(StringUpdateResult::Applied)
     }
 }
@@ -145,7 +150,7 @@ mod tests {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::idb_update_string(IndexedDbUpdate {
-                key: "current",
+                key: "device_access_profile",
                 guard: StringUpdateGuard::Unconditional,
                 update: |value| match value {
                     StoredStringRecord::Stored(raw) => Ok(format!("{raw}-updated")),
@@ -156,12 +161,12 @@ mod tests {
             StringUpdateResult::Applied
         );
         assert_eq!(
-            NookDatabase::idb_get_string("current").await?,
+            NookDatabase::idb_get_string("device_access_profile").await?,
             StoredStringRecord::Stored(("-updated").to_owned())
         );
 
         let bad_guard = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: "guarded",
+            key: "device_access_profile:0123456789abcdef",
             guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                 app_id: "not-an-app-id",
                 expected: "fingerprint",

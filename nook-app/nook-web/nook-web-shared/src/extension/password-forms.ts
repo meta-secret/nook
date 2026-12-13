@@ -508,9 +508,6 @@ class PasswordFormInteraction extends PasswordFormWorkflowObservation {
     const usernameFields =
       passwordFieldDiscovery.findUsernameFields(nookTypedArgs0_27);
     const usernameField = usernameFields[0];
-    const hasAuthenticationUsername = usernameFields.some(
-      passwordFieldDiscovery.isAuthUsernameField.bind(passwordFieldDiscovery),
-    );
     const [anchor = usernameField] = [passwordField];
     if (!anchor) return FormSubmissionResult.NotObserved;
     const form = anchor.form;
@@ -553,7 +550,6 @@ class PasswordFormInteraction extends PasswordFormWorkflowObservation {
           };
           return this.authenticationPageObservationFacts(factsRequest);
         },
-        hasAuthenticationUsername,
         hasAuthenticationPassword: Boolean(passwordField),
         requestedApproval: ((v) => (v ? v : false))(request.submissionApproval),
         implicitActuationIsSafe:

@@ -6,6 +6,7 @@ use crate::TypedInput;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
+use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 struct RevealLoginRequest<'a> {
@@ -69,7 +70,7 @@ impl NookVaultManager {
         let crypto = self.vault.crypto.get()?;
         let mut record =
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
-        let result = match &record.data {
+        let result = match &mut record.data {
             SecretValue::Login(login) => match (nook_core::LoginHostMatchRequest {
                 website_url: &login.website_url,
                 origin: request.origin,
@@ -77,8 +78,8 @@ impl NookVaultManager {
             .assess()
             {
                 LoginHostMatch::Matched => Ok(NookLoginFillCredential::new(
-                    login.username.clone(),
-                    login.password.clone(),
+                    mem::take(&mut login.username),
+                    mem::take(&mut login.password),
                 )),
                 LoginHostMatch::Unmatched => Err(NookError::Precondition(
                     nook_core::EnginePrecondition::LoginOriginMismatch,
@@ -394,7 +395,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut manager = NookVaultManager::new();
-        let selected = SecretId::from_vault_record("secret_selected");
+        let selected = SecretId::parse("secret_selected_01")?;
         let value = SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "selected-account".to_owned(),
@@ -415,7 +416,7 @@ mod tests {
         // A warm lookup has no need to open an unrelated ciphertext. This sentinel
         // makes any full-record traversal observable as a decryption error.
         manager.vault.meta.secrets.insert(
-            SecretId::from_vault_record("secret_unrelated"),
+            SecretId::parse("secret_unrelated01")?,
             (
                 SecretType::Login,
                 StoredRecordPayload::from_trusted("unreadable".to_owned()),

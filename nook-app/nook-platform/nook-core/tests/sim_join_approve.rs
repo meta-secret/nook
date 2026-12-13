@@ -11,7 +11,7 @@
 #[path = "sim_support.rs"]
 mod sim;
 
-use nook_core::DeviceIdentity;
+use nook_core::AppKey;
 use sim::{JoinApproval, SimWorld, Timeline};
 
 /// After the genesis device approves a join and the approval propagates, the peer
@@ -19,8 +19,8 @@ use sim::{JoinApproval, SimWorld, Timeline};
 /// pushed to the shared bucket and pulled by the peer.
 #[test]
 fn join_approval_converges_across_all_delivery_orders() -> anyhow::Result<()> {
-    let joiner = DeviceIdentity::generate()?;
-    let joiner_id = joiner.device_id().as_str().to_owned();
+    let joiner = AppKey::generate()?;
+    let joiner_id = joiner.app_id().as_str().to_owned();
 
     // Two order-independent transport steps: genesis pushes its outbox, and the
     // peer pulls the shared bucket. The peer pulling before the push simply sees
@@ -65,8 +65,8 @@ fn join_approval_converges_across_all_delivery_orders() -> anyhow::Result<()> {
 /// never a dangling duplicate — once it has pulled after the push.
 #[test]
 fn peer_converges_after_pull_push_pull() -> anyhow::Result<()> {
-    let joiner = DeviceIdentity::generate()?;
-    let joiner_id = joiner.device_id().as_str().to_owned();
+    let joiner = AppKey::generate()?;
+    let joiner_id = joiner.app_id().as_str().to_owned();
 
     let mut world = SimWorld::new(1)?;
 
@@ -104,8 +104,8 @@ fn peer_converges_after_pull_push_pull() -> anyhow::Result<()> {
 /// regardless of delivery order.
 #[test]
 fn join_denial_converges_across_all_delivery_orders() -> anyhow::Result<()> {
-    let joiner = DeviceIdentity::generate()?;
-    let joiner_id = joiner.device_id().as_str().to_owned();
+    let joiner = AppKey::generate()?;
+    let joiner_id = joiner.app_id().as_str().to_owned();
 
     let joiner_for_step = joiner.clone();
     let timeline = Timeline::new()

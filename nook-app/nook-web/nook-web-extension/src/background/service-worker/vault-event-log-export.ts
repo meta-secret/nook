@@ -20,7 +20,7 @@ import type {
 } from './session-document'
 import type { ExtensionPairingItems } from '../pairing-grants'
 import { extensionSessionLifecycle } from './session-lifecycle'
-import { ExtensionPairingStorage } from './pairing-identity-storage'
+import { ExtensionPairingStorage } from './pairing-keyring-storage'
 
 type VaultEventLogExportDependencies = {
   readonly loadPairingStorage: () => Promise<ExtensionPairingItems>

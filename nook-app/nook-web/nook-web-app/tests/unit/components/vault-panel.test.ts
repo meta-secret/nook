@@ -6,14 +6,14 @@ import { DeviceRecoveryKind } from '$lib/components/device-recovery'
 import type { VaultState } from '$lib/vault.svelte'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
-import VaultPanel from '../../../../nook-web-shared/src/vault-app/lib/components/identities/VaultPanel.svelte'
+import VaultPanel from '../../../../nook-web-shared/src/vault-app/lib/components/keyrings/VaultPanel.svelte'
 import {
-  IdentityVaultRowState,
-  type IdentityVaultRow,
-} from '../../../../nook-web-shared/src/vault-app/lib/components/identities/identity-card-model'
+  KeyringVaultRowState,
+  type KeyringVaultRow,
+} from '../../../../nook-web-shared/src/vault-app/lib/components/keyrings/keyring-card-model'
 
 type PanelOptions = {
-  readonly state: IdentityVaultRowState
+  readonly state: KeyringVaultRowState
 }
 
 class VaultPanelScenario {
@@ -35,7 +35,7 @@ class VaultPanelScenario {
         ? request
         : `${request.key}${request.replacements?.count ? `:${request.replacements.count}` : ''}`,
     )
-    const row: IdentityVaultRow = {
+    const row: KeyringVaultRow = {
       storeId: 'store_awayvault01',
       label: 'Travel',
       state,
@@ -43,11 +43,11 @@ class VaultPanelScenario {
     const props = {
       vault,
       row,
-      identityName: 'Personal',
+      keyringName: 'Personal',
       unlockLabel: 'Unlock with passkey',
       onOpen: vi.fn(),
       onUnlock: vi.fn(),
-      onUseIdentity: vi.fn(),
+      onUseKeyring: vi.fn(),
       onManage: vi.fn(),
       onClose: vi.fn(),
     } satisfies ComponentProps<typeof VaultPanel>
@@ -58,7 +58,7 @@ class VaultPanelScenario {
 describe('vault panel', () => {
   test('keeps the unlock path for a vault stored here', () => {
     const panelOptions: PanelOptions = {
-      state: IdentityVaultRowState.Available,
+      state: KeyringVaultRowState.Available,
     }
     const { view } = VaultPanelScenario.render(panelOptions)
 
@@ -67,7 +67,7 @@ describe('vault panel', () => {
 
   test('shows a failed passkey unlock and its recovery beside the unlock button', () => {
     const panelOptions: PanelOptions = {
-      state: IdentityVaultRowState.Available,
+      state: KeyringVaultRowState.Available,
     }
     const { vault, view } = VaultPanelScenario.render(panelOptions)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
@@ -90,7 +90,7 @@ describe('vault panel', () => {
 
   test('offers a reset at once when this browser cannot read its key', () => {
     const panelOptions: PanelOptions = {
-      state: IdentityVaultRowState.Available,
+      state: KeyringVaultRowState.Available,
     }
     const { vault, view } = VaultPanelScenario.render(panelOptions)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Error
@@ -103,7 +103,7 @@ describe('vault panel', () => {
 
   test('offers no recovery for an open vault', () => {
     const panelOptions: PanelOptions = {
-      state: IdentityVaultRowState.Open,
+      state: KeyringVaultRowState.Open,
     }
     const { vault, view } = VaultPanelScenario.render(panelOptions)
     vault.deviceProtectionStatus = DeviceProtectionStatus.Error
@@ -116,7 +116,7 @@ describe('vault panel', () => {
 
   test('shows access being set up, with progress, until the vault is open', () => {
     const panelOptions: PanelOptions = {
-      state: IdentityVaultRowState.Available,
+      state: KeyringVaultRowState.Available,
     }
     const { vault, view } = VaultPanelScenario.render(panelOptions)
     const panel = () => view.getByTestId('vault-panel-beside').textContent

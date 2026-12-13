@@ -15,9 +15,9 @@ import {
   type PairedVaultsLoad,
 } from '../lib/paired-vaults'
 import {
-  IdentitySyncKind,
+  KeyringSyncKind,
   PopupInitializationPhase,
-  type IdentitySync,
+  type KeyringSync,
 } from '../popup/popup-app-state'
 
 /**
@@ -28,7 +28,6 @@ import {
 export enum SidePanelViewKind {
   /** No key yet: the shared ceremony sets it up in place. */
   Setup = 'setup',
-  PinLocked = 'pin-locked',
   PasskeyLocked = 'passkey-locked',
   Unlocked = 'unlocked',
   /** Reading the extension's state failed: nothing else is offered. */
@@ -45,9 +44,9 @@ export enum SidePanelLockReasonKind {
 export enum SidePanelVaultsKind {
   Loading = 'loading',
   Paired = 'paired',
-  /** The list loaded and no identity is connected yet. */
+  /** The list loaded and no keyring is connected yet. */
   NoVault = 'no-vault',
-  /** The list could not be read; this is not "no identity". */
+  /** The list could not be read; this is not "no keyring". */
   Failed = 'failed',
 }
 
@@ -60,15 +59,6 @@ export type SidePanelVaults =
   | { readonly kind: SidePanelVaultsKind.NoVault }
   | { readonly kind: SidePanelVaultsKind.Failed }
 
-/** Why the panel shows setup. */
-export enum SidePanelSetupOrigin {
-  /** The extension has no key yet. */
-  Status = 'status',
-  /** Passkeys cannot work here, so the ceremony moved to a PIN: a status
-   * read that still says passkey keeps that step, as the Nook tab does. */
-  PinFallback = 'pin-fallback',
-}
-
 /** Whether a fresh status read keeps the view the panel shows. */
 export enum SidePanelContinuity {
   Same = 'same',
@@ -78,13 +68,7 @@ export enum SidePanelContinuity {
 export type SidePanelView =
   | {
       readonly kind: SidePanelViewKind.Setup
-      /** Missing, plaintext or PIN setup; the ceremony moves between them. */
       readonly status: DeviceProtectionStatus
-      readonly origin: SidePanelSetupOrigin
-    }
-  | {
-      readonly kind: SidePanelViewKind.PinLocked
-      readonly reason: SidePanelLockReasonKind
     }
   | {
       readonly kind: SidePanelViewKind.PasskeyLocked
@@ -94,7 +78,7 @@ export type SidePanelView =
       readonly kind: SidePanelViewKind.Unlocked
       readonly device: ExtensionSessionDeviceState
       readonly vaults: SidePanelVaults
-      readonly identitySync: IdentitySync
+      readonly keyringSync: KeyringSync
     }
   | {
       readonly kind: SidePanelViewKind.Failure
@@ -144,15 +128,15 @@ export type SidePanelCeremony =
     }
   | { readonly kind: SidePanelCeremonyKind.None }
 
-/** Whether an identity group, or a This site section's vault, belongs to
- * the identity unlocked now. */
-export enum SidePanelIdentityRelation {
+/** Whether a keyring group, or a This site section's vault, belongs to
+ * the keyring unlocked now. */
+export enum SidePanelKeyringRelation {
   Current = 'current',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Other = 'other',
 }
 
-type SidePanelIdentityRelationRequest = {
+type SidePanelKeyringRelationRequest = {
   readonly group: PairedVaultGroup
   readonly device: ExtensionSessionDeviceState
 }
@@ -160,7 +144,7 @@ type SidePanelIdentityRelationRequest = {
 type SidePanelSectionRelationRequest = {
   /** The vault a This site section lists. */
   readonly vaultStoreId: PairedVaultSummary['vaultStoreId']
-  /** The paired vaults the panel loaded, under their identities. */
+  /** The paired vaults the panel loaded, under their keyrings. */
   readonly groups: readonly PairedVaultGroup[]
   readonly device: ExtensionSessionDeviceState
 }
@@ -179,16 +163,6 @@ type SidePanelLockedRequest = {
   readonly reason: SidePanelLockReasonKind
 }
 
-type SidePanelSetupContinuityRequest = {
-  readonly origin: SidePanelSetupOrigin
-  readonly next: SidePanelViewKind
-}
-
-type SidePanelKindPair = {
-  readonly shown: SidePanelViewKind
-  readonly next: SidePanelViewKind
-}
-
 /** Maps the extension's protection status to the panel's views. */
 export class SidePanelViews {
   private constructor() {}
@@ -198,11 +172,7 @@ export class SidePanelViews {
   static kind(status: DeviceProtectionStatus): SidePanelViewKind {
     switch (status) {
       case DeviceProtectionStatus.Missing:
-      case DeviceProtectionStatus.Plaintext:
-      case DeviceProtectionStatus.PinSetup:
         return SidePanelViewKind.Setup
-      case DeviceProtectionStatus.Pin:
-        return SidePanelViewKind.PinLocked
       case DeviceProtectionStatus.Passkey:
         return SidePanelViewKind.PasskeyLocked
       case DeviceProtectionStatus.Unlocked:
@@ -223,10 +193,7 @@ export class SidePanelViews {
         return {
           kind: SidePanelViewKind.Setup,
           status,
-          origin: SidePanelSetupOrigin.Status,
         }
-      case SidePanelViewKind.PinLocked:
-        return { kind: SidePanelViewKind.PinLocked, reason }
       case SidePanelViewKind.PasskeyLocked:
         return { kind: SidePanelViewKind.PasskeyLocked, reason }
       case SidePanelViewKind.Unlocked:
@@ -238,65 +205,10 @@ export class SidePanelViews {
     }
   }
 
-  /** The ceremony moved to PIN setup because passkeys cannot work here. */
-  static pinFallback(): SidePanelView {
-    return {
-      kind: SidePanelViewKind.Setup,
-      status: DeviceProtectionStatus.PinSetup,
-      origin: SidePanelSetupOrigin.PinFallback,
-    }
-  }
-
   /** Whether a status read elsewhere asks for another view. */
   static continuity(request: SidePanelContinuityRequest): SidePanelContinuity {
     const { view, status } = request
-    const next = SidePanelViews.kind(status)
-    switch (view.kind) {
-      case SidePanelViewKind.Setup: {
-        const setup: SidePanelSetupContinuityRequest = {
-          origin: view.origin,
-          next,
-        }
-        return SidePanelViews.setupContinuity(setup)
-      }
-      case SidePanelViewKind.PinLocked:
-      case SidePanelViewKind.PasskeyLocked:
-      case SidePanelViewKind.Unlocked:
-      case SidePanelViewKind.Failure: {
-        const pair: SidePanelKindPair = { shown: view.kind, next }
-        return SidePanelViews.sameKind(pair)
-      }
-    }
-  }
-
-  private static setupContinuity(
-    request: SidePanelSetupContinuityRequest,
-  ): SidePanelContinuity {
-    const { origin, next } = request
-    switch (origin) {
-      case SidePanelSetupOrigin.Status: {
-        const pair: SidePanelKindPair = {
-          shown: SidePanelViewKind.Setup,
-          next,
-        }
-        return SidePanelViews.sameKind(pair)
-      }
-      case SidePanelSetupOrigin.PinFallback:
-        break
-    }
-    switch (next) {
-      case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PasskeyLocked:
-        return SidePanelContinuity.Same
-      case SidePanelViewKind.PinLocked:
-      case SidePanelViewKind.Unlocked:
-      case SidePanelViewKind.Failure:
-        return SidePanelContinuity.Changed
-    }
-  }
-
-  private static sameKind(request: SidePanelKindPair): SidePanelContinuity {
-    switch (request.shown === request.next) {
+    switch (view.kind === SidePanelViews.kind(status)) {
       case true:
         return SidePanelContinuity.Same
       case false:
@@ -310,7 +222,7 @@ export class SidePanelViews {
       kind: SidePanelViewKind.Unlocked,
       device: request.device,
       vaults: { kind: SidePanelVaultsKind.Loading },
-      identitySync: { kind: IdentitySyncKind.Idle },
+      keyringSync: { kind: KeyringSyncKind.Idle },
     }
   }
 
@@ -322,7 +234,6 @@ export class SidePanelViews {
           state: SidePanelChipState.Setup,
           label: I18N_KEYS.ExtensionActionStateSetup,
         }
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
         return {
           kind: SidePanelChipKind.Shown,
@@ -346,15 +257,13 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return SidePanelSessionControls.Shown
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
     }
   }
 
-  /** Setup and both locked views run the shared ceremony in one gate,
-   * so a step it takes itself (PIN instead of passkey) keeps its message. */
+  /** Setup and unlock run the shared ceremony in one gate. */
   static ceremony(view: SidePanelView): SidePanelCeremony {
     switch (view.kind) {
       case SidePanelViewKind.Setup:
@@ -363,13 +272,6 @@ export class SidePanelViews {
           icon: SidePanelGateIcon.Setup,
           status: view.status,
           reason: SidePanelLockReasonKind.None,
-        }
-      case SidePanelViewKind.PinLocked:
-        return {
-          kind: SidePanelCeremonyKind.Shown,
-          icon: SidePanelGateIcon.PinLocked,
-          status: DeviceProtectionStatus.Pin,
-          reason: view.reason,
         }
       case SidePanelViewKind.PasskeyLocked:
         return {
@@ -384,7 +286,7 @@ export class SidePanelViews {
     }
   }
 
-  /** All connections sits in the footer of This site once identities are
+  /** All connections sits in the footer of This site once keyrings are
    * connected: there is nothing to manage before. */
   static footer(request: SidePanelFooterRequest): SidePanelSessionControls {
     const { view, page } = request
@@ -398,7 +300,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
@@ -414,7 +315,7 @@ export class SidePanelViews {
   }
 
   /** The page the panel shows: All connections only while there are
-   * connected identities to list; This site otherwise. */
+   * connected keyrings to list; This site otherwise. */
   static page(request: SidePanelFooterRequest): SidePanelPageKind {
     const { view, page } = request
     switch (page) {
@@ -427,7 +328,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelPageKind.Site
@@ -448,7 +348,6 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return view.vaults
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.PinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return { kind: SidePanelVaultsKind.Loading }
@@ -474,43 +373,43 @@ export class SidePanelViews {
   }
 
   /** A group is current when its app key is the unlocked one. */
-  static identityRelation(
-    request: SidePanelIdentityRelationRequest,
-  ): SidePanelIdentityRelation {
+  static keyringRelation(
+    request: SidePanelKeyringRelationRequest,
+  ): SidePanelKeyringRelation {
     const { group, device } = request
     switch (device.kind) {
       case ExtensionSessionDeviceStateKind.Locked:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
       case ExtensionSessionDeviceStateKind.Active:
         break
     }
     switch (group.deviceId === device.device.deviceId) {
       case true:
-        return SidePanelIdentityRelation.Current
+        return SidePanelKeyringRelation.Current
       case false:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
     }
   }
 
   /** A This site section is current only when the loaded group holding its
-   * vault is the unlocked identity; a vault no loaded group holds counts as
-   * another identity's. */
+   * vault is the unlocked keyring; a vault no loaded group holds counts as
+   * another keyring's. */
   static sectionRelation(
     request: SidePanelSectionRelationRequest,
-  ): SidePanelIdentityRelation {
+  ): SidePanelKeyringRelation {
     const { vaultStoreId, groups, device } = request
     const holding = groups.filter((group) =>
       group.vaults.some((vault) => vault.vaultStoreId === vaultStoreId),
     )
     const relations = holding.map((group) => {
-      const relation: SidePanelIdentityRelationRequest = { group, device }
-      return SidePanelViews.identityRelation(relation)
+      const relation: SidePanelKeyringRelationRequest = { group, device }
+      return SidePanelViews.keyringRelation(relation)
     })
-    switch (relations.includes(SidePanelIdentityRelation.Current)) {
+    switch (relations.includes(SidePanelKeyringRelation.Current)) {
       case true:
-        return SidePanelIdentityRelation.Current
+        return SidePanelKeyringRelation.Current
       case false:
-        return SidePanelIdentityRelation.Other
+        return SidePanelKeyringRelation.Other
     }
   }
 }
@@ -533,8 +432,8 @@ export type SidePanelAlert =
   | { readonly kind: SidePanelAlertKind.Shown; readonly key: I18nKey }
 
 /** The unlocked panel's pages: This site, or All connections, where each
- * connected identity lists its vaults with Make default and Use this
- * identity. */
+ * connected keyring lists its vaults with Make default and Use this
+ * keyring. */
 export enum SidePanelPageKind {
   Site = 'site',
   Connections = 'connections',
@@ -545,7 +444,7 @@ type SidePanelFooterRequest = {
   readonly page: SidePanelPageKind
 }
 
-/** A Make default or Use this identity in flight, or its failure. */
+/** A Make default or Use this keyring in flight, or its failure. */
 export enum SidePanelManageKind {
   Idle = 'idle',
   Busy = 'busy',
@@ -610,7 +509,6 @@ export enum SidePanelGateIcon {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Setup = 'setup',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  PinLocked = 'pin-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   PasskeyLocked = 'passkey-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */

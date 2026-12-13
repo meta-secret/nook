@@ -11,14 +11,14 @@ use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
 use crate::manager::session::VaultKeyMaterial;
 use crate::storage::indexed_db::{SentinelFinalizationJournal, StoredSentinelShareDelivery};
+use nook_core::AppId;
 use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::CheckedSentinelGenesisResponse;
-use nook_core::DeviceId;
 use nook_core::SentinelGenesisPublicKeyAnnouncement;
 use nook_core::VaultContent;
 use nook_core::VaultFormatDocument;
 #[cfg(test)]
-use nook_core::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
+use nook_core::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
 use nook_core::{
     MultiDeviceError, SentinelConfiguration, SentinelGenesisPhase, SentinelUnlockSigning, StoreId,
     SymmetricKey, VaultMetaState, VaultType,
@@ -31,6 +31,7 @@ mod sentinel_policy;
 mod unlock_finalization;
 
 pub use delivery::NookSentinelStoredDeliveriesRequest;
+pub(crate) use genesis_finalization::PendingSentinelGenesisFinalization;
 
 #[cfg(test)]
 use super::VaultCryptoState;
@@ -43,10 +44,28 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredSentinelGenesisDelivery {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct StoredSentinelGenesisDelivery {
     request: nook_core::SentinelGenesisRequest,
     delivery: nook_core::SentinelGenesisShareDelivery,
+}
+
+impl StoredSentinelGenesisDelivery {
+    pub(crate) fn validate_for_storage(
+        store_id: &str,
+        device_id: &str,
+        json: &str,
+    ) -> Result<(), NookError> {
+        let stored: Self = serde_json::from_str(json)
+            .map_err(|_| NookError::invariant("Invalid Sentinel delivery."))?;
+        if stored.delivery.store_id.as_str() != store_id
+            || stored.delivery.device_id.as_str() != device_id
+        {
+            return Err(MultiDeviceError::SentinelGenesisDeliveryRecipientMismatch.into());
+        }
+        stored.delivery.validate_for_storage(&stored.request)?;
+        Ok(())
+    }
 }
 
 #[wasm_bindgen]
@@ -69,7 +88,7 @@ impl NookVaultManager {
         }
         args.label = args.label.trim().to_owned();
         self.assign_vault_name(&args.label);
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let session = args.start(&identity, &signing)?;
         self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
@@ -95,7 +114,7 @@ impl NookVaultManager {
         &mut self,
         participant_label: String,
     ) -> Result<String, crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let announcement =
             SentinelGenesisPublicKeyAnnouncement::create(nook_core::SentinelGenesisResponder {
@@ -121,7 +140,7 @@ impl NookVaultManager {
         .canonical_request()?;
         let request: nook_core::SentinelGenesisRequest = serde_json::from_str(&request_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let response = request
             .prepare_response(nook_core::SentinelGenesisResponder {
@@ -219,7 +238,7 @@ impl NookVaultManager {
     pub async fn start_sentinel_unlock(
         &mut self,
     ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let policy = self.vault.architecture.sentinel.policy()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
@@ -234,7 +253,7 @@ impl NookVaultManager {
             &identity,
         )?;
         if records.iter().any(|record| {
-            record.key.as_str() == DeviceId::sentinel_share_record_key(identity.device_id())
+            record.key.as_str() == AppId::sentinel_share_record_key(identity.app_id())
         }) {
             let request = session.request();
             let own_response = signing.respond_to_sentinel_unlock_request(
@@ -269,7 +288,7 @@ impl NookVaultManager {
     ) -> Result<String, crate::NookRejection> {
         let request: nook_core::SentinelUnlockRequest = serde_json::from_str(&request_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         if request.store_id.as_str() != self.vault.store_id {
             return Err(MultiDeviceError::InvalidSentinelUnlockSession.into());
         }
@@ -288,7 +307,7 @@ impl NookVaultManager {
             let stored_json = match NookDatabase::load_sentinel_genesis_share_delivery(
                 SentinelDbLoadSentinelGenesisShareDelivery {
                     store_id: request.store_id.as_str(),
-                    device_id: identity.device_id().as_str(),
+                    device_id: identity.app_id().as_str(),
                 },
             )
             .await?
@@ -372,7 +391,7 @@ impl NookVaultManager {
             .pending_sentinel_genesis_request
             .get("Paste the initiator request in the share section before accepting delivery.")?
             .clone();
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let record = delivery
             .check(&nook_core::SentinelGenesisDeliveryRecipient {
                 expected_request: &request,
@@ -388,7 +407,7 @@ impl NookVaultManager {
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
                 store_id: delivery.store_id.as_str(),
-                device_id: identity.device_id().as_str(),
+                device_id: identity.app_id().as_str(),
                 delivery_json: &stored_json,
             },
         )
@@ -407,11 +426,9 @@ impl NookVaultManager {
     pub(in crate::manager) fn load_stored_vault_or_sentinel_ceremony(
         &self,
         content: &str,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<LoadedVault, NookError> {
-        let architecture = VaultFormatDocument::new(content)
-            .architecture()
-            .unwrap_or_else(|_| self.vault.architecture.clone());
+        let architecture = VaultFormatDocument::new(content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             if matches!(self.vault.key_material(), VaultKeyMaterial::Unavailable) {
                 return Err(MultiDeviceError::SentinelCeremonyRequired.into());
@@ -480,14 +497,14 @@ mod tests {
     #[cfg(test)]
     use nook_core::VaultVersionWrite;
     use nook_core::{
-        AgeArmoredCiphertext, DeviceId, DeviceIdentity, DeviceMode, SentinelVaultUnlockState,
-        SigningIdentity, VaultArchitecture,
+        AgeArmoredCiphertext, AppId, AppKey, DeviceMode, SentinelVaultUnlockState, SigningIdentity,
+        VaultArchitecture,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
     fn genesis_status_exposes_public_roster_without_persisting_a_vault() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),
@@ -514,32 +531,9 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn invalid_share_version_preserves_ceremony_session() -> anyhow::Result<()> {
-        let keys = VaultKeys::generate()?;
-        let participants = [DeviceIdentity::generate()?, DeviceIdentity::generate()?];
-        let records = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
-                participants: &participants,
-                threshold: 2.into(),
-            },
-        )?;
-        let architecture = VaultArchitecture::sentinel_personal(
-            DeviceMode::Standard,
-            nook_core::SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 2.into(),
-                ready_participants: 2.into(),
-            },
-        );
-        let yaml = VaultRecordSet::serialize_yaml_with_name_architecture(
-            &records,
-            VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA"),
-            VaultNameRef::Unnamed,
-            VaultVersionWrite::Initial,
-            &architecture,
-        )?;
-        let invalid = yaml.as_str().replacen("\"version\":1", "\"version\":3", 1);
-        assert_ne!(invalid, yaml.as_str());
+        let (_, yaml) = sentinel_yaml("store_AAAAAAAAAAA")?;
+        let invalid = yaml.replacen("\"version\":2", "\"version\":3", 1);
+        assert_ne!(invalid, yaml);
 
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "unchanged".to_owned();
@@ -558,7 +552,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         for (device_id, share_index) in [("0123456789abcdef", 1), ("fedcba9876543210", 2)] {
             manager.vault.meta.sentinel_shares.insert(
-                DeviceId::parse(device_id)?,
+                AppId::parse(device_id)?,
                 nook_core::SentinelShareEnvelope {
                     version: SentinelShareVersion::CURRENT,
                     threshold: 3.into(),
@@ -581,7 +575,7 @@ mod tests {
     fn architecture_rejects_share_policy_above_participant_limit() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -612,7 +606,7 @@ mod tests {
             },
         );
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: SentinelShareVersion::CURRENT,
                 threshold: 3.into(),
@@ -633,7 +627,7 @@ mod tests {
         let duplicate = |second: nook_core::SentinelShareEnvelope| -> anyhow::Result<()> {
             let mut manager = NookVaultManager::new();
             manager.vault.meta.sentinel_shares.insert(
-                DeviceId::parse("0123456789abcdef")?,
+                AppId::parse("0123456789abcdef")?,
                 nook_core::SentinelShareEnvelope {
                     version: SentinelShareVersion::CURRENT,
                     threshold: 2.into(),
@@ -646,7 +640,7 @@ mod tests {
                 .vault
                 .meta
                 .sentinel_shares
-                .insert(DeviceId::parse("fedcba9876543210")?, second);
+                .insert(AppId::parse("fedcba9876543210")?, second);
             manager.ensure_sentinel_architecture_from_shares()?;
             Ok(())
         };
@@ -674,14 +668,10 @@ mod tests {
         Ok(())
     }
 
-    fn sentinel_yaml(
-        keys: &nook_core::VaultKeys,
-        store_id: &'static str,
-    ) -> anyhow::Result<String> {
-        let participants = [DeviceIdentity::generate()?, DeviceIdentity::generate()?];
-        let records = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys,
+    fn sentinel_yaml(store_id: &'static str) -> anyhow::Result<(VaultKeys, String)> {
+        let participants = [AppKey::generate()?, AppKey::generate()?];
+        let (keys, records) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &participants,
                 threshold: 2.into(),
             },
@@ -694,20 +684,20 @@ mod tests {
                 ready_participants: 2.into(),
             },
         );
-        Ok(VaultRecordSet::serialize_yaml_with_name_architecture(
+        let yaml = VaultRecordSet::serialize_yaml_with_name_architecture(
             &records,
             VaultStoreIdentityRef::Assigned(store_id),
             VaultNameRef::Unnamed,
             VaultVersionWrite::Initial,
             &architecture,
         )?
-        .into_inner())
+        .into_inner();
+        Ok((keys, yaml))
     }
 
     #[wasm_bindgen_test]
     fn prepare_sentinel_ceremony_session_hydrates_valid_share_metadata() -> anyhow::Result<()> {
-        let keys = VaultKeys::generate()?;
-        let yaml = sentinel_yaml(&keys, "store_prepare0001")?;
+        let (_, yaml) = sentinel_yaml("store_prepare0001")?;
         let mut manager = NookVaultManager::new();
 
         manager.prepare_sentinel_ceremony_session(&yaml)?;
@@ -747,9 +737,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn loading_sentinel_content_requires_cached_keys_then_hydrates_with_them() -> anyhow::Result<()>
     {
-        let keys = VaultKeys::generate()?;
-        let yaml = sentinel_yaml(&keys, "store_loadcache01")?;
-        let identity = DeviceIdentity::generate()?;
+        let (keys, yaml) = sentinel_yaml("store_loadcache01")?;
+        let identity = AppKey::generate()?;
         let mut manager = NookVaultManager::new();
 
         assert!(matches!(
@@ -759,8 +748,8 @@ mod tests {
             ))
         ));
 
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        manager.vault.members_key = keys.members_key.as_str().to_owned();
+        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
         let loaded = manager.load_stored_vault_or_sentinel_ceremony(&yaml, &identity)?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert_eq!(loaded.members_key, keys.members_key);
@@ -776,7 +765,7 @@ mod browser_tests {
     #[cfg(test)]
     use nook_core::SentinelShareVersion;
     use nook_core::{
-        AgeArmoredCiphertext, DeviceId, DeviceIdentity, SentinelVaultUnlockState, SigningIdentity,
+        AgeArmoredCiphertext, AppId, AppKey, SentinelVaultUnlockState, SigningIdentity,
     };
     use tsify::Tsify;
     use wasm_bindgen_test::*;
@@ -785,7 +774,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn genesis_status_and_inactive_unlock_are_projected() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),
@@ -824,7 +813,7 @@ mod browser_tests {
     fn share_policy_inference_and_unlock_states_are_fail_closed() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: SentinelShareVersion::CURRENT,
                 threshold: 3.into(),
@@ -834,7 +823,7 @@ mod browser_tests {
             },
         );
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("fedcba9876543210")?,
+            AppId::parse("fedcba9876543210")?,
             nook_core::SentinelShareEnvelope {
                 version: SentinelShareVersion::CURRENT,
                 threshold: 3.into(),
@@ -870,7 +859,7 @@ mod browser_tests {
     fn invalid_share_policy_does_not_enable_sentinel_architecture() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -891,7 +880,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn ceremony_projection_and_delivery_completion_are_fail_closed()
     -> Result<(), crate::NookRejection> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),
@@ -917,7 +906,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn malformed_ceremony_payloads_do_not_discard_active_sessions() -> Result<(), NookError> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),

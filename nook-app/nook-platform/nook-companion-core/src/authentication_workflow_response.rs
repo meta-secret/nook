@@ -13,7 +13,7 @@ use crate::{
     AuthenticationWorkflowCurrentStep, AuthenticationWorkflowObservationIndex,
     AuthenticationWorkflowTotalSteps,
 };
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -96,7 +96,8 @@ pub enum AuthenticationWorkflowSnapshotResponse {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
 pub enum AuthenticationWorkflowSnapshotResponseKind {
     Matched,
     NoMatch,
@@ -111,24 +112,42 @@ pub enum WebsiteLoginMatchAvailabilityKind {
     Unavailable,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct WebsiteLoginMatchAvailabilityWithCountWire {
-    kind: WebsiteLoginMatchAvailabilityKind,
-    count: u32,
+/// Omission is distinct from a supplied zero. An explicit null is malformed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Tsify)]
+#[serde(from = "AuthenticationSavedLoginAccountCount")]
+#[tsify(type = "number")]
+pub enum WebsiteLoginMatchCountWire {
+    #[default]
+    Omitted,
+    Reported(AuthenticationSavedLoginAccountCount),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct WebsiteLoginMatchAvailabilityWithoutCountWire {
-    kind: WebsiteLoginMatchAvailabilityKind,
+impl From<AuthenticationSavedLoginAccountCount> for WebsiteLoginMatchCountWire {
+    fn from(count: AuthenticationSavedLoginAccountCount) -> Self {
+        Self::Reported(count)
+    }
 }
 
+/// Keep contradictory count reports visible to the admission policy so that
+/// presentation requests can decline them without throwing a JavaScript error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Tsify)]
-#[serde(untagged)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WebsiteLoginMatchAvailabilityWire {
-    WithCount(WebsiteLoginMatchAvailabilityWithCountWire),
-    WithoutCount(WebsiteLoginMatchAvailabilityWithoutCountWire),
+    Ready {
+        #[serde(default)]
+        #[tsify(optional)]
+        count: WebsiteLoginMatchCountWire,
+    },
+    Locked {
+        #[serde(default)]
+        #[tsify(optional)]
+        count: WebsiteLoginMatchCountWire,
+    },
+    Unavailable {
+        #[serde(default)]
+        #[tsify(optional)]
+        count: WebsiteLoginMatchCountWire,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
@@ -230,12 +249,36 @@ impl From<WebsiteLoginMatchAvailability> for WidgetLoginMatches {
     }
 }
 
-impl Serialize for AuthenticationWorkflowSnapshotResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<AuthenticationWorkflowSnapshotResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the workflow snapshot response tag for JavaScript"
+        )
+    )]
+    fn from(value: AuthenticationWorkflowSnapshotResponseKind) -> Self {
+        value as u8
+    }
+}
+
+impl TryFrom<u8> for AuthenticationWorkflowSnapshotResponseKind {
+    type Error = AuthenticationWorkflowSnapshotResponseDecodeError;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: admits the existing numeric wire representation"
+        )
+    )]
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::Matched),
+            1 => Ok(Self::NoMatch),
+            2 => Ok(Self::Rejected),
+            _ => Err(AuthenticationWorkflowSnapshotResponseDecodeError),
+        }
     }
 }
 
@@ -622,6 +665,35 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_kinds_keep_the_numeric_bridge_contract() -> anyhow::Result<()> {
+        use AuthenticationWorkflowSnapshotResponseKind as Kind;
+        for (kind, wire) in [
+            (Kind::Matched, 0_u8),
+            (Kind::NoMatch, 1),
+            (Kind::Rejected, 2),
+        ] {
+            let encoded = serde_json::to_string(&kind)?;
+            assert_eq!(serde_json::from_str::<u8>(&encoded)?, wire);
+            assert_eq!(serde_json::from_str::<Kind>(&encoded)?, kind);
+        }
+        assert!(serde_json::from_str::<Kind>("3").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn inconsistent_count_reports_decline_presentation() -> anyhow::Result<()> {
+        for invalid in [
+            r#"{"action":4,"loginMatches":{"kind":"ready"}}"#,
+            r#"{"action":4,"loginMatches":{"kind":"locked","count":0}}"#,
+            r#"{"action":4,"loginMatches":{"kind":"unavailable","count":1}}"#,
+        ] {
+            let request = serde_json::from_str::<SavedLoginActionPresentationRequest>(invalid)?;
+            assert!(!request.is_available());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn enforces_the_closed_runtime_login_match_envelope() -> anyhow::Result<()> {
         for availability in [r#"{"kind":"ready","count":0}"#, r#"{"kind":"unavailable"}"#] {
             let json = format!(r#"{{"workflow":{{"ok":true}},"loginMatches":{availability}}}"#);
@@ -645,6 +717,9 @@ mod tests {
         for malformed in [
             r#"{"workflow":{"ok":true},"loginMatches":{"kind":"ready","count":-1}}"#,
             r#"{"workflow":{"ok":true},"loginMatches":{"kind":"other"}}"#,
+            r#"{"workflow":{"ok":true},"loginMatches":{"kind":"locked","count":null}}"#,
+            r#"{"workflow":{"ok":true},"loginMatches":{"kind":"ready","count":1,"extra":1}}"#,
+            r#"{"workflow":{"ok":true},"loginMatches":{"kind":"ready","count":1,"count":2}}"#,
         ] {
             assert!(
                 serde_json::from_str::<AuthenticationWorkflowRuntimeResponseWire>(malformed)
@@ -698,30 +773,20 @@ mod tests {
 impl TryFrom<WebsiteLoginMatchAvailabilityWire> for WebsiteLoginMatchAvailability {
     type Error = AuthenticationWorkflowRuntimeResponseDecodeError;
     fn try_from(wire: WebsiteLoginMatchAvailabilityWire) -> Result<Self, Self::Error> {
-        Ok(match wire {
-            WebsiteLoginMatchAvailabilityWire::WithCount(
-                WebsiteLoginMatchAvailabilityWithCountWire {
-                    kind: WebsiteLoginMatchAvailabilityKind::Ready,
-                    count,
-                },
-            ) => WebsiteLoginMatchAvailability::Ready {
-                count: count.into(),
-            },
-            WebsiteLoginMatchAvailabilityWire::WithoutCount(
-                WebsiteLoginMatchAvailabilityWithoutCountWire {
-                    kind: WebsiteLoginMatchAvailabilityKind::Locked,
-                },
-            ) => WebsiteLoginMatchAvailability::Locked,
-            WebsiteLoginMatchAvailabilityWire::WithoutCount(
-                WebsiteLoginMatchAvailabilityWithoutCountWire {
-                    kind: WebsiteLoginMatchAvailabilityKind::Unavailable,
-                },
-            ) => WebsiteLoginMatchAvailability::Unavailable,
-            WebsiteLoginMatchAvailabilityWire::WithCount(_)
-            | WebsiteLoginMatchAvailabilityWire::WithoutCount(_) => {
-                return Err(AuthenticationWorkflowRuntimeResponseDecodeError);
+        use WebsiteLoginMatchAvailabilityWire as Wire;
+        use WebsiteLoginMatchCountWire::{Omitted, Reported};
+        match wire {
+            Wire::Ready {
+                count: Reported(count),
+            } => Ok(Self::Ready { count }),
+            Wire::Locked { count: Omitted } => Ok(Self::Locked),
+            Wire::Unavailable { count: Omitted } => Ok(Self::Unavailable),
+            Wire::Ready { count: Omitted }
+            | Wire::Locked { count: Reported(_) }
+            | Wire::Unavailable { count: Reported(_) } => {
+                Err(AuthenticationWorkflowRuntimeResponseDecodeError)
             }
-        })
+        }
     }
 }
 impl WebsiteLoginMatchAvailability {

@@ -1,6 +1,7 @@
 //! English page-copy recognition. Literal phrases belong only to this lexical boundary;
 //! callers receive semantic subjects, preservation actions, and candidate observations.
 use crate::{AuthenticationBackupCodesObservation, AuthenticationControlText};
+use secrecy::{ExposeSecret, SecretString};
 
 /// Non-secret evidence that candidate material exists; never carries the codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +102,8 @@ pub(crate) struct RecoveryCopyRecognition {
 }
 impl RecoveryCopyRecognition {
     pub(crate) fn from_text(text: &str) -> Self {
-        let normalized = text.to_ascii_lowercase();
+        let normalized = SecretString::from(text.to_ascii_lowercase());
+        let normalized = normalized.expose_secret();
         // Recovery offers intentionally retain plural substring recognition. This
         // is distinct from the word-phrase boundary used to exclude prose candidates.
         let subject = match RecoveryCodeSubject::ALL
@@ -113,7 +115,7 @@ impl RecoveryCopyRecognition {
         };
         let preservation = match PreservationInstruction::ALL
             .into_iter()
-            .find(|instruction| instruction.matches(&normalized))
+            .find(|instruction| instruction.matches(normalized))
         {
             Some(instruction) => PreservationObservation::Observed(instruction),
             None => PreservationObservation::Absent,
@@ -193,10 +195,11 @@ impl AuthenticationCodeSubject {
         }
     }
     pub(crate) fn recognize_hint(text: &str) -> AuthenticationCodeHint {
-        let normalized = text.to_ascii_lowercase();
+        let normalized = SecretString::from(text.to_ascii_lowercase());
+        let normalized = normalized.expose_secret();
         match Self::ALL
             .into_iter()
-            .find(|subject| subject.matches_hint(&normalized))
+            .find(|subject| subject.matches_hint(normalized))
         {
             Some(subject) => AuthenticationCodeHint::Observed(subject),
             None => AuthenticationCodeHint::Absent,

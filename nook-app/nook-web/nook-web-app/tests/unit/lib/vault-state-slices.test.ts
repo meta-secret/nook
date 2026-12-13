@@ -31,11 +31,11 @@ describe('vault state slice transitions', () => {
     expect(state.manualProviderSyncRunning).toBe(false)
 
     state.localVaultPresent = true
-    state.clearIdentityProviderSession()
+    state.clearKeyringProviderSession()
     expect(state.localVaultPresent).toBe(true)
 
-    state.identityTransitionPending = true
-    expect(state.identityTransitionPending).toBe(true)
+    state.keyringTransitionPending = true
+    expect(state.keyringTransitionPending).toBe(true)
 
     const syncedAt = Date.parse('2026-07-30T00:00:00.000Z')
     state.markSynced(syncedAt)

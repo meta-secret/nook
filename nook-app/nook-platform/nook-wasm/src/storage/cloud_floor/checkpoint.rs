@@ -7,7 +7,7 @@ use crate::storage::ResumeEvidence;
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
     AppKey, CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize, EventId,
-    EventLogLocation, IdentityId, PlacedNamespace, Sha256Hex,
+    EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex,
 };
 use rexie::TransactionMode;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -41,7 +41,8 @@ pub(crate) struct CloudGuard {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope<T> {
-    identity: IdentityId,
+    #[serde(rename = "identity")]
+    keyring: KeyringId,
     checkpoint: T,
 }
 
@@ -118,16 +119,16 @@ impl CloudFloor {
             .and_then(|row| row.dyn_into::<Uint8Array>().ok())
             .and_then(|row| guard.open::<T>(device, &row));
         let restored = if let Some(Envelope {
-            identity,
+            keyring,
             checkpoint,
         }) = envelope
         {
             let placed = match location {
-                EventLogLocation::Vault(store) => PlacedNamespace::vault(identity, store.clone()),
-                EventLogLocation::Identity(id) if id == &identity => {
-                    PlacedNamespace::identity_log(identity)
+                EventLogLocation::Vault(store) => PlacedNamespace::vault(keyring, store.clone()),
+                EventLogLocation::Keyring(id) if id == &keyring => {
+                    PlacedNamespace::keyring_log(keyring)
                 }
-                EventLogLocation::Identity(_) => return Err(Self::rollback()),
+                EventLogLocation::Keyring(_) => return Err(Self::rollback()),
             };
             let floor = Self::new(provider, &placed);
             let prior = floor.read(&db).await?;
@@ -229,7 +230,7 @@ impl CloudFloor {
                 revision,
             }
             .seal(&Envelope {
-                identity: self.identity.clone(),
+                keyring: self.keyring.clone(),
                 checkpoint: snapshot.checkpoint,
             })
             .map(Some),
@@ -268,6 +269,15 @@ mod tests {
     use nook_core::StoreId;
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[wasm_bindgen_test]
+    fn keyring_checkpoint_keeps_its_persisted_field() -> anyhow::Result<()> {
+        let encoded = r#"{"identity":"idn_abcdefghijk","checkpoint":"cursor"}"#;
+        let envelope: Envelope<String> = serde_json::from_str(encoded)?;
+        assert_eq!(envelope.keyring.as_str(), "idn_abcdefghijk");
+        assert_eq!(serde_json::to_string(&envelope)?, encoded);
+        Ok(())
+    }
+
     struct Fixture {
         target: String,
         placed: PlacedNamespace,
@@ -280,7 +290,7 @@ mod tests {
             Ok(Self {
                 target: format!("drive:{}", StoreId::generate()?.as_str()),
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::generate()?,
                 ),
                 device: AppKey::generate()?,

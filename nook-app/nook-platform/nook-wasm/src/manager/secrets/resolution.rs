@@ -59,8 +59,8 @@ mod tests {
     use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
     use crate::{NookDatabase, NookReplacementConflict};
     use nook_core::{
-        DeviceIdentity, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId,
-        SecretType, SecretValue, StoreId, SymmetricKey, VaultOperation,
+        AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId, SecretType,
+        SecretValue, StoreId, SymmetricKey, VaultOperation,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -87,8 +87,8 @@ mod tests {
                 .delete_local_browser_data()
                 .await
                 .map_err(|_| anyhow::anyhow!("clear fixture"))?;
-            let identity = DeviceIdentity::generate()?;
-            manager.device.identity_private_key = identity.secret_string().into_inner();
+            let identity = AppKey::generate()?;
+            manager.protect_test_identity(&identity).await?;
             manager.initialize_genesis_vault(&identity)?;
             manager.vault.store_id = StoreId::generate()?.to_string();
             manager.bootstrap_event_log_genesis().await?;

@@ -3,9 +3,9 @@ import { DeviceProtectionActions } from "./device-protection.svelte";
 import type { VaultState } from "$lib/vault.svelte";
 import { WorkspaceLocation, WorkspaceRoute } from "$lib/app/workspace-route";
 import {
-  IdentitySwitch,
-  IdentitySwitchOutcome,
-} from "$lib/components/identities/identity-switch";
+  KeyringSwitch,
+  KeyringSwitchOutcome,
+} from "$lib/components/keyrings/keyring-switch";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import {
   saveCurrentKeyringCloud,
@@ -14,10 +14,10 @@ import {
 
 type Cloud = Pick<AdmittedKeyringCloud, "draft" | "source">;
 type SelectedKeyring = {
-  identityId: string;
+  keyringId: string;
   label: string;
   cloud: Cloud;
-  switchIdentity: boolean;
+  switchKeyring: boolean;
 };
 export enum GuidedKeyringInvitePhase {
   Opening = "opening",
@@ -31,7 +31,7 @@ export enum GuidedKeyringInvitePhase {
 
 export type GuidedKeyringInvite = {
   readonly phase: GuidedKeyringInvitePhase;
-  readonly identityId: string;
+  readonly keyringId: string;
   readonly label: string;
   readonly mountId: string;
   readonly failure: string;
@@ -39,11 +39,11 @@ export type GuidedKeyringInvite = {
   /** The inventory URL remains authoritative until navigation actually succeeds. */
   readonly origin: string | false;
   readonly cloud: Cloud | false;
-  readonly switchIdentity: boolean;
+  readonly switchKeyring: boolean;
   readonly restoreOnly: boolean;
 };
 
-/** A route can name an identity and mount. Only the active, unlocked member
+/** A route can name a keyring and mount. Only the active, unlocked member
  * and its sealed mount can authorize an invitation after reloading. */
 export class GuidedKeyringInviteActions {
   constructor(private readonly vault: VaultState) {}
@@ -62,25 +62,25 @@ export class GuidedKeyringInviteActions {
     const intent = WorkspaceLocation.currentKeyringInvite();
     return Boolean(
       intent &&
-      intent.identityId === step.identityId &&
+      intent.keyringId === step.keyringId &&
       intent.mountId === step.mountId,
     );
   }
 
   async begin({
-    identityId,
+    keyringId,
     label,
     cloud,
-    switchIdentity,
+    switchKeyring,
   }: SelectedKeyring): Promise<void> {
     const vault = this.vault;
     vault.clearEnrollmentCode();
     const step: GuidedKeyringInvite = {
-      identityId,
+      keyringId,
       label,
       cloud,
       restoreOnly: false,
-      switchIdentity,
+      switchKeyring,
       mountId: "",
       epoch: vault.sessionEpoch,
       origin: window.location.href,
@@ -131,23 +131,23 @@ export class GuidedKeyringInviteActions {
       if (current()) amend(update);
     };
     try {
-      if (step.switchIdentity) {
-        const selection: Parameters<IdentitySwitch["select"]>[0] = {
-          identityId: step.identityId,
+      if (step.switchKeyring) {
+        const selection: Parameters<KeyringSwitch["select"]>[0] = {
+          keyringId: step.keyringId,
           transition: {
             current,
             selected: () => {
               const update: Partial<GuidedKeyringInvite> = {
                 epoch: vault.sessionEpoch,
-                switchIdentity: false,
+                switchKeyring: false,
               };
               amend(update);
             },
           },
         };
-        const activated = await new IdentitySwitch(vault).select(selection);
+        const activated = await new KeyringSwitch(vault).select(selection);
         if (!current()) return;
-        if (activated === IdentitySwitchOutcome.Failed) {
+        if (activated === KeyringSwitchOutcome.Failed) {
           fail(
             vault.errorMsg || vault.t(I18N_KEYS.ErrorsVaultConnectionFailed),
           );
@@ -155,7 +155,7 @@ export class GuidedKeyringInviteActions {
         }
       }
       if (
-        initial.switchIdentity &&
+        initial.switchKeyring &&
         vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey
       ) {
         setPhase(GuidedKeyringInvitePhase.VerifyingPasskey);
@@ -182,13 +182,13 @@ export class GuidedKeyringInviteActions {
       if (!current()) return;
       if (providers.isErr())
         return fail(vault.t(providers.error.translationKey));
-      const checked = await vault.identityControl.loadSnapshot(step.identityId);
+      const checked = await vault.keyringControl.loadSnapshot(step.keyringId);
       if (!current()) return;
       if (checked.isErr()) return fail(vault.t(checked.error.translationKey));
-      const member = vault.identityControl.snapshot;
+      const member = vault.keyringControl.snapshot;
       if (
         !member ||
-        member.identityId !== step.identityId ||
+        member.keyringId !== step.keyringId ||
         member.standing !== "member"
       )
         return fail(vault.t(I18N_KEYS.ErrorsVaultConnectionFailed));
@@ -198,7 +198,7 @@ export class GuidedKeyringInviteActions {
         const selection: AdmittedKeyringCloud = {
           vault,
           ...cloud,
-          identityId: step.identityId,
+          keyringId: step.keyringId,
           current,
         };
         const saved = await saveCurrentKeyringCloud(selection);
@@ -226,24 +226,24 @@ export class GuidedKeyringInviteActions {
       }
       if (!step.restoreOnly) {
         setPhase(GuidedKeyringInvitePhase.Preparing);
-        const published = await vault.identityControl.syncWithMounts(step);
+        const published = await vault.keyringControl.syncWithMounts(step);
         if (!current()) return;
         if (published.isErr())
           return fail(vault.t(published.error.translationKey));
       }
-      const selected = vault.identityControl.snapshot;
+      const selected = vault.keyringControl.snapshot;
       if (
         !selected ||
-        selected.identityId !== step.identityId ||
+        selected.keyringId !== step.keyringId ||
         selected.standing !== "member" ||
-        !vault.identityControl.mounts.some((mount) => mount.id === step.mountId)
+        !vault.keyringControl.mounts.some((mount) => mount.id === step.mountId)
       )
         return fail(vault.t(I18N_KEYS.ErrorsVaultConnectionFailed));
       vault.cancelAddProvider();
       vault.cancelProviderSetup();
       const update: Partial<GuidedKeyringInvite> = {
         phase: GuidedKeyringInvitePhase.Ready,
-        label: selected.identityLabel || step.label,
+        label: selected.keyringLabel || step.label,
       };
       amend(update);
     } catch {
@@ -260,7 +260,7 @@ export class GuidedKeyringInviteActions {
       ((step.origin !== false && window.location.href === step.origin) ||
         (intent &&
           step.mountId === intent.mountId &&
-          step.identityId === intent.identityId))
+          step.keyringId === intent.keyringId))
     )
       return;
     if (step) {
@@ -277,7 +277,7 @@ export class GuidedKeyringInviteActions {
       origin: false,
       cloud: false,
       restoreOnly: true,
-      switchIdentity: false,
+      switchKeyring: false,
     };
     vault.guidedKeyringInvite = resumed;
     await this.prepare(resumed);
@@ -286,7 +286,7 @@ export class GuidedKeyringInviteActions {
   leave(): void {
     this.vault.clearEnrollmentCode();
     this.vault.guidedKeyringInvite = false;
-    new WorkspaceLocation(WorkspaceRoute.Identities).navigate();
+    new WorkspaceLocation(WorkspaceRoute.Keyrings).navigate();
   }
 
   /** Return to the cloud step the invite followed. */

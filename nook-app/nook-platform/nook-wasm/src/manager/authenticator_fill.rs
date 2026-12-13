@@ -93,7 +93,7 @@ mod wasm_tests {
         let yaml = value.to_yaml()?;
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         manager.vault.meta.secrets.insert(
-            SecretId::from_vault_record(id),
+            SecretId::parse(id)?,
             (
                 secret_type,
                 StoredRecordPayload::from_age_armored(ciphertext),
@@ -110,7 +110,7 @@ mod wasm_tests {
         insert_secret(
             &mut manager,
             &crypto,
-            "secret_alpha_authenticator",
+            "secret_alpha_auth1",
             SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
                 "otpauth://totp/Alpha:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Alpha",
             )?),
@@ -118,7 +118,7 @@ mod wasm_tests {
         insert_secret(
             &mut manager,
             &crypto,
-            "secret_beta_authenticator",
+            "secret_beta_auth01",
             SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
                 "otpauth://totp/Beta:bob@example.com?secret=KRSXG5DSNFXGOIDB&issuer=Beta",
             )?),
@@ -126,7 +126,7 @@ mod wasm_tests {
         insert_secret(
             &mut manager,
             &crypto,
-            "secret_alpha_note",
+            "secret_alpha_note1",
             SecretValue::SecureNote(nook_core::SecureNoteSecret {
                 title: "Alpha recovery".to_owned(),
                 note: "not an authenticator".to_owned(),

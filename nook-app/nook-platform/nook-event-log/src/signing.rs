@@ -5,35 +5,40 @@ use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{AuthKeyId, DeviceSigningPublicKey, SigningSeedHex};
 use sha2::{Digest, Sha256};
+use std::fmt;
+use zeroize::Zeroizing;
 
 const SIGNING_SEED_LEN: usize = 32;
 
-/// Device signing material persisted beside the age PQ identity in `IndexedDB`.
-#[derive(Debug, Clone)]
+/// In-memory device signer. Dalek zeroizes the private key when it is dropped.
+#[derive(Clone)]
 pub struct SigningIdentity {
     signing_key: SigningKey,
 }
 
+impl fmt::Debug for SigningIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SigningIdentity([REDACTED])")
+    }
+}
+
 impl SigningIdentity {
     pub fn generate() -> EventResult<(Self, SigningSeedHex)> {
-        let mut seed = [0u8; SIGNING_SEED_LEN];
-        getrandom::fill(&mut seed)
+        let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
+        getrandom::fill(bytes.as_mut_slice())
             .map_err(|error| EventError::SigningSeedGeneration(error.to_string()))?;
-        Self::from_seed_hex(&hex::encode(seed))
-    }
-
-    pub fn from_seed_hex(seed_hex: &str) -> EventResult<(Self, SigningSeedHex)> {
-        let seed = SigningSeedHex::parse(seed_hex)?;
-        let bytes = hex::decode(seed.as_str()).map_err(EventError::from)?;
-        let seed_bytes: [u8; SIGNING_SEED_LEN] = bytes
-            .try_into()
-            .map_err(|_| EventError::SigningSeedWrongLength)?;
-        let signing_key = SigningKey::from_bytes(&seed_bytes);
+        let seed = SigningSeedHex::try_from(hex::encode(bytes.as_slice()))?;
+        let signing_key = SigningKey::from_bytes(&bytes);
         Ok((Self { signing_key }, seed))
     }
 
     pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        Ok(Self::from_seed_hex(seed_hex)?.0)
+        let seed = SigningSeedHex::parse(seed_hex)?;
+        let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
+        hex::decode_to_slice(seed.as_str(), bytes.as_mut_slice())
+            .map_err(|_| EventError::SigningSeedWrongLength)?;
+        let signing_key = SigningKey::from_bytes(&bytes);
+        Ok(Self { signing_key })
     }
 
     #[must_use]
@@ -95,6 +100,20 @@ impl SigningIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signer_redacts_diagnostics_and_owns_a_zeroizing_key() -> anyhow::Result<()> {
+        let (identity, _) = SigningIdentity::generate()?;
+        let _key: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
+        assert_eq!(format!("{identity:?}"), "SigningIdentity([REDACTED])");
+        let invalid = "private-input-marker";
+        let Err(error) = SigningIdentity::from_seed_hex_stored(invalid) else {
+            anyhow::bail!("malformed seed was accepted");
+        };
+        assert!(!error.to_string().contains(invalid));
+        assert!(!format!("{error:?}").contains(invalid));
+        Ok(())
+    }
 
     #[test]
     fn signing_identity_roundtrip() -> EventResult<()> {

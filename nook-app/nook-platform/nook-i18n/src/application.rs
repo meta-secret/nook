@@ -1,13 +1,10 @@
 //! Each application resolves messages against its own bundled vocabulary.
 use super::{
-    AppLocale, BundledLookupRequest, MergeTranslationCatalogsRequest,
-    ResolveTranslationCatalogRequest, SupportedAppLocale, TranslateFromCatalogRequest,
-    TranslateWithReplacementsRequest, TranslationCatalog, TranslationCatalogSource,
-    TranslationLookup, TranslationNode,
+    AppLocale, BundledLookupRequest, SupportedAppLocale, TranslateFromCatalogRequest,
+    TranslateWithReplacementsRequest, TranslationCatalog, TranslationLookup,
 };
 use flate2::read::ZlibDecoder;
-use serde::de::Error as DecodeError;
-use std::{collections::BTreeMap, io::Read, sync::OnceLock};
+use std::{io::Read, sync::OnceLock};
 
 struct EmbeddedCatalog {
     compressed: &'static [u8],
@@ -127,7 +124,7 @@ impl CatalogApplication {
         match self.embedded(locale).lookup(key) {
             TranslationLookup::Found(text) => text,
             TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-                self.english_fallback(locale.code(), key)
+                self.english_fallback(locale.into(), key)
             }
         }
     }
@@ -143,8 +140,8 @@ impl CatalogApplication {
         Self::interpolate(self.translate_key(locale, key), replacements)
     }
 
-    fn english_fallback(self, locale: &str, key: &str) -> String {
-        if locale != "en"
+    fn english_fallback(self, locale: AppLocale, key: &str) -> String {
+        if locale != AppLocale::English
             && let TranslationLookup::Found(text) =
                 self.embedded(SupportedAppLocale::English).lookup(key)
         {
@@ -195,7 +192,7 @@ impl CatalogApplication {
         if let TranslationLookup::Found(text) = self.lookup_catalog(catalog_json, key) {
             return text;
         }
-        self.english_fallback(locale, key)
+        self.english_fallback(AppLocale::parse_app_locale(locale), key)
     }
 
     #[must_use]
@@ -232,81 +229,6 @@ impl CatalogApplication {
         }
         message.push_str(remaining);
         message
-    }
-
-    /// The existing full-catalog dynamic interface substitutes in caller-supplied order.
-    pub(super) fn translate_with_legacy_replacements(
-        self,
-        request: TranslateWithReplacementsRequest<'_, &str>,
-    ) -> String {
-        let text = self.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
-            catalog_json: request.catalog_json,
-            locale: request.locale,
-            key: request.key,
-        });
-        request
-            .replacements
-            .iter()
-            .fold(text, |message, (name, value)| {
-                message.replace(&format!("{{{name}}}"), value)
-            })
-    }
-
-    /// Bundled text wins, older and custom leaves survive, and foreign canonical leaves are discarded.
-    ///
-    /// # Errors
-    /// Returns an error for malformed supplied catalog JSON.
-    pub fn resolve_translation_catalog(
-        self,
-        request: ResolveTranslationCatalogRequest<'_>,
-    ) -> serde_json::Result<String> {
-        let locale = SupportedAppLocale::catalog_locale(request.locale);
-        let bundled = self.catalog(locale);
-        let TranslationCatalogSource::Supplied(supplied) = request.wasm_catalog_json else {
-            return Ok(bundled.to_owned());
-        };
-        if supplied == bundled {
-            return Ok(bundled.to_owned());
-        }
-        if self == Self::Full {
-            return TranslationCatalog::merge_translation_catalogs(
-                MergeTranslationCatalogsRequest {
-                    base_json: supplied,
-                    overlay_json: bundled,
-                },
-            );
-        }
-        let custom = TranslationCatalog::parse(supplied)?;
-        let complete = Self::Full
-            .embedded(locale)
-            .parsed()
-            .as_ref()
-            .map_err(<serde_json::Error as DecodeError>::custom)?;
-        let owned = TranslationCatalog::parse(bundled)?.document;
-        let document = match custom.document.custom_descendants(&complete.document) {
-            Some(additions) => additions.overlay(owned),
-            None => owned,
-        };
-        serde_json::to_string(&TranslationCatalog { document })
-    }
-}
-
-impl TranslationNode {
-    fn custom_descendants(self, complete: &Self) -> Option<Self> {
-        let (Self::Group(custom), Self::Group(known)) = (self, complete) else {
-            return None;
-        };
-        let additions: BTreeMap<_, _> = custom
-            .into_iter()
-            .filter_map(|(name, value)| {
-                let value = match known.get(&name) {
-                    Some(field) => value.custom_descendants(field)?,
-                    None => value,
-                };
-                Some((name, value))
-            })
-            .collect();
-        (!additions.is_empty()).then_some(Self::Group(additions))
     }
 }
 
@@ -348,6 +270,25 @@ mod tests {
     use super::*;
     use crate::keys::{CommonKey, ExtensionKey, VaultMigrationKey};
     use serde_json::json;
+
+    #[test]
+    fn missing_custom_text_only_skips_fallback_for_exact_english() {
+        let app = CatalogApplication::Full;
+        let key = CommonKey::Back.as_str();
+        let missing = |locale| {
+            app.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
+                catalog_json: "{}",
+                locale,
+                key,
+            })
+        };
+        let english = app.translate_key(SupportedAppLocale::English, key);
+        assert_ne!(english, key);
+        assert_eq!(missing("en"), key);
+        for locale in ["ru", "ru-RU", "en-GB", "de"] {
+            assert_eq!(missing(locale), english);
+        }
+    }
 
     #[cfg(nook_shared_vault_catalogs)]
     #[test]
@@ -421,22 +362,14 @@ mod tests {
     }
 
     #[test]
-    fn older_full_catalogs_keep_custom_leaves_and_cannot_reintroduce_foreign_text()
-    -> serde_json::Result<()> {
+    fn custom_templates_respect_application_boundaries() {
         let scope = CatalogApplication::Extension;
         let supplied = json!({
-            "common": { "back": "stale", "extra": "older data" },
-            "vault_migration": { "title": "wrong surface", "custom": "plugin data" },
+            "vault_migration": { "title": "wrong surface" },
             "runtime": { "greeting": "Hello {name}, {name}" }
         })
         .to_string();
-        let resolved = scope.resolve_translation_catalog(ResolveTranslationCatalogRequest {
-            locale: "ru",
-            wasm_catalog_json: TranslationCatalogSource::Supplied(&supplied),
-        })?;
-        let parsed = TranslationCatalog::parse(&resolved)?;
         let key = VaultMigrationKey::Title;
-        assert_eq!(parsed.lookup(key), TranslationLookup::Missing);
         assert_eq!(
             scope.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
                 catalog_json: &supplied,
@@ -446,41 +379,18 @@ mod tests {
             key.as_str()
         );
         assert_eq!(
-            parsed.lookup(CommonKey::Back),
-            TranslationLookup::Found(
-                scope.translate_key(SupportedAppLocale::Russian, CommonKey::Back.as_str())
-            )
-        );
-        assert_eq!(
-            parsed.lookup_dynamic("common.extra"),
-            TranslationLookup::Found("older data".to_owned())
-        );
-        assert_eq!(
-            parsed.lookup_dynamic("vault_migration.custom"),
-            TranslationLookup::Found("plugin data".to_owned())
-        );
-        assert_eq!(
             scope.translate_with_replacements_dynamic(TranslateWithReplacementsRequest {
-                catalog_json: &resolved,
+                catalog_json: &supplied,
                 key: "runtime.greeting",
                 locale: "en",
                 replacements: &[("name".to_owned(), "Nook".to_owned())],
             }),
             "Hello Nook, Nook"
         );
-        assert!(
-            scope
-                .resolve_translation_catalog(ResolveTranslationCatalogRequest {
-                    locale: "en",
-                    wasm_catalog_json: TranslationCatalogSource::Supplied("{"),
-                })
-                .is_err()
-        );
-        Ok(())
     }
 
     #[test]
-    fn user_text_remains_literal_in_scoped_templates_and_legacy_dynamic_substitution_keeps_order() {
+    fn repeated_values_are_literal_and_the_first_matching_replacement_wins() {
         let replacements = [
             ("name".to_owned(), "A{other}".to_owned()),
             ("other".to_owned(), "B".to_owned()),
@@ -498,7 +408,7 @@ mod tests {
         );
         assert_eq!(
             TranslationCatalog::translate_with_replacements_dynamic(request),
-            "AB/AB/B/{unknown}"
+            "A{other}/A{other}/B/{unknown}"
         );
     }
 

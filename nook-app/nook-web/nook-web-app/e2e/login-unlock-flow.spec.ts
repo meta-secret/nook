@@ -21,7 +21,7 @@ test.describe('login unlock flow (local-first)', () => {
   }) => {
     await disableLoginAutoUnlock(page)
     await page.reload()
-    const vaultRow = page.getByTestId('identity-vault-row').first()
+    const vaultRow = page.getByTestId('keyring-vault-row').first()
     await expect(vaultRow).toBeVisible({ timeout: UI_TIMEOUT_MS })
     const prfEnabledAfterReload = await page.evaluate(async () => {
       const credential: unknown = await navigator.credentials.get({

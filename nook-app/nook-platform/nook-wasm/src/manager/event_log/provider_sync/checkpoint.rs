@@ -6,7 +6,7 @@ use super::{
 };
 use crate::storage::event_db::{InventoryCoverage, LocalInventory};
 use crate::storage::indexed_db::StoredStringRecord;
-use nook_core::{DeviceId, LocalEventStore, Sha256Hex, StorageMode};
+use nook_core::{AppId, LocalEventStore, Sha256Hex, StorageMode};
 use std::collections::BTreeMap;
 
 pub(in crate::manager) enum Coverage {
@@ -20,7 +20,7 @@ pub(in crate::manager) enum PullCheckpoint {
     Unverified,
     Projected {
         store: StoreId,
-        device: DeviceId,
+        device: AppId,
         bodies: BTreeMap<EventId, Sha256Hex>,
         coverage: Coverage,
         heads: Vec<String>,
@@ -57,7 +57,7 @@ impl NookVaultManager {
         Ok(PullCheckpoint::Projected {
             coverage,
             store: StoreId::parse(&self.vault.store_id)?,
-            device: identity.device_id().clone(),
+            device: identity.app_id().clone(),
             bodies,
             heads: self.event_log.heads.clone(),
             epoch: self.event_log.key_epoch.clone(),
@@ -96,7 +96,7 @@ impl NookVaultManager {
                 .eq(bodies.keys().map(EventId::as_str))
             || !self
                 .device_identity()
-                .is_ok_and(|identity| identity.device_id() == device)
+                .is_ok_and(|identity| identity.app_id() == device)
             || Sha256Hex::from_bytes(self.vault.last_synced_content.as_bytes()) != *projection
         {
             return Ok(false);
@@ -106,7 +106,11 @@ impl NookVaultManager {
             StoredStringRecord::Stored(value) if epoch != value => return Ok(false),
             StoredStringRecord::MissingKey | StoredStringRecord::Stored(_) => {}
         }
-        if self.session_projection_yaml()?.as_str() != self.vault.last_synced_content {
+        if self
+            .session_projection_yaml(&self.vault.last_synced_content)?
+            .as_str()
+            != self.vault.last_synced_content
+        {
             return Ok(false);
         }
         Ok(
@@ -139,7 +143,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("clean fixture"))?;
         manager
-            .finish_pin_device_protection("pull-proof-test-pin".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|_| anyhow::anyhow!("protect fixture"))?;
         manager.initialize_genesis_vault(&manager.device_identity()?)?;
@@ -150,7 +154,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("name fixture"))?;
         manager
-            .persist_merged_remote_events(&[], Admission::Ordinary)
+            .persist_merged_remote_events(&[], Admission::Ordinary, super::super::PullPurpose::Sync)
             .await?;
         let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
             .inventory()

@@ -15,46 +15,46 @@ pub enum SecretPayloadError {
     UnknownSecretType { value: String },
 
     #[error("Invalid login payload")]
-    InvalidLogin(#[source] serde_yaml::Error),
+    InvalidLogin,
 
     #[error("Invalid API key payload")]
-    InvalidApiKey(#[source] serde_yaml::Error),
+    InvalidApiKey,
 
     #[error("Invalid seed phrase payload")]
-    InvalidSeedPhrase(#[source] serde_yaml::Error),
+    InvalidSeedPhrase,
 
     #[error("Invalid secure note payload")]
-    InvalidSecureNote(#[source] serde_yaml::Error),
+    InvalidSecureNote,
 
     #[error("Invalid passkey payload: {reason}")]
     InvalidPasskey { reason: String },
 
     #[error("Invalid passkey YAML payload")]
-    InvalidPasskeyYaml(#[source] serde_yaml::Error),
+    InvalidPasskeyYaml,
 
     #[error("Passkeys must be created through the authenticated WebAuthn flow.")]
     PasskeyCreationRequiresAuthenticator,
 
     #[error("Invalid authenticator payload")]
-    InvalidAuthenticator(#[source] serde_yaml::Error),
+    InvalidAuthenticator,
 
     #[error("Invalid credit card payload")]
-    InvalidCreditCard(#[source] serde_yaml::Error),
+    InvalidCreditCard,
 
     #[error("Invalid person payload")]
-    InvalidPerson(#[source] serde_yaml::Error),
+    InvalidPerson,
 
     #[error("Invalid address payload")]
-    InvalidAddress(#[source] serde_yaml::Error),
+    InvalidAddress,
 
     #[error("Invalid identity document payload")]
-    InvalidIdentityDocument(#[source] serde_yaml::Error),
+    InvalidIdentityDocument,
 
     #[error("Invalid international account payload")]
-    InvalidInternationalAccount(#[source] serde_yaml::Error),
+    InvalidInternationalAccount,
 
     #[error("Invalid domestic account payload")]
-    InvalidDomesticAccount(#[source] serde_yaml::Error),
+    InvalidDomesticAccount,
 
     #[error("Secret type {} has no personal data view", .secret_type.as_str())]
     PersonalDataViewUnavailable { secret_type: crate::SecretType },
@@ -63,10 +63,10 @@ pub enum SecretPayloadError {
     InvalidFileAttachment { reason: String },
 
     #[error("Invalid file attachment YAML payload")]
-    InvalidFileAttachmentYaml(#[source] serde_yaml::Error),
+    InvalidFileAttachmentYaml,
 
     #[error("Failed to serialize secret payload")]
-    Serialize(#[source] serde_yaml::Error),
+    Serialize,
 
     #[error(transparent)]
     Validation(#[from] ValidationError),

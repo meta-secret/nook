@@ -124,8 +124,8 @@ mod tests {
     use super::*;
     use crate::{
         CheckedEnrollmentEnvelope, EnrollmentAudience, EnrollmentCredentialChoice,
-        EnrollmentIdentityTarget, EnrollmentInvite, EnrollmentIssuance, EnrollmentIssueInput,
-        EnrollmentProviders, IdentityId, IdentityInviteId, InviteSigningSeed, OnboardingType,
+        EnrollmentInvite, EnrollmentIssuance, EnrollmentIssueInput, EnrollmentKeyringTarget,
+        EnrollmentProviders, InviteSigningSeed, KeyringId, KeyringInviteId, OnboardingType,
         PersonalEnrollmentProvider, ProviderDraftGap, ProviderEnrollmentRequest,
         ProviderSecretText, ReplicationType, S3EnrollmentConnection, S3EnrollmentLocation,
         S3KeyDraft, S3KeyPrefix, SharedEnrollmentAudience, SharedEnrollmentProvider,
@@ -137,12 +137,12 @@ mod tests {
     fn issue(provider: EnrollmentProvider) -> anyhow::Result<String> {
         let input = EnrollmentIssueInput {
             providers: EnrollmentProviders::single(provider),
-            identity: EnrollmentIdentityTarget {
-                identity_id: IdentityId::generate()?,
+            keyring: EnrollmentKeyringTarget {
+                keyring_id: KeyringId::generate()?,
                 label: "Team keyring".to_owned(),
             },
             invite: EnrollmentInvite {
-                invite_id: IdentityInviteId::parse("inv_abcdefghijk")?,
+                invite_id: KeyringInviteId::parse("inv_abcdefghijk")?,
                 signing_seed: InviteSigningSeed::generate()?,
                 vaults: Vec::new(),
             },

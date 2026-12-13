@@ -3,7 +3,7 @@ import {
   type ExtensionConnectStep,
 } from "$web-shared/extension/extension-connect-progress";
 import { ExtensionConnectIntentKind } from "../app/route-state";
-import { FirstRunStage, NewIdentityStage } from "../vault/state/ui.svelte";
+import { FirstRunStage, NewKeyringStage } from "../vault/state/ui.svelte";
 import type { VaultState } from "../vault.svelte";
 
 /** Whether this browser holds a vault the connect page can unlock. */
@@ -27,7 +27,7 @@ export type ExtensionConnectAccessRequest = {
 /** The vault state the connect page's step is read from. */
 export type ExtensionConnectPageVault = Pick<
   VaultState,
-  | "newIdentity"
+  | "newKeyring"
   | "isAuthenticated"
   | "localVaultPresent"
   | "isInitializing"
@@ -90,14 +90,14 @@ export class ExtensionConnectPageSteps {
       case ExtensionConnectIntentKind.Requested:
         break;
     }
-    switch (view.vault.newIdentity) {
-      case NewIdentityStage.Off:
+    switch (view.vault.newKeyring) {
+      case NewKeyringStage.Off:
         break;
-      case NewIdentityStage.Name:
-      case NewIdentityStage.Key:
-      case NewIdentityStage.Ready:
+      case NewKeyringStage.Name:
+      case NewKeyringStage.Key:
+      case NewKeyringStage.Ready:
         return ExtensionConnectPageSteps.reported(
-          ExtensionConnectPageSteps.newIdentity(),
+          ExtensionConnectPageSteps.newKeyring(),
         );
     }
     switch (ExtensionConnectPageSteps.surface(view)) {
@@ -195,7 +195,7 @@ export class ExtensionConnectPageSteps {
     }
   }
 
-  /** Before a vault is open: creating one, unlocking the identity, or
+  /** Before a vault is open: creating one, unlocking the keyring, or
    * choosing to create or join. */
   static access(request: ExtensionConnectAccessRequest): ExtensionConnectStep {
     switch (request.creation) {
@@ -212,8 +212,8 @@ export class ExtensionConnectPageSteps {
     }
   }
 
-  /** A new identity is being created from the identities hub. */
-  static newIdentity(): ExtensionConnectStep {
+  /** A new keyring is being created from the keyrings hub. */
+  static newKeyring(): ExtensionConnectStep {
     return { kind: ExtensionConnectStepKind.Creating };
   }
 }

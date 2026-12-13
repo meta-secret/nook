@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
 export enum PairedVaultsMessageType {
   Query = 'nook:extension-paired-vaults-query',
   SelectDefault = 'nook:extension-default-vault-select',
-  RefreshIdentity = 'nook:extension-identity-vaults-refresh',
+  RefreshKeyring = 'nook:extension-keyring-vaults-refresh',
 }
 
 export type PairedVaultsQueryMessage = {
@@ -40,23 +40,23 @@ const defaultVaultSelectMessageSchema = Schema.Struct(
   defaultVaultSelectMessageFields,
 ) satisfies Schema.Codec<DefaultVaultSelectMessage>
 
-/** After an unlock: pair the vaults the unlocked identity gained since. */
-export type IdentityVaultsRefreshMessage = {
-  readonly type: PairedVaultsMessageType.RefreshIdentity
+/** After an unlock: pair the vaults the unlocked keyring gained since. */
+export type KeyringVaultsRefreshMessage = {
+  readonly type: PairedVaultsMessageType.RefreshKeyring
   /** The unlocked extension device (its app id). */
   readonly deviceId: string
 }
-type IdentityVaultsRefreshMessageFields = {
-  readonly type: Schema.Codec<IdentityVaultsRefreshMessage['type']>
+type KeyringVaultsRefreshMessageFields = {
+  readonly type: Schema.Codec<KeyringVaultsRefreshMessage['type']>
   readonly deviceId: Schema.Codec<string>
 }
-const identityVaultsRefreshMessageFields: IdentityVaultsRefreshMessageFields = {
-  type: Schema.Literal(PairedVaultsMessageType.RefreshIdentity),
+const keyringVaultsRefreshMessageFields: KeyringVaultsRefreshMessageFields = {
+  type: Schema.Literal(PairedVaultsMessageType.RefreshKeyring),
   deviceId: Schema.String,
 }
-const identityVaultsRefreshMessageSchema = Schema.Struct(
-  identityVaultsRefreshMessageFields,
-) satisfies Schema.Codec<IdentityVaultsRefreshMessage>
+const keyringVaultsRefreshMessageSchema = Schema.Struct(
+  keyringVaultsRefreshMessageFields,
+) satisfies Schema.Codec<KeyringVaultsRefreshMessage>
 
 export const pairedVaultsMessages = {
   decodeQuery(message: unknown) {
@@ -65,8 +65,8 @@ export const pairedVaultsMessages = {
   decodeSelectDefault(message: unknown) {
     return Schema.decodeUnknownEffect(defaultVaultSelectMessageSchema)(message)
   },
-  decodeRefreshIdentity(message: unknown) {
-    return Schema.decodeUnknownEffect(identityVaultsRefreshMessageSchema)(
+  decodeRefreshKeyring(message: unknown) {
+    return Schema.decodeUnknownEffect(keyringVaultsRefreshMessageSchema)(
       message,
     )
   },
@@ -75,10 +75,9 @@ export const pairedVaultsMessages = {
 export type PairedVaultSummary = {
   readonly vaultStoreId: string
   readonly vaultName: string
-  /** The identity the vault belongs to; empty for vaults paired before
-   * the extension recorded identities. */
-  readonly identityLabel: string
-  /** The extension's app key for that identity: one per identity. */
+  /** The keyring the vault belongs to. */
+  readonly keyringLabel: string
+  /** The extension's app key for that keyring: one per keyring. */
   readonly deviceId: string
   /** New logins are saved here, and it leads every list. */
   readonly isDefault: boolean
@@ -88,7 +87,7 @@ export type PairedVaultSummary = {
 type PairedVaultSummaryFields = {
   readonly vaultStoreId: Schema.Codec<string>
   readonly vaultName: Schema.Codec<string>
-  readonly identityLabel: Schema.Codec<string>
+  readonly keyringLabel: Schema.Codec<string>
   readonly deviceId: Schema.Codec<string>
   readonly isDefault: Schema.Codec<boolean>
   readonly fillsPasswords: Schema.Codec<boolean>
@@ -97,7 +96,7 @@ type PairedVaultSummaryFields = {
 const pairedVaultSummaryFields: PairedVaultSummaryFields = {
   vaultStoreId: Schema.String,
   vaultName: Schema.String,
-  identityLabel: Schema.String,
+  keyringLabel: Schema.String,
   deviceId: Schema.String,
   isDefault: Schema.Boolean,
   fillsPasswords: Schema.Boolean,
@@ -109,16 +108,16 @@ const pairedVaultSummarySchema = Schema.Struct(
 
 /** A keyring the extension joined, listed even before it has a vault. */
 export type PairedKeyringSummary = {
-  readonly identityLabel: string
+  readonly keyringLabel: string
   /** The extension's app key in the keyring. */
   readonly deviceId: string
 }
 type PairedKeyringSummaryFields = {
-  readonly identityLabel: Schema.Codec<string>
+  readonly keyringLabel: Schema.Codec<string>
   readonly deviceId: Schema.Codec<string>
 }
 const pairedKeyringSummaryFields: PairedKeyringSummaryFields = {
-  identityLabel: Schema.String,
+  keyringLabel: Schema.String,
   deviceId: Schema.String,
 }
 const pairedKeyringSummarySchema = Schema.Struct(
@@ -159,26 +158,26 @@ const pairedVaultsResponseSchema = Schema.Union([
   refusalSchema,
 ]) satisfies Schema.Codec<PairedVaultsResponse>
 
-type IdentityVaultsRefreshed = {
+type KeyringVaultsRefreshed = {
   readonly ok: true
   readonly paired: number
   readonly awaitingGrant: number
 }
-type IdentityVaultsRefreshedFields = {
+type KeyringVaultsRefreshedFields = {
   readonly ok: Schema.Codec<true>
   readonly paired: Schema.Codec<number>
   readonly awaitingGrant: Schema.Codec<number>
 }
-const identityVaultsRefreshedFields: IdentityVaultsRefreshedFields = {
+const keyringVaultsRefreshedFields: KeyringVaultsRefreshedFields = {
   ok: Schema.Literal(true),
   paired: Schema.Number,
   awaitingGrant: Schema.Number,
 }
-export type IdentityVaultsRefreshResponse = IdentityVaultsRefreshed | Refusal
-const identityVaultsRefreshResponseSchema = Schema.Union([
-  Schema.Struct(identityVaultsRefreshedFields),
+export type KeyringVaultsRefreshResponse = KeyringVaultsRefreshed | Refusal
+const keyringVaultsRefreshResponseSchema = Schema.Union([
+  Schema.Struct(keyringVaultsRefreshedFields),
   refusalSchema,
-]) satisfies Schema.Codec<IdentityVaultsRefreshResponse>
+]) satisfies Schema.Codec<KeyringVaultsRefreshResponse>
 
 type DefaultVaultSelected = { readonly ok: true }
 type DefaultVaultSelectedFields = { readonly ok: Schema.Codec<true> }
@@ -191,10 +190,10 @@ const defaultVaultSelectResponseSchema = Schema.Union([
   refusalSchema,
 ]) satisfies Schema.Codec<DefaultVaultSelectResponse>
 
-/** Paired vaults under one identity, as the popup lists them. */
+/** Paired vaults under one keyring, as the popup lists them. */
 export type PairedVaultGroup = {
-  readonly identityLabel: string
-  /** The extension's app key for the identity. */
+  readonly keyringLabel: string
+  /** The extension's app key for the keyring. */
   readonly deviceId: string
   readonly vaults: readonly PairedVaultSummary[]
 }
@@ -209,15 +208,13 @@ export type PairedConnections = {
  * Group paired vaults by keyring, keeping list order (so the default
  * vault's keyring comes first). A joined keyring with no vault yet is a
  * group of its own with no vaults, after the ones that have vaults.
- * Vaults paired before the extension recorded identities have none and
- * come last.
  */
 export function pairedVaultGroups({
   keyrings,
   vaults,
 }: PairedConnections): PairedVaultGroup[] {
   type GrowingGroup = {
-    identityLabel: string
+    keyringLabel: string
     deviceId: string
     vaults: PairedVaultSummary[]
   }
@@ -225,7 +222,7 @@ export function pairedVaultGroups({
   for (const vault of vaults) {
     const group = groups.find(
       (candidate) =>
-        candidate.identityLabel === vault.identityLabel &&
+        candidate.keyringLabel === vault.keyringLabel &&
         candidate.deviceId === vault.deviceId,
     )
     if (group) {
@@ -233,7 +230,7 @@ export function pairedVaultGroups({
       continue
     }
     const started: GrowingGroup = {
-      identityLabel: vault.identityLabel,
+      keyringLabel: vault.keyringLabel,
       deviceId: vault.deviceId,
       vaults: [vault],
     }
@@ -242,15 +239,13 @@ export function pairedVaultGroups({
   for (const keyring of keyrings) {
     if (groups.some((group) => group.deviceId === keyring.deviceId)) continue
     const empty: GrowingGroup = {
-      identityLabel: keyring.identityLabel,
+      keyringLabel: keyring.keyringLabel,
       deviceId: keyring.deviceId,
       vaults: [],
     }
     groups.push(empty)
   }
-  const named = groups.filter((group) => group.identityLabel !== '')
-  const unnamed = groups.filter((group) => group.identityLabel === '')
-  return [...named, ...unnamed]
+  return groups
 }
 
 export enum PairedVaultsLoadKind {
@@ -308,20 +303,20 @@ export class PairedVaultsClient {
     })
   }
 
-  /** Pair the vaults the unlocked identity gained; the outcome, or the
+  /** Pair the vaults the unlocked keyring gained; the outcome, or the
    * refusal when the refresh failed. */
-  refreshIdentity(deviceId: string): Promise<IdentityVaultsRefreshResponse> {
-    const message: IdentityVaultsRefreshMessage = {
-      type: PairedVaultsMessageType.RefreshIdentity,
+  refreshKeyring(deviceId: string): Promise<KeyringVaultsRefreshResponse> {
+    const message: KeyringVaultsRefreshMessage = {
+      type: PairedVaultsMessageType.RefreshKeyring,
       deviceId,
     }
     return new Promise((resolve) => {
       this.args.browser.chrome.runtime.sendMessage(
         message,
         (response: unknown) => {
-          const failed: IdentityVaultsRefreshResponse = {
+          const failed: KeyringVaultsRefreshResponse = {
             ok: false,
-            reason: 'identity-refresh-unavailable',
+            reason: 'keyring-refresh-unavailable',
           }
           if (this.args.browser.chrome.runtime.lastError) {
             resolve(failed)
@@ -329,7 +324,7 @@ export class PairedVaultsClient {
           }
           const decoded = Effect.runSync(
             Effect.result(
-              Schema.decodeUnknownEffect(identityVaultsRefreshResponseSchema)(
+              Schema.decodeUnknownEffect(keyringVaultsRefreshResponseSchema)(
                 response,
               ),
             ),

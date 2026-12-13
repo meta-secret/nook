@@ -4,7 +4,7 @@ import {
   type CleanupTransitionOutcome,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { companionWasmReady } from '../../../../nook-web-shared/src/extension/companion-ready'
-import { extensionPairingIdentity } from './pairing-identity'
+import { extensionPairingKeyring } from './pairing-keyring'
 
 export const ACCOUNT_PICKER_CLEANUP_STORAGE_KEY =
   'nook.extension.account-picker-cleanup'
@@ -35,7 +35,7 @@ async function initializedAccountPickerAuthorizationState(): Promise<void> {
   ) {
     accountPickerAuthorizationStatePromise = (async () => {
       await companionWasmReady
-      const stored = await extensionPairingIdentity.getSessionStorage(
+      const stored = await extensionPairingKeyring.getSessionStorage(
         ACCOUNT_PICKER_AUTHORIZATION_EPOCH_STORAGE_KEY,
       )
       const candidate = stored[ACCOUNT_PICKER_AUTHORIZATION_EPOCH_STORAGE_KEY]
@@ -45,11 +45,11 @@ async function initializedAccountPickerAuthorizationState(): Promise<void> {
           : crypto.randomUUID()
       if (candidate !== epoch) {
         const epochStorage: Parameters<
-          typeof extensionPairingIdentity.setSessionStorage
+          typeof extensionPairingKeyring.setSessionStorage
         >[0] = {
           [ACCOUNT_PICKER_AUTHORIZATION_EPOCH_STORAGE_KEY]: epoch,
         }
-        await extensionPairingIdentity.setSessionStorage(epochStorage)
+        await extensionPairingKeyring.setSessionStorage(epochStorage)
       }
       const wasmEpoch: ConstructorParameters<
         typeof AccountPickerAuthorizationLifecycle
@@ -112,13 +112,13 @@ export async function beginAccountPickerAuthorizationCleanup(): Promise<AccountP
     .into_lifecycle()
   const generation = accountPickerAuthorizationState.snapshot()
   const cleanupStorage: Parameters<
-    typeof extensionPairingIdentity.setSessionStorage
+    typeof extensionPairingKeyring.setSessionStorage
   >[0] = {
     [ACCOUNT_PICKER_CLEANUP_STORAGE_KEY]: true,
     [ACCOUNT_PICKER_AUTHORIZATION_EPOCH_STORAGE_KEY]: generation,
   }
   try {
-    await extensionPairingIdentity.setSessionStorage(cleanupStorage)
+    await extensionPairingKeyring.setSessionStorage(cleanupStorage)
     return {
       authorizationGeneration: generation,
       markerStatus: AccountPickerCleanupMarkerStatus.Persisted,
@@ -148,7 +148,7 @@ export async function completeAccountPickerAuthorizationCleanup({
         evidence,
       )
     ) {
-      await extensionPairingIdentity.removeSessionStorage(
+      await extensionPairingKeyring.removeSessionStorage(
         ACCOUNT_PICKER_CLEANUP_STORAGE_KEY,
       )
     }
@@ -179,7 +179,7 @@ export function releaseAccountPickerAuthorizationCleanup(
 }
 
 export async function accountPickerAuthorizationCleanupPending(): Promise<boolean> {
-  const cleanupStorage = await extensionPairingIdentity.getSessionStorage(
+  const cleanupStorage = await extensionPairingKeyring.getSessionStorage(
     ACCOUNT_PICKER_CLEANUP_STORAGE_KEY,
   )
   return cleanupStorage[ACCOUNT_PICKER_CLEANUP_STORAGE_KEY] === true

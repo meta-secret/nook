@@ -1,5 +1,7 @@
 //! Numeric domains owned by vault storage, policy, paging, and synchronization.
 
+use crate::vault::vault_format::StoredVaultYaml;
+use nook_app_common::{ObjectVersion, Versioned};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -234,28 +236,29 @@ impl From<VaultSyncIntervalMilliseconds> for u32 {
 }
 
 /// Projection-cache schema version observed at the YAML boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VaultSchemaVersion(u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct VaultSchemaVersion(ObjectVersion);
 
 impl VaultSchemaVersion {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/vault-projection.json");
 
     /// Independently declared semantic version of the current writer contract.
-    pub const SCHEMA_SEMVER: Version = Version::new(1, 0, 0);
+    pub const SCHEMA_SEMVER: Version = Version::new(2, 0, 0);
 
-    pub const CURRENT: Self = Self(1);
+    pub const CURRENT: Self = Self(StoredVaultYaml::VERSION);
 }
 
-impl From<u32> for VaultSchemaVersion {
-    fn from(value: u32) -> Self {
+impl From<ObjectVersion> for VaultSchemaVersion {
+    fn from(value: ObjectVersion) -> Self {
         Self(value)
     }
 }
 
-impl From<VaultSchemaVersion> for u32 {
-    fn from(value: VaultSchemaVersion) -> Self {
-        value.0
+impl From<VaultSchemaVersion> for ObjectVersion {
+    fn from(VaultSchemaVersion(version): VaultSchemaVersion) -> Self {
+        version
     }
 }
 

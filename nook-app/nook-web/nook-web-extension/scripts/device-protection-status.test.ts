@@ -11,7 +11,6 @@ import { PasskeyCeremonyFailure } from '../src/lib/passkey-ceremony-error'
 import {
   DeviceProtectionFailureMap,
   DeviceProtectionFailureKind,
-  PinProtectionOperation,
   type DeviceProtectionFailureRequest,
 } from '../src/popup/device-protection-ceremony'
 import { I18N_KEYS } from '../../nook-web-shared/src/generated/i18n-keys'
@@ -195,7 +194,7 @@ describe('extensionDeviceProtectionStatus', () => {
     expect(rejected).toBe(true)
   })
 
-  test('rejects malformed unlocked device identity', async () => {
+  test('rejects malformed unlocked device keyring', async () => {
     const responses: unknown[] = [
       { ok: true },
       {
@@ -216,7 +215,7 @@ describe('extensionDeviceProtectionStatus', () => {
     expect(rejected).toBe(true)
   })
 
-  test('rejects empty unlocked device identity fields', async () => {
+  test('rejects empty unlocked device keyring fields', async () => {
     const responses: unknown[] = [
       { ok: true },
       {
@@ -242,38 +241,117 @@ describe('extensionDeviceProtectionStatus', () => {
   })
 })
 
-test('a PIN refusal survives the extension response and selects its localized guidance', async () => {
-  installSessionResponses([
-    { ok: true },
-    {
-      ok: false,
-      error: SessionOperationFailureKind.Failed,
-      stage: ExtensionSessionMessageType.CreatePin,
-      cause: {
-        kind: 'crypto',
-        detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
-      },
-    },
-  ])
-  const rejected = await extensionWasmRuntime
-    .createExtensionPin('5261')
-    .catch((cause: unknown) => cause)
-  const request: DeviceProtectionFailureRequest = {
-    operation: PinProtectionOperation.Setup,
-    reported: PasskeyCeremonyFailure.reported(rejected),
+test.each([2, 4, 5])(
+  'retired device status %i never reaches setup or unlock',
+  async (status) => {
+    const runtime = observeStatusHost(
+      [[{ ok: true }], [{ ok: true, status }]],
+      [],
+    )
+    let rejected = false
+    try {
+      await extensionWasmRuntime.extensionDeviceProtectionStatus()
+    } catch (failure) {
+      rejected = true
+      expect(failure).toBeInstanceOf(Error)
+    }
+    expect(rejected).toBe(true)
+    expect(
+      runtime.sendMessage.mock.calls.map(([message]) => message.type),
+    ).toEqual([
+      ExtensionRuntimeRequestType.EnsureRuntime,
+      ExtensionSessionMessageType.Status,
+    ])
+  },
+)
+
+test('passkey success and refusal release the browser and message copies of the PRF', async () => {
+  const output = new Uint8Array(32).fill(19)
+  let first: ArrayBuffer | ArrayBufferView = output.buffer
+  class Assertion {
+    getClientExtensionResults() {
+      return { prf: { results: { first } } }
+    }
   }
-  expect(DeviceProtectionFailureMap.from(request)).toEqual({
-    kind: DeviceProtectionFailureKind.Message,
-    message: I18N_KEYS.DeviceProtectionPinSecurityNote,
-  })
-  expect(rejected).toMatchObject({
-    stage: ExtensionSessionMessageType.CreatePin,
-    failure: {
+  const globals = {
+    window: { isSecureContext: true, PublicKeyCredential: Assertion },
+    PublicKeyCredential: Assertion,
+    navigator: { credentials: { get: async () => new Assertion() } },
+  }
+  const original = Object.keys(globals).map((name) => ({
+    name,
+    descriptor: Object.getOwnPropertyDescriptor(globalThis, name),
+  }))
+  try {
+    for (const [name, value] of Object.entries(globals)) {
+      const descriptor: PropertyDescriptor = { configurable: true, value }
+      Object.defineProperty(globalThis, name, descriptor)
+    }
+    const material = {
+      credentialId: [1],
+      prfInput: Array.from(new Uint8Array(32).fill(7)),
+    }
+    const device = {
+      deviceId: 'device',
+      devicePublicKey: 'public',
+      deviceSigningPublicKey: 'signing',
+    }
+    const replies: StatusReply[] = [
+      [{ ok: true }],
+      [{ ok: true, material }],
+      [{ ok: true }],
+      [{ ok: true, device }],
+    ]
+    const runtime = observeStatusHost(replies, [])
+
+    expect(await extensionWasmRuntime.unlockExtensionPasskey()).toEqual(device)
+    expect(output).toEqual(new Uint8Array(32))
+    expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: ExtensionSessionMessageType.UnlockPasskey,
+      payload: { prfOutput: [] },
+    })
+    const padded = new Uint8Array(34).fill(19)
+    first = padded.subarray(1, 33)
+    const cause = {
       kind: 'crypto',
-      detail: { kind: 'deviceKeyProtection', detail: 'pinTooShort' },
-    },
-  })
-  expect(JSON.stringify(rejected)).not.toContain('5261')
+      detail: { kind: 'deviceKeyProtection', detail: 'decrypt' },
+    } as const
+    const stage = ExtensionSessionMessageType.UnlockPasskey
+    replies.push(
+      [{ ok: true }],
+      [{ ok: true, material }],
+      [{ ok: true }],
+      [{ ok: false, error: SessionOperationFailureKind.Failed, stage, cause }],
+    )
+    const rejected = await extensionWasmRuntime
+      .unlockExtensionPasskey()
+      .catch((failure: unknown) => failure)
+    expect(rejected).toMatchObject({ stage, failure: cause })
+    const request: DeviceProtectionFailureRequest = {
+      operation: 'unlock',
+      reported: PasskeyCeremonyFailure.reported(rejected),
+    }
+    expect(DeviceProtectionFailureMap.from(request)).toEqual({
+      kind: DeviceProtectionFailureKind.Message,
+      message: I18N_KEYS.DeviceProtectionPasskeyUnlockFailed,
+    })
+    expect(padded.subarray(1, 33)).toEqual(new Uint8Array(32))
+    expect([padded[0], padded[33]]).toEqual([19, 19])
+    expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: stage,
+      payload: { prfOutput: [] },
+    })
+  } finally {
+    for (const { name, descriptor } of original) {
+      switch (true) {
+        case !!descriptor:
+          Object.defineProperty(globalThis, name, descriptor)
+          break
+        case true:
+          Reflect.deleteProperty(globalThis, name)
+      }
+    }
+  }
 })
 
 test('a locked session survives transport without parsing exception text', async () => {
@@ -282,10 +360,10 @@ test('a locked session survives transport without parsing exception text', async
     { ok: false, error: SessionOperationFailureKind.Locked },
   ])
   const rejected = await extensionWasmRuntime
-    .unlockExtensionPin('526159')
+    .unlockExtensionPasskey()
     .catch((cause: unknown) => cause)
   const request: DeviceProtectionFailureRequest = {
-    operation: PinProtectionOperation.Unlock,
+    operation: 'unlock',
     reported: PasskeyCeremonyFailure.reported(rejected),
   }
   expect(DeviceProtectionFailureMap.from(request)).toEqual({
@@ -294,7 +372,7 @@ test('a locked session survives transport without parsing exception text', async
   })
 })
 
-test('an insecure page blocks both passkey operations before missing APIs can offer a PIN', async () => {
+test('an insecure page blocks both passkey operations before checking API availability', async () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const insecure: PropertyDescriptor = {
     configurable: true,

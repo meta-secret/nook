@@ -9,12 +9,12 @@ import initNookWasm, {
   s3_provider_draft,
   type CredentialCheckReport,
   type ProviderDraft,
-  type ProviderIdentityChoice,
+  type ProviderKeyringChoice,
 } from '$app-wasm'
 import { FirstRunActions, FirstRunInventoryKind } from '$lib/vault/first-run'
-import { identityChoices } from '$lib/components/provider-vaults/identity-plan.svelte'
+import { keyringChoices } from '$lib/components/provider-vaults/keyring-plan.svelte'
 import { GuidedCloudInventory } from '$lib/vault/guided-cloud-inventory'
-import { IdentityPlanActions } from '$lib/vault/identity-plan-actions'
+import { KeyringPlanActions } from '$lib/vault/keyring-plan-actions'
 import { AccessCheckActions } from '$lib/vault/access-check'
 import { en } from '../../fixtures/locales'
 import { VaultOAuthActions } from '$lib/vault/oauth'
@@ -61,7 +61,7 @@ function setup(draft: ProviderDraft) {
 }
 
 const remote = summary('store_familyvault', { state: 'granted' })
-const listing = { identities: [], vaults: [remote] }
+const listing = { keyrings: [], vaults: [remote] }
 
 function planned(
   decision: Parameters<GuidedCloudInventory['act']>[0]['decision'],
@@ -69,14 +69,14 @@ function planned(
   return { choice: remoteChoice(), decision }
 }
 
-function remoteChoice(): ProviderIdentityChoice {
-  const result = identityChoices({
+function remoteChoice(): ProviderKeyringChoice {
+  const result = keyringChoices({
     ...listing,
     checks: [],
     authenticated: true,
   })
   if (result.isErr() || !result.value[0])
-    throw new Error('Expected a listed identity')
+    throw new Error('Expected a listed keyring')
   return result.value[0]
 }
 
@@ -91,7 +91,7 @@ test('a missing Drive root is a verified empty read and creates neither a folder
   )
   expect(await inventory.read()).toEqual({
     kind: GuidedInventoryKind.Loaded,
-    listing: { identities: [], vaults: [] },
+    listing: { keyrings: [], vaults: [] },
   })
   expect(read).toHaveBeenCalledOnce()
   expect(connect).not.toHaveBeenCalled()
@@ -157,7 +157,7 @@ test.each(['refresh', 'close'])(
     else await inventory.read()
     expect(inventory.isClosed).toBe(exit === 'close')
     expect(clear).not.toHaveBeenCalled()
-    pending.resolve({ credential: { fingerprint: 'test' }, identities: [] })
+    pending.resolve({ credential: { fingerprint: 'test' }, keyrings: [] })
     expect((await action).isErr()).toBe(true)
     await vi.waitFor(() => expect(clear).toHaveBeenCalledOnce())
   },
@@ -172,13 +172,13 @@ test('retry after admission saves only the selected cloud beside the original wi
   const manager = new NookVaultManager()
   vault.openManager(manager)
   const admit = vi
-    .spyOn(manager, 'add_identity_with_passkey')
+    .spyOn(manager, 'add_keyring_with_passkey')
     .mockResolvedValue({
-      identityId: remote.identity.identityId,
-      selection: 'besideIdentityInUse',
+      keyringId: remote.keyring.keyringId,
+      selection: 'besideKeyringInUse',
     })
   const save = vi
-    .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedIdentity')
+    .spyOn(ProviderPersistenceActions.prototype, 'saveProviderForAddedKeyring')
     .mockResolvedValueOnce(
       err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
     )
@@ -198,13 +198,13 @@ test('retry after admission saves only the selected cloud beside the original wi
   expect(admit).toHaveBeenCalledOnce()
   expect(save).toHaveBeenCalledTimes(2)
   const expectedSave = {
-    identityId: remote.identity.identityId,
+    keyringId: remote.keyring.keyringId,
     selection: { draft, existing: false },
   }
   expect(save.mock.calls).toMatchObject([[expectedSave], [expectedSave]])
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'store_original' })
   expect(vault.providers).toEqual([])
-  expect(vault.workspaceSection).toBe(WorkspaceSection.Identities)
+  expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
 })
 
 test.each(['account', 'session', 'exit'])(
@@ -220,14 +220,14 @@ test.each(['account', 'session', 'exit'])(
     const save = vi
       .spyOn(
         ProviderPersistenceActions.prototype,
-        'saveProviderForAddedIdentity',
+        'saveProviderForAddedKeyring',
       )
       .mockResolvedValue(
         err(new NativeVaultStorageFailure(new Error('provider unavailable'))),
       )
     await inventory.read()
     expect(
-      (await inventory.connectAdmitted(remote.identity.identityId)).kind,
+      (await inventory.connectAdmitted(remote.keyring.keyringId)).kind,
     ).toBe('connectionFailed')
     if (change === 'account')
       vault.stageProviderDraft(ProviderDraftFixture.githubEntered())
@@ -240,7 +240,7 @@ test.each(['account', 'session', 'exit'])(
   },
 )
 
-test('leaving a queued identity choice never starts a passkey or sends a join request for its old location', async () => {
+test('leaving a queued keyring choice never starts a passkey or sends a join request for its old location', async () => {
   const { inventory, vault } = setup(ProviderDraftFixture.googleDriveSignedIn())
   vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
     kind: FirstRunInventoryKind.Loaded,
@@ -249,8 +249,8 @@ test('leaving a queued identity choice never starts a passkey or sends a join re
   await inventory.read()
   const manager = new NookVaultManager()
   vault.openManager(manager)
-  const add = vi.spyOn(manager, 'add_identity_with_passkey')
-  const ask = vi.spyOn(manager, 'request_identity_join')
+  const add = vi.spyOn(manager, 'add_keyring_with_passkey')
+  const ask = vi.spyOn(manager, 'request_keyring_join')
   const queued = deferred<Result<boolean, never>>()
   const first = vault.enqueueStorage(() => queued.promise)
   const second = inventory.act(planned('addToBrowser'))
@@ -269,7 +269,7 @@ test('Use rechecks the native listing before accepting a displayed member action
     listing,
   })
   await inventory.read()
-  const staleMember: ProviderIdentityChoice = {
+  const staleMember: ProviderKeyringChoice = {
     ...remoteChoice(),
     standing: { kind: 'thisBrowser' },
     setup: { kind: 'inUse' },
@@ -289,18 +289,19 @@ test('rejected native admission releases the selected row for a fresh attempt an
     listing,
   })
   const plan = vi
-    .spyOn(IdentityPlanActions.prototype, 'run')
+    .spyOn(KeyringPlanActions.prototype, 'run')
     .mockRejectedValue(new Error('private diagnostic'))
   await inventory.read()
   const choice = remoteChoice()
   vi.spyOn(AccessCheckActions.prototype, 'checkKeyring').mockResolvedValue(
     ok({
       credential: { fingerprint: 'test' },
-      identities: [
+      keyrings: [
         {
-          identityId: choice.identity.identityId,
-          words: choice.identity.words,
-          name: choice.identity.name,
+          keyringId: choice.keyring.keyringId,
+          words: choice.keyring.words,
+          name: choice.keyring.name,
+          devices: { state: 'Locked' },
           outcome: 'opens',
           vaults: [],
         },
@@ -337,7 +338,7 @@ function freshDiscovery() {
     .spyOn(GuidedKeyringInviteActions.prototype, 'begin')
     .mockResolvedValue()
   const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
-  const alternate = vi.spyOn(manager, 'add_identity_with_passkey_in_use')
+  const alternate = vi.spyOn(manager, 'add_keyring_with_passkey_in_use')
   return { vault, manager, inventory, handoff, create, alternate }
 }
 
@@ -347,22 +348,22 @@ test.each(['member', 'approved'])(
     const { vault, manager, inventory, handoff, create, alternate } =
       freshDiscovery()
     const listed = joinedSummary('idn_sharedvault', 'approved')
-    if (standing === 'member' && listed.identity.log.state === 'read')
-      listed.identity.log.thisBrowser = true
-    const found = { identities: [], vaults: [listed] }
+    if (standing === 'member' && listed.keyring.log.state === 'read')
+      listed.keyring.log.thisBrowser = true
+    const found = { keyrings: [], vaults: [listed] }
     vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
       kind: FirstRunInventoryKind.Loaded,
       listing: found,
     })
     const finish = vi
-      .spyOn(manager, 'complete_identity_join')
+      .spyOn(manager, 'complete_keyring_join')
       .mockResolvedValue({ state: 'approved' })
     await inventory.read()
-    expect(inventory.identityInUse).toBe(false)
-    const choices = identityChoices({
+    expect(inventory.keyringInUse).toBe(false)
+    const choices = keyringChoices({
       ...found,
       checks: [],
-      authenticated: inventory.identityInUse,
+      authenticated: inventory.keyringInUse,
     })
     if (choices.isErr() || !choices.value[0]) throw new Error('Expected member')
     expect(await inventory.use(choices.value[0])).toEqual({
@@ -371,8 +372,8 @@ test.each(['member', 'approved'])(
     expect(finish).toHaveBeenCalledOnce()
     expect(handoff).toHaveBeenCalledWith(
       expect.objectContaining({
-        identityId: listed.identity.identityId,
-        switchIdentity: false,
+        keyringId: listed.keyring.keyringId,
+        switchKeyring: false,
       }),
     )
     expect(vault.firstRun).toBe(FirstRunStage.Off)
@@ -381,16 +382,16 @@ test.each(['member', 'approved'])(
   },
 )
 
-test('fresh discovery requests membership with its protected key, then waits without creating a second identity', async () => {
+test('fresh discovery requests membership with its protected key, then waits without creating a second keyring', async () => {
   const { vault, manager, inventory, handoff, create, alternate } =
     freshDiscovery()
   vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue({
     kind: FirstRunInventoryKind.Loaded,
     listing,
   })
-  vi.spyOn(manager, 'begin_identity_join').mockResolvedValue('current-key')
-  const ask = vi.spyOn(manager, 'request_identity_join').mockResolvedValue({
-    identityId: remote.identity.identityId,
+  vi.spyOn(manager, 'begin_keyring_join').mockResolvedValue('current-key')
+  const ask = vi.spyOn(manager, 'request_keyring_join').mockResolvedValue({
+    keyringId: remote.keyring.keyringId,
     appId: 'app_fresh',
     requestedAt: '2026-10-28T08:00:00Z',
   })

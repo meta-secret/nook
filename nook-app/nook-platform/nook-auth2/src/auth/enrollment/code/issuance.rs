@@ -4,12 +4,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Checked enrollment issuance retains the exact provider input until encryption.
-use super::{
-    ENROLLMENT_CIPHER, ENROLLMENT_KDF, EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN,
-};
+use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
-    EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIdentityTarget, EnrollmentIssueInput,
-    EnrollmentProviderPayload,
+    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIssueInput,
+    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviderPayload,
 };
 use crate::{EnrollmentError, EnrollmentResult};
 use aes_gcm::{
@@ -38,7 +36,7 @@ pub struct EnrollmentIssuance<'a> {
 /// ```compile_fail,E0451
 /// use nook_auth2::{CheckedEnrollmentIssuance, EnrollmentIssueInput};
 /// let forge = |input: &EnrollmentIssueInput| CheckedEnrollmentIssuance {
-///     input, password: "", entry_id: "", identity_label: "", entry_label: "",
+///     input, password: "", entry_id: "", keyring_label: "", entry_label: "",
 /// };
 /// ```
 ///
@@ -72,7 +70,7 @@ pub struct EnrollmentIssuance<'a> {
 /// use nook_auth2::{EnrollmentIssueInput, EnrollmentIssuance, EnrollmentResult};
 /// let change = |input: &mut EnrollmentIssueInput| -> EnrollmentResult<String> {
 ///     let checked = EnrollmentIssuance { input, password: "password", entry_label: "" }.check()?;
-///     input.identity.label.clear();
+///     input.keyring.label.clear();
 ///     checked.issue()
 /// };
 /// ```
@@ -80,7 +78,7 @@ pub struct CheckedEnrollmentIssuance<'a> {
     input: &'a EnrollmentIssueInput,
     password: &'a str,
     entry_id: &'a str,
-    identity_label: &'a str,
+    keyring_label: &'a str,
     entry_label: &'a str,
 }
 impl<'a> EnrollmentIssuance<'a> {
@@ -96,15 +94,15 @@ impl<'a> EnrollmentIssuance<'a> {
         }
 
         self.input.providers.validate()?;
-        self.input.identity.check()?;
+        self.input.keyring.check()?;
         self.input.invite.check()?;
-        let identity_label = self.input.identity.label.trim();
+        let keyring_label = self.input.keyring.label.trim();
 
         Ok(CheckedEnrollmentIssuance {
             input: self.input,
             password,
             entry_id,
-            identity_label,
+            keyring_label,
             entry_label: self.entry_label,
         })
     }
@@ -112,12 +110,12 @@ impl<'a> EnrollmentIssuance<'a> {
 impl CheckedEnrollmentIssuance<'_> {
     pub fn issue(self) -> EnrollmentResult<String> {
         let inner = EnrollmentProviderPayload {
-            providers: self.input.providers.clone(),
-            identity: EnrollmentIdentityTarget {
-                identity_id: self.input.identity.identity_id.clone(),
-                label: self.identity_label.to_owned(),
+            providers: &self.input.providers,
+            keyring: EnrollmentKeyringTarget {
+                keyring_id: self.input.keyring.keyring_id.clone(),
+                label: self.keyring_label.to_owned(),
             },
-            invite: self.input.invite.clone(),
+            invite: &self.input.invite,
         };
         let mut salt = [0u8; SALT_LEN];
         let mut iv = [0u8; IV_LEN];
@@ -130,7 +128,8 @@ impl CheckedEnrollmentIssuance<'_> {
             iterations: PBKDF2_ITERATIONS.into(),
         }
         .derive();
-        let cipher = Aes256Gcm::new(&Array(key));
+        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
         // The payload holds vault DEKs and the invite seed: wipe it once sealed.
         let plaintext = zeroize::Zeroizing::new(
             serde_json::to_vec(&inner).map_err(EnrollmentError::Serialize)?,
@@ -148,10 +147,10 @@ impl CheckedEnrollmentIssuance<'_> {
                 EnrollmentEntryLabel::Labeled(label.to_owned())
             },
             issued_at: self.input.issued_at.clone(),
-            kdf: ENROLLMENT_KDF.to_owned(),
+            kdf: EnrollmentKdf::Pbkdf2Sha256,
             iterations: PBKDF2_ITERATIONS.into(),
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
-            cipher: ENROLLMENT_CIPHER.to_owned(),
+            cipher: EnrollmentCipher::AesGcm256,
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),
             ct: Engine::encode(&URL_SAFE_NO_PAD, ciphertext.as_slice()),
         };
@@ -164,8 +163,8 @@ mod tests {
     use super::{CheckedEnrollmentIssuance, EnrollmentIssuance};
     use crate::EnrollmentError;
     use crate::auth::enrollment::{
-        CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentIdentityTarget,
-        EnrollmentInvite, EnrollmentIssueInput, EnrollmentProvider, EnrollmentProviderDataRef,
+        CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput,
+        EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
         EnrollmentProviders, GithubEnrollmentToken, OAuthAccountIdentity, OAuthFileEnrollment,
         PersonalEnrollmentProvider, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
@@ -186,7 +185,7 @@ mod tests {
                         "team-vault".to_owned(),
                     ),
                 )),
-                identity: EnrollmentIdentityTarget::fixture("Team vault"),
+                keyring: EnrollmentKeyringTarget::fixture("Team vault"),
                 invite: EnrollmentInvite::fixture()?,
                 entry_id: "entry-1".to_owned(),
                 issued_at: "2026-06-23T12:00:00Z".to_owned(),
@@ -210,7 +209,7 @@ mod tests {
     fn issuance_validation_checks_passphrase_then_entry_then_providers() -> anyhow::Result<()> {
         let mut input = EnrollmentIssueInput::github_fixture()?;
         input.entry_id = " ".to_owned();
-        input.identity.label = "\n".to_owned();
+        input.keyring.label = "\n".to_owned();
         input.providers = EnrollmentProviders::single(EnrollmentProvider::personal(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
@@ -264,7 +263,7 @@ mod tests {
                     " repo ".to_owned(),
                 ),
             )),
-            identity: EnrollmentIdentityTarget::fixture("  Vault \n"),
+            keyring: EnrollmentKeyringTarget::fixture("  Vault \n"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "  entry  ".to_owned(),
             issued_at: "  timestamp  ".to_owned(),
@@ -284,9 +283,9 @@ mod tests {
             EnrollmentEntryLabel::Labeled("Phone".to_owned())
         );
         assert_eq!(wire.issued_at, input.issued_at);
-        assert_eq!(wire.kdf, "pbkdf2-sha256");
+        assert_eq!(serde_json::to_string(&wire.kdf)?, r#""pbkdf2-sha256""#);
         assert_eq!(u32::from(wire.iterations), 210_000);
-        assert_eq!(wire.cipher, "aes-gcm-256");
+        assert_eq!(serde_json::to_string(&wire.cipher)?, r#""aes-gcm-256""#);
         assert_eq!(
             Engine::decode(&URL_SAFE_NO_PAD, wire.salt.as_str())?.len(),
             16
@@ -297,7 +296,7 @@ mod tests {
         );
         let decrypted = checked.decrypt("password")?;
         assert_eq!(decrypted.providers, input.providers);
-        assert_eq!(decrypted.identity.label, "Vault");
+        assert_eq!(decrypted.keyring.label, "Vault");
         Ok(())
     }
 
@@ -329,7 +328,7 @@ mod tests {
             providers: EnrollmentProviders::single(EnrollmentProvider::personal(
                 PersonalEnrollmentProvider::local(),
             )),
-            identity: EnrollmentIdentityTarget::fixture("Local vault"),
+            keyring: EnrollmentKeyringTarget::fixture("Local vault"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-local".to_owned(),
             issued_at: "2026-06-23T12:00:00Z".to_owned(),
@@ -360,7 +359,7 @@ mod tests {
                     "shared-folder-abc".to_owned(),
                 ),
             )),
-            identity: EnrollmentIdentityTarget::fixture("Shared vault"),
+            keyring: EnrollmentKeyringTarget::fixture("Shared vault"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-shared".to_owned(),
             issued_at: "2026-06-23T12:00:00Z".to_owned(),
@@ -412,7 +411,7 @@ mod tests {
                     },
                 }),
             )),
-            identity: EnrollmentIdentityTarget::fixture("S3 keyring"),
+            keyring: EnrollmentKeyringTarget::fixture("S3 keyring"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-s3".to_owned(),
             issued_at: "2026-10-31T12:00:00Z".to_owned(),
@@ -494,7 +493,7 @@ mod tests {
                     storage_target_id.clone(),
                 ),
             )),
-            identity: EnrollmentIdentityTarget::fixture("Shared iCloud vault"),
+            keyring: EnrollmentKeyringTarget::fixture("Shared iCloud vault"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-icloud-shared".to_owned(),
             issued_at: "2026-06-23T12:00:00Z".to_owned(),
@@ -524,7 +523,7 @@ mod tests {
                     folder_id: "drive-folder-id".to_owned(),
                 }),
             )),
-            identity: EnrollmentIdentityTarget::fixture("OAuth vault"),
+            keyring: EnrollmentKeyringTarget::fixture("OAuth vault"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-oauth".to_owned(),
             issued_at: "2026-07-09T00:00:00Z".to_owned(),
@@ -554,7 +553,7 @@ mod tests {
                     share_target: " ".to_owned(),
                 }),
             )),
-            identity: EnrollmentIdentityTarget::fixture("OAuth vault"),
+            keyring: EnrollmentKeyringTarget::fixture("OAuth vault"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-oauth".to_owned(),
             issued_at: "2026-07-09T00:00:00Z".to_owned(),
@@ -620,7 +619,7 @@ mod tests {
         assert_eq!(checked.envelope().entry_id, input.entry_id);
         let decrypted = checked.decrypt("  vault-pass-99  ")?;
         assert_eq!(decrypted.providers, input.providers);
-        assert_eq!(decrypted.identity.label, "Team vault");
+        assert_eq!(decrypted.keyring.label, "Team vault");
         assert_eq!(decrypted.entry_id, input.entry_id);
         assert_eq!(decrypted.issued_at, input.issued_at);
         Ok(())
@@ -669,8 +668,8 @@ mod tests {
     fn generated_invite_words_and_existing_passwords_both_open_their_envelopes()
     -> anyhow::Result<()> {
         let input = EnrollmentIssueInput::github_fixture()?;
-        let generated = EnrollmentInvite::generate_passphrase()?;
-        let words = crate::TypedRecoveryWords::from(generated.clone()).words()?;
+        let generated = zeroize::Zeroizing::new(EnrollmentInvite::generate_passphrase()?);
+        let words = crate::TypedRecoveryWords::from(generated.as_str().to_owned()).words()?;
         assert_eq!(words.len(), 4);
         assert!(
             words

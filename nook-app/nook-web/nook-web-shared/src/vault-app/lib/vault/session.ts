@@ -1,5 +1,6 @@
 import { NativeVaultStorageFailure } from "$lib/runtime/storage-failure";
 import { Effect } from "effect";
+import { iCloudOAuthSession } from "$lib/auth/icloud/oauth";
 import { NookExternalEventLogRecords } from "$app-wasm";
 import { extensionConnectionBrowser } from "$lib/extension/connect";
 import {
@@ -145,6 +146,7 @@ export class VaultSessionActions {
 
   clearUnlockedSession({ resetManager }: UnlockedSessionClearRequest): void {
     const state = this.state;
+    iCloudOAuthSession.releaseICloudSignIn();
     state.localLoginPreparation = LocalLoginPreparationState.Idle;
     state.sessionEpoch += 1;
     state.secretPageGeneration += 1;

@@ -4,6 +4,7 @@
 use super::AuthenticationAuthenticatorSetupObservation;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 /// Visible media is a capture candidate, not proof of authenticator enrollment.
 #[wasm_bindgen]
@@ -17,7 +18,7 @@ pub enum AuthenticationQrMediaObservation {
 /// attributes, setup keys, recovery codes, or the whole document's text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
-pub struct AuthenticationAuthenticatorSetupCopy(String);
+pub struct AuthenticationAuthenticatorSetupCopy(Zeroizing<String>);
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AuthenticationAuthenticatorSetupCopyError {
@@ -29,6 +30,7 @@ impl TryFrom<String> for AuthenticationAuthenticatorSetupCopy {
     type Error = AuthenticationAuthenticatorSetupCopyError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
+        let value = Zeroizing::new(value);
         match value.len() {
             0..=crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => Ok(Self(value)),
             _ => Err(AuthenticationAuthenticatorSetupCopyError::TooLong),
@@ -86,7 +88,7 @@ impl AuthenticationAuthenticatorSetupCopy {
         qr_media: AuthenticationQrMediaObservation,
     ) -> AuthenticationAuthenticatorSetupObservation {
         let Self(value) = self;
-        let normalized = Self(value.to_ascii_lowercase());
+        let normalized = Self(Zeroizing::new(value.to_ascii_lowercase()));
         normalized.classify_normalized_setup_instructions(qr_media)
     }
 
@@ -417,6 +419,10 @@ pub mod tests {
 
     #[test]
     fn setup_copy_preserves_empty_prose_and_rejects_oversized_observations() -> anyhow::Result<()> {
+        let untrusted = AuthenticationAuthenticatorSetupCopy::try_from(
+            "Enter this secret key in your authenticator app EXAMPLEKEY".to_owned(),
+        )?;
+        assert!(!format!("{untrusted:?}").contains("EXAMPLEKEY"));
         let empty = AuthenticationAuthenticatorSetupCopy::try_from(String::new())?;
         assert_eq!(serde_json::to_string(&empty)?, "\"\"");
         assert_eq!(

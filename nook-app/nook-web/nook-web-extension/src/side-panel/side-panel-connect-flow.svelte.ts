@@ -1,11 +1,10 @@
 import { Effect } from 'effect'
 import {
-  DeviceProtectionStatus,
   extensionWasmRuntime,
   type ExtensionSessionDeviceWire,
 } from '../lib/nook-wasm'
 import {
-  IdentityKeyCancelOutcome,
+  KeyringKeyCancelOutcome,
   type DeviceProtectionUnlock,
 } from '../popup/device-protection-ceremony'
 import { ExternalSenderTrustPolicy } from '../background/service-worker/routing-trust'
@@ -31,7 +30,7 @@ import {
   type SidePanelWindow,
 } from './side-panel-runtime'
 
-/** Which key the unlocked view can connect the next identity with. */
+/** Which key the unlocked view can connect the next keyring with. */
 export enum SidePanelConnectingDeviceKind {
   /** The panel is not unlocked: nothing connects. */
   NotUnlocked = 'not-unlocked',
@@ -54,11 +53,11 @@ export interface SidePanelConnectFlowHost {
   panelWindow(): SidePanelWindow
   /** The name the connect page shows for this browser's key. */
   deviceLabel(): string
-  /** Show a fresh passkey or PIN ceremony for the next identity's key. */
+  /** Show a fresh passkey ceremony for the next keyring's key. */
   restartCeremony(): void
-  /** The next identity's key unlocked: show the panel unlocked with it. */
-  identityUnlocked(device: ExtensionSessionDeviceWire): void
-  /** The identity was approved: read the paired vaults again. */
+  /** The next keyring's key unlocked: show the panel unlocked with it. */
+  keyringUnlocked(device: ExtensionSessionDeviceWire): void
+  /** The keyring was approved: read the paired vaults again. */
   readVaults(): void
   clearAlert(): void
   /** Bringing the Nook tab to the front failed. */
@@ -71,7 +70,7 @@ export type SidePanelConnectFlowRequest = {
 }
 
 /**
- * Connecting an identity from the panel: Rust picks the connecting key (or
+ * Connecting a keyring from the panel: Rust picks the connecting key (or
  * stages a new one, set up in place), the service worker opens or reuses
  * the one Nook tab, and the panel follows the steps that tab reports.
  */
@@ -106,7 +105,7 @@ export class SidePanelConnectFlow {
   close(): void {
     switch (this.connect.kind) {
       case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
         return
       case SidePanelConnectKind.Idle:
       case SidePanelConnectKind.InTab:
@@ -115,8 +114,8 @@ export class SidePanelConnectFlow {
     }
   }
 
-  /** Rust decides whether the unlocked key connects the next identity or
-   * a new key is set up for it first, as each identity has its own. */
+  /** Rust decides whether the unlocked key connects the next keyring or
+   * a new key is set up for it first, as each keyring has its own. */
   async start(): Promise<void> {
     switch (SidePanelConnects.activity(this.connect)) {
       case SidePanelConnectActivity.Busy:
@@ -139,7 +138,7 @@ export class SidePanelConnectFlow {
     const begun = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise(() =>
-          extensionWasmRuntime.beginIdentityConnection(label),
+          extensionWasmRuntime.beginKeyringConnection(label),
         ),
       ),
     )
@@ -155,7 +154,7 @@ export class SidePanelConnectFlow {
         await this.pair(connecting.device)
         return
       case SidePanelConnectStep.SetUpKey:
-        this.connect = SidePanelConnects.identityKey()
+        this.connect = SidePanelConnects.keyringKey()
         this.request.host.restartCeremony()
     }
   }
@@ -168,7 +167,7 @@ export class SidePanelConnectFlow {
   }
 
   /** Right after the person unlocks or sets up the extension here with no
-   * identity connected, the connect is the only next step, so it starts at
+   * keyring connected, the connect is the only next step, so it starts at
    * once, as if the card's button were pressed: once per panel. Closing the
    * Nook tab or a failure returns the card with its button. */
   async startFirstConnect(): Promise<void> {
@@ -190,7 +189,7 @@ export class SidePanelConnectFlow {
         this.opening = { kind: SidePanelTabActivationKind.Seen, tabId }
         return
       case SidePanelConnectKind.Idle:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.InTab:
       case SidePanelConnectKind.Failed: {
         const activated: Parameters<typeof SidePanelConnects.tabActivated>[0] =
@@ -206,7 +205,7 @@ export class SidePanelConnectFlow {
         break
       case SidePanelConnectKind.Idle:
       case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.Failed:
         return
     }
@@ -222,44 +221,28 @@ export class SidePanelConnectFlow {
     }
   }
 
-  /** The new identity's ceremony moved to PIN setup. */
-  identityKeyStatus(next: DeviceProtectionStatus): void {
-    switch (this.connect.kind) {
-      case SidePanelConnectKind.IdentityKey:
-        this.connect = { ...this.connect, status: next }
-        return
-      case SidePanelConnectKind.Idle:
-      case SidePanelConnectKind.Starting:
-      case SidePanelConnectKind.InTab:
-      case SidePanelConnectKind.Failed:
-        return
-    }
-  }
-
-  /** The person did not set up the new identity's key: drop it and end
+  /** The person did not set up the new keyring's key: drop it and end
    * the connect. */
-  async cancelIdentityKey(): Promise<IdentityKeyCancelOutcome> {
+  async cancelKeyringKey(): Promise<KeyringKeyCancelOutcome> {
     const cancelled = await Effect.runPromise(
       Effect.result(
-        Effect.tryPromise(() =>
-          extensionWasmRuntime.cancelIdentityConnection(),
-        ),
+        Effect.tryPromise(() => extensionWasmRuntime.cancelKeyringConnection()),
       ),
     )
     switch (cancelled._tag) {
       case 'Failure':
-        return IdentityKeyCancelOutcome.Failed
+        return KeyringKeyCancelOutcome.Failed
       case 'Success':
         this.connect = { kind: SidePanelConnectKind.Idle }
-        return IdentityKeyCancelOutcome.Cancelled
+        return KeyringKeyCancelOutcome.Cancelled
     }
   }
 
-  /** The new identity's key exists and is the unlocked one: open the
+  /** The new keyring's key exists and is the unlocked one: open the
    * connect page for it. */
-  identityKeyUnlocked(unlock: DeviceProtectionUnlock): void {
+  keyringKeyUnlocked(unlock: DeviceProtectionUnlock): void {
     switch (this.connect.kind) {
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
         break
       case SidePanelConnectKind.Idle:
       case SidePanelConnectKind.Starting:
@@ -267,7 +250,7 @@ export class SidePanelConnectFlow {
       case SidePanelConnectKind.Failed:
         return
     }
-    this.request.host.identityUnlocked(unlock.device)
+    this.request.host.keyringUnlocked(unlock.device)
     void this.pair(unlock.device)
   }
 
@@ -323,7 +306,7 @@ export class SidePanelConnectFlow {
         break
       // The tab closed or the page failed before its id arrived.
       case SidePanelConnectKind.Idle:
-      case SidePanelConnectKind.IdentityKey:
+      case SidePanelConnectKind.KeyringKey:
       case SidePanelConnectKind.InTab:
       case SidePanelConnectKind.Failed:
         return
@@ -355,7 +338,7 @@ export class SidePanelConnectFlow {
       case SidePanelConnectFollowUp.None:
         return
       case SidePanelConnectFollowUp.ReadVaults:
-        // Approved: the new identity shows at once.
+        // Approved: the new keyring shows at once.
         this.sessions.end()
         this.request.host.readVaults()
     }

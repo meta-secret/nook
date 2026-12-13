@@ -1,5 +1,5 @@
 <!--
-Reset this browser's device identity when its passkey or PIN cannot be used,
+Reset this browser's device identity when its passkey cannot be used,
 or its protected key cannot be read. Local encrypted vaults stay; saved sync
 connections go. Shown where unlocking happens: setup tucks it behind a quiet
 question, other unlock surfaces show the reset panel directly.
@@ -25,11 +25,6 @@ question, other unlock surfaces show the reset panel directly.
     onboarding?: boolean
   } = $props()
 
-  const question = $derived(
-    kind === DeviceRecoveryKind.Pin
-      ? I18N_KEYS.DeviceProtectionPinRecoveryAction
-      : I18N_KEYS.DeviceProtectionRecoveryAction,
-  )
   /** Setup opens the panel on purpose, so that opening is the confirmation. */
   const disclosed = $derived(
     onboarding && kind !== DeviceRecoveryKind.Unavailable,
@@ -54,7 +49,7 @@ question, other unlock surfaces show the reset panel directly.
         {vault.t(I18N_KEYS.DeviceProtectionUnavailableRecoveryWarning)}
       </p>
     {:else if !disclosed}
-      <p class="recovery-cause">{vault.t(question)}</p>
+      <p class="recovery-cause">{vault.t(I18N_KEYS.DeviceProtectionRecoveryAction)}</p>
     {/if}
     <ul class="recovery-effects">
       <li data-effect="removes">
@@ -86,7 +81,7 @@ question, other unlock surfaces show the reset panel directly.
 {#if disclosed}
   <details class="recovery" data-testid="device-recovery" data-kind={kind}>
     <summary class="device-setup-secondary recovery-trigger"
-      >{vault.t(question)}</summary
+      >{vault.t(I18N_KEYS.DeviceProtectionRecoveryAction)}</summary
     >
     {@render panel()}
   </details>

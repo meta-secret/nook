@@ -77,8 +77,8 @@ function strangerVault(): ProviderVaultSummary {
     storeId: 'store_strangerabc',
     shortId: 'stranger',
     name: { state: 'unknown' },
-    identity: {
-      identityId: 'idn_strangerabc',
+    keyring: {
+      keyringId: 'idn_strangerabc',
       shortId: 'stranger',
       name: { state: 'unknown' },
       words: ['ripple', 'canvas', 'orbit'],
@@ -100,7 +100,7 @@ function strangerVault(): ProviderVaultSummary {
 }
 
 function listing(vaults: ProviderVaultSummary[]): ProviderVaultListing {
-  return { vaults, identities: [] }
+  return { vaults, keyrings: [] }
 }
 
 describe('first-run Sync step on S3 storage', () => {
@@ -141,9 +141,9 @@ describe('first-run Sync step on S3 storage', () => {
     expect(location.textContent).toContain('S3 · nook-dev/e2e')
     expect(location.textContent).toContain('127.0.0.1:8333 · device-a')
     expect(view.container.innerHTML).not.toContain(S3ConnectionFixture.SECRET)
-    expect(view.getAllByTestId('setup-identity')).toHaveLength(1)
-    expect(view.getByTestId('setup-identity-join')).toBeTruthy()
-    expect(view.getByTestId('first-run-create-new-identity')).toBeTruthy()
+    expect(view.getAllByTestId('setup-keyring')).toHaveLength(1)
+    expect(view.getByTestId('setup-keyring-join')).toBeTruthy()
+    expect(view.getByTestId('first-run-create-new-keyring')).toBeTruthy()
   })
 
   test('an empty location offers a new keyring and survives returning from naming', async () => {
@@ -154,10 +154,10 @@ describe('first-run Sync step on S3 storage', () => {
     await fixture.connect(view)
 
     const empty = await vi.waitFor(() =>
-      view.getByTestId('first-run-identities-empty'),
+      view.getByTestId('first-run-keyrings-empty'),
     )
     expect(empty.textContent?.trim()).toBe(I18N_KEYS.FirstRunSyncEmptyS3)
-    const create = view.getByTestId('first-run-create-new-identity')
+    const create = view.getByTestId('first-run-create-new-keyring')
     expect(create.tagName).toBe('BUTTON')
     expect(create.textContent?.trim()).toBe(I18N_KEYS.FirstRunSyncCreateTitle)
     await fireEvent.click(create)
@@ -168,7 +168,7 @@ describe('first-run Sync step on S3 storage', () => {
     expect(fixture.vault.firstRun).toBe(FirstRunStage.Sync)
     const resumed = fixture.render()
     await vi.waitFor(() =>
-      expect(resumed.getByTestId('first-run-identities-empty')).toBeTruthy(),
+      expect(resumed.getByTestId('first-run-keyrings-empty')).toBeTruthy(),
     )
     expect(resumed.getByTestId('first-run-s3-location').textContent).toContain(
       'S3 · nook-dev/e2e',

@@ -1,51 +1,20 @@
-//! Explicit inventory of independently versioned persisted objects owned by this crate.
+//! Event object inventory and traversal of versioned children inside signed operations.
+//!
+//! An event's wire schema belongs to the signed body. Object revisions select Rust
+//! payloads without replacing that schema, inventing missing fields or re-signing.
 
 use crate::{
-    EpochMetadataState, EpochVaultName, IdentityControlOperation, IdentityEvent,
-    IdentityMountTarget, MemberDevice, VaultEvent, VaultOperation,
+    CreationRpId, EncryptedSecretPayload, EpochMetadataState, EpochMetadataStateVersions,
+    EpochVaultName, EpochVaultNameVersions, KeyringControlOperation, KeyringControlOperationV1,
+    KeyringControlOperationVersions, KeyringEvent, KeyringEventBody, KeyringMemberKeys,
+    KeyringMountTarget, KeyringMountTargetVersions, KeyringProvenance, MemberDevice,
+    MemberDeviceVersions, VaultEvent, VaultEventBody, VaultOperation, VaultOperationV2,
+    VaultOperationVersions,
 };
-use nook_app_common::{Versioned, VersionedObject};
+use nook_app_common::{VersionFamily, Versioned, VersionedObject};
+use nook_auth2::{DeviceSigningPublicKeyVersions, RecoveryStrengthVersions, SecretTypeVersions};
 
-impl Versioned for VaultEvent {
-    const ID: &'static str = "vault-event";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for IdentityEvent {
-    const ID: &'static str = "identity-event";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for VaultOperation {
-    const ID: &'static str = "vault-operation";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for EpochMetadataState {
-    const ID: &'static str = "epoch-metadata-state";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for EpochVaultName {
-    const ID: &'static str = "epoch-vault-name";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for IdentityControlOperation {
-    const ID: &'static str = "identity-control-operation";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for MemberDevice {
-    const ID: &'static str = "member-device";
-    const VERSION: &'static str = "1.0.0";
-}
-
-impl Versioned for IdentityMountTarget {
-    const ID: &'static str = "identity-mount-target";
-    const VERSION: &'static str = "1.0.0";
-}
-
+/// Current writer inventory for the signed event formats.
 pub struct VersionedTypes;
 
 impl VersionedTypes {
@@ -53,13 +22,211 @@ impl VersionedTypes {
     pub fn all() -> Vec<VersionedObject> {
         vec![
             VaultEvent::descriptor(),
-            IdentityEvent::descriptor(),
+            KeyringEvent::descriptor(),
+            KeyringProvenance::descriptor(),
+            CreationRpId::descriptor(),
             VaultOperation::descriptor(),
             EpochMetadataState::descriptor(),
             EpochVaultName::descriptor(),
-            IdentityControlOperation::descriptor(),
+            KeyringControlOperation::descriptor(),
             MemberDevice::descriptor(),
-            IdentityMountTarget::descriptor(),
+            KeyringMountTarget::descriptor(),
         ]
+    }
+}
+
+impl EncryptedSecretPayload {
+    #[must_use]
+    fn curr(mut self) -> Self {
+        self.secret_type = SecretTypeVersions::V1(self.secret_type).curr();
+        self
+    }
+}
+
+impl VaultOperationV2 {
+    #[must_use]
+    pub(crate) fn migrate_children(self) -> Self {
+        match self {
+            Self::VaultImported {
+                source_content_hash,
+                secrets,
+            } => Self::VaultImported {
+                source_content_hash,
+                secrets: secrets
+                    .into_iter()
+                    .map(EncryptedSecretPayload::curr)
+                    .collect(),
+            },
+            Self::SecretCreated { secret } => Self::SecretCreated {
+                secret: secret.curr(),
+            },
+            Self::SecretReplaced { old_id, new_secret } => Self::SecretReplaced {
+                old_id,
+                new_secret: new_secret.curr(),
+            },
+            Self::JoinRequested {
+                device_id,
+                encryption_public_key,
+                signing_public_key,
+                label,
+            } => Self::JoinRequested {
+                device_id,
+                encryption_public_key,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
+                label,
+            },
+            Self::JoinApproved {
+                device_id,
+                encryption_public_key,
+                signing_public_key,
+                label,
+                secrets_key_ciphertext,
+                members_key_ciphertext,
+            } => Self::JoinApproved {
+                device_id,
+                encryption_public_key,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
+                label,
+                secrets_key_ciphertext,
+                members_key_ciphertext,
+            },
+            Self::SentinelParticipantEnrolled {
+                device_id,
+                encryption_public_key,
+                signing_public_key,
+                label,
+            } => Self::SentinelParticipantEnrolled {
+                device_id,
+                encryption_public_key,
+                signing_public_key: DeviceSigningPublicKeyVersions::V1(signing_public_key).curr(),
+                label,
+            },
+            Self::EpochCheckpoint {
+                secrets,
+                members_checkpoint_hash,
+                rotated_meta_records,
+                vault_name,
+            } => Self::EpochCheckpoint {
+                secrets: secrets
+                    .into_iter()
+                    .map(EncryptedSecretPayload::curr)
+                    .collect(),
+                members_checkpoint_hash,
+                rotated_meta_records: EpochMetadataStateVersions::V2(rotated_meta_records).curr(),
+                vault_name: EpochVaultNameVersions::V1(vault_name).curr(),
+            },
+            Self::SecretDeleted { .. }
+            | Self::SecretConflictResolved { .. }
+            | Self::SentinelSharesIssued { .. }
+            | Self::JoinDenied { .. }
+            | Self::MemberRenamed { .. }
+            | Self::DeviceRevoked { .. }
+            | Self::VaultCleared
+            | Self::VaultNamed { .. } => self,
+        }
+    }
+}
+
+impl KeyringMemberKeys {
+    #[must_use]
+    fn curr(mut self) -> Self {
+        self.signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr();
+        self
+    }
+}
+
+impl KeyringControlOperationV1 {
+    #[must_use]
+    pub(crate) fn migrate_children(self) -> Self {
+        match self {
+            Self::KeyringCreated { founder } => Self::KeyringCreated {
+                founder: founder.curr(),
+            },
+            Self::MemberJoinRequested { member } => Self::MemberJoinRequested {
+                member: member.curr(),
+            },
+            Self::MemberApproved {
+                member,
+                vault_deks,
+                device,
+            } => Self::MemberApproved {
+                member: member.curr(),
+                vault_deks,
+                device: MemberDeviceVersions::V1(device).curr(),
+            },
+            Self::MemberInvited { mut invite } => {
+                invite.signing_public_key =
+                    DeviceSigningPublicKeyVersions::V1(invite.signing_public_key).curr();
+                Self::MemberInvited { invite }
+            }
+            Self::MemberJoinedByInvite {
+                invite_id,
+                member,
+                invite_signature,
+                vault_deks,
+            } => Self::MemberJoinedByInvite {
+                invite_id,
+                member: member.curr(),
+                invite_signature,
+                vault_deks,
+            },
+            Self::RecoveryKeyAdded {
+                member,
+                sealed_secret,
+                strength,
+            } => Self::RecoveryKeyAdded {
+                member: member.curr(),
+                sealed_secret,
+                strength: RecoveryStrengthVersions::V1(strength).curr(),
+            },
+            Self::ProviderMounted { mut mount } => {
+                mount.target = KeyringMountTargetVersions::V1(mount.target).curr();
+                Self::ProviderMounted { mount }
+            }
+            Self::MemberJoinDenied { .. }
+            | Self::MemberRevoked { .. }
+            | Self::MemberRenamed { .. }
+            | Self::VaultRegistered { .. }
+            | Self::VaultDekGranted { .. }
+            | Self::VaultRemoved { .. }
+            | Self::ProviderUnmounted { .. }
+            | Self::KeyringNamed { .. }
+            | Self::KeyringPublicNameSet { .. } => self,
+        }
+    }
+}
+
+/// The signed vault schema fixes the key and operation codecs. Keep these
+/// conversions separate from extensible children, which carry their own tags.
+impl VaultEventBody {
+    #[must_use]
+    pub(crate) fn resolve_signed_fields(mut self) -> Self {
+        self.actor_signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr();
+        self.operations = self
+            .operations
+            .into_iter()
+            .map(VaultOperationVersions::V2)
+            .map(VersionFamily::curr)
+            .collect();
+        self
+    }
+}
+
+/// The signed keyring schema fixes the key and operation codecs. Keep these
+/// conversions separate from extensible children, which carry their own tags.
+impl KeyringEventBody {
+    #[must_use]
+    pub(crate) fn resolve_signed_fields(mut self) -> Self {
+        self.actor_signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.actor_signing_public_key).curr();
+        self.operations = self
+            .operations
+            .into_iter()
+            .map(KeyringControlOperationVersions::V1)
+            .map(VersionFamily::curr)
+            .collect();
+        self
     }
 }

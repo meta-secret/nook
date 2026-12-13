@@ -3,13 +3,13 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Identity-scoped persistence for device-access profiles.
+//! Keyring-scoped persistence for device-access profiles.
 
 #[cfg(test)]
 use crate::IdbPutStringRequest;
 use crate::NookDatabase;
 use crate::StoredStringRecord;
-use crate::storage::identity_record::StoredIdentityProtection;
+use crate::storage::keyring::StoredKeyringProtection;
 use crate::{IndexedDbUpdate, NookError};
 use nook_core::AppId;
 
@@ -18,12 +18,6 @@ use crate::storage::indexed_db::{StringUpdateGuard, StringUpdateResult};
 
 const DEVICE_ACCESS_PROFILE_VERSION_ERROR: &str =
     "errors.device_access.profile_version_incompatible";
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum DeviceAccessProfileUpdate {
-    Writable(Box<DeviceAccessProfile>),
-    PreserveFutureVersion,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeviceAccessProfileUpdateIntent {
@@ -40,21 +34,6 @@ pub(crate) struct DeviceAccessProfileKey {
     value: String,
 }
 
-impl DeviceAccessProfileUpdate {
-    fn writable(profile: DeviceAccessProfile) -> Self {
-        Self::Writable(Box::new(profile))
-    }
-
-    pub(super) fn into_interactive_profile(self) -> Result<DeviceAccessProfile, NookError> {
-        match self {
-            Self::Writable(profile) => Ok(*profile),
-            Self::PreserveFutureVersion => Err(NookError::Database(
-                DEVICE_ACCESS_PROFILE_VERSION_ERROR.to_owned(),
-            )),
-        }
-    }
-}
-
 impl DeviceAccessProfileKey {
     fn scoped(app_id: &AppId) -> Self {
         Self {
@@ -64,15 +43,15 @@ impl DeviceAccessProfileKey {
 
     pub(crate) async fn selected() -> Result<Self, NookError> {
         Ok(match NookDatabase::load_selected_entry().await? {
-            StoredIdentityProtection::Protected(entry) => Self::scoped(entry.app_id()),
-            StoredIdentityProtection::Unprotected => Self::companion(),
+            StoredKeyringProtection::Protected(entry) => Self::scoped(entry.app_id()),
+            StoredKeyringProtection::Unprotected => Self::companion(),
         })
     }
     pub(crate) async fn for_app_id(app_id: &str) -> Result<Self, NookError> {
         let app_id =
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-        let keyring = NookDatabase::load_keyring().await?;
-        if !keyring
+        let key_store = NookDatabase::load_local_key_store().await?;
+        if !key_store
             .entries()
             .iter()
             .any(|entry| entry.app_id() == &app_id)
@@ -86,8 +65,8 @@ impl DeviceAccessProfileKey {
     pub(super) async fn for_verified_app_id(app_id: &str) -> Result<Self, NookError> {
         let app_id =
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-        let keyring = NookDatabase::load_keyring().await?;
-        if keyring
+        let key_store = NookDatabase::load_local_key_store().await?;
+        if key_store
             .entries()
             .iter()
             .any(|entry| entry.app_id() == &app_id)
@@ -100,15 +79,19 @@ impl DeviceAccessProfileKey {
         Ok(Self::companion())
     }
     pub(crate) async fn load(self) -> Result<DeviceAccessProfile, NookError> {
-        let StoredStringRecord::Stored(raw) = NookDatabase::idb_get_string(&self.value).await?
-        else {
+        Self::decode(NookDatabase::idb_get_string(&self.value).await?)
+    }
+    fn decode(record: StoredStringRecord) -> Result<DeviceAccessProfile, NookError> {
+        let StoredStringRecord::Stored(raw) = record else {
             return Ok(DeviceAccessProfile::default());
         };
-        Ok(match nook_core::DeviceAccessProfile::decode(&raw) {
-            DeviceAccessProfileDecodeResult::Current(profile) => *profile,
-            DeviceAccessProfileDecodeResult::RecoverableDefault
-            | DeviceAccessProfileDecodeResult::FutureVersion => DeviceAccessProfile::default(),
-        })
+        match DeviceAccessProfile::decode(&raw) {
+            DeviceAccessProfileDecodeResult::Current(profile) => Ok(*profile),
+            DeviceAccessProfileDecodeResult::Invalid
+            | DeviceAccessProfileDecodeResult::FutureVersion => Err(NookError::Database(
+                DEVICE_ACCESS_PROFILE_VERSION_ERROR.to_owned(),
+            )),
+        }
     }
     pub(super) async fn update<F>(
         self,
@@ -149,7 +132,6 @@ impl DeviceAccessProfileKey {
 }
 
 pub(super) struct DeviceAccessProfileMutation<'a, F> {
-    pub(super) intent: DeviceAccessProfileUpdateIntent,
     pub(super) guard: StringUpdateGuard<'a>,
     pub(super) update: F,
 }
@@ -158,61 +140,22 @@ where
     F: FnOnce(DeviceAccessProfile) -> Result<DeviceAccessProfile, NookError>,
 {
     fn apply(self, raw: StoredStringRecord) -> Result<String, NookError> {
-        let Self { intent, update, .. } = self;
-
-        let disposition = DeviceAccessProfileUpdate::observe(&raw);
-        let profile = match intent {
-            DeviceAccessProfileUpdateIntent::Interactive => {
-                disposition.into_interactive_profile()?
-            }
-            DeviceAccessProfileUpdateIntent::BestEffort => match disposition {
-                DeviceAccessProfileUpdate::Writable(profile) => *profile,
-                DeviceAccessProfileUpdate::PreserveFutureVersion => {
-                    return match raw {
-                        StoredStringRecord::Stored(raw) => Ok(raw),
-                        StoredStringRecord::MissingKey => Err(NookError::Database(
-                            "Future device access profile disappeared during update.".to_owned(),
-                        )),
-                    };
-                }
-            },
-        };
-        let profile = update(profile)?;
+        let profile = (self.update)(DeviceAccessProfileKey::decode(raw)?)?;
         serde_json::to_string(&profile).map_err(|error| {
             NookError::IndexedDb(format!("Device access profile serialize error: {error}"))
         })
     }
 }
-impl DeviceAccessProfileUpdate {
-    #[must_use]
-    pub(super) fn observe(raw: &StoredStringRecord) -> Self {
-        let StoredStringRecord::Stored(raw) = raw else {
-            return DeviceAccessProfileUpdate::writable(DeviceAccessProfile::default());
-        };
-        match nook_core::DeviceAccessProfile::decode(raw) {
-            DeviceAccessProfileDecodeResult::Current(profile) => {
-                DeviceAccessProfileUpdate::writable(*profile)
-            }
-            DeviceAccessProfileDecodeResult::RecoverableDefault => {
-                DeviceAccessProfileUpdate::writable(DeviceAccessProfile::default())
-            }
-            DeviceAccessProfileDecodeResult::FutureVersion => {
-                DeviceAccessProfileUpdate::PreserveFutureVersion
-            }
-        }
-    }
-}
-
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::DEVICE_ACCESS_PROFILE_VERSION_ERROR;
     use crate::{IdbPutStringRequest, NookDatabase, StoredStringRecord};
-    use nook_core::{AppKey, DeviceId, IsoTimestamp};
+    use nook_core::{AppKey, IsoTimestamp};
     use std::cell::Cell;
 
     use super::{
-        DeviceAccessProfile, DeviceAccessProfileKey, DeviceAccessProfileMutation,
-        DeviceAccessProfileUpdateIntent, NookError, StringUpdateGuard, StringUpdateResult,
+        DeviceAccessProfile, DeviceAccessProfileKey, DeviceAccessProfileMutation, NookError,
+        StringUpdateGuard, StringUpdateResult,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -221,10 +164,9 @@ mod browser_tests {
         key: String,
     }
     impl ProfileMutationFixture {
-        fn new(name: &str) -> Self {
-            Self {
-                key: format!("device-profile-owner-test:{name}"),
-            }
+        fn new() -> anyhow::Result<Self> {
+            let key = DeviceAccessProfileKey::scoped(AppKey::generate()?.app_id());
+            Ok(Self { key: key.value })
         }
         fn destination(&self) -> DeviceAccessProfileKey {
             DeviceAccessProfileKey {
@@ -265,7 +207,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn dropping_resolved_destination_does_not_change_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("drop");
+        let fixture = ProfileMutationFixture::new()?;
         let original = r#" {"version":999,"verifiedVaults":[]} "#;
         fixture.write(original).await?;
         let destination = fixture.destination();
@@ -288,17 +230,16 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn rejected_mutation_does_not_publish_its_modified_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("rejected");
+        let fixture = ProfileMutationFixture::new()?;
         let original = serde_json::to_string(&DeviceAccessProfile::default())?;
         fixture.write(&original).await?;
         let app = AppKey::generate()?;
-        let device_id = DeviceId::parse(app.app_id().as_str())?;
+        let device_id = app.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let called = Cell::new(false);
         let result = fixture
             .destination()
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
                 guard: StringUpdateGuard::Unconditional,
                 update: |profile: DeviceAccessProfile| {
                     called.set(true);
@@ -331,51 +272,35 @@ mod browser_tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn future_profile_admission_never_calls_the_mutation() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("future");
-        let original = r#" {"version":999,"verifiedVaults":[],"futureField":"retained"} "#;
-        fixture.write(original).await?;
-        let called = Cell::new(false);
-        let outcome = fixture
-            .destination()
-            .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::BestEffort,
-                guard: StringUpdateGuard::Unconditional,
-                update: |profile: DeviceAccessProfile| {
-                    called.set(true);
-                    Ok(profile)
-                },
-            })
-            .await?;
-        assert_eq!(outcome, StringUpdateResult::Applied);
-        assert!(!called.get());
-        assert_eq!(
-            fixture.read().await?,
-            StoredStringRecord::Stored((original).to_owned())
-        );
-        let rejected = fixture
-            .destination()
-            .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
-                guard: StringUpdateGuard::Unconditional,
-                update: |profile: DeviceAccessProfile| {
-                    called.set(true);
-                    Ok(profile)
-                },
-            })
-            .await;
-        match rejected {
-            Err(NookError::Database(message)) => {
-                assert_eq!(message, DEVICE_ACCESS_PROFILE_VERSION_ERROR);
-            }
-            Err(error) => return Err(error.into()),
-            Ok(_) => anyhow::bail!("future metadata must reject interactive mutation"),
+    async fn malformed_and_unsupported_profiles_are_not_replaced() -> anyhow::Result<()> {
+        let fixture = ProfileMutationFixture::new()?;
+        for original in [
+            "malformed",
+            r#"{"version":0}"#,
+            r#" {"version":999,"verifiedVaults":[],"futureField":"retained"} "#,
+        ] {
+            fixture.write(original).await?;
+            assert!(fixture.destination().load().await.is_err());
+            let called = Cell::new(false);
+            let rejected = fixture
+                .destination()
+                .update(DeviceAccessProfileMutation {
+                    guard: StringUpdateGuard::Unconditional,
+                    update: |profile: DeviceAccessProfile| {
+                        called.set(true);
+                        Ok(profile)
+                    },
+                })
+                .await;
+            assert!(
+                matches!(rejected, Err(NookError::Database(message)) if message == DEVICE_ACCESS_PROFILE_VERSION_ERROR)
+            );
+            assert!(!called.get());
+            assert_eq!(
+                fixture.read().await?,
+                StoredStringRecord::Stored(original.to_owned())
+            );
         }
-        assert!(!called.get());
-        assert_eq!(
-            fixture.read().await?,
-            StoredStringRecord::Stored((original).to_owned())
-        );
         fixture.clear().await?;
         Ok(())
     }
@@ -389,7 +314,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn guarded_rejection_skips_profile_admission() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new("guard");
+        let fixture = ProfileMutationFixture::new()?;
         let original = "not-json";
         fixture.write(original).await?;
         let app = AppKey::generate()?;
@@ -397,7 +322,6 @@ mod browser_tests {
         let outcome = fixture
             .destination()
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                     app_id: app.app_id().as_str(),
                     expected: "passkey:absent",
@@ -426,16 +350,14 @@ mod browser_tests {
         )
     )]
     #[wasm_bindgen_test]
-    fn mutation_admission_reads_current_recoverable_and_absent_profiles() -> anyhow::Result<()> {
+    fn mutation_admission_reads_current_and_absent_profiles() -> anyhow::Result<()> {
         let current = serde_json::to_string(&DeviceAccessProfile::default())?;
         for raw in [
             StoredStringRecord::MissingKey,
-            StoredStringRecord::Stored("malformed".to_owned()),
             StoredStringRecord::Stored(current.clone()),
         ] {
             let called = Cell::new(false);
             let stored = DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::Interactive,
                 guard: StringUpdateGuard::Unconditional,
                 update: |profile: DeviceAccessProfile| {
                     called.set(true);

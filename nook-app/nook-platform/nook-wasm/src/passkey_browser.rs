@@ -7,7 +7,7 @@
 //! passkey metadata parsing in Rust/WASM.
 
 use js_sys::{JsString, Object, Promise, Reflect, Uint8Array};
-use nook_core::{DeviceId, PasskeyRefusal, Refusal};
+use nook_core::{AppId, PasskeyRefusal, Refusal};
 mod options;
 mod prf;
 pub(crate) use prf::*;
@@ -16,6 +16,30 @@ use crate::NookError;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredential};
+
+#[derive(strum::EnumString)]
+pub(crate) enum WebProtocol {
+    #[strum(serialize = "https:")]
+    Https,
+    #[strum(serialize = "http:")]
+    Http,
+}
+
+#[derive(strum::EnumString)]
+enum CeremonyException {
+    #[strum(serialize = "NotAllowedError")]
+    NotAllowed,
+    #[strum(serialize = "SecurityError")]
+    Security,
+    #[strum(serialize = "AbortError")]
+    Abort,
+    #[strum(serialize = "InvalidStateError")]
+    InvalidState,
+    #[strum(serialize = "NotSupportedError")]
+    NotSupported,
+    #[strum(serialize = "ConstraintError")]
+    Constraint,
+}
 
 /// Browser property reports retain undefined versus explicit null at the JS edge.
 pub(crate) enum BrowserObjectProperty {
@@ -185,7 +209,7 @@ impl BrowserPasskeyClient {
             device_id,
         } = request;
         let label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
-        let device_id = DeviceId::parse(device_id).map_or_else(
+        let device_id = AppId::parse(device_id).map_or_else(
             |_| device_id.trim().to_owned(),
             |id| nook_core::PasskeyDeviceHint::of(&id),
         );
@@ -218,8 +242,6 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn require_secure_context(is_secure_context: bool) -> Result<(), NookError> {
         if !is_secure_context {
-            // A blocked origin is not an absent authenticator. Do not
-            // invite the user to set a PIN in an insecure context.
             return Err(NookError::Refusal(Refusal::Passkey(
                 PasskeyRefusal::CeremonyBlocked,
             )));
@@ -276,14 +298,14 @@ impl BrowserPasskeyClient {
         let name = Reflect::get(error, &JsString::from("name"))
             .ok()
             .and_then(|value| value.as_string());
-        let refusal = match name.as_deref() {
-            Some("NotAllowedError") => PasskeyRefusal::CeremonyNotAllowed,
-            Some("SecurityError") => PasskeyRefusal::CeremonyBlocked,
-            Some("AbortError") => PasskeyRefusal::CeremonyAborted,
-            Some("InvalidStateError") => PasskeyRefusal::CredentialExcluded,
-            Some("NotSupportedError") => PasskeyRefusal::CeremonyUnsupported,
-            Some("ConstraintError") => PasskeyRefusal::CeremonyConstraint,
-            _ => PasskeyRefusal::AuthenticatorFailed,
+        let refusal = match name.and_then(|name| name.parse::<CeremonyException>().ok()) {
+            Some(CeremonyException::NotAllowed) => PasskeyRefusal::CeremonyNotAllowed,
+            Some(CeremonyException::Security) => PasskeyRefusal::CeremonyBlocked,
+            Some(CeremonyException::Abort) => PasskeyRefusal::CeremonyAborted,
+            Some(CeremonyException::InvalidState) => PasskeyRefusal::CredentialExcluded,
+            Some(CeremonyException::NotSupported) => PasskeyRefusal::CeremonyUnsupported,
+            Some(CeremonyException::Constraint) => PasskeyRefusal::CeremonyConstraint,
+            None => PasskeyRefusal::AuthenticatorFailed,
         };
         NookError::Refusal(Refusal::Passkey(refusal))
     }
@@ -462,7 +484,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn insecure_origins_never_offer_a_pin() -> anyhow::Result<()> {
+    fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
         use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
         let error = BrowserPasskeyClient::require_secure_context(false)
             .expect_err("insecure WebAuthn origin must be blocked");

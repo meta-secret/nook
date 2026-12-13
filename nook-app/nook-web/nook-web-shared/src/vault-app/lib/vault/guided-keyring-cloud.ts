@@ -28,20 +28,20 @@ import {
   type ProviderSaveOutcome,
 } from "./provider-persistence.svelte";
 
-/** The identity admitted by Rust and the connection that listed it. */
+/** The keyring admitted by Rust and the connection that listed it. */
 export type AdmittedKeyringCloud = {
   readonly vault: VaultState;
-  readonly identityId: string;
+  readonly keyringId: string;
   readonly source: NookRemoteSource;
   readonly draft: ProviderDraft;
   readonly current: () => boolean;
 };
 
-/** Seal only this identity's provider, resolving an existing Drive root
+/** Seal only this keyring's provider, resolving an existing Drive root
  * without creating one. A changed account or session cancels the save. */
 export async function saveAdmittedKeyringCloud({
   vault,
-  identityId,
+  keyringId,
   source,
   draft,
   current,
@@ -57,12 +57,12 @@ export async function saveAdmittedKeyringCloud({
     if (!current()) return changed();
     const persistence = new ProviderPersistenceActions(vault);
     const request: Parameters<
-      typeof persistence.saveProviderForAddedIdentity
+      typeof persistence.saveProviderForAddedKeyring
     >[0] = {
-      identityId,
+      keyringId,
       selection: { draft: bound, current, existing: false },
     };
-    return await persistence.saveProviderForAddedIdentity(request);
+    return await persistence.saveProviderForAddedKeyring(request);
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }

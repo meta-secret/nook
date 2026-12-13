@@ -4,5 +4,20 @@
     "operation": "baseline",
     "summary": "The architecture vault_type distinguishes simple and sentinel vaults using a kebab-case scalar.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Vault type requires an explicit simple or sentinel value.",
+    "details": [
+      {
+        "variants": [
+          "Simple"
+        ],
+        "before": "An empty string selected a simple vault.",
+        "after": "A simple vault requires the literal simple."
+      }
+    ]
   }
 ]

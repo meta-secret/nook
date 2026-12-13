@@ -1,8 +1,6 @@
-//! Where connect opens a vault while this browser joins an identity: through
+//! Where connect opens a vault while this browser joins a keyring: through
 //! the first sync row of the join, or through the draft being set up.
 
-use serde::de::{self, Deserializer};
-use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -21,7 +19,8 @@ pub struct JoinConnectRequest {
 
 /// The join state, carried on the wire as the existing numeric
 /// `JoinEnrollmentState` the page already holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub struct JoinConnectEnrollment(pub JoinEnrollmentState);
 
 /// Where connect reads the vault from.
@@ -39,7 +38,7 @@ pub enum JoinConnectSource {
 }
 
 impl JoinConnectRequest {
-    /// A session that is not signed in, joins an identity, and has a sync
+    /// A session that is not signed in, joins a keyring, and has a sync
     /// row connects through the first one; anything else reads the draft.
     #[must_use]
     pub fn source(&self) -> JoinConnectSource {
@@ -62,25 +61,45 @@ impl JoinConnectRequest {
     }
 }
 
-impl Serialize for JoinConnectEnrollment {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u32(match self.0 {
-            JoinEnrollmentState::None => 0,
-            JoinEnrollmentState::NeedsRequest => 1,
-            JoinEnrollmentState::Pending => 2,
-        })
+impl From<JoinConnectEnrollment> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the wasm-bindgen join state discriminant"
+        )
+    )]
+    fn from(enrollment: JoinConnectEnrollment) -> Self {
+        enrollment.0 as Self
     }
 }
 
-impl<'de> Deserialize<'de> for JoinConnectEnrollment {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match u32::deserialize(deserializer)? {
-            0 => Ok(Self(JoinEnrollmentState::None)),
-            1 => Ok(Self(JoinEnrollmentState::NeedsRequest)),
-            2 => Ok(Self(JoinEnrollmentState::Pending)),
-            other => Err(de::Error::custom(format!(
-                "join enrollment state {other} is unknown"
-            ))),
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown join enrollment state")]
+pub struct UnknownJoinEnrollmentState;
+
+impl TryFrom<u32> for JoinConnectEnrollment {
+    type Error = UnknownJoinEnrollmentState;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: accepts the wasm-bindgen join state discriminant"
+        )
+    )]
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        match value {
+            state if state == JoinEnrollmentState::None as u32 => {
+                Ok(Self(JoinEnrollmentState::None))
+            }
+            state if state == JoinEnrollmentState::NeedsRequest as u32 => {
+                Ok(Self(JoinEnrollmentState::NeedsRequest))
+            }
+            state if state == JoinEnrollmentState::Pending as u32 => {
+                Ok(Self(JoinEnrollmentState::Pending))
+            }
+            _ => Err(UnknownJoinEnrollmentState),
         }
     }
 }
@@ -170,6 +189,10 @@ mod tests {
 
     #[test]
     fn the_join_state_keeps_its_numeric_wire_form() -> anyhow::Result<()> {
+        assert_eq!(
+            JoinConnectEnrollment::try_from(u32::MAX),
+            Err(UnknownJoinEnrollmentState)
+        );
         let wire = serde_json::json!({
             "authentication": "unauthenticated",
             "joinState": 2,

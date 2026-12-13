@@ -15,6 +15,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
+use std::fmt;
 use zeroize::Zeroize;
 
 mod backup_codes;
@@ -39,9 +40,15 @@ pub struct OtpauthPreview {
     pub period: TotpPeriod,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct TotpSecret(String);
+
+impl fmt::Debug for TotpSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("TotpSecret([REDACTED])")
+    }
+}
 
 impl TotpSecret {
     #[must_use]
@@ -62,35 +69,34 @@ impl Drop for TotpSecret {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticatorSecret {
     pub issuer: String,
-    #[serde(default)]
     pub account: String,
     /// Optional website association for vault clustering and login pairing.
     ///
-    /// Empty for legacy items and for services without a browser origin. When
-    /// unset at create/import time, Nook may infer `https://{host}` from a
-    /// domain-like issuer or the bundled popular-issuer map.
-    #[serde(default)]
+    /// Services without a browser origin store an empty string. Creation and
+    /// import may infer the host from the issuer or the bundled issuer map.
     pub website_url: String,
     pub secret: TotpSecret,
-    #[serde(default)]
     pub algorithm: TotpAlgorithm,
-    #[serde(default)]
     pub digits: TotpDigits,
-    #[serde(default)]
     pub period: TotpPeriod,
-    #[serde(default)]
     pub backup_codes: Vec<String>,
+}
+
+impl fmt::Debug for AuthenticatorSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("AuthenticatorSecret([REDACTED])")
+    }
 }
 
 impl AuthenticatorSecret {
     pub fn validate(&self) -> Result<(), ValidationError> {
         Self::require_issuer(&self.issuer)?;
         TotpSecret::parse(self.secret.as_str())?;
-        Ok(())
+        BackupCodeInput::new(&self.backup_codes).validate_bounds()
     }
 
     /// Every authenticator needs a service name; blank text does not count.
@@ -106,11 +112,10 @@ impl AuthenticatorSecret {
         self.account = self.account.trim().to_owned();
         self.website_url = self.website_url.trim().to_owned();
         self.secret = TotpSecret::parse(self.secret.as_str())?;
-        let normalized_backup_codes =
-            backup_codes::BackupCodeInput::new(&self.backup_codes).soft_normalized();
+        let normalized_backup_codes = BackupCodeInput::new(&self.backup_codes).normalize()?;
         self.backup_codes.zeroize();
         self.backup_codes = normalized_backup_codes;
-        self.validate()?;
+        Self::require_issuer(&self.issuer)?;
         Ok(self)
     }
 
@@ -145,7 +150,7 @@ impl AuthenticatorSecret {
         let counter = unix_seconds / period;
         let key = self.secret.decoded()?;
         let counter_bytes = counter.to_be_bytes();
-        let digest = match self.algorithm {
+        let digest = zeroize::Zeroizing::new(match self.algorithm {
             TotpAlgorithm::Sha1 => {
                 let mut mac = Hmac::<Sha1>::new_from_slice(&key)
                     .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
@@ -164,7 +169,7 @@ impl AuthenticatorSecret {
                 mac.update(&counter_bytes);
                 mac.finalize().into_bytes().to_vec()
             }
-        };
+        });
         let Some(last) = digest.last() else {
             return Err(ValidationError::AuthenticatorSecretInvalid);
         };
@@ -308,17 +313,31 @@ impl From<TotpRemainingSeconds> for u64 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TotpCode {
     pub code: String,
     pub seconds_remaining: TotpRemainingSeconds,
     pub period: TotpPeriod,
 }
 
+impl Drop for TotpCode {
+    fn drop(&mut self) {
+        self.code.zeroize();
+    }
+}
+
+impl fmt::Debug for TotpCode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("TotpCode([REDACTED])")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
-    use zeroize::Zeroize;
+    use crate::errors::SecretPayloadError;
+    use crate::{SecretType, SecretValue, ValidationError};
+    use zeroize::{Zeroize, Zeroizing};
 
     struct RfcTotpFixture<'a> {
         algorithm: TotpAlgorithm,
@@ -350,6 +369,92 @@ mod tests {
                 backup_codes: Vec::new(),
             })
         }
+    }
+
+    #[test]
+    fn stored_authenticator_requires_explicit_fields_even_when_empty() -> anyhow::Result<()> {
+        #[derive(serde::Serialize)]
+        struct Incomplete<'a> {
+            issuer: &'a str,
+            secret: &'a TotpSecret,
+        }
+
+        #[derive(serde::Serialize)]
+        struct UnexpectedField<'a> {
+            #[serde(flatten)]
+            item: &'a AuthenticatorSecret,
+            obsolete: &'a str,
+        }
+
+        let mut item = RfcTotpFixture {
+            algorithm: TotpAlgorithm::Sha1,
+            secret: b"12345678901234567890",
+        }
+        .authenticator()?;
+        item.account.clear();
+        let incomplete = Zeroizing::new(serde_yaml::to_string(&Incomplete {
+            issuer: &item.issuer,
+            secret: &item.secret,
+        })?);
+        assert!(matches!(
+            SecretValue::from_yaml_str(SecretType::Authenticator, &incomplete),
+            Err(SecretPayloadError::InvalidAuthenticator)
+        ));
+        let unexpected = Zeroizing::new(serde_yaml::to_string(&UnexpectedField {
+            item: &item,
+            obsolete: "unused",
+        })?);
+        assert!(matches!(
+            SecretValue::from_yaml_str(SecretType::Authenticator, &unexpected),
+            Err(SecretPayloadError::InvalidAuthenticator)
+        ));
+        let value = SecretValue::Authenticator(item);
+        assert_eq!(
+            SecretValue::from_yaml(SecretType::Authenticator, &value.to_yaml()?)?,
+            value
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn stored_authenticator_rejects_oversized_recovery_codes() -> anyhow::Result<()> {
+        let mut item = RfcTotpFixture {
+            algorithm: TotpAlgorithm::Sha1,
+            secret: b"12345678901234567890",
+        }
+        .authenticator()?;
+        item.backup_codes
+            .push("x".repeat(super::MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1));
+        let invalid = Zeroizing::new(serde_yaml::to_string(&item)?);
+        assert!(matches!(
+            SecretValue::Authenticator(item).to_yaml(),
+            Err(SecretPayloadError::Validation(
+                ValidationError::AuthenticatorBackupCodesInvalid
+            ))
+        ));
+        assert!(matches!(
+            SecretValue::from_yaml_str(SecretType::Authenticator, &invalid),
+            Err(SecretPayloadError::Validation(
+                ValidationError::AuthenticatorBackupCodesInvalid
+            ))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn diagnostics_never_show_otp_material() -> anyhow::Result<()> {
+        let mut item = AuthenticatorSecret::from_otpauth_uri(
+            "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP",
+        )?;
+        item.backup_codes.push("sensitive-recovery-code".into());
+        let code = item.current_code(59_u64.into())?;
+        let diagnostic = format!("{item:?} {:?} {code:?}", item.secret);
+        assert!(!diagnostic.contains("JBSWY3DPEHPK3PXP"));
+        assert!(!diagnostic.contains("sensitive-recovery-code"));
+        assert!(!diagnostic.contains(&code.code));
+        item.zeroize();
+        assert!(item.secret.as_str().is_empty() && item.backup_codes.is_empty());
+        Ok(())
     }
 
     #[test]

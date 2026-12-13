@@ -73,10 +73,7 @@ mod tests {
     #[test]
     fn validates_secret_fields() -> anyhow::Result<()> {
         assert!(SecretId::parse("  ").is_err());
-        assert_eq!(
-            SecretId::parse(" secret_SMypl8K0w9Y ")?.as_str(),
-            "secret_SMypl8K0w9Y"
-        );
+        assert!(SecretId::parse(" secret_SMypl8K0w9Y ").is_err());
         assert!(SecretValue::validate_secret_data("").is_err());
         assert!(SecretValue::validate_secret_data("x").is_ok());
         assert!(SecretId::parse("abc123def4567890").is_err());
@@ -85,7 +82,7 @@ mod tests {
             StoreId::parse("store_SMypl8K0w9Y")?.as_str(),
             "store_SMypl8K0w9Y"
         );
-        assert_eq!(StoreId::parse("SMypl8K0w9Y")?.as_str(), "store_SMypl8K0w9Y");
+        assert!(StoreId::parse("SMypl8K0w9Y").is_err());
         assert!(StoreId::parse("short").is_err());
         assert_eq!(
             SecretId::parse("secret_SMypl8K0w9Y")?.as_str(),

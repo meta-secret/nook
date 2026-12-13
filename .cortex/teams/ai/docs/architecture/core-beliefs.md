@@ -41,6 +41,13 @@ These are the core engineering beliefs that guide the development of Nook. Becau
 Give distinct domain values distinct types so human and AI callers can read
 their obligations from the signature.
 
+- In all Nook Rust code, represent [closed sets](../../../dev-core/docs/architecture/typed-newtypes.md#closed-sets-in-rust)
+  with enums, including inside private code. Compare variants directly.
+  For discriminated payloads, derive Serde on the enum and let its tag
+  select the payload. Keep wire spellings at the boundary.
+- Apply [typed Rust errors](../../../dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
+  to production code, including build scripts and tools. Keep `anyhow`
+  in tests only.
 - Put state-specific data on its enum variant, such as a rejection reason
   on `Rejected`. Use Rust typestate for legal transitions. For example,
   expose `submit(self)` only on `Request<Draft>` and return `Request<Submitted>`.
@@ -68,6 +75,12 @@ trait LogApi {
 - Validate incoming wire logs before constructing domain values. Exercise
   malformed event IDs and actual storage failures at the boundary. Run
   affected consumer contract tests when observable behavior changes.
+
+- For durable Rust types, follow the
+  [persisted type rules](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types).
+  Check each independently versioned child and its storage adapter.
+  Verify mixed-version reads where supported. Document the reason
+  for any frozen encoding.
 
 ## 4. Centralize Tooling behind a Single Command Surface
 

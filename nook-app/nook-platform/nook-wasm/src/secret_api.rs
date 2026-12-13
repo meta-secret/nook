@@ -10,6 +10,7 @@ use nook_core::{
     SecretListItemData, SecretType, SecretTypeFilter, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 mod secret_record;
 
@@ -374,12 +375,7 @@ impl NookSecretListItem {
 /// Serialize validated form fields into the YAML payload expected by `add_secret`.
 impl NookSecretFormFields {
     fn build_secret_yaml_inner(&self) -> Result<String, NookError> {
-        let fields = self;
-        Ok(
-            SecretFormFields::build_secret_yaml_from_form(&fields.inner)?
-                .as_str()
-                .to_owned(),
-        )
+        Ok(SecretFormFields::build_secret_yaml_from_form(&self.inner)?.into_inner())
     }
 }
 
@@ -454,9 +450,9 @@ pub fn validate_reviewed_authenticator_labels(
 }
 
 #[wasm_bindgen]
-#[allow(clippy::needless_pass_by_value)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
+    let codes = Zeroizing::new(codes);
     nook_core::BackupCodeInput::new(&codes)
         .normalize()
         .map_err(NookError::from)
@@ -464,13 +460,14 @@ pub fn validate_reviewed_authenticator_labels(
 }
 
 #[wasm_bindgen]
-#[allow(clippy::needless_pass_by_value)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn apply_backup_codes(
     existing: Vec<String>,
     incoming: Vec<String>,
     mode: &str,
 ) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
+    let existing = Zeroizing::new(existing);
+    let incoming = Zeroizing::new(incoming);
     let mode = BackupCodeAttachMode::parse(mode)
         .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
     nook_core::BackupCodeApplication {
@@ -624,7 +621,7 @@ mod wasm_tests {
     fn list_item_exports_metadata_without_secret_accessors() {
         let item = NookSecretListItem::from_core(
             nook_core::SecretListItem {
-                id: SecretId::from_vault_record("secret_login"),
+                id: SecretId::from_vault_record("secret_aaaaaaaaaaa"),
                 data: SecretListItemData::Login {
                     website_url: "https://example.com".to_owned(),
                     username: "alice".to_owned(),
@@ -633,7 +630,7 @@ mod wasm_tests {
             "example.com".to_owned(),
         );
 
-        assert_eq!(item.id(), "secret_login");
+        assert_eq!(item.id(), "secret_aaaaaaaaaaa");
         assert_eq!(item.secret_type(), SecretType::Login);
         assert_eq!(item.website_url(), "https://example.com");
         assert_eq!(item.website_host(), "example.com");
@@ -645,7 +642,7 @@ mod wasm_tests {
     fn passkey_list_item_exports_only_rp_and_account_metadata() {
         let item = NookSecretListItem::from_core(
             nook_core::SecretListItem {
-                id: SecretId::from_vault_record("secret_passkey"),
+                id: SecretId::from_vault_record("secret_bbbbbbbbbbb"),
                 data: SecretListItemData::Passkey {
                     rp_id: "login.example.com".to_owned(),
                     rp_name: "Example".to_owned(),
@@ -674,7 +671,7 @@ mod wasm_tests {
             notes: "private billing note",
         })?;
         let record = nook_core::SecretRecord {
-            id: SecretId::from_vault_record("secret_credit_card"),
+            id: SecretId::from_vault_record("secret_ccccccccccc"),
             secret_type: SecretType::CreditCard,
             data: SecretValue::CreditCard(card),
         };
@@ -732,14 +729,14 @@ mod wasm_tests {
         let mut page = NookSecretPage::from_core(nook_core::SecretPage {
             records: vec![
                 nook_core::SecretListItem {
-                    id: SecretId::from_vault_record("secret_login"),
+                    id: SecretId::from_vault_record("secret_aaaaaaaaaaa"),
                     data: SecretListItemData::Login {
                         website_url: "https://namecheap.com".to_owned(),
                         username: "bynull".to_owned(),
                     },
                 },
                 nook_core::SecretListItem {
-                    id: SecretId::from_vault_record("secret_totp"),
+                    id: SecretId::from_vault_record("secret_eeeeeeeeeee"),
                     data: SecretListItemData::Authenticator {
                         issuer: "Namecheap".to_owned(),
                         account: "bynull".to_owned(),
@@ -764,7 +761,7 @@ mod wasm_tests {
     fn page_transfers_metadata_items_only_once() -> anyhow::Result<()> {
         let mut page = NookSecretPage::from_core(nook_core::SecretPage {
             records: vec![nook_core::SecretListItem {
-                id: SecretId::from_vault_record("secret_note"),
+                id: SecretId::from_vault_record("secret_ddddddddddd"),
                 data: SecretListItemData::SecureNote {
                     title: "Recovery".to_owned(),
                 },

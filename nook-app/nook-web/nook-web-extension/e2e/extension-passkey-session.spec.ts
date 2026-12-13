@@ -19,7 +19,7 @@ import {
   launchExtensionContext,
   openSimpleVaultConnection,
   readExtensionStorage,
-  createWebsiteIdentityForConnect,
+  createWebsiteKeyringForConnect,
   registerWebsitePasskeyThroughExtension,
   setupPasskeyExtensionPopup,
   simpleVaultBaseUrl,
@@ -184,10 +184,7 @@ test('uses a passkey-backed extension to create, approve, lock, and unlock a Sim
     // The website runs its own first run: its own passkey makes its own app
     // key, and the extension is then approved as another app.
     await advanceCreateVaultWizardToFinalStep(simplePage)
-    await createWebsiteIdentityForConnect(
-      simplePage,
-      extensionApprovalVaultName,
-    )
+    await createWebsiteKeyringForConnect(simplePage, extensionApprovalVaultName)
     if (!isHostedSmoke) {
       expect(
         await simplePage.evaluate(
@@ -499,7 +496,7 @@ test('uses a passkey-backed extension to create, approve, lock, and unlock a Sim
 
     await reopenedVaultPage.getByTestId('header-lock-vault-btn').click()
     await expect(
-      reopenedVaultPage.getByTestId('identity-vault-row').first(),
+      reopenedVaultPage.getByTestId('keyring-vault-row').first(),
     ).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
 
     // The page's Lock locks the page alone: it holds its own key, and its
@@ -600,7 +597,7 @@ test('uses a passkey-backed extension to create, approve, lock, and unlock a Sim
       expect(restartedExtensionId).toBe(extensionId)
       await lockedVaultPage.goto(simpleVaultBaseUrl)
       await expect(
-        lockedVaultPage.getByTestId('identity-vault-row').first(),
+        lockedVaultPage.getByTestId('keyring-vault-row').first(),
       ).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
 
       // After the browser restarts the vault still opens with the website's
@@ -651,7 +648,7 @@ test('a locked extension leaves the approval visibly untaken', async ({
     const simplePage = await openSimpleVaultConnection(context, popupPage)
 
     await advanceCreateVaultWizardToFinalStep(simplePage)
-    await createWebsiteIdentityForConnect(
+    await createWebsiteKeyringForConnect(
       simplePage,
       'Locked session handoff vault',
     )
@@ -721,7 +718,7 @@ test("approves the extension into an existing local vault's keyring without even
     })
 
     const consent = connectPage.getByTestId('extension-connect-consent')
-    const unlockStep = connectPage.getByTestId('identity-vault-row').first()
+    const unlockStep = connectPage.getByTestId('keyring-vault-row').first()
     await expect(
       consent.or(unlockStep).filter({ visible: true }).first(),
     ).toBeVisible({
@@ -745,7 +742,7 @@ test("approves the extension into an existing local vault's keyring without even
     await expect(connectPage).toHaveURL((url) =>
       url.pathname.endsWith('/identities'),
     )
-    await expect(connectPage.getByTestId('identities-hub')).toBeVisible()
+    await expect(connectPage.getByTestId('keyrings-hub')).toBeVisible()
 
     await expect(
       connectPage.locator('[data-extension-pairing-rejection-reason]'),

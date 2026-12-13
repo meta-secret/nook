@@ -14,9 +14,9 @@ use std::io::{Read, Write};
 use std::iter;
 
 use age::armor::{ArmoredReader, ArmoredWriter, Format};
-use age::{DecryptError, scrypt, secrecy::SecretString};
+use age::{DecryptError, scrypt};
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::{RecoveryPassphraseError, RecoveryPhrase};
 use crate::{AgeArmoredCiphertext, AppKey, DeviceIdentitySecret, SigningSeedHex};
@@ -48,11 +48,11 @@ impl fmt::Debug for RecoverySecret {
 }
 
 /// The sealed plaintext.
-#[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct SealedKeys {
-    encryption_secret: String,
-    signing_seed: String,
+struct SealedKeys<S = SigningSeedHex> {
+    encryption_secret: DeviceIdentitySecret,
+    signing_seed: S,
 }
 
 /// A recovery member's private keys sealed under its passphrase, as the
@@ -69,7 +69,7 @@ impl RecoverySecret {
         let mut seed = Zeroizing::new([0_u8; 32]);
         getrandom::fill(seed.as_mut_slice())
             .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
-        let signing_seed = SigningSeedHex::parse(&Zeroizing::new(hex::encode(*seed)))
+        let signing_seed = SigningSeedHex::try_from(hex::encode(seed.as_slice()))
             .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
         Ok(Self {
             app_key,
@@ -96,14 +96,13 @@ impl RecoverySecret {
     ) -> Result<RecoverySealedSecret, RecoveryPassphraseError> {
         let plaintext = Zeroizing::new(
             serde_json::to_vec(&SealedKeys {
-                encryption_secret: self.app_key.secret_string().into_inner(),
-                signing_seed: self.signing_seed.as_str().to_owned(),
+                encryption_secret: self.app_key.secret_string(),
+                signing_seed: &self.signing_seed,
             })
             .map_err(|error| RecoveryPassphraseError::Unreadable(error.to_string()))?,
         );
         let ScryptWorkFactor(work_factor) = ScryptWorkFactor::RECOVERY;
-        let mut recipient =
-            scrypt::Recipient::new(SecretString::from(phrase.scrypt_passphrase().to_string()));
+        let mut recipient = scrypt::Recipient::new(phrase.scrypt_passphrase());
         recipient.set_work_factor(work_factor);
         let seal_failed =
             |error: &dyn fmt::Display| RecoveryPassphraseError::Unreadable(error.to_string());
@@ -146,8 +145,7 @@ impl RecoverySealedSecret {
     ) -> Result<RecoverySecret, RecoveryPassphraseError> {
         let Self(ciphertext) = self;
         let ScryptWorkFactor(work_factor) = ScryptWorkFactor::RECOVERY;
-        let mut identity =
-            scrypt::Identity::new(SecretString::from(phrase.scrypt_passphrase().to_string()));
+        let mut identity = scrypt::Identity::new(phrase.scrypt_passphrase());
         identity.set_max_work_factor(work_factor);
         let unreadable =
             |error: &dyn fmt::Display| RecoveryPassphraseError::Unreadable(error.to_string());
@@ -166,18 +164,14 @@ impl RecoverySealedSecret {
         reader
             .read_to_end(&mut plaintext)
             .map_err(|error| unreadable(&error))?;
-        let keys: SealedKeys =
-            serde_json::from_slice(&plaintext).map_err(|error| unreadable(&error))?;
-        let app_key = DeviceIdentitySecret::parse(&keys.encryption_secret)
-            .map_err(|error| unreadable(&error))
-            .and_then(|secret| {
-                AppKey::from_secret_str(&secret).map_err(|error| unreadable(&error))
-            })?;
-        let signing_seed =
-            SigningSeedHex::parse(&keys.signing_seed).map_err(|error| unreadable(&error))?;
+        let keys: SealedKeys = serde_json::from_slice(&plaintext).map_err(|_| {
+            RecoveryPassphraseError::Unreadable("invalid recovery key payload".to_owned())
+        })?;
+        let app_key =
+            AppKey::from_secret_str(&keys.encryption_secret).map_err(|error| unreadable(&error))?;
         Ok(RecoverySecret {
             app_key,
-            signing_seed,
+            signing_seed: keys.signing_seed,
         })
     }
 }

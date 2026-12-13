@@ -119,7 +119,7 @@ pub(super) mod tests {
 
     pub(crate) fn fixture_location() -> anyhow::Result<nook_core::PlacedNamespace> {
         Ok(nook_core::PlacedNamespace::vault(
-            nook_core::IdentityId::parse("idn_abcdefghijk")?,
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_abcdefghijk")?,
         ))
     }

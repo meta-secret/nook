@@ -1,13 +1,13 @@
 <!--
-Connecting an identity, as a companion keytag card. One action opens (or
+Connecting a keyring, as a companion keytag card. One action opens (or
 reuses) the Nook tab on the connect route; creating, joining and choosing
-the identity happen there. When the person unlocks or sets up the extension
-in the panel with no identity connected, the panel takes that action itself,
+the keyring happen there. When the person unlocks or sets up the extension
+in the panel with no keyring connected, the panel takes that action itself,
 once; the card's button returns after the tab closes or the connect fails. While that tab is open the card follows the step
 the page reports and, once another tab covers it, offers to bring it back
 to the front. The card leads
-the panel while no identity is connected and opens under This site from
-Connect another identity. While the next step is on the Nook tab, the tab
+the panel while no keyring is connected and opens under This site from
+Connect another keyring. While the next step is on the Nook tab, the tab
 guide sits right on top of the card.
 -->
 <script lang="ts">
@@ -18,8 +18,8 @@ guide sits right on top of the card.
     type I18nKey,
   } from '../../../nook-web-shared/src/generated/i18n-keys'
   import { type ExtensionI18n, extensionLocaleCatalog } from '../lib/i18n'
-  import type { IdentitySync } from '../popup/popup-app-state'
-  import SidePanelIdentitySync from './SidePanelIdentitySync.svelte'
+  import type { KeyringSync } from '../popup/popup-app-state'
+  import SidePanelKeyringSync from './SidePanelKeyringSync.svelte'
   import SidePanelTabGuide from './SidePanelTabGuide.svelte'
   import {
     SidePanelConnectCardPlacement,
@@ -36,7 +36,7 @@ guide sits right on top of the card.
     readonly connect: SidePanelConnect
     /** Where the Nook tab is from the panel; None shows no guide. */
     readonly pointer: SidePanelTabPointer
-    readonly identitySync: IdentitySync
+    readonly keyringSync: KeyringSync
     readonly onconnect: () => void
     readonly onfocustab: () => void
     readonly onclose: () => void
@@ -47,7 +47,7 @@ guide sits right on top of the card.
     placement,
     connect,
     pointer,
-    identitySync,
+    keyringSync,
     onconnect,
     onfocustab,
     onclose,
@@ -122,7 +122,7 @@ guide sits right on top of the card.
         {translatePlain(I18N_KEYS.ExtensionConnectTabBody)}
       </p>
     {/if}
-    <SidePanelIdentitySync {i18n} {identitySync} />
+    <SidePanelKeyringSync {i18n} {keyringSync} />
     {#if connect.kind === SidePanelConnectKind.Failed}
       <p class="error-message" role="alert" data-testid="side-panel-error">
         {translatePlain(SidePanelConnects.failureAlert(connect.failure))}

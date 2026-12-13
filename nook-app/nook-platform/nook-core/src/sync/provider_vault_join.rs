@@ -47,7 +47,7 @@ impl ProviderVaultAccessRequest<'_> {
             key_epoch: &key_epoch,
             created_at: self.created_at,
             operations: vec![VaultOperation::JoinRequested {
-                device_id: self.app_key.device_id().clone(),
+                device_id: self.app_key.app_id().clone(),
                 encryption_public_key: self.app_key.public_key().clone(),
                 signing_public_key: self.signing.public_key(),
                 label: MemberLabel::from_trusted(String::new()),
@@ -61,8 +61,8 @@ impl ProviderVaultAccessRequest<'_> {
 mod tests {
     use super::*;
     use crate::{
-        EventId, GenesisImportPayload, GenesisImportRequest, IdentityId, ListingAppKey,
-        ListingIdentity, ListingLocalIdentity, ProviderVaultEvents, ProviderVaultStanding,
+        EventId, GenesisImportPayload, GenesisImportRequest, KeyringId, ListingAppKey,
+        ListingKeyring, ListingLocalKeyring, ProviderVaultEvents, ProviderVaultStanding,
     };
 
     #[test]
@@ -110,10 +110,10 @@ mod tests {
                 },
             ],
         }
-        .inspect(&ListingIdentity::InUse(ListingAppKey {
-            app_id: app_key.device_id().clone(),
-            identity_id: IdentityId::parse("idn_requesterrq")?,
-            local: ListingLocalIdentity::InUse,
+        .inspect(&ListingKeyring::InUse(ListingAppKey {
+            app_id: app_key.app_id().clone(),
+            keyring_id: KeyringId::parse("idn_requesterrq")?,
+            local: ListingLocalKeyring::InUse,
         }))?;
         assert_eq!(inspection.standing, ProviderVaultStanding::Requested);
         Ok(())

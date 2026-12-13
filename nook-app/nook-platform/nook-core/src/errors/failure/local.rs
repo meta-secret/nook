@@ -15,7 +15,7 @@ use nook_companion_core::{CompanionPairingErrorKind, LoginObservationErrorKind};
 use crate::{
     AgeCryptoErrorKind, AuthenticatorEnrollmentErrorKind, DatabaseErrorKind,
     DeviceKeyProtectionErrorKind, EnrollmentErrorKind, EventErrorKind,
-    IdentityAppInventoryErrorKind, MultiDeviceErrorKind, PasskeyDetailReadErrorKind,
+    KeyringAppInventoryErrorKind, MultiDeviceErrorKind, PasskeyDetailReadErrorKind,
     PasswordErrorKind, RecoveryPassphraseErrorKind, SecretHistoryErrorKind, SecretPayloadErrorKind,
     SessionErrorKind, VaultCryptoErrorKind, VaultEpochErrorKind, VaultFormatErrorKind,
     VaultHostPolicyErrorKind, VaultSyncErrorKind,
@@ -111,7 +111,8 @@ pub enum VaultFailure {
     /// A passkey's details could not be read.
     PasskeyDetail(PasskeyDetailReadErrorKind),
     /// A vault's app inventory could not be derived.
-    IdentityAppInventory(IdentityAppInventoryErrorKind),
+    #[serde(rename = "identityAppInventory")]
+    KeyringAppInventory(KeyringAppInventoryErrorKind),
     /// A companion pairing was refused.
     CompanionPairing(CompanionPairingErrorKind),
     /// A vault URL was refused.
@@ -167,7 +168,7 @@ impl EngineFailure {
                 | EnginePrecondition::JoinRequestNotFound
                 | EnginePrecondition::ProtectedIdentityMissing
                 | EnginePrecondition::NotKeyringMember
-                | EnginePrecondition::IdentityLogMissing
+                | EnginePrecondition::KeyringLogMissing
                 | EnginePrecondition::RecoveryApprovalRejected
                 | EnginePrecondition::SentinelDeliveryNotPending
                 | EnginePrecondition::SentinelGenesisInactive
@@ -184,12 +185,12 @@ impl EngineFailure {
                 | EnginePrecondition::PersonalGroupMismatch
                 | EnginePrecondition::PersonalFieldMismatch
                 | EnginePrecondition::StoredBirthDateInvalid
-                | EnginePrecondition::IdentityEventNotApplied
-                | EnginePrecondition::IdentityEventMissing
-                | EnginePrecondition::IdentityEventMismatched
+                | EnginePrecondition::KeyringEventNotApplied
+                | EnginePrecondition::KeyringEventMissing
+                | EnginePrecondition::KeyringEventMismatched
                 | EnginePrecondition::VaultKeyNotGranted
                 | EnginePrecondition::AppKeyMismatch
-                | EnginePrecondition::IdentityEventInvalid
+                | EnginePrecondition::KeyringEventInvalid
                 | EnginePrecondition::RecoveryPassphraseMismatch
                 | EnginePrecondition::RecoveryNotPending
                 | EnginePrecondition::AlreadyEnrolled
@@ -209,12 +210,16 @@ impl EngineFailure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum EnginePrecondition {
-    IdentityEventNotApplied,
-    IdentityEventMissing,
-    IdentityEventMismatched,
+    #[serde(rename = "identityEventNotApplied")]
+    KeyringEventNotApplied,
+    #[serde(rename = "identityEventMissing")]
+    KeyringEventMissing,
+    #[serde(rename = "identityEventMismatched")]
+    KeyringEventMismatched,
     VaultKeyNotGranted,
     AppKeyMismatch,
-    IdentityEventInvalid,
+    #[serde(rename = "identityEventInvalid")]
+    KeyringEventInvalid,
     RecoveryPassphraseMismatch,
     RecoveryNotPending,
     AlreadyEnrolled,
@@ -244,7 +249,8 @@ pub enum EnginePrecondition {
     JoinRequestNotFound,
     ProtectedIdentityMissing,
     NotKeyringMember,
-    IdentityLogMissing,
+    #[serde(rename = "identityLogMissing")]
+    KeyringLogMissing,
     RecoveryApprovalRejected,
     /// A Sentinel share delivery was completed while none awaits completion.
     SentinelDeliveryNotPending,

@@ -1,3 +1,4 @@
+import { passwordLoginFacts as approvalFacts } from './password-login-facts'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { Effect } from 'effect'
 import {
@@ -241,31 +242,6 @@ const workflow: PasswordFormObservation = {
   root: document,
   formScope: { kind: PasswordFormScopeKind.Unowned },
   summary: { ...emptyPasswordFormSummary, newPasswordFieldCount: 1 },
-}
-
-const approvalFacts: AuthenticationWorkflowApproval['facts'] = {
-  fields: {
-    usernameFieldCount: 1,
-    currentPasswordFieldCount: 1,
-    newPasswordFieldCount: 0,
-    genericPasswordFieldCount: 0,
-    oneTimeCodeFieldCount: 0,
-    actionablePasswordFieldCount: 1,
-    readonlyPasswordFieldCount: 0,
-  },
-  ceremony: {
-    oneTimeCodeProgression: 'advance-control-required',
-    manualCheckpoint: 'absent',
-    advanceControl: 'present',
-  },
-  authenticator: {
-    authenticatorSetup: 'absent',
-    backupCodesCopy: '',
-    passkeyControl: 'absent',
-    passkeyAccountAvailability: 'unavailable',
-    matchingPasskeyAccountCount: 0,
-  },
-  credentialSubmission: { kind: 'absent' },
 }
 
 const approval: AuthenticationWorkflowApproval = {

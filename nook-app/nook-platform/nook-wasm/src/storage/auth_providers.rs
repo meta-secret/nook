@@ -7,6 +7,8 @@
 
 mod cleanup;
 mod publication;
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+use crate::NookDatabase;
 use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use publication::ProviderSnapshotStore;
@@ -18,7 +20,7 @@ use rexie::{ObjectStore, Rexie, TransactionMode};
 use serde_json::Value;
 use std::ops::Deref;
 
-use nook_core::{AuthProvidersSnapshot, DeviceIdentity, ProviderCredentialRejection};
+use nook_core::{AppKey, AuthProvidersSnapshot, ProviderCredentialRejection};
 
 pub(crate) struct AuthProviderDatabase {
     connection: Rexie,
@@ -79,14 +81,14 @@ impl AuthProviderDatabase {
             None => Ok(Value::Null),
             Some(value) if value.is_undefined() || value.is_null() => Ok(Value::Null),
             Some(value) => serde_wasm_bindgen::from_value(value)
-                .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth parse error", e))),
+                .map_err(|_| NookError::IndexedDb("nook_auth parse error".to_owned())),
         }
     }
 
     /// Decode a stored snapshot; anything but the current shape is rejected.
     fn decode_stored_snapshot(raw: Value) -> Result<AuthProvidersSnapshot, NookError> {
-        AuthProvidersSnapshot::from_storage(raw).map_err(|error| {
-            NookError::Serialization(format!("Stored sync providers are unreadable: {error}"))
+        AuthProvidersSnapshot::from_storage(raw).map_err(|_| {
+            NookError::Serialization("Stored sync providers are unreadable".to_owned())
         })
     }
 }
@@ -140,9 +142,13 @@ impl AuthProviderDatabase {
         }
         .write(snapshot)
         .await?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|e| {
+                NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
+            })?;
         Ok(())
     }
 }
@@ -150,7 +156,7 @@ impl AuthProviderDatabase {
 /// Full load pipeline: read, decode, and unseal this app key's providers.
 impl AuthProviderDatabase {
     pub(crate) async fn load_auth_providers(
-        identity: &DeviceIdentity,
+        identity: &AppKey,
     ) -> Result<AuthProvidersSnapshot, NookError> {
         let state_key = AuthProviderDatabase::state_key_for_app_id(identity.app_id());
         let raw = AuthProviderDatabase::read_raw_snapshot_at(&state_key).await?;
@@ -210,7 +216,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn save_seals_github_pat_in_indexed_db() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let pat = "github_pat_11WASMtestSECRET";
         ProviderSnapshotPublication {
             identity: &identity,
@@ -235,7 +241,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn load_decrypts_sealed_github_pat() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let pat = "github_pat_22LOADroundTRIP";
         ProviderSnapshotPublication {
             identity: &identity,
@@ -250,8 +256,8 @@ mod wasm_idb_tests {
 
     #[wasm_bindgen_test]
     async fn provider_snapshots_are_scoped_to_their_local_app_keys() -> anyhow::Result<()> {
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
         ProviderSnapshotPublication {
             identity: &first,
             snapshot: &github_snapshot("github_pat_first")?,
@@ -289,7 +295,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn load_rejects_plaintext_and_unreadable_snapshots() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &github_snapshot("github_pat_33PLAINTEXT")?,
@@ -304,13 +310,17 @@ mod wasm_idb_tests {
             AuthProviderDatabase::decode_stored_snapshot(serde_json::json!({"providers": 1}))
                 .is_err()
         );
+        let malformed = serde_json::json!({"providers": "private-provider-payload"});
+        assert!(
+            matches!(AuthProviderDatabase::decode_stored_snapshot(malformed), Err(NookError::Serialization(message)) if !message.contains("private-provider-payload"))
+        );
         Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn save_seals_oauth_tokens_in_indexed_db() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let github_pat = "github_pat_44WASMgithubSECRET";
         let access = "ya29.wasm-oauth-access";
         ProviderSnapshotPublication {

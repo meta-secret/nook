@@ -47,7 +47,7 @@ async function createProtectedVault(page: Page): Promise<void> {
  */
 async function openDeviceRecovery(page: Page): Promise<void> {
   const recovery = page.getByTestId('device-protection-recovery-btn')
-  const row = page.getByTestId('identity-vault-row').first()
+  const row = page.getByTestId('keyring-vault-row').first()
   const unlock = page.getByTestId('vault-panel-unlock')
   await expect
     .poll(
@@ -82,7 +82,7 @@ async function openDeviceRecovery(page: Page): Promise<void> {
 /** After a reset this browser has no key: opening the vault sets one up. */
 async function openDeviceSetup(page: Page): Promise<void> {
   const choice = page.getByTestId('device-protection-use-existing-choice')
-  const row = page.getByTestId('identity-vault-row').first()
+  const row = page.getByTestId('keyring-vault-row').first()
   await expect(choice.or(row).first()).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -93,7 +93,7 @@ async function openDeviceSetup(page: Page): Promise<void> {
 async function expectDeviceKeyRecoveryInitiationAvailable(
   page: Page,
 ): Promise<void> {
-  await expect(page.getByTestId('identity-vault-row').first()).toBeEnabled({
+  await expect(page.getByTestId('keyring-vault-row').first()).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
@@ -104,36 +104,36 @@ async function readRecoveryStorage(
   return page.evaluate(
     () =>
       new Promise<RecoveryStorageSnapshot>((resolve, reject) => {
+        const hasStoredKeyStore = (raw: unknown): boolean => {
+          if (typeof raw !== 'string') return false
+          const keyStore: unknown = JSON.parse(raw)
+          const keyringField = (name: string): unknown =>
+            keyStore &&
+            typeof keyStore === 'object' &&
+            Object.getOwnPropertyDescriptor(keyStore, name)?.value
+          const payload =
+            keyringField('version') === 'V2' && keyringField('data')
+          const entries =
+            payload &&
+            typeof payload === 'object' &&
+            'entries' in payload &&
+            payload.entries
+          return !Array.isArray(entries) || entries.length > 0
+        }
         const request = indexedDB.open('nook_db')
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
           const db = request.result
           const transaction = db.transaction('vault', 'readonly')
           const store = transaction.objectStore('vault')
-          const legacyWrapped = store.get('device_identity_wrapped')
-          const appKeyWrapped = store.get('app_key_wrapped')
-          const identityKeyring = store.get('local_identity_keyring_v1')
+          const localKeyStore = store.get('local_identity_keyring_v1')
           const registry = store.get('vault_registry')
           transaction.onerror = () => reject(transaction.error)
           transaction.oncomplete = () => {
             db.close()
-            const keyringValue: unknown =
-              typeof identityKeyring.result === 'string'
-                ? JSON.parse(identityKeyring.result)
-                : {}
-            const entriesValue: unknown =
-              typeof keyringValue === 'object' &&
-              Object(keyringValue) === keyringValue
-                ? Object.getOwnPropertyDescriptor(keyringValue, 'entries')
-                    ?.value
-                : {}
-            const entryCount = Array.isArray(entriesValue)
-              ? entriesValue.length
-              : 0
+            const keyStoreStored = hasStoredKeyStore(localKeyStore.result)
             resolve({
-              wrappedIdentityStored: Boolean(
-                legacyWrapped.result || appKeyWrapped.result || entryCount > 0,
-              ),
+              wrappedIdentityStored: keyStoreStored,
               registryStored: Boolean(registry.result),
             })
           }
@@ -142,7 +142,7 @@ async function readRecoveryStorage(
   )
 }
 
-test('waits for peer storage work before destructive identity recovery', async ({
+test('waits for peer storage work before destructive keyring recovery', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -232,7 +232,7 @@ test('waits for peer storage work before destructive identity recovery', async (
   await peer.close()
 })
 
-test('keeps recovery reachable when the identity directory is corrupt', async ({
+test('keeps recovery reachable when the keyring directory is corrupt', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -276,7 +276,7 @@ test('keeps recovery reachable when the identity directory is corrupt', async ({
   expect(persisted.registryStored).toBe(true)
 })
 
-test('uses a safe full reset when the identity directory is missing', async ({
+test('uses a safe full reset when the keyring directory is missing', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -405,9 +405,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
         await expect(page.getByRole('alert')).toHaveText(
           /blocked passkeys at this address.*localhost.*same port/i,
         )
-        await expect(
-          page.getByTestId('device-protection-pin-setup-btn'),
-        ).toBeHidden()
+        await expect(page.locator('input[type="password"]')).toHaveCount(0)
         await expect(page.getByTestId('first-run-extension-step')).toHaveCount(
           0,
         )

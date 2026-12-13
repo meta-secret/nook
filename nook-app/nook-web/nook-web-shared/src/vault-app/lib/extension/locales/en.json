@@ -98,7 +98,6 @@
       "connect_vault": "Connect a keyring",
       "open_nook": "Open Nook",
       "make_default_failed": "Nook could not change the default vault. Try again.",
-      "other_vaults": "Other vaults",
       "identity_sync_checking": "Checking your keyring for new vaults…",
       "identity_sync_failed": "Nook could not check your keyring for new vaults. Lock and unlock the extension to try again.",
       "identity_sync_awaiting": "Vaults of this keyring not shared with this extension yet: {count}",

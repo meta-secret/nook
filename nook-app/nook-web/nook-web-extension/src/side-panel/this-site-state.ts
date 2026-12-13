@@ -4,13 +4,11 @@ import {
 } from '../../../nook-web-shared/src/generated/i18n-keys'
 import type {
   SiteSecretEmptyHint,
-  SiteSecretIdentityHeader,
   SiteSecretListing,
   SiteSecretListingSummary,
   SiteSecretRow,
   SiteSecretSection,
   SiteSecretSectionContent,
-  SiteSecretVaultLabel,
 } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import {
   SidePanelCodeFillKind,
@@ -23,7 +21,7 @@ import { SidePanelChangeKind } from './side-panel-runtime'
 
 /**
  * This site: the site-bound secrets for the active tab of the panel's window,
- * as the service worker and Rust answer them: one section per identity:vault,
+ * as the service worker and Rust answer them: one section per keyring:vault,
  * each with the rows Rust filtered by the page's need or its empty line. The
  * panel keeps them in memory only, in Rust's order, and drops them when the
  * tab, its address, the panel's visibility or the lock state changes. Every
@@ -78,15 +76,11 @@ export enum ThisSiteMatchCount {
   Several = 'several',
 }
 
-/** Rust's identity:vault sections, in Rust's order. */
+/** Rust's keyring:vault sections, in Rust's order. */
 export type ThisSiteSections = readonly SiteSecretSection[]
 
 /** One section's display rows, in Rust's order. */
 type ThisSiteRows = readonly SiteSecretRow[]
-
-/** What a section header names: its identity or its vault, saved or unnamed. */
-export type ThisSiteSectionLabel =
-  SiteSecretIdentityHeader | SiteSecretVaultLabel
 
 /** The sections a ready listing shows, and how many rows they list. */
 export type ThisSiteSectionList = {
@@ -546,7 +540,7 @@ export class ThisSiteViews {
     }
   }
 
-  /** Rows count across every section, whichever identity or vault. */
+  /** Rows count across every section, whichever keyring or vault. */
   static matchCount(sections: ThisSiteSections): ThisSiteMatchCount {
     const rows = sections.flatMap((section) =>
       ThisSiteViews.sectionRows(section.content),

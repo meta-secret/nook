@@ -234,7 +234,7 @@ const AUDITED_RUNTIME_SOURCES = new Map([
   ],
   [
     'nook-app/nook-web/nook-web-app/scripts/verify-app-isolation.ts',
-    'f1229d9b27a2875dd1a8f88e0ba74065bfde8ead6b62e2b6bda7269fc6d16799',
+    '3d9c317353e87a58bf91183ab662415c37e233ffb0ce071767ed59a474aa9c61',
   ],
   [
     'nook-app/nook-web/nook-web-extension/scripts/hosted-extension.sh',
@@ -242,11 +242,11 @@ const AUDITED_RUNTIME_SOURCES = new Map([
   ],
   [
     'nook-app/nook-web/nook-web-extension/scripts/setup-brave-vault.mjs',
-    'd25baf30a47a738c22c19df74ca89b61db570e77353f126a8931f51b9daadae6',
+    '240bd97fc831b50ce806769f1bc0d70f40d130185e1a011ace31cb2a3fff0c74',
   ],
   [
     'nook-app/nook-web/nook-web-extension/scripts/setup-brave-vault.sh',
-    'a8387ddda8ba6e9dd7339cfb1d25851a44cfc27695e2231b7fb4c9d99ca04cdb',
+    '4fac5c304be8b1c576aeb5ca347da91d46e410d4919bee6ebdf10c1bef303a80',
   ],
   [
     'nook-app/nook-web/nook-web-extension/scripts/test-hosted-smoke.sh',
@@ -277,7 +277,7 @@ export const AUDITED_SOURCE_SEAMS: readonly AuditedSourceSeam[] = [
       'nook-app/nook-web/nook-web-extension/scripts/hosted-extension.sh',
   },
   {
-    digest: 'a8387ddda8ba6e9dd7339cfb1d25851a44cfc27695e2231b7fb4c9d99ca04cdb',
+    digest: '4fac5c304be8b1c576aeb5ca347da91d46e410d4919bee6ebdf10c1bef303a80',
     marker: '$SCRIPT_DIR/setup-brave-vault.sh',
     sourcePath:
       'nook-app/nook-web/nook-web-extension/scripts/setup-brave-vault.test.sh',

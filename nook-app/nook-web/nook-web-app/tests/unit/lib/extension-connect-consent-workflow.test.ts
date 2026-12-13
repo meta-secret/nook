@@ -59,14 +59,14 @@ import type { VaultState } from '$lib/vault.svelte'
 import type { ExtensionPairingApprovedMessage } from '$web-shared/extension/runtime-messages'
 import { ExtensionPairingApprovedMessageType } from '$web-shared/extension/runtime-messages'
 import type { NookExtensionConsentPhase } from '$app-wasm'
-import { IdentityActionOutcome } from '$lib/vault/identity-control.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 
 type ExtensionConsentWorkflowFixtureConstruction = {
   readonly vault: VaultState
   readonly request: ExtensionConnectRequest
 }
 
-const member: ExtensionKeyringMember = { identityId: 'identity-1' }
+const member: ExtensionKeyringMember = { keyringId: 'keyring-1' }
 
 const approvedMessage = {
   type: ExtensionPairingApprovedMessageType.NookExtensionPairingApproved,
@@ -77,9 +77,9 @@ const approvedMessage = {
     deviceLabel: 'Nook Extension',
     approvedAt: 1,
     scopes: [ExtensionConnectScope.VaultAccess],
-    identityId: 'identity-1',
+    identityId: 'keyring-1',
     identityLabel: 'Personal',
-    identityEvents: ['identity-event-1'],
+    identityEvents: ['keyring-event-1'],
     vaults: [],
     providers: { apps: [] },
   },
@@ -92,8 +92,8 @@ function createHarness() {
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   // After delivery the keyring lists the extension among its apps.
   const loadSnapshot = vi
-    .spyOn(vault.identityControl, 'loadSnapshot')
-    .mockResolvedValue(ok(IdentityActionOutcome.Completed))
+    .spyOn(vault.keyringControl, 'loadSnapshot')
+    .mockResolvedValue(ok(KeyringActionOutcome.Completed))
   const request: ExtensionConnectRequest = {
     follow: { kind: ExtensionConnectFollowKind.Unnamed },
     deviceId: 'device-1',

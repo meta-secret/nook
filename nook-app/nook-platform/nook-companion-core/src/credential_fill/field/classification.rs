@@ -3,6 +3,7 @@ use super::{
     Credential, CredentialRole, Editability, Index, NewPassword, Observation, OneTimeCode, Password,
 };
 use crate::AuthenticationControlText;
+use crate::AutocompleteDetail;
 use crate::AutocompleteTokenQuery;
 use crate::PageInputFieldObservation;
 use crate::PageInputType;
@@ -88,7 +89,7 @@ impl Classification {
                         if PageInputFieldObservation::has_autocomplete_token(
                             AutocompleteTokenQuery {
                                 tokens: &field.autocomplete_tokens,
-                                expected: "current-password",
+                                expected: AutocompleteDetail::CurrentPassword,
                             },
                         ) && (field.identity_text.is_empty()
                             || AuthenticationControlText::new(
@@ -104,14 +105,14 @@ impl Classification {
                 }
                 if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,
-                    expected: "new-password",
+                    expected: AutocompleteDetail::NewPassword,
                 }) {
                     return Observation::from(NewPassword::from(field_index)).into();
                 }
                 let password =
                     if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                         tokens: &field.autocomplete_tokens,
-                        expected: "current-password",
+                        expected: AutocompleteDetail::CurrentPassword,
                     }) {
                         Password::Current
                     } else {

@@ -33,7 +33,7 @@ impl AccountListOutput<'_> {
 
 /// Open the signed-in account's one Nook root folder in My Drive: the existing
 /// root when there is one, otherwise a new root only that account can reach
-/// until accounts are authorized. Every identity and vault syncs in its own
+/// until accounts are authorized. Every keyring and vault syncs in its own
 /// subdirectory of it. A root duplicated by hand fails with
 /// `GoogleDriveVaultFolderAmbiguous`.
 #[wasm_bindgen]
@@ -154,8 +154,8 @@ mod tests {
         let accounts =
             AuthorizedAccountList::from_drive_permissions(&[DrivePermissionObservation {
                 id: "w".into(),
-                permission_type: "user".into(),
-                role: "writer".into(),
+                permission_type: nook_core::DrivePermissionType::User,
+                role: nook_core::DrivePermissionRole::Writer,
                 email_address: "member@example.com".into(),
                 deleted: false,
             }]);
@@ -176,9 +176,9 @@ mod tests {
         let icloud = icloud_authorized_accounts(&Tsify::into_ts(&ICloudShareObservation {
             participants: vec![ICloudParticipantObservation {
                 participant_id: "p".into(),
-                participant_type: "OWNER".into(),
-                permission: "READ_WRITE".into(),
-                acceptance_status: "ACCEPTED".into(),
+                participant_type: nook_core::ICloudParticipantType::Owner,
+                permission: nook_core::ICloudParticipantPermission::ReadWrite,
+                acceptance_status: nook_core::ICloudAcceptanceStatus::Accepted,
                 email_address: "owner@icloud.com".into(),
             }],
         })?)?

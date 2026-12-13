@@ -58,6 +58,18 @@ Object.assign(globalThis, {
 
 /** Builders for the Chrome, grant and listing values the route scenarios use. */
 export class RouteData {
+  static readonly loginOne = 'secret_loginone001'
+  static readonly loginTwo = 'secret_logintwo002'
+  static readonly codeTwo = 'secret_totpcode002'
+  static readonly passkeyOne = 'secret_passkey0001'
+  static readonly workLogin = {
+    vaultStoreId: 'store_workvaultxx',
+    secretId: RouteData.loginTwo,
+  }
+  static readonly workCode = {
+    vaultStoreId: 'store_workvaultxx',
+    secretId: RouteData.codeTwo,
+  }
   static readonly extensionId = 'nook-extension'
   static readonly panelUrl = RouteData.url(SIDE_PANEL_PAGE_PATH)
   static readonly panelSender: chrome.runtime.MessageSender = {
@@ -86,7 +98,7 @@ export class RouteData {
       vaultType: 'simple',
       vaultStoreId,
       vaultName,
-      identityLabel: `${vaultName} identity`,
+      identityLabel: `${vaultName} keyring`,
       deviceId: `${vaultStoreId}-device`,
       devicePublicKey: `${vaultStoreId}-public`,
       deviceSigningPublicKey: `${vaultStoreId}-signing`,
@@ -269,7 +281,7 @@ export class SidePanelRouteFixture {
         accounts: [
           RouteData.account(
             'store_personalvlt',
-            'secret_one',
+            RouteData.loginOne,
             'person@example.com',
           ),
         ],
@@ -282,7 +294,7 @@ export class SidePanelRouteFixture {
         accounts: [
           RouteData.account(
             'store_workvaultxx',
-            'secret_two',
+            RouteData.loginTwo,
             'work@example.com',
           ),
         ],
@@ -297,8 +309,8 @@ export class SidePanelRouteFixture {
         ok: true,
         matches: {
           items: [
-            RouteData.secret('Login', 'secret_one', 'person@example.com'),
-            RouteData.secret('Passkey', 'passkey_one', 'person'),
+            RouteData.secret('Login', RouteData.loginOne, 'person@example.com'),
+            RouteData.secret('Passkey', RouteData.passkeyOne, 'person'),
           ],
         },
       }),
@@ -309,8 +321,12 @@ export class SidePanelRouteFixture {
         ok: true,
         matches: {
           items: [
-            RouteData.secret('Authenticator', 'totp_two', 'work@example.com'),
-            RouteData.secret('Login', 'secret_two', 'work@example.com'),
+            RouteData.secret(
+              'Authenticator',
+              RouteData.codeTwo,
+              'work@example.com',
+            ),
+            RouteData.secret('Login', RouteData.loginTwo, 'work@example.com'),
           ],
         },
       }),
@@ -491,7 +507,7 @@ export class SidePanelRouteFixture {
   }
 
   async fill(
-    itemId = { vaultStoreId: 'store_workvaultxx', secretId: 'secret_two' },
+    itemId = RouteData.workLogin,
     payload: BrowserRuntimeMessageValue = { windowId: 7, itemId },
   ) {
     const operation = new SidePanelLoginFillOperation(await this.dependencies())
@@ -503,7 +519,7 @@ export class SidePanelRouteFixture {
   }
 
   async fillCode(
-    itemId = { vaultStoreId: 'store_workvaultxx', secretId: 'totp_two' },
+    itemId = RouteData.workCode,
     payload: BrowserRuntimeMessageValue = { windowId: 7, itemId },
   ) {
     const operation = new SidePanelCodeFillOperation(await this.dependencies())

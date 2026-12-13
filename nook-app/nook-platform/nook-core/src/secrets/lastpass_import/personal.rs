@@ -21,9 +21,26 @@ use crate::{
 };
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, strum::EnumString)]
+enum NoteType {
+    Address,
+    #[strum(serialize = "Bank Account")]
+    BankAccount,
+    #[strum(serialize = "Driver's License")]
+    DriversLicense,
+    Passport,
+    #[strum(serialize = "Social Security")]
+    SocialSecurity,
+    Membership,
+    #[strum(serialize = "Credit Card")]
+    CreditCard,
+    #[strum(disabled)]
+    Other,
+}
+
 /// Parsed `NoteType:` secure-note fields.
 pub(super) struct LastPassTypedNote {
-    note_type: String,
+    note_type: NoteType,
     fields: HashMap<String, String>,
 }
 
@@ -39,7 +56,8 @@ impl LastPassTypedNote {
             .trim()
             .strip_prefix("NoteType:")?
             .trim()
-            .to_owned();
+            .parse()
+            .unwrap_or(NoteType::Other);
         let mut fields = HashMap::new();
         let mut notes: Vec<&str> = Vec::new();
         let mut in_notes = false;
@@ -96,15 +114,15 @@ impl LastPassTypedNote {
 
     /// Convert a supported note type; other types keep secure-note handling.
     pub(super) fn disposition(&self, name: &str) -> Option<ImportItemDisposition> {
-        match self.note_type.as_str() {
-            "Address" => Some(self.address(name)),
-            "Bank Account" => Some(self.bank_account()),
-            "Driver's License" => Some(self.document(IdentityDocumentKind::DriversLicense)),
-            "Passport" => Some(self.document(IdentityDocumentKind::Passport)),
-            "Social Security" => Some(self.social_security()),
-            "Membership" => Some(self.membership()),
-            "Credit Card" => Some(self.credit_card(name)),
-            _ => None,
+        match self.note_type {
+            NoteType::Address => Some(self.address(name)),
+            NoteType::BankAccount => Some(self.bank_account()),
+            NoteType::DriversLicense => Some(self.document(IdentityDocumentKind::DriversLicense)),
+            NoteType::Passport => Some(self.document(IdentityDocumentKind::Passport)),
+            NoteType::SocialSecurity => Some(self.social_security()),
+            NoteType::Membership => Some(self.membership()),
+            NoteType::CreditCard => Some(self.credit_card(name)),
+            NoteType::Other => None,
         }
     }
 
@@ -121,8 +139,8 @@ impl LastPassTypedNote {
 
     /// Fields this note's typed records consume.
     fn mapped_keys(&self) -> Vec<&'static str> {
-        match self.note_type.as_str() {
-            "Address" => vec![
+        match self.note_type {
+            NoteType::Address => vec![
                 "first name",
                 "middle name",
                 "last name",
@@ -138,7 +156,7 @@ impl LastPassTypedNote {
                 "zip / postal code",
                 "country",
             ],
-            "Bank Account" => {
+            NoteType::BankAccount => {
                 let mut keys = vec!["bank name"];
                 if !self.field("iban number").is_empty() {
                     keys.extend(["iban number", "swift code"]);
@@ -150,14 +168,14 @@ impl LastPassTypedNote {
                 }
                 keys
             }
-            "Driver's License" => vec![
+            NoteType::DriversLicense => vec![
                 "number",
                 "country",
                 "issued date",
                 "expiration date",
                 "name",
             ],
-            "Passport" => vec![
+            NoteType::Passport => vec![
                 "number",
                 "country",
                 "issuing authority",
@@ -165,22 +183,22 @@ impl LastPassTypedNote {
                 "expiration date",
                 "name",
             ],
-            "Social Security" => vec!["number", "name"],
-            "Membership" => vec![
+            NoteType::SocialSecurity => vec!["number", "name"],
+            NoteType::Membership => vec![
                 "organization",
                 "membership number",
                 "member name",
                 "start date",
                 "expiration date",
             ],
-            "Credit Card" => vec![
+            NoteType::CreditCard => vec![
                 "name on card",
                 "number",
                 "security code",
                 "expiration date",
                 "notes",
             ],
-            _ => Vec::new(),
+            NoteType::Other => Vec::new(),
         }
     }
 

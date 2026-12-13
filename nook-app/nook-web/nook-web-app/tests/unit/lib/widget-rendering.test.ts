@@ -1,12 +1,12 @@
 /// <reference types="chrome" />
 
+import { passwordLoginFacts as facts } from './password-login-facts'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { BROWSER_MESSAGE_KEYS } from '../../../../nook-web-extension/src/lib/browser-message-keys'
 import {
   AuthenticationWorkflowAction,
   classify_authentication_authenticator_setup_batch,
   type AuthenticationAuthenticatorSetupBatch,
-  type AuthenticationPageObservationFacts,
 } from '../../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import type { PasswordFormObservation } from '../../../../nook-web-shared/src/extension/password-forms'
 import { PasswordFormScopeKind } from '../../../../nook-web-shared/src/extension/password-form-fields'
@@ -288,31 +288,6 @@ const snapshot: AuthenticationWorkflowSnapshotView = {
   approvalRequirement: 'explicit-user-approval',
   savedLoginCapability: 'fill-saved-login',
   observationIndex: 0,
-}
-
-const facts: AuthenticationPageObservationFacts = {
-  fields: {
-    usernameFieldCount: 1,
-    currentPasswordFieldCount: 1,
-    newPasswordFieldCount: 0,
-    genericPasswordFieldCount: 0,
-    oneTimeCodeFieldCount: 0,
-    actionablePasswordFieldCount: 1,
-    readonlyPasswordFieldCount: 0,
-  },
-  ceremony: {
-    oneTimeCodeProgression: 'advance-control-required',
-    manualCheckpoint: 'absent',
-    advanceControl: 'present',
-  },
-  authenticator: {
-    authenticatorSetup: 'absent',
-    backupCodesCopy: '',
-    passkeyControl: 'absent',
-    passkeyAccountAvailability: 'unavailable',
-    matchingPasskeyAccountCount: 0,
-  },
-  credentialSubmission: { kind: 'absent' },
 }
 
 type RenderPasskeyWidgetArgs = {

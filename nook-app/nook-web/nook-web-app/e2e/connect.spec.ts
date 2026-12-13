@@ -18,7 +18,7 @@ import {
   waitForVaultOperationsIdle,
   waitForVaultInitialized,
   waitForVaultSyncIdle,
-  openIdentityPanel,
+  openKeyringPanel,
   openManagePage,
   ManagePage,
   expectLoginGateAfterLoad,
@@ -71,7 +71,7 @@ test.describe('vault connect flow', () => {
     ).toBeFalsy()
     await expect(page.getByTestId('login-gate')).not.toBeVisible()
     // From the ordinary workspace, the vault offers the extension and the
-    // identity's Add provider action offers Google Drive.
+    // keyring's Add provider action offers Google Drive.
     await openOpenVaultPanel(page)
     await expect(page.getByTestId('vault-extension-install')).toBeVisible()
     await beginAddSyncProvider(page)
@@ -103,9 +103,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('get-started-path-join')).toHaveCount(0)
     await expect(page.getByTestId('replication-mode-select')).toHaveCount(0)
 
-    await expect(
-      page.getByTestId('first-run-create-identity-btn'),
-    ).toBeEnabled()
+    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     const previous = page.getByTestId('welcome-returning')
     await previous.focus()
@@ -124,7 +122,7 @@ test.describe('vault connect flow', () => {
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription('')
-    await expect(page.getByTestId('first-run-create-identity-btn')).toHaveCount(
+    await expect(page.getByTestId('first-run-create-keyring-btn')).toHaveCount(
       0,
     )
     const progress = page.getByTestId('receiver-steps')
@@ -191,11 +189,9 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await expect(
-      page.getByTestId('first-run-create-identity-btn'),
-    ).toBeVisible()
+    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
     await openReturningVaultRoutes(page)
-    await expect(page.getByTestId('login-join-identity-btn')).toBeVisible()
+    await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
     await expect
       .poll(() =>
         page.evaluate((): unknown => Reflect.get(window, '__nookConnectSteps')),
@@ -364,7 +360,7 @@ test.describe('vault connect flow', () => {
       timeout: UI_TIMEOUT_MS,
     })
 
-    // Without a provider, Sync opens from the identity panel's "Add a sync
+    // Without a provider, Sync opens from the keyring panel's "Add a sync
     // provider", so the picker is already open.
     await openManagePage(page, ManagePage.Sync)
     await beginAddSyncProvider(page)
@@ -373,12 +369,12 @@ test.describe('vault connect flow', () => {
     await page.getByTestId('provider-option-github').click()
     await expect(page.getByTestId('github-token-setup')).toBeVisible()
     // Adding a provider is its own page: Back leaves it unsaved.
-    await page.getByTestId('identity-page-back').click()
+    await page.getByTestId('keyring-page-back').click()
     await expect(page.getByTestId('provider-picker-list')).toHaveCount(0)
-    await openIdentityPanel(page)
-    await expect(
-      page.getByTestId('identity-panel-provider-github'),
-    ).toHaveCount(0)
+    await openKeyringPanel(page)
+    await expect(page.getByTestId('keyring-panel-provider-github')).toHaveCount(
+      0,
+    )
   })
 
   test('unlocks the vault after passkey authorization on reload', async ({
@@ -473,7 +469,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('login-gate')).not.toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await expect(page.getByTestId('identity-page')).toBeVisible()
+    await expect(page.getByTestId('keyring-page')).toBeVisible()
     await expect(page.getByTestId('settings-provider-oauth-file')).toHaveCount(
       0,
     )

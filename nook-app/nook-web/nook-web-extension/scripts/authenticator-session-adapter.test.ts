@@ -14,6 +14,7 @@ function pairingGrant(): Parameters<
     deviceId: 'device-1',
     devicePublicKey: 'device-public-key',
     deviceSigningPublicKey: 'device-signing-public-key',
+    identityLabel: 'Personal',
     deviceLabel: 'Test browser',
     vaultStoreId: 'vault-1',
     vaultName: 'Test vault',

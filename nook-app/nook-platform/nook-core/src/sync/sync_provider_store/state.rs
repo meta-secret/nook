@@ -11,7 +11,7 @@ pub enum StoredGithubRepository {
 }
 
 /// The vault a row belongs to. Only this browser's own store belongs to one;
-/// every remote row is an identity mount that keeps each vault apart.
+/// every remote row is a keyring mount that keeps each vault apart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state", content = "value", rename_all = "camelCase")]
 pub enum ProviderVaultScope {

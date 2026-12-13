@@ -103,7 +103,7 @@ const storedGrant: StoredExtensionPairingGrant = {
   devicePublicKey: 'public',
   deviceSigningPublicKey: 'signing',
   vaultName: 'Private vault',
-  identityLabel: '',
+  identityLabel: 'Personal',
   deviceLabel: 'Laptop',
   approvedAt: 1_786_320_000_000,
   scopes: ['password-filling'],
@@ -116,7 +116,7 @@ const storedGrant: StoredExtensionPairingGrant = {
 const keyringRecord: ExtensionEventLogRecord = {
   eventId: 'sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo',
   event: {
-    schema_version: 2,
+    schema_version: 3,
     store_id: 'store_abcdefghijk',
     actor_id: `key_${'0'.repeat(64)}`,
     actor_signing_public_key: '0'.repeat(64),
@@ -228,8 +228,13 @@ describe('keyring approval admission', () => {
       failure: ExtensionPairingApprovedMessageAdmissionFailure.Providers,
     },
     {
-      name: 'a blank identity',
+      name: 'a blank keyring',
       payload: { ...keyringApprovalWire, identityId: ' ' },
+      failure: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
+    },
+    {
+      name: 'an approval with a blank keyring label',
+      payload: { ...keyringApprovalWire, identityLabel: ' ' },
       failure: ExtensionPairingApprovedMessageAdmissionFailure.Keyring,
     },
     {
@@ -268,7 +273,7 @@ describe('keyring approval admission', () => {
 })
 
 describe('joined keyring storage', () => {
-  test('a keyring with no vault is stored under its identity', async () => {
+  test('a keyring with no vault is stored under its ID', async () => {
     const policy = await extensionPairingGrantPolicyReady
 
     expect(policy.keyringStorageItems(joinedKeyring)).toEqual({
@@ -729,7 +734,17 @@ describe('extension pairing grant transport', () => {
     expect(decoded._tag).toBe('Failure')
   })
 
-  test('projects only session identity fields from stored grants', () => {
+  test('rejects stored grants without a keyring label', async () => {
+    const policy = await extensionPairingGrantPolicyReady
+    const unlabeled = { ...storedGrant }
+    Reflect.deleteProperty(unlabeled, 'identityLabel')
+    const decoded = await Effect.runPromise(
+      Effect.result(policy.decodeStoredExtensionPairingGrant(unlabeled)),
+    )
+    expect(decoded._tag).toBe('Failure')
+  })
+
+  test('projects only session keyring fields from stored grants', () => {
     expect(extensionSessionGrantIdentity(storedGrant)).toEqual({
       vaultStoreId: 'store_abcdefghijk',
       deviceId: 'device',

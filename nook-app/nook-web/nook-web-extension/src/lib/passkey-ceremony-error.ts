@@ -31,8 +31,6 @@ export class DeviceProtectionSessionFailure extends SessionOperationFailure {
     ExtensionSessionMessageType.RecoverPasskey,
     ExtensionSessionMessageType.UnlockOptions,
     ExtensionSessionMessageType.UnlockPasskey,
-    ExtensionSessionMessageType.CreatePin,
-    ExtensionSessionMessageType.UnlockPin,
   ]
 
   static readonly stages: readonly DeviceProtectionStage[] = [

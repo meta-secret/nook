@@ -74,7 +74,7 @@ pub enum NookError {
     #[error(transparent)]
     PasskeyDetail(#[from] nook_core::PasskeyDetailReadError),
     #[error(transparent)]
-    IdentityAppInventory(#[from] nook_core::IdentityAppInventoryError),
+    KeyringAppInventory(#[from] nook_core::KeyringAppInventoryError),
     #[error(transparent)]
     CompanionPairing(#[from] nook_companion_core::CompanionPairingError),
     #[error(transparent)]
@@ -124,6 +124,16 @@ pub enum NookError {
     CloudInventoryConflict,
     #[error(transparent)]
     TypedBoundary(#[from] TypedBoundaryError),
+    #[error(transparent)]
+    ClientRunMode(#[from] nook_core::UnknownClientRunMode),
+    #[error(transparent)]
+    VaultConnectIntent(#[from] nook_core::UnknownVaultConnectIntent),
+    #[error(transparent)]
+    ExtensionSession(#[from] nook_companion_core::ExtensionSessionOperationError),
+    #[error("Keyring label cannot be empty.")]
+    EmptyLocalKeyringLabel,
+    #[error("Sync timestamp must be a non-negative safe integer.")]
+    InvalidSyncTimestamp,
     /// A log level string that names none of the five levels.
     #[error("Unknown log level.")]
     UnknownLogLevel,

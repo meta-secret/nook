@@ -523,7 +523,7 @@ mod tests {
         let parent = VaultEvent::fixture_genesis(&key)?.id()?;
         let child = test_support::ChildSecret {
             parents: vec![parent.clone()],
-            secret_id: "secret_pending001",
+            secret_id: "secret_pending0010",
         }
         .sign(&key)?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&child)?;

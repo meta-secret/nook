@@ -10,14 +10,15 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::RecordTypeDeclaration;
 use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
 };
+use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclarationV1};
 use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use nook_app_common::VersionFamily;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -60,7 +61,27 @@ impl AuthEnvelopes {
 
 impl JoinRequest {
     pub fn parse_json(value: &str) -> MultiDeviceResult<Self> {
-        serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)
+        let join: Self = serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)?;
+        join.validate()?;
+        Ok(join.curr())
+    }
+
+    pub(super) fn validate(&self) -> MultiDeviceResult<()> {
+        if self.public_key.try_app_id()? != self.device_id {
+            return Err(MultiDeviceError::InvalidMemberId);
+        }
+        if self.signing_public_key.is_empty() {
+            return Err(crate::ValidationError::DeviceSigningPublicKeyInvalid.into());
+        }
+        crate::DeviceSigningPublicKey::parse(self.signing_public_key.as_str())?;
+        Ok(())
+    }
+
+    #[must_use]
+    pub(super) fn curr(mut self) -> Self {
+        self.signing_public_key =
+            DeviceSigningPublicKeyVersions::V1(self.signing_public_key).curr();
+        self
     }
 }
 
@@ -114,13 +135,6 @@ impl AppKey {
         .issue()
     }
 
-    pub fn auth_record_with_shared_key(
-        &self,
-        key: &SymmetricKey,
-    ) -> MultiDeviceResult<StoredSecretRecord> {
-        self.auth_record(key, key)
-    }
-
     pub(super) fn seal_recipient_bytes(
         plaintext: &[u8],
         recipient: &Recipient,
@@ -131,7 +145,7 @@ impl AppKey {
     pub(super) fn open_identity_bytes(
         envelope: &AgeArmoredCiphertext,
         identity: &Identity,
-    ) -> MultiDeviceResult<String> {
+    ) -> MultiDeviceResult<crate::DecryptedPlaintext> {
         AgeCiphertextOpen::new(envelope, identity).open()
     }
 
@@ -215,7 +229,7 @@ impl<'a> VaultRecordView<'a> {
             .iter()
             .find(|entry| entry.key.as_str() == auth_id.as_str())
             .ok_or_else(|| MultiDeviceError::AuthEnvelopeNotFound {
-                device_id: identity.device_id().to_string(),
+                device_id: identity.app_id().to_string(),
                 pk_id: auth_id.to_string(),
             })?;
         AuthEnvelopes::parse(record.value.as_str())
@@ -273,7 +287,7 @@ impl<'a> AuthRecordIssuance<'a> {
         };
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.auth_id.as_str()),
-            secret_type: RecordTypeDeclaration::Undeclared,
+            secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&envelopes)
                     .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
@@ -356,9 +370,8 @@ impl<'a> AgeCiphertextOpen<'a> {
         Self { envelope, identity }
     }
 
-    fn open(self) -> MultiDeviceResult<String> {
-        let decrypted = self.open_bytes()?;
-        String::from_utf8(decrypted.to_vec())
+    fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
+        crate::DecryptedPlaintext::from_utf8(self.open_bytes()?)
             .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
     }
 

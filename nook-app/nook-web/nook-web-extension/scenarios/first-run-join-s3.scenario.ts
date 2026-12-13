@@ -12,13 +12,13 @@ import {
   prepareDeviceInvite,
   runScenario,
   saveLogin,
-  startVaultWithPin,
+  startVaultWithPasskey,
 } from './steps'
 
 test('the third setup step opens the same vault on another device', async () => {
   await runScenario(async (devices) => {
     const first = await devices.open('first-device')
-    const vault = await startVaultWithPin(first)
+    const vault = await startVaultWithPasskey(first)
     await connectS3InFirstRun(
       vault,
       {

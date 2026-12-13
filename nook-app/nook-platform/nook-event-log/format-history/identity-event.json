@@ -1,5 +1,31 @@
 [
   {
+    "version": "2.0.0",
+    "summary": "The V2 identity event stores its signed body, signature and versioned provenance under data. Provenance explicitly records whether the actor supplied evidence. Readers require a V2 identity event with V2 provenance. The signed body remains unchanged.",
+    "enumChanges": [
+      {
+        "operation": "added",
+        "enumType": "IdentityProvenance",
+        "variants": [
+          "Unrecorded",
+          "Recorded"
+        ],
+        "before": "The event envelope holds only the signed body and its signature.",
+        "after": "Every event includes versioned provenance. When evidence is recorded, a second actor signature binds it to the same event ID."
+      },
+      {
+        "operation": "added",
+        "enumType": "CreationRpId",
+        "variants": [
+          "Unrecorded",
+          "Observed"
+        ],
+        "before": "No ceremony scope was recorded.",
+        "after": "A successful passkey ceremony can identify its RP independently of the site origin."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "summary": "Signed identity operations record membership and authorize vault access.",
     "enumChanges": [

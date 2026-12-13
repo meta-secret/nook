@@ -2,11 +2,9 @@
 
 ## Overview
 
-Status: Active migration authority. Sections that describe a singleton
-device-derived identity, `device_identity_wrapped`, or legacy authorization
-rows are compatibility history. The current model uses logical identities,
-app-key membership, a local identity keyring, and per-store DEKs as defined in
-[Identity, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/identity-vault-architecture.md).
+Status: Active. Authorization uses logical keyrings,
+app-key membership, a local key store, and per-store DEKs as defined in
+[Keyring, App Keys, Passkeys, and Vault DEKs](../../../../.cortex/docs/architecture/keyring-vault-architecture.md).
 
 - **Vault keys:** Use `secrets_key` to encrypt user secrets and `members_key` to
   encrypt member catalog entries.
@@ -14,7 +12,7 @@ app-key membership, a local identity keyring, and per-store DEKs as defined in
   through event-sourced auth metadata.
 - **Provider authority:** The immutable event log under
   `meta-secret-nook/{identity_id}/{store_id}/events/` is the source of truth.
-  - `nook-projection.yaml` is only the local projection and import format.
+  - `nook-projection.yaml` is only the local projection cache.
 
 **Related:** [Application architecture](../../../../../.cortex/docs/architecture/system.md) §2 (`nook-auth2` boundary), §4 (storage and cryptographic catalog), §3 (connect flow), [slip39-recovery.md](slip39-recovery.md) (fixed 2-of-3 device quorum recovery).
 
@@ -33,13 +31,11 @@ app-key membership, a local identity keyring, and per-store DEKs as defined in
 
 ```mermaid
 flowchart TB
-  subgraph local["Local only (IndexedDB)"]
+  subgraph local["Local device"]
     PM["Passkey metadata<br/>(credential id + userHandle)"]
-    DI["Device identity<br/>(derived in session)"]
-    PI["PIN-wrapped device identity<br/>(AES-256-GCM ciphertext)"]
+    DI["Unlocked app key<br/>(memory only)"]
+    PW["Passkey-wrapped identity"]
     PK["Passkey PRF<br/>(platform authenticator)"]
-    PIN["PIN fallback<br/>(user-entered, not persisted)"]
-    DID["device_id fingerprint<br/>(16 hex, UI only)"]
   end
 
   subgraph vault_file["Vault file (synced)"]
@@ -51,9 +47,10 @@ flowchart TB
 
   PM -->|"userHandle"| DI
   PK -->|"fixed PRF input → PRF output → HKDF"| DI
-  PIN -->|"PIN → PBKDF2-SHA256 → unwrap"| PI
-  PI -->|"authorized X25519 key"| DI
-  DI -->|"authorized X25519 key unwraps own auth row"| AUTH
+  PK -->|"PRF output → HKDF"| PW
+  PW -->|"unwrap"| DI
+  DI -->|"opens sealed signing seed"| SIGN["In-memory Ed25519 signer"]
+  DI -->|"unwraps own auth row"| AUTH
   AUTH -->|"VaultCrypto(secrets_key)"| SEC
   AUTH -->|"VaultCrypto(members_key)"| MEM
   JOIN -->|"approve → auth + members row"| AUTH
@@ -66,17 +63,15 @@ flowchart TB
   - **Purpose:** Symmetric key — encrypts each `{pk_id, pk}` entry in `members:`
   - **Stored where:** Per-device age envelope in `auth.members_key`
 - **Device identity**
-  - **Purpose:** X25519 keypair — unwraps this device's auth envelopes
-  - **Stored where:** For passkey mode, derived in-session from WebAuthn PRF output + `userHandle`; for PIN fallback, AES-256-GCM ciphertext in IndexedDB
+  - The hybrid age app key opens the signer's envelope and the vault
+    key envelopes for that member. Store only derivation metadata or
+    a wrapped private key. See [cryptographic parameters](cryptography.md#current-protection-parameters).
 - **Passkey PRF**
-  - **Purpose:** Produces the secret input used by HKDF to derive the device identity
+  - **Purpose:** Supplies HKDF input for deterministic derivation or local key wrapping
   - **Stored where:** Browser/platform authenticator; never persisted by Nook
 - **Passkey metadata**
   - **Purpose:** Credential id, `userHandle`, and deterministic PRF input needed to re-prompt the passkey
-  - **Stored where:** IndexedDB `device_identity_wrapped`; no age secret ciphertext in passkey mode
-- **PIN fallback**
-  - **Purpose:** Local fallback secret for platforms that do not return WebAuthn PRF
-  - **Stored where:** User-entered at setup/unlock; never persisted by Nook
+  - Deterministic mode stores metadata without a private key.
 - **pk_id**
   - **Purpose:** SHA256(public key), 64 hex
   - **Stored where:** `auth:` row id and `members:` row id
@@ -124,9 +119,9 @@ Before provider credential or device-key work, follow this ceremony:
 3. Let TypeScript perform only the browser platform call and extract its PRF
    result.
 4. Pass the 32-byte PRF output to WASM.
-5. Let Rust use a versioned fixed PRF input and derive the 32-byte seed for
-   the hybrid age identity from the PRF output and passkey `userHandle` with
-   HKDF-SHA256.
+5. In deterministic mode, derive the hybrid age identity and signer with
+   separate HKDF labels. In local wrapping mode, derive the wrapping
+   key and open the randomly generated app key.
 
 WebAuthn identity fields have bounded meaning:
 
@@ -152,7 +147,7 @@ Issue #201 proved the current browser boundary for `1Password/passkey-rs`:
   - Return deterministic PRF output for the stored passkey.
   - Treat it only as a portable test/dev provider. Production passkeys still
     enter through `navigator.credentials`.
-- **Rust ownership:** Keep registration PRF fallback, assertion reconstruction,
+- **Rust ownership:** Keep registration PRF handling, assertion reconstruction,
   recovery metadata reconstruction, and unlock device-ID verification in
   `nook-auth2` with mock-authenticator unit tests.
   - Let `nook-wasm` adapt browser ceremonies and IndexedDB I/O around those
@@ -167,19 +162,8 @@ Issue #201 proved the current browser boundary for `1Password/passkey-rs`:
   - Persist only `credentialId`, `userHandle`, `prfInput`, and `kdf` prompting
     metadata.
   - Persist no encrypted age secret.
-- **Plaintext-record migration:**
-  1. Replace `device_identity_secret` with deterministic passkey metadata or a
-     PIN-wrapped record in WASM.
-  2. Delete the legacy plaintext.
-- **PIN fallback:** When PRF is unavailable, use local PIN-derived wrapping and
-  never return to plaintext storage.
-  - Use a versioned `device_identity_wrapped` record.
-  - Authenticate PBKDF2-SHA256 parameters through AES-256-GCM metadata.
-  - Protect passive browser-storage copies from immediate plaintext disclosure.
-  - Acknowledge offline guessing risk for weak PINs after IndexedDB theft.
-  - Forgetting the PIN requires destructive local identity reset.
-  - Preserve encrypted local vault blobs.
-  - Remove saved sync credentials because the old identity sealed them.
+- **Passkey requirement.** Require PRF for setup, unlock, changes,
+  recovery, import and restore. Never write plaintext private keys.
 
 ### 2.2 Browser and authenticator support (2026-07-03)
 
@@ -199,17 +183,15 @@ At registration Nook prefers `getClientExtensionResults().prf.enabled ===
 true`.
 At authorization it requires a 32-byte `prf.results.first` for PRF-backed
 records.
-A missing WebAuthn API/provider method switches first-time setup to the PIN
-fallback.
-A completed ceremony without the required PRF result does the same.
-Nook never falls back to plaintext.
+If WebAuthn is unavailable or the required PRF result is missing, stop
+and explain the passkey requirement.
 Ceremony exceptions remain explicit.
 Names such as `NotSupportedError` and `NotAllowedError` cover ambiguous option,
 authenticator, cancellation, and timeout failures.
 Origin/configuration errors such as an invalid RP ID likewise remain explicit.
 Nook does not silently weaken device protection.
-Returning browsers inspect the persisted `device_identity_wrapped` version.
-They choose passkey or PIN authorization without user-agent guesses.
+Returning browsers inspect `wrappedAppKey` in the selected
+`local_identity_keyring_v1` entry and request the corresponding passkey.
 Browsers with no local passkey metadata can use the discoverable passkey chooser.
 That chooser rebuilds the deterministic passkey record.
 

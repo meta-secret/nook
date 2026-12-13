@@ -8,7 +8,7 @@ use reqwest::{Method, RequestBuilder};
 
 use serde::{Deserialize, Serialize};
 
-use super::GitHubEventStore;
+use super::{EntryKind, FileMode, GitHubEventStore};
 use crate::NookError;
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 
@@ -36,7 +36,7 @@ struct CommitInfo {
 struct TreeItem {
     path: String,
     #[serde(rename = "type")]
-    kind: String,
+    kind: EntryKind,
 }
 
 #[derive(Deserialize)]
@@ -49,20 +49,15 @@ struct TreeListing {
 #[derive(Serialize)]
 struct PathRemoval<'a> {
     path: &'a str,
-    mode: &'static str,
+    mode: FileMode,
     #[serde(rename = "type")]
-    kind: &'static str,
+    kind: EntryKind,
     sha: RemovedBlob,
 }
 
 /// The blob of a removed path: always JSON `null`.
+#[derive(Serialize)]
 struct RemovedBlob;
-
-impl Serialize for RemovedBlob {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_unit()
-    }
-}
 
 #[derive(Serialize)]
 struct TreeWrite<'a> {
@@ -108,7 +103,7 @@ impl GitHubEventStore<'_> {
         let prefix = format!("{root}/");
         items
             .iter()
-            .filter(|item| item.kind == "blob" && item.path.starts_with(&prefix))
+            .filter(|item| item.kind == EntryKind::Blob && item.path.starts_with(&prefix))
             .map(|item| item.path.as_str())
             .collect()
     }
@@ -167,8 +162,8 @@ impl GitHubEventStore<'_> {
                         .iter()
                         .map(|path| PathRemoval {
                             path,
-                            mode: "100644",
-                            kind: "blob",
+                            mode: FileMode::Regular,
+                            kind: EntryKind::Blob,
                             sha: RemovedBlob,
                         })
                         .collect(),
@@ -215,10 +210,10 @@ mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    fn item(path: &str, kind: &str) -> TreeItem {
+    fn item(path: &str, kind: EntryKind) -> TreeItem {
         TreeItem {
             path: path.to_owned(),
-            kind: kind.to_owned(),
+            kind,
         }
     }
 
@@ -232,12 +227,24 @@ mod tests {
     )]
     fn only_the_namespace_blobs_are_deleted() {
         let items = [
-            item("nook-log/v1/vaults/store_drop/events/a.yaml", "blob"),
-            item("nook-log/v1/vaults/store_drop/events/b.yaml", "blob"),
-            item("nook-log/v1/vaults/store_drop/events", "tree"),
-            item("nook-log/v1/vaults/store_dropped/events/c.yaml", "blob"),
-            item("nook-log/v1/vaults/store_keep/events/d.yaml", "blob"),
-            item("nook-identity/v1/idn_x/events/e.yaml", "blob"),
+            item(
+                "nook-log/v1/vaults/store_drop/events/a.yaml",
+                EntryKind::Blob,
+            ),
+            item(
+                "nook-log/v1/vaults/store_drop/events/b.yaml",
+                EntryKind::Blob,
+            ),
+            item("nook-log/v1/vaults/store_drop/events", EntryKind::Tree),
+            item(
+                "nook-log/v1/vaults/store_dropped/events/c.yaml",
+                EntryKind::Blob,
+            ),
+            item(
+                "nook-log/v1/vaults/store_keep/events/d.yaml",
+                EntryKind::Blob,
+            ),
+            item("nook-identity/v1/idn_x/events/e.yaml", EntryKind::Blob),
         ];
         assert_eq!(
             GitHubEventStore::namespace_paths(&items, "nook-log/v1/vaults/store_drop/events"),
@@ -259,8 +266,8 @@ mod tests {
     fn a_removal_entry_serializes_a_null_sha() -> anyhow::Result<()> {
         let removal = PathRemoval {
             path: "nook-log/v1/vaults/store_drop/events/a.yaml",
-            mode: "100644",
-            kind: "blob",
+            mode: FileMode::Regular,
+            kind: EntryKind::Blob,
             sha: RemovedBlob,
         };
         let json = serde_json::to_value(&removal)?;
@@ -276,14 +283,14 @@ mod fetch_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{EventLogNamespaceKind, IdentityId, PlacedNamespace, StoreId};
+    use nook_core::{EventLogNamespaceKind, KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const REPO: &str = "repos/owner/repo";
 
     fn location() -> anyhow::Result<PlacedNamespace> {
         Ok(PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_abcdefghijk")?,
         ))
     }
@@ -404,11 +411,11 @@ mod fetch_tests {
             placed,
             [
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_aaaaaaaaaaa")?,
+                    KeyringId::parse("idn_aaaaaaaaaaa")?,
                     StoreId::parse("store_aaaaaaaaaaa")?
                 ),
                 PlacedNamespace::vault(
-                    IdentityId::parse("idn_bbbbbbbbbbb")?,
+                    KeyringId::parse("idn_bbbbbbbbbbb")?,
                     StoreId::parse("store_bbbbbbbbbbb")?
                 ),
             ]
@@ -419,7 +426,7 @@ mod fetch_tests {
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", REPO, 404)])?;
         assert!(
             repository
-                .namespaces(EventLogNamespaceKind::Identity)
+                .namespaces(EventLogNamespaceKind::Keyring)
                 .await?
                 .is_empty()
         );

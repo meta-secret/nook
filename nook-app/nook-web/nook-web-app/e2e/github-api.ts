@@ -1,5 +1,5 @@
 const GITHUB_VAULT_PATH = 'nook-events'
-/** The root every provider keeps its identities and vaults under. */
+/** The root every provider keeps its keyrings and vaults under. */
 export const GITHUB_PROVIDER_ROOT = 'meta-secret-nook'
 const GITHUB_EVENT_FILE_NAME = /^[A-Za-z0-9_-]{43}\.yaml$/i
 const GITHUB_FETCH_TIMEOUT_MS = 30_000
@@ -194,7 +194,7 @@ async function listGithubDirectory(
   return { kind: GithubDirectoryListingKind.Listed, entries }
 }
 
-/** The event files of every vault in the repository: each identity's folder
+/** The event files of every vault in the repository: each keyring's folder
  * under the provider root holds its vaults' `<store id>/events` folders. */
 async function vaultEventPaths(
   context: Omit<GithubDirectoryRequest, 'path'>,
@@ -206,17 +206,17 @@ async function vaultEventPaths(
   const root = await listGithubDirectory(rootRequest)
   if (root.kind === GithubDirectoryListingKind.Missing) return []
   const paths: string[] = []
-  for (const identity of root.entries) {
+  for (const keyring of root.entries) {
     if (
-      identity.type !== GithubDirectoryEntryType.Dir ||
-      !identity.name.startsWith('idn_')
+      keyring.type !== GithubDirectoryEntryType.Dir ||
+      !keyring.name.startsWith('idn_')
     )
       continue
-    const identityRequest: GithubDirectoryRequest = {
+    const keyringRequest: GithubDirectoryRequest = {
       ...context,
-      path: identity.path,
+      path: keyring.path,
     }
-    const folders = await listGithubDirectory(identityRequest)
+    const folders = await listGithubDirectory(keyringRequest)
     if (folders.kind === GithubDirectoryListingKind.Missing) continue
     for (const vault of folders.entries) {
       if (

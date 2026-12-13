@@ -49,7 +49,6 @@ pub struct PasskeyFailureRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub enum PasskeyDisposition {
-    OfferPin,
     NotAllowed,
     Unchanged,
 }
@@ -63,7 +62,7 @@ pub struct PasskeyFailureReport {
 
 impl PasskeyFailureRequest {
     /// Extension setup has its own cancellation guidance. It shares the
-    /// same capability checks and PIN eligibility with the vault apps.
+    /// same capability checks with the vault apps.
     #[must_use]
     pub fn extension_report(self) -> PasskeyFailureReport {
         use nook_i18n::keys::ExtensionKey;
@@ -101,16 +100,9 @@ impl PasskeyFailureRequest {
                 PasskeyAction::Recover => Key::PasskeyRecoveryNotAllowed,
                 PasskeyAction::Unlock => Key::PasskeyUnlockNotAllowed,
             },
-            PasskeyRefusal::Unavailable => match self.action {
-                PasskeyAction::Create => Key::PasskeyUnavailablePinFallbackReady,
-                PasskeyAction::Recover => Key::RecoveryPasskeyUnavailablePinFallbackReady,
-                PasskeyAction::Unlock => Key::PasskeyUnlockUnavailable,
-            },
-            PasskeyRefusal::PrfUnavailable => match self.action {
-                PasskeyAction::Create => Key::PinFallbackReady,
-                PasskeyAction::Recover => Key::RecoveryPinFallbackReady,
-                PasskeyAction::Unlock => Key::PasskeyUnlockUnavailable,
-            },
+            PasskeyRefusal::Unavailable | PasskeyRefusal::PrfUnavailable => {
+                Key::PasskeyUnlockUnavailable
+            }
             PasskeyRefusal::InvalidRequest
             | PasskeyRefusal::RpOriginMismatch
             | PasskeyRefusal::UnsupportedAlgorithm
@@ -128,11 +120,6 @@ impl PasskeyFailureRequest {
         };
         let disposition = if let PasskeyRefusal::CeremonyNotAllowed = refusal {
             PasskeyDisposition::NotAllowed
-        } else if let PasskeyRefusal::Unavailable | PasskeyRefusal::PrfUnavailable = refusal {
-            match self.action {
-                PasskeyAction::Create | PasskeyAction::Recover => PasskeyDisposition::OfferPin,
-                PasskeyAction::Unlock => PasskeyDisposition::Unchanged,
-            }
         } else {
             PasskeyDisposition::Unchanged
         };
@@ -187,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn only_setup_and_recovery_can_offer_a_pin_for_missing_browser_support() {
+    fn a_failed_passkey_ceremony_never_changes_the_protection_method() {
         for action in [
             PasskeyAction::Create,
             PasskeyAction::Recover,
@@ -204,30 +191,32 @@ mod tests {
                     report.disposition == PasskeyDisposition::NotAllowed,
                     refusal == PasskeyRefusal::CeremonyNotAllowed
                 );
-                assert_eq!(
-                    report.disposition == PasskeyDisposition::OfferPin,
-                    action != PasskeyAction::Unlock
-                        && matches!(
-                            refusal,
-                            PasskeyRefusal::Unavailable | PasskeyRefusal::PrfUnavailable
-                        )
-                );
+                if matches!(
+                    refusal,
+                    PasskeyRefusal::Unavailable | PasskeyRefusal::PrfUnavailable
+                ) {
+                    assert_eq!(report.disposition, PasskeyDisposition::Unchanged);
+                    assert_eq!(
+                        report.message_key,
+                        MessageKey::of(Key::PasskeyUnlockUnavailable)
+                    );
+                }
             }
         }
     }
 
     #[test]
-    fn missing_support_has_action_specific_guidance() {
+    fn missing_support_and_cancellation_report_the_relevant_guidance() {
         for (action, refusal, key) in [
             (
                 PasskeyAction::Create,
                 PasskeyRefusal::Unavailable,
-                Key::PasskeyUnavailablePinFallbackReady,
+                Key::PasskeyUnlockUnavailable,
             ),
             (
                 PasskeyAction::Recover,
                 PasskeyRefusal::Unavailable,
-                Key::RecoveryPasskeyUnavailablePinFallbackReady,
+                Key::PasskeyUnlockUnavailable,
             ),
             (
                 PasskeyAction::Unlock,
@@ -237,12 +226,12 @@ mod tests {
             (
                 PasskeyAction::Create,
                 PasskeyRefusal::PrfUnavailable,
-                Key::PinFallbackReady,
+                Key::PasskeyUnlockUnavailable,
             ),
             (
                 PasskeyAction::Recover,
                 PasskeyRefusal::PrfUnavailable,
-                Key::RecoveryPinFallbackReady,
+                Key::PasskeyUnlockUnavailable,
             ),
             (
                 PasskeyAction::Unlock,

@@ -4,7 +4,6 @@ import type {
   SiteSecretMatches,
   SiteSecretAction,
   SiteSecretEmptyHint,
-  SiteSecretIdentityHeader,
   SiteSecretItemId,
   SiteSecretListing,
   SiteSecretListingSummary,
@@ -67,7 +66,7 @@ type EmptyContentFields = {
 }
 type SectionFields = {
   readonly vault_store_id: BoundedTextSchema
-  readonly identity: Schema.Codec<SiteSecretIdentityHeader>
+  readonly keyring: Schema.Codec<SiteSecretSection['keyring']>
   readonly vault: Schema.Codec<SiteSecretVaultLabel>
   readonly content: Schema.Codec<SiteSecretSectionContent>
 }
@@ -96,7 +95,7 @@ type ListingFields = {
 /**
  * Strict codec for the Rust-presented This-site listing the worker forwards
  * to the panel. It checks the shape and bounds every string; Rust already
- * filtered and ordered the rows into identity:vault sections and chose every
+ * filtered and ordered the rows into keyring:vault sections and chose every
  * translation key.
  */
 export class SiteSecretListingCodec {
@@ -176,7 +175,9 @@ export class SiteSecretListingCodec {
   }
   private static readonly sectionFields: SectionFields = {
     vault_store_id: SiteSecretListingCodec.identifier,
-    identity: SiteSecretListingCodec.label,
+    keyring: Schema.String.check(
+      Schema.isBetweenLength(1, SiteSecretListingCodec.TEXT_MAX_LENGTH),
+    ),
     vault: SiteSecretListingCodec.label,
     content: Schema.Union([
       Schema.Struct(SiteSecretListingCodec.listedContentFields),

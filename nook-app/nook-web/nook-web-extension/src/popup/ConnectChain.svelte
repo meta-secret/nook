@@ -1,10 +1,10 @@
 <!--
-What connects to what: the key (passkey or PIN) opens this extension now;
-the identity and its vaults connect to it next. The Nook tab and the side
+What connects to what: the passkey opens this extension now;
+the keyring and its vaults connect to it next. The Nook tab and the side
 panel lead their key ceremonies with it.
 -->
 <script lang="ts">
-  import { Asterisk, Fingerprint, FolderKey, Puzzle } from '@lucide/svelte'
+  import { Fingerprint, FolderKey, Puzzle } from '@lucide/svelte'
   import {
     I18N_KEYS,
     type I18nKey,
@@ -12,7 +12,6 @@ panel lead their key ceremonies with it.
   import { type ExtensionI18n, extensionLocaleCatalog } from '../lib/i18n'
   import type { DeviceProtectionStatus } from '../lib/nook-wasm'
   import {
-    DeviceProtectionKeyKind,
     DeviceProtectionPhase,
     DeviceProtectionStageMap,
   } from './device-protection-ceremony'
@@ -30,48 +29,23 @@ panel lead their key ceremonies with it.
   }
 
   const stage = $derived(DeviceProtectionStageMap.from(status))
-  /** The extension's key is a PIN rather than a passkey. */
-  const keyKind = $derived(DeviceProtectionStageMap.keyKind(stage))
-  /** First use: the key is being set up; the identity connects next. */
+  /** First use: the key is being set up; the keyring connects next. */
   const phase = $derived(DeviceProtectionStageMap.phase(stage))
-
-  /** The chain's accessible summary for the key being set up or used. */
-  function summaryKey(): I18nKey {
-    switch (keyKind) {
-      case DeviceProtectionKeyKind.Pin:
-        return I18N_KEYS.ExtensionDeviceSetupChainPin
-      case DeviceProtectionKeyKind.Passkey:
-        return I18N_KEYS.ExtensionDeviceSetupChainPasskey
-    }
-  }
-
-  function keyLabel(): I18nKey {
-    switch (keyKind) {
-      case DeviceProtectionKeyKind.Pin:
-        return I18N_KEYS.ExtensionDeviceSetupNodePin
-      case DeviceProtectionKeyKind.Passkey:
-        return I18N_KEYS.ExtensionDeviceSetupNodePasskey
-    }
-  }
 </script>
 
 <div
   class="connect-chain"
   role="img"
-  aria-label={translatePlain(summaryKey())}
+  aria-label={translatePlain(I18N_KEYS.ExtensionDeviceSetupChainPasskey)}
   data-testid="device-setup-chain"
-  data-key={keyKind}
+  data-key="passkey"
 >
   <div class="chain-node is-on" aria-hidden="true">
     <span class="chain-icon">
-      {#if keyKind === DeviceProtectionKeyKind.Pin}
-        <Asterisk size={18} />
-      {:else}
-        <Fingerprint size={18} />
-      {/if}
+      <Fingerprint size={18} />
     </span>
     <span class="chain-label">
-      {translatePlain(keyLabel())}
+      {translatePlain(I18N_KEYS.ExtensionDeviceSetupNodePasskey)}
     </span>
   </div>
   <span class="chain-link is-on" aria-hidden="true"></span>

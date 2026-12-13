@@ -15,10 +15,14 @@
 mod seal;
 mod words;
 
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use std::fmt;
 
+use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 pub use seal::{RecoverySealedSecret, RecoverySecret};
 pub use words::{
@@ -31,15 +35,43 @@ pub use words::{
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
 )]
+#[tsify(rename = "RecoveryStrength")]
 #[serde(rename_all = "kebab-case")]
-pub enum RecoveryStrength {
+pub enum RecoveryStrengthV1 {
     /// Four words, about 56 bits. The default.
     Standard,
     /// Five words, about 70 bits.
     High,
 }
 
-impl RecoveryStrength {
+pub type RecoveryStrength = Current<RecoveryStrengthVersions>;
+
+impl Versioned for RecoveryStrengthV1 {
+    type Family = RecoveryStrengthVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+pub enum RecoveryStrengthVersions {
+    V1(RecoveryStrengthV1),
+}
+
+impl VersionFamily for RecoveryStrengthVersions {
+    type Current = RecoveryStrengthV1;
+    const ID: ObjectId = ObjectId::RecoveryStrength;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
+}
+
+impl RecoveryStrengthV1 {
     #[must_use]
     pub fn word_count(self) -> RecoveryWordCount {
         match self {
@@ -84,7 +116,7 @@ pub enum RecoveryPassphraseError {
 /// never printed.
 pub struct RecoveryPhrase {
     strength: RecoveryStrength,
-    words: Vec<RecoveryWord>,
+    words: Zeroizing<Vec<RecoveryWord>>,
 }
 
 impl fmt::Debug for RecoveryPhrase {
@@ -96,18 +128,14 @@ impl fmt::Debug for RecoveryPhrase {
     }
 }
 
-impl Drop for RecoveryPhrase {
-    fn drop(&mut self) {
-        self.words.zeroize();
-    }
-}
-
 impl RecoveryPhrase {
     /// Draw every word uniformly from the list.
     pub fn generate(strength: RecoveryStrength) -> Result<Self, RecoveryPassphraseError> {
-        let words = (0..strength.word_count().into())
-            .map(|_: u32| RecoveryWord::generate())
-            .collect::<Result<Vec<_>, _>>()?;
+        let count = strength.word_count().len();
+        let mut words = Zeroizing::new(Vec::with_capacity(count));
+        for _ in 0..count {
+            words.push(RecoveryWord::generate()?);
+        }
         Ok(Self { strength, words })
     }
 
@@ -151,8 +179,8 @@ impl RecoveryPhrase {
 
     /// The canonical text scrypt runs on: the list words, lowercase, one
     /// space apart. However the words were typed, the same words give it.
-    fn scrypt_passphrase(&self) -> Zeroizing<String> {
-        Zeroizing::new(self.words().join(" "))
+    fn scrypt_passphrase(&self) -> SecretString {
+        self.words().join(" ").into()
     }
 }
 

@@ -84,7 +84,7 @@ impl ICloudLocation<'_> {
             CallerResponse::Refused { code } => {
                 return Err(operation.violation(code.into()));
             }
-            // Without a stable identity the session may still use the fresh
+            // Without a stable keyring the session may still use the fresh
             // zone API, but no retained cursor is eligible for this caller.
             CallerResponse::Unidentified { .. } => return Ok(ResumeEvidence::Cold),
         };
@@ -203,7 +203,11 @@ impl ICloudDiscovery {
         placed: &PlacedNamespace,
         ids: &BTreeSet<EventId>,
     ) -> Result<Self, NookError> {
-        if checkpoint.target.zone_name == "_defaultZone"
+        if checkpoint
+            .target
+            .zone_name
+            .parse::<super::ReservedZone>()
+            .is_ok()
             || checkpoint.scope != ICloudCheckpoint::scope(&checkpoint.target, placed, ids)?
         {
             return Err(NookError::CloudInventoryConflict);
@@ -231,7 +235,7 @@ impl ICloudDiscovery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -252,7 +256,7 @@ mod tests {
                     "guid",
                 )?,
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_abcdefghijk")?,
                 ),
                 ids: BTreeSet::from([EventId::parse(
@@ -286,7 +290,7 @@ mod tests {
     -> anyhow::Result<()> {
         let f = Fixture::new()?;
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &f.placed, &BTreeSet::new()).is_err());
-        let other = PlacedNamespace::identity_log(f.placed.identity().clone());
+        let other = PlacedNamespace::keyring_log(f.placed.keyring().clone());
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &other, &f.ids).is_err());
         let mut scope = f.checkpoint()?;
         scope.target.root_record_name = "new-root".into();

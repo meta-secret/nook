@@ -33,7 +33,7 @@ the person manage access.
   diagnostics.
 - Keep relationship claims evidence-based.
   - A local passkey may be shown as protecting its local app.
-  - A remote app may be shown as linked to the identity.
+  - A remote app may be shown as linked to the keyring.
   - Do not claim that the local passkey unlocks a remote app without verified
     evidence.
 
@@ -41,7 +41,7 @@ the person manage access.
 
 Apply this rule to:
 
-- identity and access inventories;
+- keyring and access inventories;
 - security settings and onboarding;
 - relationship graphs;
 - recovery and device-management UI; and
@@ -60,13 +60,13 @@ Do not apply it to:
 Before:
 
 - Passkey and App key appear as peer rows.
-- The graph reads Passkey → App key → Identity.
+- The graph reads Passkey → App key → Keyring.
 
 After:
 
 - Passkey is the managed row.
 - Apps appear beneath it.
-- The graph reads Passkey → App → Identity.
+- The graph reads Passkey → App → Keyring.
 - App ID appears only in **Advanced**.
 
 ## Application procedure

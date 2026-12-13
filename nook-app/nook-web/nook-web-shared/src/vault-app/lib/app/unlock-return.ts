@@ -11,8 +11,8 @@ type KeptRoute =
 
 /**
  * The page Open vault leads to. Unlocking from a vault's panel shows the
- * identities page first; a deep link the lock interrupted is kept so Open
- * returns to it once, and the identities page otherwise opens the vault.
+ * keyrings page first; a deep link the lock interrupted is kept so Open
+ * returns to it once, and the keyrings page otherwise opens the vault.
  */
 export class UnlockReturn {
   private kept: KeptRoute = { kind: KeptRouteKind.None };
@@ -20,7 +20,7 @@ export class UnlockReturn {
   /** Unlocking in place from `route` keeps it when it is a deep link. */
   remember(route: WorkspaceRoute): void {
     this.kept =
-      route === WorkspaceRoute.Identities
+      route === WorkspaceRoute.Keyrings
         ? { kind: KeptRouteKind.None }
         : { kind: KeptRouteKind.Kept, route };
   }
@@ -34,7 +34,7 @@ export class UnlockReturn {
   routeFrom(route: WorkspaceRoute): WorkspaceRoute {
     const kept = this.kept;
     this.kept = { kind: KeptRouteKind.None };
-    if (route !== WorkspaceRoute.Identities) return route;
+    if (route !== WorkspaceRoute.Keyrings) return route;
     return kept.kind === KeptRouteKind.Kept ? kept.route : WorkspaceRoute.Vault;
   }
 }

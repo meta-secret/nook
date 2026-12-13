@@ -1,14 +1,13 @@
 //! Persist the verified app-key/vault relationship in descriptive access metadata.
 use super::{
-    DeviceAccessProfile, DeviceAccessProfileKey, DeviceAccessProfileMutation,
-    DeviceAccessProfileUpdateIntent, StringUpdateGuard,
+    DeviceAccessProfile, DeviceAccessProfileKey, DeviceAccessProfileMutation, StringUpdateGuard,
 };
 use crate::NookError;
 use js_sys::Date;
 use nook_core::IsoTimestamp;
 
 pub(crate) struct VerifiedVaultAccessUpdate<'a> {
-    pub(crate) device_id: &'a nook_core::DeviceId,
+    pub(crate) device_id: &'a nook_core::AppId,
     pub(crate) store_id: &'a nook_core::StoreId,
 }
 impl VerifiedVaultAccessUpdate<'_> {
@@ -22,7 +21,6 @@ impl VerifiedVaultAccessUpdate<'_> {
         let profile_key = DeviceAccessProfileKey::for_verified_app_id(device_id.as_str()).await?;
         profile_key
             .update(DeviceAccessProfileMutation {
-                intent: DeviceAccessProfileUpdateIntent::BestEffort,
                 guard: StringUpdateGuard::Unconditional,
                 update: move |mut profile: DeviceAccessProfile| {
                     profile = profile.record_verified_vault_access(device_id, store_id, now);
@@ -38,7 +36,7 @@ impl VerifiedVaultAccessUpdate<'_> {
 mod tests {
     use super::*;
     use futures_util::future;
-    use nook_core::{DeviceId, StoreId};
+    use nook_core::{AppId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -51,9 +49,9 @@ mod tests {
     async fn concurrent_verified_access_updates_preserve_both_relationships()
     -> Result<(), NookError> {
         DeviceAccessProfileKey::clear_companion().await?;
-        let device_a = DeviceId::parse("0123456789abcdef")
+        let device_a = AppId::parse("0123456789abcdef")
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let device_b = DeviceId::parse("fedcba9876543210")
+        let device_b = AppId::parse("fedcba9876543210")
             .map_err(|error| NookError::Database(error.to_string()))?;
         let store_a = StoreId::parse("store_testtoken11")
             .map_err(|error| NookError::Database(error.to_string()))?;

@@ -1,15 +1,33 @@
 //! Signed vault event-log errors.
 
+use std::fmt;
+
 use crate::canonical::EventId;
-use nook_auth2::ValidationError;
+use nook_auth2::{AuthKeyId, ValidationError};
 use thiserror::Error;
 
 use crate::event::VaultEventSchemaVersion;
-use crate::identity_control::IdentityEventSchemaVersion;
+use crate::keyring_control::KeyringEventSchemaVersion;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum EpochCheckpointIssue {
+    #[error("checkpoint does not directly commit its key epoch")]
+    UncommittedEpoch,
+    #[error("checkpoint key epoch must equal its direct parent id")]
+    EpochParentMismatch,
+    #[error("checkpoint must be the event's sole operation")]
+    MultipleOperations,
+    #[error("checkpoint must have exactly one direct parent")]
+    ParentCount,
+    #[error("checkpoint parent must be one security rotation trigger")]
+    ParentNotRotation,
+    #[error("multiple concurrent epoch checkpoints remain")]
+    ConcurrentCheckpoints,
+}
 
 pub type EventResult<T> = Result<T, EventError>;
 
-#[derive(Debug, Error, strum::EnumDiscriminants)]
+#[derive(Error, strum::EnumDiscriminants)]
 #[strum_discriminants(name(EventErrorKind))]
 #[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
 #[strum_discriminants(serde(rename_all = "camelCase"))]
@@ -28,20 +46,23 @@ pub enum EventError {
     ConflictingSecretVersion,
 
     #[error("local event {event_id} was quarantined: {reason}")]
-    LocalAppendQuarantined { event_id: EventId, reason: String },
+    LocalAppendQuarantined {
+        event_id: EventId,
+        reason: crate::EventQuarantineReason,
+    },
 
     #[error(
-        "vault {store_id} sits in more than one identity folder; sync stopped before choosing one"
+        "vault {store_id} sits in more than one keyring folder; sync stopped before choosing one"
     )]
     VaultFiledTwice { store_id: String },
 
     #[error(transparent)]
     Validation(#[from] ValidationError),
 
-    #[error("event id must start with sha256u: (got {raw:?})")]
+    #[error("event id must start with sha256u:")]
     EventIdMissingPrefix { raw: String },
 
-    #[error("event id digest must be 43 base64url chars (got {hex:?})")]
+    #[error("event id digest must be 43 base64url chars")]
     EventIdInvalidDigest { hex: String },
 
     #[error("failed to serialize JSON")]
@@ -59,7 +80,7 @@ pub enum EventError {
     #[error("failed to parse remote event: {0}")]
     ParseRemoteEvent(String),
 
-    #[error("signature must start with ed25519: (got {raw:?})")]
+    #[error("signature must start with ed25519:")]
     SignatureMissingPrefix { raw: String },
 
     #[error("invalid signature hex")]
@@ -89,16 +110,13 @@ pub enum EventError {
     },
 
     #[error("event actor {actor_id} was not authorized in causal history")]
-    UnauthorizedActor { actor_id: String },
+    UnauthorizedActor { actor_id: AuthKeyId },
 
     #[error("unsupported event schema version {version}")]
     UnsupportedSchemaVersion { version: VaultEventSchemaVersion },
 
-    #[error("current epoch checkpoint must include {field}")]
-    MissingEpochCheckpointReplacement { field: &'static str },
-
     #[error("invalid current epoch checkpoint: {reason}")]
-    InvalidEpochCheckpointStructure { reason: &'static str },
+    InvalidEpochCheckpointStructure { reason: EpochCheckpointIssue },
 
     #[error("event store_id does not match vault (expected {expected}, got {actual})")]
     EventStoreIdMismatch { expected: String, actual: String },
@@ -142,12 +160,86 @@ pub enum EventError {
     #[error("genesis event bytes missing")]
     MissingGenesisBytes,
 
-    #[error("unsupported identity event schema version {version}")]
-    UnsupportedIdentitySchemaVersion { version: IdentityEventSchemaVersion },
+    #[error("unsupported keyring event schema version {version}")]
+    #[strum_discriminants(serde(rename = "unsupportedIdentitySchemaVersion"))]
+    UnsupportedKeyringSchemaVersion { version: KeyringEventSchemaVersion },
 
-    #[error("invalid identity control event: {0}")]
-    IdentityControlInvalid(String),
+    #[error("invalid keyring control event: {0}")]
+    #[strum_discriminants(serde(rename = "identityControlInvalid"))]
+    KeyringControlInvalid(String),
 
-    #[error("identity approval must wrap the DEK of vault {store_id}")]
-    IdentityApprovalIncomplete { store_id: String },
+    #[error("keyring approval must wrap the DEK of vault {store_id}")]
+    #[strum_discriminants(serde(rename = "identityApprovalIncomplete"))]
+    KeyringApprovalIncomplete { store_id: String },
+}
+
+impl fmt::Debug for EventError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Raw inputs remain available to callers matching the typed error.
+        // Nested diagnostics must not render untrusted field contents.
+        fmt::Debug::fmt(&EventErrorKind::from(self), formatter)
+    }
+}
+
+impl EventError {
+    // Serde errors may quote an entire untrusted YAML scalar. Keep its
+    // location so the offending record can be diagnosed without its content.
+    pub(crate) fn invalid_event_yaml(error: &serde_yaml::Error) -> Self {
+        let message = match error.location() {
+            Some(location) => format!(
+                "YAML parse failed at line {}, column {}",
+                location.line(),
+                location.column()
+            ),
+            None => "YAML parse failed".to_owned(),
+        };
+        Self::ParseStoredEvent(message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Ed25519Signature, EventId, EventStorageBytes, KeyringEvent, VaultEvent};
+
+    #[test]
+    fn keyring_errors_keep_the_public_wire_codes() -> serde_json::Result<()> {
+        use super::EventErrorKind;
+        for (kind, code) in [
+            (
+                EventErrorKind::UnsupportedKeyringSchemaVersion,
+                "unsupportedIdentitySchemaVersion",
+            ),
+            (
+                EventErrorKind::KeyringControlInvalid,
+                "identityControlInvalid",
+            ),
+            (
+                EventErrorKind::KeyringApprovalIncomplete,
+                "identityApprovalIncomplete",
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&kind)?, format!(r#""{code}""#));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_input_is_absent_from_user_and_debug_diagnostics() -> anyhow::Result<()> {
+        let marker = "private-input-marker";
+        let bytes = EventStorageBytes::from(marker.as_bytes().to_vec());
+        for rejected in [
+            EventId::parse(marker).map(drop),
+            Ed25519Signature::parse(marker).map(drop),
+            KeyringEvent::parse_storage_bytes(&bytes).map(drop),
+            VaultEvent::parse_event_storage_bytes(&bytes).map(drop),
+            VaultEvent::parse_remote_event_storage_bytes(&bytes).map(drop),
+        ] {
+            let Err(error) = rejected else {
+                anyhow::bail!("invalid record was accepted");
+            };
+            assert!(!error.to_string().contains(marker));
+            assert!(!format!("{error:?}").contains(marker));
+        }
+        Ok(())
+    }
 }

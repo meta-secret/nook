@@ -14,7 +14,8 @@ use hmac::{Hmac, KeyInit, Mac};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use std::str;
+use zeroize::Zeroizing;
 
 const MIN_PBKDF2_ITERATIONS: u32 = 5_000;
 const MAX_PBKDF2_ITERATIONS: u32 = 10_000_000;
@@ -51,7 +52,7 @@ impl BitwardenArgonParameter {
 pub(super) struct EncryptedBitwardenExport {
     password_protected: bool,
     salt: String,
-    kdf_type: u32,
+    kdf_type: BitwardenKdf,
     kdf_iterations: u32,
     #[serde(default)]
     kdf_memory: BitwardenArgonParameter,
@@ -60,6 +61,24 @@ pub(super) struct EncryptedBitwardenExport {
     #[serde(rename = "encKeyValidation_DO_NOT_EDIT")]
     enc_key_validation: String,
     data: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(from = "u32")]
+enum BitwardenKdf {
+    Pbkdf2,
+    Argon2,
+    Unsupported(u32),
+}
+
+impl From<u32> for BitwardenKdf {
+    fn from(code: u32) -> Self {
+        match code {
+            0 => Self::Pbkdf2,
+            1 => Self::Argon2,
+            other => Self::Unsupported(other),
+        }
+    }
 }
 
 enum CheckedBitwardenKdf {
@@ -80,9 +99,8 @@ struct EncStringParts {
 
 impl EncryptedBitwardenExport {
     pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
-        serde_json::from_str(json).map_err(|error| {
-            BitwardenImportError::encrypted(format!("missing or invalid metadata: {error}"))
-        })
+        serde_json::from_str(json)
+            .map_err(|_| BitwardenImportError::encrypted("missing or invalid metadata."))
     }
     pub(super) fn check(
         self,
@@ -103,7 +121,7 @@ impl EncryptedBitwardenExport {
     }
     fn checked_kdf(&self) -> Result<CheckedBitwardenKdf, BitwardenImportError> {
         match self.kdf_type {
-            0 => {
+            BitwardenKdf::Pbkdf2 => {
                 let iterations = BitwardenKdfRange {
                     name: "PBKDF2 iterations",
                     minimum: MIN_PBKDF2_ITERATIONS,
@@ -112,7 +130,7 @@ impl EncryptedBitwardenExport {
                 .validate(self.kdf_iterations)?;
                 Ok(CheckedBitwardenKdf::Pbkdf2(iterations))
             }
-            1 => {
+            BitwardenKdf::Argon2 => {
                 let memory_mib = BitwardenKdfRange {
                     name: "Argon2 memory",
                     minimum: MIN_ARGON2_MEMORY_MIB,
@@ -140,7 +158,7 @@ impl EncryptedBitwardenExport {
                     })?;
                 Ok(CheckedBitwardenKdf::Argon2(params))
             }
-            other => Err(BitwardenImportError::encrypted(format!(
+            BitwardenKdf::Unsupported(other) => Err(BitwardenImportError::encrypted(format!(
                 "unsupported KDF type {other}."
             ))),
         }
@@ -272,10 +290,9 @@ impl BitwardenEncryptionKey {
             cbc::Decryptor::<aes::Aes256>::new((&*self.encryption).into(), (&iv).into())
                 .decrypt_padded::<Pkcs7>(ciphertext.as_mut())
                 .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        let plaintext = String::from_utf8(plaintext.to_vec())
-            .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        ciphertext.zeroize();
-        Ok(Zeroizing::new(plaintext))
+        let plaintext =
+            str::from_utf8(plaintext).map_err(|_| BitwardenImportError::InvalidPassword)?;
+        Ok(Zeroizing::new(plaintext.to_owned()))
     }
 }
 
@@ -423,7 +440,7 @@ mod tests {
             ),
         ] {
             let mut export = EncryptedBitwardenExport::fixture()?;
-            export.kdf_type = 1;
+            export.kdf_type = super::BitwardenKdf::Argon2;
             export.kdf_memory = memory;
             export.kdf_iterations = iterations;
             export.kdf_parallelism = parallelism;
@@ -443,7 +460,7 @@ mod tests {
         let export = EncryptedBitwardenExport {
             password_protected: true,
             salt: "test_key".to_owned(),
-            kdf_type: 1,
+            kdf_type: super::BitwardenKdf::Argon2,
             kdf_iterations: 4,
             kdf_memory: BitwardenArgonParameter::Declared(32),
             kdf_parallelism: BitwardenArgonParameter::Declared(2),

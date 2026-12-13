@@ -34,55 +34,66 @@ pub enum MultiDeviceError {
     #[error("Invalid device identity: {0}")]
     InvalidDeviceIdentity(String),
 
-    #[error("Identity label is required.")]
-    IdentityLabelEmpty,
+    #[error("Keyring label is required.")]
+    #[strum_discriminants(serde(rename = "identityLabelEmpty"))]
+    KeyringLabelEmpty,
 
-    #[error("Identity directory contains duplicate identity id {identity_id}.")]
-    DuplicateIdentity { identity_id: String },
+    #[error("Keyring directory contains duplicate keyring id {keyring_id}.")]
+    #[strum_discriminants(serde(rename = "duplicateIdentity"))]
+    DuplicateKeyring { keyring_id: String },
 
-    #[error("Identity {identity_id} was not found.")]
-    IdentityNotFound { identity_id: String },
+    #[error("Keyring {keyring_id} was not found.")]
+    #[strum_discriminants(serde(rename = "identityNotFound"))]
+    KeyringNotFound { keyring_id: String },
 
-    #[error("App key must be explicitly enrolled before it can join this identity.")]
-    IdentityEnrollmentRequired,
+    #[error("App key must be explicitly enrolled before it can join this keyring.")]
+    #[strum_discriminants(serde(rename = "identityEnrollmentRequired"))]
+    KeyringEnrollmentRequired,
 
     #[error("This app key was retired by local device recovery.")]
     RetiredAppKey,
 
-    #[error("Vault {store_id} is already associated with another identity.")]
+    #[error("Vault {store_id} is already associated with another keyring.")]
     DuplicateVaultOwnership { store_id: String },
 
-    #[error("This app key was revoked from identity {identity_id}.")]
-    AppKeyRevokedFromIdentity { identity_id: String },
+    #[error("This app key was revoked from keyring {keyring_id}.")]
+    #[strum_discriminants(serde(rename = "appKeyRevokedFromIdentity"))]
+    AppKeyRevokedFromKeyring { keyring_id: String },
 
-    #[error("This app key is not a member of identity {identity_id}.")]
-    AppKeyNotIdentityMember { identity_id: String },
+    #[error("This app key is not a member of keyring {keyring_id}.")]
+    #[strum_discriminants(serde(rename = "appKeyNotIdentityMember"))]
+    AppKeyNotKeyringMember { keyring_id: String },
 
-    #[error("Identity {identity_id} is already in use; it keeps its name.")]
-    IdentityAlreadyInUse { identity_id: String },
+    #[error("Keyring {keyring_id} is already in use; it keeps its name.")]
+    #[strum_discriminants(serde(rename = "identityAlreadyInUse"))]
+    KeyringAlreadyInUse { keyring_id: String },
 
-    #[error("Identity {identity_id} lists a signer for this key that its passkey does not derive.")]
-    PasskeySignerNotListed { identity_id: String },
+    #[error("Keyring {keyring_id} lists a signer for this key that its passkey does not derive.")]
+    PasskeySignerNotListed { keyring_id: String },
 
-    #[error("Identity {identity_id} already exists on this installation.")]
-    ReplicatedIdentityAlreadyLocal { identity_id: String },
+    #[error("Keyring {keyring_id} already exists on this installation.")]
+    #[strum_discriminants(serde(rename = "replicatedIdentityAlreadyLocal"))]
+    ReplicatedKeyringAlreadyLocal { keyring_id: String },
 
     #[error(
-        "This key already belongs to identity {identity_id}; join another identity with its own key."
+        "This key already belongs to keyring {keyring_id}; join another keyring with its own key."
     )]
-    AppKeyBelongsToAnotherIdentity { identity_id: String },
+    #[strum_discriminants(serde(rename = "appKeyBelongsToAnotherIdentity"))]
+    AppKeyBelongsToAnotherKeyring { keyring_id: String },
 
     #[error("Vault DEK epoch is stale: expected {expected}, found {actual}.")]
     StaleVaultDekEpoch { expected: String, actual: String },
 
-    #[error("App key {app_id} belongs to more than one local identity.")]
+    #[error("App key {app_id} belongs to more than one local keyring.")]
     DuplicateAppKeyOwnership { app_id: String },
 
-    #[error("Identity directory selection does not match its contents.")]
-    InvalidIdentitySelection,
+    #[error("Keyring directory selection does not match its contents.")]
+    #[strum_discriminants(serde(rename = "invalidIdentitySelection"))]
+    InvalidKeyringSelection,
 
-    #[error("Identity {identity_id} changed while staged vault ownership was pending.")]
-    StagedIdentityConflict { identity_id: String },
+    #[error("Keyring {keyring_id} changed while staged vault ownership was pending.")]
+    #[strum_discriminants(serde(rename = "stagedIdentityConflict"))]
+    StagedKeyringConflict { keyring_id: String },
 
     #[error("Provider credential is not age-encrypted.")]
     UnsealedProviderCredential,
@@ -94,7 +105,7 @@ pub enum MultiDeviceError {
     MemberEntrySerialize(#[source] serde_json::Error),
 
     #[error("Invalid member entry JSON")]
-    MemberEntryJson(#[source] serde_json::Error),
+    MemberEntryJson,
 
     #[error("Member record key mismatch: expected {expected_key}, got {actual_key}")]
     MemberRecordKeyMismatch {
@@ -192,7 +203,7 @@ pub enum MultiDeviceError {
     SentinelShareSerialize(#[source] serde_json::Error),
 
     #[error("Invalid sentinel share payload")]
-    SentinelSharePayload(#[source] serde_json::Error),
+    SentinelSharePayload,
 
     #[error("Invalid sentinel share encoding.")]
     InvalidSentinelShareEncoding,
@@ -221,4 +232,31 @@ pub enum MultiDeviceError {
 
     #[error(transparent)]
     Age(#[from] AgeCryptoError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MultiDeviceErrorKind;
+
+    #[test]
+    fn keyring_rejections_keep_their_wire_labels() -> serde_json::Result<()> {
+        for (kind, wire) in [
+            (
+                MultiDeviceErrorKind::DuplicateKeyring,
+                r#""duplicateIdentity""#,
+            ),
+            (
+                MultiDeviceErrorKind::KeyringNotFound,
+                r#""identityNotFound""#,
+            ),
+            (
+                MultiDeviceErrorKind::AppKeyNotKeyringMember,
+                r#""appKeyNotIdentityMember""#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&kind)?, wire);
+            assert_eq!(serde_json::from_str::<MultiDeviceErrorKind>(wire)?, kind);
+        }
+        Ok(())
+    }
 }

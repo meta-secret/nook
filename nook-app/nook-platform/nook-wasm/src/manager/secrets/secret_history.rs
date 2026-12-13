@@ -4,7 +4,7 @@ use super::NookVaultManager;
 use crate::{NookDatabase, NookError, NookSecretHistory};
 use nook_core::{
     EventLookup, ResolveMemberRosterRequest, SecretHistoryLocalSigner, SecretHistoryRequest,
-    SecretId, SigningIdentity, SymmetricKey, VaultMember, VaultProjection,
+    SecretId, SymmetricKey, VaultMember, VaultProjection,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -43,21 +43,18 @@ impl NookVaultManager {
             records: &self.stored_records_snapshot(),
             members_key: &members_key,
         })?;
-        let local_key = if self.event_log.signing_seed.is_empty() {
-            None
-        } else {
-            Some(SigningIdentity::from_seed_hex_stored(&self.event_log.signing_seed)?.public_key())
-        };
-        let local_signer = match &local_key {
-            Some(key) => SecretHistoryLocalSigner::Known(key),
-            None => SecretHistoryLocalSigner::Unavailable,
+        let local_signer = match &self.event_log.signing_public_key {
+            nook_core::DeviceSigningPublicKey::Unavailable => SecretHistoryLocalSigner::Unavailable,
+            key @ nook_core::DeviceSigningPublicKey::Ed25519Hex(_) => {
+                SecretHistoryLocalSigner::Known(key)
+            }
         };
         let history = SecretHistoryRequest {
             secrets: &projection.secrets,
             events: &events,
             roster: &roster,
             local_signer,
-            secret_id: &SecretId::from_vault_record(id),
+            secret_id: &SecretId::parse(id)?,
         }
         .derive()?;
         Ok(NookSecretHistory::from_core(&history))

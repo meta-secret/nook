@@ -43,7 +43,7 @@ mod tests {
         AgeArmoredCiphertext, DevicePublicKey, EpochCheckpoint, EpochMetadataState, EventError,
         EventGraphRejection, EventResult, MemberLabel, ProjectionIntegrity, VaultOperation,
     };
-    use nook_auth2::{DeviceId, Sha256Hex};
+    use nook_auth2::{AppId, Sha256Hex};
     use std::collections::BTreeSet;
     #[test]
     fn concurrent_security_rotations_surface_conflict() -> EventResult<()> {
@@ -59,14 +59,14 @@ mod tests {
             &signing_key,
             vec![genesis_id.clone()],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("abcd1234ef567890")?,
+                device_id: AppId::parse("abcd1234ef567890")?,
             },
         )?;
         let rotate = ProjectionFixtures::signed_operation(
             &signing_key,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
             },
         )?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert {
@@ -96,7 +96,7 @@ mod tests {
             &signing_key,
             vec![genesis_id.clone()],
             VaultOperation::JoinApproved {
-                device_id: DeviceId::parse("abcd1234ef567890")?,
+                device_id: AppId::parse("abcd1234ef567890")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age1member".to_owned()),
                 signing_public_key: public_key(&signing_key),
                 label: MemberLabel::from_trusted("Member".to_owned()),
@@ -108,7 +108,7 @@ mod tests {
             &signing_key,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
             },
         )?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert {
@@ -144,7 +144,7 @@ mod tests {
             &joiner_key,
             vec![genesis_id.clone()],
             VaultOperation::JoinRequested {
-                device_id: DeviceId::parse("abcd1234ef567890")?,
+                device_id: AppId::parse("abcd1234ef567890")?,
                 encryption_public_key: DevicePublicKey::from_trusted("age1joiner".to_owned()),
                 signing_public_key: public_key(&joiner_key),
                 label: MemberLabel::from_trusted("Joiner".to_owned()),
@@ -155,7 +155,7 @@ mod tests {
             &owner_key,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
             },
         )?;
         let rotation_id = rotation.id()?;
@@ -172,7 +172,7 @@ mod tests {
                     vault_name: crate::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-                    rotated_meta_records: crate::EpochMetadataState::Replace(Vec::new()),
+                    rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
                 }],
             },
             &owner_key,
@@ -216,7 +216,7 @@ mod tests {
             EpochCheckpoint::Unrotated
         );
 
-        let device_id = DeviceId::parse("abcd1234ef567890")?;
+        let device_id = AppId::parse("abcd1234ef567890")?;
         let grant = ProjectionFixtures::signed_operation(
             &owner_key,
             vec![genesis_id],
@@ -267,7 +267,7 @@ mod tests {
         let mut projection = VaultProjection::default();
         assert_eq!(projection.integrity(), ProjectionIntegrity::Resolved);
 
-        let secret_id = ProjectionFixtures::sid("secret_conflicted");
+        let secret_id = ProjectionFixtures::sid("secret_conflicted0");
         projection.replacement_conflicts.insert(
             secret_id.clone(),
             crate::SecretReplacementConflict {
@@ -300,7 +300,7 @@ mod tests {
             &signing_key,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
-                device_id: DeviceId::parse("fedcba9876543210")?,
+                device_id: AppId::parse("fedcba9876543210")?,
             },
         )?;
         let rotation_id = rotation.id()?;
@@ -325,7 +325,7 @@ mod tests {
                     vault_name: crate::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("1".repeat(64)),
-                    rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                    rotated_meta_records: EpochMetadataState::from(Vec::new()),
                 }],
             },
             &signing_key,
@@ -337,7 +337,7 @@ mod tests {
                     vault_name: crate::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("2".repeat(64)),
-                    rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                    rotated_meta_records: EpochMetadataState::from(Vec::new()),
                 }],
                 ..first.body.clone()
             },
@@ -361,7 +361,7 @@ mod tests {
         assert!(matches!(
             graph.current_epoch_checkpoint(),
             Err(EventError::InvalidEpochCheckpointStructure {
-                reason: "multiple concurrent epoch checkpoints remain"
+                reason: crate::EpochCheckpointIssue::ConcurrentCheckpoints
             })
         ));
         Ok(())

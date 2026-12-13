@@ -21,7 +21,11 @@ import {
   type SidePanelLoginFillKind,
   type SidePanelSiteListing,
 } from '../../src/lib/side-panel-site'
-import { extensionDir, simpleVaultBaseUrl } from './extension-smoke-runtime'
+import {
+  extensionDir,
+  installMockPasskeyRuntime,
+  simpleVaultBaseUrl,
+} from './extension-smoke-runtime'
 
 /**
  * Runs the built side panel page on a stubbed browser runtime, so its
@@ -34,8 +38,8 @@ export enum SidePanelStubVaults {
   Paired = 'paired',
   /** Paired, plus the vault the connect page just created. */
   PairedWithNew = 'paired-with-new',
-  /** Paired, plus a second identity of this extension with its own key. */
-  TwoIdentities = 'two-identities',
+  /** Paired, plus a second keyring of this extension with its own key. */
+  TwoKeyrings = 'two-keyrings',
   /** A keyring joined before it had a vault: connected, with no vault. */
   KeyringWithoutVault = 'keyring-without-vault',
   None = 'none',
@@ -69,7 +73,7 @@ type SidePanelStubTabUpdate = {
   readonly tab: chrome.tabs.Tab
 }
 
-/** Which key Rust picks to connect the next identity. */
+/** Which key Rust picks to connect the next keyring. */
 export enum SidePanelStubConnectKey {
   Current = 'current-key',
   NewStaged = 'new-key-staged',
@@ -92,7 +96,7 @@ export type SidePanelStubState = {
   defaultStore: string
   makeDefault: SidePanelStubAnswer
   /** The app keys the panel asked to switch to. */
-  activatedIdentities: string[]
+  activatedKeyrings: string[]
   vaults: SidePanelStubVaults
   listing: SidePanelSiteListing
   fill: SidePanelStubFillAnswer
@@ -101,7 +105,7 @@ export type SidePanelStubState = {
   heldFills: Array<() => void>
   openVault: SidePanelStubAnswer
   lock: SidePanelStubAnswer
-  pinUnlock: SidePanelStubAnswer
+  passkeyUnlock: SidePanelStubAnswer
   sent: string[]
   activated: SidePanelStubActivatedListener[]
   updated: SidePanelStubUpdatedListener[]
@@ -156,15 +160,15 @@ declare global {
 const sidePanelStubProtocol = {
   ensureRuntime: ExtensionRuntimeRequestType.EnsureRuntime,
   status: ExtensionSessionMessageType.Status,
-  unlockPin: ExtensionSessionMessageType.UnlockPin,
+  unlockOptions: ExtensionSessionMessageType.UnlockOptions,
+  unlockPasskey: ExtensionSessionMessageType.UnlockPasskey,
   lock: ExtensionSessionMessageType.Lock,
   pairedVaults: PairedVaultsMessageType.Query,
-  refreshIdentity: PairedVaultsMessageType.RefreshIdentity,
+  refreshKeyring: PairedVaultsMessageType.RefreshKeyring,
   openVault: OpenSimpleVaultMessageType.NookOpenSimpleVault,
   openLauncher: OpenCompanionLauncherMessageType.NookOpenCompanionLauncher,
-  beginIdentityConnection: ExtensionSessionMessageType.BeginIdentityConnection,
-  cancelIdentityConnection:
-    ExtensionSessionMessageType.CancelIdentityConnection,
+  beginKeyringConnection: ExtensionSessionMessageType.BeginKeyringConnection,
+  cancelKeyringConnection: ExtensionSessionMessageType.CancelKeyringConnection,
   beginPairing: BeginExtensionPairingMessageType.NookBeginExtensionPairing,
   currentKey: SidePanelStubConnectKey.Current,
   listLogins: SidePanelSiteMessageType.ListLogins,
@@ -172,14 +176,14 @@ const sidePanelStubProtocol = {
   fillCode: SidePanelSiteMessageType.FillCode,
   codeFilled: SidePanelCodeFillKind.Filled,
   unlocked: DeviceProtectionStatus.Unlocked,
-  pinLocked: DeviceProtectionStatus.Pin,
+  passkeyLocked: DeviceProtectionStatus.Passkey,
   connectTab: 42,
   paired: SidePanelStubVaults.Paired,
   pairedWithNew: SidePanelStubVaults.PairedWithNew,
-  twoIdentities: SidePanelStubVaults.TwoIdentities,
+  twoKeyrings: SidePanelStubVaults.TwoKeyrings,
   keyringWithoutVault: SidePanelStubVaults.KeyringWithoutVault,
   selectDefault: PairedVaultsMessageType.SelectDefault,
-  activateIdentity: ExtensionSessionMessageType.ActivateIdentity,
+  activateKeyring: ExtensionSessionMessageType.ActivateKeyring,
   none: SidePanelStubVaults.None,
   unavailable: SidePanelStubVaults.Unavailable,
   accept: SidePanelStubAnswer.Accept,
@@ -203,9 +207,9 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
   }
   const pairedVaults = [
     {
-      vaultStoreId: 'store-personal',
+      vaultStoreId: 'store_personalvlt',
       vaultName: 'Personal',
-      identityLabel: 'Alice Martin',
+      keyringLabel: 'Alice Martin',
       deviceId: device.deviceId,
       isDefault: true,
       fillsPasswords: true,
@@ -221,9 +225,9 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
     connects: [],
     removals: [],
     pagePorts: [],
-    defaultStore: 'store-personal',
+    defaultStore: 'store_personalvlt',
     makeDefault: protocol.accept,
-    activatedIdentities: [],
+    activatedKeyrings: [],
     vaults: scenario.vaults,
     listing: scenario.listing,
     fill: scenario.fill,
@@ -232,7 +236,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
     heldFills: [],
     openVault: protocol.accept,
     lock: protocol.accept,
-    pinUnlock: protocol.accept,
+    passkeyUnlock: protocol.accept,
     sent: [],
     activated: [],
     updated: [],
@@ -246,18 +250,18 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
         return { ok: false, reason: 'side-panel-stub-refused' }
     }
   }
-  const otherIdentityVault = {
-    vaultStoreId: 'store-office',
+  const otherKeyringVault = {
+    vaultStoreId: 'store_officevault',
     vaultName: 'Office',
-    identityLabel: 'Alice at Work',
+    keyringLabel: 'Alice at Work',
     deviceId: 'side-panel-stub-other-device',
     isDefault: false,
     fillsPasswords: true,
     managesPasskeys: true,
   }
-  const keyring = { identityLabel: 'Alice Martin', deviceId: device.deviceId }
+  const keyring = { keyringLabel: 'Alice Martin', deviceId: device.deviceId }
   const otherKeyring = {
-    identityLabel: 'Alice at Work',
+    keyringLabel: 'Alice at Work',
     deviceId: 'side-panel-stub-other-device',
   }
   const withDefault = <Vault extends { readonly vaultStoreId: string }>(
@@ -275,11 +279,11 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
           keyrings: [keyring],
           vaults: withDefault(pairedVaults),
         }
-      case protocol.twoIdentities:
+      case protocol.twoKeyrings:
         return {
           ok: true,
           keyrings: [keyring, otherKeyring],
-          vaults: withDefault([...pairedVaults, otherIdentityVault]),
+          vaults: withDefault([...pairedVaults, otherKeyringVault]),
         }
       case protocol.keyringWithoutVault:
         return { ok: true, keyrings: [keyring], vaults: [] }
@@ -291,7 +295,7 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
             ...pairedVaults,
             {
               ...pairedVaults[0],
-              vaultStoreId: 'store-work',
+              vaultStoreId: 'store_workvaultxx',
               vaultName: 'Work',
               isDefault: false,
             },
@@ -303,19 +307,19 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
         return { ok: false, reason: 'paired-vaults-read-failed' }
     }
   }
-  const unlockPin = () => {
-    switch (state.pinUnlock) {
+  const unlockPasskey = () => {
+    switch (state.passkeyUnlock) {
       case protocol.accept:
         state.status = protocol.unlocked
         return { ok: true, device }
       case protocol.refuse:
-        return { ok: false, reason: 'pin-rejected' }
+        return { ok: false, reason: 'passkey-rejected' }
     }
   }
   const lock = () => {
     switch (state.lock) {
       case protocol.accept:
-        state.status = protocol.pinLocked
+        state.status = protocol.passkeyLocked
         return { ok: true }
       case protocol.refuse:
         return { ok: false, reason: 'lock-failed' }
@@ -327,21 +331,29 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
         return { ok: true }
       case protocol.status:
         return { ok: true, status: state.status, device }
-      case protocol.unlockPin:
-        return unlockPin()
+      case protocol.unlockOptions:
+        return {
+          ok: true,
+          material: {
+            credentialId: Array.from({ length: 32 }, (_, i) => i + 1),
+            prfInput: Array.from(new Uint8Array(32).fill(7)),
+          },
+        }
+      case protocol.unlockPasskey:
+        return unlockPasskey()
       case protocol.lock:
         return lock()
       case protocol.pairedVaults:
         return vaultList()
-      case protocol.refreshIdentity:
+      case protocol.refreshKeyring:
         return { ok: true, paired: 0, awaitingGrant: 0 }
       case protocol.openVault:
         return acknowledged(state.openVault)
       case protocol.openLauncher:
         return { ok: true }
-      case protocol.beginIdentityConnection:
+      case protocol.beginKeyringConnection:
         return { ok: true, start: state.connectKey }
-      case protocol.cancelIdentityConnection:
+      case protocol.cancelKeyringConnection:
         return { ok: true }
       case protocol.beginPairing:
         return { ok: true, tabId: protocol.connectTab }
@@ -414,11 +426,11 @@ function installSidePanelStub(install: SidePanelStubInstall): void {
             queueMicrotask(() => callback(reply))
             return
           }
-          case protocol.activateIdentity: {
-            // The other identity opens with its own PIN.
+          case protocol.activateKeyring: {
+            // The other keyring opens with its own passkey.
             if (message.payload?.appId)
-              state.activatedIdentities.push(message.payload.appId)
-            state.status = protocol.pinLocked
+              state.activatedKeyrings.push(message.payload.appId)
+            state.status = protocol.passkeyLocked
             queueMicrotask(() => callback({ ok: true }))
             return
           }
@@ -502,6 +514,7 @@ export class SidePanelStubPage {
       scenario,
       protocol: sidePanelStubProtocol,
     }
+    await this.page.addInitScript(installMockPasskeyRuntime)
     await this.page.addInitScript(installSidePanelStub, install)
     // Chrome docks the side panel at the browser edge, 320-600px wide.
     await this.page.setViewportSize({ width: 360, height: 720 })
@@ -539,9 +552,9 @@ export class SidePanelStubPage {
     })
   }
 
-  async activatedIdentities(): Promise<string[]> {
+  async activatedKeyrings(): Promise<string[]> {
     return this.page.evaluate(
-      () => window.__nookSidePanelStub.activatedIdentities,
+      () => window.__nookSidePanelStub.activatedKeyrings,
     )
   }
 

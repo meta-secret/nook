@@ -30,7 +30,7 @@
     ConnectButtonLook,
     type ConnectPlanButton,
   } from "$lib/components/provider-vaults/drive-vault-inventory";
-  import NewIdentityOption from "$lib/components/provider-vaults/NewIdentityOption.svelte";
+  import NewKeyringOption from "$lib/components/provider-vaults/NewKeyringOption.svelte";
   import FirstRunDiagram from "$lib/components/login/FirstRunDiagram.svelte";
   import GoogleDriveMark from "$lib/components/provider-marks/GoogleDriveMark.svelte";
   import ICloudMark from "$lib/components/provider-marks/ICloudMark.svelte";
@@ -205,6 +205,26 @@
     run: connectWithVaultTarget,
   };
 
+  async function signInFromAppleControl(node: HTMLElement) {
+    const epoch = vault.sessionEpoch;
+    const request: oauthActions.ICloudSignInRequest = {
+      clickPreparedControl: false,
+    };
+    await new oauthActions.VaultOAuthActions(vault).signInWithICloud(request);
+    // A failed attempt consumes the SDK callback. Only the same mounted
+    // control can prepare for another click in this vault session.
+    switch (vault.sessionEpoch) {
+      case epoch:
+        switch (node.isConnected) {
+          case true:
+            icloudSignInPrepareStarted = vault.icloudOAuthReady;
+            break;
+          case false:
+            return;
+        }
+    }
+  }
+
   function watchICloudSignInIntent(node: HTMLElement) {
     let deferredSignInPending = false;
     const handleClick = (event: MouseEvent) => {
@@ -235,14 +255,7 @@
           return;
         }
         log.info("CloudKit native sign-in deferred wait started");
-        const signInWithICloudArgs: Parameters<
-          oauthActions.VaultOAuthActions["signInWithICloud"]
-        >[0] = {
-          clickPreparedControl: false,
-        };
-        void new oauthActions.VaultOAuthActions(vault).signInWithICloud(
-          signInWithICloudArgs,
-        );
+        void signInFromAppleControl(node);
       }, 0);
     };
     const addEventListenerArgs: Parameters<typeof node.addEventListener>[2] = {
@@ -260,6 +273,18 @@
   }
 
   $effect(() => {
+    switch (isICloud) {
+      case true:
+        return () => {
+          vault.icloudOAuthReady = false;
+          iCloudOAuthSession.releaseICloudSignIn();
+        };
+      case false:
+        return;
+    }
+  });
+
+  $effect(() => {
     if (oauthSignedIn) {
       connectionStepOpen = false;
       syncStepOpen = true;
@@ -273,6 +298,7 @@
     }
     if (
       !oauthOriginUnsupported &&
+      !oauthSignedIn &&
       !vault.icloudOAuthReady &&
       !vault.icloudOAuthPreparing &&
       !icloudSignInPrepareStarted
@@ -554,8 +580,8 @@
 {/if}
 
 {#snippet connectButton(button: ConnectPlanButton)}
-  {#if button.look === ConnectButtonLook.NewIdentity}
-    <NewIdentityOption
+  {#if button.look === ConnectButtonLook.NewKeyring}
+    <NewKeyringOption
       title={button.label}
       detail={button.detail}
       testId="connect-provider-btn"

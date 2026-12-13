@@ -6,6 +6,7 @@ import {
   assertVaultReady,
   createLocalVaultOnLogin,
   expectAppLogMilestones,
+  readLocalVaultYamlFromIdb,
   reloadUnlockWithSyncProvider,
   triggerVaultSyncRefresh,
   uniqueSecretKey,
@@ -77,8 +78,8 @@ test.describe('event-log sync then add', () => {
     const eventFilesBeforeSave = stub.getEventFileCount()
     expect(eventFilesBeforeSave).toBeGreaterThan(0)
 
-    const staleVaultYaml =
-      'schema_version: 1\nstore_id: store_stalee2evnt\nsecrets: []\n# e2e remote stale branch\n'
+    const staleVaultYaml = await readLocalVaultYamlFromIdb(page)
+    expect(staleVaultYaml).toContain('version: V2')
     eventStub.setVaultYaml(staleVaultYaml)
 
     const title = uniqueSecretKey('e2e-stale-file-save')
@@ -104,7 +105,7 @@ test.describe('event-log sync then add', () => {
       ]),
     )
     expect(eventStub.getEventFileContents()).toEqual(
-      expect.arrayContaining([expect.stringContaining('schema_version:')]),
+      expect.arrayContaining([expect.stringContaining('schema_version: 3')]),
     )
     expect(eventStub.getVaultYaml()).toBe(staleVaultYaml)
   })

@@ -8,14 +8,13 @@ use nook_core::StoreId;
 pub(super) enum VerifiedVaultAccessFlow {
     Connect,
     SentinelUnlock,
-    EnrollWithKeys,
 }
 
 impl VerifiedVaultAccessFlow {
     pub(super) async fn complete<T>(
         self,
         result: Result<T, NookError>,
-        device_id: &nook_core::DeviceId,
+        device_id: &nook_core::AppId,
         store_id: &str,
     ) -> Result<T, NookError> {
         let value = result?;
@@ -41,18 +40,18 @@ impl VerifiedVaultAccessFlow {
 mod tests {
     use super::*;
     use crate::storage::device_access::DeviceAccessProfileKey;
-    use nook_core::DeviceId;
+    use nook_core::AppId;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
     async fn requested_flows_record_only_after_the_final_fallible_step() -> Result<(), NookError> {
-        let device_id = DeviceId::parse("0123456789abcdef")
+        let device_id = AppId::parse("0123456789abcdef")
             .map_err(|error| NookError::Database(error.to_string()))?;
         for flow in [
             VerifiedVaultAccessFlow::SentinelUnlock,
-            VerifiedVaultAccessFlow::EnrollWithKeys,
+            VerifiedVaultAccessFlow::Connect,
         ] {
             DeviceAccessProfileKey::clear_companion().await?;
             let failure = flow

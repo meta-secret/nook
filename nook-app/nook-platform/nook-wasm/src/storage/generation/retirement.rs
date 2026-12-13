@@ -82,10 +82,15 @@ impl GenerationRetirement {
             .map_err(Self::error)?
             .await
             .map_err(Self::error)?;
-        if state.and_then(|s| s.as_string()).as_deref() == Some("retired") {
-            Ok(())
-        } else {
-            Err(SimpleGeneration::failure())
+        let raw = state
+            .and_then(|s| s.as_string())
+            .ok_or_else(SimpleGeneration::failure)?;
+        match GenerationState::decode(&raw)? {
+            GenerationState::Retired => Ok(()),
+            GenerationState::Active
+            | GenerationState::Staged
+            | GenerationState::Empty
+            | GenerationState::Retained(_) => Err(SimpleGeneration::failure()),
         }
     }
 
@@ -99,7 +104,9 @@ impl GenerationRetirement {
         let state = state
             .and_then(|value| value.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        let seal = SimpleGeneration::retained_seal(&state)?;
+        let GenerationState::Retained(seal) = GenerationState::decode(&state)? else {
+            return Err(SimpleGeneration::failure());
+        };
         let mut stores = BTreeMap::new();
         for name in VaultGenerationStore::ALL {
             let store = tx.object_store(name.as_str()).map_err(Self::error)?;
@@ -108,22 +115,18 @@ impl GenerationRetirement {
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
+            let keys = SimpleGeneration::migration_keys(name, &keys.into_iter().collect())?;
             let values = store
                 .get_all(None, None)
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
-            let rows = SimpleGeneration::decode_rows(
-                &keys.into_iter().collect(),
-                &values.into_iter().collect(),
-            )?;
+            let rows = SimpleGeneration::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(name, rows);
         }
         let image =
             VaultGenerationImage::from_stores(stores).map_err(|_| SimpleGeneration::failure())?;
-        image
-            .validate_migration()
-            .map_err(|_| SimpleGeneration::failure())?;
+        SimpleGeneration::validate_image(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep
             // it even if no pending provider upload records that local change.

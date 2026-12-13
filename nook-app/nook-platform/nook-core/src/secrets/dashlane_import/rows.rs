@@ -18,12 +18,21 @@ use crate::{
 };
 use csv::StringRecord;
 use personal::{BankPaymentColumns, IdColumns, PersonalInfoColumns};
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString)]
 pub(super) enum DashlaneCsvKind {
+    #[strum(serialize = "credentials", serialize = "credential")]
     Credentials,
+    #[strum(
+        serialize = "securenotes",
+        serialize = "securenote",
+        serialize = "notes"
+    )]
     SecureNotes,
+    #[strum(serialize = "payments", serialize = "payment")]
     Payments,
+    #[strum(serialize = "ids", serialize = "id")]
     Ids,
+    #[strum(serialize = "personalinfo")]
     PersonalInfo,
 }
 pub(super) enum DashlaneCsvSelection {

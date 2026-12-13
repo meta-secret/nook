@@ -4,5 +4,21 @@
     "operation": "baseline",
     "summary": "A typed record stores its secret type directly under type. Historical untyped records omit that field.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "The projection stores a tagged declaration and gives the secret kind an independent revision. Signed events retain their original record representation.",
+    "details": [
+      {
+        "variants": [
+          "Secret",
+          "Undeclared"
+        ],
+        "before": "A secret kind was stored directly or the type was omitted.",
+        "after": "An explicit declaration distinguishes an undeclared kind from a secret kind with its own version tag and data field."
+      }
+    ]
   }
 ]

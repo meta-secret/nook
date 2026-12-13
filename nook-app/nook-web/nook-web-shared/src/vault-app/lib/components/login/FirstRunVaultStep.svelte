@@ -8,8 +8,6 @@
   import LocalSetupStage from './LocalSetupStage.svelte'
   import { LocalSetupStep } from './local-setup-step'
   import SeparateKeyNotice from './SeparateKeyNotice.svelte'
-  import type { DeviceProtectionPinEntry } from '../device-protection-gate-state'
-  import DeviceProtectionPinForm from '../DeviceProtectionPinForm.svelte'
   import LoginVaultNameForm from './LoginVaultNameForm.svelte'
   import { VaultNameHint } from './login-vault-name-form'
   import type { VaultState } from '$lib/vault.svelte'
@@ -44,33 +42,20 @@
         </p>{/if}
     </div>
     <div class="setup-dock-controls">
-      {#if firstRun.keyring.needsPin}
-        <p>{vault.t(I18N_KEYS.WorkspaceSeparatePinNotice)}</p>
-        <DeviceProtectionPinForm
-          {vault}
-          setup
-          onboarding
-          onSubmit={async (entry: DeviceProtectionPinEntry) => {
-            if (await firstRun.keyring.prepare(entry))
-              await firstRun.createFirstVault(draftName)
-          }}
-        />
-      {:else}
-        {#if localOnly}<SeparateKeyNotice {vault} />{/if}
-        <LoginVaultNameForm
-          onboarding
-          {vault}
-          isVerifying={vault.isVerifying}
-          isInitializing={vault.isInitializing}
-          initialName={draftName}
-          onNameChange={(name: string) => {
-            draftName = name
-          }}
-          submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
-          hint={VaultNameHint.Hidden}
-          onCreate={(name: string) => firstRun.createFirstVault(name)}
-        />
-      {/if}
+      {#if localOnly}<SeparateKeyNotice {vault} />{/if}
+      <LoginVaultNameForm
+        onboarding
+        {vault}
+        isVerifying={vault.isVerifying}
+        isInitializing={vault.isInitializing}
+        initialName={draftName}
+        onNameChange={(name: string) => {
+          draftName = name
+        }}
+        submitLabel={vault.t(I18N_KEYS.FirstRunVaultCreate)}
+        hint={VaultNameHint.Hidden}
+        onCreate={(name: string) => firstRun.createFirstVault(name)}
+      />
     </div>
   </section>
 {/snippet}
@@ -84,8 +69,7 @@
         disabled={vault.isVerifying || vault.isInitializing || vault.isSaving}
         onBack={() => {
           vault.dismissError()
-          if (firstRun.keyring.needsPin) firstRun.keyring.needsPin = false
-          else vault.firstRun = FirstRunStage.Storage
+          vault.firstRun = FirstRunStage.Storage
         }}
       />
     {/snippet}

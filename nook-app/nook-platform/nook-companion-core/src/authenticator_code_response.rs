@@ -8,10 +8,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use std::fmt;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -30,10 +31,16 @@ impl AuthenticatorCodeExpiryEpochMilliseconds {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize, Tsify)]
+#[derive(Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
 pub struct AuthenticatorCodeSecret(String);
+
+impl fmt::Debug for AuthenticatorCodeSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
 
 impl AuthenticatorCodeSecret {
     fn is_valid(&self) -> bool {
@@ -71,7 +78,8 @@ pub struct AuthenticatorCodeReadyWire {
 #[serde(deny_unknown_fields)]
 pub struct AuthenticatorCodeRejectedWire {
     ok: bool,
-    reason: String,
+    #[tsify(type = "string")]
+    reason: Zeroizing<String>,
 }
 
 #[derive(Debug, Deserialize, Tsify)]
@@ -82,18 +90,23 @@ pub enum AuthenticatorCodeResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum AuthenticatorCodeResponseKind {
     Ready,
     Rejected,
 }
 
-impl Serialize for AuthenticatorCodeResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<AuthenticatorCodeResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authenticator code response tag for JavaScript"
+        )
+    )]
+    fn from(value: AuthenticatorCodeResponseKind) -> Self {
+        value as u8
     }
 }
 
@@ -107,7 +120,8 @@ pub enum AuthenticatorCodeResponse {
     },
     Rejected {
         kind: AuthenticatorCodeResponseKind,
-        reason: String,
+        #[tsify(type = "string")]
+        reason: Zeroizing<String>,
     },
 }
 
@@ -149,6 +163,20 @@ impl AuthenticatorCodeResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn browser_secret_preserves_wire_and_redacts_diagnostics() -> anyhow::Result<()> {
+        let mut secret = AuthenticatorCodeSecret("819260".to_owned());
+        assert_eq!(format!("{secret:?}"), "[REDACTED]");
+        assert_eq!(
+            serde_json::to_string(&secret)?.cmp(&serde_json::to_string("819260")?),
+            Ordering::Equal
+        );
+        secret.zeroize();
+        assert!(secret.0.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn decodes_six_to_eight_digit_totp_codes() {

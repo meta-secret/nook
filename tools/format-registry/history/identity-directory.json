@@ -1,0 +1,8 @@
+[
+  {
+    "version": "1.0.0",
+    "operation": "added",
+    "summary": "Register the identity_directory_v1 record with member signing keys, retired app IDs and encrypted vault key envelopes. Each vault key records its checkpoint or explicitly marks it pending.",
+    "details": []
+  }
+]

@@ -107,20 +107,20 @@ impl S3HeadNamespace<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DeviceId, IdentityId, PlacedNamespace, S3Connection};
+    use crate::{AppId, KeyringId, PlacedNamespace, S3Connection};
     use http::StatusCode;
 
     #[test]
     fn full_directory_allows_updates_but_cannot_create_an_unreadable_extra_publisher()
     -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,
         };
-        let known = DeviceId::parse("0123456789abcdef")?;
-        let unknown = DeviceId::parse("fedcba9876543210")?;
+        let known = AppId::parse("0123456789abcdef")?;
+        let unknown = AppId::parse("fedcba9876543210")?;
         let mut full = scope.pages().inventory;
         let publisher = scope.publisher(&full, &known)?.address.publisher;
         full.validators
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn cycling_manifest_pages_never_return_partial_inventory() -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::identity_log(IdentityId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,

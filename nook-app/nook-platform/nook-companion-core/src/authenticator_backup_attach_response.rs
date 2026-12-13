@@ -8,7 +8,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -33,18 +33,23 @@ pub enum AuthenticatorBackupAttachResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum AuthenticatorBackupAttachResponseKind {
     Completed,
     Rejected,
 }
 
-impl Serialize for AuthenticatorBackupAttachResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<AuthenticatorBackupAttachResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the authenticator backup attachment response tag for JavaScript"
+        )
+    )]
+    fn from(value: AuthenticatorBackupAttachResponseKind) -> Self {
+        value as u8
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::AuthenticationControlText;
 use crate::CanonicalControlDestination;
 use crate::ControlDestinationEvidence;
+use crate::browser_tab_target::WebScheme;
 use crate::page_field_classification::{
     AuthenticationAdvanceControlObservation, AuthenticationUsernameEvidence,
     PageControlActionability, PageControlOwnership, PageControlSemantics,
@@ -230,10 +231,12 @@ impl VersionedAuthenticationDisclosureControlObservation {
             return false;
         };
         let control = &body.observation;
-        let secure_source =
-            Url::parse(control.source_origin.trim()).is_ok_and(|origin| origin.scheme() == "https");
-        let secure_destination = Url::parse(control.destination_identity.trim())
-            .is_ok_and(|destination| destination.scheme() == "https");
+        let secure_source = Url::parse(control.source_origin.trim())
+            .is_ok_and(|origin| origin.scheme().parse::<WebScheme>() == Ok(WebScheme::Https));
+        let secure_destination =
+            Url::parse(control.destination_identity.trim()).is_ok_and(|destination| {
+                destination.scheme().parse::<WebScheme>() == Ok(WebScheme::Https)
+            });
         if !secure_source
             || !secure_destination
             || !self.schema_version.is_supported()

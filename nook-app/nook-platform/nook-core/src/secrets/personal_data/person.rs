@@ -137,6 +137,12 @@ impl PersonSecret {
     }
 }
 
+impl Drop for PersonSecret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for PersonSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
@@ -146,9 +152,9 @@ impl Zeroize for PersonSecret {
 impl PersonSecret {
     /// Accept a simple `local@domain.tld` shape without whitespace.
     fn normalize_email(raw: &str) -> Result<String, ValidationError> {
-        let email = match PersonalText::parse(raw)? {
-            PersonalText::Empty => return Ok(String::new()),
-            PersonalText::Text(email) => email,
+        let text = PersonalText::parse(raw)?;
+        let PersonalText::Text(email) = &text else {
+            return Ok(String::new());
         };
         let Some((local, domain)) = email.split_once('@') else {
             return Err(ValidationError::PersonEmailInvalid);
@@ -161,7 +167,7 @@ impl PersonSecret {
             && !domain.contains("..")
             && !email.chars().any(char::is_whitespace);
         if shape_valid {
-            Ok(email)
+            Ok(text.into_string())
         } else {
             Err(ValidationError::PersonEmailInvalid)
         }
@@ -169,9 +175,9 @@ impl PersonSecret {
 
     /// Accept digits with common phone punctuation; at least one digit.
     fn normalize_phone(raw: &str) -> Result<String, ValidationError> {
-        let phone = match PersonalText::parse(raw)? {
-            PersonalText::Empty => return Ok(String::new()),
-            PersonalText::Text(phone) => phone,
+        let text = PersonalText::parse(raw)?;
+        let PersonalText::Text(phone) = &text else {
+            return Ok(String::new());
         };
         let allowed = phone
             .chars()
@@ -180,7 +186,7 @@ impl PersonSecret {
             allowed,
             phone.chars().any(|character| character.is_ascii_digit()),
         ) {
-            (true, true) => Ok(phone),
+            (true, true) => Ok(text.into_string()),
             _ => Err(ValidationError::PersonPhoneInvalid),
         }
     }

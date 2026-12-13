@@ -15,10 +15,29 @@
 use crate::GoogleDriveFolderId;
 use crate::errors::{ValidationError, ValidationResult};
 use crate::provider_vault_listing::NOOK_PROVIDER_ROOT_NAME;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The Drive MIME type of a folder.
 pub const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
+
+/// Folder identity in Drive observations and creation requests. Other file
+/// types are irrelevant to lookup and cannot be used in creation requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, strum::EnumString)]
+#[serde(from = "String")]
+pub enum DriveMimeType {
+    #[strum(serialize = "application/vnd.google-apps.folder")]
+    #[serde(rename = "application/vnd.google-apps.folder")]
+    Folder,
+    #[default]
+    #[serde(skip_serializing)]
+    Other,
+}
+
+impl From<String> for DriveMimeType {
+    fn from(value: String) -> Self {
+        value.parse().unwrap_or(Self::Other)
+    }
+}
 
 /// One My Drive root folder a vault-folder lookup reported.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -26,7 +45,7 @@ pub const DRIVE_FOLDER_MIME_TYPE: &str = "application/vnd.google-apps.folder";
 pub struct DriveVaultFolderObservation {
     pub id: String,
     pub name: String,
-    pub mime_type: String,
+    pub mime_type: DriveMimeType,
 }
 
 /// The Nook root folder Connect & sync binds the provider to.
@@ -57,7 +76,7 @@ impl DriveVaultFolderLookup<'_> {
             .folders
             .iter()
             .filter(|folder| {
-                folder.name == NOOK_PROVIDER_ROOT_NAME && folder.mime_type == DRIVE_FOLDER_MIME_TYPE
+                folder.name == NOOK_PROVIDER_ROOT_NAME && folder.mime_type == DriveMimeType::Folder
             })
             .collect::<Vec<_>>();
         match matching.as_slice() {
@@ -78,7 +97,7 @@ mod tests {
         DriveVaultFolderObservation {
             id: id.to_owned(),
             name: name.to_owned(),
-            mime_type: DRIVE_FOLDER_MIME_TYPE.to_owned(),
+            mime_type: DriveMimeType::Folder,
         }
     }
 
@@ -97,11 +116,33 @@ mod tests {
     fn creates_the_root_only_when_none_exists() -> anyhow::Result<()> {
         assert_eq!(select(&[])?, DriveVaultFolderSelection::Create);
         let mut file = folder("file-1", "meta-secret-nook");
-        file.mime_type = "text/plain".to_owned();
+        file.mime_type = DriveMimeType::Other;
         assert_eq!(
             select(&[file, folder("other", "nook-events")])?,
             DriveVaultFolderSelection::Create
         );
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_scalar_drive_folder_type_identifies_a_folder() -> anyhow::Result<()> {
+        let folder = serde_json::to_value(DriveMimeType::Folder)?;
+        assert_eq!(folder, DRIVE_FOLDER_MIME_TYPE);
+        assert_eq!(
+            serde_json::from_value::<DriveMimeType>(folder)?,
+            DriveMimeType::Folder
+        );
+        assert_eq!(
+            serde_json::from_value::<DriveMimeType>(serde_json::json!("text/plain"))?,
+            DriveMimeType::Other
+        );
+        assert!(
+            serde_json::from_value::<DriveMimeType>(
+                serde_json::json!({"application/vnd.google-apps.folder": null})
+            )
+            .is_err()
+        );
+        assert!(serde_json::to_value(DriveMimeType::Other).is_err());
         Ok(())
     }
 

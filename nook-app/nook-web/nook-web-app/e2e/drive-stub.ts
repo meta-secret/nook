@@ -31,11 +31,11 @@ type NamespaceFolderResource = {
   parents: string[]
 }
 
-/** Folders below a vault root: one per identity, holding its control log
+/** Folders below a vault root: one per keyring, holding its control log
  * in `log` and each vault it filed in a folder named by the store id. */
-const IDENTITY_FOLDER_PREFIX = 'idn_'
+const KEYRING_FOLDER_PREFIX = 'idn_'
 const VAULT_FOLDER_PREFIX = 'store_'
-const IDENTITY_LOG_FOLDER_NAME = 'log'
+const KEYRING_LOG_FOLDER_NAME = 'log'
 const NAMESPACE_FOLDER_NAME = /^(idn_[A-Za-z0-9_-]+|store_[A-Za-z0-9_-]+|log)$/
 const NAMESPACE_LOOKUP_PATTERN =
   /^name = '((?:[^'\\]|\\.)*)' and mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
@@ -95,22 +95,22 @@ export function createLocalE2eGoogleDriveVaultStub(
     return map
   }
 
-  function identityLogFolderIds() {
+  function keyringLogFolderIds() {
     return new Set(
       namespaceFolders
-        .filter((folder) => folder.name === IDENTITY_LOG_FOLDER_NAME)
+        .filter((folder) => folder.name === KEYRING_LOG_FOLDER_NAME)
         .map((folder) => folder.id),
     )
   }
 
-  /** The vault folders filed in the identity folders below one root. */
+  /** The vault folders filed in the keyring folders below one root. */
   function vaultFolderIdsBelow(rootId: string) {
-    const identityFolders = new Set(
+    const keyringFolders = new Set(
       namespaceFolders
         .filter(
           (folder) =>
             folder.parents.includes(rootId) &&
-            folder.name.startsWith(IDENTITY_FOLDER_PREFIX),
+            folder.name.startsWith(KEYRING_FOLDER_PREFIX),
         )
         .map((folder) => folder.id),
     )
@@ -118,17 +118,17 @@ export function createLocalE2eGoogleDriveVaultStub(
       .filter(
         (folder) =>
           folder.name.startsWith(VAULT_FOLDER_PREFIX) &&
-          folder.parents.some((parent) => identityFolders.has(parent)),
+          folder.parents.some((parent) => keyringFolders.has(parent)),
       )
       .map((folder) => folder.id)
   }
 
-  /** Vault events in every parent; identity control logs stay apart. */
+  /** Vault events in every parent; keyring control logs stay apart. */
   function vaultEventFiles() {
-    const identityFolders = identityLogFolderIds()
+    const keyringFolders = keyringLogFolderIds()
     const merged = new Map<string, string>()
     for (const [parentId, map] of eventFilesByParent) {
-      if (identityFolders.has(parentId)) continue
+      if (keyringFolders.has(parentId)) continue
       for (const [digest, content] of map) {
         merged.set(digest, content)
       }
@@ -210,13 +210,13 @@ export function createLocalE2eGoogleDriveVaultStub(
       }
     },
     getEventFileCount: () => vaultEventFiles().size,
-    getIdentityEventFileCount: () =>
+    getKeyringEventFileCount: () =>
       allEventFiles().size - vaultEventFiles().size,
     /** Events stored directly in one event parent, outside its vault folders. */
     getEventFileCountDirectlyIn: (parentId: string) =>
       eventFilesFor(parentId).size,
     /** Vault events stored below one root: in it, or in the vault folders
-     * its identity folders hold. */
+     * its keyring folders hold. */
     getEventFileCountForParent: (parentId: string) =>
       [parentId, ...vaultFolderIdsBelow(parentId)].reduce(
         (count, id) => count + eventFilesFor(id).size,

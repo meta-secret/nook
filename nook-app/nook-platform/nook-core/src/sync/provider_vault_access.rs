@@ -1,9 +1,9 @@
 //! Whether this device can open a vault a provider holds, decided without
 //! decrypting it, and what the user may do with it.
 //!
-//! A provider's Nook root can hold vaults of several identities. The identity
+//! A provider's Nook root can hold vaults of several keyrings. The keyring
 //! in use syncs its own vaults. Any other vault opens only with keys this
-//! browser already holds under another identity, or with a key a member
+//! browser already holds under another keyring, or with a key a member
 //! granted this device. A vault nothing here can open is shown as such: a
 //! device that can open it must grant this one access.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
@@ -14,115 +14,115 @@
 
 use crate::errors::VaultResult;
 use crate::{
-    IdentityDirectory, IdentitySelection, IdentitySession, IdentityVaultAppGrant,
-    IdentityVaultAppGrantKind, ListingAppKey, ListingIdentity, ListingLocalIdentity,
-    LocalEventStore, LocalEventWrite, LocalIdentityKeyring, LocalIdentityLog, StoreId,
-    VaultMetaGraphProjection, VaultMetaState,
+    KeyringDirectory, KeyringSelection, KeyringSession, KeyringVaultAppGrant,
+    KeyringVaultAppGrantKind, ListingAppKey, ListingKeyring, ListingLocalKeyring, LocalEventStore,
+    LocalEventWrite, LocalKeyStore, LocalKeyringLog, StoreId, VaultMetaGraphProjection,
+    VaultMetaState,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-/// A vault another identity on this browser holds keys for.
+/// A vault another keyring on this browser holds keys for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BrowserIdentityVault {
+pub struct BrowserKeyringVault {
     pub store_id: StoreId,
-    /// The label of the identity that holds it.
-    pub identity_label: String,
+    /// The label of the keyring that holds it.
+    pub keyring_label: String,
 }
 
-/// The identities on this browser and the app keys it holds for them.
+/// The keyrings on this browser and the app keys it holds for them.
 pub struct BrowserVaultKeys<'a> {
-    pub directory: &'a IdentityDirectory,
-    pub keyring: &'a LocalIdentityKeyring,
+    pub directory: &'a KeyringDirectory,
+    pub key_store: &'a LocalKeyStore,
 }
 
 impl BrowserVaultKeys<'_> {
-    /// Vaults the identity in use holds. No identity in use holds none.
+    /// Vaults the keyring in use holds. No keyring in use holds none.
     #[must_use]
-    pub fn identity_vaults(&self) -> Vec<StoreId> {
-        let IdentitySelection::Selected(selected) = self.directory.selection() else {
+    pub fn keyring_vaults(&self) -> Vec<StoreId> {
+        let KeyringSelection::Selected(selected) = self.directory.selection() else {
             return Vec::new();
         };
         self.directory
-            .identities()
+            .keyrings()
             .iter()
-            .filter(|identity| &identity.identity_id == selected)
-            .flat_map(|identity| identity.vault_deks.iter())
+            .filter(|keyring| &keyring.keyring_id == selected)
+            .flat_map(|keyring| keyring.vault_deks.iter())
             .map(|dek| dek.store_id.clone())
             .collect()
     }
 
-    /// The identity in use and this browser's app key under it, which a
-    /// listing relates every identity's log and every vault to: whether it
-    /// holds the identity, asked to join it, or asked for a vault's access.
-    /// `local_log` is the identity in use's own control log here; with it,
-    /// or with vaults, the key can no longer take another identity's id.
+    /// The keyring in use and this browser's app key under it, which a
+    /// listing relates every keyring's log and every vault to: whether it
+    /// holds the keyring, asked to join it, or asked for a vault's access.
+    /// `local_log` is the keyring in use's own control log here; with it,
+    /// or with vaults, the key can no longer take another keyring's id.
     #[must_use]
-    pub fn listing_identity(&self, local_log: LocalIdentityLog) -> ListingIdentity {
-        let IdentitySelection::Selected(selected) = self.directory.selection() else {
-            return ListingIdentity::NoIdentityInUse;
+    pub fn listing_keyring(&self, local_log: LocalKeyringLog) -> ListingKeyring {
+        let KeyringSelection::Selected(selected) = self.directory.selection() else {
+            return ListingKeyring::NoKeyringInUse;
         };
         let Some(entry) = self
-            .keyring
+            .key_store
             .entries()
             .iter()
-            .find(|entry| entry.identity_id() == selected)
+            .find(|entry| entry.keyring_id() == selected)
         else {
-            return ListingIdentity::NoIdentityInUse;
+            return ListingKeyring::NoKeyringInUse;
         };
         let fresh = self
             .directory
-            .identities()
+            .keyrings()
             .iter()
-            .find(|identity| &identity.identity_id == selected)
-            .is_some_and(|identity| identity.is_fresh_local_identity(local_log));
-        ListingIdentity::InUse(ListingAppKey {
+            .find(|keyring| &keyring.keyring_id == selected)
+            .is_some_and(|keyring| keyring.is_fresh_local_keyring(local_log));
+        ListingKeyring::InUse(ListingAppKey {
             app_id: entry.app_id().clone(),
-            identity_id: selected.clone(),
+            keyring_id: selected.clone(),
             local: if fresh {
-                ListingLocalIdentity::Fresh
+                ListingLocalKeyring::Fresh
             } else {
-                ListingLocalIdentity::InUse
+                ListingLocalKeyring::InUse
             },
         })
     }
 
-    /// Vaults another identity on this browser holds, where that identity's
+    /// Vaults another keyring on this browser holds, where that keyring's
     /// app key here was granted the vault's keys.
     #[must_use]
-    pub fn other_identity_vaults(&self) -> Vec<BrowserIdentityVault> {
+    pub fn other_keyring_vaults(&self) -> Vec<BrowserKeyringVault> {
         let selected = match self.directory.selection() {
-            IdentitySelection::Selected(selected) => Some(selected),
-            IdentitySelection::Empty => None,
+            KeyringSelection::Selected(selected) => Some(selected),
+            KeyringSelection::Empty => None,
         };
         let mut held = Vec::new();
-        for entry in self.keyring.entries() {
-            if Some(entry.identity_id()) == selected {
+        for entry in self.key_store.entries() {
+            if Some(entry.keyring_id()) == selected {
                 continue;
             }
-            let Some(identity) = self
+            let Some(keyring) = self
                 .directory
-                .identities()
+                .keyrings()
                 .iter()
-                .find(|identity| &identity.identity_id == entry.identity_id())
+                .find(|keyring| &keyring.keyring_id == entry.keyring_id())
             else {
                 continue;
             };
-            for dek in &identity.vault_deks {
-                let grant = IdentityVaultAppGrant {
-                    identity,
+            for dek in &keyring.vault_deks {
+                let grant = KeyringVaultAppGrant {
+                    keyring,
                     store_id: &dek.store_id,
                     app_id: entry.app_id(),
                 }
                 .classify();
-                if grant == IdentityVaultAppGrantKind::Granted
+                if grant == KeyringVaultAppGrantKind::Granted
                     && !held
                         .iter()
-                        .any(|vault: &BrowserIdentityVault| vault.store_id == dek.store_id)
+                        .any(|vault: &BrowserKeyringVault| vault.store_id == dek.store_id)
                 {
-                    held.push(BrowserIdentityVault {
+                    held.push(BrowserKeyringVault {
                         store_id: dek.store_id.clone(),
-                        identity_label: identity.label.clone(),
+                        keyring_label: keyring.label.clone(),
                     });
                 }
             }
@@ -137,7 +137,7 @@ pub struct ProviderVaultEvents<'a> {
     pub events: Vec<LocalEventWrite>,
 }
 
-/// Where this device stands with a vault it holds no identity keys for.
+/// Where this device stands with a vault it holds no keyring keys for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderVaultStanding {
     /// This device never asked for access.
@@ -157,7 +157,7 @@ pub struct ProviderVaultInspection {
 impl ProviderVaultEvents<'_> {
     /// Read whether this device's app key asked for or was granted access.
     /// Membership is readable without the vault keys.
-    pub fn inspect(self, this_browser: &ListingIdentity) -> VaultResult<ProviderVaultInspection> {
+    pub fn inspect(self, this_browser: &ListingKeyring) -> VaultResult<ProviderVaultInspection> {
         let store = self
             .events
             .into_iter()
@@ -166,13 +166,13 @@ impl ProviderVaultEvents<'_> {
         let mut meta = VaultMetaState::default();
         VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
         let standing = match this_browser {
-            ListingIdentity::InUse(key) if meta.enrolled_devices.contains_key(&key.app_id) => {
+            ListingKeyring::InUse(key) if meta.enrolled_devices.contains_key(&key.app_id) => {
                 ProviderVaultStanding::Granted
             }
-            ListingIdentity::InUse(key) if meta.joins.contains_key(&key.app_id) => {
+            ListingKeyring::InUse(key) if meta.joins.contains_key(&key.app_id) => {
                 ProviderVaultStanding::Requested
             }
-            ListingIdentity::InUse(_) | ListingIdentity::NoIdentityInUse => {
+            ListingKeyring::InUse(_) | ListingKeyring::NoKeyringInUse => {
                 ProviderVaultStanding::Stranger
             }
         };
@@ -183,34 +183,34 @@ impl ProviderVaultEvents<'_> {
 /// What this device holds that opens a listed vault.
 #[derive(Clone, Copy, Debug)]
 pub struct ProviderVaultKeyholding<'a> {
-    /// Vaults the identity in use holds.
-    pub identity_vaults: &'a [StoreId],
-    /// Vaults other identities on this browser hold.
-    pub browser_vaults: &'a [BrowserIdentityVault],
+    /// Vaults the keyring in use holds.
+    pub keyring_vaults: &'a [StoreId],
+    /// Vaults other keyrings on this browser hold.
+    pub browser_vaults: &'a [BrowserKeyringVault],
     /// Vaults a member granted this device's app key.
     pub granted_vaults: &'a [StoreId],
     /// Vaults this device asked to be granted.
     pub requested_vaults: &'a [StoreId],
-    /// Whether an identity is in use on this browser. Without one nothing
-    /// here was checked: the user's passkey may still recover the identity
+    /// Whether a keyring is in use on this browser. Without one nothing
+    /// here was checked: the user's passkey may still recover the keyring
     /// that owns a vault.
-    pub session: IdentitySession,
+    pub session: KeyringSession,
 }
 
 impl ProviderVaultKeyholding<'_> {
-    /// No keys at all, as before any identity exists on this browser.
+    /// No keys at all, as before any keyring exists on this browser.
     pub const NONE: ProviderVaultKeyholding<'static> = ProviderVaultKeyholding {
-        identity_vaults: &[],
+        keyring_vaults: &[],
         browser_vaults: &[],
         granted_vaults: &[],
         requested_vaults: &[],
-        session: IdentitySession::NoIdentity,
+        session: KeyringSession::NoKeyring,
     };
 
     /// The way this device can open one listed vault.
     #[must_use]
     pub fn access(&self, store_id: &StoreId) -> ProviderVaultAccess {
-        if self.identity_vaults.contains(store_id) {
+        if self.keyring_vaults.contains(store_id) {
             return ProviderVaultAccess::Syncs;
         }
         if let Some(held) = self
@@ -218,14 +218,14 @@ impl ProviderVaultKeyholding<'_> {
             .iter()
             .find(|held| &held.store_id == store_id)
         {
-            return ProviderVaultAccess::OtherIdentityHere {
-                identity_label: held.identity_label.clone(),
+            return ProviderVaultAccess::OtherKeyringHere {
+                keyring_label: held.keyring_label.clone(),
             };
         }
         if self.granted_vaults.contains(store_id) {
             return ProviderVaultAccess::Granted;
         }
-        if self.session == IdentitySession::NoIdentity {
+        if self.session == KeyringSession::NoKeyring {
             return ProviderVaultAccess::Unchecked;
         }
         if self.requested_vaults.contains(store_id) {
@@ -239,14 +239,14 @@ impl ProviderVaultKeyholding<'_> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum ProviderVaultAccess {
-    /// The identity in use holds it: it simply syncs.
+    /// The keyring in use holds it: it simply syncs.
     Syncs,
-    /// Another identity on this browser holds it; it opens from there.
+    /// Another keyring on this browser holds it; it opens from there.
     #[serde(rename_all = "camelCase")]
-    OtherIdentityHere { identity_label: String },
+    OtherKeyringHere { keyring_label: String },
     /// A member granted this device access: its app key opens it.
     Granted,
-    /// No identity is in use on this browser, so no key was checked; the
+    /// No keyring is in use on this browser, so no key was checked; the
     /// user's passkey may still open it.
     Unchecked,
     /// This device asked for access and waits for a member to grant it.
@@ -262,7 +262,7 @@ impl ProviderVaultAccess {
         match self {
             Self::Syncs => 0,
             Self::Granted => 1,
-            Self::OtherIdentityHere { .. } => 2,
+            Self::OtherKeyringHere { .. } => 2,
             Self::Unchecked => 3,
             Self::Requested => 4,
             Self::Locked => 5,
@@ -284,33 +284,33 @@ mod tests {
         let own = store("store_ownvault001")?;
         let travel = store("store_travelvault")?;
         let stranger = store("store_strangervlt")?;
-        let identity_vaults = [own.clone()];
-        let browser_vaults = [BrowserIdentityVault {
+        let keyring_vaults = [own.clone()];
+        let browser_vaults = [BrowserKeyringVault {
             store_id: travel.clone(),
-            identity_label: "Travel".to_owned(),
+            keyring_label: "Travel".to_owned(),
         }];
         let granted = store("store_grantedvlt1")?;
         let asked = store("store_askedvault1")?;
         let granted_vaults = [granted.clone()];
         let requested_vaults = [asked.clone()];
         let keys = ProviderVaultKeyholding {
-            identity_vaults: &identity_vaults,
+            keyring_vaults: &keyring_vaults,
             browser_vaults: &browser_vaults,
             granted_vaults: &granted_vaults,
             requested_vaults: &requested_vaults,
-            session: IdentitySession::IdentityInUse,
+            session: KeyringSession::KeyringInUse,
         };
         assert_eq!(keys.access(&granted), ProviderVaultAccess::Granted);
         assert_eq!(keys.access(&asked), ProviderVaultAccess::Requested);
         assert_eq!(keys.access(&own), ProviderVaultAccess::Syncs);
         assert_eq!(
             keys.access(&travel),
-            ProviderVaultAccess::OtherIdentityHere {
-                identity_label: "Travel".to_owned()
+            ProviderVaultAccess::OtherKeyringHere {
+                keyring_label: "Travel".to_owned()
             }
         );
         assert_eq!(keys.access(&stranger), ProviderVaultAccess::Locked);
-        // Without an identity in use nothing was checked, so recovery may
+        // Without a keyring in use nothing was checked, so recovery may
         // still open the vault with the user's passkey.
         assert_eq!(
             ProviderVaultKeyholding::NONE.access(&own),
@@ -319,24 +319,24 @@ mod tests {
         Ok(())
     }
 
-    /// Two identities on one browser, each with its own app key and vault.
-    struct TwoIdentityBrowser {
-        directory: IdentityDirectory,
-        keyring: LocalIdentityKeyring,
-        travel_identity: crate::IdentityId,
+    /// Two keyrings on one browser, each with its own app key and vault.
+    struct TwoKeyringBrowser {
+        directory: KeyringDirectory,
+        key_store: LocalKeyStore,
+        travel_keyring: crate::KeyringId,
         personal_vault: StoreId,
         travel_vault: StoreId,
     }
 
-    impl TwoIdentityBrowser {
-        fn identity(
-            directory: IdentityDirectory,
+    impl TwoKeyringBrowser {
+        fn keyring(
+            directory: KeyringDirectory,
             label: &str,
             app_key: &crate::AppKey,
             store_id: &StoreId,
-        ) -> anyhow::Result<(IdentityDirectory, crate::IdentityId)> {
+        ) -> anyhow::Result<(KeyringDirectory, crate::KeyringId)> {
             let created = directory
-                .create_identity(crate::IdentityCreation {
+                .create_keyring(crate::KeyringCreation {
                     label,
                     app_key,
                     member_label: crate::MemberLabelState::Unnamed,
@@ -344,27 +344,34 @@ mod tests {
                 .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?;
             let directory = created
                 .directory
-                .open_or_generate_vault_dek(crate::IdentityVaultKeyOpening {
+                .open_or_generate_vault_dek(crate::KeyringVaultKeyOpening {
                     app_key,
                     store_id: store_id.clone(),
                 })
                 .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?
                 .directory;
-            Ok((directory, created.identity_id))
+            Ok((directory, created.keyring_id))
         }
 
         fn entry(
-            identity_id: crate::IdentityId,
+            keyring_id: crate::KeyringId,
             app_key: &crate::AppKey,
             seed: &str,
-        ) -> anyhow::Result<crate::LocalIdentityKeyringEntry> {
+        ) -> anyhow::Result<crate::LocalKeyStoreEntry> {
+            let setup = crate::DeviceKeyProtectionSetup::generate()?;
+            let credential_id = crate::WebAuthnCredentialId::try_from(
+                app_key.app_id().as_str().as_bytes().to_vec(),
+            )?;
+            let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
             let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string())
-                .with_pin("correct horse battery staple")?;
-            Ok(crate::LocalIdentityKeyringEntry::protected(
-                identity_id,
-                app_key,
-                wrapped,
-                seed,
+                .with_passkey(&crate::PasskeyProtectionInput {
+                    credential_id: &credential_id,
+                    user_handle: setup.user_handle(),
+                    prf_input: setup.prf_input(),
+                    prf_output: &output,
+                })?;
+            Ok(crate::LocalKeyStoreEntry::protected(
+                keyring_id, app_key, wrapped, seed,
             )?)
         }
 
@@ -373,25 +380,25 @@ mod tests {
             let travel_key = crate::AppKey::generate()?;
             let personal_vault = store("store_personalvlt")?;
             let travel_vault = store("store_travelvault")?;
-            let (directory, personal) = Self::identity(
-                IdentityDirectory::empty(),
+            let (directory, personal) = Self::keyring(
+                KeyringDirectory::empty(),
                 "Personal",
                 &personal_key,
                 &personal_vault,
             )?;
             let (directory, travel) =
-                Self::identity(directory, "Travel", &travel_key, &travel_vault)?;
+                Self::keyring(directory, "Travel", &travel_key, &travel_vault)?;
             let directory = directory
                 .select(&personal)
                 .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?;
-            let keyring = LocalIdentityKeyring::from_entries(vec![
+            let key_store = LocalKeyStore::from_entries(vec![
                 Self::entry(personal, &personal_key, &"11".repeat(32))?,
                 Self::entry(travel.clone(), &travel_key, &"22".repeat(32))?,
             ])?;
             Ok(Self {
                 directory,
-                keyring,
-                travel_identity: travel,
+                key_store,
+                travel_keyring: travel,
                 personal_vault,
                 travel_vault,
             })
@@ -399,61 +406,61 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_holds_its_identity_vaults_and_other_identities_ones() -> anyhow::Result<()> {
-        let browser = TwoIdentityBrowser::new()?;
+    fn the_browser_holds_its_keyring_vaults_and_other_keyrings_ones() -> anyhow::Result<()> {
+        let browser = TwoKeyringBrowser::new()?;
         let keys = BrowserVaultKeys {
             directory: &browser.directory,
-            keyring: &browser.keyring,
+            key_store: &browser.key_store,
         };
         assert_eq!(
-            keys.identity_vaults(),
+            keys.keyring_vaults(),
             slice::from_ref(&browser.personal_vault)
         );
-        let ListingIdentity::InUse(key) = keys.listing_identity(LocalIdentityLog::Empty) else {
-            anyhow::bail!("the selected identity has its app key here");
+        let ListingKeyring::InUse(key) = keys.listing_keyring(LocalKeyringLog::Empty) else {
+            anyhow::bail!("the selected keyring has its app key here");
         };
         assert_eq!(
             Some(&key.app_id),
             browser
-                .keyring
+                .key_store
                 .entries()
                 .first()
-                .map(crate::LocalIdentityKeyringEntry::app_id)
+                .map(crate::LocalKeyStoreEntry::app_id)
         );
         assert_eq!(
-            keys.other_identity_vaults(),
-            [BrowserIdentityVault {
+            keys.other_keyring_vaults(),
+            [BrowserKeyringVault {
                 store_id: browser.travel_vault.clone(),
-                identity_label: "Travel".to_owned(),
+                keyring_label: "Travel".to_owned(),
             }]
         );
-        // An identity whose app key is not on this browser opens nothing here.
-        let only_personal = LocalIdentityKeyring::from_entries(
+        // A keyring whose app key is not on this browser opens nothing here.
+        let only_personal = LocalKeyStore::from_entries(
             browser
-                .keyring
+                .key_store
                 .entries()
                 .iter()
-                .filter(|entry| entry.identity_id() != &browser.travel_identity)
+                .filter(|entry| entry.keyring_id() != &browser.travel_keyring)
                 .cloned()
                 .collect(),
         )?;
         assert!(
             BrowserVaultKeys {
                 directory: &browser.directory,
-                keyring: &only_personal,
+                key_store: &only_personal,
             }
-            .other_identity_vaults()
+            .other_keyring_vaults()
             .is_empty()
         );
         Ok(())
     }
 
-    /// An identity in use here whose key is `app_id`.
-    fn in_use_with(app_id: &crate::AppId) -> anyhow::Result<ListingIdentity> {
-        Ok(ListingIdentity::InUse(ListingAppKey {
+    /// A keyring in use here whose key is `app_id`.
+    fn in_use_with(app_id: &crate::AppId) -> anyhow::Result<ListingKeyring> {
+        Ok(ListingKeyring::InUse(ListingAppKey {
             app_id: app_id.clone(),
-            identity_id: crate::IdentityId::parse("idn_joinerjoine")?,
-            local: ListingLocalIdentity::InUse,
+            keyring_id: crate::KeyringId::parse("idn_joinerjoine")?,
+            local: ListingLocalKeyring::InUse,
         }))
     }
 
@@ -461,7 +468,7 @@ mod tests {
     fn a_join_request_then_its_approval_change_where_this_device_stands() -> anyhow::Result<()> {
         let owner = crate::SigningIdentity::generate()?.0;
         let joiner = crate::SigningIdentity::generate()?.0;
-        let joiner_app = crate::DeviceIdentity::generate()?;
+        let joiner_app = crate::AppKey::generate()?;
         let store_id = store("store_requestvlt1")?;
         let epoch = crate::EventId::from_sha256_hex(
             nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),
@@ -500,7 +507,7 @@ mod tests {
             &joiner,
             &genesis,
             crate::VaultOperation::JoinRequested {
-                device_id: joiner_app.device_id().clone(),
+                device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
                 label: crate::MemberLabel::from_trusted(String::new()),
@@ -511,7 +518,7 @@ mod tests {
             &owner,
             &requested,
             crate::VaultOperation::JoinApproved {
-                device_id: joiner_app.device_id().clone(),
+                device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
                 label: crate::MemberLabel::from_trusted(String::new()),
@@ -520,7 +527,7 @@ mod tests {
             },
         )?;
         let standing = |events: &[&crate::VaultEvent],
-                        this_browser: &ListingIdentity|
+                        this_browser: &ListingKeyring|
          -> anyhow::Result<ProviderVaultStanding> {
             let writes = events
                 .iter()
@@ -538,8 +545,8 @@ mod tests {
             .inspect(this_browser)?
             .standing)
         };
-        let app_id = &in_use_with(joiner_app.device_id())?;
-        let nobody = &ListingIdentity::NoIdentityInUse;
+        let app_id = &in_use_with(joiner_app.app_id())?;
+        let nobody = &ListingKeyring::NoKeyringInUse;
         assert_eq!(
             standing(&[&genesis], app_id)?,
             ProviderVaultStanding::Stranger
@@ -563,10 +570,10 @@ mod tests {
     #[test]
     fn access_crosses_the_web_boundary_as_a_tagged_value() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_value(ProviderVaultAccess::OtherIdentityHere {
-                identity_label: "Travel".to_owned()
+            serde_json::to_value(ProviderVaultAccess::OtherKeyringHere {
+                keyring_label: "Travel".to_owned()
             })?,
-            serde_json::json!({ "state": "otherIdentityHere", "identityLabel": "Travel" })
+            serde_json::json!({ "state": "otherKeyringHere", "keyringLabel": "Travel" })
         );
         assert_eq!(
             serde_json::to_value(ProviderVaultAccess::Locked)?,

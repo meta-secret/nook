@@ -1,6 +1,7 @@
 import { RuntimeLoginSaveCaptureFixture } from './runtime-login-save-capture-fixture'
 import { err, ok } from 'neverthrow'
 import { describe, expect, test } from 'bun:test'
+import type { ExtensionSessionReadyResponse } from '../src/lib/extension-session-readiness'
 import type { ExtensionSessionRequest } from '../src/offscreen/session-request-adapter'
 type BrowserFixtureFields<Value> = Value extends string | number | boolean
   ? Value
@@ -60,12 +61,15 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
       },
     }
     const stagedPayloads: { stored_json: string }[] = []
-    const dispatcher = new ExtensionSessionMessageDispatcher({
+    type ControlResponse =
+      | ExtensionSessionReadyResponse
+      | ReturnType<typeof classifySessionGrantAuthority>
+    const dispatcher = new ExtensionSessionMessageDispatcher<ControlResponse>({
       decodeProviders,
       handleMessage: async (message) => {
-        if (message.type === ExtensionSessionMessageType.MigrateAuthProviders) {
+        if (message.type === ExtensionSessionMessageType.UnlockOptions) {
           events.push('interactive')
-          return ok({ kind: 'NoMatchingAuthority' as const })
+          return ok({ ok: true as const })
         }
         if (message.type === ExtensionSessionMessageType.Status) {
           events.push('block-started')
@@ -122,7 +126,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     await queued.promise
     expect(events).toEqual(['block-started'])
     const interactive = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.MigrateAuthProviders,
+      type: ExtensionSessionMessageType.UnlockOptions,
       payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     })
     blocked.resolve()
@@ -143,7 +147,6 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
   })
   test('accepts explicit default queue state for control commands', async () => {
     for (const type of [
-      ExtensionSessionMessageType.MigrateAuthProviders,
       ExtensionSessionMessageType.Reset,
       ExtensionSessionMessageType.Status,
     ]) {
@@ -218,10 +221,9 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
         eventLogRecords: [
           {
             eventId: 'event',
-            path: 'path',
             event: {
-              schema_version: 2,
-              store_id: 'store_testtoken11',
+              schema_version: 3,
+              store_id: 'store_abcdefghijk',
               actor_id: `key_${'0'.repeat(64)}`,
               actor_signing_public_key: '0'.repeat(64),
               parents: [],
@@ -266,23 +268,28 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     expect(provider).toEqual({})
   })
   test('stages sensitive fields and clears the caller-owned payload', async () => {
+    const output = [7, 8, 9]
     const payload = {
-      pin: '123456',
+      prfOutput: output,
       queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
     }
     const dispatcher = new ExtensionSessionMessageDispatcher({
       decodeProviders,
-      handleMessage: async (message) =>
-        ok({
-          pin: sessionMessageWireFixture.pin(message),
-        }),
+      handleMessage: async (message) => {
+        expect(message).toMatchObject({
+          type: ExtensionSessionMessageType.UnlockPasskey,
+          payload: { prfOutput: [7, 8, 9] },
+        })
+        return ok({ ok: true })
+      },
     })
     const response = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload,
     })
-    expect(payload.pin).toBe('')
-    expect(await response).toEqual(ok({ pin: '123456' }))
+    expect(output).toEqual([0, 0, 0])
+    expect(payload.prfOutput).toEqual([])
+    expect(await response).toEqual(ok({ ok: true }))
   })
   test('keeps a login-save plan after its submitting document navigates', async () => {
     type PlanLoginSaveRequest = Extract<
@@ -417,15 +424,15 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
       decodeProviders,
       handleMessage: async (message) => {
         handledTypes.push(message.type)
-        if (message.type === ExtensionSessionMessageType.CreatePin)
+        if (message.type === ExtensionSessionMessageType.UnlockPasskey)
           await blocker
         return ok({ ok: true })
       },
     })
     const blockerResponse = dispatcher.enqueue({
-      type: ExtensionSessionMessageType.CreatePin,
+      type: ExtensionSessionMessageType.UnlockPasskey,
       payload: {
-        pin: '123456',
+        prfOutput: [1, 2, 3],
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     })
@@ -453,7 +460,7 @@ describe('ExtensionSessionMessageDispatcher control ingress', () => {
     expect(await ceremonySettlement).toEqual(
       err(new SessionOperationFailure(SessionOperationFailureKind.Expired)),
     )
-    expect(handledTypes).toEqual([ExtensionSessionMessageType.CreatePin])
+    expect(handledTypes).toEqual([ExtensionSessionMessageType.UnlockPasskey])
   })
 
   test('routes companion workflow operations through the offscreen queue', async () => {

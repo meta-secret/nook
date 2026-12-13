@@ -1,42 +1,32 @@
 //! Segment vocabulary for non-authorizing authentication-navigation evidence.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 enum AuthenticationPathSubject {
+    #[strum(
+        serialize = "login",
+        serialize = "signin",
+        serialize = "sign-in",
+        serialize = "log-in"
+    )]
     Login,
+    #[strum(serialize = "signup", serialize = "sign-up", serialize = "register")]
     Registration,
+    #[strum(serialize = "password", serialize = "passwd")]
     Password,
+    #[strum(serialize = "auth")]
     Authentication,
+    #[strum(serialize = "sso")]
     SingleSignOn,
+    #[strum(serialize = "otp")]
     OneTimeCode,
+    #[strum(serialize = "2fa")]
     TwoFactor,
+    #[strum(serialize = "mfa")]
     MultiFactor,
+    #[strum(serialize = "verify")]
     Verification,
 }
-impl AuthenticationPathSubject {
-    const ALL: [Self; 9] = [
-        Self::Login,
-        Self::Registration,
-        Self::Password,
-        Self::Authentication,
-        Self::SingleSignOn,
-        Self::OneTimeCode,
-        Self::TwoFactor,
-        Self::MultiFactor,
-        Self::Verification,
-    ];
-    fn matches(self, segment: &str) -> bool {
-        match self {
-            Self::Login => matches!(segment, "login" | "signin" | "sign-in" | "log-in"),
-            Self::Registration => matches!(segment, "signup" | "sign-up" | "register"),
-            Self::Password => matches!(segment, "password" | "passwd"),
-            Self::Authentication => segment == "auth",
-            Self::SingleSignOn => segment == "sso",
-            Self::OneTimeCode => segment == "otp",
-            Self::TwoFactor => segment == "2fa",
-            Self::MultiFactor => segment == "mfa",
-            Self::Verification => segment == "verify",
-        }
-    }
-}
+
 pub struct AuthenticationNavigationPath<'a> {
     pathname: &'a str,
 }
@@ -48,12 +38,9 @@ impl<'a> From<&'a str> for AuthenticationNavigationPath<'a> {
 impl AuthenticationNavigationPath<'_> {
     #[must_use]
     pub fn has_authentication_segment(self) -> bool {
-        self.pathname.split('/').any(|segment| {
-            let normalized = segment.to_ascii_lowercase();
-            AuthenticationPathSubject::ALL
-                .into_iter()
-                .any(|subject| subject.matches(&normalized))
-        })
+        self.pathname
+            .split('/')
+            .any(|segment| segment.parse::<AuthenticationPathSubject>().is_ok())
     }
 }
 

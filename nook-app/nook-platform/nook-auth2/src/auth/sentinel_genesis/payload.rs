@@ -1,41 +1,28 @@
 //! Shared admission of the optional wire discriminator without optional domain state.
-use super::PUBLIC_KEY_ANNOUNCEMENT_KIND;
+use super::SentinelAnnouncementKind;
 use crate::{MultiDeviceError, MultiDeviceResult};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-#[serde(from = "String")]
-enum SentinelDeclaredKind {
-    PublicKeyAnnouncement,
-    Unrecognized,
-}
-
-impl From<String> for SentinelDeclaredKind {
-    fn from(kind: String) -> Self {
-        match kind.as_str() {
-            PUBLIC_KEY_ANNOUNCEMENT_KIND => Self::PublicKeyAnnouncement,
-            _ => Self::Unrecognized,
-        }
-    }
+pub(super) struct SentinelPayloadHeader {
+    #[serde(default)]
+    kind: SentinelPayloadClassification,
 }
 
 #[derive(Default, Deserialize)]
-#[serde(untagged)]
-enum SentinelKindDeclaration {
-    Declared(SentinelDeclaredKind),
-    #[default]
-    Unspecified,
-}
-
-#[derive(Deserialize)]
-pub(super) struct SentinelPayloadHeader {
-    #[serde(default)]
-    kind: SentinelKindDeclaration,
-}
-
+#[serde(from = "SentinelAnnouncementKind")]
 pub(super) enum SentinelPayloadClassification {
     PublicKeyAnnouncement,
+    #[default]
     ParticipantResponseCandidate,
+}
+
+impl From<SentinelAnnouncementKind> for SentinelPayloadClassification {
+    fn from(kind: SentinelAnnouncementKind) -> Self {
+        match kind {
+            SentinelAnnouncementKind::PublicKeyAnnouncement => Self::PublicKeyAnnouncement,
+        }
+    }
 }
 
 impl SentinelPayloadHeader {
@@ -44,15 +31,7 @@ impl SentinelPayloadHeader {
     }
 
     pub(super) fn classification(self) -> SentinelPayloadClassification {
-        match self.kind {
-            SentinelKindDeclaration::Declared(SentinelDeclaredKind::PublicKeyAnnouncement) => {
-                SentinelPayloadClassification::PublicKeyAnnouncement
-            }
-            SentinelKindDeclaration::Declared(SentinelDeclaredKind::Unrecognized)
-            | SentinelKindDeclaration::Unspecified => {
-                SentinelPayloadClassification::ParticipantResponseCandidate
-            }
-        }
+        self.kind
     }
 }
 
@@ -61,18 +40,28 @@ mod tests {
     use super::{SentinelPayloadClassification, SentinelPayloadHeader};
 
     #[test]
-    fn discriminator_retains_wire_admission() -> anyhow::Result<()> {
-        for payload in [r#"{}"#, r#"{"kind":null}"#, r#"{"kind":"unknown"}"#] {
-            assert!(matches!(
-                SentinelPayloadHeader::parse(payload)?.classification(),
-                SentinelPayloadClassification::ParticipantResponseCandidate
-            ));
+    fn announcement_kind_is_exact_signed_text() -> anyhow::Result<()> {
+        let kind = super::SentinelAnnouncementKind::PublicKeyAnnouncement;
+        assert_eq!(serde_json::to_string(&kind)?, r#""publicKeyAnnouncement""#);
+        for invalid in [r#""unknown""#, "0", r#"{"publicKeyAnnouncement":null}"#] {
+            assert!(serde_json::from_str::<super::SentinelAnnouncementKind>(invalid).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn only_an_absent_discriminator_can_indicate_a_participant_response() -> anyhow::Result<()> {
+        assert!(matches!(
+            SentinelPayloadHeader::parse(r#"{}"#)?.classification(),
+            SentinelPayloadClassification::ParticipantResponseCandidate
+        ));
         assert!(matches!(
             SentinelPayloadHeader::parse(r#"{"kind":"publicKeyAnnouncement"}"#)?.classification(),
             SentinelPayloadClassification::PublicKeyAnnouncement
         ));
         for payload in [
+            r#"{"kind":null}"#,
+            r#"{"kind":"unknown"}"#,
             r#"{"kind":true}"#,
             r#"{"kind":1}"#,
             r#"{"kind":[]}"#,

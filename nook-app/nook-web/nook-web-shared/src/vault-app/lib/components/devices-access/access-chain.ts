@@ -14,8 +14,8 @@ type DeviceProtectionLabelRequest = {
   readonly protection: DeviceAccessProtectionKind;
 };
 
-type IdentityStateLabelRequest = {
-  readonly state: DeviceAccessIdentityState;
+type KeyringStateLabelRequest = {
+  readonly state: DeviceAccessKeyringState;
 };
 
 type AccessChainStageLabelRequest = {
@@ -77,7 +77,7 @@ type VaultAccessNodeTitleRequest = {
 import { I18N_KEYS } from "../../../../generated/i18n-keys";
 
 import {
-  DeviceAccessIdentityState,
+  DeviceAccessKeyringState,
   DeviceAccessProtectionKind,
 } from "$app-wasm";
 
@@ -161,7 +161,7 @@ export class AccessChainPresentation {
     }
     return value.kind === DashboardTimestampKind.NotYetObserved
       ? vault.t(I18N_KEYS.DevicesAccessNotUsedYet)
-      : vault.t(I18N_KEYS.DevicesAccessUnknownLegacy);
+      : vault.t(I18N_KEYS.DevicesAccessUnknown);
   }
 
   protectionLabel({ protection }: DeviceProtectionLabelRequest): string {
@@ -175,18 +175,15 @@ export class AccessChainPresentation {
     if (protection === DeviceAccessProtectionKind.CompanionSession) {
       return vault.t(I18N_KEYS.DevicesAccessCompanionSession);
     }
-    if (protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      return vault.t(I18N_KEYS.DevicesAccessPinOrPassphrase);
-    }
     return vault.t(I18N_KEYS.DevicesAccessNotPrepared);
   }
 
-  identityStateLabel({ state }: IdentityStateLabelRequest): string {
+  keyringStateLabel({ state }: KeyringStateLabelRequest): string {
     const vault = this.vault;
-    if (state === DeviceAccessIdentityState.Unlocked) {
+    if (state === DeviceAccessKeyringState.Unlocked) {
       return vault.t(I18N_KEYS.DevicesAccessIdentityUnlocked);
     }
-    return state === DeviceAccessIdentityState.Locked
+    return state === DeviceAccessKeyringState.Locked
       ? vault.t(I18N_KEYS.DevicesAccessIdentityLocked)
       : vault.t(I18N_KEYS.DevicesAccessIdentityMissing);
   }
@@ -198,9 +195,6 @@ export class AccessChainPresentation {
     }
     if (stage === AccessChainStage.Vaults) {
       return vault.t(I18N_KEYS.DevicesAccessStageVaults);
-    }
-    if (protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      return vault.t(I18N_KEYS.DevicesAccessStagePin);
     }
     if (protection === DeviceAccessProtectionKind.CompanionSession) {
       return vault.t(I18N_KEYS.DevicesAccessStageSession);
@@ -227,9 +221,6 @@ export class AccessChainPresentation {
     }
     if (stage === AccessChainStage.Vaults) {
       return vault.t(I18N_KEYS.DevicesAccessVaultRelationships);
-    }
-    if (protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      return vault.t(I18N_KEYS.DevicesAccessPinNodeTitle);
     }
     const protectionLabelArgs: Parameters<
       AccessChainPresentation["protectionLabel"]
@@ -264,9 +255,6 @@ export class AccessChainPresentation {
     }
     if (stage === AccessChainStage.Vaults) {
       return vault.t(I18N_KEYS.DevicesAccessVaultRelationshipsDesc);
-    }
-    if (protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      return vault.t(I18N_KEYS.DevicesAccessPinPanelDesc);
     }
     return protection === DeviceAccessProtectionKind.CompanionSession
       ? vault.t(I18N_KEYS.DevicesAccessThisBrowserCompanionDesc)
@@ -304,9 +292,6 @@ export class AccessChainPresentation {
     passkeyName,
   }: UnlockNodeTitleRequest): string {
     const vault = this.vault;
-    if (protection === DeviceAccessProtectionKind.PinOrPassphrase) {
-      return vault.t(I18N_KEYS.DevicesAccessPinNodeTitle);
-    }
     if (protection === DeviceAccessProtectionKind.CompanionSession) {
       return vault.t(I18N_KEYS.DevicesAccessSessionNodeTitle);
     }

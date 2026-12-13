@@ -68,11 +68,11 @@ pub enum InviteRefusal {
     AlreadyUsed,
     /// The joining account cannot see the shared keyring at the provider.
     KeyringNotVisible,
-    /// The identity log at the provider does not hold the issued invite yet.
+    /// The keyring log at the provider does not hold the issued invite yet.
     NotPublished,
-    /// The identity log rejected, or did not keep, this device's join.
+    /// The keyring log rejected, or did not keep, this device's join.
     NotAccepted,
-    /// The identity log revoked this installation.
+    /// The keyring log revoked this installation.
     InstallationRemoved,
     /// This browser's app key already holds another keyring, and one passkey
     /// holds one keyring.
@@ -153,7 +153,7 @@ impl From<&ProtonPassImportError> for ProtonPassImportRefusal {
             ProtonPassImportError::UnsupportedEncryption => Self::UnsupportedEncryption,
             ProtonPassImportError::MissingDataFile => Self::MissingDataFile,
             ProtonPassImportError::InvalidExport(_) => Self::InvalidExport,
-            ProtonPassImportError::InvalidData(_) => Self::InvalidData,
+            ProtonPassImportError::InvalidData => Self::InvalidData,
         }
     }
 }
@@ -246,7 +246,6 @@ impl From<&PasskeyAuthenticatorError> for NookFailure {
 
 #[cfg(test)]
 mod tests {
-    use serde::de::Error as _;
     use strum::IntoEnumIterator;
 
     use super::*;
@@ -311,9 +310,7 @@ mod tests {
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidData(serde_json::Error::custom(
-                    "parser detail",
-                ))),
+                NookFailure::from(&Proton::InvalidData),
                 keys::PasswordImportKey::InvalidExport,
             ),
         ] {
@@ -343,7 +340,7 @@ mod tests {
         use PasskeyRefusal as Refused;
         for (error, refusal) in [
             (
-                Authenticator::InvalidRequest("rp id"),
+                Authenticator::InvalidRequest(crate::PasskeyRequestField::RelyingPartyPublicSuffix),
                 Refused::InvalidRequest,
             ),
             (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),

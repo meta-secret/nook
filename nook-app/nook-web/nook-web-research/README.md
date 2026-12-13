@@ -45,13 +45,14 @@ different layout or visual direction.
 - **`vault`** — standalone Sentinel vault genesis UI directions.
 - **`keys-management`** — Frozen-era Devices & access studies of passkeys,
   device keys, and vaults. These sketches remain useful for possession and
-  evidence interactions, but they do not define the virtual-identity model.
-- **`identity-management`** — the current research direction: virtual
-  identities keep installation keys and receive independent vault grants.
-- **`identity-onboarding`** — identity setup before vaults: create or use a
+  evidence interactions, but they do not define the virtual-keyring model.
+- **`identity-management`** — the `keyring-management` sketches show
+  keyrings with member apps and independent vault grants.
+- **`identity-onboarding`** — the `keyring-onboarding` sketches start
+  with keyring setup before vaults. Create or use a
   passkey, connect Google Drive, and Nook reads its folder. A passkey that is
   a member continues and syncs events; otherwise it sends a join request, or
-  a new named identity is created there. Passkeys and Drive are
+  a new named keyring is created there. Passkeys and Drive are
   simulated.
 - **`inspiration`** — sketches frozen for an interaction or visual idea rather
   than as candidates. Borrow from them; do not iterate on them. They may read
@@ -70,5 +71,5 @@ one vault, or one route, at a time.
 
 The retired passkey-as-identity direction is no longer an active catalog
 candidate. Its useful handoff interaction remains frozen under Inspiration;
-the current identity-management sketches keep passkeys, device keys, virtual
-identities, and vault grants as distinct objects.
+the current keyring-management sketches keep passkeys, device keys, virtual
+keyrings, and vault grants as distinct objects.

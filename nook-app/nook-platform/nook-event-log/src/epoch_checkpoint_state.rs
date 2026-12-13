@@ -5,45 +5,59 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use nook_auth2::StoredSecretRecord;
-use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
 
-/// Checkpoint metadata replacement. Omitted legacy fields retain the previous
-/// metadata, while an explicit empty array clears every metadata record.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Vec<StoredSecretRecord>")]
-pub enum EpochMetadataState {
-    #[default]
-    LegacyRetain,
-    Replace(Vec<StoredSecretRecord>),
+/// The complete replacement metadata for an epoch. An empty list clears the set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EpochMetadataStateV2(Vec<StoredSecretRecord>);
+
+pub type EpochMetadataState = Current<EpochMetadataStateVersions>;
+
+impl Versioned for EpochMetadataStateV2 {
+    type Family = EpochMetadataStateVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl EpochMetadataState {
-    pub(crate) fn is_legacy_retain(&self) -> bool {
-        matches!(self, Self::LegacyRetain)
-    }
+pub enum EpochMetadataStateVersions {
+    V2(EpochMetadataStateV2),
 }
 
-impl From<Vec<StoredSecretRecord>> for EpochMetadataState {
-    fn from(values: Vec<StoredSecretRecord>) -> Self {
-        Self::Replace(values)
-    }
-}
+impl VersionFamily for EpochMetadataStateVersions {
+    const ID: ObjectId = ObjectId::EpochMetadataState;
+    type Current = EpochMetadataStateV2;
 
-impl EpochMetadataState {
-    pub(crate) fn serialize_epoch_metadata_state<S>(
-        state: &EpochMetadataState,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match state {
-            EpochMetadataState::Replace(records) => records.serialize(serializer),
-            EpochMetadataState::LegacyRetain => Err(S::Error::custom(
-                "legacy checkpoint metadata state must be omitted",
-            )),
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V2(value) => VersionedObject::version_of(value),
         }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V2(metadata) = self;
+        EpochMetadataStateV2(
+            metadata
+                .0
+                .into_iter()
+                .map(StoredSecretRecord::curr)
+                .collect(),
+        )
+    }
+}
+
+impl EpochMetadataStateV2 {
+    #[must_use]
+    pub fn records(&self) -> &[StoredSecretRecord] {
+        &self.0
+    }
+}
+
+impl From<Vec<StoredSecretRecord>> for EpochMetadataStateV2 {
+    fn from(values: Vec<StoredSecretRecord>) -> Self {
+        Self(values)
     }
 }

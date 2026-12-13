@@ -1,9 +1,6 @@
 import { ok, err } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
-import {
-  cloudKitRuntime,
-  cloudKitAuthTokenStore,
-} from '$lib/auth/icloud/cloudkit-runtime'
+import { cloudKitRuntime } from '$lib/auth/icloud/cloudkit-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ICloudAccountNameKind,
@@ -46,7 +43,7 @@ describe('icloud-oauth', () => {
 
   describe('shared CloudKit target', () => {
     beforeEach(() => {
-      iCloudOAuthSession.resetICloudAuthStateForTests()
+      iCloudOAuthSession.releaseICloudSignIn()
       sessionStorage.clear()
       vi.stubGlobal('CloudKit', {
         configure: vi.fn(),
@@ -55,13 +52,53 @@ describe('icloud-oauth', () => {
     })
 
     afterEach(() => {
+      iCloudOAuthSession.releaseICloudSignIn()
       vi.unstubAllGlobals()
       vi.restoreAllMocks()
       sessionStorage.clear()
     })
 
+    it('limits the in-memory token to the active Apple control and its container', async () => {
+      const setUpAuth = ICloudOAuthTestFixture.resolvedSignedOutIdentity()
+      const container: Parameters<
+        typeof ICloudOAuthTestFixture.useContainer
+      >[0] = { setUpAuth, whenUserSignsIn: vi.fn() }
+      ICloudOAuthTestFixture.useContainer(container)
+      await iCloudOAuthSession.prepareICloudSignInControl()
+      cloudKitRuntime.handoff.putToken(ICLOUD_CONTAINER_ID, ' accepted ')
+      cloudKitRuntime.handoff.putToken('other', 'foreign')
+      expect(cloudKitRuntime.handoff.getToken(ICLOUD_CONTAINER_ID)).toBe(
+        'accepted',
+      )
+      expect(cloudKitRuntime.handoff.getToken('other')).not.toEqual(
+        expect.any(String),
+      )
+      expect(sessionStorage.length).toBe(0)
+      cloudKitRuntime.handoff.putToken(ICLOUD_CONTAINER_ID, '')
+      expect(iCloudOAuthSession.enrollmentTokenCurrent('accepted')).toBe(false)
+      cloudKitRuntime.handoff.putToken(ICLOUD_CONTAINER_ID, 'replacement')
+      iCloudOAuthSession.releaseICloudSignIn()
+      expect(iCloudOAuthSession.enrollmentTokenCurrent('replacement')).toBe(
+        false,
+      )
+    })
+
+    it('stops consulting the provider cookie when the enrollment control closes', async () => {
+      const setUpAuth = ICloudOAuthTestFixture.resolvedSignedOutIdentity()
+      const container: Parameters<
+        typeof ICloudOAuthTestFixture.useContainer
+      >[0] = { setUpAuth, whenUserSignsIn: vi.fn() }
+      ICloudOAuthTestFixture.useContainer(container)
+      vi.spyOn(document, 'cookie', 'get').mockReturnValue(
+        'ckWebAuthToken=apple',
+      )
+      await iCloudOAuthSession.prepareICloudSignInControl()
+      expect(iCloudOAuthSession.enrollmentTokenCurrent('apple')).toBe(true)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(iCloudOAuthSession.enrollmentTokenCurrent('apple')).toBe(false)
+    })
+
     it('reads the authenticated recipient email and refuses an unverified display name', async () => {
-      cloudKitAuthTokenStore.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
       const fetchCurrentUserIdentity = vi
         .fn()
         .mockResolvedValueOnce({
@@ -77,6 +114,8 @@ describe('icloud-oauth', () => {
         whenUserSignsIn: vi.fn(),
         fetchCurrentUserIdentity,
       })
+      await iCloudOAuthSession.prepareICloudSignInControl()
+      cloudKitRuntime.handoff.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
       expect(
         (await iCloudOAuthSession.currentEnrollmentAccess())._unsafeUnwrap()
           .account,
@@ -88,7 +127,6 @@ describe('icloud-oauth', () => {
     })
 
     it('does not accept a shared zone after the receiving flow was cancelled during preview', async () => {
-      cloudKitAuthTokenStore.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
       let active = true
       const acceptShares = vi.fn()
       const fetchRecordInfos = vi.fn().mockImplementation(async () => {
@@ -104,6 +142,8 @@ describe('icloud-oauth', () => {
         acceptShares,
         fetchRecordInfos,
       })
+      await iCloudOAuthSession.prepareICloudSignInControl()
+      cloudKitRuntime.handoff.putToken(ICLOUD_CONTAINER_ID, 'receiver-access')
       const result = await iCloudOAuthSession.acceptICloudSharedVault({
         shareReference: 'share-guid',
         token: 'receiver-access',
@@ -437,24 +477,5 @@ describe('icloud-oauth', () => {
       )
       expect(acceptShares).not.toHaveBeenCalled()
     })
-  })
-})
-
-describe('CloudKit token transport decoding', () => {
-  it('normalizes the strongly typed SDK token before persistence', () => {
-    cloudKitAuthTokenStore.putToken(ICLOUD_CONTAINER_ID, ' accepted ')
-    expect(cloudKitAuthTokenStore.getToken(ICLOUD_CONTAINER_ID)).toBe(
-      'accepted',
-    )
-    expect(
-      sessionStorage.getItem('nook.icloud.webAuthToken.' + ICLOUD_CONTAINER_ID),
-    ).toBe(JSON.stringify('accepted'))
-  })
-  it('rejects malformed persisted JSON', () => {
-    sessionStorage.setItem(
-      'nook.icloud.webAuthToken.' + ICLOUD_CONTAINER_ID,
-      '{',
-    )
-    expect(cloudKitAuthTokenStore.getToken(ICLOUD_CONTAINER_ID)).toEqual(void 0)
   })
 })

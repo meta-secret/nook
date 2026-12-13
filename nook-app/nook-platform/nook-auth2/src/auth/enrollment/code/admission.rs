@@ -5,11 +5,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::EnrollmentKeyDerivation;
-use super::{ENROLLMENT_CIPHER, ENROLLMENT_KDF, IV_LEN};
+use super::{EnrollmentKeyDerivation, IV_LEN};
 use crate::auth::enrollment::{
-    DecryptedEnrollmentPayload, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
-    EnrollmentProviderPayload,
+    DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
+    EnrollmentKdf, EnrollmentProviderPayload,
 };
 use crate::errors::{EnrollmentError, EnrollmentResult};
 use aes_gcm::{
@@ -113,7 +112,8 @@ impl CheckedEnrollmentEnvelope {
             iterations: envelope.iterations,
         }
         .derive();
-        let cipher = Aes256Gcm::new(&Array(key));
+        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
         // The payload holds vault DEKs and the invite seed: wipe it once parsed.
         let plaintext = zeroize::Zeroizing::new(
             cipher
@@ -124,18 +124,18 @@ impl CheckedEnrollmentEnvelope {
             serde_json::from_slice(&plaintext).map_err(|_| EnrollmentError::WrongPassword)?;
         let EnrollmentProviderPayload {
             providers,
-            identity,
+            keyring,
             invite,
         } = provider_payload;
         providers.validate()?;
-        if identity.check().is_err() {
+        if keyring.check().is_err() {
             return Err(EnrollmentError::WrongPassword);
         }
         invite.check()?;
 
         Ok(DecryptedEnrollmentPayload {
             providers,
-            identity,
+            keyring,
             invite,
             entry_id: envelope.entry_id,
             issued_at: envelope.issued_at,
@@ -143,8 +143,11 @@ impl CheckedEnrollmentEnvelope {
     }
 
     fn validate(envelope: &EnrollmentCodeEnvelope) -> EnrollmentResult<()> {
-        if envelope.kdf != ENROLLMENT_KDF || envelope.cipher != ENROLLMENT_CIPHER {
-            return Err(EnrollmentError::UnsupportedEncryptionParameters);
+        match (envelope.kdf, envelope.cipher) {
+            (EnrollmentKdf::Pbkdf2Sha256, EnrollmentCipher::AesGcm256) => {}
+            (EnrollmentKdf::Unsupported, _) | (_, EnrollmentCipher::Unsupported) => {
+                return Err(EnrollmentError::UnsupportedEncryptionParameters);
+            }
         }
         if u32::from(envelope.iterations) == 0 {
             return Err(EnrollmentError::MissingKdfParameters);
@@ -172,7 +175,10 @@ impl CheckedEnrollmentEnvelope {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckedEnrollmentEnvelope, EnrollmentCodeEnvelope, EnrollmentEntryLabel};
+    use super::{
+        CheckedEnrollmentEnvelope, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
+        EnrollmentKdf,
+    };
     use crate::errors::EnrollmentError;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use std::mem;
@@ -188,10 +194,10 @@ mod tests {
                 entry_id: "entry-1".to_owned(),
                 entry_label: EnrollmentEntryLabel::Unlabeled,
                 issued_at: "2026-06-23T12:00:00Z".to_owned(),
-                kdf: "pbkdf2-sha256".to_owned(),
+                kdf: EnrollmentKdf::Pbkdf2Sha256,
                 iterations: 1.into(),
                 salt: "AA".to_owned(),
-                cipher: "aes-gcm-256".to_owned(),
+                cipher: EnrollmentCipher::AesGcm256,
                 iv: "AA".to_owned(),
                 ct: "AA".to_owned(),
             }
@@ -219,7 +225,6 @@ mod tests {
     #[test]
     fn structural_errors_precede_empty_password_in_existing_order() -> anyhow::Result<()> {
         let mut wire = EnrollmentCodeEnvelope::admission_fixture();
-        wire.kdf = "unsupported".to_owned();
         wire.iterations = 0.into();
         wire.entry_id.clear();
         wire.entry_label = EnrollmentEntryLabel::Labeled(String::new());
@@ -227,17 +232,19 @@ mod tests {
         wire.iv.clear();
         wire.ct.clear();
         wire.issued_at.clear();
-        wire.expect_decryption_error(&EnrollmentDecryptionRejection {
-            password: " ",
-            expected: &EnrollmentError::UnsupportedEncryptionParameters,
-        })?;
-        wire.kdf = "pbkdf2-sha256".to_owned();
-        wire.cipher = "unsupported".to_owned();
-        wire.expect_decryption_error(&EnrollmentDecryptionRejection {
-            password: " ",
-            expected: &EnrollmentError::UnsupportedEncryptionParameters,
-        })?;
-        wire.cipher = "aes-gcm-256".to_owned();
+        for field in ["kdf", "cipher"] {
+            let mut invalid = serde_json::to_value(&wire)?;
+            *invalid
+                .get_mut(field)
+                .ok_or_else(|| anyhow::anyhow!("missing parameter"))? = "unsupported".into();
+            let code = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&invalid)?);
+            assert!(matches!(
+                CheckedEnrollmentEnvelope::parse(&code),
+                Err(EnrollmentError::UnsupportedEncryptionParameters)
+            ));
+            let unchecked: EnrollmentCodeEnvelope = serde_json::from_value(invalid)?;
+            assert!(serde_json::to_string(&unchecked).is_err());
+        }
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
             expected: &EnrollmentError::MissingKdfParameters,

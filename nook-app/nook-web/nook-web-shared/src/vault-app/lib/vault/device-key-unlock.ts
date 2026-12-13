@@ -4,7 +4,7 @@ import { DeviceProtectionStatus } from "$app-wasm";
 export enum DeviceKeyUnlockPresentation {
   /** The page-level sheet: setting up a key, restoring, or joining. */
   Sheet = "sheet",
-  /** An identity card: the vault's panel shows the unlock, its failure, and
+  /** A keyring card: the vault's panel shows the unlock, its failure, and
    * this browser's key recovery. */
   Card = "card",
 }
@@ -13,20 +13,9 @@ export type VaultUnlockRequest = {
   readonly presentation: DeviceKeyUnlockPresentation;
 };
 
-/** A fresh browser can use an existing passkey or register one. */
-export function offersFirstRunPasskeyChoices(
-  status: DeviceProtectionStatus,
-): boolean {
-  return status === DeviceProtectionStatus.Missing;
-}
-
 /** This browser has no protected device key to unlock yet; one is set up. */
 export function deviceKeySetupNeeded(status: DeviceProtectionStatus): boolean {
-  return (
-    status === DeviceProtectionStatus.Missing ||
-    status === DeviceProtectionStatus.Plaintext ||
-    status === DeviceProtectionStatus.PinSetup
-  );
+  return status === DeviceProtectionStatus.Missing;
 }
 
 export type DeviceKeySheetRequest = {

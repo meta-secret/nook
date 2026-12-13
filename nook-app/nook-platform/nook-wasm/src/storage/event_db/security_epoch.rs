@@ -115,6 +115,7 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EventAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         let (ids, local) = TransactionEvents {
             store: &transaction.events,
@@ -139,6 +140,8 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EpochPairAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request.trigger.validate_storage()?;
+        request.checkpoint.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
         let (ids, local) = TransactionEvents {
             store: &transaction.events,
@@ -196,6 +199,7 @@ impl<'a> VaultEventPersistence<'a> {
             }
         }?;
         let graph = local.load_graph(store_id)?;
+        RemoteEventUnion::validate_imported(&graph, &imported)?;
         if !nook_core::VaultProjection::from_graph(&graph, store_id)?
             .security_conflicts
             .is_empty()
@@ -354,9 +358,8 @@ impl PreparedRemoteUnion<'_> {
 mod browser {
     use super::*;
     use nook_core::{
-        DeviceId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, Sha256Hex,
-        SigningIdentity, StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
-        VaultOperation,
+        AppId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, Sha256Hex, SigningIdentity,
+        StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
     };
     use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -421,7 +424,7 @@ mod browser {
                     created_at: created_at.clone(),
                     key_epoch: genesis.event.id()?,
                     operations: vec![VaultOperation::DeviceRevoked {
-                        device_id: DeviceId::parse("0123456789abcdef")?,
+                        device_id: AppId::parse("0123456789abcdef")?,
                     }],
                 },
                 signing.signing_key(),
@@ -439,7 +442,7 @@ mod browser {
                         vault_name: nook_core::EpochVaultName::Unnamed,
                         secrets: Vec::new(),
                         members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
-                        rotated_meta_records: EpochMetadataState::Replace(Vec::new()),
+                        rotated_meta_records: EpochMetadataState::from(Vec::new()),
                     }],
                 },
                 signing.signing_key(),

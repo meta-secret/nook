@@ -7,16 +7,17 @@
 
 //! Typed boundary for passkey account-list session responses.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebsitePasskeyAccountWire {
-    credential_id: String,
-    user_name: String,
-    user_display_name: String,
+    credential_id: Zeroizing<String>,
+    user_name: Zeroizing<String>,
+    user_display_name: Zeroizing<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,9 +30,12 @@ pub struct WebsitePasskeyAccountListWire {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct WebsitePasskeyAccount {
-    pub credential_id: String,
-    pub user_name: String,
-    pub user_display_name: String,
+    #[tsify(type = "string")]
+    pub credential_id: Zeroizing<String>,
+    #[tsify(type = "string")]
+    pub user_name: Zeroizing<String>,
+    #[tsify(type = "string")]
+    pub user_display_name: Zeroizing<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
@@ -56,18 +60,23 @@ impl WebsitePasskeyAccountList {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum WebsitePasskeyAccountListKind {
     Ready,
     Invalid,
 }
 
-impl Serialize for WebsitePasskeyAccountListKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<WebsitePasskeyAccountListKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the website passkey account list response tag for JavaScript"
+        )
+    )]
+    fn from(value: WebsitePasskeyAccountListKind) -> Self {
+        value as u8
     }
 }
 

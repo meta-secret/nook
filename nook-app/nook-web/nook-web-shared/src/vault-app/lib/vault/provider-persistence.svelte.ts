@@ -1,7 +1,7 @@
 /**
  * Saving the sync provider being set up: the save policy in Rust decides the
- * rows, then they are kept for the identity in use, or for an identity just
- * added beside it under that identity's own key.
+ * rows, then they are kept for the keyring in use, or for a keyring just
+ * added beside it under that keyring's own key.
  */
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
 import {
@@ -70,8 +70,8 @@ type SelectedProviderSave = InvitedSave & {
   readonly newMountId?: string;
 };
 
-type AddedIdentityProviderSave = {
-  readonly identityId: string;
+type AddedKeyringProviderSave = {
+  readonly keyringId: string;
   readonly selection?: SelectedProviderSave;
 };
 
@@ -165,13 +165,13 @@ export class ProviderPersistenceActions {
     }
   }
 
-  /** Save the provider being set up for an identity added beside the one
-   * in use, under that identity's own key here: the sign-in that found it
-   * serves it too. The identity in use and its providers stay as they are. */
-  async saveProviderForAddedIdentity({
-    identityId,
+  /** Save the provider being set up for a keyring added beside the one
+   * in use, under that keyring's own key here: the sign-in that found it
+   * serves it too. The keyring in use and its providers stay as they are. */
+  async saveProviderForAddedKeyring({
+    keyringId,
     selection,
-  }: AddedIdentityProviderSave): Promise<
+  }: AddedKeyringProviderSave): Promise<
     Result<ProviderSaveOutcome, StorageOperationFailure>
   > {
     const state = this.state;
@@ -196,10 +196,7 @@ export class ProviderPersistenceActions {
         const manager = state.admitManager();
         if (manager.isErr()) return storageErr(manager.error);
         try {
-          await manager.value.save_added_identity_providers(
-            identityId,
-            snapshot,
-          );
+          await manager.value.save_added_keyring_providers(keyringId, snapshot);
           return storageOk(ProviderSaveOutcome.Saved);
         } catch (failure) {
           return storageErr(new NativeVaultStorageFailure(failure));

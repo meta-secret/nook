@@ -31,8 +31,8 @@ async fn device_protection_projection_and_material_guards_fail_closed()
             .is_ok()
     );
 
-    let identity = nook_core::DeviceIdentity::generate()?;
-    manager.device.identity_private_key = identity.secret_string().into_inner();
+    let identity = nook_core::AppKey::generate()?;
+    manager.device.identity_private_key = identity.secret_string().into_inner().into();
     assert_eq!(
         manager.device_protection_status().await?,
         nook_core::DeviceProtectionStatus::Unlocked
@@ -64,12 +64,6 @@ async fn device_protection_projection_and_material_guards_fail_closed()
             .is_err()
     );
     assert!(manager.unlock_device_identity(vec![]).await.is_err());
-    assert!(
-        manager
-            .unlock_pin_device_identity("wrong pin".to_owned())
-            .await
-            .is_err()
-    );
     assert!(manager.passkey_unlock_options().await.is_err());
 
     let app_key = nook_core::AppKey::generate()?;
@@ -88,16 +82,15 @@ async fn device_protection_projection_and_material_guards_fail_closed()
 }
 
 #[wasm_bindgen_test]
-async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), crate::NookRejection> {
+async fn wrapped_passkey_roundtrip_restores_identity() -> Result<(), crate::NookRejection> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
 
-    manager
-        .finish_pin_device_protection("coverage-pin".to_owned())
-        .await?;
+    manager.protect_passkey_fixture().await?;
+    let protected_id = manager.device_id();
     assert_eq!(
         manager.device_protection_device_mode().await?,
-        DeviceProtectionDeviceModeState::Pin
+        DeviceProtectionDeviceModeState::AntiHacker
     );
     assert_eq!(
         manager.device_protection_status().await?,
@@ -107,24 +100,23 @@ async fn pin_device_protection_roundtrip_restores_identity() -> Result<(), crate
     manager.lock_device_identity();
     assert_eq!(
         manager.device_protection_status().await?,
-        DeviceProtectionStatus::Pin
+        DeviceProtectionStatus::Passkey
     );
     assert!(manager.begin_device_protection().await.is_err());
 
-    manager
-        .unlock_pin_device_identity("coverage-pin".to_owned())
-        .await?;
+    manager.unlock_passkey_fixture().await?;
+    assert_eq!(manager.device_id(), protected_id);
     assert_eq!(
         manager.device_protection_status().await?,
         DeviceProtectionStatus::Unlocked
     );
     manager.lock_device_identity();
-    assert!(
-        manager
-            .unlock_pin_device_identity("wrong coverage pin".to_owned())
-            .await
-            .is_err()
+    assert!(manager.unlock_device_identity(vec![42; 32]).await.is_err());
+    assert_eq!(
+        manager.device_protection_status().await?,
+        DeviceProtectionStatus::Passkey
     );
+    assert!(manager.ensure_signing_identity().await.is_err());
 
     manager.delete_local_browser_data().await?;
     Ok(())

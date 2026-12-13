@@ -28,8 +28,9 @@ material are derived projection, interchange, or migration context. See
   - **What it is:** App-key-sealed connection state in IndexedDB
   - **Persists when locked?:** Yes — sealed credentials only
 - **Local app key**
-  - **What it is:** Identity-owned wrapped hybrid age key in `local_identity_keyring_v1`
-  - **Persists when locked?:** Ciphertext persists; plaintext does not
+  - **What it is:** The app's hybrid age key, derived or unwrapped by passkey
+  - **Persists when locked?:** Only derivation metadata or the wrapped key
+    remains in `local_identity_keyring_v1`.
 - **Unlocked session**
   - **What it is:** Vault keys + encrypted records in WASM; metadata page plus explicitly revealed records in Svelte
   - **Persists when locked?:** **No** — cleared on Lock
@@ -46,7 +47,7 @@ concepts:
 - device identities;
 - `auth:` envelopes;
 - member roster encryption;
-- passkey-PRF/PIN wrapping; and
+- passkey-PRF derivation and wrapping; and
 - vault key resolution.
 
 Sync providers remain separate replica credentials. They do not define how a
@@ -120,9 +121,10 @@ It never deletes:
 **Kept on disk**
 
 - `nook_db` vault blobs + registry
-- `nook_db.device_identity_wrapped`
-- WebAuthn credential in the platform authenticator, or PIN fallback for PRF-missing platforms
-- `nook_auth` sync provider list + tokens
+- `local_identity_keyring_v1` in `nook_db`, including each entry's
+  `wrappedAppKey` and sealed signer
+- WebAuthn credential in the platform authenticator
+- `nook_auth` sync provider list and sealed credentials
 
 **Refresh:** `sessionStorage` flag `nook_vault_session_locked` blocks `shouldAutoUnlock()` until the user unlocks again (`markVaultUnlocked()` clears the flag). Device-key vaults still auto-unlock on reload when the user did **not** lock.
 
@@ -140,12 +142,12 @@ It never deletes:
   - On success, restore identity in WASM memory and continue the same unlock
     action automatically.
   - Keep `DeviceProtectionGate` in `PasskeyAuthOverlay` as the interactive
-    surface for PIN input, missing identity/passkey recovery, and failed or
+    surface for passkey recovery and failed or
     cancelled passkey attempts.
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
-  - Explain that vault selection, vault creation, or identity recovery follows.
-  - Choose device protection mode only here.
+  - Explain that vault selection, vault creation, or keyring recovery follows.
+  - Require passkey PRF for setup, unlock and changes to protection.
   - Vault creation reuses that persisted choice and does not render another
     selector.
 - **Missing local passkey record:** Show **Authenticate** as the primary action.
@@ -156,9 +158,9 @@ It never deletes:
   - Never auto-create after failed or cancelled authentication. WebAuthn cannot
     reliably distinguish no matching passkey from cancellation, timeout, or
     authenticator refusal.
-- **Known passkey wrapper:** When `device_identity_wrapped` identifies passkey
-  protection, use the gate only for retry or recovery after failed direct
-  authorization.
+- **Known passkey protection:** When the selected local key store entry's
+  `wrappedAppKey` identifies passkey protection, use the gate only for
+  retry or recovery after failed direct authorization.
   - Show authorization only and never render passkey creation.
 - **Visual ownership:** When embedded in `PasskeyAuthOverlay`, let the overlay
   own the only visible border, radius, and elevation.
@@ -170,9 +172,9 @@ It never deletes:
 
 - **Multiple local vaults** → vault picker (`login-vault-picker`); unlock chosen vault.
 - **Single local vault** → unlock with device keys.
-- **No local vault yet** → create on device, or recover or join an identity
+- **No local vault yet** → create on device, or recover or join a keyring
   from a sync provider; its vaults come with it, as
-  [recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+  [recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
   states. Choosing Simple creates locally. Choosing Sentinel starts
   the pre-vault reverse-onboarding ceremony in
   [sentinel-genesis.md](sentinel-genesis.md).
@@ -186,9 +188,8 @@ It never deletes:
     also offers the explicit
     [Create a keyring](auth-providers.md#create-a-keyring-from-an-empty-drive-listing)
     action before device authorization.
-  - Each keyring's way in asks for this browser's key when it needs one:
-    its passkey, or the website's own passkey/PIN device gate. The website
-    never asks the extension for its key.
+  - Keyring recovery uses the website's passkey. The website never
+    asks the extension for its key.
   - A recovered or joined keyring keeps the provider and lands on the
     keyrings page; its vaults open from its card.
 - **Staged credential continuity:** Device authorization may reload sealed
@@ -212,19 +213,19 @@ It never deletes:
 ### Extension device session
 
 - **Session lifetime:** The extension has a separate, revocable device identity.
-  - After passkey or PIN authorization, keep it in WASM memory in an offscreen
+  - After passkey authorization, keep it in WASM memory in an offscreen
     document for 15 minutes.
   - Reopening the side panel or the authentication tab does not repeat the
     ceremony.
-- **Persistence boundary:** Never persist decrypted identity, PIN, or passkey
+- **Persistence boundary:** Never persist decrypted identity or passkey
   PRF output to `chrome.storage`.
   - Expiry or browser shutdown zeroizes the manager and requires authorization
     again.
 - **Separate apps:** The website and the extension are separate apps, each
-  with its own app key and passkey or PIN.
+  with its own app key and passkey.
   - Each app locks and unlocks on its own. A lock on one never locks the
     other.
-  - The website's **Unlock** asks only for the website's own passkey or PIN.
+  - The website's **Unlock** asks only for the website's own passkey.
     It never asks the extension for its key or waits on the extension.
 
 ---
@@ -236,7 +237,7 @@ It never deletes:
 - **Login gate**
   - **Behavior:** Vault picker when >1 vault: open / create new; provider recovery is the keyrings page's **Recover keyring**
 - **Sync providers**
-  - **Behavior:** Mount the identity; each replicates every vault of it in that vault's own namespace
+  - **Behavior:** Mount the keyring; each replicates every vault of it in that vault's own namespace
 - **Lock / switch**
   - **Behavior:** Clears session; vault chooser when multiple vaults exist
 
@@ -253,15 +254,15 @@ Vault projection caches use `vault:{store_id}`. Code: `nook-app/nook-platform/no
 - **Replicate this vault**
   - **Correct action:** Settings → Sync providers → Add GitHub / Drive
 - **Bring vaults kept elsewhere to this browser**
-  - **Correct action:** Keyrings page → **Recover keyring**; recover the identity with its passkey or a recovery passphrase, or ask to join it. Its vaults come with it
-- **Provider or folder holds several identities**
-  - **Correct action:** Nook lists the identities, each with its device and vault counts and one decision. See [provider-identity-decisions.md](provider-identity-decisions.md)
-- **Provider holds another identity**
+  - **Correct action:** Keyrings page → **Recover keyring**; recover the keyring with its passkey or a recovery passphrase, or ask to join it. Its vaults come with it
+- **Provider or folder holds several keyrings**
+  - **Correct action:** Nook lists the keyrings, each with its device and vault counts and one decision. See [provider-keyring-decisions.md](provider-keyring-decisions.md)
+- **Provider holds another keyring**
   - **Correct action:** Recover it or ask to join it; none of its vaults is imported or opened on its own
 
-A sync provider keeps identities, not vaults, as
-[recover a keyring from a sync provider](identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
-states. A second vault of the identity writes beside the first in its own
+A sync provider keeps keyrings, not vaults, as
+[recover a keyring from a sync provider](keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+states. A second vault of the keyring writes beside the first in its own
 namespace (`meta-secret-nook/{identity_id}/{store_id}/`); Nook never merges
 unrelated vaults. See [unified-vault.md](unified-vault.md).
 
@@ -272,9 +273,9 @@ unrelated vaults. See [unified-vault.md](unified-vault.md).
 - **Header Lock / Switch vault**
   - **Purpose:** End session; switch vault when multiple exist
 - **Login gate chooser**
-  - **Purpose:** Vault picker, create local vault, or recover an identity from a sync provider
+  - **Purpose:** Vault picker, create local vault, or recover a keyring from a sync provider
 - **Settings → Sync providers**
-  - **Purpose:** Manage the identity's mounts; one the open vault's mode cannot use is marked unavailable for it
+  - **Purpose:** Manage the keyring's mounts; one the open vault's mode cannot use is marked unavailable for it
 - **Settings → Delete local vault data**
   - **Purpose:** Remove every Nook vault and credential persisted by this browser; remote replicas remain
 
@@ -300,7 +301,7 @@ unrelated vaults. See [unified-vault.md](unified-vault.md).
 - Reveal and secret copy decrypt exactly one full record. Hide, action
   completion, page/search replacement, and lock free it.
 - The wrapped device key and encrypted blobs remain after lock. The plaintext
-  device identity is zeroized and requires passkey or PIN authorization again
+  device identity is zeroized and requires passkey authorization again
   depending on the stored wrapper.
 - Sync provider tokens in `nook_auth` remain after lock. They are storage
   credentials, not vault keys.

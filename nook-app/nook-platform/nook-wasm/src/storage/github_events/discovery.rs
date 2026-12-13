@@ -2,11 +2,14 @@
 //! changes use a pinned comparison. Only a cold start or an unprovable
 //! comparison needs a complete tree, always pinned to the observed SHA.
 mod checkpoint;
-pub(crate) use checkpoint::GitHubCheckpoint;
+pub(crate) use checkpoint::{GitHubCheckpoint, GitHubCheckpointVersions};
 mod compare;
 mod publication;
 
-use super::{GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead};
+use super::{
+    EntryKind, FileMode, GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead,
+    TreeConflict,
+};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 use crate::storage::provider_request::ProviderRequestExt;
@@ -97,8 +100,8 @@ struct Inventory {
 impl Inventory {
     fn empty(location: &EventLogLocation) -> Self {
         let placement = match location {
-            EventLogLocation::Identity(id) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(id.clone()))
+            EventLogLocation::Keyring(id) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(id.clone()))
             }
             EventLogLocation::Vault(_) => VaultPlacement::Unfiled,
         };
@@ -124,7 +127,7 @@ impl Inventory {
         let Some(id) = placed.event_id_from_path(&file.path) else {
             return Ok(());
         };
-        if !matches!(file.mode.as_str(), "100644" | "100755")
+        if !matches!(file.mode, FileMode::Regular | FileMode::Executable)
             || !matches!(file.kind, EntryKind::Blob)
             || file.path != placed.event_path(&id)
             || self.blobs.insert(id, file.sha).is_some()
@@ -195,8 +198,12 @@ impl Inventory {
 #[derive(Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(try_from = "String")]
 struct GitSha(String);
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid Git object ID")]
+struct InvalidGitObjectId;
+
 impl TryFrom<String> for GitSha {
-    type Error = &'static str;
+    type Error = InvalidGitObjectId;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.len() == 40
             && value
@@ -205,7 +212,7 @@ impl TryFrom<String> for GitSha {
         {
             Ok(Self(value))
         } else {
-            Err("Invalid Git object ID")
+            Err(InvalidGitObjectId)
         }
     }
 }
@@ -235,19 +242,11 @@ struct PinnedTree {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 struct File {
-    mode: String,
+    mode: FileMode,
     path: String,
     sha: GitSha,
     #[serde(rename = "type")]
     kind: EntryKind,
-}
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
-#[serde(rename_all = "lowercase")]
-enum EntryKind {
-    Blob,
-    Tree,
-    Commit,
 }
 
 enum DefaultBranch {
@@ -266,7 +265,7 @@ impl DefaultBranch {
             }
             StatusCode::CONFLICT
                 if serde_json::from_str::<GitHubTreeConflict>(text)
-                    .is_ok_and(|body| body.message == "Git Repository is empty.") =>
+                    .is_ok_and(|body| matches!(body.message, TreeConflict::EmptyRepository)) =>
             {
                 Ok(Self::Empty)
             }
@@ -464,7 +463,10 @@ mod tests {
             "a".repeat(39),
             "../".repeat(14),
         ] {
-            assert!(GitSha::try_from(invalid.clone()).is_err());
+            assert!(matches!(
+                GitSha::try_from(invalid.clone()),
+                Err(InvalidGitObjectId)
+            ));
             assert!(serde_json::from_str::<GitSha>(&serde_json::to_string(&invalid)?).is_err());
         }
         for body in ["[]", "[{}]", "not-json"] {
@@ -490,7 +492,7 @@ mod tests {
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
-        use nook_core::{IdentityId, StoreId};
+        use nook_core::{KeyringId, StoreId};
 
         struct Revision {
             sha: GitSha,
@@ -503,7 +505,7 @@ mod tests {
                 Ok(Self {
                     sha: GitSha("a".repeat(40)),
                     placed: PlacedNamespace::vault(
-                        IdentityId::parse("idn_abcdefghijk")?,
+                        KeyringId::parse("idn_abcdefghijk")?,
                         StoreId::parse("store_abcdefghijk")?,
                     ),
                     id: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
@@ -533,7 +535,7 @@ mod tests {
                         path: self.placed.event_path(&self.id),
                         kind: EntryKind::Blob,
                         sha: GitSha("f".repeat(40)),
-                        mode: "100644".to_owned(),
+                        mode: FileMode::Regular,
                     }],
                     truncated: false,
                 }
@@ -572,7 +574,7 @@ mod tests {
             let moved = Revision {
                 sha: GitSha("b".repeat(40)),
                 placed: PlacedNamespace::vault(
-                    IdentityId::parse("idn_zyxwvutsrqp")?,
+                    KeyringId::parse("idn_zyxwvutsrqp")?,
                     StoreId::parse("store_abcdefghijk")?,
                 ),
                 id: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
@@ -639,16 +641,16 @@ mod tests {
             let mut discovery = GitHubDiscovery::default();
             repository.discover(first.request(&mut discovery)).await?;
             other.discover(first.request(&mut discovery)).await?;
-            let identity = first.placed.identity().clone();
+            let keyring = first.placed.keyring().clone();
             let listing = other
                 .discover(GitHubDiscoveryRequest {
-                    location: &EventLogLocation::Identity(identity.clone()),
+                    location: &EventLogLocation::Keyring(keyring.clone()),
                     discovery: &mut discovery,
                 })
                 .await?;
             assert_eq!(
                 listing.placement,
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity))
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring))
             );
             assert!(listing.ids.is_empty());
             assert_eq!(stub.calls().len(), 6);
@@ -671,14 +673,14 @@ mod tests {
             mismatch.sha = GitSha("b".repeat(40));
             let mut ambiguous = first.tree();
             let other = PlacedNamespace::vault(
-                IdentityId::parse("idn_zyxwvutsrqp")?,
+                KeyringId::parse("idn_zyxwvutsrqp")?,
                 StoreId::parse("store_abcdefghijk")?,
             );
             ambiguous.tree.push(File {
                 path: other.event_path(&first.id),
                 kind: EntryKind::Blob,
                 sha: GitSha("f".repeat(40)),
-                mode: "100644".to_owned(),
+                mode: FileMode::Regular,
             });
             let stub = FetchStub::install(vec![
                 FetchRoute::failing("GET", "/commits?", 403),
@@ -722,7 +724,7 @@ mod tests {
         async fn empty_repository_does_not_hide_a_later_legacy_write() -> anyhow::Result<()> {
             let first = Revision::original()?;
             let empty = GitHubTreeConflict {
-                message: "Git Repository is empty.".to_owned(),
+                message: TreeConflict::EmptyRepository,
             };
             let stub = FetchStub::install(vec![
                 FetchRoute {

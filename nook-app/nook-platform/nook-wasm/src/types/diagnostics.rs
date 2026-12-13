@@ -4,19 +4,19 @@ use super::NookError;
 use nook_core::DiagnosticEpoch;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// How far an identity is protected against loss.
+/// How far a keyring is protected against loss.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NookIdentityHealthStage {
+pub enum NookKeyringHealthStage {
     LocalOnly,
     CopyKept,
     MultiDevice,
 }
 
-/// The one step that protects the identity most right now.
+/// The one step that protects the keyring most right now.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NookIdentityNextStep {
+pub enum NookKeyringNextStep {
     AddSyncProvider,
     AddCloudProvider,
     AddDevice,
@@ -25,10 +25,10 @@ pub enum NookIdentityNextStep {
     Done,
 }
 
-/// How firmly the next step is asked for outside identity management.
+/// How firmly the next step is asked for outside keyring management.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NookIdentityNudge {
+pub enum NookKeyringNudge {
     Quiet,
     Suggest,
     Urge,
@@ -37,7 +37,7 @@ pub enum NookIdentityNudge {
 /// One checklist task: the two protections, then the browser extension.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NookIdentityProtectionTask {
+pub enum NookKeyringProtectionTask {
     CopyOutsideBrowser,
     SecondDevice,
     BrowserExtension,
@@ -63,8 +63,8 @@ impl NookBrowserExtensionInstallation {
     }
 }
 
-/// Whether a browser extension on this device has joined the identity, as
-/// the identity snapshot reports it.
+/// Whether a browser extension on this device has joined the keyring, as
+/// the keyring snapshot reports it.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NookBrowserExtensionMembership {
@@ -84,7 +84,7 @@ impl NookBrowserExtensionMembership {
 /// Where one protection task stands.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NookIdentityProtectionTaskState {
+pub enum NookKeyringProtectionTaskState {
     Done,
     Open,
     /// Waits for an earlier task.
@@ -94,32 +94,32 @@ pub enum NookIdentityProtectionTaskState {
 /// One row of the protection checklist, assessed by `nook-core`.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
-pub struct NookIdentityProtectionStep(nook_core::IdentityProtectionStep);
+pub struct NookKeyringProtectionStep(nook_core::KeyringProtectionStep);
 
 #[wasm_bindgen]
-impl NookIdentityProtectionStep {
+impl NookKeyringProtectionStep {
     #[wasm_bindgen(getter)]
-    pub fn task(&self) -> NookIdentityProtectionTask {
+    pub fn task(&self) -> NookKeyringProtectionTask {
         match self.0.task {
-            nook_core::IdentityProtectionTask::CopyOutsideBrowser => {
-                NookIdentityProtectionTask::CopyOutsideBrowser
+            nook_core::KeyringProtectionTask::CopyOutsideBrowser => {
+                NookKeyringProtectionTask::CopyOutsideBrowser
             }
-            nook_core::IdentityProtectionTask::SecondDevice => {
-                NookIdentityProtectionTask::SecondDevice
+            nook_core::KeyringProtectionTask::SecondDevice => {
+                NookKeyringProtectionTask::SecondDevice
             }
-            nook_core::IdentityProtectionTask::BrowserExtension => {
-                NookIdentityProtectionTask::BrowserExtension
+            nook_core::KeyringProtectionTask::BrowserExtension => {
+                NookKeyringProtectionTask::BrowserExtension
             }
         }
     }
 
     #[wasm_bindgen(getter)]
-    pub fn state(&self) -> NookIdentityProtectionTaskState {
+    pub fn state(&self) -> NookKeyringProtectionTaskState {
         match self.0.state {
-            nook_core::IdentityProtectionTaskState::Done => NookIdentityProtectionTaskState::Done,
-            nook_core::IdentityProtectionTaskState::Open => NookIdentityProtectionTaskState::Open,
-            nook_core::IdentityProtectionTaskState::Blocked => {
-                NookIdentityProtectionTaskState::Blocked
+            nook_core::KeyringProtectionTaskState::Done => NookKeyringProtectionTaskState::Done,
+            nook_core::KeyringProtectionTaskState::Open => NookKeyringProtectionTaskState::Open,
+            nook_core::KeyringProtectionTaskState::Blocked => {
+                NookKeyringProtectionTaskState::Blocked
             }
         }
     }
@@ -127,20 +127,20 @@ impl NookIdentityProtectionStep {
     /// The step this row offers: what completes an open task, another sync
     /// provider beside a kept copy while no second device exists, or `Done`.
     #[wasm_bindgen(getter)]
-    pub fn action(&self) -> NookIdentityNextStep {
-        NookIdentityNextStep::from_core(self.0.action)
+    pub fn action(&self) -> NookKeyringNextStep {
+        NookKeyringNextStep::from_core(self.0.action)
     }
 }
 
-impl NookIdentityNextStep {
-    const fn from_core(step: nook_core::IdentityNextStep) -> Self {
+impl NookKeyringNextStep {
+    const fn from_core(step: nook_core::KeyringNextStep) -> Self {
         match step {
-            nook_core::IdentityNextStep::AddSyncProvider => Self::AddSyncProvider,
-            nook_core::IdentityNextStep::AddCloudProvider => Self::AddCloudProvider,
-            nook_core::IdentityNextStep::AddDevice => Self::AddDevice,
-            nook_core::IdentityNextStep::InstallExtension => Self::InstallExtension,
-            nook_core::IdentityNextStep::ConnectExtension => Self::ConnectExtension,
-            nook_core::IdentityNextStep::Done => Self::Done,
+            nook_core::KeyringNextStep::AddSyncProvider => Self::AddSyncProvider,
+            nook_core::KeyringNextStep::AddCloudProvider => Self::AddCloudProvider,
+            nook_core::KeyringNextStep::AddDevice => Self::AddDevice,
+            nook_core::KeyringNextStep::InstallExtension => Self::InstallExtension,
+            nook_core::KeyringNextStep::ConnectExtension => Self::ConnectExtension,
+            nook_core::KeyringNextStep::Done => Self::Done,
         }
     }
 }
@@ -148,10 +148,10 @@ impl NookIdentityNextStep {
 /// How far the protection checklist has come, counted by `nook-core`.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
-pub struct NookIdentityProtectionProgress(nook_core::IdentityProtectionProgress);
+pub struct NookKeyringProtectionProgress(nook_core::KeyringProtectionProgress);
 
 #[wasm_bindgen]
-impl NookIdentityProtectionProgress {
+impl NookKeyringProtectionProgress {
     /// Checklist rows already done.
     #[wasm_bindgen(getter)]
     #[cfg_attr(
@@ -179,42 +179,42 @@ impl NookIdentityProtectionProgress {
     }
 }
 
-/// Day-2 health of an identity, assessed by `nook-core`.
+/// Day-2 health of a keyring, assessed by `nook-core`.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
-pub struct NookIdentityHealth(nook_core::IdentityHealth);
+pub struct NookKeyringHealth(nook_core::KeyringHealth);
 
 #[wasm_bindgen]
-impl NookIdentityHealth {
+impl NookKeyringHealth {
     #[wasm_bindgen(getter)]
-    pub fn stage(&self) -> NookIdentityHealthStage {
+    pub fn stage(&self) -> NookKeyringHealthStage {
         match self.0.stage {
-            nook_core::IdentityHealthStage::LocalOnly => NookIdentityHealthStage::LocalOnly,
-            nook_core::IdentityHealthStage::CopyKept => NookIdentityHealthStage::CopyKept,
-            nook_core::IdentityHealthStage::MultiDevice => NookIdentityHealthStage::MultiDevice,
+            nook_core::KeyringHealthStage::LocalOnly => NookKeyringHealthStage::LocalOnly,
+            nook_core::KeyringHealthStage::CopyKept => NookKeyringHealthStage::CopyKept,
+            nook_core::KeyringHealthStage::MultiDevice => NookKeyringHealthStage::MultiDevice,
         }
     }
 
     #[wasm_bindgen(getter, js_name = nextStep)]
-    pub fn next_step(&self) -> NookIdentityNextStep {
-        NookIdentityNextStep::from_core(self.0.next_step)
+    pub fn next_step(&self) -> NookKeyringNextStep {
+        NookKeyringNextStep::from_core(self.0.next_step)
     }
 
     /// Both protection tasks in order, then the browser extension where the
     /// app offers it; finished ones included.
     #[wasm_bindgen(getter)]
-    pub fn checklist(&self) -> Vec<NookIdentityProtectionStep> {
+    pub fn checklist(&self) -> Vec<NookKeyringProtectionStep> {
         self.0
             .checklist
             .steps()
-            .map(NookIdentityProtectionStep)
+            .map(NookKeyringProtectionStep)
             .collect()
     }
 
     /// Finished checklist rows out of every row, assessed by `nook-core`.
     #[wasm_bindgen(getter)]
-    pub fn progress(&self) -> NookIdentityProtectionProgress {
-        NookIdentityProtectionProgress(self.0.checklist.progress())
+    pub fn progress(&self) -> NookKeyringProtectionProgress {
+        NookKeyringProtectionProgress(self.0.checklist.progress())
     }
 
     /// Every protection task is done.
@@ -230,15 +230,15 @@ impl NookIdentityHealth {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn nudge(&self) -> NookIdentityNudge {
+    pub fn nudge(&self) -> NookKeyringNudge {
         match self.0.nudge {
-            nook_core::IdentityNudge::Quiet => NookIdentityNudge::Quiet,
-            nook_core::IdentityNudge::Suggest => NookIdentityNudge::Suggest,
-            nook_core::IdentityNudge::Urge => NookIdentityNudge::Urge,
+            nook_core::KeyringNudge::Quiet => NookKeyringNudge::Quiet,
+            nook_core::KeyringNudge::Suggest => NookKeyringNudge::Suggest,
+            nook_core::KeyringNudge::Urge => NookKeyringNudge::Urge,
         }
     }
 
-    pub(crate) const fn from_core(health: nook_core::IdentityHealth) -> Self {
+    pub(crate) const fn from_core(health: nook_core::KeyringHealth) -> Self {
         Self(health)
     }
 }
@@ -248,7 +248,7 @@ impl NookIdentityHealth {
 pub struct NookVaultAccessReport {
     device_id: String,
     auth_id: String,
-    key_status: String,
+    key_status: nook_core::VaultKeyAccessDiagnosticStatus,
     key_explanation: String,
     current_epoch: nook_core::DiagnosticEpoch,
     auth_key_ids: Vec<String>,
@@ -270,7 +270,7 @@ pub enum NookDiagnosticEpochState {
 pub struct NookVaultEpochHistoryDiagnostic {
     epoch_id: String,
     started_by: String,
-    reason: String,
+    reason: nook_core::EpochRotationReason,
 }
 
 #[wasm_bindgen]
@@ -287,7 +287,7 @@ impl NookVaultEpochHistoryDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn reason(&self) -> String {
-        self.reason.clone()
+        self.reason.as_str().to_owned()
     }
 }
 
@@ -296,8 +296,8 @@ impl NookVaultEpochHistoryDiagnostic {
 pub struct NookVaultSecretAccessDiagnostic {
     secret_id: String,
     secret_type: nook_core::SecretType,
-    status: String,
-    epoch_status: String,
+    status: nook_core::VaultRecordDecryptabilityStatus,
+    epoch_status: nook_core::VaultEpochDiagnosticStatus,
     epoch: nook_core::DiagnosticEpoch,
     explanation: String,
 }
@@ -316,12 +316,12 @@ impl NookVaultSecretAccessDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn status(&self) -> String {
-        self.status.clone()
+        self.status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.clone()
+        self.epoch_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
@@ -345,7 +345,7 @@ impl NookVaultSecretAccessDiagnostic {
 pub struct NookVaultEventAccessDiagnostic {
     event_id: String,
     key_epoch: String,
-    epoch_status: String,
+    epoch_status: nook_core::VaultEpochDiagnosticStatus,
     encrypted_payloads: u32,
     explanation: String,
 }
@@ -364,7 +364,7 @@ impl NookVaultEventAccessDiagnostic {
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.clone()
+        self.epoch_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = encryptedPayloads)]
@@ -399,7 +399,7 @@ impl NookVaultAccessReport {
 
     #[wasm_bindgen(getter, js_name = keyStatus)]
     pub fn key_status(&self) -> String {
-        self.key_status.clone()
+        self.key_status.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = keyExplanation)]
@@ -448,7 +448,7 @@ impl NookVaultAccessReport {
         Ok(Self {
             device_id: report.key_access.device_id.as_str().to_owned(),
             auth_id: report.key_access.auth_id.as_str().to_owned(),
-            key_status: report.key_access.status.as_str().to_owned(),
+            key_status: report.key_access.status,
             key_explanation: report.key_access.explanation,
             current_epoch: report.current_epoch,
             auth_key_ids: report
@@ -471,8 +471,8 @@ impl NookVaultAccessReport {
                 .map(|entry| NookVaultSecretAccessDiagnostic {
                     secret_id: entry.secret_id.as_str().to_owned(),
                     secret_type: entry.secret_type,
-                    status: entry.status.as_str().to_owned(),
-                    epoch_status: entry.epoch_status.as_str().to_owned(),
+                    status: entry.status,
+                    epoch_status: entry.epoch_status,
                     epoch: entry.epoch,
                     explanation: entry.explanation,
                 })
@@ -483,7 +483,7 @@ impl NookVaultAccessReport {
                 .map(|entry| NookVaultEventAccessDiagnostic {
                     event_id: entry.event_id,
                     key_epoch: entry.key_epoch,
-                    epoch_status: entry.epoch_status.as_str().to_owned(),
+                    epoch_status: entry.epoch_status,
                     encrypted_payloads: u32::try_from(usize::from(entry.encrypted_payloads))
                         .unwrap_or(u32::MAX),
                     explanation: entry.explanation,
@@ -520,10 +520,10 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     /// Health assessed by nook-core from provider, app and item counts.
-    fn assessed(counts: [usize; 4]) -> NookIdentityHealth {
+    fn assessed(counts: [usize; 4]) -> NookKeyringHealth {
         let [copies, joinable, apps, items] = counts;
-        NookIdentityHealth::from_core(nook_core::IdentityHealth::assess(
-            nook_core::IdentityHealthAssessment {
+        NookKeyringHealth::from_core(nook_core::KeyringHealth::assess(
+            nook_core::KeyringHealthAssessment {
                 copy_provider_count: copies.into(),
                 device_join_provider_count: joinable.into(),
                 device_count: apps.into(),
@@ -535,38 +535,38 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn identity_health_exposes_its_protection_checklist() {
+    fn keyring_health_exposes_its_protection_checklist() {
         let local_copy = assessed([1, 0, 1, 10]);
         assert!(!local_copy.is_protected());
         let local_steps = local_copy.checklist();
         let [copy, device] = local_steps.as_slice() else {
             panic!("the checklist lists both protections");
         };
-        assert_eq!(copy.task(), NookIdentityProtectionTask::CopyOutsideBrowser);
-        assert_eq!(copy.state(), NookIdentityProtectionTaskState::Done);
-        assert_eq!(copy.action(), NookIdentityNextStep::Done);
-        assert_eq!(device.task(), NookIdentityProtectionTask::SecondDevice);
-        assert_eq!(device.state(), NookIdentityProtectionTaskState::Open);
-        assert_eq!(device.action(), NookIdentityNextStep::AddCloudProvider);
+        assert_eq!(copy.task(), NookKeyringProtectionTask::CopyOutsideBrowser);
+        assert_eq!(copy.state(), NookKeyringProtectionTaskState::Done);
+        assert_eq!(copy.action(), NookKeyringNextStep::Done);
+        assert_eq!(device.task(), NookKeyringProtectionTask::SecondDevice);
+        assert_eq!(device.state(), NookKeyringProtectionTaskState::Open);
+        assert_eq!(device.action(), NookKeyringNextStep::AddCloudProvider);
 
-        let new_identity = assessed([0, 0, 1, 0]);
-        let new_steps = new_identity.checklist();
+        let new_keyring = assessed([0, 0, 1, 0]);
+        let new_steps = new_keyring.checklist();
         let [_, blocked] = new_steps.as_slice() else {
             panic!("the checklist lists both protections");
         };
-        assert_eq!(blocked.state(), NookIdentityProtectionTaskState::Blocked);
-        assert_eq!(blocked.action(), NookIdentityNextStep::AddSyncProvider);
+        assert_eq!(blocked.state(), NookKeyringProtectionTaskState::Blocked);
+        assert_eq!(blocked.action(), NookKeyringNextStep::AddSyncProvider);
 
         let cloud_copy = assessed([1, 1, 1, 3]);
         let cloud_steps = cloud_copy.checklist();
         let [kept, _] = cloud_steps.as_slice() else {
             panic!("the checklist lists both protections");
         };
-        assert_eq!(kept.state(), NookIdentityProtectionTaskState::Done);
-        assert_eq!(kept.action(), NookIdentityNextStep::AddSyncProvider);
+        assert_eq!(kept.state(), NookKeyringProtectionTaskState::Done);
+        assert_eq!(kept.action(), NookKeyringNextStep::AddSyncProvider);
 
-        assert_eq!(new_identity.progress().done(), 0);
-        assert_eq!(new_identity.progress().total(), 2);
+        assert_eq!(new_keyring.progress().done(), 0);
+        assert_eq!(new_keyring.progress().total(), 2);
         assert_eq!(cloud_copy.progress().done(), 1);
 
         let protected = assessed([1, 1, 2, 3]);
@@ -577,43 +577,43 @@ mod browser_tests {
             protected
                 .checklist()
                 .iter()
-                .all(|step| step.state() == NookIdentityProtectionTaskState::Done)
+                .all(|step| step.state() == NookKeyringProtectionTaskState::Done)
         );
     }
 
     #[wasm_bindgen_test]
     fn diagnostic_projection_getters_cover_known_and_unknown_epochs() {
-        let health = NookIdentityHealth::from_core(nook_core::IdentityHealth {
-            stage: nook_core::IdentityHealthStage::CopyKept,
-            next_step: nook_core::IdentityNextStep::AddCloudProvider,
-            nudge: nook_core::IdentityNudge::Urge,
+        let health = NookKeyringHealth::from_core(nook_core::KeyringHealth {
+            stage: nook_core::KeyringHealthStage::CopyKept,
+            next_step: nook_core::KeyringNextStep::AddCloudProvider,
+            nudge: nook_core::KeyringNudge::Urge,
             checklist: assessed([1, 0, 1, 10]).0.checklist,
         });
-        assert_eq!(health.stage(), NookIdentityHealthStage::CopyKept);
-        assert_eq!(health.next_step(), NookIdentityNextStep::AddCloudProvider);
-        assert_eq!(health.nudge(), NookIdentityNudge::Urge);
+        assert_eq!(health.stage(), NookKeyringHealthStage::CopyKept);
+        assert_eq!(health.next_step(), NookKeyringNextStep::AddCloudProvider);
+        assert_eq!(health.nudge(), NookKeyringNudge::Urge);
 
         let history = NookVaultEpochHistoryDiagnostic {
             epoch_id: "epoch-1".into(),
             started_by: "device-1".into(),
-            reason: "rotation".into(),
+            reason: nook_core::EpochRotationReason::AccessGrant,
         };
         assert_eq!(history.epoch_id(), "epoch-1");
         assert_eq!(history.started_by(), "device-1");
-        assert_eq!(history.reason(), "rotation");
+        assert_eq!(history.reason(), "access-grant");
 
         let secret_unknown = NookVaultSecretAccessDiagnostic {
             secret_id: "secret-1".into(),
             secret_type: nook_core::SecretType::Login,
-            status: "blocked".into(),
-            epoch_status: "unknown".into(),
+            status: nook_core::VaultRecordDecryptabilityStatus::UnknownEpoch,
+            epoch_status: nook_core::VaultEpochDiagnosticStatus::UnknownEpoch,
             epoch: DiagnosticEpoch::Unknown,
             explanation: "missing epoch".into(),
         };
         assert_eq!(secret_unknown.secret_id(), "secret-1");
         assert_eq!(secret_unknown.secret_type(), nook_core::SecretType::Login);
-        assert_eq!(secret_unknown.status(), "blocked");
-        assert_eq!(secret_unknown.epoch_status(), "unknown");
+        assert_eq!(secret_unknown.status(), "unknown_epoch");
+        assert_eq!(secret_unknown.epoch_status(), "unknown_epoch");
         assert_eq!(
             secret_unknown.epoch_state(),
             NookDiagnosticEpochState::Unknown
@@ -631,20 +631,20 @@ mod browser_tests {
         let event = NookVaultEventAccessDiagnostic {
             event_id: "event-1".into(),
             key_epoch: "epoch-2".into(),
-            epoch_status: "current".into(),
+            epoch_status: nook_core::VaultEpochDiagnosticStatus::CurrentEpoch,
             encrypted_payloads: 3,
             explanation: "available".into(),
         };
         assert_eq!(event.event_id(), "event-1");
         assert_eq!(event.key_epoch(), "epoch-2");
-        assert_eq!(event.epoch_status(), "current");
+        assert_eq!(event.epoch_status(), "current_epoch");
         assert_eq!(event.encrypted_payloads(), 3);
         assert_eq!(event.explanation(), "available");
 
         let report = NookVaultAccessReport {
             device_id: "device-1".into(),
             auth_id: "auth-1".into(),
-            key_status: "ready".into(),
+            key_status: nook_core::VaultKeyAccessDiagnosticStatus::EnrolledDecryptable,
             key_explanation: "authorized".into(),
             current_epoch: DiagnosticEpoch::Known("epoch-2".into()),
             auth_key_ids: vec!["auth-1".into()],
@@ -655,7 +655,7 @@ mod browser_tests {
         };
         assert_eq!(report.device_id(), "device-1");
         assert_eq!(report.auth_id(), "auth-1");
-        assert_eq!(report.key_status(), "ready");
+        assert_eq!(report.key_status(), "enrolled_decryptable");
         assert_eq!(report.key_explanation(), "authorized");
         assert_eq!(report.current_epoch().unwrap(), "epoch-2");
         assert_eq!(

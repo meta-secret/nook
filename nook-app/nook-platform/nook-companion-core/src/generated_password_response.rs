@@ -7,15 +7,22 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use std::fmt;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
-#[derive(Debug, Deserialize, Serialize, Tsify)]
+#[derive(Deserialize, Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
 pub struct GeneratedPasswordSecret(String);
+
+impl fmt::Debug for GeneratedPasswordSecret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
 
 impl GeneratedPasswordSecret {
     fn is_empty(&self) -> bool {
@@ -46,7 +53,8 @@ pub struct GeneratedPasswordWire {
 #[serde(deny_unknown_fields)]
 pub struct GeneratedPasswordRejectedWire {
     ok: bool,
-    reason: String,
+    #[tsify(type = "string")]
+    reason: Zeroizing<String>,
 }
 
 #[derive(Debug, Deserialize, Tsify)]
@@ -57,18 +65,23 @@ pub enum GeneratedPasswordResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(into = "u8")]
 pub enum GeneratedPasswordResponseKind {
     Generated,
     Rejected,
 }
 
-impl Serialize for GeneratedPasswordResponseKind {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u8(*self as u8)
+impl From<GeneratedPasswordResponseKind> for u8 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the generated password response tag for JavaScript"
+        )
+    )]
+    fn from(value: GeneratedPasswordResponseKind) -> Self {
+        value as u8
     }
 }
 
@@ -81,7 +94,8 @@ pub enum GeneratedPasswordResponse {
     },
     Rejected {
         kind: GeneratedPasswordResponseKind,
-        reason: String,
+        #[tsify(type = "string")]
+        reason: Zeroizing<String>,
     },
 }
 
@@ -119,6 +133,20 @@ impl GeneratedPasswordResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn browser_secret_preserves_wire_and_redacts_diagnostics() -> anyhow::Result<()> {
+        let mut secret = GeneratedPasswordSecret("fixture-password".to_owned());
+        assert_eq!(format!("{secret:?}"), "[REDACTED]");
+        assert_eq!(
+            serde_json::to_string(&secret)?.cmp(&serde_json::to_string("fixture-password")?),
+            Ordering::Equal
+        );
+        secret.zeroize();
+        assert!(secret.0.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn decodes_generated_and_rejected_password_outcomes() -> anyhow::Result<()> {

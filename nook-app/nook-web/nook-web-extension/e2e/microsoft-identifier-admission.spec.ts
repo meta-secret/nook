@@ -4,9 +4,9 @@ import path from 'node:path'
 import { Schema } from 'effect'
 import { extensionChannelIdentity } from '../scripts/channel-identity'
 import {
-  launchPairedPinExtension,
+  launchPairedPasskeyExtension,
   lockExtensionSession,
-} from './helpers/paired-pin-extension'
+} from './helpers/paired-passkey-extension'
 import {
   extensionDir,
   getServiceWorker,
@@ -100,7 +100,7 @@ for (const locked of [false, true]) {
     void baseURL
     test.setTimeout(180_000)
     const context = locked
-      ? (await launchPairedPinExtension(testInfo)).context
+      ? (await launchPairedPasskeyExtension(testInfo)).context
       : await launchExtensionContext(testInfo.outputPath('profile'))
     await context.tracing.start({ screenshots: true, snapshots: true })
     try {
@@ -214,7 +214,7 @@ test('production backup review extracts only after consent and clears on cancel'
   void baseURL
   test.setTimeout(180_000)
   // Saving backup codes writes to the vault, so the extension is paired.
-  const { context } = await launchPairedPinExtension(testInfo)
+  const { context } = await launchPairedPasskeyExtension(testInfo)
   await context.tracing.start({ screenshots: true, snapshots: true })
   try {
     const worker = await getServiceWorker(context)

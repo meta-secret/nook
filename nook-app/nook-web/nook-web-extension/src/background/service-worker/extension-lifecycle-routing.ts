@@ -8,7 +8,7 @@ import {
   isExtensionRuntimeSender,
 } from './routing-trust'
 import type * as PairingState from '../../lib/pairing-state'
-import type * as PairingIdentity from './pairing-identity'
+import type * as PairingKeyring from './pairing-keyring'
 import type * as PairingImport from './pairing-import'
 import { LocalEventLogUpdateFailure } from './pairing-import'
 import type * as PairingStateQuery from './pairing-state-query'
@@ -55,10 +55,10 @@ export type ExtensionLifecycleRoutingDependencies = {
   handlePairingStateQuery: typeof PairingStateQuery.handlePairingStateQuery
   handlePairedVaultsQuery: typeof PairedVaults.handlePairedVaultsQuery
   handleDefaultVaultSelect: typeof PairedVaults.handleDefaultVaultSelect
-  handleIdentityVaultsRefresh: typeof PairedVaults.handleIdentityVaultsRefresh
+  handleKeyringVaultsRefresh: typeof PairedVaults.handleKeyringVaultsRefresh
   decodePairedVaultsQueryMessage: typeof PairedVaultsMessages.pairedVaultsMessages.decodeQuery
   decodeDefaultVaultSelectMessage: typeof PairedVaultsMessages.pairedVaultsMessages.decodeSelectDefault
-  decodeIdentityVaultsRefreshMessage: typeof PairedVaultsMessages.pairedVaultsMessages.decodeRefreshIdentity
+  decodeKeyringVaultsRefreshMessage: typeof PairedVaultsMessages.pairedVaultsMessages.decodeRefreshKeyring
   decodePairingApprovedMessage: typeof RuntimeMessages.ExtensionPairingApprovedMessage.decode
   importLocalEventLogUpdate: typeof PairingImport.importLocalEventLogUpdate
   importPairingAfterCompanionReady: typeof PairingImport.importPairingAfterCompanionReady
@@ -72,7 +72,7 @@ export type ExtensionLifecycleRoutingDependencies = {
   decodeBeginExtensionPairingMessage: typeof RuntimeMessages.BeginExtensionPairingMessage.decode
   decodeOpenCompanionLauncherMessage: typeof NormalizedOpenCompanionLauncherMessageSchema.decode
   openCompanionLauncher: typeof SessionLifecycle.extensionSessionLifecycle.openCompanionLauncher
-  openExtensionPairing: typeof PairingIdentity.extensionPairingIdentity.openExtensionPairing
+  openExtensionPairing: typeof PairingKeyring.extensionPairingKeyring.openExtensionPairing
   openSimpleVault: typeof SessionLifecycle.extensionSessionLifecycle.openSimpleVault
   releaseAccountPickerAuthorizationCleanup: typeof AccountPickers.releaseAccountPickerAuthorizationCleanup
   refreshAuthenticationSurfaces: typeof SessionLifecycle.extensionSessionLifecycle.refreshAuthenticationSurfaces
@@ -515,10 +515,10 @@ export function routeExtensionLifecycleMessage({
     handlePairingStateQuery,
     handlePairedVaultsQuery,
     handleDefaultVaultSelect,
-    handleIdentityVaultsRefresh,
+    handleKeyringVaultsRefresh,
     decodePairedVaultsQueryMessage,
     decodeDefaultVaultSelectMessage,
-    decodeIdentityVaultsRefreshMessage,
+    decodeKeyringVaultsRefreshMessage,
     decodePairingApprovedMessage,
     importLocalEventLogUpdate,
     importPairingAfterCompanionReady,
@@ -575,17 +575,17 @@ export function routeExtensionLifecycleMessage({
     return handleDefaultVaultSelect(selectContext)
   }
 
-  const identityVaultsRefresh = runConcreteDecoder(
-    decodeIdentityVaultsRefreshMessage,
+  const keyringVaultsRefresh = runConcreteDecoder(
+    decodeKeyringVaultsRefreshMessage,
     message,
   )
-  if (identityVaultsRefresh.kind === ConcreteDecoderResultKind.Decoded) {
-    const refreshContext: Parameters<typeof handleIdentityVaultsRefresh>[0] = {
+  if (keyringVaultsRefresh.kind === ConcreteDecoderResultKind.Decoded) {
+    const refreshContext: Parameters<typeof handleKeyringVaultsRefresh>[0] = {
       sender,
       sendResponse,
-      deviceId: identityVaultsRefresh.value.deviceId,
+      deviceId: keyringVaultsRefresh.value.deviceId,
     }
-    return handleIdentityVaultsRefresh(refreshContext)
+    return handleKeyringVaultsRefresh(refreshContext)
   }
 
   const sessionEnsure = runConcreteDecoder(

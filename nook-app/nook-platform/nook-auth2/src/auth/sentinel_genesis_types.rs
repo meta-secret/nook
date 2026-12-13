@@ -1,10 +1,11 @@
 use super::multi_device::SentinelShareEnvelope;
 use crate::{
-    CompactToken, DeviceId, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
+    AppId, CompactToken, DevicePublicKey, DeviceSigningPublicKey, MultiDeviceError,
     MultiDeviceResult, StoreId, StoredSecretRecord,
 };
 use crate::{SentinelParticipantCount, SentinelThreshold};
 use serde::{Deserialize, Serialize};
+use strum::{EnumString, IntoStaticStr};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "u32")]
@@ -21,7 +22,7 @@ impl From<SentinelGenesisVersion> for u32 {
 }
 
 impl TryFrom<u32> for SentinelGenesisVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -32,13 +33,13 @@ impl TryFrom<u32> for SentinelGenesisVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel genesis version"),
+            _ => Err(crate::UnsupportedProtocolVersion::SentinelGenesis),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisPolicy {
     pub participant_count: SentinelParticipantCount,
     pub threshold: SentinelThreshold,
@@ -58,20 +59,20 @@ impl SentinelGenesisPolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisRequest {
     pub version: SentinelGenesisVersion,
     pub session_id: CompactToken,
     pub policy: SentinelGenesisPolicy,
-    pub initiator_device_id: DeviceId,
+    pub initiator_device_id: AppId,
     pub initiator_signing_public_key: DeviceSigningPublicKey,
     pub signature: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisParticipant {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKey,
     pub label: String,
@@ -87,14 +88,29 @@ pub struct SentinelGenesisParticipantResponse {
     pub signature: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, IntoStaticStr)]
+#[serde(try_from = "String", into = "&'static str")]
+pub enum SentinelAnnouncementKind {
+    #[strum(serialize = "publicKeyAnnouncement")]
+    PublicKeyAnnouncement,
+}
+
+impl TryFrom<String> for SentinelAnnouncementKind {
+    type Error = strum::ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
 /// Provider-free public key bundle a participant can share before any initiator
 /// request exists. The initiator binds it to the active genesis session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SentinelGenesisPublicKeyAnnouncement {
-    pub kind: String,
+    pub kind: SentinelAnnouncementKind,
     pub version: SentinelGenesisVersion,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub signing_public_key: DeviceSigningPublicKey,
     pub label: String,
@@ -103,13 +119,13 @@ pub struct SentinelGenesisPublicKeyAnnouncement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SentinelGenesisShareDelivery {
     pub version: SentinelGenesisVersion,
     pub session_id: CompactToken,
     pub store_id: StoreId,
     pub policy: SentinelGenesisPolicy,
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub encryption_public_key: DevicePublicKey,
     pub share: SentinelShareEnvelope,
     pub initiator_signing_public_key: DeviceSigningPublicKey,

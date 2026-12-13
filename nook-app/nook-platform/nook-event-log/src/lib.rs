@@ -24,6 +24,7 @@
 
 mod builder;
 mod canonical;
+mod encrypted_payloads;
 mod epoch;
 mod epoch_checkpoint_state;
 mod epoch_vault_name;
@@ -32,7 +33,7 @@ mod event;
 mod event_bytes;
 mod fingerprint;
 mod graph;
-mod identity_control;
+mod keyring_control;
 mod location;
 mod manifest;
 mod projection;
@@ -45,36 +46,44 @@ pub use canonical::{Ed25519Signature, EventId};
 pub use epoch::{
     ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
 };
-pub use epoch_checkpoint_state::EpochMetadataState;
-pub use epoch_vault_name::EpochVaultName;
-pub use errors::{EventError, EventErrorKind, EventResult};
+pub use epoch_checkpoint_state::{
+    EpochMetadataState, EpochMetadataStateV2, EpochMetadataStateVersions,
+};
+pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersions};
+pub use errors::{EpochCheckpointIssue, EventError, EventErrorKind, EventResult};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,
-    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
-    VaultOperation,
+    SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
+    VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
 pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
-pub use fingerprint::SecretFingerprint;
+pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
     EventGraphReplacementEvidence, EventGraphVaultArchitecture, EventInsertStatus, EventLookup,
-    EventPendingReason, VaultAuthorizedRoster, VaultRosterMember,
+    EventPendingReason, EventQuarantineReason, VaultAuthorizedRoster, VaultRejection,
+    VaultRosterMember,
 };
-pub use identity_control::{
-    IdentityApprovalRequest, IdentityControlInsertion, IdentityControlLog, IdentityControlMember,
-    IdentityControlOperation, IdentityControlRejection, IdentityControlState, IdentityControlVault,
-    IdentityEvent, IdentityEventBody, IdentityEventInsertStatus, IdentityEventSchemaVersion,
-    IdentityEventSigning, IdentityGenesisRequest, IdentityInvite, IdentityInviteIssue,
-    IdentityInviteJoin, IdentityInviteProof, IdentityJoinRequest, IdentityMemberAddition,
-    IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind, IdentityMountTarget,
-    IdentityNaming, IdentityProviderMount, IdentityRecoveryAddition, IdentityRecoveryApproval,
-    IdentityRecoveryMember, IdentityVaultDekGrant, IdentityVaultDekLookup, IdentityVaultEpochDeks,
-    IdentityVaultRegistration, MemberDevice, MemberSealedName, MemberVaultDek, OpenedVaultDek,
+pub use keyring_control::{
+    CreationOrigin, CreationRpId, CreationRpIdV1, CreationRpIdVersions, EventCopyComparison,
+    KeyringApprovalRequest, KeyringControlInsertion, KeyringControlLog, KeyringControlMember,
+    KeyringControlOperation, KeyringControlOperationV1, KeyringControlOperationVersions,
+    KeyringControlRejection, KeyringControlState, KeyringControlVault, KeyringEvent,
+    KeyringEventBody, KeyringEventInsertStatus, KeyringEventRejection, KeyringEventSchemaVersion,
+    KeyringEventSigning, KeyringEventV2, KeyringEventVersions, KeyringGenesisRequest,
+    KeyringInvite, KeyringInviteIssue, KeyringInviteJoin, KeyringInviteProof, KeyringJoinRequest,
+    KeyringMemberAddition, KeyringMemberApprover, KeyringMemberKeys, KeyringMemberKind,
+    KeyringMountTarget, KeyringMountTargetV1, KeyringMountTargetVersions, KeyringNaming,
+    KeyringProvenance, KeyringProvenanceV2, KeyringProvenanceVersions, KeyringProviderMount,
+    KeyringQuarantineReason, KeyringRecoveryAddition, KeyringRecoveryApproval,
+    KeyringRecoveryMember, KeyringVaultDekGrant, KeyringVaultDekLookup, KeyringVaultEpochDeks,
+    KeyringVaultRegistration, MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName,
+    MemberSealedPlatform, MemberVaultDek, ObservedRpId, OpenedVaultDek, ProvenanceSigning,
     ProviderMountId, S3MountTarget,
 };
 pub use location::{
-    EventLogLocation, EventLogNamespaceKind, IDENTITY_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
+    EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
     VaultPlacement,
 };
 pub use manifest::{
@@ -106,8 +115,8 @@ pub use store::{
     )
 )]
 pub use nook_auth2::{
-    AgeArmoredCiphertext, AuthKeyId, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
-    IsoTimestamp, MemberLabel, OpaqueCiphertext, SecretId, SecretType, SentinelParticipantCount,
+    AgeArmoredCiphertext, AppId, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
+    MemberLabel, OpaqueCiphertext, SecretId, SecretType, SentinelParticipantCount,
     SentinelShareIndex, SentinelShareVersion, SentinelThreshold, Sha256Hex, SigningSeedHex,
     StoreId, StoredRecordPayload, StoredSecretRecord,
 };
@@ -118,7 +127,7 @@ mod test_support {
 
     use crate::event::{
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultOperation,
+        VaultEventSchemaVersion, VaultEventV2, VaultOperation,
     };
     use crate::{
         EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, EventId,
@@ -189,7 +198,7 @@ mod test_support {
         }
     }
 
-    impl VaultEvent {
+    impl VaultEventV2 {
         pub(crate) fn fixture_genesis(signing_key: &SigningKey) -> EventResult<Self> {
             VaultEvent::build_genesis_import_event(GenesisImportRequest {
                 store_id: &store()?,

@@ -23,7 +23,7 @@ impl NookVaultManager {
     pub async fn vault_access_diagnostics(
         &mut self,
     ) -> Result<NookVaultAccessReport, crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let records = self.stored_records_snapshot();
         let mut events = Vec::new();
         let mut projection = DiagnosticProjection::Unavailable;
@@ -75,7 +75,7 @@ mod browser_tests {
     use super::*;
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
-    use nook_core::DeviceIdentity;
+    use nook_core::AppKey;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -88,9 +88,9 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn diagnostics_reject_malformed_staged_store_ids() -> Result<(), NookError> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.store_id = "not-a-store!".to_owned();
         assert!(manager.vault_access_diagnostics().await.is_err());
         Ok(())

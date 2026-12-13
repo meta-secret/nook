@@ -9,9 +9,11 @@ use crate::{
     TotpPeriod, TotpSecret,
 };
 use prost::Message;
+use std::fmt;
 use std::mem;
 use zeroize::{Zeroize, Zeroizing};
 #[derive(Clone, PartialEq, Message)]
+#[prost(skip_debug)]
 pub(super) struct OtpParameters {
     #[prost(bytes = "vec", tag = "1")]
     pub(super) secret: Vec<u8>,
@@ -27,6 +29,12 @@ pub(super) struct OtpParameters {
     pub(super) otp_type: i32,
     #[prost(int64, tag = "7")]
     pub(super) counter: i64,
+}
+
+impl fmt::Debug for OtpParameters {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("OtpParameters([REDACTED])")
+    }
 }
 
 impl Zeroize for OtpParameters {

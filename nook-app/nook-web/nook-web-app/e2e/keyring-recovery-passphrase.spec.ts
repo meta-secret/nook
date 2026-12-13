@@ -11,7 +11,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   keepSecretOnS3,
   ManagePage,
-  openIdentitiesPage,
+  openKeyringsPage,
   openManagePage,
   openStoreId,
   openVaultPage,
@@ -44,8 +44,8 @@ async function addVaultAfterPassphrase(
   page: Page,
   first: string,
 ): Promise<KeptVault> {
-  await openIdentitiesPage(page)
-  await page.getByTestId('identity-new-vault').click()
+  await openKeyringsPage(page)
+  await page.getByTestId('keyring-new-vault').click()
   await expect(page.getByTestId('login-new-vault-panel')).toBeVisible()
   await page.getByTestId('login-vault-name-input').fill(LATER_VAULT_NAME)
   await page.getByTestId('login-create-additional-vault-btn').click()
@@ -63,7 +63,7 @@ async function addVaultAfterPassphrase(
   await addSecret(page, later.key, later.value)
   await triggerVaultSyncRefresh(page)
   await openManagePage(page, ManagePage.Devices)
-  const syncNow = page.getByTestId('identity-sync-now-btn')
+  const syncNow = page.getByTestId('keyring-sync-now-btn')
   await expect(syncNow).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await syncNow.click()
   await expect(syncNow).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -82,7 +82,7 @@ async function listKeyringOnNewDevice(
     keyPrefix,
     identity: LocalS3Identity.DeviceB,
   })
-  const listed = device.getByTestId('provider-identity')
+  const listed = device.getByTestId('provider-keyring')
   await expect(listed).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   return listed
 }

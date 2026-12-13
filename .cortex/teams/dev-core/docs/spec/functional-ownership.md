@@ -35,7 +35,7 @@ Do not load the consumer team's complete graph.
 ## Owned responsibilities
 
 - Portable Rust domain crates and their behavior-focused tests.
-- Rust implementations for identity, authorization, cryptography, replication,
+- Rust implementations for keyring, authorization, cryptography, replication,
   signed events, vaults, and storage schemas.
 - Typed WASM bridges and generated contracts when they expose core behavior.
 - Portable validation and business rules.
@@ -64,7 +64,7 @@ invariants to the delivery owner for security-team acceptance.
 Task contracts may name these read-only authorities:
 
 - [Nook security architecture](../../../security/architecture/security-architecture.md)
-- [Identity, app keys, passkeys, and vault keys](../../../../../nook-app/nook-platform/.cortex/docs/architecture/identity-vault-architecture.md)
+- [Keyring, app keys, passkeys, and vault keys](../../../../../nook-app/nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md)
 - [Secret store identity](../../../../../nook-app/nook-platform/nook-core/.cortex/docs/architecture/secret-store-identity.md)
 - [Vault session and lock](../../../../../nook-app/nook-platform/.cortex/docs/architecture/vault-session-and-lock.md)
 - [Cryptography and protected material](../../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md)

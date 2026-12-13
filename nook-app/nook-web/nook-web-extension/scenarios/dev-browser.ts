@@ -43,32 +43,6 @@ function recordConsole(context: BrowserContext): string[] {
   return lines
 }
 
-/**
- * Passkeys are unavailable while a scenario drives the browser, so the web
- * vault and the extension both protect their keys with a PIN, which the
- * script can type and a person can type later. The vault page reads an
- * unavailable credential store as "no passkeys"; extension pages read a
- * missing PublicKeyCredential the same way.
- */
-function withoutPasskeys(): void {
-  if (globalThis.location.protocol === 'chrome-extension:') {
-    Object.defineProperty(globalThis, 'PublicKeyCredential', {
-      configurable: true,
-      get() {
-        return
-      },
-    })
-    return
-  }
-  const unavailable: PropertyDescriptor = {
-    configurable: true,
-    get() {
-      return
-    },
-  }
-  Object.defineProperty(navigator, 'credentials', unavailable)
-}
-
 /** Open Brave on one of the scenario's profiles with the localhost
  * extension, as a visible window the script drives. */
 export async function launchDevBrowser(profile: string): Promise<DevBrowser> {
@@ -83,7 +57,6 @@ export async function launchDevBrowser(profile: string): Promise<DevBrowser> {
     ],
   })
   const consoleLines = recordConsole(context)
-  await context.addInitScript(withoutPasskeys)
   const [known] = context.serviceWorkers()
   const worker = known ? known : await context.waitForEvent('serviceworker')
   const extensionId = new URL(worker.url()).host

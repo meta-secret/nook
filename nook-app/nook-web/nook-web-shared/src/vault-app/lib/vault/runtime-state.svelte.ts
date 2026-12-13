@@ -128,13 +128,13 @@ export abstract class VaultRuntimeState extends VaultLifecycleState {
     return this.deviceProtectionStatus === DeviceProtectionStatus.Unlocked;
   }
 
-  /** An identity is in use here, as against setup or recovery: one of its
+  /** A keyring is in use here, as against setup or recovery: one of its
    * vaults is open, or it is unlocked with one of its pages open. */
-  get identityInUse(): boolean {
+  get keyringInUse(): boolean {
     return (
       this.isAuthenticated ||
       (this.deviceProtectionReady &&
-        this.identityPage !== WorkspaceSection.Identities)
+        this.keyringPage !== WorkspaceSection.Keyrings)
     );
   }
 

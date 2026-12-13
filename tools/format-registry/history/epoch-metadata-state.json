@@ -4,5 +4,21 @@
     "operation": "baseline",
     "summary": "An omitted legacy checkpoint field retains metadata; an explicit list replaces it, including an empty list.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "Every epoch checkpoint carries an explicit metadata replacement list. An empty list clears all metadata.",
+    "details": [
+      {
+        "variants": [
+          "LegacyRetain",
+          "Replace"
+        ],
+        "before": "An absent field retained the previous metadata.",
+        "after": "A checkpoint must supply the replacement array."
+      }
+    ]
   }
 ]

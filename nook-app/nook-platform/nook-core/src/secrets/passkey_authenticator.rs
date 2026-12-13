@@ -6,6 +6,7 @@
 //! Rust-owned `WebAuthn` software authenticator for Nook website passkeys.
 
 use p256::SecretKey;
+use std::fmt;
 
 use crate::{
     PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
@@ -25,7 +26,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use tsify::Tsify;
 use url::Url;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const ES256_ALGORITHM: i32 = -7;
 const MIN_CHALLENGE_BYTES: usize = 16;
@@ -35,10 +36,29 @@ const MIN_CHALLENGE_BYTES: usize = 16;
 const MAX_CHALLENGE_BYTES: usize = 32 * 1024;
 const MAX_CREDENTIAL_ID_BYTES: usize = 1024;
 
+/// The request field or origin constraint that failed validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+pub enum PasskeyRequestField {
+    #[strum(serialize = "origin")]
+    Origin,
+    #[strum(serialize = "secure origin")]
+    SecureOrigin,
+    #[strum(serialize = "relying party public suffix")]
+    RelyingPartyPublicSuffix,
+    #[strum(serialize = "challenge")]
+    Challenge,
+    #[strum(serialize = "allowed credential id")]
+    AllowedCredentialId,
+    #[strum(serialize = "credential id")]
+    CredentialId,
+    #[strum(serialize = "user handle")]
+    UserHandle,
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PasskeyAuthenticatorError {
     #[error("invalid WebAuthn request: {0}")]
-    InvalidRequest(&'static str),
+    InvalidRequest(PasskeyRequestField),
     #[error("the relying party does not match the request origin")]
     RpOriginMismatch,
     #[error("ES256 is not offered by the relying party")]
@@ -59,14 +79,20 @@ pub enum PasskeyAuthenticatorError {
 
 pub type PasskeyAuthenticatorResult<T> = Result<T, PasskeyAuthenticatorError>;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRelyingParty {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl fmt::Debug for PasskeyRelyingParty {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyRelyingParty([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyUser {
     pub id: String,
@@ -74,10 +100,22 @@ pub struct PasskeyUser {
     pub display_name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl fmt::Debug for PasskeyUser {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyUser([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyCredentialDescriptor {
     pub id: String,
+}
+
+impl fmt::Debug for PasskeyCredentialDescriptor {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyCredentialDescriptor([REDACTED])")
+    }
 }
 
 /// A website's `userVerification` request, in `WebAuthn` terms. An absent value
@@ -93,7 +131,7 @@ pub enum PasskeyUserVerification {
 
 impl PasskeyUserVerification {
     /// Whether Nook reports the user as verified. Extension sessions open only
-    /// with a passkey or PIN and expire after 15 minutes, so Nook verifies the
+    /// with a passkey and expire after 15 minutes, so Nook verifies the
     /// user whenever a site asks for it, whether required or preferred.
     #[must_use]
     pub const fn verifies_user(self) -> bool {
@@ -101,7 +139,7 @@ impl PasskeyUserVerification {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRegistrationRequest {
     pub origin: String,
@@ -125,7 +163,13 @@ pub struct PasskeyRegistrationRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
+impl fmt::Debug for PasskeyRegistrationRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyRegistrationRequest([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyAssertionRequest {
     pub origin: String,
@@ -137,16 +181,28 @@ pub struct PasskeyAssertionRequest {
     pub user_verification: PasskeyUserVerification,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl fmt::Debug for PasskeyAssertionRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyAssertionRequest([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyRegistrationResult {
     pub credential: PasskeySecret,
     pub client_data_json: String,
     pub attestation_object: String,
-    pub transports: Vec<String>,
+    pub transports: Vec<crate::PasskeyTransport>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+impl fmt::Debug for PasskeyRegistrationResult {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyRegistrationResult([REDACTED])")
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeyAssertionResult {
     pub credential_id: String,
@@ -155,6 +211,12 @@ pub struct PasskeyAssertionResult {
     pub signature: String,
     pub user_handle: String,
     pub updated_credential: PasskeySecret,
+}
+
+impl fmt::Debug for PasskeyAssertionResult {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PasskeyAssertionResult([REDACTED])")
+    }
 }
 
 mod assertion;
@@ -175,22 +237,28 @@ pub struct PasskeyOrigin<'a> {
 impl PasskeyOrigin<'_> {
     pub fn validate(&self) -> PasskeyAuthenticatorResult<()> {
         let Self { rp_id, origin } = *self;
-        let parsed =
-            Url::parse(origin).map_err(|_| PasskeyAuthenticatorError::InvalidRequest("origin"))?;
-        if parsed.username() != ""
+        let parsed = Url::parse(origin)
+            .map_err(|_| PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Origin))?;
+        if !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.query().is_some()
             || parsed.fragment().is_some()
             || !matches!(parsed.path(), "" | "/")
         {
-            return Err(PasskeyAuthenticatorError::InvalidRequest("origin"));
+            return Err(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::Origin,
+            ));
         }
         let host = parsed
             .host_str()
-            .ok_or(PasskeyAuthenticatorError::InvalidRequest("origin"))?
+            .ok_or(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::Origin,
+            ))?
             .to_ascii_lowercase();
         if parsed.scheme() != "https" && !(parsed.scheme() == "http" && host == "localhost") {
-            return Err(PasskeyAuthenticatorError::InvalidRequest("secure origin"));
+            return Err(PasskeyAuthenticatorError::InvalidRequest(
+                PasskeyRequestField::SecureOrigin,
+            ));
         }
         let rp_id = rp_id.to_ascii_lowercase();
         if rp_id != "localhost"
@@ -198,7 +266,7 @@ impl PasskeyOrigin<'_> {
                 .is_some_and(|suffix| suffix.as_bytes() == rp_id.as_bytes())
         {
             return Err(PasskeyAuthenticatorError::InvalidRequest(
-                "relying party public suffix",
+                PasskeyRequestField::RelyingPartyPublicSuffix,
             ));
         }
         if host != rp_id && !host.ends_with(&format!(".{rp_id}")) {
@@ -289,7 +357,9 @@ mod tests {
             OriginCase {
                 origin: "http://example.com",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("secure origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::SecureOrigin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com.attacker.net",
@@ -300,28 +370,36 @@ mod tests {
                 origin: "https://login.co.uk",
                 rp_id: "co.uk",
                 expected: Err(PasskeyAuthenticatorError::InvalidRequest(
-                    "relying party public suffix",
+                    PasskeyRequestField::RelyingPartyPublicSuffix,
                 )),
             },
             OriginCase {
                 origin: "https://alice@example.com",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/path",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/?query",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
             OriginCase {
                 origin: "https://example.com/#fragment",
                 rp_id: "example.com",
-                expected: Err(PasskeyAuthenticatorError::InvalidRequest("origin")),
+                expected: Err(PasskeyAuthenticatorError::InvalidRequest(
+                    PasskeyRequestField::Origin,
+                )),
             },
         ] {
             case.check();
@@ -376,7 +454,7 @@ mod tests {
             })
             .validate(),
             Err(PasskeyAuthenticatorError::InvalidRequest(
-                "relying party public suffix"
+                PasskeyRequestField::RelyingPartyPublicSuffix
             ))
         );
         Ok(())

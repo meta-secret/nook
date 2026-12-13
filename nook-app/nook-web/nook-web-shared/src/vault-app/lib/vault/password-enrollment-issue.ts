@@ -55,7 +55,7 @@ type ProviderEventOutboxFlush = {
   readonly providerType: StorageProvider["provider"]["type"];
 };
 
-const log = browserLogRuntime.createLogger("identity-enrollment");
+const log = browserLogRuntime.createLogger("keyring-enrollment");
 
 export type EnrollmentCodeIssueRequest = {
   readonly passphrase: string;
@@ -76,7 +76,7 @@ type VaultPublication =
   | { kind: VaultPublicationKind.CurrentVault }
   | {
       kind: VaultPublicationKind.Keyring;
-      identityId: string;
+      keyringId: string;
       current: () => boolean;
     };
 type PublicationTarget = {
@@ -98,8 +98,8 @@ export function enrollmentPassphraseReady(passphrase: string): boolean {
   return passphrase.trim().length >= 8;
 }
 
-/** Issues one-time codes that invite a new app into the current identity. */
-export class IdentityEnrollmentIssue {
+/** Issues one-time codes that invite a new app into the current keyring. */
+export class KeyringEnrollmentIssue {
   constructor(private readonly state: VaultState) {}
 
   async issueEnrollmentCode({
@@ -116,7 +116,7 @@ export class IdentityEnrollmentIssue {
     }
     // `isInviteBusy` makes the periodic sync tick skip, but we still wait for
     // any already in-flight `&mut self` storage future before pushing the
-    // identity log, or wasm-bindgen's borrow detector trips.
+    // keyring log, or wasm-bindgen's borrow detector trips.
     const epoch = state.sessionEpoch;
     const scope = state.guidedKeyringInvite;
     const revision = ++state.enrollmentIssueRevision;
@@ -126,8 +126,8 @@ export class IdentityEnrollmentIssue {
       (!scope ||
         (scope === state.guidedKeyringInvite &&
           scope.phase === "ready" &&
-          state.identityControl.snapshot &&
-          state.identityControl.snapshot.identityId === scope.identityId &&
+          state.keyringControl.snapshot &&
+          state.keyringControl.snapshot.keyringId === scope.keyringId &&
           choices.length === 1 &&
           choices[0]?.providerId === scope.mountId));
     const expired = () =>
@@ -163,8 +163,8 @@ export class IdentityEnrollmentIssue {
           ),
         );
       }
-      const identity = state.identityControl.snapshot;
-      if (!identity) {
+      const keyring = state.keyringControl.snapshot;
+      if (!keyring) {
         return storageErr(
           new EnrollmentIssueFailure(EnrollmentIssueRejection.ProviderNotMount),
         );
@@ -176,7 +176,7 @@ export class IdentityEnrollmentIssue {
       }
       const sources: InviteProviderSource[] = [];
       for (const choice of choices) {
-        const provider = state.identityControl.mounts.find(
+        const provider = state.keyringControl.mounts.find(
           (mount) => mount.id === choice.providerId,
         );
         if (!provider) {
@@ -189,11 +189,11 @@ export class IdentityEnrollmentIssue {
         const source: InviteProviderSource = { choice, provider };
         sources.push(source);
       }
-      // The joiner reads the identity log from these mounts, so publish it first.
+      // The joiner reads the keyring log from these mounts, so publish it first.
       if (!current()) return storageErr(expired());
       const published = scope
-        ? await state.identityControl.syncWithMounts(scope)
-        : await state.identityControl.syncWithMounts();
+        ? await state.keyringControl.syncWithMounts(scope)
+        : await state.keyringControl.syncWithMounts();
       if (published.isErr()) return storageErr(published.error);
       log.info("enrollment providers selected");
       const providers: NookEnrollmentProvider[] = [];
@@ -201,7 +201,7 @@ export class IdentityEnrollmentIssue {
         const publication: VaultPublication = scope
           ? {
               kind: VaultPublicationKind.Keyring,
-              identityId: scope.identityId,
+              keyringId: scope.keyringId,
               current,
             }
           : { kind: VaultPublicationKind.CurrentVault };
@@ -223,23 +223,23 @@ export class IdentityEnrollmentIssue {
       }
       let payload: NookEnrollmentIssueInput;
       try {
-        payload = NookEnrollmentIssueInput.for_identity(
+        payload = NookEnrollmentIssueInput.for_keyring(
           providers,
-          identity.identityId,
-          identity.identityLabel,
+          keyring.keyringId,
+          keyring.keyringLabel,
           generate_id(),
           isoTimestamp(),
         );
       } catch (failure) {
         return storageErr(new NativeVaultStorageFailure(failure));
       }
-      // The code carries a one-time invite and the identity's vault DEKs,
+      // The code carries a one-time invite and the keyring's vault DEKs,
       // so its holder joins without a member approving it.
-      const invite: Parameters<typeof state.identityControl.issueInvite>[0] = {
+      const invite: Parameters<typeof state.keyringControl.issueInvite>[0] = {
         ...(scope
           ? {
               guided: {
-                identityId: scope.identityId,
+                keyringId: scope.keyringId,
                 mountId: scope.mountId,
                 current,
               },
@@ -248,7 +248,7 @@ export class IdentityEnrollmentIssue {
         input: payload,
         passphrase: passphrase.trim(),
       };
-      const issued = await state.identityControl
+      const issued = await state.keyringControl
         .issueInvite(invite)
         .finally(() => payload.free());
       if (issued.isErr()) return storageErr(issued.error);
@@ -365,7 +365,7 @@ export class IdentityEnrollmentIssue {
         break;
     }
     // The normal vault-backed request also publishes its vault's outbox.
-    // The keyring-only route has already published its selected identity mount.
+    // The keyring-only route has already published its selected keyring mount.
     const target: PublicationTarget = { provider, publication };
     const flushed = await this.flushOpenVault(target);
     if (flushed.isErr()) return storageErr(flushed.error);
@@ -400,7 +400,7 @@ export class IdentityEnrollmentIssue {
                 StorageOperationFailureKind.GenerationChanged,
               ),
             );
-          const keyring = state.identityControl.snapshot;
+          const keyring = state.keyringControl.snapshot;
           const storeId = admittedManager.value.vaultStoreId;
           // Only publish a live vault owned by this exact keyring. With no
           // open native store an outbox scan would span unrelated local vaults.
@@ -408,7 +408,7 @@ export class IdentityEnrollmentIssue {
             !state.isAuthenticated ||
             !storeId ||
             !keyring ||
-            keyring.identityId !== publication.identityId ||
+            keyring.keyringId !== publication.keyringId ||
             !keyring.vaults.some(
               (entry) =>
                 entry.storeId === storeId && entry.grantedToCurrentInstallation,

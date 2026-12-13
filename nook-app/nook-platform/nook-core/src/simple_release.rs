@@ -202,20 +202,29 @@ struct Entry {
 #[serde(try_from = "String")]
 struct Release(Version);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("invalid Simple release tag")]
+struct InvalidSimpleReleaseTag;
+
 impl TryFrom<String> for Release {
-    type Error = &'static str;
+    type Error = InvalidSimpleReleaseTag;
 
     fn try_from(tag: String) -> Result<Self, Self::Error> {
-        Self::parse(&tag).ok_or("invalid Simple release tag")
+        Self::parse(&tag).ok_or(InvalidSimpleReleaseTag)
     }
 }
 
 impl Release {
+    const BASELINE: Version = Version::new(3, 0, 1);
     const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
 
     fn parse(tag: &str) -> Option<Self> {
         let version = Version::parse(tag.strip_prefix('v')?).ok()?;
-        (version.cmp_precedence(&Version::new(3, 0, 1)).is_ge()).then_some(Self(version))
+        (version.cmp_precedence(&Self::BASELINE).is_ge()).then_some(Self(version))
+    }
+
+    fn is_baseline(&self) -> bool {
+        self.0 == Self::BASELINE
     }
 
     fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
@@ -228,7 +237,7 @@ impl Release {
     }
 
     fn path(&self) -> String {
-        if self.0 == Version::new(3, 0, 1) {
+        if self.is_baseline() {
             "/simple/".to_owned()
         } else {
             format!("/releases/v{}/", self.0)
@@ -329,7 +338,7 @@ impl Catalog {
             if path != entry.path || !Stamp::valid_commit(&entry.commit) {
                 return None;
             }
-            let baseline_tag = release.0 == Version::new(3, 0, 1);
+            let baseline_tag = release.is_baseline();
             let original = baseline_tag && entry.commit == Release::BASELINE_COMMIT;
             let target = if original && entry.vault_format_lineage.is_null() {
                 Some(VaultGenerationFormat::Baseline)
@@ -593,6 +602,15 @@ mod tests {
                 .iter()
                 .any(|row| row.tag == "v4.0.0" && row.migration == SimpleReleaseMigration::Ordinary)
         );
+    }
+
+    #[test]
+    fn invalid_tag_diagnostics_exclude_the_supplied_tag() {
+        assert!(matches!(
+            Release::try_from("sensitive-input".to_owned()),
+            Err(InvalidSimpleReleaseTag)
+        ));
+        assert!(Release::try_from("v3.0.1".to_owned()).is_ok());
     }
 
     #[test]

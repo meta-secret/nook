@@ -1,28 +1,26 @@
 //! Sentinel vault key-share lifecycle integration tests.
 
-use nook_auth2::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
+use nook_auth2::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
 use nook_core::{VaultError, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
 
 use std::slice;
 
 use nook_core::{
-    DeviceIdentity, DeviceMode, MultiDeviceError, SentinelKeyReconstruction, SentinelPolicy,
-    SentinelShareOpening, StoreId, VaultArchitecture, VaultContent, VaultKeys, VaultRecordSet,
-    VaultType,
+    AppKey, DeviceMode, MultiDeviceError, SentinelKeyReconstruction, SentinelPolicy,
+    SentinelShareOpening, StoreId, VaultArchitecture, VaultContent, VaultRecordSet, VaultType,
 };
 
 #[test]
 fn sentinel_threshold_shares_block_single_device_and_unlock_with_quorum() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let first = DeviceIdentity::generate()?;
-    let second = DeviceIdentity::generate()?;
-    let third = DeviceIdentity::generate()?;
-    let shares =
-        SentinelShareEnvelope::create_sentinel_share_records(CreateSentinelShareRecordsRequest {
-            keys: &keys,
+    let first = AppKey::generate()?;
+    let second = AppKey::generate()?;
+    let third = AppKey::generate()?;
+    let (keys, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+        CreateSentinelRootShareRecordsRequest {
             participants: &[first.clone(), second.clone(), third.clone()],
             threshold: 2.into(),
-        })?;
+        },
+    )?;
 
     let architecture = VaultArchitecture::sentinel_personal(
         DeviceMode::Standard,

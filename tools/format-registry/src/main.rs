@@ -1,6 +1,7 @@
 //! Update or check the complete persisted-type history against the compiled registry.
 use clap::{Parser, ValueEnum};
-use std::path::PathBuf;
+use std::{path::PathBuf, process::ExitCode};
+use thiserror::Error;
 
 mod history;
 
@@ -31,10 +32,29 @@ struct Options {
     root: PathBuf,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let options = Options::parse();
+#[derive(Debug, Error)]
+enum CliError {
+    #[error("--released-prefix is only available for a read-only release check")]
+    ReleasedPrefixUpdate,
+    #[error("{0}")]
+    Inventory(#[from] nook_format_registry::RegistryError),
+    #[error("{0}")]
+    History(#[from] history::Error),
+}
+
+fn main() -> ExitCode {
+    match run(Options::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(options: Options) -> Result<(), CliError> {
     if options.released_prefix && matches!(options.command, Command::Update) {
-        return Err("--released-prefix is only available for a read-only release check".into());
+        return Err(CliError::ReleasedPrefixUpdate);
     }
     let anchor = if options.released_prefix {
         history::Anchor::Released
@@ -50,4 +70,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         matches!(options.command, Command::Update),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_prefix_cannot_authorize_a_snapshot_update() -> Result<(), clap::Error> {
+        let options = Options::try_parse_from([
+            "registry",
+            "update",
+            "--previous",
+            "previous.json",
+            "--released-prefix",
+            "--snapshot",
+            "history.json",
+        ])?;
+        assert!(matches!(run(options), Err(CliError::ReleasedPrefixUpdate)));
+        Ok(())
+    }
 }

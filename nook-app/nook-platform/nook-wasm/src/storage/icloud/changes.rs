@@ -19,7 +19,9 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::ICloudLocation;
-use super::wire::{EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone};
+use super::wire::{
+    EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone, RecordKind,
+};
 use super::{
     ICLOUD_CONTENT_FIELD, ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD,
     ICloudEventStore,
@@ -62,6 +64,18 @@ struct ZoneIndex {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct RecordName(String);
 
+#[derive(strum::EnumString)]
+enum ReservedZone {
+    #[strum(serialize = "_defaultZone")]
+    Default,
+}
+
+#[derive(strum::EnumString)]
+enum ReservedLocation {
+    #[strum(serialize = "share-root")]
+    ShareRoot,
+}
+
 #[derive(Serialize, PartialEq, Eq)]
 #[serde(untagged)]
 enum ZoneHistory {
@@ -89,7 +103,7 @@ impl ZoneHistory {
 struct ChangesRequest<'a> {
     zones: [RequestedZone<'a>; 1],
     desired_keys: [&'static str; 3],
-    desired_record_types: [&'static str; 1],
+    desired_record_types: [RecordKind; 1],
     results_limit: u16,
 }
 
@@ -150,12 +164,18 @@ struct ReturnedZone {
 }
 
 #[derive(Deserialize, Default)]
-#[serde(untagged)]
+#[serde(from = "String")]
 enum ZoneOwner {
     Named(String),
     #[serde(skip)]
     #[default]
     CurrentAccount,
+}
+
+impl From<String> for ZoneOwner {
+    fn from(value: String) -> Self {
+        Self::Named(value)
+    }
 }
 
 impl ReturnedZone {
@@ -188,12 +208,18 @@ struct ChangedRecord {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(untagged)]
+#[serde(from = "ICloudRecordReference")]
 enum RecordParent {
     Named(ICloudRecordReference),
     #[serde(skip)]
     #[default]
     Missing,
+}
+
+impl From<ICloudRecordReference> for RecordParent {
+    fn from(value: ICloudRecordReference) -> Self {
+        Self::Named(value)
+    }
 }
 
 impl ChangedRecord {
@@ -209,9 +235,9 @@ impl ChangedRecord {
         };
         let bytes = content.into_bytes().into();
         let id = match placed.location() {
-            EventLogLocation::Identity(identity) => {
-                nook_core::IdentityEvent::parse_storage_bytes(&bytes)
-                    .and_then(|event| event.validate_envelope(identity))
+            EventLogLocation::Keyring(keyring) => {
+                nook_core::KeyringEvent::parse_storage_bytes(&bytes)
+                    .and_then(|event| event.validate_envelope(keyring))
             }
             EventLogLocation::Vault(store) => {
                 nook_core::VaultEvent::parse_remote_event_storage_bytes(&bytes)
@@ -224,14 +250,6 @@ impl ChangedRecord {
         }
         Ok(())
     }
-}
-
-/// Tombstones can omit the type; live records must match the requested projection.
-#[derive(Default, Deserialize)]
-enum RecordKind {
-    #[default]
-    Unspecified,
-    NookLogEvent,
 }
 
 impl ZoneIndex {
@@ -303,7 +321,9 @@ impl ZoneIndex {
             // The SDK creates one NookLogEvent as the share root. It is
             // deliberately outside all event logs and has no event id.
             if record.record_name == self.target.root_record_name {
-                if location == "share-root" && record.event_id() == EventIdentity::Missing {
+                if location.parse::<ReservedLocation>().is_ok()
+                    && record.event_id() == EventIdentity::Missing
+                {
                     continue;
                 }
                 return Err(NookError::CloudInventoryConflict);
@@ -351,8 +371,8 @@ impl ZoneIndex {
 
     fn listing(&self) -> Result<ICloudListing, NookError> {
         let placement = match &self.location {
-            EventLogLocation::Identity(identity) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            EventLogLocation::Keyring(keyring) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
             }
             EventLogLocation::Vault(store) => {
                 VaultPlacement::of(store, self.records.keys().cloned().collect())?
@@ -413,8 +433,8 @@ impl ICloudLocation<'_> {
     /// The default zone does not expose `CloudKit` change history.
     async fn query_listing(&self, location: &EventLogLocation) -> Result<ICloudListing, NookError> {
         let placement = match location {
-            EventLogLocation::Identity(identity) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(identity.clone()))
+            EventLogLocation::Keyring(keyring) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
             }
             EventLogLocation::Vault(store) => VaultPlacement::of(
                 store,
@@ -439,7 +459,7 @@ impl ICloudLocation<'_> {
         // Taking the previous index first leaves a cold start on any error,
         // including expiry, loss of access or cancellation between pages.
         let prior = mem::take(discovery);
-        if self.share.zone_name == "_defaultZone" {
+        if self.share.zone_name.parse::<ReservedZone>().is_ok() {
             if matches!(prior.0, DiscoveryState::Restored(_)) {
                 return Err(NookError::CloudInventoryConflict);
             }
@@ -494,7 +514,7 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::icloud::wire::ICloudTextField;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -521,7 +541,7 @@ mod tests {
             #[serde(rename = "recordName")]
             name: String,
             #[serde(rename = "recordType")]
-            kind: &'static str,
+            kind: RecordKind,
             fields: Metadata,
             parent: ICloudRecordReference,
         },
@@ -558,7 +578,7 @@ mod tests {
                     "guid",
                 )?,
                 vault: PlacedNamespace::vault(
-                    IdentityId::parse("idn_abcdefghijk")?,
+                    KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_testtoken11")?,
                 ),
                 event: event.event_id,
@@ -631,9 +651,9 @@ mod tests {
                 .contains(r#""zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"}}"#)
         );
         assert!(!initial.contains("syncToken"));
-        let identity = PlacedNamespace::identity_log(f.vault.identity().clone());
+        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
         let index = index.apply(Fixture::decode(
-            &f.page("next", vec![f.event(&identity), f.event(&f.vault)]),
+            &f.page("next", vec![f.event(&keyring), f.event(&f.vault)]),
         )?)?;
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
         let index = ZoneIndex::start(&f.target, f.vault.location(), warm);
@@ -645,9 +665,9 @@ mod tests {
         assert_eq!(index.listing()?.placement, VaultPlacement::Unfiled);
         assert!(index.listing()?.ids.is_empty());
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
-        let index = ZoneIndex::start(&f.target, identity.location(), warm);
+        let index = ZoneIndex::start(&f.target, keyring.location(), warm);
         assert!(index.since.is_full());
-        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(identity));
+        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(keyring));
         let mut participant = f.target.clone();
         participant.role = ICloudShareRole::Participant;
         let own_zone: ReturnedZone = serde_json::from_str(r#"{"zoneName":"zone"}"#)?;
@@ -668,7 +688,7 @@ mod tests {
     fn ambiguous_or_incomplete_changes_do_not_produce_a_listing() -> anyhow::Result<()> {
         let f = Fixture::new()?;
         let other = PlacedNamespace::vault(
-            IdentityId::parse("idn_zyxwvutsrqp")?,
+            KeyringId::parse("idn_zyxwvutsrqp")?,
             StoreId::parse("store_testtoken11")?,
         );
         let index = f.start().apply(Fixture::decode(
@@ -895,7 +915,7 @@ mod tests {
             token: &token,
             share: Cow::Borrowed(&target),
         };
-        let identity = PlacedNamespace::identity_log(f.vault.identity().clone());
+        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "POST",
@@ -915,7 +935,7 @@ mod tests {
             ),
             FetchRoute::ok("POST", "/records/query", r#"{"records":[]}"#),
         ])?;
-        for location in [f.vault.location(), identity.location(), identity.location()] {
+        for location in [f.vault.location(), keyring.location(), keyring.location()] {
             assert!(
                 cloud
                     .discover(ICloudDiscoveryRequest {
@@ -929,7 +949,7 @@ mod tests {
         }
         let empty = cloud
             .discover(ICloudDiscoveryRequest {
-                location: identity.location(),
+                location: keyring.location(),
                 discovery: &mut discovery,
             })
             .await?;

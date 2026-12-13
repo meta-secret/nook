@@ -45,7 +45,7 @@ const sentinelViteConfig: UserConfig = {
         "./src/ExtensionConnectDisabled.svelte",
         import.meta.url,
       ).pathname,
-      "$lib/components/identities/ExtensionRequestPanel.svelte": new URL(
+      "$lib/components/keyrings/ExtensionRequestPanel.svelte": new URL(
         "./src/ExtensionRequestPanelDisabled.svelte",
         import.meta.url,
       ).pathname,

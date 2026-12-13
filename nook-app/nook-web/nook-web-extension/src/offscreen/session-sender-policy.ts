@@ -37,8 +37,6 @@ export class ExtensionSessionSenderPolicy {
       ExtensionSessionRequestAudience.ServiceWorker,
     [ExtensionSessionMessageType.Reset]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.MigrateAuthProviders]:
-      ExtensionSessionRequestAudience.ServiceWorker,
     [ExtensionSessionMessageType.Status]:
       ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.BeginPasskeySetup]:
@@ -51,23 +49,19 @@ export class ExtensionSessionSenderPolicy {
       ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.UnlockPasskey]:
       ExtensionSessionRequestAudience.ExtensionPages,
-    [ExtensionSessionMessageType.CreatePin]:
-      ExtensionSessionRequestAudience.ExtensionPages,
-    [ExtensionSessionMessageType.UnlockPin]:
-      ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.ImportVault]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.JoinIdentity]:
+    [ExtensionSessionMessageType.JoinKeyring]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.ConnectIdentityVault]:
+    [ExtensionSessionMessageType.ConnectKeyringVault]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.RefreshIdentityVaults]:
+    [ExtensionSessionMessageType.RefreshKeyringVaults]:
       ExtensionSessionRequestAudience.ServiceWorker,
-    [ExtensionSessionMessageType.BeginIdentityConnection]:
+    [ExtensionSessionMessageType.BeginKeyringConnection]:
       ExtensionSessionRequestAudience.ExtensionPages,
-    [ExtensionSessionMessageType.CancelIdentityConnection]:
+    [ExtensionSessionMessageType.CancelKeyringConnection]:
       ExtensionSessionRequestAudience.ExtensionPages,
-    [ExtensionSessionMessageType.ActivateIdentity]:
+    [ExtensionSessionMessageType.ActivateKeyring]:
       ExtensionSessionRequestAudience.ExtensionPages,
     [ExtensionSessionMessageType.UpdateVault]:
       ExtensionSessionRequestAudience.ServiceWorker,

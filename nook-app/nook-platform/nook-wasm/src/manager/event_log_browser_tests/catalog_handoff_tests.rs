@@ -13,7 +13,7 @@ use nook_core::{
 use tsify::Ts;
 
 struct CatalogPairingFixture {
-    device: DeviceIdentity,
+    device: AppKey,
     signing_key: DeviceSigningPublicKey,
     approval: VaultOperation,
 }
@@ -23,13 +23,13 @@ impl CatalogPairingFixture {
         let mut extension = NookVaultManager::new();
         extension.application = VaultApplication::Extension;
         extension
-            .begin_local_identity_creation("Synthetic extension")
+            .begin_local_keyring_creation("Synthetic extension")
             .await
-            .map_err(|_| anyhow::anyhow!("begin independent extension identity"))?;
+            .map_err(|_| anyhow::anyhow!("begin independent extension keyring"))?;
         extension
-            .finish_pin_device_protection("synthetic extension pin".to_owned())
+            .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect independent extension identity"))?;
+            .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
         let device = extension.device_identity()?;
         let signing_key = extension.ensure_signing_identity().await?.public_key();
         let secrets_key = SymmetricKey::parse(&publisher.vault.secrets_key)?;
@@ -72,7 +72,7 @@ impl CatalogPairingFixture {
 
     fn select(self, fixture: &mut ImportFixture) {
         fixture.device_id = self.device.app_id().as_str().to_owned();
-        fixture.device_secret = self.device.secret_string().into_inner();
+        fixture.device_secret = self.device.secret_string().into_inner().into();
         fixture.device_public_key = self.device.public_key();
         fixture.signing_public_key = self.signing_key;
     }
@@ -234,7 +234,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     let auth_id = pairing.device.auth_id().to_string();
     let device_id = pairing.device.app_id().clone();
     let mut receiver = NookVaultManager::new();
-    receiver.use_unlocked_app_key(&pairing.device, String::new());
+    receiver.use_unlocked_app_key(&pairing.device, Default::default());
     receiver
         .begin_vault_session(target.as_str())
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
@@ -285,8 +285,6 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .open_listed_vault(&stale, target.as_str(), 20)
         .await
         .map_err(|error| anyhow::anyhow!("open before revocation: {error:?}"))?;
-    // Graph replay carries approvals but omits legacy encrypted roster rows.
-    owner.maybe_sync_self_into_roster(&receiver.device_identity()?)?;
     owner
         .revoke_vault_member(auth_id)
         .await

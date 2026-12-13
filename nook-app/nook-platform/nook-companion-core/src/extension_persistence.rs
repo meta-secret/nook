@@ -7,32 +7,40 @@
 
 //! Portable classification of browser-collected extension persistence state.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Extension persistence area inspected by smoke and migration checks.
 #[wasm_bindgen]
 #[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "u32", into = "u32")]
 pub enum ExtensionPersistenceArea {
     Pairing = 0,
     EventLog = 1,
     Provider = 2,
 }
 
-impl Serialize for ExtensionPersistenceArea {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_u32(*self as u32)
+impl From<ExtensionPersistenceArea> for u32 {
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: encodes the extension storage area as its numeric database selector"
+        )
+    )]
+    fn from(value: ExtensionPersistenceArea) -> Self {
+        value as u32
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid extension persistence area")]
+pub struct InvalidExtensionPersistenceArea;
+
 impl TryFrom<u32> for ExtensionPersistenceArea {
-    type Error = String;
+    type Error = InvalidExtensionPersistenceArea;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -45,7 +53,7 @@ impl TryFrom<u32> for ExtensionPersistenceArea {
             0 => Ok(Self::Pairing),
             1 => Ok(Self::EventLog),
             2 => Ok(Self::Provider),
-            value => Err(format!("invalid extension persistence area: {value}")),
+            _ => Err(InvalidExtensionPersistenceArea),
         }
     }
 }

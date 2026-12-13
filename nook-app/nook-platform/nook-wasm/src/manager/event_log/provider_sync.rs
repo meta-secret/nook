@@ -66,6 +66,13 @@ impl VaultPull {
     }
 }
 
+/// During keyring opens, admit signed events without unlocking from the
+/// cache or projecting any fields before the grant has been verified.
+enum PullPurpose {
+    Sync,
+    KeyringOpen,
+}
+
 enum Admission<'a> {
     Ordinary,
     Manifest(&'a BTreeSet<EventId>),
@@ -91,7 +98,7 @@ impl NookVaultManager {
 
     fn projected_epoch_keys(
         meta: &nook_core::VaultMetaState,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<nook_core::VaultKeys, NookError> {
         let envelopes = meta
             .auth
@@ -147,8 +154,8 @@ impl NookVaultManager {
             self.clear_vault_keys();
             return Err(error);
         }
-        self.vault.secrets_key = keys.secrets_key.as_str().to_owned();
-        self.vault.members_key = keys.members_key.as_str().to_owned();
+        self.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
+        self.vault.members_key = keys.members_key.as_str().to_owned().into();
         self.vault.crypto = VaultCryptoState::Unlocked(crypto);
         self.event_log.key_epoch = next_epoch;
         Ok(())
@@ -259,7 +266,7 @@ impl NookVaultManager {
             .into_iter()
             .filter_map(|placed| match placed.location() {
                 nook_core::EventLogLocation::Vault(store_id) => Some(store_id.clone()),
-                nook_core::EventLogLocation::Identity(_) => None,
+                nook_core::EventLogLocation::Keyring(_) => None,
             })
             .collect::<Vec<_>>();
         self.choose_discovered_vault(&store_ids).await
@@ -282,7 +289,7 @@ impl NookVaultManager {
     }
 
     fn checkpoint_device(&self) -> Result<ResumeEvidence<nook_core::AppKey>, NookError> {
-        if self.device.identity_private_key.is_empty()
+        if !self.device.has_private_key()
             || matches!(self.storage.mode(), StorageMode::S3 | StorageMode::Local)
         {
             return Ok(ResumeEvidence::Cold);
@@ -330,6 +337,22 @@ impl NookVaultManager {
     pub(in crate::manager) async fn sync_events_from_current_provider(
         &mut self,
     ) -> Result<VaultPull, NookError> {
+        self.pull_provider_events(PullPurpose::Sync).await
+    }
+
+    pub(in crate::manager) async fn sync_keyring_vault_provider(
+        &mut self,
+    ) -> Result<(), NookError> {
+        if self.storage.mode() == StorageMode::Local || self.vault.store_id.is_empty() {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultNotAtProvider,
+            ));
+        }
+        self.pull_provider_events(PullPurpose::KeyringOpen).await?;
+        Ok(())
+    }
+
+    async fn pull_provider_events(&mut self, purpose: PullPurpose) -> Result<VaultPull, NookError> {
         if self.vault.store_id.is_empty()
             && self.discover_provider_vault().await? != VaultDiscovery::Chosen
         {
@@ -337,7 +360,7 @@ impl NookVaultManager {
         }
         self.event_log.inventories.s3.pending = S3Pull::Ordinary;
         let location = self.current_vault_location()?;
-        let result = self.pull_vault_inventory(&location).await;
+        let result = self.pull_vault_inventory(&location, purpose).await;
         self.event_log.inventories.s3.finish_operation(&location);
         if result.is_err() {
             self.event_log.inventories.s3.pending = S3Pull::Ordinary;
@@ -348,9 +371,10 @@ impl NookVaultManager {
     async fn pull_vault_inventory(
         &mut self,
         location: &nook_core::EventLogLocation,
+        purpose: PullPurpose,
     ) -> Result<VaultPull, NookError> {
         let remote_ids = self.discover_provider_event_ids_at(location).await?;
-        let outcome = self.merge_provider_inventory(&remote_ids).await?;
+        let outcome = self.merge_provider_inventory(&remote_ids, purpose).await?;
         if self.storage.mode() != StorageMode::Local && !remote_ids.is_empty() {
             self.admit_manifest(location, &remote_ids).await?;
         }
@@ -360,6 +384,7 @@ impl NookVaultManager {
     async fn merge_provider_inventory(
         &mut self,
         remote_ids: &BTreeSet<EventId>,
+        purpose: PullPurpose,
     ) -> Result<VaultPull, NookError> {
         let inventory = VaultEventPersistence::new(&self.vault.store_id)
             .inventory()
@@ -407,7 +432,7 @@ impl NookVaultManager {
         } else {
             Admission::Manifest(remote_ids)
         };
-        self.persist_merged_remote_events(&fetched, admission)
+        self.persist_merged_remote_events(&fetched, admission, purpose)
             .await?;
         // Locked sentinel sessions keep share/join meta in memory for ceremony
         // without rewriting a keyless projection cache.
@@ -418,6 +443,7 @@ impl NookVaultManager {
         &mut self,
         remote_events: &[(EventId, EventStorageBytes)],
         admission: Admission<'_>,
+        purpose: PullPurpose,
     ) -> Result<(), NookError> {
         let storage_records = remote_events
             .iter()
@@ -435,6 +461,9 @@ impl NookVaultManager {
         };
         let persist_locked_projection = matches!(admission, Admission::LocalFolder);
         self.event_log.heads = heads;
+        if matches!(purpose, PullPurpose::KeyringOpen) {
+            return Ok(());
+        }
         let graph = persisted.load_graph(&self.vault.store_id)?;
         VaultMetaGraphProjection::new(&graph).materialize(&mut self.vault.meta)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
@@ -478,11 +507,10 @@ impl NookVaultManager {
             .collect()
     }
 
-    pub(in crate::manager) async fn sync_external_event_log_records(
-        &mut self,
+    fn parse_external_records(
         records: Vec<ExternalEventLogRecord>,
-    ) -> Result<Vec<EventLogStorageRecord>, NookError> {
-        let parsed_records: Vec<(EventId, EventStorageBytes)> = records
+    ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
+        records
             .into_iter()
             .map(|record| {
                 let event_id = EventId::parse(&record.event_id)?;
@@ -490,8 +518,38 @@ impl NookVaultManager {
                 let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
                 Ok((event_id, bytes))
             })
-            .collect::<Result<_, nook_core::VaultError>>()?;
+            .collect::<Result<_, nook_core::VaultError>>()
+            .map_err(Into::into)
+    }
 
+    pub(in crate::manager) async fn sync_keyring_vault_records(
+        &mut self,
+        store_id: &StoreId,
+        records: Vec<ExternalEventLogRecord>,
+    ) -> Result<(), NookError> {
+        let events = Self::parse_external_records(records)?;
+        if events.is_empty() {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            ));
+        }
+        for (event_id, bytes) in &events {
+            if !CheckedRemoteEvent::parse(event_id, bytes)?.belongs_to_store(store_id.as_str()) {
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::VaultRecordMismatch,
+                ));
+            }
+        }
+        self.vault.store_id = store_id.to_string();
+        self.persist_merged_remote_events(&events, Admission::LocalFolder, PullPurpose::KeyringOpen)
+            .await
+    }
+
+    pub(in crate::manager) async fn sync_external_event_log_records(
+        &mut self,
+        records: Vec<ExternalEventLogRecord>,
+    ) -> Result<Vec<EventLogStorageRecord>, NookError> {
+        let parsed_records = Self::parse_external_records(records)?;
         let mut remote_events = Vec::new();
         if self.vault.store_id.is_empty() {
             let mut discovered_store_ids = BTreeSet::new();
@@ -534,8 +592,12 @@ impl NookVaultManager {
         }
 
         if !self.vault.store_id.is_empty() {
-            self.persist_merged_remote_events(&remote_events, Admission::LocalFolder)
-                .await?;
+            self.persist_merged_remote_events(
+                &remote_events,
+                Admission::LocalFolder,
+                PullPurpose::Sync,
+            )
+            .await?;
         }
 
         self.export_event_log_records().await
@@ -606,13 +668,12 @@ impl NookVaultManager {
             (nook_core::VaultPlacement::Unfiled, nook_core::EventLogLocation::Vault(store_id)) => {
                 nook_core::VaultPlacement::Unfiled.for_writer(
                     store_id.clone(),
-                    Self::current_identity_id(&self.unlocked_app_key()?).await?,
+                    Self::current_keyring_id(&self.unlocked_app_key()?).await?,
                 )
             }
-            (
-                nook_core::VaultPlacement::Unfiled,
-                nook_core::EventLogLocation::Identity(identity),
-            ) => nook_core::PlacedNamespace::identity_log(identity.clone()),
+            (nook_core::VaultPlacement::Unfiled, nook_core::EventLogLocation::Keyring(keyring)) => {
+                nook_core::PlacedNamespace::keyring_log(keyring.clone())
+            }
         };
         folder.write_events(&placed, &writes).await?;
         Ok(match NookDatabase::load_from_indexed_db().await? {

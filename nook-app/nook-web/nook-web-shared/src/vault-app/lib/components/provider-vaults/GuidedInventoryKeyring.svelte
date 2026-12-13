@@ -1,6 +1,9 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { InventoryTagStatus } from './inventory-tag-status'
+  import {
+    InventoryStandingKind,
+    InventoryTagStatus,
+  } from './inventory-tag-status'
   import {
     ArrowRight,
     ChevronDown,
@@ -10,18 +13,20 @@
     Send,
     Vault,
   } from '@lucide/svelte'
+  import KeyringOrigin from './KeyringOrigin.svelte'
+  import KeyringDetails from './KeyringDetails.svelte'
   import GuidedInventoryVaults from './GuidedInventoryVaults.svelte'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import {
-    IdentityDecisionText,
+    KeyringDecisionText,
     type PlannedDecision,
-  } from './identity-plan.svelte'
+  } from './keyring-plan.svelte'
   import {
     recoverableWithPassphrase,
-    SetupIdentityOffer,
-    setupIdentityOffer,
-  } from './setup-identity-offer'
+    SetupKeyringOffer,
+    setupKeyringOffer,
+  } from './setup-keyring-offer'
 
   let {
     vault,
@@ -46,12 +51,12 @@
     onUse: (choice: PlannedDecision['choice']) => Promise<void>
     onCheck: (choice: PlannedDecision['choice']) => Promise<void>
   } = $props()
-  const text = $derived(new IdentityDecisionText(vault))
+  const text = $derived(new KeyringDecisionText(vault))
   const publicId = $derived(
-    choice.identity.words.join('-') || choice.identity.shortId,
+    choice.keyring.words.join('-') || choice.keyring.shortId,
   )
   const name = $derived(
-    choice.identity.name.state === 'named' ? choice.identity.name.name : '',
+    choice.keyring.name.state === 'named' ? choice.keyring.name.name : '',
   )
   const showName = $derived(Boolean(name.trim() && name !== publicId))
   const idFirst = $derived(repeatedName || !showName)
@@ -64,7 +69,15 @@
     const linkedOnly = [...links.values()].filter(
       (link) => !listed.has(link.store_id),
     )
-    return { listed: [...listed.values()], linkedOnly }
+    const registrations =
+      choice.details.devices.state === 'Listed' &&
+      choice.details.devices.registrations
+    return {
+      listed: [...listed.values()],
+      linkedOnly,
+      links,
+      registrations: registrations || [],
+    }
   })
   const count = $derived(stores.listed.length + stores.linkedOnly.length)
   const headingId = `${countId}-standing`
@@ -74,7 +87,7 @@
       : false,
   )
   const waiting = $derived(
-    justRequested || setupIdentityOffer(choice) === SetupIdentityOffer.Check,
+    justRequested || setupKeyringOffer(choice) === SetupKeyringOffer.Check,
   )
   const standing = $derived(
     justRequested
@@ -95,8 +108,8 @@
   const explainStanding = $derived(
     !(
       canRequest &&
-      (choice.standing.kind === 'unchecked' ||
-        choice.standing.kind === 'deviceKeyNotMember')
+      (choice.standing.kind === InventoryStandingKind.Unchecked ||
+        choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember)
     ) && !usable,
   )
 
@@ -139,10 +152,10 @@
 
 {#snippet identifier()}
   <span
-    class="identity-id"
+    class="keyring-id"
     class:primary={idFirst}
     data-testid="inventory-keyring-id"
-    title={choice.identity.identityId}
+    title={choice.keyring.keyringId}
   >
     {#if !idFirst}<span class="nk-fingerprint-label"
         >{vault.t(I18N_KEYS.WorkspaceFingerprintLabel)}</span
@@ -158,7 +171,7 @@
     class="tag-action lead"
     disabled={disabled || opening}
     aria-busy={opening}
-    data-testid="setup-identity-continue"
+    data-testid="setup-keyring-continue"
     onclick={openKeyring}
   >
     {#if opening}
@@ -185,7 +198,7 @@
         variant="plain"
         class="tag-link"
         {disabled}
-        data-testid="setup-identity-recover"
+        data-testid="setup-keyring-recover"
         onclick={() => decide('recoverWithPassphrase')}
         >{vault.t(I18N_KEYS.RecoveryPassphraseRecoverAction)}</Button
       >
@@ -195,6 +208,7 @@
         variant="plain"
         class="tag-link"
         {disabled}
+        title={vault.t(I18N_KEYS.ProviderVaultsDeviceHint)}
         data-testid="inventory-check-access"
         onclick={() => void onCheck(choice)}
         >{vault.t(I18N_KEYS.AccessCheckEntryLink)}</Button
@@ -206,8 +220,8 @@
 <article
   class="key-tag nk-frame-keytag nk-frame-interactive"
   class:ready={tagStatus === InventoryTagStatus.Ready}
-  data-testid="setup-identity"
-  data-identity-id={choice.identity.identityId}
+  data-testid="setup-keyring"
+  data-keyring-id={choice.keyring.keyringId}
   data-setup={choice.setup.kind}
 >
   <span class="tag-mark relative inline-flex flex-none" aria-hidden="true">
@@ -215,10 +229,10 @@
     <span class="nk-key-badge"><Fingerprint class="size-3" /></span>
   </span>
   <div class="tag-main">
-    <span class="identity">
+    <span class="keyring">
       {#if idFirst}{@render identifier()}{/if}
       {#if showName}
-        <span class:primary={!idFirst} data-testid="provider-vault-identity"
+        <span class:primary={!idFirst} data-testid="provider-vault-keyring"
           >{name}</span
         >
       {/if}
@@ -244,15 +258,20 @@
   <!-- The vaults read before the shared action; the grid still places
        the action at the side. -->
   <div class="tag-extra">
+    <KeyringOrigin
+      {vault}
+      site={choice.details.site}
+      createdAt={choice.details.created_at}
+    />
     {#if discovering && canRequest}
       <p class="standing" id={headingId}>
         {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
       </p>
-    {:else if explainStanding}
+    {:else if explainStanding || choice.standing.kind === InventoryStandingKind.OpenedByPasskey}
       <p
         class="standing"
         id={headingId}
-        data-testid="provider-identity-standing"
+        data-testid="provider-keyring-standing"
       >
         {standing}
       </p>
@@ -266,6 +285,9 @@
           standing={explainStanding ? standing : ''}
         />
       </div>
+    {/if}
+    {#if choice.details.devices.state === 'Listed'}
+      <KeyringDetails {vault} devices={choice.details.devices} />
     {/if}
     {#if options}
       {#if continuation || canRequest || waiting}
@@ -295,7 +317,7 @@
           variant="plain"
           class="tag-action lead"
           {disabled}
-          data-testid="setup-identity-continue"
+          data-testid="setup-keyring-continue"
           onclick={() => void onDecide(pick)}
         >
           <span>{text.decision(pick)}</span>
@@ -308,7 +330,7 @@
           class="tag-action"
           {disabled}
           aria-describedby={headingId}
-          data-testid="setup-identity-check"
+          data-testid="setup-keyring-check"
           onclick={() => decide('finishJoining')}
         >
           <span>{vault.t(I18N_KEYS.CloudInventoryCheckJoin)}</span>
@@ -320,7 +342,7 @@
           class="tag-action"
           {disabled}
           {...discovering ? { 'aria-describedby': headingId } : {}}
-          data-testid="setup-identity-join"
+          data-testid="setup-keyring-join"
           onclick={() => decide('askToJoin')}
         >
           <span>{vault.t(I18N_KEYS.CloudInventoryRequestJoin)}</span>
@@ -332,7 +354,7 @@
 </article>
 
 <style>
-  /* A key tag laid out as a list row: mark | identity | status + action. */
+  /* A key tag laid out as a list row: mark | keyring | status + action. */
   .key-tag {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -427,7 +449,7 @@
   .tag-status[data-status='requested'] {
     color: var(--setup-emphasis, #fc6701);
   }
-  .identity {
+  .keyring {
     display: grid;
     gap: 0.2rem;
     min-width: 0;
@@ -436,18 +458,18 @@
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
-  .identity .primary {
+  .keyring .primary {
     color: var(--foreground);
     font-size: 1rem;
     font-weight: 600;
   }
-  .identity-id {
+  .keyring-id {
     display: flex;
     align-items: center;
     gap: 0.45rem;
     font: 0.75rem var(--font-mono);
   }
-  .identity .identity-id.primary {
+  .keyring .keyring-id.primary {
     display: block;
     font: 600 0.9375rem var(--font-mono);
   }

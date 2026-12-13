@@ -12,7 +12,6 @@ const cdpUrl = process.env.NOOK_EXTENSION_SETUP_CDP_URL
 const extensionId = process.env.NOOK_EXTENSION_SETUP_EXTENSION_ID
 // The setup driver receives the Simple Vault in URL form.
 const simpleVaultUrl = process.env.NOOK_EXTENSION_VAULT
-const pin = process.env.NOOK_EXTENSION_SETUP_PIN || '123456'
 const vaultName = process.env.NOOK_EXTENSION_SETUP_VAULT_NAME || 'test'
 
 if (!cdpUrl || !extensionId || !simpleVaultUrl) {
@@ -123,10 +122,8 @@ async function advanceCreateVaultWizardToFinalStep(page) {
 
   await chooser.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
 
-  // First run creates the identity before any vault; it is named after the
-  // extension approval, once setup keeps it on this browser.
-  if (await page.getByTestId('first-run-create-identity-btn').isVisible())
-    return
+  // First run protects the website keyring before local vault creation.
+  if (await page.getByTestId('first-run-create-keyring-btn').isVisible()) return
 
   const finalStep = page.getByTestId('create-vault-wizard-create')
   if (await finalStep.isVisible()) return
@@ -142,20 +139,20 @@ async function advanceCreateVaultWizardToFinalStep(page) {
 }
 
 /** @param {Page} popupPage */
-async function ensurePinProtectedPopup(popupPage) {
+async function ensurePasskeyProtectedPopup(popupPage) {
   const companionHome = popupPage.getByTestId('extension-toolbar-menu')
-  const pinUnlock = popupPage.getByTestId('device-protection-pin-unlock-btn')
+  const passkeyUnlock = popupPage.getByTestId('device-protection-unlock-btn')
   const initialSetup = popupPage.getByTestId(
     'device-protection-create-new-choice',
   )
-  await companionHome.or(pinUnlock).or(initialSetup).first().waitFor({
+  await companionHome.or(passkeyUnlock).or(initialSetup).first().waitFor({
     state: 'visible',
     timeout: TIMEOUT_MS,
   })
 
   const visibleSurfaceCount = [
     await companionHome.isVisible(),
-    await pinUnlock.isVisible(),
+    await passkeyUnlock.isVisible(),
     await initialSetup.isVisible(),
   ].filter((isVisible) => isVisible).length
   if (visibleSurfaceCount !== 1) {
@@ -164,21 +161,14 @@ async function ensurePinProtectedPopup(popupPage) {
     )
   }
   if (await companionHome.isVisible()) return
-  if (await pinUnlock.isVisible()) {
-    await popupPage.getByTestId('device-protection-pin-unlock-input').fill(pin)
-    await pinUnlock.click()
+  if (await passkeyUnlock.isVisible()) {
+    await passkeyUnlock.click()
     await companionHome.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
     return
   }
 
   await initialSetup.click()
   await popupPage.getByTestId('device-protection-setup-btn').click()
-  await popupPage
-    .getByTestId('device-protection-pin-input')
-    .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
-  await popupPage.getByTestId('device-protection-pin-input').fill(pin)
-  await popupPage.getByTestId('device-protection-pin-confirm').fill(pin)
-  await popupPage.getByTestId('device-protection-pin-setup-btn').click()
   await companionHome.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
 }
 
@@ -205,16 +195,20 @@ async function createAndApproveVault(context, popupPage) {
     return simplePage
   }
 
-  const createIdentity = simplePage.getByTestId('first-run-create-identity-btn')
+  const createKeyring = simplePage.getByTestId('first-run-create-keyring-btn')
   if (!(await consent.isVisible().catch(() => false))) {
     await advanceCreateVaultWizardToFinalStep(simplePage)
   }
   if (
     !(await consent.isVisible().catch(() => false)) &&
-    (await createIdentity.isVisible().catch(() => false))
+    (await createKeyring.isVisible().catch(() => false))
   ) {
-    await createIdentity.click()
-    await consent.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
+    await createKeyring.click()
+    await simplePage.getByTestId('device-protection-setup-btn').click()
+    await simplePage
+      .getByTestId('setup-extension-continue')
+      .click({ timeout: TIMEOUT_MS })
+    await simplePage.getByTestId('setup-open-vault').click()
   }
   if (!(await consent.isVisible().catch(() => false))) {
     await simplePage.getByTestId('login-vault-name-input').fill(vaultName)
@@ -247,7 +241,7 @@ async function createAndApproveVault(context, popupPage) {
 
   await simplePage.getByTestId('approve-extension-device-btn').click()
   // A delivered approval closes the consent; an undelivered one keeps it
-  // open with its approved notice and Done action. A first run then names its vault.
+  // open with its approved notice and Done action.
   const vaultStep = simplePage.getByTestId('first-run-vault-step')
   await consent
     .locator(':scope:not(:has([data-testid="extension-connect-approved"]))')
@@ -257,7 +251,7 @@ async function createAndApproveVault(context, popupPage) {
   }
   await authenticated
     .or(vaultStep)
-    .or(simplePage.getByTestId('identities-workspace'))
+    .or(simplePage.getByTestId('keyrings-workspace'))
     .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
@@ -265,9 +259,9 @@ async function createAndApproveVault(context, popupPage) {
     await vaultStep.getByTestId('login-vault-name-input').fill(vaultName)
     await vaultStep.getByTestId('login-create-device-vault-btn').click()
   }
-  // The first run ends on the identities hub, which has no vault shell.
+  // The first run ends on the keyrings hub, which has no vault shell.
   await authenticated
-    .or(simplePage.getByTestId('identities-workspace'))
+    .or(simplePage.getByTestId('keyrings-workspace'))
     .filter({ visible: true })
     .first()
     .waitFor({ state: 'visible', timeout: TIMEOUT_MS })
@@ -280,16 +274,6 @@ async function main() {
   if (!context) {
     throw new Error('Brave CDP connection did not expose a browser context')
   }
-
-  // Force the extension popup onto the PIN fallback (no OS passkey ceremony).
-  // Simple Vault still needs WebAuthn to boot and unlock its own vault.
-  await context.addInitScript(() => {
-    if (globalThis.location?.protocol !== 'chrome-extension:') return
-    Object.defineProperty(window, 'PublicKeyCredential', {
-      configurable: true,
-      get: () => false,
-    })
-  })
 
   await getServiceWorker(context)
   const storage = await readExtensionStorage(context)
@@ -318,7 +302,7 @@ async function main() {
 
   const popupPage = await context.newPage()
   await popupPage.goto(`chrome-extension://${extensionId}/popup/index.html`)
-  await ensurePinProtectedPopup(popupPage)
+  await ensurePasskeyProtectedPopup(popupPage)
   await createAndApproveVault(context, popupPage)
 
   await Promise.race([
@@ -348,7 +332,7 @@ async function main() {
 
   console.log('already_paired=false')
   console.log(
-    `Created and approved Simple Vault "${vaultName}" with PIN device protection.`,
+    `Created and approved Simple Vault "${vaultName}" with passkey device protection.`,
   )
 }
 

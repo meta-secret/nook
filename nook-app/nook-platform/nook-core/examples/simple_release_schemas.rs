@@ -1,10 +1,11 @@
 //! Export the wire discriminator and declared semantic version for each current writer.
 //! Browser storage format metadata is reported by the compiled Simple WASM artifact.
 
+use nook_app_common::ObjectVersion;
 use nook_core::format_history::{FormatChange, FormatHistory, FormatHistoryError};
 use nook_core::{
-    IdentityEventSchemaVersion, LOCAL_IDENTITY_KEYRING_VERSION, LocalIdentityKeyring,
-    VaultEventSchemaVersion, VaultFormatDocument, VaultSchemaVersion,
+    KeyringEventSchemaVersion, LOCAL_KEY_STORE_VERSION, LocalKeyStore, VaultEventSchemaVersion,
+    VaultFormatDocument, VaultSchemaVersion,
 };
 use semver::Version;
 use serde::Serialize;
@@ -32,10 +33,12 @@ impl<T> WriterSchema<T> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WriterSchemas {
-    vault_projection: WriterSchema<u32>,
+    vault_projection: WriterSchema<VaultSchemaVersion>,
     vault_event: WriterSchema<VaultEventSchemaVersion>,
-    identity_event: WriterSchema<IdentityEventSchemaVersion>,
-    local_identity_keyring: WriterSchema<u32>,
+    #[serde(rename = "identityEvent")]
+    keyring_event: WriterSchema<KeyringEventSchemaVersion>,
+    #[serde(rename = "localIdentityKeyring")]
+    local_key_store: WriterSchema<ObjectVersion>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,7 +52,7 @@ enum ReportError {
 fn main() -> Result<(), ReportError> {
     let schemas = WriterSchemas {
         vault_projection: WriterSchema::read(
-            VaultFormatDocument::current_schema_version().into(),
+            VaultFormatDocument::current_schema_version(),
             VaultSchemaVersion::SCHEMA_SEMVER,
             VaultSchemaVersion::CHANGE_HISTORY,
         )?,
@@ -58,15 +61,15 @@ fn main() -> Result<(), ReportError> {
             VaultEventSchemaVersion::SCHEMA_SEMVER,
             VaultEventSchemaVersion::CHANGE_HISTORY,
         )?,
-        identity_event: WriterSchema::read(
-            IdentityEventSchemaVersion::CURRENT,
-            IdentityEventSchemaVersion::SCHEMA_SEMVER,
-            IdentityEventSchemaVersion::CHANGE_HISTORY,
+        keyring_event: WriterSchema::read(
+            KeyringEventSchemaVersion::CURRENT,
+            KeyringEventSchemaVersion::SCHEMA_SEMVER,
+            KeyringEventSchemaVersion::CHANGE_HISTORY,
         )?,
-        local_identity_keyring: WriterSchema::read(
-            LOCAL_IDENTITY_KEYRING_VERSION,
-            LocalIdentityKeyring::SCHEMA_SEMVER,
-            LocalIdentityKeyring::CHANGE_HISTORY,
+        local_key_store: WriterSchema::read(
+            LOCAL_KEY_STORE_VERSION,
+            LocalKeyStore::SCHEMA_SEMVER,
+            LocalKeyStore::CHANGE_HISTORY,
         )?,
     };
     Ok(serde_json::to_writer(io::stdout().lock(), &schemas)?)

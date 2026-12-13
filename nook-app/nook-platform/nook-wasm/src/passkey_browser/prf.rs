@@ -5,11 +5,12 @@ use super::{
     BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject,
 };
 use crate::NookError;
+use nook_core::WebAuthnPrfOutput;
 use web_sys::PublicKeyCredential;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PasskeyPrfEvaluation {
     NotEvaluated,
-    Evaluated(Vec<u8>),
+    Evaluated(WebAuthnPrfOutput),
 }
 /// Named values required by `BrowserPasskeyClient::prf_output`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,11 +74,12 @@ impl BrowserPasskeyClient {
         else {
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
+        let output = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+            value: &first,
+            name: "passkey PRF output",
+        })?;
         Ok(PasskeyPrfEvaluation::Evaluated(
-            BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
-                value: &first,
-                name: "passkey PRF output",
-            })?,
+            WebAuthnPrfOutput::try_from(output)?,
         ))
     }
 }
@@ -85,7 +87,7 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     pub(crate) fn require_prf_output(
         credential: &PublicKeyCredential,
-    ) -> Result<Vec<u8>, NookError> {
+    ) -> Result<WebAuthnPrfOutput, NookError> {
         match BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
             credential,
             requirement: PasskeyPrfRequirement::OutputOnly,
@@ -102,6 +104,7 @@ impl BrowserPasskeyClient {
 mod tests {
     use super::*;
     use js_sys::{ArrayBuffer, JsString, Object, Reflect, Uint8Array};
+    use nook_core::DeviceKeyProtectionError;
     use wasm_bindgen::{JsCast, closure::Closure};
     use wasm_bindgen_test::*;
     #[wasm_bindgen_test]
@@ -177,20 +180,32 @@ mod tests {
             PasskeyPrfEvaluation::NotEvaluated
         );
 
-        let buffer = ArrayBuffer::new(2);
-        Uint8Array::new(&buffer).copy_from(&[3, 5]);
+        let malformed = ArrayBuffer::new(2);
+        Reflect::set(&results, &JsString::from("first"), &malformed)
+            .map_err(|_| NookError::invariant("failed to set malformed PRF output"))?;
+        assert!(matches!(
+            BrowserPasskeyClient::require_prf_output(&credential),
+            Err(NookError::DeviceKeyProtection(
+                DeviceKeyProtectionError::PrfOutputInvalid
+            ))
+        ));
+
+        let buffer = ArrayBuffer::new(32);
+        Uint8Array::new(&buffer).copy_from(&[37; 32]);
         Reflect::set(&results, &JsString::from("first"), &buffer)
             .map_err(|_| NookError::invariant("failed to set PRF output"))?;
+        let evaluated = BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
+            credential: &credential,
+            requirement: crate::PasskeyPrfRequirement::Enabled,
+        })?;
+        assert!(!format!("{evaluated:?}").contains("37"));
         assert_eq!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::Enabled
-            })?,
-            PasskeyPrfEvaluation::Evaluated(vec![3, 5])
+            evaluated,
+            PasskeyPrfEvaluation::Evaluated(WebAuthnPrfOutput::try_from(vec![37; 32])?)
         );
         assert_eq!(
             BrowserPasskeyClient::require_prf_output(&credential)?,
-            vec![3, 5]
+            WebAuthnPrfOutput::try_from(vec![37; 32])?
         );
         drop(callback);
         Ok(())

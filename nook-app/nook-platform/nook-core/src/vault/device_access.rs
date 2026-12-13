@@ -12,22 +12,25 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 use std::{error, fmt};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::errors::ValidationError;
-use crate::{DeviceId, IsoTimestamp, StoreId};
+use crate::{AppId, IsoTimestamp, StoreId};
 
 mod app_protection_association;
 pub use app_protection_association::*;
 mod actions;
 mod credential_profile;
 pub use credential_profile::*;
-mod identity_app_inventory;
-pub use identity_app_inventory::{
-    IdentityAppInventory, IdentityAppInventoryError, IdentityAppInventoryErrorKind,
-    IdentityVaultAppInventoryRequest,
+mod keyring_app_inventory;
+pub use keyring_app_inventory::{
+    KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind,
+    KeyringVaultAppInventoryRequest,
 };
 mod passkey_keeper;
 mod passkey_observation;
@@ -39,22 +42,46 @@ pub use passkey_observation::*;
 pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct DeviceAccessProfileVersion(u32);
+#[serde(try_from = "u32")]
+pub struct DeviceAccessProfileVersion(ObjectVersion);
 
-impl DeviceAccessProfileVersion {
-    #[must_use]
-    pub const fn is_current(self) -> bool {
-        self.0 == DEVICE_ACCESS_PROFILE_VERSION.0
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unsupported device access profile version")]
+pub struct UnsupportedDeviceAccessProfileVersion;
 
-    #[must_use]
-    pub const fn is_future(self) -> bool {
-        self.0 > DEVICE_ACCESS_PROFILE_VERSION.0
+impl TryFrom<u32> for DeviceAccessProfileVersion {
+    type Error = UnsupportedDeviceAccessProfileVersion;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "serialization boundary: validates the stored device access profile version"
+        )
+    )]
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        match ObjectVersion::try_from(value) {
+            Ok(DeviceAccessProfileV1::VERSION) => Ok(Self(DeviceAccessProfileV1::VERSION)),
+            Ok(_) | Err(_) => Err(UnsupportedDeviceAccessProfileVersion),
+        }
     }
 }
 
-pub const DEVICE_ACCESS_PROFILE_VERSION: DeviceAccessProfileVersion = DeviceAccessProfileVersion(1);
+impl DeviceAccessProfileVersion {
+    #[must_use]
+    pub fn is_current(self) -> bool {
+        self == DEVICE_ACCESS_PROFILE_VERSION
+    }
+
+    #[must_use]
+    pub fn is_future(self) -> bool {
+        let Self(version) = self;
+        version > DeviceAccessProfileVersions::CURRENT
+    }
+}
+
+pub const DEVICE_ACCESS_PROFILE_VERSION: DeviceAccessProfileVersion =
+    DeviceAccessProfileVersion(DeviceAccessProfile::VERSION);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceAccessProviderLabelError {
@@ -80,7 +107,6 @@ pub enum DeviceAccessProtectionKind {
     CompanionSession,
     PasskeyStandard,
     PasskeyAntiHacker,
-    PinOrPassphrase,
 }
 
 #[wasm_bindgen]
@@ -89,7 +115,6 @@ pub enum DeviceAccessCredentialKind {
     Unavailable,
     CompanionSession,
     Passkey,
-    PinOrPassphrase,
 }
 
 impl DeviceAccessProtectionKind {
@@ -99,71 +124,34 @@ impl DeviceAccessProtectionKind {
             Self::Missing => DeviceAccessCredentialKind::Unavailable,
             Self::CompanionSession => DeviceAccessCredentialKind::CompanionSession,
             Self::PasskeyStandard | Self::PasskeyAntiHacker => DeviceAccessCredentialKind::Passkey,
-            Self::PinOrPassphrase => DeviceAccessCredentialKind::PinOrPassphrase,
         }
     }
 }
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeviceAccessIdentityState {
+pub enum DeviceAccessKeyringState {
     Missing,
     Locked,
     Unlocked,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(from = "PasskeyAccessProfileWire")]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeyAccessProfile {
-    #[serde(default)]
     pub credential_fingerprint: String,
-    #[serde(default)]
     pub nook_name: String,
-    #[serde(default)]
     pub provider_label: String,
-    #[serde(default)]
     pub created_at: PasskeyCreatedAtEvidence,
-    #[serde(default)]
     pub last_used_at: PasskeyLastUsedAtEvidence,
-    #[serde(default)]
     pub observation: PasskeyBrowserObservation,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PasskeyAccessProfileWire {
-    #[serde(default)]
-    credential_fingerprint: String,
-    #[serde(default)]
-    nook_name: String,
-    #[serde(default)]
-    provider_label: String,
-    #[serde(default)]
-    created_at: passkey_observation::PasskeyCreatedAtEvidenceWire,
-    #[serde(default)]
-    last_used_at: passkey_observation::PasskeyLastUsedAtEvidenceWire,
-    #[serde(default)]
-    observation: PasskeyBrowserObservation,
-}
-impl From<PasskeyAccessProfileWire> for PasskeyAccessProfile {
-    fn from(wire: PasskeyAccessProfileWire) -> Self {
-        Self {
-            credential_fingerprint: wire.credential_fingerprint,
-            nook_name: wire.nook_name,
-            provider_label: wire.provider_label,
-            created_at: wire.created_at.into(),
-            last_used_at: wire.last_used_at.into(),
-            observation: wire.observation,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(try_from = "VerifiedVaultAccessWire")]
 #[serde(rename_all = "camelCase")]
 pub struct VerifiedVaultAccess {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub store_id: StoreId,
     pub verified_at: IsoTimestamp,
 }
@@ -179,7 +167,7 @@ impl TryFrom<VerifiedVaultAccessWire> for VerifiedVaultAccess {
     type Error = ValidationError;
     fn try_from(wire: VerifiedVaultAccessWire) -> Result<Self, Self::Error> {
         Ok(Self {
-            device_id: DeviceId::parse(&wire.device_id)?,
+            device_id: AppId::parse(&wire.device_id)?,
             store_id: StoreId::parse(&wire.store_id)?,
             verified_at: wire.verified_at,
         })
@@ -187,8 +175,8 @@ impl TryFrom<VerifiedVaultAccessWire> for VerifiedVaultAccess {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeviceAccessProfile {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceAccessProfileV1 {
     pub version: DeviceAccessProfileVersion,
     #[serde(
         default,
@@ -196,26 +184,53 @@ pub struct DeviceAccessProfile {
         skip_serializing_if = "DeviceCredentialProfile::is_unrecorded"
     )]
     pub credential: DeviceCredentialProfile,
-    #[serde(default)]
     pub verified_vaults: Vec<VerifiedVaultAccess>,
+}
+
+impl Versioned for DeviceAccessProfileV1 {
+    type Family = DeviceAccessProfileVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+pub type DeviceAccessProfile = Current<DeviceAccessProfileVersions>;
+
+pub enum DeviceAccessProfileVersions {
+    V1(DeviceAccessProfileV1),
+}
+
+impl VersionFamily for DeviceAccessProfileVersions {
+    type Current = DeviceAccessProfileV1;
+    const ID: ObjectId = ObjectId::DeviceAccessProfile;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(value) => VersionedObject::version_of(value),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(value) = self;
+        value
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeviceAccessProfileDecodeResult {
     Current(Box<DeviceAccessProfile>),
-    RecoverableDefault,
+    Invalid,
     FutureVersion,
 }
 
 #[derive(Deserialize)]
 struct DeviceAccessProfileVersionEnvelope {
-    version: DeviceAccessProfileVersion,
+    // Preserve unknown markers long enough to distinguish future profiles from corrupt ones.
+    version: ObjectVersion,
 }
 
-impl Default for DeviceAccessProfile {
+impl Default for DeviceAccessProfileV1 {
     fn default() -> Self {
         Self {
-            version: DEVICE_ACCESS_PROFILE_VERSION,
+            version: DeviceAccessProfileVersion(Self::VERSION),
             credential: DeviceCredentialProfile::Unrecorded,
             verified_vaults: Vec::new(),
         }
@@ -251,7 +266,7 @@ impl fmt::Display for DeviceAccessProfileRejection {
 }
 impl error::Error for DeviceAccessProfileRejection {}
 
-impl DeviceAccessProfile {
+impl DeviceAccessProfileV1 {
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_name(
         mut self,
@@ -358,7 +373,7 @@ impl DeviceAccessProfile {
     #[must_use]
     pub fn record_verified_vault_access(
         mut self,
-        device_id: &DeviceId,
+        device_id: &AppId,
         store_id: &StoreId,
         now: IsoTimestamp,
     ) -> Self {
@@ -377,36 +392,31 @@ impl DeviceAccessProfile {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, DeviceIdentity, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-        IdentityDirectory, IdentityRecord, IdentitySelection, MemberLabelState,
-        PasskeyDeviceProtectionMode, PasskeyProtectionInput, PasskeyRecordMetadata, StoreId,
-        WrappedDeviceIdentity,
+        AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, Keyring, KeyringDirectory,
+        KeyringSelection, MemberLabelState, PasskeyDeviceProtectionMode, PasskeyProtectionInput,
+        PasskeyRecordMetadata, StoreId, WrappedDeviceIdentity,
     };
 
     #[test]
-    fn selected_vault_links_only_the_identity_that_owns_its_dek() -> anyhow::Result<()> {
+    fn selected_vault_links_only_the_keyring_that_owns_its_dek() -> anyhow::Result<()> {
         let personal_key = AppKey::generate()?;
         let work_key = AppKey::generate()?;
         let personal_store = StoreId::generate()?;
         let work_store = StoreId::generate()?;
-        let mut personal = IdentityRecord::create_with_app_key(
-            "Personal",
-            &personal_key,
-            MemberLabelState::Unnamed,
-        )?;
-        let mut work =
-            IdentityRecord::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
-        let opened_identity = personal.generate_vault_dek(personal_store.clone())?;
-        personal = opened_identity.identity;
-        let opened_identity = work.generate_vault_dek(work_store)?;
-        work = opened_identity.identity;
-        let selected_work = work.identity_id.clone();
-        let directory = IdentityDirectory::from_records(
+        let mut personal =
+            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
+        let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = personal.generate_vault_dek(personal_store.clone())?;
+        personal = opened_keyring.keyring;
+        let opened_keyring = work.generate_vault_dek(work_store)?;
+        work = opened_keyring.keyring;
+        let selected_work = work.keyring_id.clone();
+        let directory = KeyringDirectory::from_records(
             vec![work, personal],
-            IdentitySelection::Selected(selected_work),
+            KeyringSelection::Selected(selected_work),
         )?;
 
-        let linked = IdentityVaultLinks::new(&IdentityVaultLinksRequest {
+        let linked = KeyringVaultLinks::new(&KeyringVaultLinksRequest {
             directory: &directory,
             store_id: &personal_store,
         })
@@ -421,21 +431,18 @@ mod tests {
     }
 
     #[test]
-    fn selected_vault_links_are_empty_when_no_identity_owns_the_dek() -> anyhow::Result<()> {
+    fn selected_vault_links_are_empty_when_no_keyring_owns_the_dek() -> anyhow::Result<()> {
         let personal_key = AppKey::generate()?;
         let personal_store = StoreId::generate()?;
         let unknown_store = StoreId::generate()?;
-        let mut personal = IdentityRecord::create_with_app_key(
-            "Personal",
-            &personal_key,
-            MemberLabelState::Unnamed,
-        )?;
-        let opened_identity = personal.generate_vault_dek(personal_store)?;
-        personal = opened_identity.identity;
-        let directory = IdentityDirectory::from_records(vec![personal], IdentitySelection::Empty)?;
+        let mut personal =
+            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = personal.generate_vault_dek(personal_store)?;
+        personal = opened_keyring.keyring;
+        let directory = KeyringDirectory::from_records(vec![personal], KeyringSelection::Empty)?;
 
         assert!(
-            IdentityVaultLinks::new(&IdentityVaultLinksRequest {
+            KeyringVaultLinks::new(&KeyringVaultLinksRequest {
                 directory: &directory,
                 store_id: &unknown_store,
             })
@@ -449,19 +456,19 @@ mod tests {
     fn selected_vault_grants_a_member_with_both_dek_envelopes() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_identity = identity.generate_vault_dek(store_id.clone())?;
-        identity = opened_identity.identity;
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
+        keyring = opened_keyring.keyring;
 
         assert_eq!(
-            IdentityVaultAppGrant {
-                identity: &identity,
+            KeyringVaultAppGrant {
+                keyring: &keyring,
                 store_id: &store_id,
                 app_id: app_key.app_id(),
             }
             .classify(),
-            IdentityVaultAppGrantKind::Granted
+            KeyringVaultAppGrantKind::Granted
         );
         Ok(())
     }
@@ -471,11 +478,11 @@ mod tests {
     {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
-        let mut identity =
-            IdentityRecord::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_identity = identity.generate_vault_dek(store_id.clone())?;
-        identity = opened_identity.identity;
-        let vault = identity
+        let mut keyring =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
+        keyring = opened_keyring.keyring;
+        let vault = keyring
             .vault_deks
             .iter_mut()
             .find(|vault| vault.store_id == store_id)
@@ -487,16 +494,16 @@ mod tests {
             .members_envelopes
             .retain(|envelope| envelope.app_id != *app_key.app_id());
 
-        assert!(identity.has_app_id(app_key.app_id()));
-        assert!(identity.owns_vault(&store_id));
+        assert!(keyring.has_app_id(app_key.app_id()));
+        assert!(keyring.owns_vault(&store_id));
         assert_eq!(
-            IdentityVaultAppGrant {
-                identity: &identity,
+            KeyringVaultAppGrant {
+                keyring: &keyring,
                 store_id: &store_id,
                 app_id: app_key.app_id(),
             }
             .classify(),
-            IdentityVaultAppGrantKind::NotGranted
+            KeyringVaultAppGrantKind::NotGranted
         );
         Ok(())
     }
@@ -510,7 +517,7 @@ mod tests {
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
         })?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let wrapped_credential = crate::WebAuthnCredentialId::try_from(vec![8; 32])?;
         let wrapped_output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
         let anti_hacker = DeviceIdentityProtection::new(&identity.secret_string()).with_passkey(
@@ -522,10 +529,9 @@ mod tests {
             },
         )?;
         assert_eq!(
-            anti_hacker.device_mode()?,
-            PasskeyDeviceProtectionMode::AntiHacker.as_str()
+            anti_hacker.device_mode(),
+            PasskeyDeviceProtectionMode::AntiHacker
         );
-        let pin = DeviceIdentityProtection::new(&identity.secret_string()).with_pin("six words")?;
 
         assert_eq!(
             DeviceAccessProtectionKind::Missing,
@@ -538,10 +544,6 @@ mod tests {
         assert_eq!(
             DeviceAccessProtectionKind::classify(&anti_hacker),
             DeviceAccessProtectionKind::PasskeyAntiHacker
-        );
-        assert_eq!(
-            DeviceAccessProtectionKind::classify(&pin),
-            DeviceAccessProtectionKind::PinOrPassphrase
         );
         Ok(())
     }
@@ -576,9 +578,19 @@ mod tests {
     #[test]
     fn device_access_profile_version_is_typed_and_validated_during_decode() -> anyhow::Result<()> {
         let profile = DeviceAccessProfile::default();
+        assert_eq!(
+            DeviceAccessProfileVersion::try_from(u32::MAX),
+            Err(UnsupportedDeviceAccessProfileVersion)
+        );
         let serialized = serde_json::to_string(&profile)?;
         let decoded: DeviceAccessProfile = serde_json::from_str(&serialized)?;
 
+        assert_eq!(serialized, r#"{"version":1,"verifiedVaults":[]}"#);
+        assert!(
+            serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":2,"verifiedVaults":[]}"#)
+                .is_err()
+        );
+        assert!(serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":1}"#).is_err());
         assert!(decoded.version.is_current());
         assert_eq!(
             DeviceAccessProfile::decode(&serialized),
@@ -586,7 +598,7 @@ mod tests {
         );
         assert_eq!(
             DeviceAccessProfile::decode(r#"{"version":0,"verifiedVaults":[]}"#),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(r#"{"version":999,"verifiedVaults":[]}"#),
@@ -594,19 +606,19 @@ mod tests {
         );
         assert_eq!(
             DeviceAccessProfile::decode("not-json"),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert!(matches!(
             DeviceAccessProfile::decode(
@@ -618,13 +630,13 @@ mod tests {
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"0123456789abcdef","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"passkey":{"providerLabel":"stale provider"},"verifiedVaults":[]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         Ok(())
     }
@@ -690,65 +702,65 @@ mod tests {
     }
 
     #[test]
-    fn distinguishes_missing_locked_and_unlocked_identity_sessions() {
+    fn distinguishes_missing_locked_and_unlocked_keyring_sessions() {
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Missing
+            .keyring_state(),
+            DeviceAccessKeyringState::Missing
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-persisted",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-session",
                 persisted_identity: PersistedDeviceIdentityState::Established,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Unlocked
+            .keyring_state(),
+            DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Unlocked
+            .keyring_state(),
+            DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessIdentityObservation {
+            DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
             }
-            .identity_state(),
-            DeviceAccessIdentityState::Locked
+            .keyring_state(),
+            DeviceAccessKeyringState::Locked
         );
     }
 
     #[test]
-    fn normalizes_user_provider_labels_without_inventing_provider_identity() {
+    fn normalizes_user_provider_labels_without_inventing_provider_keyring() {
         assert_eq!(
             PasskeyAccessProfile::normalize_provider_label("  Proton Pass  "),
             Ok("Proton Pass".to_owned())
@@ -779,7 +791,6 @@ mod tests {
             aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
             browser: PasskeyObservedBrowser::Safari,
             platform: PasskeyObservedPlatform::MacOs,
-            legacy_client_environment: DiscardedClientEnvironment,
         }
     }
 
@@ -882,8 +893,8 @@ mod tests {
     #[test]
     fn verified_access_refreshes_only_the_matching_device_and_vault_pair() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
-        let device_a = DeviceId::parse("0123456789abcdef")?;
-        let device_b = DeviceId::parse("fedcba9876543210")?;
+        let device_a = AppId::parse("0123456789abcdef")?;
+        let device_b = AppId::parse("fedcba9876543210")?;
         let store_id = StoreId::parse("store_testtoken11")?;
         profile = profile.record_verified_vault_access(
             &device_a,

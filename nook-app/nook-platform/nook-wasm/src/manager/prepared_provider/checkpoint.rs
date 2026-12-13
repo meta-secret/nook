@@ -3,12 +3,12 @@
 use crate::storage::ResumeEvidence;
 use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor};
 use crate::storage::drive_events::{DriveCheckpoint, DriveDiscovery};
-use crate::storage::github_events::{GitHubCheckpoint, GitHubDiscovery};
+use crate::storage::github_events::{GitHubCheckpointVersions, GitHubDiscovery};
 use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     AppKey, CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, EventId,
-    EventLogLocation, IdentityControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+    EventLogLocation, KeyringControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -26,7 +26,7 @@ pub(super) struct Restart {
 pub(super) enum Cursor {
     Github {
         account: Sha256Hex,
-        state: GitHubCheckpoint,
+        state: GitHubCheckpointVersions,
     },
     Drive {
         account: Sha256Hex,
@@ -165,13 +165,13 @@ impl LocalCoverage<'_> {
             return Ok(false);
         }
         match location {
-            EventLogLocation::Identity(id) => {
-                let log = NookDatabase::load_identity_log(id).await?;
+            EventLogLocation::Keyring(id) => {
+                let log = NookDatabase::load_keyring_log(id).await?;
                 if log.validate_manifest(self.ids).is_err() {
                     return Ok(false);
                 }
                 log.validate_manifest(&log.event_ids().into_iter().collect())?;
-                let state = IdentityControlState::project(&log)?;
+                let state = KeyringControlState::project(&log)?;
                 Ok(!state.revoked.contains(self.device.app_id())
                     && state
                         .member(self.device.app_id())
@@ -247,7 +247,7 @@ mod tests {
             .await
             .map_err(|_| anyhow::anyhow!("clean fixture"))?;
         manager
-            .finish_pin_device_protection("resume-pin-fixture".to_owned())
+            .protect_passkey_fixture()
             .await
             .map_err(|_| anyhow::anyhow!("protect fixture"))?;
         let device = manager.device_identity()?;

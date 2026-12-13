@@ -1,14 +1,14 @@
-//! App-key, identity, enrollment, and unlock-domain primitives.
+//! App-key, keyring, enrollment, and unlock-domain primitives.
 
 pub mod device_key_protection;
 mod domain_numbers;
 pub mod enrollment;
-pub mod identity;
-mod identity_dek_grant;
-pub mod identity_directory;
-mod identity_epoch;
-pub(crate) mod identity_genesis;
-pub mod local_identity_keyring;
+pub mod keyring;
+mod keyring_dek_grant;
+pub mod keyring_directory;
+mod keyring_epoch;
+pub(crate) mod keyring_genesis;
+pub mod local_key_store;
 pub mod multi_device;
 pub mod recovery_passphrase;
 pub mod sentinel_genesis;
@@ -18,10 +18,9 @@ pub mod sentinel_unlock;
 mod slip39;
 
 pub use domain_numbers::{
-    DeviceKeyDerivationIterations, EnrollmentKeyDerivationIterations, IdentityControlEpoch,
-    MockPasskeyCredentialCount, PasswordCharacterCount, PasswordWorkFactor,
-    SentinelParticipantCount, SentinelRecordCount, SentinelShareCount, SentinelShareIndex,
-    SentinelThreshold,
+    EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
+    PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
 
 #[cfg(any(test, feature = "mock-passkey"))]
@@ -34,10 +33,12 @@ pub mod mock_passkey {
     //! production browser ceremony; real web builds still use `navigator.credentials`.
 
     use std::collections::HashMap;
+    use std::fmt;
 
     use getrandom::fill;
     use sha2::{Digest, Sha256};
     use thiserror::Error;
+    use zeroize::Zeroizing;
 
     use crate::MockPasskeyCredentialCount;
     use crate::errors::DeviceKeyProtectionError;
@@ -250,11 +251,17 @@ pub mod mock_passkey {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    impl fmt::Debug for MockPasskeyRegistration {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("MockPasskeyRegistration([REDACTED])")
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq)]
     pub struct MockPasskeyRegistration {
         credential_id: Vec<u8>,
         user_handle: Vec<u8>,
-        prf_output: Vec<u8>,
+        prf_output: Zeroizing<[u8; 32]>,
     }
 
     impl MockPasskeyRegistration {
@@ -291,15 +298,21 @@ pub mod mock_passkey {
             )
         )]
         pub fn prf_output(&self) -> &[u8] {
-            &self.prf_output
+            self.prf_output.as_slice()
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    impl fmt::Debug for MockPasskeyAssertion {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("MockPasskeyAssertion([REDACTED])")
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq)]
     pub struct MockPasskeyAssertion {
         credential_id: Vec<u8>,
         user_handle: Vec<u8>,
-        prf_output: Vec<u8>,
+        prf_output: Zeroizing<[u8; 32]>,
         sign_count: u32,
     }
 
@@ -337,7 +350,7 @@ pub mod mock_passkey {
             )
         )]
         pub fn prf_output(&self) -> &[u8] {
-            &self.prf_output
+            self.prf_output.as_slice()
         }
 
         #[must_use]
@@ -353,13 +366,19 @@ pub mod mock_passkey {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    impl fmt::Debug for StoredMockPasskey {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("StoredMockPasskey([REDACTED])")
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq)]
     pub struct StoredMockPasskey {
         rp_id: String,
         label: String,
         credential_id: Vec<u8>,
         user_handle: Vec<u8>,
-        secret: [u8; MOCK_PASSKEY_SECRET_LEN],
+        secret: Zeroizing<[u8; MOCK_PASSKEY_SECRET_LEN]>,
         sign_count: u32,
     }
 
@@ -433,9 +452,10 @@ pub mod mock_passkey {
             validate_prf_input(&request.prf_input)?;
 
             let credential_id = self.generate_unique_credential_id()?;
-            let mut secret = [0u8; MOCK_PASSKEY_SECRET_LEN];
-            fill(&mut secret).map_err(|error| MockPasskeyError::RandomBytes(error.to_string()))?;
-            let prf_output = evaluate_mock_prf(&secret, &request.prf_input).to_vec();
+            let mut secret = Zeroizing::new([0u8; MOCK_PASSKEY_SECRET_LEN]);
+            fill(secret.as_mut_slice())
+                .map_err(|error| MockPasskeyError::RandomBytes(error.to_string()))?;
+            let prf_output = Zeroizing::new(evaluate_mock_prf(&secret, &request.prf_input));
 
             let stored = StoredMockPasskey {
                 rp_id: request.rp_id,
@@ -464,24 +484,21 @@ pub mod mock_passkey {
             validate_prf_input(&request.prf_input)?;
 
             let credential_id = self.match_credential_id(request)?;
-            let mut credential = self
-                .credentials
-                .get(&credential_id)
-                .cloned()
-                .ok_or(MockPasskeyError::NoMatchingCredential)?;
-            if credential.rp_id != request.rp_id {
-                return Err(MockPasskeyError::RpIdMismatch);
-            }
-            credential.sign_count = credential.sign_count.saturating_add(1);
-
-            let assertion = MockPasskeyAssertion {
-                credential_id: credential.credential_id.clone(),
-                user_handle: credential.user_handle.clone(),
-                prf_output: evaluate_mock_prf(&credential.secret, &request.prf_input).to_vec(),
-                sign_count: credential.sign_count,
-            };
-            self.credentials.insert(credential_id, credential);
-            Ok(assertion)
+            self.credentials
+                .get_mut(&credential_id)
+                .ok_or(MockPasskeyError::NoMatchingCredential)
+                .map(|credential| {
+                    credential.sign_count = credential.sign_count.saturating_add(1);
+                    MockPasskeyAssertion {
+                        credential_id: credential.credential_id.clone(),
+                        user_handle: credential.user_handle.clone(),
+                        prf_output: Zeroizing::new(evaluate_mock_prf(
+                            &credential.secret,
+                            &request.prf_input,
+                        )),
+                        sign_count: credential.sign_count,
+                    }
+                })
         }
 
         #[must_use]
@@ -522,16 +539,15 @@ pub mod mock_passkey {
             if request.allow_credentials.is_empty() {
                 let mut candidates = self
                     .credentials
-                    .values()
-                    .filter(|credential| credential.rp_id == request.rp_id)
-                    .map(|credential| credential.credential_id.clone());
-                let credential_id = candidates
+                    .iter()
+                    .filter(|(_, credential)| credential.rp_id == request.rp_id);
+                let (credential_id, _) = candidates
                     .next()
                     .ok_or(MockPasskeyError::NoMatchingCredential)?;
                 if candidates.next().is_some() {
                     return Err(MockPasskeyError::AmbiguousDiscoverableCredential);
                 }
-                return Ok(credential_id);
+                return Ok(credential_id.clone());
             }
 
             let mut saw_wrong_rp = false;
@@ -626,6 +642,7 @@ pub mod mock_passkey {
     #[cfg(test)]
     mod tests {
         use crate::{PasskeyRecordMetadata, WrappedDeviceIdentity};
+        use std::cmp::Ordering;
 
         use super::*;
         use crate::{
@@ -664,7 +681,10 @@ pub mod mock_passkey {
 
             assert_eq!(registration.credential_id(), assertion.credential_id());
             assert_eq!(registration.user_handle(), assertion.user_handle());
-            assert_eq!(registration.prf_output(), assertion.prf_output());
+            assert_eq!(
+                registration.prf_output().cmp(assertion.prf_output()),
+                Ordering::Equal
+            );
             assert_eq!(assertion.sign_count(), 1);
             assert!(
                 WebAuthnUserHandle::try_from(assertion.user_handle().to_vec())?
@@ -792,6 +812,29 @@ pub mod mock_passkey {
             );
 
             assert!(matches!(result, Err(MockPasskeyError::RpIdMismatch)));
+            assert_eq!(
+                authenticator
+                    .credential(registration.credential_id())?
+                    .sign_count(),
+                0
+            );
+            let discoverable = authenticator.authenticate(
+                &MockPasskeyAssertionRequest::discoverable(
+                    "example.com",
+                    WebAuthnPrfInput::deterministic().as_ref().to_vec(),
+                ),
+                MockPasskeyUserAuthorization::Approved,
+            );
+            assert!(matches!(
+                discoverable,
+                Err(MockPasskeyError::NoMatchingCredential)
+            ));
+            assert_eq!(
+                authenticator
+                    .credential(registration.credential_id())?
+                    .sign_count(),
+                0
+            );
             Ok(())
         }
 

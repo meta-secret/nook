@@ -8,21 +8,21 @@ use serde::{Deserialize, Serialize};
 /// An empty provider may become a backup target for a vault the user is
 /// creating, but it must never satisfy an explicit request to open a vault
 /// that already exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "kebab-case")]
 pub enum VaultConnectIntent {
     CreateNew,
     OpenExisting,
     AddSyncProvider,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown vault connect intent")]
+pub struct UnknownVaultConnectIntent(#[from] strum::ParseError);
+
 impl VaultConnectIntent {
-    pub fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "create-new" => Ok(Self::CreateNew),
-            "open-existing" => Ok(Self::OpenExisting),
-            "add-sync-provider" => Ok(Self::AddSyncProvider),
-            unknown => Err(format!("unknown vault connect intent: {unknown}")),
-        }
+    pub fn parse(value: &str) -> Result<Self, UnknownVaultConnectIntent> {
+        Ok(value.parse()?)
     }
 
     #[must_use]
@@ -37,7 +37,20 @@ impl VaultConnectIntent {
 /// `Extension`. `UnifiedDevelopment` exists only for the local/test bundle and
 /// is never emitted as a production web artifact.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    Default,
+    strum::EnumString,
+    strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum VaultApplication {
     #[default]
@@ -49,25 +62,16 @@ pub enum VaultApplication {
 
 impl VaultApplication {
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnifiedDevelopment => "unified-development",
-            Self::Simple => "simple",
-            Self::Sentinel => "sentinel",
-            Self::Extension => "extension",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
-        match value {
-            "unified-development" => Ok(Self::UnifiedDevelopment),
-            "simple" => Ok(Self::Simple),
-            "sentinel" => Ok(Self::Sentinel),
-            "extension" => Ok(Self::Extension),
-            other => Err(ValidationError::UnknownVaultApplication {
-                application: other.to_owned(),
-            }),
-        }
+        value
+            .parse()
+            .map_err(|_| ValidationError::UnknownVaultApplication {
+                application: value.to_owned(),
+            })
     }
 
     #[must_use]
@@ -184,6 +188,14 @@ mod tests {
 
         assert!(VaultApplication::UnifiedDevelopment.supports_extension());
         assert!(VaultApplication::Extension.supports_extension());
+    }
+
+    #[test]
+    fn unknown_vault_intent_does_not_echo_the_input() {
+        assert!(
+            matches!(VaultConnectIntent::parse("sensitive-input"), Err(error)
+            if error.to_string() == "unknown vault connect intent" && !format!("{error:?}").contains("sensitive-input"))
+        );
     }
 
     #[test]

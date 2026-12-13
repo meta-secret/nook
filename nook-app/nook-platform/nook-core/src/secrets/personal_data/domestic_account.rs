@@ -5,8 +5,9 @@ use super::sensitive_number::SensitiveNumber;
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::mem;
 use std::ops::RangeInclusive;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Encrypted domestic-account plaintext payload (`camelCase` YAML).
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,11 +53,15 @@ impl DomesticAccountSecret {
             account_number,
             routing_number,
         } = request;
+        let account_holder = PersonalText::parse(account_holder)?;
+        let bank_name = PersonalText::parse(bank_name)?;
+        let mut account_number = DomesticAccountSecret::normalize_account_number(account_number)?;
+        let mut routing_number = DomesticAccountSecret::normalize_routing_number(routing_number)?;
         Ok(Self {
-            account_holder: PersonalText::parse(account_holder)?.into_string(),
-            bank_name: PersonalText::parse(bank_name)?.into_string(),
-            account_number: DomesticAccountSecret::normalize_account_number(account_number)?,
-            routing_number: DomesticAccountSecret::normalize_routing_number(routing_number)?,
+            account_holder: account_holder.into_string(),
+            bank_name: bank_name.into_string(),
+            account_number: mem::take(&mut *account_number),
+            routing_number: mem::take(&mut *routing_number),
         })
     }
 
@@ -96,6 +101,12 @@ impl DomesticAccountSecret {
     }
 }
 
+impl Drop for DomesticAccountSecret {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
 impl Zeroize for DomesticAccountSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
@@ -103,8 +114,8 @@ impl Zeroize for DomesticAccountSecret {
 }
 
 impl DomesticAccountSecret {
-    fn normalize_account_number(raw: &str) -> Result<String, ValidationError> {
-        let digits = DomesticAccountSecret::strip_separators(raw);
+    fn normalize_account_number(raw: &str) -> Result<Zeroizing<String>, ValidationError> {
+        let digits = Zeroizing::new(DomesticAccountSecret::strip_separators(raw));
         if digits.is_empty() {
             return Err(ValidationError::DomesticAccountNumberRequired);
         }
@@ -118,12 +129,17 @@ impl DomesticAccountSecret {
     }
 
     /// Nine digits whose 3-7-1 weighted sum is a multiple of ten.
-    fn normalize_routing_number(raw: &str) -> Result<String, ValidationError> {
-        let digits = DomesticAccountSecret::strip_separators(raw);
+    fn normalize_routing_number(raw: &str) -> Result<Zeroizing<String>, ValidationError> {
+        let digits = Zeroizing::new(DomesticAccountSecret::strip_separators(raw));
         if digits.is_empty() {
             return Err(ValidationError::RoutingNumberRequired);
         }
-        let values: Vec<u32> = digits.chars().filter_map(|c| c.to_digit(10)).collect();
+        let values = Zeroizing::new(
+            digits
+                .chars()
+                .filter_map(|c| c.to_digit(10))
+                .collect::<Vec<_>>(),
+        );
         let checksum: u32 = values
             .iter()
             .zip(ROUTING_WEIGHTS)

@@ -4,7 +4,7 @@ import {
   VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import type { GuidedKeyringInvite } from "../guided-keyring-invite";
-import type { GuidedKeyringJoin } from "../identity-join-wait";
+import type { GuidedKeyringJoin } from "../keyring-join-wait";
 import type { ProviderKind } from "$lib/auth/providers";
 import type { JoinRequest, VaultMember } from "$lib/nook";
 import {
@@ -39,10 +39,10 @@ export enum ReceiverAccessSource {
   Backup = "backup",
 }
 
-/** The signed identity and cloud opened by the receiver, before saving any vault. */
+/** The signed keyring and cloud opened by the receiver, before saving any vault. */
 export type ReceivedVaultAccess = {
   readonly source: ReceiverAccessSource;
-  readonly identityId: string;
+  readonly keyringId: string;
   readonly cloud: ProviderKind;
 };
 

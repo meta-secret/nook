@@ -4,5 +4,20 @@
     "operation": "baseline",
     "summary": "Reads untagged passkey-wrapped local, passkey-derived and PIN-protected device identities in declaration order.",
     "details": []
+  },
+  {
+    "version": "2.0.0",
+    "previousVersion": "1.0.0",
+    "operation": "changed",
+    "summary": "V2 accepts only passkey-derived and passkey-wrapped local identities. The protection tag selects the record and its algorithm parameters.",
+    "details": [
+      {
+        "variants": [
+          "Pin"
+        ],
+        "before": "V1 allowed a PIN-protected app key.",
+        "after": "V2 rejects PIN protection and requires a passkey."
+      }
+    ]
   }
 ]

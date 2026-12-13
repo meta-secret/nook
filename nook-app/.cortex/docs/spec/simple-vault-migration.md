@@ -47,7 +47,7 @@ profile, and available provenance.
 
 **Vault and keyring on this device** shows **Not checked** until the user
 selects **Check this device**. The results identify the observed vault storage
-schema and available keyring format information for each local copy.
+schema and available local key store format information for each local copy.
 
 A unique highest semantic version identifies the latest available release.
 Build metadata alone cannot distinguish two versions of equal precedence.
@@ -79,8 +79,8 @@ requires information from the browser.
 - **Does this vault need migration now?** The selected build checks the
   local vault against its target format when opening it. A matching vault
   opens directly. When a supported predecessor needs conversion, the app
-  offers migration and waits for consent. Browsing Releases leaves the
-  vault untouched.
+  offers migration and waits for consent. Browsing Releases does not
+  run a migration.
 
 For example, a build reporting `["baseline"]` uses the v3.0.1 format.
 A build reporting `["baseline", "isolated"]` targets isolated storage and
@@ -112,13 +112,12 @@ a date.
 
 Opening Releases shows the archive catalog. Inspecting this browser’s
 vault requires selecting **Check this device**. Inspection works while the
-vault is locked. It checks the local storage generation, vault/keyring
-presence and top-level keyring version on the current origin. It creates
-no database, modifies no copy, and sends no observations to a server.
-IndexedDB supplies the fixed keyring record to read its top-level version.
-The result omits entries, identifiers and keys. It reads no ordinary vault
-or event payloads. Normal opening must still validate the data and use
-the required credentials.
+vault is locked. It checks the storage generation, vault and keyring
+presence, and local key store headers on the current origin. It creates no
+database, modifies no copy and sends no observations to a server.
+The result omits entries, identifiers and keys. Inspection reads no
+ordinary vault or event payloads. Opening the vault still requires
+full validation and the appropriate credentials.
 
 The inspector distinguishes the records that establish each observation.
 
@@ -126,12 +125,15 @@ The inspector distinguishes the records that establish each observation.
   establishes vault presence. The observed database layout selects the storage
   generation’s declared semantic version. The YAML projection and signed events
   have independent schema versions that this check does not read.
-- The protected local keyring occupies the fixed `local_identity_keyring_v1`
-  record in the same object store. Its top-level `version` is the envelope’s
-  integer discriminator. For the supported value `1`, the keyring owner
-  declares storage format `1.0.0`. A readable future discriminator can be
-  reported even when its semantic version is unknown. An unreadable envelope
-  leaves its version undetermined.
+- The protected local key store occupies the fixed `local_identity_keyring_v1`
+  record in the same object store. IndexedDB supplies the full JSON
+  string. WASM reads it in bounded chunks and checks for `V2` on the
+  root and every `data.entries[].wrappedAppKey`. Each wrapped key's
+  `data.protection` must be `passkey-derived` or `passkey-wrapped-local`.
+  The inspector skips the values of `identityId`, `appId` and
+  `signingSeedEnvelope`. It reports V2 (inventory ID `2`, format `2.0.0`)
+  or unknown. Unsupported tags, numeric headers, malformed headers and
+  oversized records yield unknown.
 - Keyring control records use `identity_event:` keys in the `events` store.
   Their presence supplies evidence of local keyring data even when the
   protected envelope is absent. In that case the check has no envelope version
@@ -142,25 +144,29 @@ requires no migration of IndexedDB records, signed events, or network messages.
 
 #### How releases match the local copy
 
-
 A release tag identifies an immutable reader build. The vault it may open
 is a mutable local working copy. Compare what that release can read with
 the storage generation actually present. A tag, a newer product version or
 an archived copy of the application alone cannot establish compatibility.
-New builds report their reader capabilities from the shipped WASM. For
-the pinned originals, the catalog binds a reviewed reader profile to the
-exact tag, source commit, path and verified archive or file-inventory
-digest. The profile identifies which layout the build opens directly and
-which predecessors it can migrate. The verified v3.0.1 and v3.1.0
-originals open the baseline `nook_db` v2 layout with keyring envelope
-v1. Both profiles have an empty list of migration sources.
+
+- **New builds** report reader capabilities from the shipped WASM.
+- **Pinned originals** use a reviewed reader profile in the catalog.
+  It binds the exact tag, source commit, path and verified archive or
+  file-inventory digest to the layout the build opens directly and the
+  predecessors it can migrate. The verified v3.0.1 and v3.1.0 originals
+  open the baseline `nook_db` v2 layout with a V1 local key store.
+  Neither profile lists any migration sources.
+
+The `simple-browser-keyring-v1` reader rejects version 2 of the protected
+envelope even when it recognizes the database layout. The
+current `simple-browser-keyring-v2` reader accepts only V2. Neither
+browsing releases nor checking this device rewrites an older local key store.
 
 The report groups exact releases by physical storage generation. One group
-can contain a vault, a keyring, or both. It neither enumerates identities
-nor provides a separate verdict for each vault item.
-
-The row names the selected local data and shows its observed versions where
-available. **Open Nook** opens the release named in that row.
+can contain a vault, a keyring, or both. It neither enumerates keyrings
+nor provides a separate verdict for each vault item. Each row names the
+selected local data and shows its observed versions where available.
+**Open Nook** opens the release named in that row.
 
 - **Direct reader.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.
@@ -185,10 +191,10 @@ A staged copy has no direct-open link. If a surviving predecessor has a
 direct match with the original release, the staged copy’s prompt directs
 the user to select that predecessor to open it.
 
-- **Before cutover.** A staged target is still a candidate. If migration
-  fails before activation, the source remains usable with its reader.
-  A failed attempt supplies no evidence of a completed migration.
-- **After cutover.** An older reader can reopen its own surviving
+- **Before cutover.** A staged target is still a candidate. Failed
+  activation leaves the source in place. Access still requires
+  a compatible reader and usable credentials.
+- **After cutover.** The same requirements apply to any surviving
   predecessor. Edits made after migration belong to whichever local copy
   received them. Opening the predecessor neither restores nor merges
   later data from another generation.
@@ -250,6 +256,13 @@ flowchart LR
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
 ```
 
+### Saving an existing baseline vault
+
+The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
+requires tagged V2 for baseline and isolated storage. A label edit or
+save preserves signed events and the local key store. Changing the storage layout
+cannot convert an obsolete projection, event or local key store.
+
 ### Crossing more than one layout
 
 One consent covers the path from the stored layout to the writer target.
@@ -279,8 +292,9 @@ the stored value. Rust preserves each value's storage type, including a text
 list or a byte array. A target passes the preservation check exactly when its
 key set equals the source key set and each corresponding value compares
 equal. An empty value is a present record. Moving a value to another key or
-store changes the map. A plaintext search catalog fails admission because
-the baseline storage contract forbids copying it.
+store changes the map. Reject plaintext search catalogs and malformed
+encrypted buckets. Check the ciphertext fields in each vault projection
+before copying it. Public labels and identifiers can remain readable.
 
 For a signed event, equality preserves the original encoded event bytes.
 Its event ID, parents, signature, and encrypted payload retain their values.
@@ -288,12 +302,17 @@ Readers apply the event's original schema and signature checks.
 The same equality preserves the wrapped device identity used by the unlock
 path. Passkey availability still depends on the browser and authenticator.
 
+Copy the admitted V2 local key store unchanged. Reject a source containing
+unsupported [payloads](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#supported-inputs).
+A staged generation must identify its source database. Never infer that
+binding from the active layout.
+
 ### Publication
 
 1. The isolated writer acquires an exclusive, same-origin Web Lock for
    migration. Baseline releases can continue using their database.
 2. Read all five baseline stores in one IndexedDB transaction. Validate
-   keyring relationships, supported vault documents, and stored event
+   keyring directory and local key store bindings, supported vault documents, and stored event
    envelopes. Stage the candidate, seal it, and read it back from storage.
 3. Compare the sealed candidate with the expected complete image. Record
    its fingerprint so publication identifies the exact candidate checked.
@@ -304,7 +323,7 @@ path. Passkey availability still depends on the browser and authenticator.
    candidate active before ordinary writes. If publication completed before an interruption, the next open
    may activate only the candidate matching the recorded locator.
 
-An interruption leaves the baseline database usable. A staged candidate
+An interruption preserves the baseline database. A staged candidate
 without a cutover locator remains separate from ordinary writes. Once
 active, generation 2 receives the isolated release's local writes.
 Both generations remain after the first transition.
@@ -314,9 +333,9 @@ Both generations remain after the first transition.
 Settings offers manual cleanup for a managed predecessor only when all of
 the following hold.
 
-- Its retention marker records the SHA-256 fingerprint of its complete
-  cutover image. At least two newer sealed predecessors remain available
-  alongside the current generation.
+- `GenerationStateV2` requires `retained:<digest>` with the SHA-256
+  fingerprint of the complete cutover image. At least two newer sealed
+  predecessors remain available alongside the current generation.
 - Its current image matches that fingerprint. A later independent edit keeps
   the copy outside cleanup, even when the provider outbox is empty.
 - The candidate passes validation inside an exclusive IndexedDB version
@@ -349,12 +368,16 @@ scan all copied rows. Publication depends on browser transaction ordering
 and SHA-256 collision resistance. Remote availability
 depends on the provider.
 
-### Identity and provider scope
+### Keyring and provider scope
 
-A plaintext signing seed makes the source ineligible for migration. Pending
-outbox entries also block cutover because two writers could otherwise deliver
-the same queued provider work independently. Use the original release to
-enable device protection or sync pending edits before trying again.
+The current build requires `LocalKeyStoreV2` with V2 passkey records. It
+cannot unlock or recover PIN-protected keys, V1 stores or V1 wrapped
+keys inside V2. Opening a database leaves unknown rows in the `vault`
+store untouched. Generation migration rejects a source containing
+such rows and leaves them in place.
+
+Pending outbox entries also block cutover because two
+writers could deliver the same queued work. Sync those edits first.
 
 Browser provider credentials live in `nook_auth`. Local-folder grants
 live in `nook_file_sync`. Both are separate origin-scoped databases.

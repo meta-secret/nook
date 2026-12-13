@@ -14,11 +14,9 @@ mod response;
 
 pub use response::CheckedSentinelUnlockRequest;
 
-use super::multi_device::{
-    DeviceIdentity, OpenedSentinelShare, SentinelKeyReconstruction, VaultKeys,
-};
+use super::multi_device::{AppKey, OpenedSentinelShare, SentinelKeyReconstruction, VaultKeys};
 use crate::{
-    AgeArmoredCiphertext, CompactToken, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
+    AgeArmoredCiphertext, AppId, CompactToken, DevicePublicKey, DeviceSigningPublicKey,
     MultiDeviceError, MultiDeviceResult, StoreId, StoredSecretRecord,
 };
 use crate::{SentinelParticipantCount, SentinelShareCount, SentinelShareIndex, SentinelThreshold};
@@ -41,7 +39,7 @@ impl From<SentinelUnlockVersion> for u32 {
 }
 
 impl TryFrom<u32> for SentinelUnlockVersion {
-    type Error = &'static str;
+    type Error = crate::UnsupportedProtocolVersion;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -52,7 +50,7 @@ impl TryFrom<u32> for SentinelUnlockVersion {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Self::CURRENT),
-            _ => Err("unsupported Sentinel unlock version"),
+            _ => Err(crate::UnsupportedProtocolVersion::SentinelUnlock),
         }
     }
 }
@@ -84,7 +82,7 @@ pub struct SentinelUnlockRequest {
     pub session_id: CompactToken,
     pub store_id: StoreId,
     pub policy: SentinelUnlockPolicy,
-    pub requester_device_id: DeviceId,
+    pub requester_device_id: AppId,
     pub requester_encryption_public_key: DevicePublicKey,
     pub requester_signing_public_key: DeviceSigningPublicKey,
     pub signature: String,
@@ -97,7 +95,7 @@ pub struct SentinelUnlockResponse {
     pub session_id: CompactToken,
     pub store_id: StoreId,
     pub policy: SentinelUnlockPolicy,
-    pub participant_device_id: DeviceId,
+    pub participant_device_id: AppId,
     pub participant_signing_public_key: DeviceSigningPublicKey,
     pub share_index: SentinelShareIndex,
     pub ciphertext: AgeArmoredCiphertext,
@@ -124,10 +122,10 @@ pub enum SentinelUnlockReadiness {
 /// Collection and quorum admission return ownership on rejection:
 ///
 /// ```
-/// use nook_auth2::{SentinelUnlockSession, SentinelUnlockResponse, DeviceIdentity,
+/// use nook_auth2::{SentinelUnlockSession, SentinelUnlockResponse, AppKey,
 ///     MultiDeviceResult, VaultKeys, StoreId, SentinelUnlockPolicy};
 /// let complete = |session: SentinelUnlockSession, response: SentinelUnlockResponse,
-///     identity: &DeviceIdentity, store_id: &StoreId, policy: SentinelUnlockPolicy| -> MultiDeviceResult<VaultKeys> {
+///     identity: &AppKey, store_id: &StoreId, policy: SentinelUnlockPolicy| -> MultiDeviceResult<VaultKeys> {
 ///     let session = session.collect(response).map_err(|rejected| rejected.into_parts().1)?;
 ///     session.into_quorum(identity).map_err(|rejected| rejected.into_parts().1)?.check_context(store_id, policy)?.finalize()
 /// };
@@ -170,7 +168,7 @@ struct SentinelUnlockContribution {
     session_id: CompactToken,
     store_id: StoreId,
     policy: SentinelUnlockPolicy,
-    participant_device_id: DeviceId,
+    participant_device_id: AppId,
     participant_signing_public_key: DeviceSigningPublicKey,
     opened_share: OpenedSentinelShare,
 }
@@ -201,7 +199,7 @@ impl SentinelUnlockRejection {
 /// ```
 pub struct SentinelUnlockQuorum<'a> {
     session: SentinelUnlockSession,
-    requester_identity: &'a DeviceIdentity,
+    requester_identity: &'a AppKey,
 }
 
 impl SentinelUnlockSession {
@@ -209,7 +207,7 @@ impl SentinelUnlockSession {
         store_id: StoreId,
         policy: SentinelUnlockPolicy,
         records: &[StoredSecretRecord],
-        requester_identity: &DeviceIdentity,
+        requester_identity: &AppKey,
         requester_signing_key: &SigningKey,
     ) -> MultiDeviceResult<SentinelUnlockSession> {
         policy.validate()?;
@@ -218,7 +216,7 @@ impl SentinelUnlockSession {
             session_id: CompactToken::generate()?,
             store_id,
             policy,
-            requester_device_id: requester_identity.device_id().clone(),
+            requester_device_id: requester_identity.app_id().clone(),
             requester_encryption_public_key: requester_identity.public_key(),
             requester_signing_public_key: DeviceSigningPublicKey::from_signing_key(
                 requester_signing_key,
@@ -279,7 +277,7 @@ impl SentinelUnlockSession {
 
     pub fn into_quorum(
         self,
-        requester_identity: &DeviceIdentity,
+        requester_identity: &AppKey,
     ) -> Result<SentinelUnlockQuorum<'_>, SentinelUnlockRejection> {
         match self.validate_quorum_identity(requester_identity) {
             Ok(()) => Ok(SentinelUnlockQuorum {
@@ -293,12 +291,9 @@ impl SentinelUnlockSession {
         }
     }
 
-    fn validate_quorum_identity(
-        &self,
-        requester_identity: &DeviceIdentity,
-    ) -> MultiDeviceResult<()> {
+    fn validate_quorum_identity(&self, requester_identity: &AppKey) -> MultiDeviceResult<()> {
         self.request.validate()?;
-        if requester_identity.device_id() != &self.request.requester_device_id
+        if requester_identity.app_id() != &self.request.requester_device_id
             || requester_identity.public_key() != self.request.requester_encryption_public_key
         {
             Err(MultiDeviceError::SentinelUnlockRecipientMismatch)
@@ -383,7 +378,7 @@ impl ContextBoundSentinelUnlock<'_> {
             response.validate_binding(&request)?;
             response.verify_signature()?;
             let plaintext = requester_identity.open_utf8(&response.ciphertext)?;
-            let contribution: SentinelUnlockContribution = serde_json::from_str(&plaintext)
+            let contribution: SentinelUnlockContribution = serde_json::from_str(plaintext.as_str())
                 .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?;
             if contribution.version != response.version
                 || contribution.session_id != response.session_id
@@ -448,8 +443,8 @@ mod tests {
     struct Fixture {
         keys: VaultKeys,
         records: Vec<StoredSecretRecord>,
-        participants: Vec<DeviceIdentity>,
-        requester: DeviceIdentity,
+        participants: Vec<AppKey>,
+        requester: AppKey,
         requester_signing: SigningKey,
         store_id: StoreId,
         policy: SentinelUnlockPolicy,
@@ -462,6 +457,10 @@ mod tests {
             SentinelUnlockVersion::CURRENT
         );
         assert!(serde_json::from_str::<SentinelUnlockVersion>("2").is_err());
+        assert_eq!(
+            SentinelUnlockVersion::try_from(2),
+            Err(crate::UnsupportedProtocolVersion::SentinelUnlock)
+        );
         assert!(serde_json::from_str::<SentinelUnlockVersion>("4294967296").is_err());
         Ok(())
     }
@@ -477,7 +476,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain its first participant"))?;
         let local_plaintext = SentinelShareOpening::new(&fixture.records, participant).open()?;
-        assert!(!serde_json::to_string(&first)?.contains(&local_plaintext.share));
+        assert!(!serde_json::to_string(&first)?.contains(local_plaintext.share.as_str()));
         session = Fixture::collect(session, first)?;
         assert_eq!(
             session.status(),
@@ -517,7 +516,7 @@ mod tests {
             MultiDeviceError::NotEnoughSentinelShares { .. }
         ));
         assert_eq!(session.status(), before);
-        let wrong = DeviceIdentity::generate()?;
+        let wrong = AppKey::generate()?;
         let rejected = session
             .into_quorum(&wrong)
             .err()
@@ -639,7 +638,7 @@ mod tests {
     #[test]
     fn unenrolled_requester_receives_no_unlock_response() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let unknown_identity = DeviceIdentity::generate()?;
+        let unknown_identity = AppKey::generate()?;
         let unknown_signing = Fixture::signing_key(91);
         let session = SentinelUnlockSession::start(
             fixture.store_id.clone(),
@@ -690,10 +689,10 @@ mod tests {
         let checked = request.check(&DeviceSigningPublicKey::from_signing_key(
             &fixture.requester_signing,
         ))?;
-        let stranger = DeviceIdentity::generate()?;
+        let stranger = AppKey::generate()?;
         assert!(
             matches!(checked.respond(&fixture.records, &stranger, &Fixture::signing_key(93)),
-            Err(MultiDeviceError::SentinelShareNotFound { device_id }) if device_id == stranger.device_id().as_str())
+            Err(MultiDeviceError::SentinelShareNotFound { device_id }) if device_id == stranger.app_id().as_str())
         );
         Ok(())
     }
@@ -835,11 +834,11 @@ mod tests {
 
         fn new() -> anyhow::Result<Fixture> {
             let participants = (0..3)
-                .map(|_| DeviceIdentity::generate())
+                .map(|_| AppKey::generate())
                 .collect::<Result<Vec<_>, _>>()?;
             let recipients = participants
                 .iter()
-                .map(|identity| (identity.device_id().clone(), identity.public_key()))
+                .map(|identity| (identity.app_id().clone(), identity.public_key()))
                 .collect::<Vec<_>>();
             let (keys, records) =
                 SentinelShareEnvelope::create_sentinel_root_share_records_for_recipients(

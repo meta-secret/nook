@@ -26,7 +26,7 @@ its code in [nook-app architecture](../../../nook-app/.cortex/docs/architecture/
   Agents must investigate directory trees directly using exploration tools rather
   than relying on static documentation trees.
 
-Package dependencies, identity and vault flows, storage, and boundary errors
+Package dependencies, keyring and vault flows, storage, and boundary errors
 are owned by the [application architecture](../../../nook-app/.cortex/docs/architecture/system.md).
 
 ## 2. Repository Invariant Verification

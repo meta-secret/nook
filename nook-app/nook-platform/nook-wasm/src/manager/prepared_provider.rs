@@ -46,7 +46,7 @@ pub(in crate::manager) enum PreparedProvider {
 /// A prepared sync provider, and where it files each vault.
 pub(in crate::manager) struct PreparedRemote {
     provider: RemoteProvider,
-    /// The identity folder each vault was found in or filed under here,
+    /// The keyring folder each vault was found in or filed under here,
     /// learned while this provider stays prepared.
     placements: RefCell<BTreeMap<StoreId, PlacedNamespace>>,
 }
@@ -255,7 +255,7 @@ impl PreparedRemote {
         }
     }
 
-    /// Every namespace of one kind at the provider, each in the identity
+    /// Every namespace of one kind at the provider, each in the keyring
     /// folder that files it.
     pub(in crate::manager) async fn namespaces(
         &self,
@@ -283,7 +283,7 @@ impl PreparedRemote {
         }
     }
 
-    /// Every namespace that files one vault, whichever identity's folder
+    /// Every namespace that files one vault, whichever keyring's folder
     /// holds it. `CloudKit` asks for the vault's records directly.
     async fn vault_namespaces(
         &self,
@@ -339,17 +339,17 @@ impl PreparedRemote {
         }
     }
 
-    /// Where one log already sits here: an identity log in its own folder, a
-    /// vault in the identity folder that files it. A vault the provider does
+    /// Where one log already sits here: a keyring log in its own folder, a
+    /// vault in the keyring folder that files it. A vault the provider does
     /// not hold yet sits nowhere.
     pub(in crate::manager) async fn placement(
         &self,
         location: &EventLogLocation,
     ) -> Result<VaultPlacement, NookError> {
         let store_id = match location {
-            EventLogLocation::Identity(identity) => {
-                return Ok(VaultPlacement::Filed(PlacedNamespace::identity_log(
-                    identity.clone(),
+            EventLogLocation::Keyring(keyring) => {
+                return Ok(VaultPlacement::Filed(PlacedNamespace::keyring_log(
+                    keyring.clone(),
                 )));
             }
             EventLogLocation::Vault(store_id) => store_id,
@@ -372,8 +372,8 @@ impl PreparedRemote {
         location: &EventLogLocation,
     ) -> VaultPlacement {
         match location {
-            EventLogLocation::Identity(id) => {
-                VaultPlacement::Filed(PlacedNamespace::identity_log(id.clone()))
+            EventLogLocation::Keyring(id) => {
+                VaultPlacement::Filed(PlacedNamespace::keyring_log(id.clone()))
             }
             EventLogLocation::Vault(id) => self
                 .placements
@@ -591,7 +591,7 @@ mod drive_tests {
     )]
     async fn drive_placement_reuses_only_a_unique_folder_in_the_current_discovery()
     -> anyhow::Result<()> {
-        const IDENTITY: &str = "idn_abcdefghijk";
+        const KEYRING: &str = "idn_abcdefghijk";
         const VAULT: &str = "store_abcdefghijk";
         let PreparedProvider::Remote(remote) =
             PreparedProvider::drive_fixture("drive-token", "root")?
@@ -602,7 +602,7 @@ mod drive_tests {
         for id in ["original", "moved"] {
             remote.forget_placement(&location);
             let stub = FetchStub::install(vec![
-                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(KEYRING, &["keyring"])?,
                 Listing::route(VAULT, &[id])?,
             ])?;
             let VaultPlacement::Filed(placed) = remote.placement(&location).await? else {
@@ -616,12 +616,12 @@ mod drive_tests {
         }
         for routes in [
             vec![
-                Listing::route(IDENTITY, &["one", "two"])?,
+                Listing::route(KEYRING, &["one", "two"])?,
                 Listing::route(VAULT, &["first"])?,
                 Listing::route(VAULT, &[])?,
             ],
             vec![
-                Listing::route(IDENTITY, &["identity"])?,
+                Listing::route(KEYRING, &["keyring"])?,
                 Listing::route(VAULT, &["one", "two"])?,
             ],
         ] {

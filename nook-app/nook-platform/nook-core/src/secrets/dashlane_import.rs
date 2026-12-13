@@ -103,8 +103,8 @@ impl<'a> DashlaneExport<'a> {
     }
 }
 impl DashlaneImportError {
-    fn archive(error: impl fmt::Display) -> Self {
-        Self::InvalidArchive(error.to_string())
+    fn archive(_: impl fmt::Display) -> Self {
+        Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
 #[cfg(test)]

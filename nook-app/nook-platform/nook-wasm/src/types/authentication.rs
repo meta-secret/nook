@@ -3,6 +3,7 @@
 use crate::NookError;
 use crate::TypedOutput;
 use nook_core::{AuthenticationWorkflowMatch, SecretId, WebsiteLoginSaveDecision};
+use secrecy::{ExposeSecret, SecretString};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -346,32 +347,27 @@ impl NookLoginAccount {
 
 #[wasm_bindgen]
 pub struct NookLoginFillCredential {
-    username: String,
-    password: String,
+    username: SecretString,
+    password: SecretString,
 }
 
 #[wasm_bindgen]
 impl NookLoginFillCredential {
     pub(crate) fn new(username: String, password: String) -> Self {
-        Self { username, password }
+        Self {
+            username: username.into(),
+            password: password.into(),
+        }
     }
 
     #[wasm_bindgen(getter)]
     pub fn username(&self) -> String {
-        self.username.clone()
+        self.username.expose_secret().to_owned()
     }
 
     #[wasm_bindgen(getter)]
     pub fn password(&self) -> String {
-        self.password.clone()
-    }
-}
-
-impl Drop for NookLoginFillCredential {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        self.username.zeroize();
-        self.password.zeroize();
+        self.password.expose_secret().to_owned()
     }
 }
 
@@ -565,21 +561,24 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn login_account_and_save_plan_wrappers_project_success_and_errors() -> anyhow::Result<()> {
-        let id = SecretId::from_vault_record("secret-1");
+        let id = SecretId::from_vault_record("secret_hhhhhhhhhhh");
         let account = NookLoginAccount::from(nook_core::LoginAccountMetadata {
             secret_id: id.clone(),
             website_url: "https://login.example.test/path".to_owned().into(),
             username: "alice".to_owned().into(),
             website_host: WebsiteHost::normalize("https://login.example.test/path")?,
         });
-        assert_eq!(account.secret_id(), "secret-1");
+        assert_eq!(account.secret_id(), "secret_hhhhhhhhhhh");
         assert_eq!(account.username(), "alice");
         assert_eq!(account.website_url(), "https://login.example.test/path");
         assert_eq!(account.website_host(), "login.example.test");
 
         let credential = NookLoginFillCredential::new("alice".into(), "secret".into());
-        assert_eq!(credential.username(), "alice");
-        assert_eq!(credential.password(), "secret");
+        let expected_fill = credential.username() == "alice" && credential.password() == "secret";
+        assert!(expected_fill);
+        let diagnostic = format!("{:?} {:?}", credential.username, credential.password);
+        assert!(!diagnostic.contains("alice"));
+        assert!(!diagnostic.contains("secret"));
 
         for (decision, expected, has_id) in [
             (

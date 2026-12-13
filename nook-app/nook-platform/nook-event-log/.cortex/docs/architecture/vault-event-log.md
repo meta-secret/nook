@@ -16,23 +16,23 @@ concurrent secret versions in separate documents. A scalar revision,
 wall clock or hash ordering cannot choose a winning secret or security
 state.
 
-### Identity-owned DEKs
+### Keyring-owned DEKs
 
 The vault event log encrypts secrets under a DEK.
-That DEK is generated and held by an **identity**.
-The vault cannot exist without an authorizing identity.
+That DEK is generated and held by a **keyring**.
+The vault cannot exist without an authorizing keyring.
 Member and app-key roster changes are written to the
-[identity control log](identity-control-log.md), the membership authority.
+[keyring control log](keyring-control-log.md), the membership authority.
 The vault log keeps the causal actor record its replicas validate offline:
 
-- An app key approved by the identity holds the vault DEK from its identity
+- An app key approved by the keyring holds the vault DEK from its keyring
   envelope. On first open it appends a self-signed `join-approved` under the
   Simple self-enrolment policy below.
-- An app key revoked from the identity is revoked from each vault with
+- An app key revoked from the keyring is revoked from each vault with
   `device-revoked` and a key-epoch rotation before that vault's next write.
 - The vault's `auth:` envelopes remain readable vault metadata.
 
-See [identity-vault-architecture.md](../../../../.cortex/docs/architecture/identity-vault-architecture.md#join-an-installation-to-an-identity).
+See [keyring-vault-architecture.md](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#join-an-installation-to-a-keyring).
 
 ## Architecture
 
@@ -86,9 +86,8 @@ event enters the local event set.
 Vault passphrases are gone from the log. The `password-added`,
 `password-rotated`, and `password-removed` operations and the
 `password_entries` of checkpoints, genesis imports, and the YAML projection
-are removed with no migration: Nook has no released versions, and an event
-that still carries them no longer parses. The keyring recovery passphrase in
-the [identity control log](identity-control-log.md) is the only passphrase
+have no migration path. Events that carry them fail to parse. The keyring recovery passphrase in
+the [keyring control log](keyring-control-log.md) is the only passphrase
 backup.
 
 Checkpoint and visibility rules:
@@ -103,10 +102,10 @@ Checkpoint and visibility rules:
   equals the trigger event id. Invalid standalone or bundled checkpoints are
   quarantined.
 - Projection replaces the prior sets. Explicit empty arrays clear them.
-- Legacy checkpoints that omit metadata retain the prior set.
-- Schema `3` owns these fields. Current readers still accept pre-replacement
-  schema `2` events. Older readers reject schema `3` before persistence instead
-  of extending an epoch they cannot interpret.
+- Accept signed schema `3` only. `VaultEventV2`, `VaultOperationV2`
+  and `EpochMetadataStateV2` keep that wire format. A missing
+  `rotated_meta_records` array invalidates the checkpoint. Never
+  retain previous metadata by omission.
 - Remote security triggers remain hidden until their authorized checkpoint is
   visible. Every causal descendant of a hidden trigger is hidden with it.
 - When rejected events contract the accepted graph, metadata is rebuilt from an
@@ -394,21 +393,21 @@ provider-settings wire version is independent of the vault event schema.
   the provider's `icloud-share-v1:` target. The owner queries its private
   database and each participant queries its shared database.
 
-Every target keeps one namespace per identity log and per vault, each vault
-in the folder of the identity that filed it:
+Every target keeps one namespace per keyring log and per vault, each vault
+in the folder of the keyring that filed it:
 
 - **Path-addressed targets:** each vault is its own
   `meta-secret-nook/{identity_id}/{store_id}/` subdirectory. An S3 location
   holds the same paths as object keys.
 - **Google Drive:** each vault is its own `{store_id}` subfolder of its
-  identity's folder in the root.
+  keyring's folder in the root.
 - **iCloud:** each record's queryable `location` names its namespace,
   `vault:{store_id}:{identity_id}`.
 
 The events of different vaults never share a namespace. Several vaults, of
-one identity or of different identities, therefore coexist in one target.
-[Identity control log](identity-control-log.md#store-the-log-once-per-provider-mount)
-owns the identity namespace.
+one keyring or of different keyrings, therefore coexist in one target.
+[Keyring control log](keyring-control-log.md#store-the-log-once-per-provider-mount)
+owns the keyring namespace.
 
 No event files are automatically moved, renamed, or deleted. The event
 classification guard still runs inside each namespace: a different
@@ -421,7 +420,7 @@ Requests use path-style addresses, `{endpoint}/{bucket}/{key}`. Each
 namespace sits below the optional mount prefix.
 
 - A vault uses `[prefix/]meta-secret-nook/{identity_id}/{store_id}/`.
-- An identity log uses `[prefix/]meta-secret-nook/{identity_id}/log/`.
+- A keyring log uses `[prefix/]meta-secret-nook/{identity_id}/log/`.
 
 Each namespace holds three kinds of object.
 
@@ -455,16 +454,16 @@ digest, so the same bytes are a success and any other bytes are corruption.
 
 Each vault has one claim at
 `[prefix/]meta-secret-nook/placements/{store_id}.json`. This `V1`
-object names the vault in `store` and its owning identity in `identity`.
+object names the vault in `store` and its owning keyring in `identity`.
 Each regular vault discovery reads that exact key before listing
 publisher manifests, even with a warm cache. It skips the namespace
 listing. An admitted write in the same operation can reuse that
 placement once. A later operation must check it again.
-Identity logs already have an unambiguous path and need no claim.
+Keyring logs already have an unambiguous path and need no claim.
 
 To establish a new vault’s placement, create its claim with
 `If-None-Match: *`. If the key already exists, verify its contents.
-Two identities racing to publish the same vault cannot both claim it.
+Two keyrings racing to publish the same vault cannot both claim it.
 The claim locates the log. It grants no access and commits no events.
 
 ### S3 publisher manifests
@@ -629,22 +628,22 @@ creating new objects after the listing.
 
 ### Provider vault listing
 
-A target keeps identities, and each identity's mount replicates every vault it
+A target keeps keyrings, and each keyring's mount replicates every vault it
 owns, as
-[recover a keyring from a sync provider](../../../../.cortex/docs/architecture/identity-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
-states. Setup and identity recovery read the vault namespaces a target holds
-before anything is written, to describe each identity; the user decides per
-identity, never per vault.
+[recover a keyring from a sync provider](../../../../.cortex/docs/architecture/keyring-vault-architecture.md#recover-a-keyring-from-a-sync-provider)
+states. Setup and keyring recovery read the vault namespaces a target holds
+before anything is written, to describe each keyring; the user decides per
+keyring, never per vault.
 Each listed namespace becomes a `ProviderVaultSummary` computed in Rust from
-transport metadata. Only the events of a vault no identity on this browser
+transport metadata. Only the events of a vault no keyring on this browser
 holds are downloaded, to read whether this app asked for or was granted
 access. Nothing is decrypted. A vault this
 browser registered shows the name its vault registry keeps; any other vault's
 name stays sealed under that vault's key, so the row shows its short id.
 
 - **Short id:** the first eight characters of the store token.
-- **Identity:** the identity whose folder files the vault, by its label when
-  an identity on this browser is it, otherwise by its short id.
+- **Keyring:** the keyring whose folder files the vault, by its label when
+  a keyring on this browser is it, otherwise by its short id.
 - **Event count:** the number of distinct discovered event IDs. Duplicate
   Drive files and multiple S3 publishers of one event count once.
 - **Created:** the earliest reported time of the namespace or its events.
@@ -662,7 +661,7 @@ Transports report what their listings carry cheaply:
   without advancing them.
 
 A namespace duplicated by hand fails the listing closed, as sync does. How
-setup groups listed vaults under their identities and decides per identity is
+setup groups listed vaults under their keyrings and decides per keyring is
 owned by
 [auth-providers.md](../../../../.cortex/docs/architecture/auth-providers.md#what-the-provider-already-holds).
 
@@ -678,7 +677,7 @@ Apply these rules during provider sync:
   folders. Quarantine incomplete pairs and descendants.
 - Treat old-frontier concurrency as a blocking conflict. Commit import unions
   in one IndexedDB transaction.
-- Keep schema v2 readable while schema v3 owns replacements.
+- Reject signed events outside schema `3` before persistence.
 - Let Simple vaults adopt authorized keys before replay. Clear missing
   authorization. Require a new Sentinel ceremony.
 - Use a complete trigger/checkpoint pair for each security rotation.
@@ -731,7 +730,7 @@ listings and changes. S3 publishes
 The inventory tells the manager which signed events to fetch.
 It cannot grant access or select a winning secret.
 
-Each mount tracks the identity control log separately from the vault
+Each mount tracks the keyring control log separately from the vault
 log. Switching mounts preserves their in-memory inventories. Locking
 or resetting the manager clears those inventories. After unlock, an
 [encrypted checkpoint](#resuming-native-cloud-discovery) can supply
@@ -831,11 +830,11 @@ and epoch rules above. A remote deletion does not remove local history.
 - **Pull.** Read-only callers stop after admission. An authorized sync
   of an unlocked vault can also publish local events absent from the
   provider, even after the original tab closes.
-- **Identity.** Before publishing identity events, reload the local
-  identity log and recheck revocations and the member’s encryption
+- **Keyring.** Before publishing keyring events, reload the local
+  keyring log and recheck revocations and the member’s encryption
   and signing keys. Another tab may have revoked the writer during
   the pull.
-- **Race.** A vault or identity inventory conflict triggers one fresh
+- **Race.** A vault or keyring inventory conflict triggers one fresh
   discovery and authorization check. A second failure leaves delivery
   pending. The next sync can retry with durable local event bytes.
 
@@ -910,14 +909,14 @@ target starts without previous observations.
 ### Resuming native cloud discovery
 
 After unlock, Rust can restore the last admitted Automerge inventory
-and provider state for a vault or identity log. The checkpoint saves
+and provider state for a vault or keyring log. The checkpoint saves
 discovery work. It cannot grant membership, unlock the vault, establish
 freshness or acknowledge an outbox entry. A current authenticated
 provider read and signed event checks still govern sync.
 
 Reuse requires a nonempty admitted ID set covered by the verified
 local log. The manager checks for revocation and matches the device’s
-encryption key against the identity membership, vault roster or
+encryption key against the keyring membership, vault roster or
 Sentinel participants as applicable. Pending local edits can
 make the local log larger than the checkpoint. Restart can still
 require reading and verifying the full local history even when the
@@ -925,7 +924,7 @@ network returns no changes.
 
 This applies to regular sync for logs the browser holds. Explicit
 discovery, joining, recovery and passkey enrollment can still require
-a fresh inventory. At startup an identity card can also fetch the name
+a fresh inventory. At startup a keyring card can also fetch the name
 of a granted vault that this browser does not yet hold.
 
 #### Storage and protection
@@ -1020,7 +1019,7 @@ The database version stays at `2`.
 - **Segments** bind the immutable segment bytes to the placement,
   publisher, segment digest and Automerge head.
 - **Observed tips** track the last accepted publisher tips for the logical
-  identity or vault log. Each tip also binds its publisher and placement.
+  keyring or vault log. Each tip also binds its publisher and placement.
   A new observation must include the previous tips in its chains.
   Discovery checks this condition before returning event IDs. Only
   admission of a verified history or confirmed publication can advance

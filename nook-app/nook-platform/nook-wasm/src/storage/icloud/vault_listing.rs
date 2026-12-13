@@ -1,14 +1,14 @@
 //! A `CloudKit` share as the provider vault listing reads it.
 //!
 //! `CloudKit` reports how many event records a namespace holds here, so each
-//! vault is observed by its event count. An identity's log is named by its
+//! vault is observed by its event count. A keyring's log is named by its
 //! namespace. Nothing is decrypted.
 
 use std::borrow::Cow;
 use std::future::{self, Future};
 
 use nook_core::{
-    EventLogNamespaceKind, ICloudSharedTarget, IdentityId, LocalEventWrite, PlacedNamespace,
+    EventLogNamespaceKind, ICloudSharedTarget, KeyringId, LocalEventWrite, PlacedNamespace,
     ProviderSecretText, ProviderVaultObservation,
 };
 
@@ -61,7 +61,7 @@ impl ProviderLocation for ICloudLocation<'_> {
     ) -> Result<ProviderVaultObservation, NookError> {
         let event_count = self.store(&vault.namespace).event_ids().await?.len();
         Ok(CountedVaultNamespace {
-            identity: vault.namespace.identity().clone(),
+            keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
@@ -104,12 +104,12 @@ impl ProviderLocation for ICloudLocation<'_> {
         Ok(events)
     }
 
-    /// The identity's log, named by its namespace with no request.
-    fn identity_log(
+    /// The keyring's log, named by its namespace with no request.
+    fn keyring_log(
         &self,
-        identity_id: &IdentityId,
+        keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::identity_log(identity_id.clone())))
+        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {

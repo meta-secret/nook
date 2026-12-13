@@ -34,24 +34,24 @@ import { type ExtensionSessionRequest } from './session-request-adapter'
 import { pendingLoginSaveOfferStore } from './login-save-offers'
 import {
   flushPasskeyEventToProviders,
-  type ActivatedExtensionIdentityOperation,
+  type ActivatedExtensionKeyringOperation,
   importExtensionVault,
   type ImportExtensionVaultArgs,
   openPasskeyVault,
   type ExtensionVaultGrant,
-  ActivatedExtensionIdentityLifecycle,
+  ActivatedExtensionKeyringLifecycle,
 } from './session-vault-operations'
 import { PasskeyBrowserBytes } from './session-key-material'
 import {
-  connectExtensionIdentityVault,
-  joinExtensionIdentity,
-} from './session-identity-operations'
+  connectExtensionKeyringVault,
+  joinExtensionKeyring,
+} from './session-keyring-operations'
 import {
-  activateExtensionIdentity,
-  beginExtensionIdentityConnection,
-  cancelExtensionIdentityConnection,
-  refreshExtensionIdentityVaults,
-} from './session-identity-membership'
+  activateExtensionKeyring,
+  beginExtensionKeyringConnection,
+  cancelExtensionKeyringConnection,
+  refreshExtensionKeyringVaults,
+} from './session-keyring-membership'
 import { extensionVaultGrant } from './session-vault-grant'
 import {
   type WebsitePasskeyOperationArgs,
@@ -75,10 +75,6 @@ type PasskeyUnlockMaterial = {
 }
 
 type SessionAcknowledgement = { readonly ok: true }
-type AuthProviderMigrationResponse = {
-  readonly ok: true
-  readonly migrated: boolean
-}
 type SessionStatusResponse =
   | {
       readonly ok: true
@@ -226,25 +222,6 @@ export async function handleSessionMessage({
         const response: SessionAcknowledgement = { ok: true }
         return ok(response)
       }
-      case ExtensionSessionMessageType.MigrateAuthProviders: {
-        const activeManager = await getManager()
-        if (
-          (await activeManager.device_protection_status()) !==
-          DeviceProtectionStatus.Unlocked
-        ) {
-          const response: AuthProviderMigrationResponse = {
-            ok: true,
-            migrated: false,
-          }
-          return ok(response)
-        }
-        await activeManager.load_auth_providers_snapshot()
-        const response: AuthProviderMigrationResponse = {
-          ok: true,
-          migrated: true,
-        }
-        return ok(response)
-      }
       case ExtensionSessionMessageType.Status: {
         const activeManager = await getManager()
         const status = await activeManager.device_protection_status()
@@ -353,36 +330,6 @@ export async function handleSessionMessage({
         }
         return ok(response)
       }
-      case ExtensionSessionMessageType.CreatePin: {
-        const pin = message.payload.pin
-        if (typeof pin !== 'string')
-          return err(
-            new SessionOperationFailure(
-              SessionOperationFailureKind.InvalidRequest,
-            ),
-          )
-        await (await getManager()).finish_pin_device_protection(pin)
-        const response: DeviceActivationResponse = {
-          ok: true,
-          device: await activateSession(),
-        }
-        return ok(response)
-      }
-      case ExtensionSessionMessageType.UnlockPin: {
-        const pin = message.payload.pin
-        if (typeof pin !== 'string')
-          return err(
-            new SessionOperationFailure(
-              SessionOperationFailureKind.InvalidRequest,
-            ),
-          )
-        await (await getManager()).unlock_pin_device_identity(pin)
-        const response: DeviceActivationResponse = {
-          ok: true,
-          device: await activateSession(),
-        }
-        return ok(response)
-      }
       case ExtensionSessionMessageType.ImportVault: {
         const activeManager = await getManager()
         const importArgs: ImportExtensionVaultArgs = {
@@ -391,38 +338,38 @@ export async function handleSessionMessage({
         }
         return importExtensionVault(importArgs)
       }
-      case ExtensionSessionMessageType.JoinIdentity: {
-        const joinRequest: Parameters<typeof joinExtensionIdentity>[0] = {
+      case ExtensionSessionMessageType.JoinKeyring: {
+        const joinRequest: Parameters<typeof joinExtensionKeyring>[0] = {
           manager: await getManager(),
           message,
         }
-        return joinExtensionIdentity(joinRequest)
+        return joinExtensionKeyring(joinRequest)
       }
-      case ExtensionSessionMessageType.ConnectIdentityVault: {
+      case ExtensionSessionMessageType.ConnectKeyringVault: {
         const connectRequest: Parameters<
-          typeof connectExtensionIdentityVault
+          typeof connectExtensionKeyringVault
         >[0] = { manager: await getManager(), message }
-        return connectExtensionIdentityVault(connectRequest)
+        return connectExtensionKeyringVault(connectRequest)
       }
-      case ExtensionSessionMessageType.RefreshIdentityVaults: {
+      case ExtensionSessionMessageType.RefreshKeyringVaults: {
         const refreshRequest: Parameters<
-          typeof refreshExtensionIdentityVaults
+          typeof refreshExtensionKeyringVaults
         >[0] = { manager: await getManager(), message }
-        return refreshExtensionIdentityVaults(refreshRequest)
+        return refreshExtensionKeyringVaults(refreshRequest)
       }
-      case ExtensionSessionMessageType.BeginIdentityConnection: {
+      case ExtensionSessionMessageType.BeginKeyringConnection: {
         const beginRequest: Parameters<
-          typeof beginExtensionIdentityConnection
+          typeof beginExtensionKeyringConnection
         >[0] = { manager: await getManager(), message }
-        return beginExtensionIdentityConnection(beginRequest)
+        return beginExtensionKeyringConnection(beginRequest)
       }
-      case ExtensionSessionMessageType.CancelIdentityConnection:
-        return cancelExtensionIdentityConnection(await getManager())
-      case ExtensionSessionMessageType.ActivateIdentity: {
-        const activateRequest: Parameters<typeof activateExtensionIdentity>[0] =
+      case ExtensionSessionMessageType.CancelKeyringConnection:
+        return cancelExtensionKeyringConnection(await getManager())
+      case ExtensionSessionMessageType.ActivateKeyring: {
+        const activateRequest: Parameters<typeof activateExtensionKeyring>[0] =
           { manager: await getManager(), message }
-        const activated = await activateExtensionIdentity(activateRequest)
-        // The other identity starts locked: queued work of this one ends.
+        const activated = await activateExtensionKeyring(activateRequest)
+        // The other keyring starts locked: queued work of this one ends.
         if (activated.isOk())
           context.resetOperations(
             new SessionOperationFailure(SessionOperationFailureKind.Locked),
@@ -467,14 +414,14 @@ export async function handleSessionMessage({
             )
           }
         }
-        const activationArgs: ActivatedExtensionIdentityOperation<
+        const activationArgs: ActivatedExtensionKeyringOperation<
           Awaited<ReturnType<typeof operation>>
         > = {
           activeManager,
           deviceId: grant.deviceId,
           operation,
         }
-        return new ActivatedExtensionIdentityLifecycle(activationArgs).run()
+        return new ActivatedExtensionKeyringLifecycle(activationArgs).run()
       }
       case ExtensionSessionMessageType.VaultSummary: {
         const payload = message.payload

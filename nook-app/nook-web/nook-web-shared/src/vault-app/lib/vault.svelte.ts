@@ -70,7 +70,7 @@ import type {
   EventOutboxTarget,
 } from "$lib/vault/sync-operation-state";
 import { VaultRuntimeState } from "$lib/vault/runtime-state.svelte";
-import { IdentityControlModel } from "$lib/vault/identity-control.svelte";
+import { KeyringControlModel } from "$lib/vault/keyring-control.svelte";
 
 export {
   SyncProviderLabelKind,
@@ -125,8 +125,8 @@ export class VaultState extends VaultRuntimeState {
     new multiDeviceActions.VaultDeviceActions(this);
   private readonly sentinelUnlockActions =
     new sentinelUnlockActions.SentinelUnlockActions(this);
-  /** Identity-level devices, onboarding, and sync-provider mounts. */
-  readonly identityControl = new IdentityControlModel(this);
+  /** Keyring-level devices, onboarding, and sync-provider mounts. */
+  readonly keyringControl = new KeyringControlModel(this);
   protected providerActionsContext(): ProviderActionsContext {
     return this;
   }
@@ -259,6 +259,7 @@ export class VaultState extends VaultRuntimeState {
   }
 
   lockDeviceProtection() {
+    this.keyringControl.forgetKeyring();
     return new deviceProtectionActions.DeviceProtectionActions(
       this,
     ).lockDeviceProtection();
@@ -382,6 +383,7 @@ export class VaultState extends VaultRuntimeState {
   }
 
   clearUnlockedSession(resetManager = true) {
+    this.keyringControl.forgetKeyring();
     // eslint-disable-next-line nook-typed-api/no-raw-object-arguments -- Existing call shape is preserved for this lint-only fix.
     return this.sessionActions.clearUnlockedSession({ resetManager });
   }
@@ -400,7 +402,7 @@ export class VaultState extends VaultRuntimeState {
       this,
     ).removeProvider(removal);
     if (removed.isErr() || !removedRow || !this.isAuthenticated) return removed;
-    const unmounted = await this.identityControl.unmount(removedRow);
+    const unmounted = await this.keyringControl.unmount(removedRow);
     if (unmounted.isErr()) return err(unmounted.error);
     return removed;
   }
@@ -419,12 +421,12 @@ export class VaultState extends VaultRuntimeState {
     return persistence.ensureProviderSaved(request);
   }
 
-  async saveProviderForAddedIdentity(identityId: string) {
+  async saveProviderForAddedKeyring(keyringId: string) {
     const persistence = new providersActions.ProviderPersistenceActions(this);
     const request: Parameters<
-      typeof persistence.saveProviderForAddedIdentity
-    >[0] = { identityId };
-    return persistence.saveProviderForAddedIdentity(request);
+      typeof persistence.saveProviderForAddedKeyring
+    >[0] = { keyringId };
+    return persistence.saveProviderForAddedKeyring(request);
   }
 
   startVaultSync() {
@@ -458,7 +460,7 @@ export class VaultState extends VaultRuntimeState {
       this,
     ).hydrateMultiDeviceState(round);
     if (hydrated.isErr() || !this.isAuthenticated) return hydrated;
-    const followed = await this.identityControl.followOpenVault();
+    const followed = await this.keyringControl.followOpenVault();
     if (followed.isErr()) return err(followed.error);
     return hydrated;
   }
@@ -627,27 +629,27 @@ export class VaultState extends VaultRuntimeState {
       > = {
         attempt,
         beforeCheckpoint: async () =>
-          this.reconcileProviderIdentity(attempt.current),
+          this.reconcileProviderKeyring(attempt.current),
       };
       attempt.complete = await action.connectAndSyncStagedProvider(request);
       return;
     }
     const synced = await action.connectAndSyncStagedProvider();
     if (synced && this.isAuthenticated)
-      await this.reconcileProviderIdentity(() => this.isAuthenticated);
+      await this.reconcileProviderKeyring(() => this.isAuthenticated);
   }
 
-  private async reconcileProviderIdentity(
+  private async reconcileProviderKeyring(
     current: () => boolean,
   ): Promise<boolean> {
     if (!current()) return false;
-    const ensured = await this.identityControl.refresh();
+    const ensured = await this.keyringControl.refresh();
     if (!current()) return false;
     if (ensured.isErr()) {
       this.errorMsg = this.t(ensured.error.translationKey);
       return false;
     }
-    const mounted = await this.identityControl.syncWithMounts();
+    const mounted = await this.keyringControl.syncWithMounts();
     if (!current()) return false;
     if (mounted.isErr()) {
       this.errorMsg = this.t(mounted.error.translationKey);
@@ -668,7 +670,7 @@ export class VaultState extends VaultRuntimeState {
     ).listKeyringsForRecovery();
   }
 
-  /** Navigate to one page of the unified identity and vault workspace. */
+  /** Navigate to one page of the unified keyring and vault workspace. */
   openSection(section: WorkspaceSection) {
     return this.uiActions.openSection(section);
   }
@@ -683,14 +685,14 @@ export class VaultState extends VaultRuntimeState {
 
   /** The person's lock: the page is kept so unlocking resumes it (the hub
    * resumes into the vault unlocked). */
-  lockIdentity() {
-    if (this.workspaceSection === WorkspaceSection.Identities)
+  lockKeyring() {
+    if (this.workspaceSection === WorkspaceSection.Keyrings)
       this.openSection(WorkspaceSection.Vault);
     this.lockVault();
   }
 
-  /** The person locks only the identity key, from its card. */
-  lockIdentityKey() {
+  /** The person locks only the keyring key, from its card. */
+  lockKeyringKey() {
     set_vault_session_locked(true);
     void this.lockDeviceProtection().then((locked) => {
       if (locked.isErr()) this.errorMsg = this.t(locked.error.translationKey);
@@ -773,12 +775,12 @@ export class VaultState extends VaultRuntimeState {
   }
 
   /**
-   * Issue a one-time code that invites a new app into the current identity
+   * Issue a one-time code that invites a new app into the current keyring
    * through one of its mounts. The passphrase encrypts the code and is shared
    * separately; a member still approves the join.
    */
   async issueEnrollmentCode(issue: EnrollmentCodeIssue) {
-    return new enrollmentActions.IdentityEnrollmentIssue(
+    return new enrollmentActions.KeyringEnrollmentIssue(
       this,
     ).issueEnrollmentCode(issue);
   }
@@ -795,7 +797,7 @@ export class VaultState extends VaultRuntimeState {
 
   /**
    * Joining-side: parse an enrollment code, restore provider credentials, and
-   * join the invited identity with the code's invite key.
+   * join the invited keyring with the code's invite key.
    */
   async connectWithEnrollmentCode(
     connection: EnrollmentCodeConnectionInput,

@@ -43,9 +43,7 @@ test.describe('legal pages', () => {
   test('shows public links in the vault app footer', async ({ page }) => {
     await page.goto('/app/')
     await expectLoginGateAfterLoad(page)
-    await expect(
-      page.getByTestId('first-run-create-identity-btn'),
-    ).toBeVisible()
+    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
     await expect(page.getByTestId('footer-about-link')).toHaveAttribute(
       'href',
       '/',
@@ -392,7 +390,7 @@ test.describe('legal pages', () => {
     await page.goto(`${PUBLIC_SITE_PATH}/`)
 
     const terms = page.locator('.crypto-term')
-    await expect(terms).toHaveCount(17)
+    await expect(terms).toHaveCount(16)
 
     const hkdf = page.getByRole('button', {
       name: 'HKDF-SHA256',

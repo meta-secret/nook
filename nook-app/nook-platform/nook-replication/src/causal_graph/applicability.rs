@@ -2,7 +2,7 @@
 use super::CausalGraph;
 use std::collections::{BTreeMap, BTreeSet};
 
-impl<Id: Ord> CausalGraph<Id> {
+impl<Id: Ord, Policy> CausalGraph<Id, Policy> {
     #[must_use]
     pub fn applicable_ids(&self) -> Vec<&Id> {
         let pending = self.pending_events();
@@ -61,7 +61,7 @@ impl<Id: Ord> CausalGraph<Id> {
 
 #[cfg(test)]
 mod tests {
-    use super::CausalGraph;
+    use super::super::{CausalGraph, CausalQuarantineReason, TestPolicy};
     use crate::{CausalEventInsertion, CausalQuarantine};
     use proptest::prelude::*;
 
@@ -76,7 +76,7 @@ mod tests {
                 graph = graph.insert(CausalEventInsertion { id, parents: parents.clone() }).graph;
             }
             for id in rejected {
-                graph = graph.quarantine(CausalQuarantine { id, reason: "rejected".to_owned() });
+                graph = graph.quarantine(CausalQuarantine { id, reason: CausalQuarantineReason::Policy(TestPolicy::Rejected) });
             }
             let (applicable, pending): (Vec<&u8>, Vec<&u8>) = events.keys()
                 .filter(|id| !graph.quarantined().contains_key(*id))

@@ -60,9 +60,9 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
     detail: { kind: 'invite', detail: 'keyInUse' },
   }
   const bind = vi
-    .spyOn(manager, 'bind_local_identity_to_invitation')
+    .spyOn(manager, 'bind_local_keyring_to_invitation')
     .mockRejectedValue(new NookFailureFixture(refusal))
-  const join = vi.spyOn(manager, 'join_identity_with_invite')
+  const join = vi.spyOn(manager, 'join_keyring_with_invite')
   decrypt.mockReturnValue({
     providers: [
       enrollment_provider_for_architecture(
@@ -72,8 +72,8 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
       ),
     ],
     entryId: 'entry',
-    identityId: 'invited-identity',
-    identityLabel: 'Family',
+    keyringId: 'invited-keyring',
+    keyringLabel: 'Family',
     free: vi.fn(),
   })
   try {
@@ -83,7 +83,7 @@ test('an invite on a browser whose passkey holds another keyring says so, not th
       keys: [],
     })
 
-    expect(bind).toHaveBeenCalledWith('invited-identity', 'Family')
+    expect(bind).toHaveBeenCalledWith('invited-keyring', 'Family')
     expect(join).not.toHaveBeenCalled()
     expect(state.errorMsg).toBe(
       state.t(I18N_KEYS.ErrorsIdentityJoinPasskeyInUse),
@@ -129,7 +129,7 @@ test('a rejected saved Drive grant and a fresh retry each record only their own 
     providers: [row],
     activeVaultStoreId: unselectedVaultScope(),
   })
-  const bind = vi.spyOn(manager, 'bind_local_identity_to_invitation')
+  const bind = vi.spyOn(manager, 'bind_local_keyring_to_invitation')
   const architecture = default_vault_architecture()
   const account = ProviderFixtureCredentials.ACCOUNT
   const fresh: GoogleDriveAccess = {
@@ -144,8 +144,8 @@ test('a rejected saved Drive grant and a fresh retry each record only their own 
       enrollment_shared_provider_for_architecture(row, architecture, account),
     ],
     entryId: 'private-entry',
-    identityId: 'private-identity',
-    identityLabel: 'private-label',
+    keyringId: 'private-keyring',
+    keyringLabel: 'private-label',
     free: vi.fn(),
   }))
   const status: ResponseInit = { status: 401 }
@@ -253,8 +253,8 @@ test.each(['trap', 'rejection'] as const)(
         enrollment_shared_provider_for_architecture(row, architecture, account),
       ],
       entryId: 'entry',
-      identityId: 'private-id',
-      identityLabel: 'private-label',
+      keyringId: 'private-id',
+      keyringLabel: 'private-label',
       free: vi.fn(),
     })
     const grant: InviteGrant = {
@@ -289,9 +289,9 @@ test.each(['trap', 'rejection'] as const)(
       },
     }
     const bind = vi
-      .spyOn(manager, 'bind_local_identity_to_invitation')
+      .spyOn(manager, 'bind_local_keyring_to_invitation')
       .mockResolvedValue()
-    const join = vi.spyOn(manager, 'join_identity_with_invite')
+    const join = vi.spyOn(manager, 'join_keyring_with_invite')
     const failures = {
       trap: {
         error: new WebAssembly.RuntimeError('private-trap'),

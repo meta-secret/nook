@@ -117,7 +117,69 @@ current selection rules and cost tiers.
 - `nook-wasm` may own durable browser storage/provider adapters and typed
   manager state; `nook-web` owns presentation and browser orchestration.
 
+### Closed choices at the WASM boundary
+
+Apply the [Rust closed-set rule](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#closed-sets-in-rust)
+to storage, adapters and application logic. Use typed enums in calls and
+comparisons. For discriminated records, derive Serde on the enum and
+use the existing wire tag directly. Keep valid algorithms and modes
+specific to each variant.
+
+Preserve generated JavaScript enum names and numeric discriminants.
+When a published protocol uses a primitive, derive Serde with the
+existing conversions so JavaScript keeps the same values.
+
+- [`AuthenticationOutcomeVerdict`](../../../nook-companion-core/src/outcome_evidence.rs)
+  uses `#[serde(try_from = "u32", into = "u32")]`. Reject unknown
+  numbers at conversion.
+- [`PageLoginContext`](../../../nook-companion-core/src/page_field_classification/route_evidence.rs)
+  uses `#[serde(from = "bool", into = "bool")]`. JavaScript still
+  receives a boolean.
+
+Keep field-presence or scalar/null alternatives only for external
+protocols without a suitable tag. Isolate required protocol checks at
+the boundary.
+
+### Persisted data at the browser boundary
+
+Apply the [persisted type rules](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#rules-for-persisted-types)
+before exposing a durable type through WASM. Use each family enum
+directly at the storage root and in child fields. Derive `Serialize`
+and `Deserialize` with
+`#[serde(tag = "version", content = "data", deny_unknown_fields)]`.
+Validate the map shape at the boundary. Accept either key order.
+Never add version wrappers, hand-written Serde implementations,
+visitors or intermediate readers for version selection.
+
+- **Version selection.** Set `Current` to the payload with the highest
+  numeric `VERSION` regardless of variant order. The registry verifies
+  this choice and checks that `From` conversions link adjacent payloads.
+  Rust checks the conversion types. Never select a storage version in
+  JavaScript.
+- **Resolution.** Use `From` or `Into` directly in the family’s `advance()`
+  for one step and in `curr()` for all steps to the current payload.
+  Resolve children even when the parent is current. `family.version()`
+  returns the payload's `ObjectVersion` directly. Both `version()` and
+  `curr()` are infallible.
+- **Error handling.** Reject invalid input when decoding and invalid
+  requests when calling `.migrate()`. Keep `ObjectVersion` in migration
+  requests and errors.
+
+Accept only the current internal contract. Reject retired shapes,
+missing required ID prefixes and absent required fields without aliases,
+inferred values or cleanup writes. Keep genuinely optional fields in the
+current contract. Scope external names and defaults to their protocol
+or import adapter. An archived schema never enables a reader.
+
 ## 4. Typed WASM boundary (`nook-app/nook-platform/nook-wasm/src/types.rs`)
+
+Follow the [keyring vocabulary](../architecture/keyring-vault-architecture.md#normative-vocabulary)
+in Rust types, modules, files, WASM exports, TypeScript and Svelte. Use
+`KeyringId`, `keyring_id` and `keyringId` for the same value. Keep `Keyring`,
+`KeyringDirectoryV1` and `LocalKeyStoreV2` distinct. Do not add aliases.
+Preserve signed bytes, storage keys and published fields with explicit
+Serde names at their boundaries. Keep device identities, OAuth account
+identities and `IdentityDocument` distinct from keyrings.
 
 **Use Rust-derived ABI types instead of authored raw `JsValue` for application
 data shapes.** Use `#[wasm_bindgen]` classes for object-owned boundaries. Use
@@ -131,6 +193,13 @@ The [vault bridge](../../../nook-wasm/src/failure_projection.rs) converts a
 Rust `NookError` into a `NookRejection`. JavaScript receives a native
 `Error` named `NookFailure`. Its `cause` carries the typed failure.
 Display text carries no application decisions.
+
+Keep [domain errors](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
+inside Rust. Restrict foreign error values to the adapter that receives
+or returns them. For example, an IndexedDB binding can catch a JavaScript
+exception. Classify it by operation before returning to domain code.
+Never copy exception text, rejected input or a Rust source chain into
+the browser's `cause`.
 
 - `read_nook_failure` decodes a Nook error’s cause. A missing or malformed
   cause yields an explicit decoding failure.
@@ -210,11 +279,20 @@ distinguish wasm-bindgen's generated ABI code from authored code.
 
 ## 5. Vault secrets at the JS boundary
 
-- **Canonical schema:**
-  `nook-app/nook-platform/nook-core/src/secrets/secret_types.rs` owns
-  `SecretType`, payload structs, `SecretValue`, and `SecretRecord`.
-- **Typed domain strings:** Prefer newtypes over raw `String` or `u32` in
-  `nook-core`.
+Keep [plaintext ownership](../../../../../.cortex/teams/security/architecture/security-architecture.md#rust-plaintext-ownership)
+in Rust. A browser or file format may require a raw string or byte array
+for an explicit reveal, edit, copy, fill, submission, import or export.
+Expose only the required value at that boundary. Guard incoming Rust
+buffers before parsing and release browser references on completion,
+failure, cancellation, replacement, lock or teardown. Clearing a JavaScript
+reference cannot guarantee erasure. Never keep a plaintext mirror or
+return secrets through error messages.
+
+- **Stored record type.** [`nook-auth2`](../../../nook-auth2/src/records.rs)
+  owns `SecretType` and the opaque stored row. [`nook-core`](../../../nook-core/src/secrets/secret_types.rs)
+  re-exports the type and owns payload structs, `SecretValue` and `SecretRecord`.
+- **Typed values.** Use enums for closed choices and domain newtypes
+  for identifiers and counts.
 
 Primary modules:
 
@@ -225,8 +303,9 @@ Primary modules:
 
 - **Inventory and versions:** Follow
   [typed newtypes](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md).
-- **Boundary strings:** WASM getters may return `String`.
-  - Parse with `Foo::parse` or `Deserialize` before calling core.
+- **Boundary strings.** WASM getters may return `String` for open text
+  or an external format that requires it.
+  - Parse incoming values into domain types before calling core.
   - Use `.as_str()` or `.into_inner()` only at the JavaScript edge.
 
 When a core policy enum selects a user-facing message:
@@ -283,7 +362,9 @@ ends.
 
 ### Adding a new secret type
 
-1. **`nook-app/nook-platform/nook-core/src/secrets/secret_types.rs`** — new `SecretType` variant, payload struct, `SecretValue` arms in `from_yaml` / `to_yaml`.
+1. Change the `SecretType` family in `nook-auth2`. Preserve existing
+   signed record encodings. Add the payload and `SecretValue` conversion
+   arms in `nook-core/src/secrets/secret_types.rs`.
 2. **`nook-app/nook-platform/nook-core/src/secrets/secret_view.rs`** — update `display_title`, `group_key`, `summary`, `matches_search`, and `build_secret_yaml` arms.
 3. **`nook-app/nook-platform/nook-wasm/src/secret_api/secret_record.rs`** — add typed getters on `NookSecretRecord` for the new fields.
 4. **`nook-app/nook-platform/nook-core` tests** — round-trip and validation tests (authority for payload behavior).

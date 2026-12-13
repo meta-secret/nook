@@ -4,6 +4,7 @@
 //! `IndexedDB` alongside its other local-first state. Browser-vendor storage is
 //! intentionally not part of the vault persistence boundary.
 
+use crate::NookDatabase;
 use nook_companion_core::{ExtensionPairingRecord, ExtensionPairingState};
 use rexie::{ObjectStore, Rexie, TransactionMode};
 
@@ -153,12 +154,16 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension put error", error))
             })?;
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_extension transaction done error", error
+                ))
+            })
     }
 }
 
@@ -184,12 +189,16 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
             })?;
         }
-        transaction.done().await.map(|_| ()).map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
-        })
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| {
+                NookError::IndexedDb(format!(
+                    "{}: {:?}",
+                    "nook_extension transaction done error", error
+                ))
+            })
     }
 }
 
@@ -198,9 +207,10 @@ mod wasm_idb_tests {
     use std::slice;
 
     use super::*;
+    use nook_auth2::StoreId;
     use nook_companion_core::{
         EXTENSION_GRANT_KEY_PREFIX as GRANT_KEY_PREFIX, ExtensionConnectScope,
-        ExtensionPairingVaultType, PairingVaultId, StoredExtensionPairingGrant,
+        ExtensionPairingVaultType, StoredExtensionPairingGrant,
     };
     use wasm_bindgen_test::*;
 
@@ -208,7 +218,7 @@ mod wasm_idb_tests {
 
     #[wasm_bindgen_test]
     async fn writes_reads_and_removes_extension_pairing_state() -> anyhow::Result<()> {
-        let vault_store_id = PairingVaultId::generate()?;
+        let vault_store_id = StoreId::generate()?;
         let key = format!("{GRANT_KEY_PREFIX}{}", vault_store_id.as_str());
         let mut entries = HashMap::new();
         entries.insert(
@@ -221,7 +231,7 @@ mod wasm_idb_tests {
                 device_label: "Nook Extension".to_owned(),
                 vault_store_id,
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal".to_owned(),
+                keyring_label: "Personal".to_owned(),
                 approved_at: serde_json::from_str("1784937600000")?,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 1.into(),
@@ -253,9 +263,10 @@ mod wasm_idb_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nook_auth2::StoreId;
     use nook_companion_core::{
         EXTENSION_GRANT_KEY_PREFIX as GRANT_KEY_PREFIX, ExtensionConnectScope,
-        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType, PairingVaultId,
+        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType,
         StoredExtensionPairingGrant,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -271,9 +282,9 @@ mod tests {
                 device_public_key: "age1test".to_owned(),
                 device_signing_public_key: "signing-test".to_owned(),
                 device_label: "Nook Extension".to_owned(),
-                vault_store_id: PairingVaultId::before_genesis_placeholder(),
+                vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
-                identity_label: "Personal".to_owned(),
+                keyring_label: "Personal".to_owned(),
                 approved_at: ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
                 scopes: vec![ExtensionConnectScope::PasswordFilling],
                 sync_provider_count: 0.into(),

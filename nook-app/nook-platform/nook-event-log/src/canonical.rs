@@ -13,7 +13,7 @@
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -22,7 +22,9 @@ const SHA256_BASE64URL_LEN: usize = 43;
 const SHA256_BYTES_LEN: usize = 32;
 
 /// Content-addressed event identifier (`sha256u:{base64url_no_pad}`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
+)]
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct EventId(String);
@@ -111,12 +113,6 @@ impl AsRef<str> for EventId {
     }
 }
 
-impl Serialize for EventId {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
-    }
-}
-
 impl TryFrom<String> for EventId {
     type Error = EventError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -125,7 +121,9 @@ impl TryFrom<String> for EventId {
 }
 
 /// Ed25519 signature string (`ed25519:{hex}`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
+)]
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct Ed25519Signature(String);
@@ -200,12 +198,6 @@ impl fmt::Display for Ed25519Signature {
 impl AsRef<str> for Ed25519Signature {
     fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl Serialize for Ed25519Signature {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
     }
 }
 

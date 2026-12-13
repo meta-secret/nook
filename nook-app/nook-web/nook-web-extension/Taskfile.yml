@@ -33,7 +33,7 @@ tasks:
     desc: >-
       Drive a dev scenario (SCENARIO=<name> from scenarios/) in new Brave
       profiles, one per device it opens, against the running dev servers,
-      then reopen each profile as an ordinary Brave window for a person to
+      using interactive passkey prompts, then reopen each profile as an ordinary Brave window for a person to
       continue.
     deps:
       - extension:dev:bun
@@ -42,7 +42,7 @@ tasks:
       DEV_BUN_VERSION:
         sh: jq -r '.packageManager | sub("^bun@"; "")' "{{.EXTENSION_ROOT}}/package.json"
     cmds:
-      - test -n "{{.SCENARIO}}" || (echo "SCENARIO is required (e.g. s3-paired-pin)" >&2; exit 1)
+      - test -n "{{.SCENARIO}}" || (echo "SCENARIO is required (e.g. s3-paired-passkey)" >&2; exit 1)
       # The vault and the extension both load this WASM, translations included;
       # it rebuilds only when its Rust or locale sources changed.
       - WASM_BUILD_MODE=dev task --taskfile "{{.REPO_ROOT}}/Taskfile.yml" _wasm:build
@@ -398,11 +398,10 @@ tasks:
         mv "$staging/weed" "$HOME/.nook/seaweedfs/{{.SEAWEEDFS_VERSION}}/weed"
 
   extension:setup:brave:
-    desc: Install a hosted extension in Brave, PIN-protect the device, create a Simple Vault, approve pairing, and leave Brave open (CHANNEL=dev or PR=<number>).
+    desc: Install a hosted extension in Brave, protect the device with a passkey, create a Simple Vault, approve pairing, and leave Brave open (CHANNEL=dev or PR=<number>).
     env:
       CHANNEL: '{{default "" .CHANNEL}}'
       PR: '{{default "" .PR}}'
-      NOOK_EXTENSION_SETUP_PIN: '{{default "123456" .NOOK_EXTENSION_SETUP_PIN}}'
       NOOK_EXTENSION_SETUP_VAULT_NAME: '{{default "test" .NOOK_EXTENSION_SETUP_VAULT_NAME}}'
     cmds:
       - bash "{{.EXTENSION_ROOT}}/scripts/setup-brave-vault.sh"

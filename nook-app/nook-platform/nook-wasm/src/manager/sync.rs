@@ -13,7 +13,7 @@ use crate::{NookDatabase, VaultSnapshotLookup};
 use super::prepared_provider::S3Pull;
 use crate::{NookError, NookStorageConnection, NookVaultSyncResult};
 use nook_core::{
-    ActiveVaultScope, AppKeyIdentityMembership, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
+    ActiveVaultScope, AppKeyMembership, KeyringVaultAppGrant, KeyringVaultAppGrantKind,
     StorageConnection, StorageMode, StoreId, VaultAccessStatus, VaultFormatDocument,
 };
 use std::mem;
@@ -48,21 +48,19 @@ impl NookVaultManager {
         {
             return Err(refused().into());
         }
-        let directory = NookDatabase::load_identity_directory().await?;
-        let AppKeyIdentityMembership::Enrolled(current) =
-            directory.identity_for_app_key(&app_key)?
-        else {
+        let directory = NookDatabase::load_keyring_directory().await?;
+        let AppKeyMembership::Enrolled(current) = directory.keyring_for_app_key(&app_key)? else {
             return Ok(NookActiveVaultSelectionState::NotSelected);
         };
-        let granted = directory.identities().iter().any(|identity| {
-            identity.identity_id == current
-                && IdentityVaultAppGrant {
-                    identity,
+        let granted = directory.keyrings().iter().any(|keyring| {
+            keyring.keyring_id == current
+                && KeyringVaultAppGrant {
+                    keyring,
                     store_id: &selected,
                     app_id: app_key.app_id(),
                 }
                 .classify()
-                    == IdentityVaultAppGrantKind::Granted
+                    == KeyringVaultAppGrantKind::Granted
         });
         if !granted {
             return Ok(NookActiveVaultSelectionState::NotSelected);
@@ -117,51 +115,25 @@ impl NookVaultManager {
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
 
-        if self.event_log.enabled || NookDatabase::is_event_log_mode().await? {
-            self.event_log.enabled = true;
-            self.event_log.inventories.s3.pending = S3Pull::Ordinary;
-            let sync_result = self.sync_event_log_from_storage().await;
-            let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
-            let result = self
-                .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
-                .await;
-            if result.is_ok() {
-                candidate.confirm(&mut self.event_log.inventories.s3);
-            }
-            return result.map_err(Into::into);
-        }
-
-        let mut remote_content_missing = false;
-        let content = self
-            .fetch_vault_content(&mut remote_content_missing)
-            .await?;
-
-        if content.trim() == self.vault.last_synced_content.trim() {
-            if self.vault.members_key.is_empty() {
+        if self.vault.store_id.is_empty() && storage_mode == StorageMode::Local {
+            if self.vault.last_synced_content.is_empty() {
                 return NookVaultSyncResult::sync_result_unchanged().map_err(Into::into);
             }
-            return NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
-                manager: self,
-                changed: false,
-            })
-            .map_err(Into::into);
-        }
-
-        if content.trim().is_empty() {
-            self.vault.last_synced_content = content.clone();
+            self.vault.last_synced_content.clear();
             return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault)
                 .map_err(Into::into);
         }
 
-        if self.vault.members_key.is_empty() {
-            self.capture_vault_metadata(&content)?;
-            self.vault.last_synced_content = content.clone();
-            let identity = self.ensure_device_identity()?;
-            let status = nook_core::VaultContent::new(&content).access_status(&identity)?;
-            return NookVaultSyncResult::sync_result_access_status(status).map_err(Into::into);
+        self.event_log.inventories.s3.pending = S3Pull::Ordinary;
+        let sync_result = self.sync_event_log_from_storage().await;
+        let candidate = mem::take(&mut self.event_log.inventories.s3.pending);
+        let result = self
+            .finish_event_log_sync(sync_result, initial_storage_mode, storage_mode)
+            .await;
+        if result.is_ok() {
+            candidate.confirm(&mut self.event_log.inventories.s3);
         }
-
-        Err(NookError::Precondition(nook_core::EnginePrecondition::VaultEventLogRequired).into())
+        result.map_err(Into::into)
     }
 }
 
@@ -236,33 +208,29 @@ mod browser_tests {
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        owner
-            .finish_pin_device_protection("first identity pin".to_owned())
-            .await?;
+        owner.protect_passkey_fixture().await?;
         let device = owner.unlocked_app_key()?;
         owner.initialize_genesis_vault(&device)?;
         owner.initialize_empty().await?;
-        owner.ensure_identity_after_connect(&device).await?;
+        owner.ensure_keyring_after_connect(&device).await?;
         let held = owner.vault_store_id();
         let other = StoreId::generate()?;
         let mut fresh = NookVaultManager::new();
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
-        fresh.use_unlocked_app_key(&device, String::new());
+        fresh.use_unlocked_app_key(&device, Default::default());
         assert_eq!(
             fresh.restore_active_vault_session(other.as_str()).await?,
             NookActiveVaultSelectionState::NotSelected
         );
-        fresh.begin_local_identity_creation("Work").await?;
-        fresh
-            .finish_pin_device_protection("second identity pin".to_owned())
-            .await?;
+        fresh.begin_local_keyring_creation("Work").await?;
+        fresh.protect_passkey_fixture().await?;
         assert_ne!(fresh.device_id(), owner.device_id());
         assert_eq!(
             fresh.restore_active_vault_session(&held).await?,
             NookActiveVaultSelectionState::NotSelected
         );
         assert!(fresh.vault.store_id.is_empty());
-        fresh.use_unlocked_app_key(&device, String::new());
+        fresh.use_unlocked_app_key(&device, Default::default());
         NookDatabase::set_active_vault_id(other.as_str()).await?;
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         assert!(fresh.vault.store_id.is_empty());
@@ -318,9 +286,9 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
-        let identity = nook_core::DeviceIdentity::generate()?;
-        manager.device.id = identity.device_id().to_string();
-        manager.device.identity_private_key = identity.secret_string().into_inner();
+        let identity = nook_core::AppKey::generate()?;
+        manager.device.id = identity.app_id().to_string();
+        manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.last_synced_content = "stale local projection".to_owned();
 
         let result = manager
@@ -357,7 +325,7 @@ mod browser_tests {
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
         manager.vault.last_synced_content.clear();
-        manager.vault.members_key = "ab".repeat(32);
+        manager.vault.members_key = "ab".repeat(32).into();
 
         let result = manager
             .sync_vault_from_storage(&tsify::Tsify::into_ts(&StorageConnection::Local)?)
@@ -371,20 +339,16 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn event_log_sync_restores_local_storage_after_projection()
+    async fn a_mode_marker_cannot_replace_the_selected_vault_log()
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::set_event_log_mode().await?;
+        manager.vault.store_id = StoreId::generate()?.to_string();
         manager.event_log.enabled = true;
-
-        let result = manager
-            .sync_vault_from_storage(&tsify::Tsify::into_ts(&StorageConnection::Local)?)
-            .await?;
-        assert!(!result.changed());
-        assert!(result.access_status().is_err());
+        let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
+        assert!(manager.sync_vault_from_storage(&local).await.is_err());
         assert_eq!(manager.storage.mode(), StorageMode::Local);
-
         NookDatabase::clear_event_log_mode().await?;
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -395,7 +359,7 @@ mod browser_tests {
         use crate::storage::event_db::EventDbSaveEventBytes;
         let store = StoreId::generate()?;
         let id = nook_core::EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
-        NookDatabase::save_event_bytes(EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(EventDbSaveEventBytes {
             store_id: store.as_str(),
             event_id: id.as_str(),
             bytes: b"corrupt event bytes",

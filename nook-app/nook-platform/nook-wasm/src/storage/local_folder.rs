@@ -100,6 +100,13 @@ pub(crate) struct LocalFolderEventFile {
 pub(crate) struct OpenedLocalFolder {
     root: Object,
 }
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum FolderEntryKind {
+    File,
+    Directory,
+}
+
 struct LocalFolderEventName<'a> {
     name: &'a str,
 }
@@ -249,18 +256,17 @@ impl FolderObject<'_> {
         Ok(children)
     }
 
-    fn is_kind(handle: &Object, kind: &str) -> Result<bool, NookError> {
+    fn is_kind(handle: &Object, kind: FolderEntryKind) -> Result<bool, NookError> {
         Ok(FolderObject::new(handle)
             .property("kind")?
             .as_string()
-            .as_deref()
-            == Some(kind))
+            .is_some_and(|value| value.parse::<FolderEntryKind>() == Ok(kind)))
     }
 
     async fn event_entries(&self) -> Result<Vec<(String, Object)>, NookError> {
         let mut entries = Vec::new();
         for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, "file")?
+            if Self::is_kind(&handle, FolderEntryKind::File)?
                 && matches!(
                     LocalFolderEventName::new(&name).event_id(),
                     FolderEventName::Event(_)
@@ -276,7 +282,7 @@ impl FolderObject<'_> {
     async fn directory_names(&self) -> Result<Vec<String>, NookError> {
         let mut names = Vec::new();
         for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, "directory")? && !name.is_empty() {
+            if Self::is_kind(&handle, FolderEntryKind::Directory)? && !name.is_empty() {
                 names.push(name);
             }
         }
@@ -399,18 +405,16 @@ impl OpenedLocalFolder {
         Ok(FolderObject::new(&dir).event_entries().await?.len())
     }
 
-    /// Where this folder already holds one log: an identity log in its own
-    /// folder, a vault in the identity folder that files it.
+    /// Where this folder already holds one log: a keyring log in its own
+    /// folder, a vault in the keyring folder that files it.
     pub(crate) async fn placement(
         &self,
         location: &nook_core::EventLogLocation,
     ) -> Result<nook_core::VaultPlacement, NookError> {
         match location {
-            nook_core::EventLogLocation::Identity(identity) => {
-                Ok(nook_core::VaultPlacement::Filed(
-                    nook_core::PlacedNamespace::identity_log(identity.clone()),
-                ))
-            }
+            nook_core::EventLogLocation::Keyring(keyring) => Ok(nook_core::VaultPlacement::Filed(
+                nook_core::PlacedNamespace::keyring_log(keyring.clone()),
+            )),
             nook_core::EventLogLocation::Vault(store_id) => Ok(nook_core::VaultPlacement::of(
                 store_id,
                 self.list_namespaces(nook_core::EventLogNamespaceKind::Vault)
@@ -420,7 +424,7 @@ impl OpenedLocalFolder {
     }
 
     /// Every namespace of one kind written to this folder, each in the
-    /// identity folder that files it.
+    /// keyring folder that files it.
     pub(crate) async fn list_namespaces(
         &self,
         kind: nook_core::EventLogNamespaceKind,
@@ -435,19 +439,18 @@ impl OpenedLocalFolder {
             return Ok(Vec::new());
         };
         let mut placed = Vec::new();
-        for identity in FolderObject::new(&provider_root).directory_names().await? {
-            let FolderDirectory::Opened(identity_dir) = FolderObject::new(&provider_root)
+        for keyring in FolderObject::new(&provider_root).directory_names().await? {
+            let FolderDirectory::Opened(keyring_dir) = FolderObject::new(&provider_root)
                 .child_directory(ChildLookupRequest {
-                    name: &identity,
+                    name: &keyring,
                     lookup: ChildLookup::Existing,
                 })
                 .await?
             else {
                 continue;
             };
-            for folder in FolderObject::new(&identity_dir).directory_names().await? {
-                if let Some(namespace) =
-                    nook_core::PlacedNamespace::from_folders(&identity, &folder)
+            for folder in FolderObject::new(&keyring_dir).directory_names().await? {
+                if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
                     && namespace.location().kind() == kind
                 {
                     placed.push(namespace);

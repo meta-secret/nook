@@ -4,9 +4,8 @@
 
 This document defines the functional and technical specifications for Nook's Zero-Knowledge Password and Secret Manager.
 
-Status: Active product authority with historical storage sections. Claims that
-provider credentials or storage mode persist in `localStorage` describe
-migration input only. Current app-scoped provider state is sealed by Rust/WASM
+Status: Active product authority. Current app-scoped provider state is
+sealed by Rust/WASM
 and persisted in IndexedDB as defined in
 [Auth Providers, Sync, and Login UX](../../../nook-platform/.cortex/docs/architecture/auth-providers.md).
 
@@ -42,12 +41,12 @@ flowchart TD
 ### A. Login & Storage Provider Flow
 
 1. **Device protection gate:**
-   - Before provider credentials or device keys are loaded, the user creates or authorizes passkey-backed WebAuthn PRF protection, or a local PIN fallback when PRF is unavailable.
+   - Setup and unlock require a passkey with WebAuthn PRF. When PRF is unavailable, explain the requirement and stop setup.
 2. **Login gate (vault locked):** If no saved providers exist, the user sees a provider list (Local, GitHub). This is the primary entry point — not a settings page.
 3. **First-time setup:** User picks a storage provider. GitHub requires a one-time PAT entry; local needs no credentials. On successful connect, the provider (including a device-sealed GitHub PAT) is saved to IndexedDB (`nook_auth`). The vault is created with **device keys** as the default unlock method.
 4. **Return visits:** The login gate shows device-key unlock.
    - Device-key unlock starts passkey authorization directly when a wrapped passkey identity is present.
-   - PIN input, passkey recovery, and failed/cancelled attempts use the device-protection gate.
+   - Passkey recovery and failed/cancelled attempts use the device-protection gate.
    - After device authorization, the vault may auto-unlock when device keys work.
    - See [auth-providers.md](../../../nook-platform/.cortex/docs/architecture/auth-providers.md) §3.
 5. **Authenticated navigation:** see [unified-workspace.md](unified-workspace.md). The **Vault** page lists saved items. **Devices & onboarding** holds the enrolled-device roster, join approvals, and one-time invite codes. **Sync** lists storage providers and reconnect; **Import** holds the password-manager imports.
@@ -56,9 +55,9 @@ flowchart TD
    - Expanded security guidance keeps its full content height.
    - Every recommendation and action remains reachable while the page bar and the management navigation stay visible.
 6. **Encryption keys (auto-managed):**
-   - Before first connect, the user creates passkey-PRF protection or, when PRF is unavailable, a local PIN wrapper.
-   - Rust/WASM derives the AES key and stores the device private key as `device_identity_wrapped`.
-   - On connect, vault keys are generated and written to the vault file.
+   - Before first connect, the user authorizes the protected local identity.
+   - Rust/WASM derives or unwraps the local app key. Only protected
+     vault key envelopes may be written to storage.
    - GitHub only stores the encrypted vault file.
 7. **Vault connection:** Rust validates storage mode and PAT before I/O, loads/decrypts the vault, or initializes empty storage.
 8. **Future:** Sync providers replicate one local vault with version-based reconciliation — see [unified-vault.md](../../../nook-platform/.cortex/docs/architecture/unified-vault.md).
@@ -223,9 +222,10 @@ flowchart TD
    - The event log requires both non-empty opaque tags beside every secret ciphertext.
    - Tags reveal equality only inside that vault.
    - Tags avoid repeatedly decrypting unrelated records.
-   - Records with an older fingerprint scheme are decrypted and backfilled once.
+   - Both HMAC prefixes are current. `hmac-sha256:v1:` identifies the item
+     and `hmac-sha256:v2:` identifies its secret version.
    - Key-epoch rotation recomputes every tag with the new key.
-   - WASM encrypts every accepted item and appends the import, enrichment, and fingerprint-backfill operations in one signed event.
+   - WASM encrypts accepted items and signs the import and enrichment operations.
    - The plaintext export is never persisted or logged by Nook.
 9. **Authenticator items:**
    - Users can store Google Authenticator-compatible TOTP secrets as standalone
@@ -268,30 +268,36 @@ visible only in the unlocked WASM session; secret values and bodies remain
 excluded. Buckets are assigned from opaque secret ids, so adding, changing, or
 deleting an item rewrites one small bucket instead of the full 10,000-item
 catalog. Unlock decrypts all cached buckets once, and later queries scan only
-pre-normalized memory. Every successful vault open unconditionally deletes the
-legacy plaintext `secret_search:{store_id}` key, even if the user never searches.
-The catalog is local-only and is not uploaded to sync
-providers.
+pre-normalized memory. Opening a vault never sweeps obsolete search rows.
+The catalog stays local. Generation migration rejects plaintext catalogs.
 
 ### B. Local Projection Layout (YAML)
 
 Path: browser-local `nook-projection.yaml` projection cache (IndexedDB `vault:{store_id}`).
 
+The [V2 projection](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#which-fields-migrate-independently)
+stores records in `data.secrets`. This excerpt omits unrelated fields
+and abbreviates the ciphertext.
+
 ```yaml
-vault_version: 1
-store_id: store_SMypl8K0w9Y
-secrets:
-  - id: secret_k9Qx2mNp4Rt
-    type: api-key
-    data: |
-      -----BEGIN AGE ENCRYPTED FILE-----
-      ...
-      -----END AGE ENCRYPTED FILE-----
+version: V2
+data:
+  vault_version: 1
+  store_id: {version: V1, data: store_SMypl8K0w9Y}
+  secrets:
+    - id: secret_k9Qx2mNp4Rt
+      type:
+        version: V2
+        data: {kind: secret, secret: {version: V1, data: api-key}}
+      data: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        ...
+        -----END AGE ENCRYPTED FILE-----
 ```
 
 - **`store_id`:** Logical secret-store identity (`store_{token}`). Same value on every provider replica. See [secret-store-identity.md](../../../nook-platform/nook-core/.cortex/docs/architecture/secret-store-identity.md).
 - **`vault_version`:** Local projection revision. Provider sync uses immutable event heads — see [vault-event-log.md](../../../nook-platform/nook-event-log/.cortex/docs/architecture/vault-event-log.md).
-- **`id`:** Secret item id — generated items use `secret_{token}`; legacy human labels still load.
+- **`id`:** User-secret IDs require `secret_{token}`.
 - **`data`:** Armored age ciphertext of the secret value only (YAML `|` block scalar for multiline armor).
 - **Supported user-secret tags:** `login`, `api-key`, `seed-phrase`,
   `secure-note`, `passkey`, `authenticator`, `credit-card`,
@@ -317,16 +323,14 @@ secrets:
 
 - **Database Name:** `nook_db`, version `1`, store `vault`
 - **Records:**
-  - `device_identity_wrapped` — versioned AES-256-GCM-wrapped hybrid age identity plus WebAuthn PRF or PIN metadata (never synced).
-  - `device_identity_secret` — legacy plaintext record, deleted after successful passkey migration.
-  - `device_id` — short fingerprint for UI.
+  - `local_identity_keyring_v1` holds the [protected app keys and sealed signers](devices-and-access.md#persistence-boundary).
   - `vault:{store_id}` — local projection cache for one vault.
-  - Values are UTF-8 YAML text.
+  - Vault projections use YAML. The keyring uses JSON.
 
 ### D. GitHub Repository Adapter
 
 - **Repository:** `{username}/nook` (auto-created if missing).
-- **Event Path:** `meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`, in the folder of the identity that filed the vault
+- **Event Path:** `meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`, in the folder of the keyring that filed the vault
 - **Endpoint:** `https://api.github.com/repos/{username}/nook/contents/meta-secret-nook/{identity_id}/{store_id}/events/{base64url_sha256_digest}.yaml`
 - **Authentication:** `Authorization: Bearer {pat}`
 - **Encoding:** Event content is pretty-printed UTF-8 YAML; GitHub API stores base64 in transit.
@@ -336,11 +340,11 @@ secrets:
 
 ## 4. Cryptographic Specifications
 
-- **Per-record encryption:** Each secret **value** is independently encrypted. Labels stay plaintext in the vault file.
+- **Per-record encryption:** Each secret payload is independently encrypted. The row exposes an opaque ID and its type.
 - **Format:** Age ASCII armor (`age` crate with `armor` feature).
 - **Session crypto:** `VaultCrypto` in `nook-core` derives scrypt identity/recipient once per connect and reuses them.
 - **Work factor:** New encryptions use scrypt `N = 2^15` (`PROGRAMMATIC_SCRYPT_LOG_N`) because the vault key is high-entropy random hex, not a human passphrase. Existing records decrypt using the factor embedded in each age stanza.
-- **Key generation:** 32-byte random DEC via `generate_dec()`; distributed per-device in vault `auth:` section.
+- **Key generation:** The keyring owns the vault DEK and seals it to authorized app keys.
 - **Incremental save path:** WASM keeps `stored_armored: HashMap<key, armored_value>`. Saves serialize the cache to YAML without re-encrypting unchanged records.
 
 ### Vault access diagnostics

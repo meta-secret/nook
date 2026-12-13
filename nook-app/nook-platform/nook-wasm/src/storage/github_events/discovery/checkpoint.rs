@@ -6,24 +6,52 @@ use super::{
     ObservedListing, PlacedNamespace, Scope, Sha256Hex, VaultPlacement,
 };
 use crate::storage::ResumeEvidence;
+use nook_app_common::{
+    Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+// The sealed JSON cursor has always used the string tag "version":"V1".
+// Bind that tag to its payload without adding an envelope or rewriting the cursor.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-enum Version {
-    V1,
+#[serde(tag = "version")]
+pub(crate) enum GitHubCheckpointVersions {
+    V1(GitHubCheckpointV1),
 }
+
+pub(crate) type GitHubCheckpoint = Current<GitHubCheckpointVersions>;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct GitHubCheckpoint {
-    version: Version,
+pub(crate) struct GitHubCheckpointV1 {
     target: Sha256Hex,
     commit: GitSha,
     tree: GitSha,
     // Ordered pairs permit strict duplicate rejection on decoding, unlike
     // a map deserializer which can silently replace an earlier value.
     entries: Vec<(EventId, GitSha)>,
+}
+
+impl Versioned for GitHubCheckpointV1 {
+    type Family = GitHubCheckpointVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(1);
+}
+
+impl VersionFamily for GitHubCheckpointVersions {
+    type Current = GitHubCheckpointV1;
+    const ID: ObjectId = ObjectId::GitHubCheckpoint;
+
+    fn version(&self) -> ObjectVersion {
+        match self {
+            Self::V1(payload) => VersionedObject::version_of(payload),
+        }
+    }
+
+    fn curr(self) -> Current<Self> {
+        let Self::V1(payload) = self;
+        payload
+    }
 }
 
 impl Scope {
@@ -55,7 +83,7 @@ impl GitHubDiscovery {
         }
     }
 
-    pub(crate) fn checkpoint(&self) -> Result<ResumeEvidence<GitHubCheckpoint>, NookError> {
+    pub(crate) fn checkpoint(&self) -> Result<ResumeEvidence<GitHubCheckpointVersions>, NookError> {
         let Self::Complete(observed) = self else {
             return Ok(ResumeEvidence::Cold);
         };
@@ -65,8 +93,7 @@ impl GitHubDiscovery {
         if observed.inventory.blobs.is_empty() {
             return Ok(ResumeEvidence::Cold);
         }
-        Ok(ResumeEvidence::Available(GitHubCheckpoint {
-            version: Version::V1,
+        let checkpoint = GitHubCheckpoint {
             target: observed.scope.checkpoint_target(placed)?,
             commit: observed.commit.clone(),
             tree: observed.tree.clone(),
@@ -76,14 +103,18 @@ impl GitHubDiscovery {
                 .iter()
                 .map(|(id, sha)| (id.clone(), sha.clone()))
                 .collect(),
-        }))
+        };
+        Ok(ResumeEvidence::Available(GitHubCheckpointVersions::V1(
+            checkpoint,
+        )))
     }
 
     pub(crate) fn restore(
-        checkpoint: GitHubCheckpoint,
+        checkpoint: GitHubCheckpointVersions,
         store: &GitHubEventStore<'_>,
         ids: &BTreeSet<EventId>,
     ) -> Result<Self, NookError> {
+        let checkpoint = checkpoint.curr();
         let scope = Scope::new(
             &GitHubRepository::prepared(store.token, store.repo),
             store.placed.location(),
@@ -112,7 +143,7 @@ impl GitHubDiscovery {
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{IdentityId, StoreId};
+    use nook_core::{KeyringId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -130,7 +161,7 @@ mod tests {
         let id = EventId::from_sha256_hex(&"ad".repeat(32))?;
         let ids = BTreeSet::from([id.clone()]);
         let place = PlacedNamespace::vault(
-            IdentityId::parse("idn_abcdefghijk")?,
+            KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         let store = repo.store(&place);
@@ -162,15 +193,65 @@ mod tests {
             .is_err()
         );
         let moved = PlacedNamespace::vault(
-            IdentityId::parse("idn_zyxwvutsrqp")?,
+            KeyringId::parse("idn_zyxwvutsrqp")?,
             StoreId::parse("store_abcdefghijk")?,
         );
         assert!(GitHubDiscovery::restore(snapshot.clone(), &repo.store(&moved), &ids).is_err());
         let other = GitHubRepository::prepared(&token, "different/repo");
         assert!(GitHubDiscovery::restore(snapshot.clone(), &other.store(&place), &ids).is_err());
-        let mut duplicate = snapshot;
+        let mut duplicate = snapshot.curr();
         duplicate.entries.push((id, GitSha("f".repeat(40))));
-        assert!(GitHubDiscovery::restore(duplicate, &store, &ids).is_err());
+        assert!(
+            GitHubDiscovery::restore(GitHubCheckpointVersions::V1(duplicate), &store, &ids)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[derive(Serialize)]
+    enum WireTag {
+        V1,
+        V0,
+        Unknown,
+    }
+
+    // The original cursor serialized its tag as a unit variant beside its fields.
+    #[derive(Serialize)]
+    struct StoredCursor {
+        version: WireTag,
+        target: Sha256Hex,
+        commit: GitSha,
+        tree: GitSha,
+        entries: Vec<(EventId, GitSha)>,
+    }
+
+    #[test]
+    fn sealed_v1_cursor_keeps_its_wire_shape_and_rejects_unknown_tags() -> anyhow::Result<()> {
+        let mut original = StoredCursor {
+            version: WireTag::V1,
+            target: Sha256Hex::from_bytes(b"owner/repo"),
+            commit: GitSha("a".repeat(40)),
+            tree: GitSha("b".repeat(40)),
+            entries: vec![(
+                EventId::from_sha256_hex(&"ad".repeat(32))?,
+                GitSha("c".repeat(40)),
+            )],
+        };
+        let encoded = serde_json::to_vec(&original)?;
+        let decoded: GitHubCheckpointVersions = serde_json::from_slice(&encoded)?;
+        assert_eq!(decoded.version(), ObjectVersion::new(1));
+        assert_eq!(serde_json::to_vec(&decoded)?, encoded);
+        let current = decoded.curr();
+        assert!(current.target == original.target);
+        assert!(current.commit == original.commit);
+        assert!(current.tree == original.tree);
+        assert!(current.entries == original.entries);
+
+        for tag in [WireTag::V0, WireTag::Unknown] {
+            original.version = tag;
+            let invalid = serde_json::to_vec(&original)?;
+            assert!(serde_json::from_slice::<GitHubCheckpointVersions>(&invalid).is_err());
+        }
         Ok(())
     }
 }
