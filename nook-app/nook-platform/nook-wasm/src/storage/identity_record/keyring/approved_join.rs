@@ -138,7 +138,7 @@ impl ApprovedIdentityJoin<'_> {
         .await?;
         NookDatabase::write_keyring(KeyringDbWriteKeyring {
             store: vault,
-            keyring: &keyring,
+            keyring,
         })
         .await?;
         Ok(removed)

@@ -5,6 +5,7 @@ use crate::storage::identity_log::{IdentityLogWrite, STORE_EVENTS};
 use crate::storage::identity_record::PreviousLocalSelection;
 use crate::storage::identity_record::StoredIdentityProtection;
 use crate::storage::indexed_db::StoredStringRecord;
+use nook_auth2::{LocalIdentityKeyringVersions, StoredLocalIdentityKeyring};
 use nook_core::LocalIdentityProtection;
 
 use crate::NookDatabase;
@@ -53,7 +54,7 @@ pub(crate) struct KeyringDbValidateKeyringDirectoryBinding<'a> {
 /// Named values required by `NookDatabase::write_keyring`.
 pub(crate) struct KeyringDbWriteKeyring<'a> {
     pub(crate) store: &'a rexie::Store,
-    pub(crate) keyring: &'a nook_core::LocalIdentityKeyring,
+    pub(crate) keyring: LocalIdentityKeyring,
 }
 
 /// Named values required by `NookDatabase::load_keyring_for_store`.
@@ -112,14 +113,9 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    fn decode_keyring(raw: &str) -> Result<nook_core::LocalIdentityKeyring, NookError> {
-        LocalIdentityKeyring::decode(raw)
-            .map_err(|_| NookError::IndexedDb("Local identity keyring decode error".into()))
-    }
-}
-
-impl NookDatabase {
-    pub(super) async fn load_persisted_keyring_for_recovery(
+    /// Recovery may need the protected keys even when the directory is corrupt.
+    /// Normal opens additionally check directory membership in `load_keyring_for_store`.
+    pub(super) async fn read_persisted_keyring(
         store: &rexie::Store,
     ) -> Result<nook_core::LocalIdentityKeyring, NookError> {
         match NookDatabase::keyring_read_string(KeyringDbKeyringReadString {
@@ -129,7 +125,11 @@ impl NookDatabase {
         })
         .await?
         {
-            StoredStringRecord::Stored(raw) => NookDatabase::decode_keyring(&raw),
+            StoredStringRecord::Stored(raw) => {
+                serde_json::from_str::<StoredLocalIdentityKeyring>(&raw)
+                    .map(LocalIdentityKeyring::from)
+                    .map_err(|_| NookError::IndexedDb("Local identity keyring decode error".into()))
+            }
             StoredStringRecord::MissingKey => Ok(LocalIdentityKeyring::empty()),
         }
     }
@@ -168,9 +168,9 @@ impl NookDatabase {
         keyring
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let encoded = keyring.encode().map_err(|error| {
-            NookError::IndexedDb(format!("Local identity keyring encode error: {error}"))
-        })?;
+        let encoded = serde_json::to_string(&LocalIdentityKeyringVersions::from(keyring)).map_err(
+            |error| NookError::IndexedDb(format!("Local identity keyring encode error: {error}")),
+        )?;
         let value = serde_wasm_bindgen::to_value(&encoded).map_err(|error| {
             NookError::IndexedDb(format!("Local identity keyring value error: {error:?}"))
         })?;
@@ -208,16 +208,7 @@ impl NookDatabase {
         request: KeyringDbLoadKeyringForStore<'_>,
     ) -> Result<nook_core::LocalIdentityKeyring, NookError> {
         let KeyringDbLoadKeyringForStore { store, directory } = request;
-        let keyring = match NookDatabase::keyring_read_string(KeyringDbKeyringReadString {
-            store,
-            key: LOCAL_IDENTITY_KEYRING_KEY,
-            context: "Local identity keyring",
-        })
-        .await?
-        {
-            StoredStringRecord::Stored(raw) => NookDatabase::decode_keyring(&raw)?,
-            StoredStringRecord::MissingKey => LocalIdentityKeyring::empty(),
-        };
+        let keyring = NookDatabase::read_persisted_keyring(store).await?;
         NookDatabase::validate_keyring_directory_binding(
             KeyringDbValidateKeyringDirectoryBinding {
                 keyring: &keyring,
@@ -492,7 +483,7 @@ impl NookDatabase {
         .await?;
         NookDatabase::write_keyring(KeyringDbWriteKeyring {
             store: &store,
-            keyring: &keyring,
+            keyring,
         })
         .await?;
         transaction.done().await.map_err(|error| {

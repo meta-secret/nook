@@ -15,7 +15,7 @@ pub use migration::{VaultMigrationPlan, VaultMigrationStep};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
-use nook_auth2::IdentityDirectoryV1;
+use nook_auth2::{IdentityDirectoryV1, StoredLocalIdentityKeyring};
 use std::collections::BTreeMap;
 
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
@@ -429,7 +429,9 @@ impl VaultGenerationImage {
             None => IdentityDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
-            let keyring = LocalIdentityKeyring::decode(value.text()?).map_err(|_| invalid)?;
+            let keyring = serde_json::from_str::<StoredLocalIdentityKeyring>(value.text()?)
+                .map(LocalIdentityKeyring::from)
+                .map_err(|_| invalid)?;
             for entry in keyring.entries() {
                 if !directory.identities().iter().any(|identity| {
                     &identity.identity_id == entry.identity_id()
@@ -744,6 +746,12 @@ mod tests {
                 r#"{"version":99,"entries":[]}"#,
                 InvalidRecord,
             ),
+            (
+                Vault,
+                "local_identity_keyring_v1",
+                r#"{"version":"V2","data":{"entries":[],"entries":[]}}"#,
+                InvalidRecord,
+            ),
             (Vault, "identity_directory_v1", "malformed", InvalidRecord),
             (Vault, "vault:store_requestvlt1", "", InvalidRecord),
             (
@@ -758,6 +766,24 @@ mod tests {
             assert!(matches!(SourceFixture::isolate(&source), Err(actual) if actual == error));
             assert_eq!(source.rows(store).count(), 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn migration_validates_tagged_keyrings_without_rewriting_their_text() -> anyhow::Result<()> {
+        const KEY: &str = "local_identity_keyring_v1";
+        const RAW: &str = r#"{ "data": {"entries":[]}, "version":"V2" }"#;
+        let source = SourceFixture::image(vec![(
+            VaultGenerationStore::Vault,
+            KEY,
+            SourceFixture::text(RAW),
+        )])?;
+        let candidate = SourceFixture::isolate(&source)?;
+        let (_, value) = candidate
+            .rows(VaultGenerationStore::Vault)
+            .find(|(key, _)| *key == KEY)
+            .ok_or(anyhow::anyhow!("keyring missing"))?;
+        assert_eq!(value.text()?, RAW);
         Ok(())
     }
 
@@ -787,7 +813,9 @@ mod tests {
             .rows(VaultGenerationStore::Vault)
             .find(|(key, _)| *key == "local_identity_keyring_v1")
             .ok_or(anyhow::anyhow!("keyring missing"))?;
-        let keyring = LocalIdentityKeyring::decode(value.text()?)?;
+        assert_eq!(value.text()?, KEYRING);
+        let stored: StoredLocalIdentityKeyring = serde_json::from_str(value.text()?)?;
+        let keyring = LocalIdentityKeyring::from(stored);
         let entry = keyring
             .entries()
             .first()

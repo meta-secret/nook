@@ -136,38 +136,6 @@ impl RecoveryMarkers<'_> {
         })
     }
 }
-impl RecoveryState {
-    async fn write(&self, store: &Store) -> Result<(), NookError> {
-        let state = self;
-        NookDatabase::write_identity_directory(IdentityDbWriteIdentityDirectory {
-            store,
-            directory: &state.directory,
-        })
-        .await?;
-        NookDatabase::write_keyring(KeyringDbWriteKeyring {
-            store,
-            keyring: &state.keyring,
-        })
-        .await?;
-        let retired =
-            serde_json::to_string(state.directory.retired_app_ids()).map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs encode error: {error}"))
-            })?;
-        let retired = serde_wasm_bindgen::to_value(&retired).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
-        })?;
-        let retired_key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
-        })?;
-        store
-            .put(&retired, Some(&retired_key))
-            .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
-            })?;
-        Ok(())
-    }
-}
 impl RecoveryDeletion {
     fn keys(self) -> Vec<String> {
         let Self {
@@ -267,7 +235,32 @@ impl PreparedLocalIdentityRecovery {
             retired_app_id: state.scope.retired_installation(),
             has_remaining_local_identities: !state.keyring.entries().is_empty(),
         };
-        state.write(&store).await?;
+        NookDatabase::write_identity_directory(IdentityDbWriteIdentityDirectory {
+            store: &store,
+            directory: &state.directory,
+        })
+        .await?;
+        NookDatabase::write_keyring(KeyringDbWriteKeyring {
+            store: &store,
+            keyring: state.keyring,
+        })
+        .await?;
+        let retired =
+            serde_json::to_string(state.directory.retired_app_ids()).map_err(|error| {
+                NookError::IndexedDb(format!("Retired app IDs encode error: {error}"))
+            })?;
+        let retired = serde_wasm_bindgen::to_value(&retired).map_err(|error| {
+            NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
+        })?;
+        let retired_key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
+            NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
+        })?;
+        store
+            .put(&retired, Some(&retired_key))
+            .await
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
+            })?;
         RecoveryDeletion {
             reconciliation_keys,
             access_profile_keys: state.access_profile_keys,

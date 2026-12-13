@@ -107,7 +107,7 @@ impl RecoveryPlanning<'_> {
         let target = self.target;
         let recovered_directory = self.directory().await?;
         if !recovered_directory.readable {
-            let keyring = NookDatabase::load_persisted_keyring_for_recovery(store).await?;
+            let keyring = NookDatabase::read_persisted_keyring(store).await?;
             return self.full(FullRecovery {
                 directory: recovered_directory.value,
                 keyring,

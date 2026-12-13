@@ -446,6 +446,7 @@ impl DeviceInventory {
 mod tests {
     use super::*;
     use nook_app_common::ObjectVersion;
+    use nook_auth2::LocalIdentityKeyringVersions;
     use nook_core::{CompactToken, LocalIdentityKeyring};
     use rexie::{ObjectStore, Rexie};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -757,7 +758,9 @@ mod tests {
     #[wasm_bindgen_test]
     fn keyring_header_rejects_malformed_or_oversize_records_and_ignores_entries()
     -> anyhow::Result<()> {
-        let current = LocalIdentityKeyring::empty().encode()?;
+        let current = serde_json::to_string(&LocalIdentityKeyringVersions::from(
+            LocalIdentityKeyring::empty(),
+        ))?;
         assert_eq!(
             KeyringReader::inspect(&JsString::from(current.as_str())),
             SimpleKeyringHeader::V2
