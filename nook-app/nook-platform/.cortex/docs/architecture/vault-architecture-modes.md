@@ -91,13 +91,22 @@ security invariants. Product and persisted wire names use **Sentinel** consisten
 
 ## Defaults and Persistence
 
-The default vault uses Standard mode and Simple access. The V2
-projection requires `data.architecture` with tagged `device_mode`,
-`vault_type`, `replication_type` and `sentinel` values. Persist these
-fields even when the vault uses the defaults. Mirror them through WASM
-session state. Vault type is immutable once a vault has a `store_id`.
+The V2 projection requires all four fields in `data.architecture`.
+Persist the defaults explicitly.
 
-Vault creation does not ask for a replication mode.
+```yaml
+device_mode: {version: V2, data: standard}
+vault_type: {version: V2, data: simple}
+replication_type: {version: V2, data: personal}
+sentinel: {version: V1, data: {state: disabled}}
+```
+
+Reject V1 tags and empty strings for the three mode fields. Mirror the
+architecture through WASM session state. Vault type is immutable once
+a vault has a `store_id`.
+
+`replication_type` accepts `personal` or `shared`. Vault creation does
+not ask for a replication mode.
 
 Device-local High security material never belongs in vault YAML, provider
 snapshots, event logs, app logs, or onboarding payloads. In IndexedDB,

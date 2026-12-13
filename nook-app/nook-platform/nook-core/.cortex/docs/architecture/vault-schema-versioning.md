@@ -214,10 +214,12 @@ independently.
 
 - **[Projection](../../../src/vault/vault_format/vault_yaml.rs).**
   `StoredVaultYamlV2` uses `VaultNameVersions` and `VaultStoreIdentityVersions`.
-  Its architecture stores the family enums for device mode, vault type,
-  replication and sentinel configuration. Rows in `secrets`, `joins` and
-  `sentinel_shares` carry `RecordTypeDeclarationVersions`. Its V2 `Secret`
-  variant contains `SecretTypeVersions`.
+  Its architecture requires `DeviceModeV2`, `VaultTypeV2` and
+  `ReplicationTypeV2` in their respective family enums. Each requires
+  an explicit mode. An empty string is invalid. The sibling Sentinel
+  configuration remains V1. Rows in `secrets`, `joins` and `sentinel_shares`
+  carry `RecordTypeDeclarationVersions`. Its V2 `Secret` variant contains
+  `SecretTypeVersions`.
 - **[Keyring](../../../../nook-auth2/src/auth/local_identity_keyring.rs).**
   Each `LocalIdentityKeyringV2` entry holds `WrappedDeviceIdentityVersions`.
   Its only supported variant is `V2(WrappedDeviceIdentityV2)`.
@@ -498,10 +500,11 @@ or an explicitly frozen encoding.
   `{version:Vn,data}` encoding, including inside a container.
   The parent descriptor stays fixed as child versions advance.
 - Preserve retired V1 descriptors as archive evidence only. The V2-only
-  families cover the projection, record type declaration, identity event
-  and provenance, local keyring and wrapped app key, vault event, vault
-  operation, epoch metadata state, vault metadata record and browser
-  generation state. Check each compiled payload against its descriptor.
+  families cover the projection, device mode, vault type, replication
+  type, record type declaration, identity event and provenance, local
+  keyring and wrapped app key, vault event, vault operation, epoch
+  metadata state, vault metadata record and browser generation state.
+  Check each compiled payload against its descriptor.
 - The registry checks the exact parent and child versions allowed in
   `tools/format-registry/src/discovery/frozen.rs`.
   An exception never carries over to a new parent version. The exact
