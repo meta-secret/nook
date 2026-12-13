@@ -844,7 +844,7 @@ pub fn decode_authenticator_code_session_response(
     let wire: nook_companion_core::AuthenticatorCodeSessionWire =
         serde_wasm_bindgen::from_value(value)
             .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
-    let result = AuthenticatorCodeSessionResponse::try_from(wire).map_err(JsError::new)?;
+    let result = AuthenticatorCodeSessionResponse::try_from(wire)?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -862,7 +862,7 @@ pub fn decode_authenticator_preview_session_response(
     let wire: nook_companion_core::AuthenticatorPreviewSessionWire =
         serde_wasm_bindgen::from_value(value)
             .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
-    let result = AuthenticatorPreviewSessionResponse::try_from(wire).map_err(JsError::new)?;
+    let result = AuthenticatorPreviewSessionResponse::try_from(wire)?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -878,7 +878,7 @@ pub fn decode_authenticator_secret_session_response(
     let wire: nook_companion_core::AuthenticatorSecretSessionWire =
         serde_wasm_bindgen::from_value(value)
             .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
-    let result = AuthenticatorSecretSessionResponse::try_from(wire).map_err(JsError::new)?;
+    let result = AuthenticatorSecretSessionResponse::try_from(wire)?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -896,7 +896,7 @@ pub fn decode_authenticator_backup_verification_session_response(
     let wire: nook_companion_core::AuthenticatorBackupVerificationSessionWire =
         serde_wasm_bindgen::from_value(value)
             .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
-    let result = VerifiedAuthenticatorBackupAttachResponse::try_from(wire).map_err(JsError::new)?;
+    let result = VerifiedAuthenticatorBackupAttachResponse::try_from(wire)?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 

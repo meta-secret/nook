@@ -16,7 +16,9 @@ mod transport;
 mod vocabulary;
 pub use transport::*;
 
-pub use candidate_selection::AuthenticationFormObservationPriority;
+pub use candidate_selection::{
+    AuthenticationFormObservationPriority, InvalidAuthenticationFormPriority,
+};
 
 pub use observation_binding::{
     AuthenticationObservationBindingError, AuthenticationObservationBindingToken,
@@ -44,6 +46,7 @@ pub use observation_validation::{
 pub use vocabulary::{
     AuthenticationPilotPresentationCapability, AuthenticationSavedLoginCapability,
     AuthenticationWorkflowAction, AuthenticationWorkflowKind, AuthenticationWorkflowStage,
+    AuthenticationWorkflowTagError,
 };
 
 use crate::{

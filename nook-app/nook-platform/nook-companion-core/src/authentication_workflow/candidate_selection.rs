@@ -36,8 +36,12 @@ impl From<AuthenticationFormObservationPriority> for u8 {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid authentication form observation priority")]
+pub struct InvalidAuthenticationFormPriority;
+
 impl TryFrom<u8> for AuthenticationFormObservationPriority {
-    type Error = String;
+    type Error = InvalidAuthenticationFormPriority;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -52,9 +56,7 @@ impl TryFrom<u8> for AuthenticationFormObservationPriority {
             3 => Ok(Self::GenericPassword),
             4 => Ok(Self::CurrentPassword),
             5 => Ok(Self::OneTimeCode),
-            value => Err(format!(
-                "invalid authentication form observation priority: {value}"
-            )),
+            _ => Err(InvalidAuthenticationFormPriority),
         }
     }
 }

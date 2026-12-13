@@ -109,7 +109,8 @@ pub use authentication_workflow::{
     AuthenticationSavedLoginCapability, AuthenticationWorkflowAction, AuthenticationWorkflowKind,
     AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot,
     AuthenticationWorkflowSnapshotError, AuthenticationWorkflowStage,
-    CurrentAuthenticationDisclosureControlRequest, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+    AuthenticationWorkflowTagError, CurrentAuthenticationDisclosureControlRequest,
+    InvalidAuthenticationFormPriority, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
     MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS, VersionedAuthenticationDisclosureControlObservation,
 };
 pub use authentication_workflow_response::{
@@ -194,7 +195,7 @@ pub use extension_pairing_state::{
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
-    ExtensionPersistenceStoreState,
+    ExtensionPersistenceStoreState, InvalidExtensionPersistenceArea,
 };
 pub use extension_session_protocol::{
     ExtensionEventLogRecord, ExtensionSessionRequest, ExtensionSessionRequestValidation,
@@ -208,8 +209,10 @@ pub use extension_session_protocol::{
 };
 pub use extension_session_status_response::{
     ExtensionSessionDeviceProtectionStatusWire, ExtensionSessionDeviceResponse,
-    ExtensionSessionDeviceWire, ExtensionSessionOperationResponseWire, ExtensionSessionStatus,
+    ExtensionSessionDeviceWire, ExtensionSessionOperationError,
+    ExtensionSessionOperationResponseWire, ExtensionSessionStatus,
     ExtensionSessionStatusAvailability, ExtensionSessionStatusResponseWire,
+    InvalidSessionDeviceProtectionStatus,
 };
 pub use extension_vault_event::ExtensionVaultEventPayload;
 pub use generated_password_response::{
@@ -221,7 +224,7 @@ pub use oauth_origin_policy::{
     OAuthOriginUnsupportedReason,
 };
 pub use outcome_evidence::{
-    AuthenticationOutcomeClassification, AuthenticationOutcomeDecision,
+    AuthenticationOutcomeClassification, AuthenticationOutcomeDecision, AuthenticationOutcomeError,
     AuthenticationOutcomeObservation, AuthenticationOutcomeVerdict,
     DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS,
 };

@@ -28,8 +28,12 @@ impl From<ExtensionPersistenceArea> for u32 {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid extension persistence area")]
+pub struct InvalidExtensionPersistenceArea;
+
 impl TryFrom<u32> for ExtensionPersistenceArea {
-    type Error = String;
+    type Error = InvalidExtensionPersistenceArea;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -42,7 +46,7 @@ impl TryFrom<u32> for ExtensionPersistenceArea {
             0 => Ok(Self::Pairing),
             1 => Ok(Self::EventLog),
             2 => Ok(Self::Provider),
-            value => Err(format!("invalid extension persistence area: {value}")),
+            _ => Err(InvalidExtensionPersistenceArea),
         }
     }
 }

@@ -20,8 +20,12 @@ pub enum ExtensionSessionDeviceProtectionStatusWire {
     Unknown = 8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid extension session device protection status")]
+pub struct InvalidSessionDeviceProtectionStatus;
+
 impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
-    type Error = String;
+    type Error = InvalidSessionDeviceProtectionStatus;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -29,16 +33,14 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
             reason = "serialization boundary: admits the existing numeric wire representation"
         )
     )]
-    fn try_from(value: u32) -> Result<Self, String> {
+    fn try_from(value: u32) -> Result<Self, InvalidSessionDeviceProtectionStatus> {
         match value {
             0 => Ok(Self::Loading),
             1 => Ok(Self::Missing),
             3 => Ok(Self::Passkey),
             6 => Ok(Self::Unlocked),
             7 => Ok(Self::Error),
-            value => Err(format!(
-                "invalid extension session device protection status: {value}"
-            )),
+            _ => Err(InvalidSessionDeviceProtectionStatus),
         }
     }
 }
@@ -145,13 +147,21 @@ enum SessionProtectionReport {
     #[default]
     Unreported,
 }
+
+// Validate the nullable text directly. An untagged enum would buffer an extra
+// unprotected copy before admission, and the text must never reach a rejection.
 #[derive(Default, Deserialize, Tsify)]
-#[serde(untagged)]
-enum SessionFailureDiagnostic {
-    Reported(String),
-    #[default]
-    Unreported,
+#[serde(from = "Option<zeroize::Zeroizing<String>>")]
+#[tsify(type = "string")]
+struct SessionFailureDiagnostic;
+
+impl From<Option<zeroize::Zeroizing<String>>> for SessionFailureDiagnostic {
+    fn from(diagnostic: Option<zeroize::Zeroizing<String>>) -> Self {
+        drop(diagnostic);
+        Self
+    }
 }
+
 /// Unknown browser responses are admitted before any success value is projected.
 #[derive(Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -161,53 +171,61 @@ pub struct ExtensionSessionOperationResponseWire {
     device: SessionDeviceReport,
     #[serde(default)]
     status: SessionProtectionReport,
-    #[serde(default)]
-    error: SessionFailureDiagnostic,
-    #[serde(default)]
-    reason: SessionFailureDiagnostic,
+    #[serde(default, rename = "error")]
+    _error: SessionFailureDiagnostic,
+    #[serde(default, rename = "reason")]
+    _reason: SessionFailureDiagnostic,
 }
-impl ExtensionSessionOperationResponseWire {
-    pub fn into_device(self) -> Result<ExtensionSessionDeviceResponse, String> {
-        if !self.ok {
-            return Err(match self.error {
-                SessionFailureDiagnostic::Reported(error) => error,
-                SessionFailureDiagnostic::Unreported => match self.reason {
-                    SessionFailureDiagnostic::Reported(reason) => reason,
-                    SessionFailureDiagnostic::Unreported => {
-                        "Extension session operation failed.".to_owned()
-                    }
-                },
-            });
-        }
-        let SessionDeviceReport::Identity(device) = self.device else {
-            return Err("Extension session did not return device identity.".to_owned());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ExtensionSessionOperationError {
+    #[error("Extension session operation failed.")]
+    Rejected,
+    #[error("Extension session did not return device identity.")]
+    MissingDevice,
+    #[error("Extension session returned invalid device identity.")]
+    InvalidDevice,
+    #[error("Unsupported extension device protection status.")]
+    MissingStatus,
+}
+
+impl SessionDeviceReport {
+    fn into_device(self) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
+        let SessionDeviceReport::Identity(device) = self else {
+            return Err(ExtensionSessionOperationError::MissingDevice);
         };
         if device.id.is_empty()
             || device.public_key.is_empty()
             || device.signing_public_key.is_empty()
         {
-            return Err("Extension session returned invalid device identity.".to_owned());
+            return Err(ExtensionSessionOperationError::InvalidDevice);
         }
         Ok(ExtensionSessionDeviceResponse { device })
     }
-    pub fn into_status(self) -> Result<ExtensionSessionStatus, String> {
+}
+
+impl ExtensionSessionOperationResponseWire {
+    fn require_success(&self) -> Result<(), ExtensionSessionOperationError> {
         if !self.ok {
-            return Err(match self.error {
-                SessionFailureDiagnostic::Reported(error) => error,
-                SessionFailureDiagnostic::Unreported => match self.reason {
-                    SessionFailureDiagnostic::Reported(reason) => reason,
-                    SessionFailureDiagnostic::Unreported => {
-                        "Extension session operation failed.".to_owned()
-                    }
-                },
-            });
+            return Err(ExtensionSessionOperationError::Rejected);
         }
-        let SessionProtectionReport::Reported(status) = &self.status else {
-            return Err("Unsupported extension device protection status.".to_owned());
+        Ok(())
+    }
+
+    pub fn into_device(
+        self,
+    ) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
+        self.require_success()?;
+        self.device.into_device()
+    }
+
+    pub fn into_status(self) -> Result<ExtensionSessionStatus, ExtensionSessionOperationError> {
+        self.require_success()?;
+        let SessionProtectionReport::Reported(status) = self.status else {
+            return Err(ExtensionSessionOperationError::MissingStatus);
         };
-        let status = *status;
         if status == ExtensionSessionDeviceProtectionStatusWire::Unlocked {
-            let response = self.into_device()?;
+            let response = self.device.into_device()?;
             Ok(ExtensionSessionStatus::Active {
                 status,
                 device: response.device,
@@ -221,6 +239,66 @@ impl ExtensionSessionOperationResponseWire {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_session_operations_never_echo_browser_diagnostics() -> anyhow::Result<()> {
+        for input in [
+            r#"{"ok":false,"error":"private-marker","reason":"private-marker"}"#,
+            r#"{"ok":false,"reason":"private-marker"}"#,
+            r#"{"ok":false,"error":null,"reason":null}"#,
+            r#"{"ok":false}"#,
+        ] {
+            let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
+            let Err(failure) = response.into_device() else {
+                anyhow::bail!("rejected browser response yielded a device")
+            };
+            assert_eq!(failure, ExtensionSessionOperationError::Rejected);
+            assert_eq!(failure.to_string(), "Extension session operation failed.");
+            let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
+            assert!(matches!(
+                response.into_status(),
+                Err(ExtensionSessionOperationError::Rejected)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn browser_diagnostics_preserve_wire_fields_and_reject_non_text() {
+        for malformed in [r#"{"ok":false,"error":7}"#, r#"{"ok":false,"reason":[]}"#] {
+            assert!(
+                serde_json::from_str::<ExtensionSessionOperationResponseWire>(malformed).is_err()
+            );
+        }
+        assert!(ExtensionSessionOperationResponseWire::DECL.contains("error"));
+        assert!(ExtensionSessionOperationResponseWire::DECL.contains("reason"));
+        assert!(SessionFailureDiagnostic::DECL.contains("string"));
+    }
+
+    #[test]
+    fn device_and_status_failures_keep_their_specific_reason() -> serde_json::Result<()> {
+        let response =
+            serde_json::from_str::<ExtensionSessionOperationResponseWire>(r#"{"ok":true}"#)?;
+        assert!(matches!(
+            response.into_status(),
+            Err(ExtensionSessionOperationError::MissingStatus)
+        ));
+        let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
+            r#"{"ok":true,"status":6}"#,
+        )?;
+        assert!(matches!(
+            response.into_status(),
+            Err(ExtensionSessionOperationError::MissingDevice)
+        ));
+        let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
+            r#"{"ok":true,"device":{"deviceId":"","devicePublicKey":"public","deviceSigningPublicKey":"signing"}}"#,
+        )?;
+        assert!(matches!(
+            response.into_device(),
+            Err(ExtensionSessionOperationError::InvalidDevice)
+        ));
+        Ok(())
+    }
 
     fn decode(json: &str) -> anyhow::Result<ExtensionSessionStatusAvailability> {
         let wire = serde_json::from_str::<ExtensionSessionStatusResponseWire>(json)?;

@@ -57,8 +57,12 @@ pub enum PasskeyCeremonyQueueDisposition {
 #[tsify(type = "number")]
 pub struct QueueExpiryMilliseconds(f64);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("queue expiry must be finite")]
+pub struct NonFiniteQueueExpiry;
+
 impl TryFrom<f64> for QueueExpiryMilliseconds {
-    type Error = &'static str;
+    type Error = NonFiniteQueueExpiry;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -70,7 +74,7 @@ impl TryFrom<f64> for QueueExpiryMilliseconds {
         if value.is_finite() {
             Ok(Self(value))
         } else {
-            Err("queue expiry must be finite")
+            Err(NonFiniteQueueExpiry)
         }
     }
 }
@@ -82,8 +86,7 @@ mod tests {
     #[test]
     fn deadline_admission_preserves_finite_values_without_rounding() -> anyhow::Result<()> {
         for value in [-42.5, 0.0, 42.5] {
-            let deadline =
-                super::QueueExpiryMilliseconds::try_from(value).map_err(anyhow::Error::msg)?;
+            let deadline = super::QueueExpiryMilliseconds::try_from(value)?;
             assert_eq!(serde_json::to_value(deadline)?, serde_json::json!(value));
             assert_eq!(
                 serde_json::from_value::<super::QueueExpiryMilliseconds>(serde_json::json!(value))?,

@@ -171,7 +171,6 @@ impl ExtensionVaultEventLogGrantDecodeRequest {
 mod tests {
     use super::*;
     use crate::{ExtensionSessionRequest, ExtensionSessionRequestValidation};
-    use anyhow::Error;
     use nook_auth2::AppKey;
 
     #[test]
@@ -246,10 +245,8 @@ mod tests {
                             &SecretId::parse("secret_abcdefghijk")?,
                             SecretType::Passkey,
                             "-----BEGIN AGE ENCRYPTED FILE-----\nfixture-ciphertext\n-----END AGE ENCRYPTED FILE-----",
-                            SecretFingerprint::parse("credential-fingerprint")
-                                .map_err(Error::msg)?,
-                            SecretFingerprint::parse("encrypted-revision-fingerprint")
-                                .map_err(Error::msg)?,
+                            SecretFingerprint::parse("credential-fingerprint")?,
+                            SecretFingerprint::parse("encrypted-revision-fingerprint")?,
                         ),
                     }],
                 },

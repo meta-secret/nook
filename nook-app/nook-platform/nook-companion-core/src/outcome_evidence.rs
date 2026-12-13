@@ -62,11 +62,19 @@ struct DecisionWire {
     allows_credential_commit: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AuthenticationOutcomeError {
+    #[error("authentication outcome decision contradicts its verdict")]
+    ContradictoryDecision,
+    #[error("invalid authentication outcome verdict")]
+    InvalidVerdict,
+}
+
 impl TryFrom<DecisionWire> for AuthenticationOutcomeDecision {
-    type Error = &'static str;
+    type Error = AuthenticationOutcomeError;
     fn try_from(wire: DecisionWire) -> Result<Self, Self::Error> {
         if wire.allows_credential_commit != wire.verdict.allows_credential_commit() {
-            return Err("authentication outcome decision contradicts its verdict");
+            return Err(AuthenticationOutcomeError::ContradictoryDecision);
         }
         Ok(Self {
             verdict: wire.verdict,
@@ -125,7 +133,7 @@ impl From<AuthenticationOutcomeVerdict> for u32 {
 }
 
 impl TryFrom<u32> for AuthenticationOutcomeVerdict {
-    type Error = String;
+    type Error = AuthenticationOutcomeError;
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -139,7 +147,7 @@ impl TryFrom<u32> for AuthenticationOutcomeVerdict {
             1 => Ok(Self::Insufficient),
             2 => Ok(Self::Conflicting),
             3 => Ok(Self::Timeout),
-            value => Err(format!("invalid authentication outcome verdict: {value}")),
+            _ => Err(AuthenticationOutcomeError::InvalidVerdict),
         }
     }
 }
