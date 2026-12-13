@@ -577,7 +577,7 @@ mod tests {
         const ORIGINAL: &str = include_str!("../../fixtures/nook-projection.example.yaml");
         assert_eq!(
             Sha256Hex::from_bytes(ORIGINAL.as_bytes()).as_str(),
-            "ea8d48de41c0a4cffe0fcc5e751544c99de97379e10357fc34e90b038433a758"
+            "7efb384df9e37b8accc57432907e1d7b25386274272fc05d93a5a9398dc20e7a"
         );
         let source = SourceFixture::image(vec![(
             VaultGenerationStore::Vault,

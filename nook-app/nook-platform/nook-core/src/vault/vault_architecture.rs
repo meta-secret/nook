@@ -27,7 +27,7 @@ mod device_mode;
 mod provider_replication;
 
 pub use application::{VaultApplication, VaultConnectIntent};
-pub use device_mode::{DeviceMode, DeviceModeV1, DeviceModeVersions};
+pub use device_mode::{DeviceMode, DeviceModeV2, DeviceModeVersions};
 pub use provider_replication::{
     ProviderJoinerIdentity, ProviderReplicationCapability, ReplicationSupport,
     SharedJoinerIdentityKind, SharedReplication,
@@ -37,7 +37,7 @@ pub use provider_replication::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum VaultTypeV1 {
+pub enum VaultTypeV2 {
     /// Existing per-device full vault-key envelope model.
     #[default]
     Simple,
@@ -45,9 +45,9 @@ pub enum VaultTypeV1 {
     Sentinel,
 }
 
-impl Versioned for VaultTypeV1 {
+impl Versioned for VaultTypeV2 {
     type Family = VaultTypeVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub type VaultType = Current<VaultTypeVersions>;
@@ -55,32 +55,32 @@ pub type VaultType = Current<VaultTypeVersions>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum VaultTypeVersions {
-    V1(VaultTypeV1),
+    V2(VaultTypeV2),
 }
 
-impl From<VaultTypeV1> for VaultTypeVersions {
-    fn from(value: VaultTypeV1) -> Self {
-        Self::V1(value)
+impl From<VaultTypeV2> for VaultTypeVersions {
+    fn from(value: VaultTypeV2) -> Self {
+        Self::V2(value)
     }
 }
 
 impl VersionFamily for VaultTypeVersions {
-    type Current = VaultTypeV1;
+    type Current = VaultTypeV2;
     const ID: ObjectId = ObjectId::VaultType;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(value) = self;
+        let Self::V2(value) = self;
         value
     }
 }
 
-impl VaultTypeV1 {
+impl VaultTypeV2 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -91,7 +91,7 @@ impl VaultTypeV1 {
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
         match value {
-            "" | "simple" => Ok(Self::Simple),
+            "simple" => Ok(Self::Simple),
             "sentinel" => Ok(Self::Sentinel),
             other => Err(ValidationError::UnknownVaultType {
                 vault_type: other.to_owned(),
@@ -100,7 +100,7 @@ impl VaultTypeV1 {
     }
 }
 
-impl TryFrom<String> for VaultTypeV1 {
+impl TryFrom<String> for VaultTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -111,7 +111,7 @@ impl TryFrom<String> for VaultTypeV1 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
-pub enum ReplicationTypeV1 {
+pub enum ReplicationTypeV2 {
     /// Same owner / highly trusted devices may reuse sync-provider credentials.
     #[default]
     Personal,
@@ -119,9 +119,9 @@ pub enum ReplicationTypeV1 {
     Shared,
 }
 
-impl Versioned for ReplicationTypeV1 {
+impl Versioned for ReplicationTypeV2 {
     type Family = ReplicationTypeVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
 pub type ReplicationType = Current<ReplicationTypeVersions>;
@@ -129,39 +129,39 @@ pub type ReplicationType = Current<ReplicationTypeVersions>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum ReplicationTypeVersions {
-    V1(ReplicationTypeV1),
+    V2(ReplicationTypeV2),
 }
 
-impl From<ReplicationTypeV1> for ReplicationTypeVersions {
-    fn from(value: ReplicationTypeV1) -> Self {
-        Self::V1(value)
+impl From<ReplicationTypeV2> for ReplicationTypeVersions {
+    fn from(value: ReplicationTypeV2) -> Self {
+        Self::V2(value)
     }
 }
 
 impl VersionFamily for ReplicationTypeVersions {
-    type Current = ReplicationTypeV1;
+    type Current = ReplicationTypeV2;
     const ID: ObjectId = ObjectId::ReplicationType;
 
     fn version(&self) -> ObjectVersion {
         match self {
-            Self::V1(value) => VersionedObject::version_of(value),
+            Self::V2(value) => VersionedObject::version_of(value),
         }
     }
 
     fn curr(self) -> Current<Self> {
-        let Self::V1(value) = self;
+        let Self::V2(value) = self;
         value
     }
 }
 
-impl TryFrom<String> for ReplicationTypeV1 {
+impl TryFrom<String> for ReplicationTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
     }
 }
 
-impl ReplicationTypeV1 {
+impl ReplicationTypeV2 {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -172,7 +172,7 @@ impl ReplicationTypeV1 {
 
     pub fn parse(value: &str) -> ValidationResult<Self> {
         match value {
-            "" | "personal" => Ok(Self::Personal),
+            "personal" => Ok(Self::Personal),
             "shared" => Ok(Self::Shared),
             other => Err(ValidationError::UnknownReplicationType {
                 replication_type: other.to_owned(),
@@ -309,20 +309,20 @@ impl SentinelPolicy {
 #[serde(try_from = "VaultArchitectureWire")]
 #[serde(rename_all = "snake_case")]
 pub struct VaultArchitecture {
-    pub device_mode: DeviceModeV1,
-    pub vault_type: VaultTypeV1,
+    pub device_mode: DeviceModeV2,
+    pub vault_type: VaultTypeV2,
     /// New vault genesis does not select or derive behavior from replication;
     /// providers are configured after creation.
-    pub replication_type: ReplicationTypeV1,
+    pub replication_type: ReplicationTypeV2,
     /// Sentinel quorum policy.
     pub sentinel: SentinelConfigurationV1,
 }
 
 #[derive(Deserialize)]
 struct VaultArchitectureWire {
-    device_mode: DeviceModeV1,
-    vault_type: VaultTypeV1,
-    replication_type: ReplicationTypeV1,
+    device_mode: DeviceModeV2,
+    vault_type: VaultTypeV2,
+    replication_type: ReplicationTypeV2,
     sentinel: SentinelConfigurationV1,
 }
 
@@ -330,9 +330,9 @@ impl TryFrom<VaultArchitectureWire> for VaultArchitecture {
     type Error = ValidationError;
     fn try_from(wire: VaultArchitectureWire) -> Result<Self, Self::Error> {
         let architecture = Self {
-            device_mode: DeviceModeVersions::V1(wire.device_mode).curr(),
-            vault_type: VaultTypeVersions::V1(wire.vault_type).curr(),
-            replication_type: ReplicationTypeVersions::V1(wire.replication_type).curr(),
+            device_mode: DeviceModeVersions::V2(wire.device_mode).curr(),
+            vault_type: VaultTypeVersions::V2(wire.vault_type).curr(),
+            replication_type: ReplicationTypeVersions::V2(wire.replication_type).curr(),
             sentinel: SentinelConfigurationVersions::V1(wire.sentinel).curr(),
         };
         architecture.validate()?;
@@ -523,6 +523,13 @@ mod tests {
     use std::slice;
 
     use super::*;
+
+    #[test]
+    fn empty_architecture_modes_cannot_select_security_defaults() {
+        assert!(DeviceMode::parse("").is_err());
+        assert!(VaultType::parse("").is_err());
+        assert!(ReplicationType::parse("").is_err());
+    }
 
     #[test]
     fn architecture_requires_explicit_modes_and_sentinel_state() -> anyhow::Result<()> {

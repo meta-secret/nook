@@ -4,9 +4,9 @@ data:
   store_id: {version: V1, data: store_SMypl8K0w9Y}
   name: {version: V1, data: null}
   architecture:
-    device_mode: {version: V1, data: standard}
-    vault_type: {version: V1, data: simple}
-    replication_type: {version: V1, data: personal}
+    device_mode: {version: V2, data: standard}
+    vault_type: {version: V2, data: simple}
+    replication_type: {version: V2, data: personal}
     sentinel: {version: V1, data: {state: disabled}}
   secrets:
   - id: secret_aaaaaaaaaaa

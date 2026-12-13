@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0",
-    "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Current readers require the tagged V2 projection.",
+    "summary": "The vault projection uses a V2 version tag and a data field. The store identity, vault name, architecture settings and record declarations each carry their own version tags. Current readers require the tagged V2 projection. V2 device mode, vault type and replication type require explicit values.",
     "enumChanges": [
       {
         "operation": "changed",
