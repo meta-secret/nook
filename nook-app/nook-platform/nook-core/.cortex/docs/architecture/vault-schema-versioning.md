@@ -49,8 +49,8 @@ vault save counter distinct from this value.
 - **Local identity keyring**
   - `LocalIdentityKeyringVersions::V2` stores `entries` in `data`
     without a second keyring version. Each `wrappedAppKey` has its
-    own tag. Readers still accept the released numeric `version: 1`
-    with untagged keys. V1 readers reject V2.
+    own tag. [Storage](#reading-and-saving-a-local-keyring) also
+    accepts the released V1 layout. V1 readers reject V2.
 - **Persisted object version**
   - The `vault-operation` family owns a stable `ObjectId`.
     Its concrete enum `VaultOperationV1` has version `1` in both
@@ -218,6 +218,24 @@ independently.
 Keep historical decoders and signed event bodies bound to their original
 types. Classification also uses the original record shape.
 `VaultMetaRecordV1::Secret` still carries `SecretTypeV1`.
+
+### Reading and saving a local keyring
+
+Pass an owned `LocalIdentityKeyring` to [IndexedDB](../../../../nook-wasm/src/storage/identity_record/keyring.rs).
+Validate it and serialize `LocalIdentityKeyringVersions::from(keyring)`
+directly, moving the keyring without cloning it. Verify the stored text
+matches the write exactly. Keep JSON out of the public domain API.
+
+IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
+deserialize JSON into `StoredLocalIdentityKeyring` using Serde derives.
+Accept numeric `version: 1` with `entries` and no family tag on
+`wrappedAppKey`, or `version: "V2"` with `data.entries` and a family
+tag on each `wrappedAppKey`. Both layouts retain the `protection` tag.
+Reject mixed layouts and tagged V1. The storage type resolves the
+family with `.curr()` and validates the result before exposing it as
+`LocalIdentityKeyring`. Never dispatch through dynamic JSON maps or a
+custom family deserializer. Generation migration checks the directory
+bindings and copies the original keyring bytes unchanged.
 
 ### Reading an identity event
 

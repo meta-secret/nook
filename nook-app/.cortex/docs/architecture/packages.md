@@ -25,7 +25,9 @@ Start with the [persisted type rules](../../../nook-platform/nook-core/.cortex/d
 Route a change by the type that owns the data.
 
 - `nook-auth2` owns the local identity directory, protected keyrings,
-  wrapped app keys and stored record type declarations.
+  wrapped app keys and stored record type declarations. Pass typed
+  keyrings to storage. [Keyring JSON](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-and-saving-a-local-keyring)
+  belongs to IndexedDB I/O and generation migration.
 - `nook-event-log` owns event envelopes, signed encodings and
   the evidence attached to identity events.
 - `nook-core` owns projections, device access profiles, passkey payloads,
