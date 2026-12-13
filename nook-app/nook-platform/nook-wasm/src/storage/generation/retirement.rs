@@ -104,7 +104,7 @@ impl GenerationRetirement {
         let state = state
             .and_then(|value| value.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        let GenerationState::Retained(Some(seal)) = GenerationState::decode(&state)? else {
+        let GenerationState::Retained(seal) = GenerationState::decode(&state)? else {
             return Err(SimpleGeneration::failure());
         };
         let mut stores = BTreeMap::new();
@@ -132,6 +132,7 @@ impl GenerationRetirement {
         image
             .validate_migration()
             .map_err(|_| SimpleGeneration::failure())?;
+        SimpleGeneration::validate_pending_rows(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep
             // it even if no pending provider upload records that local change.

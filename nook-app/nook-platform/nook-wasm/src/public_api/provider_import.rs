@@ -58,8 +58,7 @@ pub fn decode_extension_pairing_storage_provider(
 /// Decode external provider snapshots through the Rust-owned serde contract.
 ///
 /// `Tsify` performs the JavaScript-to-Rust conversion before this function
-/// runs. Invalid nested variants fail at that boundary. Valid legacy rows are
-/// normalized by serde defaults before returning to TypeScript.
+/// runs. Invalid nested variants fail at that boundary.
 #[wasm_bindgen]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -81,7 +80,7 @@ mod wasm_tests {
     use tsify::Ts;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    const LEGACY_PROVIDER_SNAPSHOT: &str = r#"{
+    const FLAT_PROVIDER_SNAPSHOT: &str = r#"{
         "providers": [{
             "id": "github",
             "type": "github",
@@ -135,9 +134,7 @@ mod wasm_tests {
     -> Result<(), crate::NookError> {
         // No snapshot is migrated: the old flat row and a row without its
         // sync checkpoint both fail, and only the complete row decodes.
-        assert!(
-            decode_storage_providers(&decode_snapshot_json(LEGACY_PROVIDER_SNAPSHOT)?).is_err()
-        );
+        assert!(decode_storage_providers(&decode_snapshot_json(FLAT_PROVIDER_SNAPSHOT)?).is_err());
         assert!(
             decode_storage_providers(&decode_snapshot_json(&nested_provider_snapshot(""))?)
                 .is_err()
@@ -179,7 +176,7 @@ mod extension_pairing_provider_tests {
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionPairingStorageProviderPayload::DECL.contains("StorageProvider"));
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         let sealed = identity.seal_utf8("fixture")?;
         let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
             &ProviderFixture::json(sealed.as_str()),

@@ -13,8 +13,8 @@ use super::{
 use crate::NookDatabase;
 use crate::storage::identity_record::IdentityDirectoryWrite;
 use crate::storage::indexed_db::StoredStringRecord;
-use identity_record::LegacyVaultIdentityInput;
-use nook_core::DirectoryLegacyVaultImport;
+use identity_record::VaultIdentityInput;
+use nook_core::DirectoryVaultImport;
 use nook_core::{
     AgeArmoredCiphertext, AppKey, AuthKeyId, IdentityRecord, IdentityVaultDekEpoch,
     IdentityVaultDekEpochUpdate, IdentityVaultEventId, StoreId,
@@ -43,7 +43,6 @@ struct ResolvedIdentityPersistence {
     resolution: IdentityEpochResolution,
     store_id: StoreId,
     app_key: AppKey,
-    label: String,
     secrets_envelope: AgeArmoredCiphertext,
     members_envelope: AgeArmoredCiphertext,
     authorized_auth_ids: Vec<AuthKeyId>,
@@ -72,23 +71,26 @@ impl IdentityReconciliationStore<'_> {
             checkpoint_ancestors,
         } = input;
 
+        let IdentityVaultDekEpoch::Known {
+            key_epoch: observed_epoch,
+            checkpoint: observed_checkpoint,
+        } = &observed
+        else {
+            return Err(NookError::IndexedDb(
+                "Identity reconciliation requires a verified checkpoint.".to_owned(),
+            ));
+        };
         let StoredStringRecord::Stored(raw) =
             NookDatabase::idb_get_string(&IdentityReconciliationStore::new(store_id).key()).await?
         else {
-            if let (
-                VerifiedPreviousEpoch::Verified(previous_key_epoch),
-                IdentityVaultDekEpoch::Known {
-                    key_epoch,
-                    checkpoint,
-                },
-            ) = (verified_previous_key_epoch, &observed)
+            if let VerifiedPreviousEpoch::Verified(previous_key_epoch) = verified_previous_key_epoch
             {
                 return Ok(IdentityEpochResolution {
                     update: IdentityVaultDekEpochUpdate::Rotate {
                         previous_key_epoch,
                         previous_checkpoint_ancestors: checkpoint_ancestors.to_vec(),
-                        key_epoch: key_epoch.clone(),
-                        checkpoint: checkpoint.clone(),
+                        key_epoch: observed_epoch.clone(),
+                        checkpoint: observed_checkpoint.clone(),
                     },
                     consumed_marker: ReconciliationCleanup::NoMarker,
                 });
@@ -107,17 +109,6 @@ impl IdentityReconciliationStore<'_> {
                 "Identity reconciliation marker names another vault.".to_owned(),
             ));
         }
-        let (observed_epoch, observed_checkpoint) = match &observed {
-            IdentityVaultDekEpoch::Known {
-                key_epoch,
-                checkpoint,
-            } => (key_epoch, checkpoint),
-            IdentityVaultDekEpoch::LegacyUnknown => {
-                return Err(NookError::IndexedDb(
-                    "Event-log reconciliation cannot use an unknown epoch.".to_owned(),
-                ));
-            }
-        };
         match &pending.progress {
             PendingIdentityReconciliationProgress::Prepared { .. }
             | PendingIdentityReconciliationProgress::EpochCommitted { .. } => {
@@ -153,9 +144,9 @@ impl IdentityReconciliationStore<'_> {
         }
     }
 }
-impl LegacyVaultIdentityInput<'_> {
+impl VaultIdentityInput<'_> {
     pub(in super::super) async fn reconcile(self) -> Result<IdentityRecord, NookError> {
-        let LegacyVaultIdentityInput {
+        let VaultIdentityInput {
             app_key,
             store_id,
             secrets_envelope,
@@ -165,11 +156,9 @@ impl LegacyVaultIdentityInput<'_> {
             committed_event_ids,
             checkpoint_ancestors,
             authorized_auth_ids,
-            label,
         } = self;
         let app_key = app_key.clone();
         let store_id = store_id.clone();
-        let label = label.to_owned();
         let resolution = IdentityReconciliationStore::new(&store_id)
             .resolve(EpochObservation {
                 observed: key_epoch,
@@ -183,7 +172,6 @@ impl LegacyVaultIdentityInput<'_> {
             resolution,
             store_id,
             app_key,
-            label,
             secrets_envelope,
             members_envelope,
             authorized_auth_ids,
@@ -200,7 +188,6 @@ impl ResolvedIdentityPersistence {
             resolution,
             store_id,
             app_key,
-            label,
             secrets_envelope,
             members_envelope,
             authorized_auth_ids,
@@ -209,8 +196,7 @@ impl ResolvedIdentityPersistence {
         let directory_store_id = store_id.clone();
         let record = NookDatabase::update_identity_directory(move |mut directory| {
             let resolved_identity = directory
-                .import_legacy_vault(DirectoryLegacyVaultImport {
-                    label: &label,
+                .import_vault(DirectoryVaultImport {
                     app_key: &app_key,
                     store_id: directory_store_id,
                     reconciliation: nook_core::IdentityVaultDekReconciliation {
@@ -279,7 +265,9 @@ mod browser_tests {
     use crate::storage::identity_record::reconciliation::IdentityReconciliationStore;
 
     use crate::{IdbPutStringRequest, NookDatabase, StoredStringRecord};
-    use nook_core::{AppKey, IdentityVaultDekEpoch, IdentityVaultDekEpochUpdate, StoreId};
+    use nook_core::{
+        AppKey, IdentityVaultDekEpoch, IdentityVaultDekEpochUpdate, IdentityVaultEventId, StoreId,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct PersistenceFixture {
@@ -300,6 +288,13 @@ mod browser_tests {
 
         async fn install(&self) -> Result<(), NookError> {
             NookDatabase::clear_vault_db().await?;
+            NookDatabase::ensure_local_identity_for_app_key(
+                crate::IdentityDbEnsureLocalIdentityForAppKey {
+                    app_key: &self.app_key,
+                    label: "Personal",
+                },
+            )
+            .await?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &IdentityReconciliationStore::new(&self.store_id).key(),
                 value: &self.marker,
@@ -311,14 +306,24 @@ mod browser_tests {
             Ok(ResolvedIdentityPersistence {
                 resolution: IdentityEpochResolution {
                     update: IdentityVaultDekEpochUpdate::Observe {
-                        key_epoch: IdentityVaultDekEpoch::LegacyUnknown,
+                        key_epoch: IdentityVaultDekEpoch::Known {
+                            key_epoch: IdentityVaultEventId::parse(&format!(
+                                "sha256u:{}",
+                                "a".repeat(43)
+                            ))
+                            .map_err(|error| NookError::Database(error.to_string()))?,
+                            checkpoint: IdentityVaultEventId::parse(&format!(
+                                "sha256u:{}",
+                                "b".repeat(43)
+                            ))
+                            .map_err(|error| NookError::Database(error.to_string()))?,
+                        },
                         checkpoint_ancestors: Vec::new(),
                     },
                     consumed_marker: ReconciliationCleanup::ConsumeExact(self.marker.clone()),
                 },
                 store_id: self.store_id.clone(),
                 app_key: self.app_key.clone(),
-                label: "Imported fixture".to_owned(),
                 secrets_envelope: self.app_key.seal_utf8(&"11".repeat(32))?,
                 members_envelope: self.app_key.seal_utf8(&"22".repeat(32))?,
                 authorized_auth_ids: vec![self.app_key.auth_id()],
@@ -408,6 +413,7 @@ mod browser_tests {
     async fn dropping_continuations_never_cleans_the_marker() -> Result<(), NookError> {
         let fixture = PersistenceFixture::new()?;
         fixture.install().await?;
+        let before = NookDatabase::idb_get_string(IDENTITY_DIRECTORY_KEY).await?;
         {
             let _resolved = fixture.resolved()?;
         }
@@ -415,10 +421,10 @@ mod browser_tests {
             let _unpolled_persistence = fixture.resolved()?.persist();
         }
         fixture.assert_marker().await?;
-        assert!(matches!(
+        assert_eq!(
             NookDatabase::idb_get_string(IDENTITY_DIRECTORY_KEY).await?,
-            StoredStringRecord::MissingKey
-        ));
+            before
+        );
         {
             let _persisted = fixture.resolved()?.persist().await?;
         }

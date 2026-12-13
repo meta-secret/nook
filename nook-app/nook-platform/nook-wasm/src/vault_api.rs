@@ -570,9 +570,9 @@ mod projection_tests {
     use nook_core::ActiveProviderLoginSetup;
     use nook_core::ActiveVaultScope;
     #[cfg(test)]
-    use nook_core::AuthProvidersSnapshot;
+    use nook_core::AppKey;
     #[cfg(test)]
-    use nook_core::DeviceIdentity;
+    use nook_core::AuthProvidersSnapshot;
     #[cfg(test)]
     use nook_core::DuplicateSyncProvider;
     #[cfg(test)]
@@ -802,7 +802,7 @@ mod projection_tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
     fn provider_and_version_helpers_cover_valid_inputs() -> Result<(), crate::NookRejection> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let snapshot = AuthProvidersSnapshot::default();
         let sealed = seal_auth_providers_for_device_public_key(
             identity.public_key().as_str(),
@@ -869,7 +869,7 @@ mod projection_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
 
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         manager.protect_test_identity(&identity).await?;
         manager
             .connect_fresh(&tsify::Tsify::into_ts(

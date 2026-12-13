@@ -152,7 +152,6 @@ mod tests {
     use crate::storage::identity_record::RecoveryTarget;
     use crate::storage::identity_record::simple_genesis;
     use crate::storage::indexed_db::StoredStringRecord;
-    use nook_core::DeviceIdentity;
     use rexie::Rexie;
 
     use super::*;
@@ -171,7 +170,7 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
-        let identity = DeviceIdentity::from_secret_str(&secret)?;
+        let identity = AppKey::from_secret_str(&secret)?;
         let credential = nook_core::WebAuthnCredentialId::try_from(vec![7u8; 32])?;
         let wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
             credential_id: &credential,
@@ -212,7 +211,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn wrapped_passkey_identity_reports_anti_hacker_mode() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let wrapped = NookDatabase::passkey_fixture(&identity)?;
 
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
@@ -281,7 +280,7 @@ mod tests {
     async fn recovery_atomically_forgets_app_key_and_identity_ownership()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let wrapped = NookDatabase::passkey_fixture(&identity)?;
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,

@@ -293,7 +293,7 @@ mod browser_tests {
 
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        DeviceId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
+        AppId, EventLogNamespaceKind, IdentityId, PlacedNamespace, S3Connection, S3HeadMarker,
         S3ManifestPage, S3Request, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
     use std::{collections::BTreeSet, mem, str};
@@ -487,7 +487,7 @@ mod browser_tests {
             else {
                 anyhow::bail!("test listing incomplete")
             };
-            Ok(namespace.publisher(&heads, &DeviceId::parse(device)?)?)
+            Ok(namespace.publisher(&heads, &AppId::parse(device)?)?)
         }
 
         fn response(body: &str) -> S3Response {
@@ -537,7 +537,7 @@ mod browser_tests {
                 })?;
             self.store()
                 .publish_events(S3Publication {
-                    publisher: &DeviceId::parse(DEVICE)?,
+                    publisher: &AppId::parse(DEVICE)?,
                     events: &[event],
                     approved: &BTreeSet::new(),
                     discovery: &mut S3Discovery::default(),
@@ -697,7 +697,7 @@ mod browser_tests {
         let mut discovery = S3Discovery::default();
         store
             .publish_events(S3Publication {
-                publisher: &DeviceId::parse(DEVICE)?,
+                publisher: &AppId::parse(DEVICE)?,
                 events: &[fixture.event.checked(location)?, rival.checked(location)?],
                 approved: &BTreeSet::new(),
                 discovery: &mut discovery,
@@ -903,7 +903,7 @@ mod browser_tests {
             assert!(matches!(
                 store
                     .publish_events(S3Publication {
-                        publisher: &DeviceId::parse(DEVICE)?,
+                        publisher: &AppId::parse(DEVICE)?,
                         events: &[next.checked(fixture.vault.location())?],
                         discovery: &mut discovery,
                         approved: &approved

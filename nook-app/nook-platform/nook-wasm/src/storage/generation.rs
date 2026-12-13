@@ -68,30 +68,30 @@ impl GenerationDatabase {
 
 #[derive(PartialEq, Eq, strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
-pub(crate) enum GenerationStateV1 {
+pub(crate) enum GenerationStateV2 {
     Empty,
     Staged,
     Active,
-    Retained(Option<nook_core::Sha256Hex>),
+    #[strum(disabled)]
+    Retained(nook_core::Sha256Hex),
     Retired,
 }
 
 pub(crate) type GenerationState = Current<GenerationStateVersions>;
 
-impl Versioned for GenerationStateV1 {
+impl Versioned for GenerationStateV2 {
     type Family = GenerationStateVersions;
-    const VERSION: ObjectVersion = ObjectVersion::new(1);
+    const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl GenerationStateV1 {
+impl GenerationStateV2 {
     /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
     fn stored(&self) -> Option<String> {
         match self {
             Self::Empty => None,
             Self::Staged => Some("staged".to_owned()),
             Self::Active => Some("active".to_owned()),
-            Self::Retained(None) => Some("retained".to_owned()),
-            Self::Retained(Some(seal)) => Some(format!("retained:{seal}")),
+            Self::Retained(seal) => Some(format!("retained:{seal}")),
             Self::Retired => Some("retired".to_owned()),
         }
     }
@@ -410,6 +410,7 @@ impl SimpleGeneration {
                 return Err(Self::failure());
             }
             let reopened = Self::read(&tx).await?;
+            reopened.validate_migration().map_err(|_| Self::failure())?;
             Self::validate_pending_rows(&reopened)?;
             if reopened.fingerprint() != *locator {
                 return Err(Self::failure());
@@ -486,7 +487,7 @@ impl SimpleGeneration {
     async fn expired_from(older: &[NookDatabase]) -> Result<Vec<String>, NookError> {
         let mut committed = Vec::new();
         for db in older {
-            if let GenerationState::Retained(Some(seal)) = Self::durable_state(db).await? {
+            if let GenerationState::Retained(seal) = Self::durable_state(db).await? {
                 committed.push((db, seal));
             }
         }
@@ -608,10 +609,10 @@ pub(super) mod browser_tests {
             BrowserFixture::route()?.locator(&source).await?,
             Some(original.fingerprint())
         );
-        let legacy_records: Vec<_> = committed_source.rows(VaultGenerationStore::Vault).collect();
-        assert_eq!(legacy_records.len(), 1);
+        let source_records: Vec<_> = committed_source.rows(VaultGenerationStore::Vault).collect();
+        assert_eq!(source_records.len(), 1);
         assert!(
-            matches!(legacy_records[0], ("vault_registry", VaultGenerationValue::Text(raw)) if raw == r#"{"vaults":[]}"#)
+            matches!(source_records[0], ("vault_registry", VaultGenerationValue::Text(raw)) if raw == r#"{"vaults":[]}"#)
         );
         BrowserFixture::put(&candidate, "active_vault_id", "new-generation-edit").await?;
         committed_source.verify(&SimpleGeneration::snapshot(&source).await?)?;
@@ -764,7 +765,7 @@ pub(super) mod browser_tests {
         async fn retain(db: &NookDatabase) -> anyhow::Result<()> {
             let tx = db.transaction(&ALL_STORES, TransactionMode::ReadWrite)?;
             let seal = SimpleGeneration::read(&tx).await?.fingerprint();
-            SimpleGeneration::set_state(&tx, &GenerationState::Retained(Some(seal))).await?;
+            SimpleGeneration::set_state(&tx, &GenerationState::Retained(seal)).await?;
             SimpleGeneration::finish(tx).await?;
             Ok(())
         }
@@ -805,7 +806,7 @@ pub(super) mod browser_tests {
         for retained in &old[2..] {
             assert!(matches!(
                 SimpleGeneration::durable_state(retained).await?,
-                GenerationState::Retained(Some(_))
+                GenerationState::Retained(_)
             ));
             assert!(!SimpleGeneration::snapshot(retained).await?.is_empty());
         }
@@ -856,14 +857,14 @@ pub(super) mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn full_wipe_clears_legacy_staged_and_retired_databases() -> anyhow::Result<()> {
-        let legacy = BrowserFixture::database().await?;
+    async fn full_wipe_clears_baseline_staged_and_retired_databases() -> anyhow::Result<()> {
+        let baseline = BrowserFixture::database().await?;
         let staged = BrowserFixture::database().await?;
         let retired = BrowserFixture::database().await?;
-        BrowserFixture::put(&legacy, "active_vault_id", "original").await?;
+        BrowserFixture::put(&baseline, "active_vault_id", "original").await?;
         BrowserFixture::mark(&staged, &GenerationState::Staged).await?;
         BrowserFixture::retain(&retired).await?;
-        let names = [legacy.name(), staged.name(), retired.name()];
+        let names = [baseline.name(), staged.name(), retired.name()];
         retirement::GenerationRetirement::exclusive(&names[2]).await?;
         SimpleGeneration::delete_all(names.iter().map(String::as_str)).await?;
         for name in &names {
@@ -929,8 +930,7 @@ pub(super) mod browser_tests {
         for (state, raw) in [
             (GenerationState::Staged, "staged"),
             (GenerationState::Active, "active"),
-            (GenerationState::Retained(None), "retained"),
-            (GenerationState::Retained(Some(seal)), sealed.as_str()),
+            (GenerationState::Retained(seal), sealed.as_str()),
             (GenerationState::Retired, "retired"),
         ] {
             BrowserFixture::mark(&db, &state).await?;
@@ -981,7 +981,11 @@ pub(super) mod browser_tests {
     #[wasm_bindgen_test]
     async fn a_retained_generation_without_a_seal_is_never_deleted() -> anyhow::Result<()> {
         let db = BrowserFixture::database().await?;
-        BrowserFixture::mark(&db, &GenerationState::Retained(None)).await?;
+        let tx = db.transaction(&[CONTROL], TransactionMode::ReadWrite)?;
+        tx.store(CONTROL)?
+            .put(&JsString::from("retained"), Some(&JsString::from(STATE)))
+            .await?;
+        SimpleGeneration::finish(tx).await?;
         let name = db.name();
         assert!(
             retirement::GenerationRetirement::exclusive(&name)

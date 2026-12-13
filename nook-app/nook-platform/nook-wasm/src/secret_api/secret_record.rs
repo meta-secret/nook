@@ -365,7 +365,7 @@ mod personal_data_wasm_tests {
 
     fn decoded(yaml: &str, secret_type: SecretType) -> Result<SecretRecord, NookError> {
         Ok(SecretRecord {
-            id: SecretId::from_vault_record("secret_personal"),
+            id: SecretId::from_vault_record("secret_fffffffffff"),
             secret_type,
             data: SecretValue::from_yaml_str(secret_type, yaml).map_err(NookError::from)?,
         })
@@ -574,7 +574,7 @@ mod browser_tests {
 
     fn record(secret_type: SecretType, data: SecretValue) -> NookSecretRecord {
         NookSecretRecord::from_record(SecretRecord {
-            id: SecretId::from_vault_record("record-1"),
+            id: SecretId::from_vault_record("secret_ggggggggggg"),
             secret_type,
             data,
         })
@@ -591,7 +591,7 @@ mod browser_tests {
                 notes: "login notes".into(),
             }),
         );
-        assert_eq!(login.id(), "record-1");
+        assert_eq!(login.id(), "secret_ggggggggggg");
         assert_eq!(login.secret_type(), SecretType::Login);
         assert_eq!(login.website_url(), "https://example.test/login");
         assert_eq!(login.username(), "alice");

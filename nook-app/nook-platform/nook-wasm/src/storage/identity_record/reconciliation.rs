@@ -22,8 +22,6 @@ pub(crate) enum VerifiedPreviousEpoch {
     Verified(IdentityVaultEventId),
 }
 const PENDING_IDENTITY_RECONCILIATION_PREFIX: &str = "pending_identity_reconciliation_v2:";
-// Only destructive reset enumerates retired V1 keys. Live progress starts at V2.
-const LEGACY_IDENTITY_RECONCILIATION_PREFIX: &str = "pending_identity_reconciliation_v1:";
 
 pub(crate) enum PendingIdentityRotation {
     Complete,
@@ -62,10 +60,8 @@ impl<'a> IdentityReconciliationStore<'a> {
     #[must_use]
     pub(in crate::storage) fn matches_key(key: &str) -> bool {
         key.starts_with(PENDING_IDENTITY_RECONCILIATION_PREFIX)
-            || key.starts_with(LEGACY_IDENTITY_RECONCILIATION_PREFIX)
     }
     pub(in crate::storage) fn validate_transfer(key: &str, raw: &str) -> Result<(), NookError> {
-        // The retired V1 prefix is cleanup-only. Never stage an opaque V1 record.
         let pending = PendingIdentityReconciliation::decode(raw)?;
         if IdentityReconciliationStore::new(&pending.store_id).key() != key {
             return Err(NookError::invariant("Unrecognized reconciliation journal"));
@@ -301,6 +297,31 @@ mod browser_tests {
                 .map_err(NookError::from)
         }
     }
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    #[wasm_bindgen_test]
+    async fn pending_checkpoint_cannot_authorize_import_without_a_marker() -> Result<(), NookError>
+    {
+        let store_id = ReconciliationFixture::new()?.store_id;
+        let store = IdentityReconciliationStore::new(&store_id);
+        NookDatabase::idb_delete_key(&store.key()).await?;
+        let result = store
+            .resolve(EpochObservation {
+                observed: IdentityVaultDekEpoch::PendingCheckpoint,
+                verified_previous_key_epoch: VerifiedPreviousEpoch::Unverified,
+                committed_event_ids: &[],
+                checkpoint_ancestors: &[],
+            })
+            .await;
+        assert!(matches!(result, Err(NookError::IndexedDb(_))));
+        Ok(())
+    }
+
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(

@@ -17,13 +17,12 @@ use crate::{
 };
 use nook_core::AuthenticationWorkflowMatch;
 use nook_core::{IdentityHealth, IdentityHealthAssessment};
+use nook_i18n::TranslationLookup;
 use nook_i18n::{AppLocale, SupportedAppLocale};
 use nook_i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveTranslationCatalogRequest,
-    TranslateFromCatalogRequest, TranslateRequest, TranslateWithReplacementsRequest,
-    TranslationCatalog,
+    LookupTranslationRequest, TranslateFromCatalogRequest, TranslateRequest,
+    TranslateWithReplacementsRequest, TranslationCatalog,
 };
-use nook_i18n::{TranslationCatalogSource, TranslationLookup};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -221,27 +220,6 @@ pub fn supported_app_locale_code(
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn merge_translation_catalogs(
-    base_json: &str,
-    overlay_json: &str,
-) -> Result<String, crate::NookRejection> {
-    TranslationCatalog::merge_translation_catalogs(MergeTranslationCatalogsRequest {
-        base_json,
-        overlay_json,
-    })
-    .map_err(Into::into)
-}
-
-#[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn resolve_translation_catalog(locale: &str, wasm_catalog_json: &str) -> Result<String, crate::NookRejection> {
-    TranslationCatalog::resolve_translation_catalog(ResolveTranslationCatalogRequest {
-        locale,
-        wasm_catalog_json: TranslationCatalogSource::Supplied(wasm_catalog_json),
-    })
-    .map_err(Into::into)
-}
-
-#[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn default_translation_catalog(locale: &str) -> String {
     AppLocale::get_translation_catalog(locale).to_owned()
@@ -310,9 +288,6 @@ mod tests {
             )
             .is_empty()
         );
-        assert!(merge_translation_catalogs("{}", "{}").is_ok());
-        assert!(resolve_translation_catalog("en", &catalog).is_ok());
-        assert!(resolve_translation_catalog("en", "{").is_err());
         assert!(!default_translation_catalog("en").is_empty());
         Ok(())
     }

@@ -62,7 +62,7 @@ pub(crate) struct LoadedVault {
 #[derive(Clone, Copy)]
 pub(crate) struct LoadedVaultUnlockRequest<'a> {
     pub(crate) content: &'a str,
-    pub(crate) identity: &'a nook_core::DeviceIdentity,
+    pub(crate) identity: &'a nook_core::AppKey,
 }
 
 impl LoadedVault {

@@ -226,7 +226,6 @@ mod tests {
     use crate::storage::identity_record;
     use crate::storage::{device_access, indexed_db};
     use nook_core::{AppKey, DeviceSigningPublicKey, IdentitySelection};
-    use rexie::TransactionMode;
 
     use super::super::LocalIdentityRecoveryRequest;
     use crate::NookError;
@@ -270,20 +269,12 @@ mod tests {
                 store_id: store_id.clone(),
             })
             .await?;
-        let marker_v2 = format!("pending_identity_reconciliation_v2:{store_id}");
-        let marker_v1 = format!("pending_identity_reconciliation_v1:{store_id}");
+        let marker = format!("pending_identity_reconciliation_v2:{store_id}");
         NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: &marker_v2,
+            key: &marker,
             value: "stale-v2",
         })
         .await?;
-        // Install an unsupported historical fixture outside the current writer.
-        let db = NookDatabase::open_nook_database().await?;
-        let tx = db.transaction(&["vault"], TransactionMode::ReadWrite)?;
-        tx.store("vault")?
-            .put(&"stale-v1".into(), Some(&marker_v1.as_str().into()))
-            .await?;
-        assert!(tx.done().await?.is_committed());
         let keyring = NookDatabase::load_keyring().await?;
         let current_app_id = keyring
             .entries()
@@ -298,11 +289,7 @@ mod tests {
         .await?;
 
         assert!(matches!(
-            NookDatabase::idb_get_string(&marker_v2).await?,
-            StoredStringRecord::MissingKey
-        ));
-        assert!(matches!(
-            NookDatabase::idb_get_string(&marker_v1).await?,
+            NookDatabase::idb_get_string(&marker).await?,
             StoredStringRecord::MissingKey
         ));
 
@@ -362,7 +349,7 @@ mod tests {
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: "vault_registry",
-            value: &format!(r#"{{"vaults":[{{"store_id":"{store_id}","label":""}}]}}"#),
+            value: &format!(r#"{{"vaults":[{{"store_id":"{store_id}","label":"Personal"}}]}}"#),
         })
         .await?;
         let marker = format!("pending_identity_reconciliation_v2:{store_id}");

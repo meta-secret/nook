@@ -204,7 +204,7 @@ mod browser_tests {
     use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        AppKey, DeviceId, EventId, EventStorageBytes, IdentityEvent, IdentityEventSigning,
+        AppId, AppKey, EventId, EventStorageBytes, IdentityEvent, IdentityEventSigning,
         IdentityGenesisRequest, IdentityId, IdentityMemberKeys, IsoTimestamp, MemberLabel,
         PlacedNamespace, S3Connection, S3Placement, SigningIdentity, StoreId,
     };
@@ -288,7 +288,7 @@ mod browser_tests {
                 .put_identity_event(IdentityEventPut {
                     identity_id: &stranger,
                     approved: &BTreeSet::new(),
-                    publisher: &DeviceId::parse("0123456789abcdef")?,
+                    publisher: &AppId::parse("0123456789abcdef")?,
                     event_id: &event_id,
                     bytes: &EventStorageBytes::from(b"kind: join\n".to_vec()),
                 })
@@ -426,8 +426,7 @@ mod browser_tests {
                 storage: S3Storage { connection },
                 placed: &placed,
             };
-            let marker =
-                Published::publisher(&store, &page(&[], &[]), founder.device_id().as_str())?;
+            let marker = Published::publisher(&store, &page(&[], &[]), founder.app_id().as_str())?;
             let committed = Published::new(&store, &marker.first(&event.id()?)?)?;
             let mut routes = Vec::from(committed.routes());
             routes.push(FetchRoute::ok(
@@ -455,7 +454,7 @@ mod browser_tests {
         let bytes = event.serialize_storage_yaml()?;
         let put = IdentityEventPut {
             identity_id: &identity_id,
-            publisher: founder.device_id(),
+            publisher: founder.app_id(),
             approved: &BTreeSet::new(),
             event_id: &event.id()?,
             bytes: &bytes,

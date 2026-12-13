@@ -205,8 +205,9 @@ mod tests {
             store.key(),
             "pending_identity_reconciliation_v2:store_abcdefghijk"
         );
-        assert!(IdentityReconciliationStore::matches_key(
-            "pending_identity_reconciliation_v1:store_abcdefghijk"
+        assert!(IdentityReconciliationStore::matches_key(&store.key()));
+        assert!(!IdentityReconciliationStore::matches_key(
+            "vault:store_abcdefghijk"
         ));
         let encoded = marker.encode()?;
         assert!(encoded.starts_with(r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"#));

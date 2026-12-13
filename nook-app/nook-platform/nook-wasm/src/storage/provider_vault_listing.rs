@@ -19,7 +19,7 @@ pub(crate) use manifest::DirectLog;
 
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
-    BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents, DeviceId,
+    AppId, BrowserIdentityVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
     EventStorageBytes, IdentityId, IdentitySelection, KnownIdentityName, KnownVaultName,
     ListedIdentityLog, ListingIdentity, LocalEventWrite, LocalIdentityLog, PlacedNamespace,
@@ -325,7 +325,7 @@ pub(crate) struct VaultInspection<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct IdentityEventPut<'a> {
     /// The unlocked app key publishing the bytes, independently of their signer.
-    pub(crate) publisher: &'a DeviceId,
+    pub(crate) publisher: &'a AppId,
     pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) identity_id: &'a IdentityId,
     pub(crate) event_id: &'a EventId,
@@ -334,7 +334,7 @@ pub(crate) struct IdentityEventPut<'a> {
 
 /// One checked event and the namespace it goes into.
 pub(crate) struct NamespaceWrite<'a, N> {
-    pub(crate) publisher: &'a DeviceId,
+    pub(crate) publisher: &'a AppId,
     pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) namespace: &'a N,
     pub(crate) event: CheckedEventWrite<'a>,
@@ -516,7 +516,7 @@ impl DriveVaultListing<'_> {
     pub(crate) async fn put_vault_event(
         &self,
         event: CheckedEventWrite<'_>,
-        publisher: &DeviceId,
+        publisher: &AppId,
         approved: &BTreeSet<EventId>,
     ) -> Result<(), NookError> {
         let EventLogLocation::Vault(store_id) = event.location() else {
@@ -871,12 +871,12 @@ mod tests {
         })?;
         let write = IdentityEventPut {
             identity_id: &identity_id,
-            publisher: publisher.device_id(),
+            publisher: publisher.app_id(),
             approved: &BTreeSet::from([EventId::from_sha256_hex(&"a".repeat(64))?]),
             event_id: &event.id()?,
             bytes: &event.serialize_storage_yaml()?,
         };
-        assert_ne!(write.publisher, founder.device_id());
+        assert_ne!(write.publisher, founder.app_id());
         let location = RefusingLocation { expected: write };
         assert!(matches!(
             location.put_identity_event(write).await,
