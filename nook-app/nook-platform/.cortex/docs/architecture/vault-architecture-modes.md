@@ -112,8 +112,9 @@ behavior. Default personal replication is omitted from new architecture
 serialization, and vault creation does not ask for a replication mode.
 
 Device-local High security material never belongs in vault YAML, provider
-snapshots, event logs, app logs, or onboarding payloads. The local record is the
-`passkey-wrapped-local` `device_identity_wrapped` IndexedDB value.
+snapshots, event logs, app logs, or onboarding payloads. In IndexedDB,
+the app's `local_identity_keyring_v1` entry holds the
+`passkey-wrapped-local` record in `wrappedAppKey`.
 
 ## Simple Lifecycle
 

@@ -207,8 +207,9 @@ Names such as `NotSupportedError` and `NotAllowedError` cover ambiguous option,
 authenticator, cancellation, and timeout failures.
 Origin/configuration errors such as an invalid RP ID likewise remain explicit.
 Nook does not silently weaken device protection.
-Returning browsers inspect the persisted `device_identity_wrapped` version.
-They choose passkey or PIN authorization without user-agent guesses.
+Returning browsers inspect `wrappedAppKey` in the selected
+`local_identity_keyring_v1` entry. Its protection method determines
+whether to request a passkey or an existing PIN.
 Browsers with no local passkey metadata can use the discoverable passkey chooser.
 That chooser rebuilds the deterministic passkey record.
 
