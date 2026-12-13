@@ -10,7 +10,7 @@ impl PreparedProtectedIdentity<'_> {
     pub(super) async fn persist(self) -> Result<ProtectedLocalIdentitySave, NookError> {
         NookDatabase::write_keyring(KeyringDbWriteKeyring {
             store: self.store,
-            keyring: &self.keyring,
+            keyring: self.keyring,
         })
         .await?;
         NookDatabase::write_identity_directory(IdentityDbWriteIdentityDirectory {
