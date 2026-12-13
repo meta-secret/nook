@@ -1,6 +1,6 @@
 //! Check issuance, proofs and competing claims against the causal history.
 
-use super::{KeyringControlLog, KeyringRejection};
+use super::{KeyringControlLog, KeyringEventRejection};
 use crate::EventId;
 use crate::keyring_control::wire::{
     KeyringControlOperation, KeyringEvent, KeyringInvite, KeyringInviteProof,
@@ -69,12 +69,12 @@ impl KeyringControlLog {
         &self,
         id: &EventId,
         event: &KeyringEvent,
-    ) -> Result<(), KeyringRejection> {
+    ) -> Result<(), KeyringEventRejection> {
         let Some((invite_id, _, _)) = event.invite_join() else {
             return Ok(());
         };
         if !self.invite_join_holds(event) {
-            return Err(KeyringRejection::InvalidInvite(invite_id.clone()));
+            return Err(KeyringEventRejection::InvalidInvite(invite_id.clone()));
         }
         let used_first = self.events.iter().any(|(other_id, other)| {
             other_id < id
@@ -84,7 +84,7 @@ impl KeyringControlLog {
                 && self.invite_join_holds(other)
         });
         if used_first {
-            return Err(KeyringRejection::InviteUsed(invite_id.clone()));
+            return Err(KeyringEventRejection::InviteUsed(invite_id.clone()));
         }
         Ok(())
     }
