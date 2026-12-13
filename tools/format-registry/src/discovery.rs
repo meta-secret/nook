@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::{DiscoveredType, HistoricalPayload, TypeKind};
-use document::{Graph, Link};
+use document::Graph;
 use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
@@ -102,11 +102,6 @@ const ROOTS: &[(&str, &str)] = &[
     ),
 ];
 
-const LEGACY_IDENTITY: &str = "nook_event_log::identity_control::wire::IdentityEventV1";
-const IDENTITY_READER: &str =
-    "nook_event_log::identity_control::wire::storage::StoredIdentityEvent";
-const READER_ATTRIBUTE: &str = r#"#[serde(try_from = "storage::StoredIdentityEvent")]"#;
-
 impl Graph {
     fn current_inventory(&self, root: &Path) -> Result<Vec<DiscoveredType>> {
         self.check_object_version_wire()?;
@@ -143,35 +138,24 @@ impl Graph {
                 && shape.kind == "enum"
                 && !self.versions.contains_key(&path)
                 && !self.frozen_component((start, &path))
-                && !self.identity_adapter(&path)?
             {
                 return Err(err(format!(
                     "unregistered durable enum {path} in payload {start}"
                 )));
             }
-            let mut conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
-            // V1 predates the strict shared reader. Its original writer has no
-            // such conversion. The live V2 descriptor includes the entire reader.
-            if path == LEGACY_IDENTITY
-                && stop_at_versioned
-                && !conversions.remove(&Link::Concrete(IDENTITY_READER.into()))
-            {
-                return Err(err("missing strict identity reader for V1"));
-            }
+            let conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
             for dependency in shape.links.iter().chain(&conversions) {
-                let dependency = match dependency {
-                    Link::Concrete(path) => path,
-                    Link::Nested(name) => {
-                        let family = self.nested_family(name)?;
-                        if !stop_at_versioned {
-                            queue.push(family.current.clone());
-                        }
-                        continue;
+                // Resolve family membership only after every compiler document is loaded.
+                if self.families.contains_key(dependency) {
+                    let family = self.tagged_family(dependency)?;
+                    if !stop_at_versioned {
+                        queue.push(family.current.clone());
                     }
-                };
+                    continue;
+                }
                 if dependency == "nook_app_common::versioned::Current" {
                     return Err(err(format!(
-                        "durable type {start} reaches projected alias {path}; pin its concrete revision"
+                        "durable type {start} reaches projected alias {path}; store the family enum"
                     )));
                 }
                 if stop_at_versioned && self.versions.contains_key(dependency) {
@@ -185,7 +169,6 @@ impl Graph {
                         | "alloc::vec::Vec"
                         | "alloc::collections::btree::map::BTreeMap"
                         | "core::option::Option"
-                        | "semver::Version"
                         | document::OBJECT_VERSION
                 ) {
                     queue.push(dependency.clone());
@@ -203,7 +186,6 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             if graph.shape(&path)?.kind == "enum"
                 && !graph.versions.contains_key(&path)
                 && !graph.frozen_component((start, &path))
-                && !graph.identity_adapter(&path)?
             {
                 return Err(err(format!(
                     "unregistered durable enum {path} reachable from {family} via {start}: implement Versioned and list it in its owning crate"
@@ -240,34 +222,13 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
                 let sh = graph.shape(&dependency)?;
                 let custom = crate::custom::wire(root, archived)
                     .map_err(|e| err(format!("{dependency}: {e}")))?;
-                let reader = crate::custom_events::EvidenceReader::validate(&dependency)
-                    .map_err(|e| err(format!("{dependency}: {e}")))?;
-                if reader {
-                    if !graph.derived_writers.contains(&dependency)
-                        || !graph.deserializers.contains(&dependency)
-                        || !graph.handwritten.contains(&dependency)
-                    {
-                        return Err(err(format!(
-                            "{dependency} requires a derived writer and a strict map reader"
-                        )));
-                    }
-                } else if graph.handwritten.contains(&dependency) && custom.is_none() {
+                if graph.handwritten.contains(&dependency) && custom.is_none() {
                     return Err(err(format!(
                         "handwritten Serde implementation for {dependency} requires an explicit wire adapter"
                     )));
                 }
                 serde_model::check_hooks(archived, &sh.definition)?;
                 let mut value = serde_model::definition(&sh.definition)?;
-                if dependency == LEGACY_IDENTITY {
-                    let attrs = value["attrs"]
-                        .as_array_mut()
-                        .ok_or_else(|| err("missing legacy identity attributes"))?;
-                    let index = attrs
-                        .iter()
-                        .position(|item| item == READER_ATTRIBUTE)
-                        .ok_or_else(|| err("unexpected legacy identity reader"))?;
-                    attrs.remove(index);
-                }
                 graph.archive_references(&mut value)?;
                 if let Some(name) = archived.rsplit("::").next() {
                     value["name"] = name.into();
@@ -314,7 +275,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             .pop()
             .ok_or_else(|| err("missing live payload"))?;
         // A signed ancestor can still reference V1 while a newly written
-        // projection reaches this same identity through Nested<F>.
+        // projection reaches this same identity through a family enum.
         let formats = members
             .iter()
             .filter_map(|&member| families.get(member))
@@ -484,10 +445,7 @@ pub mod versioned {
             Self(core::num::NonZeroU32::new(value).expect("positive version"))
         }
     }
-    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation }
-    pub mod nested {
-        pub struct Nested<F>(F);
-    }
+    pub enum ObjectId { VaultMetaRecord, DeviceMode, VaultName, VaultType, VaultEvent, VaultOperation, StoredVaultYaml }
     pub type Current<T> = <T as VersionFamily>::Current;
     pub trait Versioned: Sized {
         type Family;
@@ -526,7 +484,7 @@ pub mod versioned {
             "[package]\nname='nook-wasm'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nnook-app-common={path='../common'}\nserde={version='1',features=['derive']}",
         )?;
         let source = r#"
-use nook_app_common::versioned::{*,nested::Nested};
+use nook_app_common::versioned::*;
 #[derive(serde::Serialize, serde::Deserialize)] struct ChildV1(String);
 impl Versioned for ChildV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family=ChildVersions; }
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -537,7 +495,7 @@ impl VersionFamily for ChildVersions {
     type Current = ChildV1;
     fn curr(self) -> Current<Self> { let Self::V1(child) = self; child }
 }
-struct ParentV1 { children: Option<Vec<Nested<ChildVersions>>> }
+struct ParentV1 { children: Option<Vec<ChildVersions>>, primary: ChildVersions }
 impl Versioned for ParentV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family=ParentVersions; }
 enum ParentVersions { V1(ParentV1) }
 impl VersionFamily for ParentVersions {
@@ -586,13 +544,15 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
         let after = discover(&upgraded)?;
         let parent = &after[&ObjectId::VaultEvent];
         assert_eq!(&before[&ObjectId::VaultEvent], parent);
-        let field = &parent.wire["definitions"]["nook_wasm::Parent"]["body"]["fields"][0]["ty"];
+        let fields = &parent.wire["definitions"]["nook_wasm::Parent"]["body"]["fields"];
+        let field = &fields[0]["ty"];
         let element = &field["args"]["angle_bracketed"]["args"][0]["type"]["args"]["angle_bracketed"]
             ["args"][0]["type"];
         assert_eq!(
             element,
             &json!({"nested":"vault-name","encoding":"{version:Vn,data}"})
         );
+        assert_eq!(element, &fields[1]["ty"]);
         let child = &after[&ObjectId::VaultName];
         assert_eq!(child.formats, ["project"]);
         assert_eq!(child.version, ObjectVersion::new(2));
@@ -600,6 +560,14 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
         // Declaration order changes neither the child's history nor its parent's descriptor.
         let reversed = upgraded.replace("V1(ChildV1), V2(ChildV2)", "V2(ChildV2), V1(ChildV1)");
         assert_eq!(discover(&reversed)?, after);
+        let roots =
+            discover(&reversed.replace("ObjectId::VaultName", "ObjectId::StoredVaultYaml"))?;
+        let root_payload = &roots[&ObjectId::StoredVaultYaml];
+        assert!(root_payload.historical[0].wire.get("envelope").is_none());
+        assert_eq!(
+            root_payload.wire["envelope"],
+            json!({"tag":"version","content":"data","value":"V2"})
+        );
         // Adjacent declared revisions need not be consecutive integers.
         let sparse = reversed.replace("V2", "V4").replace("new(2)", "new(4)");
         assert_eq!(
@@ -662,13 +630,11 @@ impl Versioned for ChildV2 { const VERSION: ObjectVersion = ObjectVersion::new(2
             assert!(error.to_string().contains(reason), "{reason}: {error}");
         }
         for invalid in [
-            source.replace("Nested<ChildVersions>", "Nested<Foreign>"),
-            source.replace("Nested<ChildVersions>", "Nested<ChildV1>"),
-            source.replace("Nested<ChildVersions>", "Current<ChildVersions>"),
-            source.replace("Nested<ChildVersions>", "ChildV1"),
-            source.replace("Nested<ChildVersions>", "Wrapper")
+            source.replace("Vec<ChildVersions>", "Vec<Current<ChildVersions>>"),
+            source.replace("Vec<ChildVersions>", "Vec<ChildV1>"),
+            source.replace("primary: ChildVersions", "primary: ChildV1"),
+            source.replace("Vec<ChildVersions>", "Vec<Wrapper>")
                 + "\nstruct Wrapper { child: ChildV1 }",
-            source.replace("Nested<ChildVersions>", "ChildVersions"),
             source.replace(r#"tag = "version""#, r#"tag = "revision""#),
             source.replace(r#"content = "data""#, r#"content = "payload""#),
             source.replace(
@@ -744,7 +710,7 @@ impl VersionFamily for UnusedVersions {
     fn curr(self) -> Current<Self> { let Self::V1(value) = self; value }
 }
 pub enum UnregisteredV1 { A }
-pub type Nested = Option<Vec<UnregisteredV1>>;
+pub type Children = Option<Vec<UnregisteredV1>>;
 #[derive(serde::Serialize,serde::Deserialize)] enum OnlyOnWire { Tag }
 #[derive(serde::Serialize,serde::Deserialize)] struct Skipped { #[serde(skip)] hidden:Option<OnlyOnWire> }
 #[derive(serde::Serialize,serde::Deserialize)] struct ReadOnly { #[serde(skip_serializing)] hidden:Option<OnlyOnWire> }
@@ -779,7 +745,7 @@ impl VersionFamily for OtherwiseUnlinkedVersions {
         )?;
         let app = r#"
 use nook_app_common::versioned::*;
-pub struct RootV1(models::Nested);
+pub struct RootV1(models::Children);
 pub enum RootVersions { V1(RootV1) }
 impl Versioned for RootV1 { const VERSION: ObjectVersion = ObjectVersion::new(1); type Family = RootVersions; }
 impl VersionFamily for RootVersions {
@@ -907,7 +873,7 @@ impl VersionFamily for UnregisteredVersions {{
 
         let two = r#"
 use nook_app_common::versioned::*;
-pub struct RootV1(models::Nested);
+pub struct RootV1(models::Children);
 pub struct RootV2(u64);
 pub enum RootVersions { V1(RootV1), V2(RootV2) }
 impl Versioned for RootV1 { type Family = RootVersions; const VERSION: ObjectVersion = ObjectVersion::new(1); }

@@ -3,9 +3,7 @@
 //! unrecognized writer expression requires an explicit new adapter.
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
-use nook_app_common::{ObjectVersion, Versioned};
-use nook_event_log::IdentityEventV2;
-use quote::ToTokens;
+use nook_app_common::ObjectVersion;
 use serde_json::{Value, json};
 use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, visit::Visit};
 
@@ -76,10 +74,6 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         Ok(syn::parse_file(&fs::read_to_string(platform.join(path))?)?)
     };
     match rust_type {
-        "nook_event_log::identity_control::wire::storage::IdentityEnvelopeVersion" => {
-            let source = read("nook-event-log/src/identity_control/wire/storage.rs")?;
-            Ok(Some(EnvelopeWriter::describe(&source)?))
-        }
         "nook_core::vault::vault_generation::VaultGenerationStore" => {
             let stores = read(GENERATION)?;
             let entries = writer(&stores, "VaultGenerationStoreV1", "as_str", "Self")?;
@@ -200,44 +194,6 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             Ok(Some(json!({"acceptedStrings":aliases})))
         }
         _ => crate::custom_events::wire(root, rust_type),
-    }
-}
-
-/// Rustdoc links the Serde conversion to u32. The provider of
-/// that scalar must be the payload's derived revision, never a second literal.
-struct EnvelopeWriter;
-
-impl EnvelopeWriter {
-    fn describe(source: &syn::File) -> Result<Value> {
-        for item in &source.items {
-            let Item::Impl(conversion) = item else {
-                continue;
-            };
-            let Some((_, trait_path, _)) = &conversion.trait_ else {
-                continue;
-            };
-            if trait_path.to_token_stream().to_string() != "From < IdentityEnvelopeVersion >"
-                || conversion.self_ty.to_token_stream().to_string() != "u32"
-            {
-                continue;
-            }
-            let [syn::ImplItem::Fn(method)] = conversion.items.as_slice() else {
-                return Err("expected the envelope revision conversion".into());
-            };
-            match method.block.stmts.as_slice() {
-                [Stmt::Expr(Expr::MethodCall(call), None)]
-                    if call.method == "get"
-                        && call.args.is_empty()
-                        && call.turbofish.is_none()
-                        && call.receiver.to_token_stream().to_string()
-                            == "IdentityEventV2 :: VERSION" =>
-                {
-                    return Ok(json!({"version": IdentityEventV2::VERSION}));
-                }
-                _ => return Err("expected the derived identity envelope revision".into()),
-            }
-        }
-        Err("missing identity envelope writer".into())
     }
 }
 
@@ -551,19 +507,6 @@ mod tests {
                     .is_err()
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn the_envelope_writer_cannot_duplicate_its_revision_as_a_literal() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let source = fs::read_to_string(
-            root.join("nook-app/nook-platform/nook-event-log/src/identity_control/wire/storage.rs"),
-        )?;
-        let derived = EnvelopeWriter::describe(&syn::parse_file(&source)?)?;
-        assert_eq!(derived["version"], json!(IdentityEventV2::VERSION));
-        let duplicate = source.replace("IdentityEventV2::VERSION.get()", "2");
-        assert!(EnvelopeWriter::describe(&syn::parse_file(&duplicate)?).is_err());
         Ok(())
     }
 

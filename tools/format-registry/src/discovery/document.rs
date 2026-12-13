@@ -11,13 +11,7 @@ pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersi
 pub(super) struct Shape {
     pub kind: String,
     pub definition: Value,
-    pub links: BTreeSet<Link>,
-}
-
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Link {
-    Concrete(String),
-    Nested(String),
+    pub links: BTreeSet<String>,
 }
 
 pub(super) struct Declaration {
@@ -47,7 +41,6 @@ pub(super) struct Graph {
     pub families: BTreeMap<String, Family>,
     pub conversions_from: BTreeSet<(String, String)>,
     pub handwritten: BTreeSet<String>,
-    pub derived_writers: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
@@ -67,7 +60,7 @@ impl Graph {
             || definition["body"]["style"] != "tuple"
             || !array(&field["attrs"])?.is_empty()
             || field["ty"] != json!({"path":"core::num::nonzero::NonZeroU32","args":null})
-            || !self.derived_writers.contains(OBJECT_VERSION)
+            || !self.serializers.contains(OBJECT_VERSION)
             || !self.deserializers.contains(OBJECT_VERSION)
             || self.handwritten.contains(OBJECT_VERSION)
         {
@@ -194,8 +187,13 @@ impl Graph {
     pub(super) fn archive_references(&self, ty: &mut Value) -> Result<()> {
         match ty {
             Value::Object(fields) => {
-                if let Some(Value::String(name)) = fields.get_mut("nested") {
-                    let id = self.nested_family(name)?.id;
+                if let Some(Value::String(path)) = fields.get("path")
+                    && self.families.contains_key(path)
+                {
+                    if fields.len() != 2 || fields.get("args") != Some(&Value::Null) {
+                        return Err(err(format!("expected concrete family {path}")));
+                    }
+                    let id = self.tagged_family(path)?.id;
                     *ty = json!({"nested": id.wire_id(), "encoding": "{version:Vn,data}"});
                     return Ok(());
                 }
@@ -239,23 +237,10 @@ impl Doc<'_> {
             .collect::<Result<Vec<_>>>()?
             .join("::"))
     }
-    fn ty(&self, ty: &Value, links: &mut BTreeSet<Link>) -> Result<Value> {
+    fn ty(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
         if let Some(reference) = ty.get("resolved_path") {
             let path = self.path(&reference["id"])?;
-            if path == "nook_app_common::versioned::nested::Nested" {
-                let args = &reference["args"]["angle_bracketed"];
-                let [family] = array(&args["args"])?.as_slice() else {
-                    return Err(err("Nested requires exactly one concrete family"));
-                };
-                let family = &family["type"]["resolved_path"];
-                if !family["args"].is_null() || !array(&args["constraints"])?.is_empty() {
-                    return Err(err("Nested requires a concrete family"));
-                }
-                let name = self.path(&family["id"])?;
-                links.insert(Link::Nested(name.clone()));
-                return Ok(json!({"nested": name}));
-            }
-            links.insert(Link::Concrete(path.clone()));
+            links.insert(path.clone());
             return Ok(json!({"path":path,"args":self.ty(&reference["args"],links)?}));
         }
         match ty {
@@ -277,7 +262,7 @@ impl Doc<'_> {
             other => Ok(other.clone()),
         }
     }
-    fn fields(&self, kind: &Value, links: &mut BTreeSet<Link>) -> Result<Value> {
+    fn fields(&self, kind: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
         if matches!(kind.as_str(), Some("unit" | "plain")) {
             return Ok(json!({"style":"unit","fields":[]}));
         }
@@ -415,8 +400,6 @@ impl Doc<'_> {
                     .any(|v| v == "automatically_derived")
                 {
                     graph.handwritten.insert(owner);
-                } else if path == "serde_core::ser::Serialize" {
-                    graph.derived_writers.insert(owner);
                 }
             }
             return Ok(());
