@@ -109,10 +109,10 @@ keys to a database, even temporarily. Require a PRF-capable passkey
 for all new or changed app-key protection, including extension setup,
 recovery rewrapping, import and restore. A PIN can unlock an existing
 PIN record. A missing PRF result must stop new protection.
-The app key opens its sealed Ed25519
-signer and authorized vault key envelopes. Public keys, identifiers
-and protocol metadata can remain readable. A listed vault or cached
-signer alone cannot authorize activation. See the
+The app key opens its sealed Ed25519 seed and authorized vault key
+envelopes. Public keys, identifiers and protocol metadata can remain
+readable. Neither a vault listing nor a cached signing public key
+authorizes activation. See the
 [local signer rules](../../../../nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 
 Persisted IndexedDB state contains encrypted records, wrapped identities,

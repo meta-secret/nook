@@ -134,10 +134,10 @@ defines what the picker can disclose before and after a passkey check.
   - Reject entries without a sealed signing seed. Never write a plaintext
     private key, signing seed or vault key to IndexedDB.
   - Require the unlocked app's protected signer before activating a
-    session, including one opened from a vault listing. Recheck the
-    keyring when signing. If protection disappears or membership no
-    longer matches, clear cached signer state and stop. Never fall back to
-    an in-memory signer or the legacy `signing_seed` row.
+    session, including one opened from a vault listing. Cache only the
+    signing public key. Reopen the sealed signer for each signature.
+    If protection disappears or membership no longer matches, clear
+    the cached public key and stop.
   - Store descriptive dashboard data in a separately versioned access profile.
   - Key each access profile by its local app ID.
   - Missing descriptive data must not prevent app-key unlock.
@@ -188,6 +188,10 @@ defines what the picker can disclose before and after a passkey check.
   - Treat missing signing keys from older records as unavailable, not inferred.
   - Require a verified signing key for every member in new Simple-vault genesis.
   - Require every stored event's computed ID to match its index and row key.
+  - Check the envelope structure of declared protected fields before
+    storing signed events. This check cannot sanitize arbitrary extra
+    metadata or prove the intended recipient. Opening the envelope
+    authenticates its encrypted contents.
   - Validate the event index before writing a new event row.
   - Attach an arriving vault grant to the identity that already owns the
     authorized app key instead of synthesizing duplicate identity ownership.
@@ -328,6 +332,8 @@ Current dashboard requirements:
   - Opening or cancelling the widget is non-persistent and must not advance the
     cross-tab storage generation.
   - The widget creates a distinct passkey-protected app key.
+  - When a pending join reserves a PIN-protected app key, keep that key
+    for the request and register a separate passkey for the new identity.
   - Pending Simple or Sentinel vault creation, or unfinished recovery cleanup,
     blocks identity creation and activation until that transition finishes.
   - Cancelling or failing protection leaves the prior unlocked web and Rust
