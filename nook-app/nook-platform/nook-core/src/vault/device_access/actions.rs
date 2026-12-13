@@ -87,20 +87,20 @@ impl DeviceAccessProfileV1 {
     #[must_use]
     pub fn decode(raw: &str) -> DeviceAccessProfileDecodeResult {
         let Ok(envelope) = serde_json::from_str::<DeviceAccessProfileVersionEnvelope>(raw) else {
-            return DeviceAccessProfileDecodeResult::RecoverableDefault;
+            return DeviceAccessProfileDecodeResult::Invalid;
         };
         if envelope.version > DeviceAccessProfileVersions::CURRENT {
             return DeviceAccessProfileDecodeResult::FutureVersion;
         }
         let Ok(stored) = serde_json::from_str(raw) else {
-            return DeviceAccessProfileDecodeResult::RecoverableDefault;
+            return DeviceAccessProfileDecodeResult::Invalid;
         };
         let profile = DeviceAccessProfileVersions::V1(stored).curr();
         match &profile.credential {
             DeviceCredentialProfile::Passkey(passkey)
                 if passkey.credential_fingerprint.trim().is_empty() =>
             {
-                DeviceAccessProfileDecodeResult::RecoverableDefault
+                DeviceAccessProfileDecodeResult::Invalid
             }
             DeviceCredentialProfile::Unrecorded | DeviceCredentialProfile::Passkey(_) => {
                 DeviceAccessProfileDecodeResult::Current(Box::new(profile))

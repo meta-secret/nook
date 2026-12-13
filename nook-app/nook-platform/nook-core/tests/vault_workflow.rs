@@ -157,7 +157,8 @@ fn incremental_add_secret_matches_full_reencrypt() -> anyhow::Result<()> {
     let db = sample_db();
     let mut armored = armored_cache_from_db(&db, &crypto)?;
 
-    let label = SecretId::parse("  secret_SMypl8K0w9Y  ")?;
+    assert!(SecretId::parse("  secret_SMypl8K0w9Y  ").is_err());
+    let label = SecretId::parse("secret_SMypl8K0w9Y")?;
     SecretValue::validate_secret_data("generated-secret")?;
     armored.insert(
         label.clone(),

@@ -50,7 +50,7 @@ impl SimpleGenesisOperationsInput<'_> {
                 .auth_record(&self.keys.secrets_key, &self.keys.members_key)?;
             let envelopes = nook_core::AuthEnvelopes::parse(auth_record.value.as_str())?;
             return Ok(vec![VaultOperation::JoinApproved {
-                device_id: self.identity.device_id().clone(),
+                device_id: self.identity.app_id().clone(),
                 encryption_public_key: self.identity.public_key(),
                 signing_public_key: self.signing_public_key.clone(),
                 label: MemberLabel::from_trusted("genesis".to_owned()),
@@ -61,7 +61,7 @@ impl SimpleGenesisOperationsInput<'_> {
         NookDatabase::set_identity_member_signing_public_key(
             IdentityDbSetIdentityMemberSigningPublicKey {
                 identity_id: &pending.identity_id,
-                app_id: self.identity.device_id(),
+                app_id: self.identity.app_id(),
                 signing_public_key: self.signing_public_key,
             },
         )
@@ -75,7 +75,7 @@ impl SimpleGenesisOperationsInput<'_> {
         nook_core::SimpleIdentityGenesisOperationsInput {
             identity: &identity_record,
             keys: self.keys,
-            current_app_id: self.identity.device_id(),
+            current_app_id: self.identity.app_id(),
             current_signing_public_key: self.signing_public_key,
             created_at: self.created_at.as_str(),
         }
@@ -269,7 +269,7 @@ impl NookVaultManager {
                 }
                 VaultType::Sentinel => {
                     operations.push(VaultOperation::SentinelParticipantEnrolled {
-                        device_id: identity.device_id().clone(),
+                        device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: signing_public_key.clone(),
                         label: MemberLabel::from_trusted("genesis".to_owned()),
@@ -454,11 +454,12 @@ impl NookVaultManager {
     pub(in crate::manager) async fn sync_event_log_from_storage(
         &mut self,
     ) -> Result<bool, NookError> {
-        if !self.ensure_event_log_mode().await? {
-            return Ok(false);
-        }
         let before = self.event_log.heads.clone();
         self.pull_for_publication().await?.finish(self).await?;
+        if self.vault.store_id.is_empty() {
+            return Ok(false);
+        }
+        self.ensure_event_log_ready().await?;
         let changed = self.event_log.heads != before;
         if changed
             && (self.vault.crypto.is_unlocked()
@@ -499,7 +500,7 @@ mod tests {
             RemoteEventRead::Unavailable
         );
         manager.flush_event_outbox().await?;
-        assert!(!manager.sync_event_log_from_storage().await?);
+        assert!(manager.sync_event_log_from_storage().await.is_err());
         Ok(())
     }
 

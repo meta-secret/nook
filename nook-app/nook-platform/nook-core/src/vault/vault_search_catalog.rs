@@ -513,7 +513,7 @@ mod tests {
 
     fn login_item(index: usize, username: &str) -> SecretListItem {
         SecretRecord {
-            id: SecretId::from_vault_record(&format!("secret_catalog{index:05}")),
+            id: SecretId::from_vault_record(&format!("secret_catalo{index:05}")),
             secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: format!("https://site-{index}.example.com"),
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(usize::from(page.total), 1);
         assert_eq!(
             page.records.first().map(|record| &record.id),
-            Some(&SecretId::from_vault_record("secret_catalog09876"))
+            Some(&SecretId::from_vault_record("secret_catalo09876"))
         );
         Ok(())
     }
@@ -628,7 +628,7 @@ mod tests {
         let mut secrets = HashMap::new();
         for index in 0..3 {
             let record = SecretRecord {
-                id: SecretId::from_vault_record(&format!("secret_reconcile{index}")),
+                id: SecretId::from_vault_record(&format!("secret_reconcile{index:02}")),
                 secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
                     website_url: format!("https://{index}.example.com"),
@@ -657,7 +657,7 @@ mod tests {
             SecretSearchCatalogReconcile::default()
         );
 
-        let changed_id = SecretId::from_vault_record("secret_reconcile1");
+        let changed_id = SecretId::from_vault_record("secret_reconcile01");
         let changed = SecretValue::Login(LoginSecret {
             website_url: "https://changed.example.com".to_owned(),
             username: "changed-user".to_owned(),
@@ -711,7 +711,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let record = SecretRecord {
-            id: SecretId::from_vault_record("secret_integrity1"),
+            id: SecretId::from_vault_record("secret_integrity10"),
             secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: "https://trusted.example.com".to_owned(),
@@ -765,8 +765,8 @@ mod tests {
     fn imported_rows_reuse_only_live_ciphertexts_with_verified_metadata() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
-        let id = SecretId::from_vault_record("secret_imported");
-        let removed_id = SecretId::from_vault_record("secret_removed");
+        let id = SecretId::from_vault_record("secret_imported000");
+        let removed_id = SecretId::from_vault_record("secret_removed0000");
         let imported = SecretValue::Login(LoginSecret {
             website_url: "https://imported.example.com".to_owned(),
             username: "imported-user".to_owned(),
@@ -823,7 +823,7 @@ mod tests {
         );
         let mut restored = SecretSearchCatalog::default();
         restored.restore_bucket_json(bucket, json)?;
-        let other_id = SecretId::from_vault_record("secret_missing");
+        let other_id = SecretId::from_vault_record("secret_missing0000");
         let new_ciphertext = crypto.encrypt_value(imported.to_yaml()?)?;
         let payload = StoredRecordPayload::from_age_armored(new_ciphertext);
         live.insert(id.clone(), (SecretType::Login, payload.clone()));

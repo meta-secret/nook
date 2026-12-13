@@ -386,7 +386,7 @@ mod browser_tests {
         let [(_, genesis)] = events.as_slice() else {
             anyhow::bail!("expected a single genesis");
         };
-        let nook_core::IdentityProvenance::Recorded { origin, rp_id, .. } = genesis.provenance()?
+        let nook_core::IdentityProvenance::Recorded { origin, rp_id, .. } = genesis.provenance()
         else {
             anyhow::bail!("expected a website origin");
         };

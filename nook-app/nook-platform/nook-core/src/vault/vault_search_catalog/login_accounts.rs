@@ -125,7 +125,7 @@ mod tests {
 
         fn vk_login() -> anyhow::Result<Self> {
             Self::new()?.with_item(SecretListItem {
-                id: SecretId::from_vault_record("secret_vk_login"),
+                id: SecretId::from_vault_record("secret_vk_login000"),
                 data: SecretListItemData::Login {
                     website_url: "https://vk.ru/login".to_owned(),
                     username: "vk-account".to_owned(),
@@ -225,7 +225,7 @@ mod tests {
         };
         assert_eq!(
             account.secret_id,
-            SecretId::from_vault_record("secret_vk_login")
+            SecretId::from_vault_record("secret_vk_login000")
         );
         assert_eq!(String::from(account.username.clone()), "vk-account");
         assert_eq!(
@@ -263,7 +263,7 @@ mod tests {
         let mut fixture = LoginCatalogFixture::new()?;
         for index in 0..1_300 {
             fixture = fixture.with_item(SecretListItem {
-                id: SecretId::from_vault_record(&format!("secret_listing{index:05}")),
+                id: SecretId::from_vault_record(&format!("secret_listin{index:05}")),
                 data: SecretListItemData::Login {
                     website_url: format!("https://site-{index}.example/login"),
                     username: format!("account-{index}"),
@@ -281,7 +281,7 @@ mod tests {
                 .ok_or_else(|| anyhow::anyhow!("missing account"))?;
             assert_eq!(
                 account.secret_id,
-                SecretId::from_vault_record("secret_listing00987")
+                SecretId::from_vault_record("secret_listin00987")
             );
             assert_eq!(String::from(account.username.clone()), "account-987");
         }
@@ -292,14 +292,14 @@ mod tests {
     fn catalog_listing_preserves_domain_labels_and_type_boundary() -> anyhow::Result<()> {
         let fixture = LoginCatalogFixture::new()?
             .with_item(SecretListItem {
-                id: SecretId::from_vault_record("secret_microsoft"),
+                id: SecretId::from_vault_record("secret_microsoft00"),
                 data: SecretListItemData::Login {
                     website_url: "https://www.microsoft.com/login".to_owned(),
                     username: "work-account".to_owned(),
                 },
             })?
             .with_item(SecretListItem {
-                id: SecretId::from_vault_record("secret_note"),
+                id: SecretId::from_vault_record("secret_note0000000"),
                 data: SecretListItemData::SecureNote {
                     title: "microsoft.com".to_owned(),
                 },

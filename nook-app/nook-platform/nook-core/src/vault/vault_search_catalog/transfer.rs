@@ -2,11 +2,10 @@
 
 use crate::errors::{SessionError, VaultError, VaultResult};
 use crate::{
-    AgeArmoredCiphertext, CanonicalEventBodyBytes, DeviceId, DeviceSigningPublicKey,
-    Ed25519Signature, EpochCheckpoint, EventGraph, EventGraphDeviceAccess,
-    EventGraphDeviceAccessRequest, EventId, EventLookup, ObservedHeads,
-    SECRET_SEARCH_CATALOG_BUCKET_COUNT, SecretSearchCatalogBucket, SigningIdentity, StoreId,
-    VaultCrypto, VaultOperation,
+    AgeArmoredCiphertext, AppId, CanonicalEventBodyBytes, DeviceSigningPublicKey, Ed25519Signature,
+    EpochCheckpoint, EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventId,
+    EventLookup, ObservedHeads, SECRET_SEARCH_CATALOG_BUCKET_COUNT, SecretSearchCatalogBucket,
+    SigningIdentity, StoreId, VaultCrypto, VaultOperation,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -36,7 +35,7 @@ pub struct SearchCatalogHintContext<'a> {
 
 pub struct SearchCatalogHintSignRequest<'a> {
     pub context: SearchCatalogHintContext<'a>,
-    pub issuer: &'a DeviceId,
+    pub issuer: &'a AppId,
     pub signer: &'a SigningIdentity,
     pub buckets: Vec<EncryptedSearchCatalogBucket>,
 }
@@ -89,7 +88,7 @@ struct SearchCatalogHintBody {
     store_id: StoreId,
     heads: Vec<EventId>,
     epoch: SearchCatalogHintEpoch,
-    issuer: DeviceId,
+    issuer: AppId,
     buckets: Vec<EncryptedSearchCatalogBucket>,
 }
 
@@ -320,14 +319,14 @@ impl SignedSearchCatalogHint {
 mod tests {
     use super::*;
     use crate::{
-        AuthEnvelopes, DeviceIdentity, EventGraphInsert, EventGraphRejection, IsoTimestamp,
-        MemberLabel, Sha256Hex, VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
-        VaultKeys, VaultOperation,
+        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, IsoTimestamp, MemberLabel,
+        Sha256Hex, VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        VaultOperation,
     };
 
     struct CatalogPublisher {
         store_id: StoreId,
-        identity: DeviceIdentity,
+        identity: AppKey,
         signing: SigningIdentity,
         keys: VaultKeys,
     }
@@ -342,7 +341,7 @@ mod tests {
             let (signing, _) = SigningIdentity::generate()?;
             Ok(Self {
                 store_id: StoreId::generate()?,
-                identity: DeviceIdentity::generate()?,
+                identity: AppKey::generate()?,
                 signing,
                 keys: VaultKeys::generate()?,
             })
@@ -387,7 +386,7 @@ mod tests {
                         secrets: Vec::new(),
                     },
                     VaultOperation::JoinApproved {
-                        device_id: self.identity.device_id().clone(),
+                        device_id: self.identity.app_id().clone(),
                         encryption_public_key: self.identity.public_key(),
                         signing_public_key: self.signing.public_key(),
                         label: MemberLabel::from_trusted("Owner".to_owned()),
@@ -411,7 +410,7 @@ mod tests {
                 .auth_record(&self.keys.secrets_key, &self.keys.members_key)?;
             let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
             Ok(VaultOperation::JoinApproved {
-                device_id: recipient.identity.device_id().clone(),
+                device_id: recipient.identity.app_id().clone(),
                 encryption_public_key: recipient.identity.public_key(),
                 signing_public_key: recipient.signing.public_key(),
                 label: MemberLabel::from_trusted("Paired extension".to_owned()),
@@ -432,7 +431,7 @@ mod tests {
             Ok(SignedSearchCatalogHint::sign(
                 SearchCatalogHintSignRequest {
                     context: self.context(graph),
-                    issuer: self.identity.device_id(),
+                    issuer: self.identity.app_id(),
                     signer: &self.signing,
                     buckets: vec![self.bucket(19)?, self.bucket(2)?],
                 },
@@ -491,7 +490,7 @@ mod tests {
         assert!(
             SignedSearchCatalogHint::sign(SearchCatalogHintSignRequest {
                 context: publisher.context(&graph),
-                issuer: publisher.identity.device_id(),
+                issuer: publisher.identity.app_id(),
                 signer: &stranger,
                 buckets: vec![publisher.bucket(2)?],
             })
@@ -528,7 +527,7 @@ mod tests {
             assert!(
                 SignedSearchCatalogHint::sign(SearchCatalogHintSignRequest {
                     context: publisher.context(&graph),
-                    issuer: publisher.identity.device_id(),
+                    issuer: publisher.identity.app_id(),
                     signer: &publisher.signing,
                     buckets,
                 })
@@ -546,7 +545,7 @@ mod tests {
         let recipient_key = recipient.identity.public_key();
         let recipient_signer = recipient.signing.public_key();
         let recipient_grant = EventGraphDeviceAccessRequest {
-            expected_device_id: recipient.identity.device_id(),
+            expected_device_id: recipient.identity.app_id(),
             expected_public_key: &recipient_key,
             expected_signing_public_key: &recipient_signer,
         };
@@ -586,7 +585,7 @@ mod tests {
                 },
                 event_ids: &shipment_ids,
                 recipient: &EventGraphDeviceAccessRequest {
-                    expected_device_id: publisher.identity.device_id(),
+                    expected_device_id: publisher.identity.app_id(),
                     expected_public_key: &publisher.identity.public_key(),
                     expected_signing_public_key: &publisher.signing.public_key(),
                 },
@@ -633,7 +632,7 @@ mod tests {
                 },
                 event_ids: &shipment_ids,
                 recipient: &EventGraphDeviceAccessRequest {
-                    expected_device_id: recipient.identity.device_id(),
+                    expected_device_id: recipient.identity.app_id(),
                     expected_public_key: &recipient.identity.public_key(),
                     expected_signing_public_key: &recipient.signing.public_key(),
                 },
@@ -652,7 +651,7 @@ mod tests {
             .identity
             .auth_record(&owner.keys.secrets_key, &owner.keys.members_key)?;
         let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
-        let device_id = member.identity.device_id();
+        let device_id = member.identity.app_id();
         let graph = owner.append(CatalogPublisherAppend {
             graph,
             operations: vec![VaultOperation::JoinApproved {

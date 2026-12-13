@@ -20,7 +20,7 @@ use std::{error, fmt};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::errors::ValidationError;
-use crate::{DeviceId, IsoTimestamp, StoreId};
+use crate::{AppId, IsoTimestamp, StoreId};
 
 mod app_protection_association;
 pub use app_protection_association::*;
@@ -133,57 +133,21 @@ pub enum DeviceAccessIdentityState {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(from = "PasskeyAccessProfileWire")]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeyAccessProfile {
-    #[serde(default)]
     pub credential_fingerprint: String,
-    #[serde(default)]
     pub nook_name: String,
-    #[serde(default)]
     pub provider_label: String,
-    #[serde(default)]
     pub created_at: PasskeyCreatedAtEvidence,
-    #[serde(default)]
     pub last_used_at: PasskeyLastUsedAtEvidence,
-    #[serde(default)]
     pub observation: PasskeyBrowserObservation,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PasskeyAccessProfileWire {
-    #[serde(default)]
-    credential_fingerprint: String,
-    #[serde(default)]
-    nook_name: String,
-    #[serde(default)]
-    provider_label: String,
-    #[serde(default)]
-    created_at: passkey_observation::PasskeyCreatedAtEvidenceWire,
-    #[serde(default)]
-    last_used_at: passkey_observation::PasskeyLastUsedAtEvidenceWire,
-    #[serde(default)]
-    observation: PasskeyBrowserObservation,
-}
-impl From<PasskeyAccessProfileWire> for PasskeyAccessProfile {
-    fn from(wire: PasskeyAccessProfileWire) -> Self {
-        Self {
-            credential_fingerprint: wire.credential_fingerprint,
-            nook_name: wire.nook_name,
-            provider_label: wire.provider_label,
-            created_at: wire.created_at.into(),
-            last_used_at: wire.last_used_at.into(),
-            observation: wire.observation,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(try_from = "VerifiedVaultAccessWire")]
 #[serde(rename_all = "camelCase")]
 pub struct VerifiedVaultAccess {
-    pub device_id: DeviceId,
+    pub device_id: AppId,
     pub store_id: StoreId,
     pub verified_at: IsoTimestamp,
 }
@@ -199,7 +163,7 @@ impl TryFrom<VerifiedVaultAccessWire> for VerifiedVaultAccess {
     type Error = ValidationError;
     fn try_from(wire: VerifiedVaultAccessWire) -> Result<Self, Self::Error> {
         Ok(Self {
-            device_id: DeviceId::parse(&wire.device_id)?,
+            device_id: AppId::parse(&wire.device_id)?,
             store_id: StoreId::parse(&wire.store_id)?,
             verified_at: wire.verified_at,
         })
@@ -207,7 +171,7 @@ impl TryFrom<VerifiedVaultAccessWire> for VerifiedVaultAccess {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeviceAccessProfileV1 {
     pub version: DeviceAccessProfileVersion,
     #[serde(
@@ -216,7 +180,6 @@ pub struct DeviceAccessProfileV1 {
         skip_serializing_if = "DeviceCredentialProfile::is_unrecorded"
     )]
     pub credential: DeviceCredentialProfile,
-    #[serde(default)]
     pub verified_vaults: Vec<VerifiedVaultAccess>,
 }
 
@@ -250,7 +213,7 @@ impl VersionFamily for DeviceAccessProfileVersions {
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeviceAccessProfileDecodeResult {
     Current(Box<DeviceAccessProfile>),
-    RecoverableDefault,
+    Invalid,
     FutureVersion,
 }
 
@@ -406,7 +369,7 @@ impl DeviceAccessProfileV1 {
     #[must_use]
     pub fn record_verified_vault_access(
         mut self,
-        device_id: &DeviceId,
+        device_id: &AppId,
         store_id: &StoreId,
         now: IsoTimestamp,
     ) -> Self {
@@ -425,10 +388,9 @@ impl DeviceAccessProfileV1 {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, DeviceIdentity, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-        IdentityDirectory, IdentityRecord, IdentitySelection, MemberLabelState,
-        PasskeyDeviceProtectionMode, PasskeyProtectionInput, PasskeyRecordMetadata, StoreId,
-        WrappedDeviceIdentity,
+        AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, IdentityDirectory,
+        IdentityRecord, IdentitySelection, MemberLabelState, PasskeyDeviceProtectionMode,
+        PasskeyProtectionInput, PasskeyRecordMetadata, StoreId, WrappedDeviceIdentity,
     };
 
     #[test]
@@ -558,7 +520,7 @@ mod tests {
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
         })?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let wrapped_credential = crate::WebAuthnCredentialId::try_from(vec![8; 32])?;
         let wrapped_output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
         let anti_hacker = DeviceIdentityProtection::new(&identity.secret_string()).with_passkey(
@@ -623,7 +585,11 @@ mod tests {
         let decoded: DeviceAccessProfile = serde_json::from_str(&serialized)?;
 
         assert_eq!(serialized, r#"{"version":1,"verifiedVaults":[]}"#);
-        assert!(serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":2}"#).is_err());
+        assert!(
+            serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":2,"verifiedVaults":[]}"#)
+                .is_err()
+        );
+        assert!(serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":1}"#).is_err());
         assert!(decoded.version.is_current());
         assert_eq!(
             DeviceAccessProfile::decode(&serialized),
@@ -631,7 +597,7 @@ mod tests {
         );
         assert_eq!(
             DeviceAccessProfile::decode(r#"{"version":0,"verifiedVaults":[]}"#),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(r#"{"version":999,"verifiedVaults":[]}"#),
@@ -639,19 +605,19 @@ mod tests {
         );
         assert_eq!(
             DeviceAccessProfile::decode("not-json"),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert!(matches!(
             DeviceAccessProfile::decode(
@@ -663,13 +629,13 @@ mod tests {
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"0123456789abcdef","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         assert_eq!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"passkey":{"providerLabel":"stale provider"},"verifiedVaults":[]}"#,
             ),
-            DeviceAccessProfileDecodeResult::RecoverableDefault
+            DeviceAccessProfileDecodeResult::Invalid
         );
         Ok(())
     }
@@ -824,7 +790,6 @@ mod tests {
             aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
             browser: PasskeyObservedBrowser::Safari,
             platform: PasskeyObservedPlatform::MacOs,
-            legacy_client_environment: DiscardedClientEnvironment,
         }
     }
 
@@ -927,8 +892,8 @@ mod tests {
     #[test]
     fn verified_access_refreshes_only_the_matching_device_and_vault_pair() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
-        let device_a = DeviceId::parse("0123456789abcdef")?;
-        let device_b = DeviceId::parse("fedcba9876543210")?;
+        let device_a = AppId::parse("0123456789abcdef")?;
+        let device_b = AppId::parse("fedcba9876543210")?;
         let store_id = StoreId::parse("store_testtoken11")?;
         profile = profile.record_verified_vault_access(
             &device_a,

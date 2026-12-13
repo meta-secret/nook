@@ -7,7 +7,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::DeviceId;
+use crate::AppId;
 
 /// A device id shortened for a passkey's display name.
 pub struct PasskeyDeviceHint;
@@ -16,7 +16,7 @@ impl PasskeyDeviceHint {
     /// The device id's start and end around an ellipsis; a short id stays
     /// whole.
     #[must_use]
-    pub fn of(device_id: &DeviceId) -> String {
+    pub fn of(device_id: &AppId) -> String {
         const PREFIX_LEN: usize = 6;
         const SUFFIX_LEN: usize = 4;
 
@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn a_device_id_keeps_its_ends_around_an_ellipsis() -> anyhow::Result<()> {
         assert_eq!(
-            PasskeyDeviceHint::of(&DeviceId::parse("0123456789abcdef")?),
+            PasskeyDeviceHint::of(&AppId::parse("0123456789abcdef")?),
             "012345...cdef"
         );
         Ok(())

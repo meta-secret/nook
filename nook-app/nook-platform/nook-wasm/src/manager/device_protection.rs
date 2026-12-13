@@ -21,7 +21,7 @@ use crate::storage::device_access::PasskeyCreationCeremony;
 use crate::{DeviceProtectionDeviceModeState, NookDeviceAccessSnapshotRequest};
 use crate::{NookError, NookPasskeySetup, NookPasskeyUnlockOptions};
 use nook_core::{
-    AppId, DeviceIdentity, DeviceKeyProtectionSetup, DeviceMode, DeviceProtectionStatus,
+    AppId, AppKey, DeviceKeyProtectionSetup, DeviceMode, DeviceProtectionStatus,
     PasskeyDeviceProtectionMode, PasskeyRecoveryRequest, PasskeyRegistration,
     PasskeyRegistrationInput, PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
     WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
@@ -83,7 +83,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn lock_clears_session_keys_so_access_can_project_a_locked_identity() -> Result<(), NookError> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.device.ceremony_rp = nook_core::CreationRpId::Observed(
@@ -563,7 +563,7 @@ impl NookVaultManager {
             stored_device_id: stored_device_id.as_str(),
             prf_output: &typed_prf_output,
         })?;
-        let app_key = DeviceIdentity::from_secret_str(&secret)?;
+        let app_key = AppKey::from_secret_str(&secret)?;
         self.adopt_unlocked_local_identity(app_key, &record).await
     }
 

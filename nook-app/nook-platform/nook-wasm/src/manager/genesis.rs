@@ -14,11 +14,10 @@ use nook_core::{SymmetricKey, VaultMetaState, VaultType};
 impl NookVaultManager {
     /// Create vault keys through a first-class Identity (fail closed without members).
     ///
-    /// Identity owns the DEK envelopes. Vault genesis still writes `auth:` rows so
-    /// legacy unlock paths keep working during the extract.
+    /// The identity owns the DEK envelopes and genesis records the approved recipients.
     pub(in crate::manager) async fn initialize_genesis_vault_with_identity(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<identity_record::PendingSimpleGenesis, NookError> {
         // The vault's own name is set only after it connects.
         let label = match &self.vault.vault_name {
@@ -73,7 +72,7 @@ impl NookVaultManager {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(in crate::manager) fn initialize_genesis_vault(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<(), NookError> {
         let keys = nook_core::VaultKeys::generate()?;
         self.apply_genesis_vault_keys(identity, &keys)
@@ -81,7 +80,7 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn apply_genesis_vault_keys(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
         keys: &nook_core::VaultKeys,
     ) -> Result<(), NookError> {
         self.prepare_genesis_vault_keys(keys)?;
@@ -144,7 +143,6 @@ impl NookVaultManager {
             self.bootstrap_event_log_genesis().await?;
         }
         self.persist_projection_cache().await?;
-        self.purge_legacy_plaintext_search_catalog().await?;
         drop(self.status.tx.send("READY".to_owned()));
         Ok(())
     }

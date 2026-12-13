@@ -107,7 +107,7 @@ impl S3HeadNamespace<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DeviceId, IdentityId, PlacedNamespace, S3Connection};
+    use crate::{AppId, IdentityId, PlacedNamespace, S3Connection};
     use http::StatusCode;
 
     #[test]
@@ -119,8 +119,8 @@ mod tests {
             connection: &connection,
             placed: &placed,
         };
-        let known = DeviceId::parse("0123456789abcdef")?;
-        let unknown = DeviceId::parse("fedcba9876543210")?;
+        let known = AppId::parse("0123456789abcdef")?;
+        let unknown = AppId::parse("fedcba9876543210")?;
         let mut full = scope.pages().inventory;
         let publisher = scope.publisher(&full, &known)?.address.publisher;
         full.validators

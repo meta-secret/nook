@@ -86,7 +86,7 @@ pub struct CreatorDeviceRequest<'a> {
     pub app_key: &'a AppKey,
 }
 
-/// Unavailable for historical events and for apps added after the event.
+/// Unavailable when the platform was unrecorded or the app joined after the event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state")]
 pub enum CreatorDevice {
@@ -194,7 +194,7 @@ mod tests {
 
         fn open(&self, event: &IdentityEvent) -> anyhow::Result<CreatorDevice> {
             Ok(CreatorDevice::open(CreatorDeviceRequest {
-                provenance: event.provenance()?,
+                provenance: event.provenance(),
                 app_key: &self.key,
             }))
         }
@@ -308,7 +308,7 @@ mod tests {
         }
         assert_eq!(
             CreatorDevice::open(CreatorDeviceRequest {
-                provenance: parsed.provenance()?,
+                provenance: parsed.provenance(),
                 app_key: recovery.app_key()
             }),
             CreatorDevice::Unavailable

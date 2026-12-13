@@ -7,9 +7,8 @@
 )]
 
 use crate::{
-    DeviceIdentity, DeviceSigningPublicKey, MultiDeviceError, SentinelUnlockPolicy,
-    SentinelUnlockRequest, SentinelUnlockResponse, SentinelUnlockSession, SigningIdentity, StoreId,
-    StoredSecretRecord,
+    AppKey, DeviceSigningPublicKey, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockRequest,
+    SentinelUnlockResponse, SentinelUnlockSession, SigningIdentity, StoreId, StoredSecretRecord,
 };
 
 /// Sentinel signing operations for the event-log-owned identity.
@@ -19,14 +18,14 @@ pub trait SentinelUnlockSigning {
         store_id: StoreId,
         policy: SentinelUnlockPolicy,
         records: &[StoredSecretRecord],
-        requester_identity: &DeviceIdentity,
+        requester_identity: &AppKey,
     ) -> Result<SentinelUnlockSession, MultiDeviceError>;
 
     fn respond_to_sentinel_unlock_request(
         &self,
         request: SentinelUnlockRequest,
         records: &[StoredSecretRecord],
-        identity: &DeviceIdentity,
+        identity: &AppKey,
         authorized_requester_signing_key: &DeviceSigningPublicKey,
     ) -> Result<SentinelUnlockResponse, MultiDeviceError>;
 }
@@ -37,7 +36,7 @@ impl SentinelUnlockSigning for SigningIdentity {
         store_id: StoreId,
         policy: SentinelUnlockPolicy,
         records: &[StoredSecretRecord],
-        requester_identity: &DeviceIdentity,
+        requester_identity: &AppKey,
     ) -> Result<SentinelUnlockSession, MultiDeviceError> {
         SentinelUnlockSession::start(
             store_id,
@@ -52,7 +51,7 @@ impl SentinelUnlockSigning for SigningIdentity {
         &self,
         request: SentinelUnlockRequest,
         records: &[StoredSecretRecord],
-        identity: &DeviceIdentity,
+        identity: &AppKey,
         authorized_requester_signing_key: &DeviceSigningPublicKey,
     ) -> Result<SentinelUnlockResponse, MultiDeviceError> {
         request.check(authorized_requester_signing_key)?.respond(

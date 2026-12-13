@@ -26,7 +26,7 @@ use super::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3RequestFailure, S3RequestSigner, S3Response,
     S3SigningError,
 };
-use crate::{DeviceId, EventId, EventLogLocation, PlacedNamespace, S3Connection, StoreId};
+use crate::{AppId, EventId, EventLogLocation, PlacedNamespace, S3Connection, StoreId};
 const MAX_LIST_BYTES: usize = 1024 * 1024;
 const MAX_MARKER_BYTES: usize = 4096;
 
@@ -283,7 +283,7 @@ impl S3HeadNamespace<'_> {
     pub fn publisher(
         self,
         current: &S3PublisherHeads,
-        device: &DeviceId,
+        device: &AppId,
     ) -> Result<S3HeadMarker, S3RequestFailure> {
         if !self.matches_scope(current) {
             return Err(S3RequestFailure::MalformedResponse);
@@ -701,7 +701,7 @@ mod tests {
     struct Fixture {
         connection: S3Connection,
         placed: PlacedNamespace,
-        device: DeviceId,
+        device: AppId,
         first: EventId,
         other: EventId,
     }
@@ -714,7 +714,7 @@ mod tests {
                     IdentityId::parse("idn_abcdefghijk")?,
                     StoreId::parse("store_abcdefghijk")?,
                 ),
-                device: DeviceId::parse("0123456789abcdef")?,
+                device: AppId::parse("0123456789abcdef")?,
                 first: EventId::from_sha256_hex(&"ac".repeat(32))?,
                 other: EventId::from_sha256_hex(&"de".repeat(32))?,
             })
@@ -909,7 +909,7 @@ mod tests {
         let pointer = first.publish(fixture.signer())?.into_body();
         let bytes = first.create(fixture.signer())?.into_body();
         let mut other = Fixture::new()?;
-        other.device = DeviceId::parse("fedcba9876543210")?;
+        other.device = AppId::parse("fedcba9876543210")?;
         let mut moved = Fixture::new()?;
         moved.placed = PlacedNamespace::vault(
             IdentityId::parse("idn_lmnopqrstuv")?,

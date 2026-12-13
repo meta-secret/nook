@@ -40,14 +40,6 @@ pub enum VaultFormatError {
     #[error("Failed to parse stored YAML for architecture modes")]
     YamlParseArchitecture(#[source] serde_yaml::Error),
 
-    #[error(
-        "Vault schema version {found} is newer than this app supports (max {max_supported}). Update Nook or use a pinned older app if you need rollback."
-    )]
-    UnsupportedSchemaVersion {
-        found: crate::VaultSchemaVersion,
-        max_supported: crate::VaultSchemaVersion,
-    },
-
     #[error(transparent)]
     Validation(#[from] ValidationError),
 }

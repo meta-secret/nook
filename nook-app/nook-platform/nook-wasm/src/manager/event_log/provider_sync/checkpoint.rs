@@ -6,7 +6,7 @@ use super::{
 };
 use crate::storage::event_db::{InventoryCoverage, LocalInventory};
 use crate::storage::indexed_db::StoredStringRecord;
-use nook_core::{DeviceId, LocalEventStore, Sha256Hex, StorageMode};
+use nook_core::{AppId, LocalEventStore, Sha256Hex, StorageMode};
 use std::collections::BTreeMap;
 
 pub(in crate::manager) enum Coverage {
@@ -20,7 +20,7 @@ pub(in crate::manager) enum PullCheckpoint {
     Unverified,
     Projected {
         store: StoreId,
-        device: DeviceId,
+        device: AppId,
         bodies: BTreeMap<EventId, Sha256Hex>,
         coverage: Coverage,
         heads: Vec<String>,
@@ -57,7 +57,7 @@ impl NookVaultManager {
         Ok(PullCheckpoint::Projected {
             coverage,
             store: StoreId::parse(&self.vault.store_id)?,
-            device: identity.device_id().clone(),
+            device: identity.app_id().clone(),
             bodies,
             heads: self.event_log.heads.clone(),
             epoch: self.event_log.key_epoch.clone(),
@@ -96,7 +96,7 @@ impl NookVaultManager {
                 .eq(bodies.keys().map(EventId::as_str))
             || !self
                 .device_identity()
-                .is_ok_and(|identity| identity.device_id() == device)
+                .is_ok_and(|identity| identity.app_id() == device)
             || Sha256Hex::from_bytes(self.vault.last_synced_content.as_bytes()) != *projection
         {
             return Ok(false);

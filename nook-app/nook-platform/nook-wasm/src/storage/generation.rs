@@ -352,20 +352,12 @@ impl SimpleGeneration {
         image: &VaultGenerationImage,
         source_database: &str,
     ) -> Result<(), NookError> {
-        Self::validate_pending_rows(image)?;
+        Self::validate_image(image)?;
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
                 return Err(Self::failure());
             }
-            GenerationState::Staged => {
-                let keys = tx
-                    .store("vault")
-                    .map_err(Self::database_error)?
-                    .get_all_keys(None, None)
-                    .await
-                    .map_err(Self::database_error)?;
-                Self::check_migration_keys(VaultGenerationStore::Vault, &keys)?;
-            }
+            GenerationState::Staged => Self::validate_image(&Self::read(tx).await?)?,
             GenerationState::Empty => Self::require_empty(tx).await?,
         }
         for name in VaultGenerationStore::ALL {
@@ -410,8 +402,7 @@ impl SimpleGeneration {
                 return Err(Self::failure());
             }
             let reopened = Self::read(&tx).await?;
-            reopened.validate_migration().map_err(|_| Self::failure())?;
-            Self::validate_pending_rows(&reopened)?;
+            Self::validate_image(&reopened)?;
             if reopened.fingerprint() != *locator {
                 return Err(Self::failure());
             }

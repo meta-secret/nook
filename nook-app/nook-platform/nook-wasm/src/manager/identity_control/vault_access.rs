@@ -24,12 +24,10 @@ use crate::manager::event_log::SecurityEpochRotationFailure;
 use crate::manager::verified_access::VerifiedVaultAccessFlow;
 use crate::{NookDatabase, NookError, NookSecretPage};
 
-/// A vault of the current identity, ready to open: its DEK, its records,
-/// and whether they came from a provider rather than this browser's copy.
+/// Current event records with the DEK granted by this identity.
 struct IdentityVaultOpening {
     keys: VaultKeys,
     records: Vec<nook_core::StoredSecretRecord>,
-    event_log_remote: bool,
     page_limit: u32,
 }
 
@@ -69,7 +67,6 @@ impl NookVaultManager {
         let IdentityVaultOpening {
             keys,
             records,
-            event_log_remote,
             page_limit,
         } = opening;
         let app_key = self.unlocked_app_key()?;
@@ -93,17 +90,14 @@ impl NookVaultManager {
             self.reset_vault_session();
             return Err(error.into());
         }
-        if event_log_remote {
-            let yaml = self.destination_projection_yaml().await?;
-            NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
-        }
+        let yaml = self.destination_projection_yaml().await?;
+        NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
         self.label_local_vault_with_projected_name().await?;
-        self.purge_legacy_plaintext_search_catalog().await?;
         self.reconcile_open_vault_with_identity_log().await?;
         let page = VerifiedVaultAccessFlow::Connect
             .complete(
                 self.query_secret_page("", SecretTypeFilter::All, 0, page_limit),
-                app_key.device_id(),
+                app_key.app_id(),
                 &self.vault.store_id,
             )
             .await?;
@@ -208,11 +202,10 @@ impl NookVaultManager {
         self.reset_vault_session();
         self.prepare_storage(connection).await?;
         let keys = self.enter_identity_vault(&store_id).await?;
-        let (event_log_remote, records) = self.load_vault_records("", true).await?;
+        let records = self.load_provider_vault_records(&keys.members_key).await?;
         let opening = IdentityVaultOpening {
             keys,
             records,
-            event_log_remote,
             page_limit,
         };
         self.open_identity_vault(opening).await
@@ -263,11 +256,10 @@ impl NookVaultManager {
             )
             .into());
         }
-        let records = self.project_local_event_log().await?;
+        let records = self.project_local_event_log(&keys.members_key).await?;
         let opening = IdentityVaultOpening {
             keys,
             records,
-            event_log_remote: true,
             page_limit,
         };
         self.open_identity_vault(opening).await

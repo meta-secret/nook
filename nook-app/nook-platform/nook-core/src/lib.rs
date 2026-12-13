@@ -58,14 +58,13 @@ pub use device_access::{
     DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileTransitionError,
     DeviceAccessProfileV1, DeviceAccessProfileVersion, DeviceAccessProfileVersions,
     DeviceAccessProtectionKind, DeviceAccessProviderLabelError, DeviceCredentialProfile,
-    DiscardedClientEnvironment, IdentityAppInventory, IdentityAppInventoryError,
-    IdentityAppInventoryErrorKind, IdentityVaultAppGrant, IdentityVaultAppGrantKind,
-    IdentityVaultAppInventoryRequest, IdentityVaultLinks, IdentityVaultLinksRequest,
-    PasskeyAccessProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
-    PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
-    PasskeyKeeperKind, PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded,
-    PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
-    PersistedDeviceIdentityState, VerifiedVaultAccess,
+    IdentityAppInventory, IdentityAppInventoryError, IdentityAppInventoryErrorKind,
+    IdentityVaultAppGrant, IdentityVaultAppGrantKind, IdentityVaultAppInventoryRequest,
+    IdentityVaultLinks, IdentityVaultLinksRequest, PasskeyAccessProfile,
+    PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyBrowserObservation,
+    PasskeyCreatedAtEvidence, PasskeyCreationCeremony, PasskeyKeeperKind,
+    PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded, PasskeyObservedBrowser,
+    PasskeyObservedPlatform, PasskeyTransport, PersistedDeviceIdentityState, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
 pub use nook_auth2::SecretCategory;
@@ -86,8 +85,8 @@ pub(crate) use sync::{
     provider_identity_choice, provider_identity_join, provider_identity_log,
     provider_identity_recovery, provider_keyring_details, provider_vault_access,
     provider_vault_join, provider_vault_listing, s3_protocol, sync_provider_credentials,
-    sync_provider_store, validation, vault_access_check, vault_sync, vault_sync_session,
-    vault_sync_state, vault_sync_store,
+    sync_provider_store, validation, vault_access_check, vault_sync, vault_sync_state,
+    vault_sync_store,
 };
 pub use vault::domain_numbers::*;
 pub use vault::passkey_detail_read::{
@@ -337,36 +336,35 @@ pub use auth::recovery_passphrase::{
 };
 pub use auth::vault_meta_actions::{
     DeviceAuthorization, EventGraphAuthorizationProjection, EventGraphDeviceAccess,
-    EventGraphDeviceAccessRequest, SentinelMemberRecordProjection,
+    EventGraphDeviceAccessRequest, MemberRecordProjection, SentinelMemberRecordProjection,
     SentinelMemberRecordProjectionRequest, VaultMetaGraphProjection, VaultMetaOperationApplier,
     VaultMetaOperationRequest,
 };
 pub use multi_device::SimpleIdentityGenesisOperationsInput;
 pub use nook_auth2::{
-    AdoptedIdentityLabel, AppId, AppKey, AppKeyIdentityMembership, DirectoryLegacyVaultImport,
-    DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, FreshIdentityNaming,
-    IdentityConnectionKey, IdentityConnectionKeyRequest, IdentityCreation, IdentityDirectory,
-    IdentityDirectoryRejection, IdentityDirectoryResolution, IdentityDirectoryVaultKeys,
-    IdentityId, IdentityInvitationBinding, IdentityInvitationBindingRequest, IdentityInviteId,
-    IdentityLegacyVaultImport, IdentityLegacyVaultReconciliation, IdentityMember,
+    AdoptedIdentityLabel, AppId, AppKey, AppKeyIdentityMembership, DirectoryMemberSigningUpdate,
+    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshIdentityNaming, IdentityConnectionKey,
+    IdentityConnectionKeyRequest, IdentityCreation, IdentityDirectory, IdentityDirectoryRejection,
+    IdentityDirectoryResolution, IdentityDirectoryVaultKeys, IdentityId, IdentityInvitationBinding,
+    IdentityInvitationBindingRequest, IdentityInviteId, IdentityMember,
     IdentityMemberSigningUpdate, IdentityMemberVaultGrant, IdentityPublicName, IdentityRecord,
     IdentityRecordRejection, IdentitySelection, IdentityVaultBinding, IdentityVaultDek,
     IdentityVaultDekEpoch, IdentityVaultDekEpochUpdate, IdentityVaultDekReconciliation,
-    IdentityVaultEventId, IdentityVaultKeyOpening, IdentityVaultKeys, LocalIdentityKeyRetirement,
-    LocalIdentityLog, MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement,
-    ReplicatedIdentityAddition, ReplicatedIdentityAdoption, ReplicatedIdentityMembership,
-    ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
+    IdentityVaultEventId, IdentityVaultImport, IdentityVaultKeyOpening, IdentityVaultKeys,
+    IdentityVaultReconciliation, LocalIdentityKeyRetirement, LocalIdentityLog, MemberDekEnvelope,
+    PublicKeyringLabel, RecoveryRetirement, ReplicatedIdentityAddition, ReplicatedIdentityAdoption,
+    ReplicatedIdentityMembership, ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
 };
 
 pub use auth::creation_evidence::{
     CreatorDevice, CreatorDeviceRequest, IdentityCreationEvidence, VaultRegistrationEvidence,
 };
 pub use multi_device::{
-    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceEnrollment, DeviceIdentity,
-    JoinRequest, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, MEMBER_RECORD_PREFIX,
-    MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SelfRosterSync,
-    SentinelKeyReconstruction, SentinelParticipantEntry, SentinelShareOpening,
-    SentinelShareVersion, VaultKeys, VaultMetaRecord, VaultMetaState, VaultRecordView,
+    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, JoinRequest, JoinRequestApproval,
+    JoinRequestDenial, JoinRequestIssuance, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
+    SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction, SentinelParticipantEntry,
+    SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMetaRecord, VaultMetaState,
+    VaultRecordView,
 };
 pub use nook_event_log::{
     CreationOrigin, CreationRpId, EventCopyComparison, IdentityProvenance, ObservedRpId,
@@ -556,8 +554,8 @@ pub use vault_format::{
     VaultStoreIdentityV1, VaultStoreIdentityVersions, VaultVersionWrite,
 };
 pub use vault_ids::{
-    AUTH_KEY_ID_PREFIX, AuthKeyId, CompactToken, DeviceId, SECRET_ID_PREFIX, STORE_ID_PREFIX,
-    SecretId, StoreId,
+    AUTH_KEY_ID_PREFIX, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX, SecretId,
+    StoreId,
 };
 pub use vault_runtime_policy::{
     ClientRunMode, DEFAULT_VAULT_IDLE_TIMEOUT_MS, DEFAULT_VAULT_IDLE_WARNING_MS,
@@ -586,7 +584,6 @@ pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
     CommonContentHash, VaultRevision, VaultRevisionStore, VaultSyncAction, VaultSyncComparison,
 };
-pub use vault_sync_session::{YamlSyncOutcome, YamlSyncReloaded, YamlSyncSession};
 pub use vault_sync_store::{
     CompletedVaultFanOut, GuardedVaultWrite, MemoryVaultStore, PreparedVaultSync,
     RejectedVaultFanOut, RejectedVaultSync, RejectedVaultWrite, RevisionGuardedWrite,
@@ -602,7 +599,7 @@ pub use vault_sync_store::{
 pub use vault_wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
     DeviceSigningPublicKey, IsoTimestamp, MemberLabel, OpaqueCiphertext, SecretPayloadYaml,
-    Sha256Hex, SigningSeedHex, StoredVaultBlob, StoredVaultYaml, SymmetricKey, Url64EncodedString,
+    Sha256Hex, SigningSeedHex, StoredVaultBlob, StoredVaultYaml, SymmetricKey,
 };
 
 #[cfg(test)]
@@ -611,7 +608,7 @@ mod test_support {
     use crate::{VaultStoreIdentityRef, VaultVersionWrite};
 
     use crate::{
-        DeviceIdentity, GenesisMembersRecordsRequest, RecordTypeDeclarationV1, SecretId, StoreId,
+        AppKey, GenesisMembersRecordsRequest, RecordTypeDeclarationV1, SecretId, StoreId,
         StoredRecordPayload, StoredVaultYaml, VaultKeys, VaultMember, VaultRecordSet, VaultResult,
     };
 
@@ -630,10 +627,9 @@ mod test_support {
         .into_inner())
     }
 
-    pub(crate) fn simple_genesis_projection()
-    -> VaultResult<(VaultKeys, DeviceIdentity, StoredVaultYaml)> {
+    pub(crate) fn simple_genesis_projection() -> VaultResult<(VaultKeys, AppKey, StoredVaultYaml)> {
         let keys = crate::VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
@@ -654,30 +650,28 @@ mod test_support {
 
 pub use nook_auth2::{
     AssessConnectAccessRequest, BuildMembersRecordsRequest, DecryptMemberEntryRequest,
-    DeviceIsEnrolledRequest, EncryptMemberEntryRequest, EnsureSelfInRosterRequest,
-    GenesisMembersRecordsRequest, IdentityVaultGenesisRecordsRequest, MemberFromIdentityRequest,
-    PendingJoinForDeviceRequest, RenameVaultMemberRequest, ReplaceMemberRecordsRequest,
-    ResolveMemberRosterRequest, RevokeVaultMemberRequest,
+    DeviceIsEnrolledRequest, EncryptMemberEntryRequest, GenesisMembersRecordsRequest,
+    IdentityVaultGenesisRecordsRequest, MemberFromIdentityRequest, PendingJoinForDeviceRequest,
+    RenameVaultMemberRequest, ReplaceMemberRecordsRequest, ResolveMemberRosterRequest,
+    RevokeVaultMemberRequest,
 };
 
 pub use nook_auth2::RosterAddMemberRequest;
 
 pub use nook_auth2::{
-    CreateSentinelRootShareRecordsForRecipientsRequest,
-    CreateSentinelShareRecordsForRecipientsRequest, CreateSentinelShareRecordsRequest,
+    CreateSentinelRootShareRecordsForRecipientsRequest, CreateSentinelRootShareRecordsRequest,
 };
 
 pub use nook_i18n::{
-    LookupTranslationRequest, MergeTranslationCatalogsRequest, ResolveTranslationCatalogRequest,
-    TranslateFromCatalogRequest, TranslateRequest, TranslateWithReplacementsRequest,
-    TranslationCatalog, TranslationCatalogSource, TranslationLookup,
+    LookupTranslationRequest, TranslateFromCatalogRequest, TranslateRequest,
+    TranslateWithReplacementsRequest, TranslationCatalog, TranslationLookup,
 };
 
 pub use nook_companion_core::AuthenticationControlText;
 
 pub use nook_companion_core::{
-    AuthenticationRouteActuation, AuthenticationRouteEvidence, AutocompleteTokenQuery,
-    CredentialUpdateRouteEvidence, OneTimeCodeRouteEvidence,
+    AuthenticationRouteEvidence, AutocompleteTokenQuery, CredentialUpdateRouteEvidence,
+    OneTimeCodeRouteEvidence,
 };
 
 pub use nook_companion_core::PasskeyControlMarking;
@@ -717,7 +711,6 @@ pub use vault_client_policy::{
 pub use device_access::DeviceSessionLockState;
 pub use vault_connect::VaultGenesisIntent;
 pub use vault_runtime_policy::RuntimeTestCapabilityExposure;
-pub use vault_sync_session::YamlSyncBacking;
 
 pub use vault_architecture::{
     SentinelPolicyDraft, SentinelPolicyDraftAdmission, SentinelPolicyDraftEvaluation,

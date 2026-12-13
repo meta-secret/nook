@@ -238,7 +238,7 @@ impl NookVaultManager {
                 location
                     .put_identity_event(IdentityEventPut {
                         identity_id: &identity_id,
-                        publisher: app_key.device_id(),
+                        publisher: app_key.app_id(),
                         approved: &write.approved,
                         event_id: &write.event_id,
                         bytes: &write.bytes,
@@ -418,7 +418,7 @@ impl NookVaultManager {
         location
             .put_identity_event(IdentityEventPut {
                 identity_id: &identity_id,
-                publisher: key_in_use.device_id(),
+                publisher: key_in_use.app_id(),
                 approved: &write.approved,
                 event_id: &write.event_id,
                 bytes: &write.bytes,
@@ -719,8 +719,8 @@ mod browser_tests {
         .decode()?;
         assert_eq!(again, requested);
 
-        // A previous version left only the remote signed request. Discovery
-        // restores its reservation even if we then leave this provider.
+        // A pending signed request still reserves its applicant when this
+        // browser rediscovers it, even after the local reservation is lost.
         let applicant = manager.unlocked_app_key()?;
         assert!(
             NookDatabase::load_identity_directory()

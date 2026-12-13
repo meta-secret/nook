@@ -47,7 +47,7 @@ impl ProviderVaultAccessRequest<'_> {
             key_epoch: &key_epoch,
             created_at: self.created_at,
             operations: vec![VaultOperation::JoinRequested {
-                device_id: self.app_key.device_id().clone(),
+                device_id: self.app_key.app_id().clone(),
                 encryption_public_key: self.app_key.public_key().clone(),
                 signing_public_key: self.signing.public_key(),
                 label: MemberLabel::from_trusted(String::new()),
@@ -111,7 +111,7 @@ mod tests {
             ],
         }
         .inspect(&ListingIdentity::InUse(ListingAppKey {
-            app_id: app_key.device_id().clone(),
+            app_id: app_key.app_id().clone(),
             identity_id: IdentityId::parse("idn_requesterrq")?,
             local: ListingLocalIdentity::InUse,
         }))?;

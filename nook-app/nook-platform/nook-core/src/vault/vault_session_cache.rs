@@ -9,8 +9,8 @@ use crate::SessionError;
 
 use crate::errors::{MultiDeviceError, VaultResult};
 use crate::{
-    DeviceIdentity, StoreId, SymmetricKey, VaultFormatDocument, VaultRecordView,
-    VaultStoreIdentity, VaultType,
+    AppKey, StoreId, SymmetricKey, VaultFormatDocument, VaultRecordView, VaultStoreIdentity,
+    VaultType,
 };
 
 /// The vault a session reads, which decides the projection caches that may
@@ -39,7 +39,7 @@ impl<'a> VaultProjectionCache<'a> {
     /// vault fails closed: its keys would decrypt nothing of this one.
     pub fn unlock_for(
         self,
-        identity: &DeviceIdentity,
+        identity: &AppKey,
         scope: ProjectionCacheScope<'_>,
     ) -> VaultResult<(SymmetricKey, SymmetricKey)> {
         if self.yaml.trim().is_empty() {
@@ -60,7 +60,7 @@ impl<'a> VaultProjectionCache<'a> {
     }
 
     /// Resolve both vault keys without accepting a sentinel projection cache.
-    pub fn unlock(self, identity: &DeviceIdentity) -> VaultResult<(SymmetricKey, SymmetricKey)> {
+    pub fn unlock(self, identity: &AppKey) -> VaultResult<(SymmetricKey, SymmetricKey)> {
         if self.yaml.trim().is_empty() {
             return Err(SessionError::EmptyProjectionCache.into());
         }
@@ -79,8 +79,7 @@ impl<'a> VaultProjectionCache<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::VaultKeys;
-    use crate::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
+    use crate::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
     use crate::{
         MultiDeviceError, VaultError, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
     };
@@ -138,7 +137,7 @@ mod tests {
 
     #[test]
     fn hydrate_fails_on_empty_cache() -> VaultResult<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         assert!(VaultProjectionCache::new("").unlock(&identity).is_err());
         assert!(VaultProjectionCache::new("   ").unlock(&identity).is_err());
         Ok(())
@@ -150,12 +149,10 @@ mod tests {
             DeviceMode, SentinelPolicy, StoreId, VaultArchitecture, VaultRecordSet, VaultType,
         };
 
-        let keys = VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first.clone(), second.clone()],
                 threshold: 2.into(),
             },

@@ -369,7 +369,7 @@ mod tests {
         fn namecheap_bound() -> Vec<Self> {
             vec![
                 CatalogRow {
-                    id: "secret_login",
+                    id: "secret_login000000",
                     data: RowSpec::Login {
                         url: "https://www.namecheap.com/myaccount/login/",
                         user: "bynull",
@@ -385,7 +385,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_totp_url",
+                    id: "secret_totp_url000",
                     data: RowSpec::Totp {
                         issuer: "",
                         url: "https://ap.www.namecheap.com/",
@@ -393,7 +393,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_passkey",
+                    id: "secret_passkey0000",
                     data: RowSpec::Passkey {
                         rp_id: "namecheap.com",
                         rp_name: "Namecheap",
@@ -401,7 +401,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_passkey_subdomain",
+                    id: "secret_passkey_sub",
                     data: RowSpec::Passkey {
                         rp_id: "login.namecheap.com",
                         rp_name: "Namecheap login",
@@ -409,7 +409,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_api_key",
+                    id: "secret_api_key0000",
                     data: RowSpec::ApiKey {
                         url: "https://api.namecheap.com/xml.response",
                     }
@@ -422,7 +422,7 @@ mod tests {
         fn unrelated() -> Vec<Self> {
             vec![
                 CatalogRow {
-                    id: "secret_github_login",
+                    id: "secret_git_login01",
                     data: RowSpec::Login {
                         url: "https://github.com/login",
                         user: "octo",
@@ -438,7 +438,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_unmapped_totp",
+                    id: "secret_unmap_totp1",
                     data: RowSpec::Totp {
                         issuer: "Some Private Brand",
                         url: "",
@@ -446,7 +446,7 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_github_passkey",
+                    id: "secret_git_passkey",
                     data: RowSpec::Passkey {
                         rp_id: "github.com",
                         rp_name: "GitHub",
@@ -454,20 +454,20 @@ mod tests {
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_github_api_key",
+                    id: "secret_git_api_key",
                     data: RowSpec::ApiKey {
                         url: "https://api.github.com",
                     }
                     .data(),
                 },
                 CatalogRow {
-                    id: "secret_note",
+                    id: "secret_note0000000",
                     data: SecretListItemData::SecureNote {
                         title: "namecheap.com".to_owned(),
                     },
                 },
                 CatalogRow {
-                    id: "secret_card",
+                    id: "secret_card0000000",
                     data: SecretListItemData::CreditCard {
                         title: "namecheap.com".to_owned(),
                         cardholder_name: "By Null".to_owned(),
@@ -517,7 +517,7 @@ mod tests {
         let mut wanted = vec![
             Expected {
                 kind: SiteSecretKind::Login,
-                id: "secret_login",
+                id: "secret_login000000",
                 title: "namecheap.com",
                 account: "bynull",
                 host: "namecheap.com",
@@ -533,7 +533,7 @@ mod tests {
             .item(),
             Expected {
                 kind: SiteSecretKind::Authenticator,
-                id: "secret_totp_url",
+                id: "secret_totp_url000",
                 title: "ap.www.namecheap.com",
                 account: "bynull",
                 host: "ap.www.namecheap.com",
@@ -541,7 +541,7 @@ mod tests {
             .item(),
             Expected {
                 kind: SiteSecretKind::Passkey,
-                id: "secret_passkey",
+                id: "secret_passkey0000",
                 title: "Namecheap",
                 account: "bynull",
                 host: "namecheap.com",
@@ -549,7 +549,7 @@ mod tests {
             .item(),
             Expected {
                 kind: SiteSecretKind::ApiKey,
-                id: "secret_api_key",
+                id: "secret_api_key0000",
                 title: "api.namecheap.com",
                 account: "",
                 host: "api.namecheap.com",
@@ -572,10 +572,13 @@ mod tests {
                 .map(|item| item.secret_id.into_inner())
                 .collect())
         };
-        assert_eq!(passkeys("https://www.namecheap.com")?, ["secret_passkey"]);
+        assert_eq!(
+            passkeys("https://www.namecheap.com")?,
+            ["secret_passkey0000"]
+        );
         assert_eq!(
             passkeys("https://login.namecheap.com")?,
-            ["secret_passkey", "secret_passkey_subdomain"]
+            ["secret_passkey0000", "secret_passkey_sub"]
         );
         assert!(passkeys("http://www.namecheap.com")?.is_empty());
         Ok(())
@@ -605,7 +608,7 @@ mod tests {
     fn untitled_passkey_and_authenticator_fall_back_to_their_host() -> anyhow::Result<()> {
         let fixture = SiteCatalogFixture::new()?.with_rows(vec![
             CatalogRow {
-                id: "secret_passkey",
+                id: "secret_passkey0000",
                 data: SecretListItemData::Passkey {
                     rp_id: "namecheap.com".to_owned(),
                     rp_name: " ".to_owned(),
@@ -614,7 +617,7 @@ mod tests {
                 },
             },
             CatalogRow {
-                id: "secret_totp",
+                id: "secret_totp0000000",
                 data: RowSpec::Totp {
                     issuer: "  ",
                     url: "https://namecheap.com",
@@ -629,7 +632,7 @@ mod tests {
             [
                 Expected {
                     kind: SiteSecretKind::Passkey,
-                    id: "secret_passkey",
+                    id: "secret_passkey0000",
                     title: "namecheap.com",
                     account: "By Null",
                     host: "namecheap.com"
@@ -637,7 +640,7 @@ mod tests {
                 .item(),
                 Expected {
                     kind: SiteSecretKind::Authenticator,
-                    id: "secret_totp",
+                    id: "secret_totp0000000",
                     title: "namecheap.com",
                     account: "bynull",
                     host: "namecheap.com"
@@ -679,7 +682,7 @@ mod tests {
         for (index, value) in records.iter().enumerate() {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             stored.insert(
-                SecretId::from_vault_record(&format!("secret_record{index}")),
+                SecretId::from_vault_record(&format!("secret_record{index:05}")),
                 (
                     value.secret_type(),
                     StoredRecordPayload::from_age_armored(ciphertext),

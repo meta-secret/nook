@@ -17,10 +17,10 @@ use nook_core::{
 };
 
 use nook_core::{
-    AuthKeyId, Database, DeviceIdentity, DeviceSigningPublicKey, EncryptedSecretPayload, EventId,
-    JoinRequest, LocalEventStore, LoginSecret, MemberLabel, SecretId, SecretType, SecretValue,
-    SigningIdentity, StoreId, VaultCrypto, VaultEventSession, VaultKeys, VaultOperation,
-    VaultProjection, VaultProjectionCache, VaultRecordSet, VaultResult,
+    AppKey, AuthKeyId, Database, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore,
+    LoginSecret, MemberLabel, SecretId, SecretType, SecretValue, SigningIdentity, StoreId,
+    VaultCrypto, VaultEventSession, VaultKeys, VaultOperation, VaultProjection,
+    VaultProjectionCache, VaultRecordSet, VaultResult,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::mem;
@@ -30,7 +30,7 @@ const TS: &str = "2026-06-28T00:00:00Z";
 /// Simulated device with local event store, signing identity, and projection YAML cache.
 pub struct EventLogDevice {
     pub session: VaultEventSession,
-    pub identity: DeviceIdentity,
+    pub identity: AppKey,
     pub secrets_key: SymmetricKey,
     pub members_key: SymmetricKey,
     pub projection_cache_yaml: String,
@@ -67,7 +67,7 @@ pub struct DeviceProvidersFlushed {
 impl EventLogDevice {
     pub fn genesis(label: &str) -> VaultResult<Self> {
         let keys = VaultKeys::generate()?;
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let store_id = StoreId::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = VaultEventSession::new(store_id.to_string(), signing);
@@ -99,7 +99,7 @@ impl EventLogDevice {
                 peer.store_id().to_owned(),
                 peer.session.signing.clone(),
             ),
-            identity: DeviceIdentity::generate()?,
+            identity: AppKey::generate()?,
             secrets_key: peer.secrets_key.clone(),
             members_key: peer.members_key.clone(),
             projection_cache_yaml: peer.projection_cache_yaml.clone(),
@@ -320,7 +320,7 @@ impl EventLogDevice {
 
 fn genesis_yaml(
     keys: &VaultKeys,
-    identity: &DeviceIdentity,
+    identity: &AppKey,
     store_id: &str,
 ) -> VaultResult<nook_core::StoredVaultYaml> {
     let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
@@ -415,12 +415,12 @@ pub fn pull_provider_into_device(
 
 pub fn request_join(
     device: EventLogDevice,
-    joiner: &DeviceIdentity,
+    joiner: &AppKey,
     label: &str,
 ) -> Result<DeviceJoinRequested, DeviceRejection> {
-    let signing_public_key = DeviceSigningPublicKey::from_trusted(String::new());
+    let signing_public_key = device.session.signing.public_key();
     let join = JoinRequest {
-        device_id: joiner.device_id().clone(),
+        device_id: joiner.app_id().clone(),
         public_key: joiner.public_key(),
         signing_public_key: signing_public_key.clone(),
         requested_at: TS.to_owned(),
@@ -493,7 +493,7 @@ pub fn union_device_from_providers(
 pub fn sample_stored_vault_yaml(crypto: &VaultCrypto) -> VaultResult<String> {
     let mut db = Database::new();
     db.insert(
-        SecretId::from_vault_record("import-secret"),
+        SecretId::from_vault_record("secret_imported000"),
         SecretValue::ApiKey(nook_core::ApiKeySecret {
             website_url: "https://example.com".to_owned(),
             key: "import-value".to_owned(),

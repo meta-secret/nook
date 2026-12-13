@@ -190,9 +190,7 @@ impl NookVaultManager {
                 vec![VaultOperation::EpochCheckpoint {
                     secrets: prepared.secrets.clone(),
                     members_checkpoint_hash: prepared.members_checkpoint_hash.clone(),
-                    rotated_meta_records: EpochMetadataState::Replace(
-                        prepared.rotated_meta_records,
-                    ),
+                    rotated_meta_records: EpochMetadataState::from(prepared.rotated_meta_records),
                     vault_name: prepared.vault_name,
                 }],
                 vec![trigger_event_id.clone()],
@@ -376,7 +374,7 @@ impl CommittedSecurityEpochExecution {
 impl NookVaultManager {
     pub(in crate::manager) async fn resume_pending_security_epoch_rotation(
         &mut self,
-        identity: &nook_core::DeviceIdentity,
+        identity: &nook_core::AppKey,
     ) -> Result<bool, NookError> {
         if self.vault.store_id.is_empty() {
             return Ok(false);

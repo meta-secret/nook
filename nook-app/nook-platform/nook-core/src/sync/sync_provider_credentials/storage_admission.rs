@@ -65,13 +65,13 @@ impl StorageProvider {
 mod tests {
     use super::ProviderCredentialStorageAdmission;
     use crate::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot,
         ProviderCredentialRejection, ProviderSecretText, VaultCrypto, VaultKeys,
     };
 
     #[test]
     fn a_marker_inside_a_plaintext_credential_never_authorizes_storage() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let mut snapshot = AuthProvidersSnapshot::credential_fixture()?;
         for row in &mut snapshot.providers {
             row.provider = row.provider.transition_secrets(|_| {
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn admission_accepts_sealed_credentials_only() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         assert_eq!(
             plain.credential_storage_admission(),

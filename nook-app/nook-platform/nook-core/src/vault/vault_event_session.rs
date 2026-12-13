@@ -363,7 +363,7 @@ impl VaultEventSession {
             let checkpoint = VaultOperation::EpochCheckpoint {
                 secrets,
                 members_checkpoint_hash,
-                rotated_meta_records: EpochMetadataState::Replace(rotated_meta_records),
+                rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
                 vault_name,
             };
             let store_id = StoreId::parse(&self.store_id)?;

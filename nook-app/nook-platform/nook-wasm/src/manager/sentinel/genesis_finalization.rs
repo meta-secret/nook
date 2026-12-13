@@ -250,7 +250,7 @@ impl NookVaultManager {
         let own_delivery = pending
             .deliveries
             .iter()
-            .find(|delivery| delivery.device_id == *identity.device_id())
+            .find(|delivery| delivery.device_id == *identity.app_id())
             .ok_or_else(|| {
                 NookError::invariant(
                     "Sentinel genesis did not issue the initiator's encrypted share.",
@@ -270,7 +270,7 @@ impl NookVaultManager {
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
                 store_id: &pending.store_id,
-                device_id: identity.device_id().as_str(),
+                device_id: identity.app_id().as_str(),
                 delivery_json: &stored_json,
             },
         )
@@ -318,7 +318,7 @@ impl IssuanceCheckpoint {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::{DeviceIdentity, StartSentinelGenesisArgs};
+    use nook_core::{AppKey, StartSentinelGenesisArgs};
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     use tsify::Tsify;
@@ -331,7 +331,7 @@ mod tests {
     impl Fixture {
         async fn new() -> anyhow::Result<Self> {
             NookDatabase::clear_sentinel_genesis_finalization_pending().await?;
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let mut manager = NookVaultManager::new();
             manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
@@ -386,7 +386,7 @@ mod tests {
                         return Err(anyhow::anyhow!("fixture session missing"));
                     }
                 };
-            let peer = DeviceIdentity::generate()?;
+            let peer = AppKey::generate()?;
             let peer_signer = SigningIdentity::generate()?.0;
             let response = session
                 .request()
@@ -606,7 +606,7 @@ mod tests {
         let stored = match NookDatabase::load_sentinel_genesis_share_delivery(
             SentinelDbLoadSentinelGenesisShareDelivery {
                 store_id: &pending.store_id,
-                device_id: fixture.manager.device_identity()?.device_id().as_str(),
+                device_id: fixture.manager.device_identity()?.app_id().as_str(),
             },
         )
         .await?

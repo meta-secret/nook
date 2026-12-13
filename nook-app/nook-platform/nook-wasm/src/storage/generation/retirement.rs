@@ -129,10 +129,7 @@ impl GenerationRetirement {
         }
         let image =
             VaultGenerationImage::from_stores(stores).map_err(|_| SimpleGeneration::failure())?;
-        image
-            .validate_migration()
-            .map_err(|_| SimpleGeneration::failure())?;
-        SimpleGeneration::validate_pending_rows(&image)?;
+        SimpleGeneration::validate_image(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep
             // it even if no pending provider upload records that local change.

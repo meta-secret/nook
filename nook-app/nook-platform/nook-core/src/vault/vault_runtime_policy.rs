@@ -18,7 +18,7 @@ pub const MIN_VAULT_SYNC_INTERVAL_MS: u32 = 250;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClientRunMode {
-    #[serde(alias = "localDev", alias = "development", alias = "test")]
+    #[serde(alias = "development", alias = "test")]
     Local,
     Dev,
     #[serde(alias = "production")]
@@ -192,7 +192,8 @@ mod tests {
 
     #[test]
     fn run_mode_aliases_are_classified_in_core() {
-        for alias in ["localDev", "local", "development", "test"] {
+        assert!(ClientRunMode::try_from("localDev").is_err());
+        for alias in ["local", "development", "test"] {
             assert_eq!(ClientRunMode::try_from(alias), Ok(ClientRunMode::Local));
         }
         assert_eq!(ClientRunMode::try_from("dev"), Ok(ClientRunMode::Dev));

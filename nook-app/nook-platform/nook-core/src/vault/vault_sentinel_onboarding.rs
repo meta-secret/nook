@@ -85,7 +85,7 @@ impl OnboardingDelivery<'_> {
 mod tests {
     use super::{SentinelOnboardingPackage, SentinelOnboardingVersion};
     use crate::{
-        ActiveVaultScope, AuthProvidersSnapshot, CheckedSentinelGenesisResponse, DeviceIdentity,
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, CheckedSentinelGenesisResponse,
         GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider, OAuthAccountIdentity,
         OAuthFileProvider, ProviderSecretText, SentinelGenesisRequest,
         SentinelGenesisShareDelivery, SentinelOnboardingIssuance, SentinelOnboardingRecipient,
@@ -94,15 +94,15 @@ mod tests {
     use std::io::Error as IoError;
 
     pub(super) struct OnboardingFixture {
-        pub(super) member: DeviceIdentity,
+        pub(super) member: AppKey,
         pub(super) request: SentinelGenesisRequest,
         pub(super) delivery: SentinelGenesisShareDelivery,
         pub(super) snapshot: AuthProvidersSnapshot,
     }
     impl OnboardingFixture {
         pub(super) fn new() -> anyhow::Result<Self> {
-            let owner = DeviceIdentity::generate()?;
-            let member = DeviceIdentity::generate()?;
+            let owner = AppKey::generate()?;
+            let member = AppKey::generate()?;
             let owner_signing = SigningIdentity::generate()?.0;
             let member_signing = SigningIdentity::generate()?.0;
             let session = crate::StartSentinelGenesisArgs {
@@ -128,7 +128,7 @@ mod tests {
             let delivery = issued
                 .deliveries
                 .into_iter()
-                .find(|delivery| delivery.device_id == *member.device_id())
+                .find(|delivery| delivery.device_id == *member.app_id())
                 .ok_or_else(|| IoError::other("member delivery must exist"))?;
 
             Ok(Self {

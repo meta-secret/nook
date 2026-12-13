@@ -179,12 +179,6 @@ impl ReplicationTypeV1 {
             }),
         }
     }
-
-    #[must_use]
-    #[allow(clippy::trivially_copy_pass_by_ref)] // serde skip_serializing_if requires &T.
-    fn is_default(&self) -> bool {
-        *self == Self::Personal
-    }
 }
 
 #[wasm_bindgen]
@@ -315,28 +309,20 @@ impl SentinelPolicy {
 #[serde(try_from = "VaultArchitectureWire")]
 #[serde(rename_all = "snake_case")]
 pub struct VaultArchitecture {
-    #[serde(default)]
     pub device_mode: DeviceModeV1,
-    #[serde(default)]
     pub vault_type: VaultTypeV1,
     /// New vault genesis does not select or derive behavior from replication;
     /// providers are configured after creation.
-    #[serde(default, skip_serializing_if = "ReplicationType::is_default")]
     pub replication_type: ReplicationTypeV1,
     /// Sentinel quorum policy.
-    #[serde(default)]
     pub sentinel: SentinelConfigurationV1,
 }
 
 #[derive(Deserialize)]
 struct VaultArchitectureWire {
-    #[serde(default)]
     device_mode: DeviceModeV1,
-    #[serde(default)]
     vault_type: VaultTypeV1,
-    #[serde(default)]
     replication_type: ReplicationTypeV1,
-    #[serde(default)]
     sentinel: SentinelConfigurationV1,
 }
 
@@ -366,11 +352,6 @@ impl Default for VaultArchitecture {
 }
 
 impl VaultArchitecture {
-    /// Serde omission callback for the default architecture.
-    pub(crate) fn is_default(&self) -> bool {
-        self == &Self::default()
-    }
-
     pub fn draft(
         device_mode: DeviceMode,
         vault_type: VaultType,
@@ -534,25 +515,28 @@ impl VaultArchitecture {
 
 #[cfg(test)]
 mod tests {
+    use crate::{AppKey, SecretId, StoredRecordPayload};
     use crate::{
-        CreateSentinelShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
+        CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
     };
-    use crate::{DeviceIdentity, SecretId, StoredRecordPayload};
 
     use std::slice;
 
     use super::*;
 
     #[test]
-    fn architecture_omits_default_personal_replication() -> anyhow::Result<()> {
+    fn architecture_requires_explicit_modes_and_sentinel_state() -> anyhow::Result<()> {
         let architecture = VaultArchitecture::simple_personal(DeviceMode::Standard);
         let encoded = serde_json::to_value(&architecture)?;
-        assert!(encoded.get("replication_type").is_none());
-        let decoded: VaultArchitecture = serde_json::from_value(serde_json::json!({
-            "device_mode": "standard",
-            "vault_type": "simple",
-            "replication_type": "personal"
-        }))?;
+        for field in ["device_mode", "vault_type", "replication_type", "sentinel"] {
+            let mut missing = encoded.clone();
+            let Some(fields) = missing.as_object_mut() else {
+                anyhow::bail!("architecture should be an object");
+            };
+            fields.remove(field);
+            assert!(serde_json::from_value::<VaultArchitecture>(missing).is_err());
+        }
+        let decoded: VaultArchitecture = serde_json::from_value(encoded)?;
         assert_eq!(decoded, architecture);
         Ok(())
     }
@@ -676,12 +660,10 @@ mod tests {
 
     #[test]
     fn sentinel_secret_creation_requires_actual_share_records() -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],
                 threshold: 2.into(),
             },
@@ -708,9 +690,8 @@ mod tests {
     #[test]
     fn sentinel_record_validation_rejects_full_key_envelopes_and_mixed_share_sets()
     -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
         let architecture = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
             SentinelPolicy {
@@ -719,9 +700,8 @@ mod tests {
                 ready_participants: 2.into(),
             },
         );
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let (keys, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first.clone(), second.clone()],
                 threshold: 2.into(),
             },
@@ -786,12 +766,10 @@ mod tests {
 
     #[test]
     fn simple_record_validation_rejects_sentinel_shares() -> anyhow::Result<()> {
-        let keys = crate::VaultKeys::generate()?;
-        let first = DeviceIdentity::generate()?;
-        let second = DeviceIdentity::generate()?;
-        let shares = SentinelShareEnvelope::create_sentinel_share_records(
-            CreateSentinelShareRecordsRequest {
-                keys: &keys,
+        let first = AppKey::generate()?;
+        let second = AppKey::generate()?;
+        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+            CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],
                 threshold: 2.into(),
             },

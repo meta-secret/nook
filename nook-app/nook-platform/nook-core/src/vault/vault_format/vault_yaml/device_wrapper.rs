@@ -40,7 +40,7 @@ impl<'de> Visitor<'de> for DeviceWrapper {
     type Value = bool;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a device wrapper object or legacy array")
+        formatter.write_str("a suspected device wrapper object or sequence")
     }
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<bool, M::Error> {

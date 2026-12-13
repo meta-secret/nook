@@ -6,12 +6,12 @@ use crate::manager::NookExternalEventLogRecords;
 use nook_core::DeviceAuthorization;
 use nook_core::VaultEvent;
 use nook_core::{
-    AuthEnvelopes, CheckedRemoteEvent, DeviceId, DevicePublicKey, DeviceSigningPublicKey,
+    AppId, AuthEnvelopes, CheckedRemoteEvent, DevicePublicKey, DeviceSigningPublicKey,
     EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventGraphVaultArchitecture, EventId,
     LocalEventStore, StoreId, VaultMetaGraphProjection, VaultMetaState, VaultProjection,
 };
 #[cfg(test)]
-use nook_core::{CreateSentinelShareRecordsRequest, SentinelShareEnvelope};
+use nook_core::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -138,7 +138,7 @@ impl NookPrevalidatedCompanionPairingApproval {
             return Err(CompanionPairingPreparationFailure::ProjectionConflict);
         }
         let installation = &self.binding.request.installation;
-        let device_id = DeviceId::parse(&installation.app_id)
+        let device_id = AppId::parse(&installation.app_id)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let public_key = DevicePublicKey::parse(&installation.encryption_public_key)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
@@ -217,7 +217,7 @@ mod tests {
     };
     use nook_core::AppendEventInput;
     use nook_core::{
-        ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity, EpochMetadataState, IsoTimestamp,
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, EpochMetadataState, IsoTimestamp,
         MemberLabel, Sha256Hex, SigningIdentity, StoreId, VaultApplication, VaultKeys,
         VaultOperation,
     };
@@ -226,13 +226,13 @@ mod tests {
         pub(super) capability: NookPrevalidatedCompanionPairingApproval,
         pub(super) records: NookExternalEventLogRecords,
         pub(super) manager: NookVaultManager,
-        pub(super) identity: DeviceIdentity,
+        pub(super) identity: AppKey,
         signer: SigningIdentity,
     }
 
     struct AccessRecordsRequest<'a> {
         manager: &'a NookVaultManager,
-        identity: &'a DeviceIdentity,
+        identity: &'a AppKey,
     }
 
     struct EventRecordRequest<'a> {
@@ -249,13 +249,13 @@ mod tests {
         }
 
         pub(super) fn new() -> anyhow::Result<Self> {
-            let identity = DeviceIdentity::generate()?;
+            let identity = AppKey::generate()?;
             let (extension_signing, _) = SigningIdentity::generate()?;
             let mut manager = NookVaultManager::new();
             manager.application = VaultApplication::Extension;
             manager.vault.store_id = "store_testtoken11".to_owned();
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
-            manager.device.id = identity.device_id().as_str().to_owned();
+            manager.device.id = identity.app_id().as_str().to_owned();
             manager.device.identity_private_key = identity.secret_string().into_inner().into();
             manager.event_log.signing_public_key = extension_signing.public_key();
             let providers = AuthProvidersSnapshot {
@@ -270,7 +270,7 @@ mod tests {
                 vault_type: ExtensionPairingVaultType::Simple,
                 installation: CompanionPairingInstallation {
                     extension_runtime_id: "runtime-1".to_owned(),
-                    app_id: identity.device_id().as_str().to_owned(),
+                    app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: identity.public_key().as_str().to_owned(),
                     signing_public_key: extension_signing.public_key().as_str().to_owned(),
                     installation_label: "Extension".to_owned(),
@@ -336,7 +336,7 @@ mod tests {
                         secrets: Vec::new(),
                     },
                     VaultOperation::JoinApproved {
-                        device_id: identity.device_id().clone(),
+                        device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: manager.event_log.signing_public_key.clone(),
                         label: MemberLabel::from_trusted("Extension".to_owned()),
@@ -365,7 +365,7 @@ mod tests {
                     .event_id,
             )?;
             let signing = &self.signer;
-            let participant = DeviceIdentity::generate()?;
+            let participant = AppKey::generate()?;
             let (participant_signing, _) = SigningIdentity::generate()?;
             self.records.0.push(Self::event_record(EventRecordRequest {
                 manager: &self.manager,
@@ -373,7 +373,7 @@ mod tests {
                 parents: vec![parent],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:01Z")?,
                 operation: VaultOperation::SentinelParticipantEnrolled {
-                    device_id: participant.device_id().clone(),
+                    device_id: participant.app_id().clone(),
                     encryption_public_key: participant.public_key(),
                     signing_public_key: participant_signing.public_key(),
                     label: MemberLabel::from_trusted("Sentinel".to_owned()),
@@ -398,16 +398,15 @@ mod tests {
                 parents: vec![parent],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:07Z")?,
                 operation: VaultOperation::DeviceRevoked {
-                    device_id: DeviceIdentity::generate()?.device_id().clone(),
+                    device_id: AppKey::generate()?.app_id().clone(),
                 },
             })?;
             let trigger_id = EventId::parse(&trigger.event_id)?;
             self.records.0.push(trigger);
-            let first = DeviceIdentity::generate()?;
-            let second = DeviceIdentity::generate()?;
-            let shares = SentinelShareEnvelope::create_sentinel_share_records(
-                CreateSentinelShareRecordsRequest {
-                    keys: &VaultKeys::generate()?,
+            let first = AppKey::generate()?;
+            let second = AppKey::generate()?;
+            let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
+                CreateSentinelRootShareRecordsRequest {
                     participants: &[first, second],
                     threshold: 2.into(),
                 },
@@ -424,7 +423,7 @@ mod tests {
                     vault_name: nook_core::EpochVaultName::Unnamed,
                     secrets: Vec::new(),
                     members_checkpoint_hash: Sha256Hex::from_trusted("0".repeat(64)),
-                    rotated_meta_records: EpochMetadataState::Replace(shares),
+                    rotated_meta_records: EpochMetadataState::from(shares),
                 }],
             })?;
             self.records.0.push(ExternalEventLogRecord {
@@ -484,7 +483,7 @@ mod tests {
     #[test]
     fn rejects_event_grant_for_another_recipient() -> anyhow::Result<()> {
         let mut fixture = ActivationFixture::new()?;
-        let other = DeviceIdentity::generate()?;
+        let other = AppKey::generate()?;
         fixture.records = ActivationFixture::access_records(&AccessRecordsRequest {
             manager: &fixture.manager,
             identity: &other,
@@ -604,7 +603,7 @@ mod tests {
                 )?],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:03Z")?,
                 operation: VaultOperation::MemberRenamed {
-                    device_id: fixture.identity.device_id().clone(),
+                    device_id: fixture.identity.app_id().clone(),
                     label: MemberLabel::from_trusted("Pending".to_owned()),
                 },
             })?);
@@ -636,7 +635,7 @@ mod tests {
                 parents: vec![parent],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:04Z")?,
                 operation: VaultOperation::MemberRenamed {
-                    device_id: fixture.identity.device_id().clone(),
+                    device_id: fixture.identity.app_id().clone(),
                     label: MemberLabel::from_trusted("Unauthorized".to_owned()),
                 },
             })?);
@@ -668,7 +667,7 @@ mod tests {
                 parents: vec![parent.clone()],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:05Z")?,
                 operation: VaultOperation::DeviceRevoked {
-                    device_id: DeviceId::parse("abcd1234ef567890")?,
+                    device_id: AppId::parse("abcd1234ef567890")?,
                 },
             })?);
         fixture

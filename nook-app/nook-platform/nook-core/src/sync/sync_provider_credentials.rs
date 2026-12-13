@@ -9,8 +9,8 @@
 )]
 
 use crate::{
-    AgeArmoredCiphertext, AuthProvidersSnapshot, DeviceIdentity, DevicePublicKey,
-    ProviderSecretText, Sha256Hex,
+    AgeArmoredCiphertext, AppKey, AuthProvidersSnapshot, DevicePublicKey, ProviderSecretText,
+    Sha256Hex,
     errors::{MultiDeviceError, MultiDeviceResult},
 };
 use zeroize::Zeroizing;
@@ -40,7 +40,7 @@ impl ProviderCredentialRejection {
 #[derive(Clone, Copy)]
 enum CredentialTransition<'a> {
     Seal(&'a DevicePublicKey),
-    Open(&'a DeviceIdentity),
+    Open(&'a AppKey),
 }
 
 impl CredentialTransition<'_> {
@@ -69,10 +69,7 @@ impl CredentialTransition<'_> {
 impl AuthProvidersSnapshot {
     /// Produce an encrypted storage projection without copying plaintext
     /// credentials.
-    pub fn sealed_credentials_projection(
-        &self,
-        identity: &DeviceIdentity,
-    ) -> MultiDeviceResult<Self> {
+    pub fn sealed_credentials_projection(&self, identity: &AppKey) -> MultiDeviceResult<Self> {
         let public_key = identity.public_key();
         let transition = CredentialTransition::Seal(&public_key);
         Ok(Self {
@@ -85,10 +82,7 @@ impl AuthProvidersSnapshot {
         })
     }
 
-    pub fn seal_credentials(
-        self,
-        identity: &DeviceIdentity,
-    ) -> Result<Self, ProviderCredentialRejection> {
+    pub fn seal_credentials(self, identity: &AppKey) -> Result<Self, ProviderCredentialRejection> {
         self.seal_credentials_for(&identity.public_key())
     }
 
@@ -99,10 +93,7 @@ impl AuthProvidersSnapshot {
         self.transition_credentials(CredentialTransition::Seal(public_key))
     }
 
-    pub fn open_credentials(
-        self,
-        identity: &DeviceIdentity,
-    ) -> Result<Self, ProviderCredentialRejection> {
+    pub fn open_credentials(self, identity: &AppKey) -> Result<Self, ProviderCredentialRejection> {
         self.transition_credentials(CredentialTransition::Open(identity))
     }
 
@@ -131,7 +122,7 @@ impl AuthProvidersSnapshot {
 
     /// Authenticate every credential for an exact recipient without retaining
     /// the decrypted plaintext.
-    pub fn authenticate_credentials_for(&self, identity: &DeviceIdentity) -> MultiDeviceResult<()> {
+    pub fn authenticate_credentials_for(&self, identity: &AppKey) -> MultiDeviceResult<()> {
         for provider in &self.providers {
             for secret in provider.provider.secrets() {
                 let ciphertext = AgeArmoredCiphertext::parse(secret.expose())?;
@@ -154,8 +145,8 @@ mod tests {
     use super::{AGE_ARMOR_MARKER, ProviderCredentialRejection};
     use crate::errors::MultiDeviceError;
     use crate::{
-        ActiveVaultScope, AuthProvidersSnapshot, DeviceIdentity, ProviderSecretText,
-        StorageProvider, StoredProvider,
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, ProviderSecretText, StorageProvider,
+        StoredProvider,
     };
 
     impl AuthProvidersSnapshot {
@@ -184,7 +175,7 @@ mod tests {
 
     #[test]
     fn every_credential_seals_and_opens_back_to_its_text() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let sealed = plain
             .clone()
@@ -212,8 +203,8 @@ mod tests {
 
     #[test]
     fn opening_refuses_plaintext_and_another_devices_armor_whole() -> anyhow::Result<()> {
-        let identity = DeviceIdentity::generate()?;
-        let other = DeviceIdentity::generate()?;
+        let identity = AppKey::generate()?;
+        let other = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let Err(rejected) = plain.clone().open_credentials(&identity) else {
             anyhow::bail!("plaintext never opens");
@@ -243,8 +234,8 @@ mod tests {
 
     #[test]
     fn pairing_authenticates_every_credential_for_its_recipient() -> anyhow::Result<()> {
-        let recipient = DeviceIdentity::generate()?;
-        let other = DeviceIdentity::generate()?;
+        let recipient = AppKey::generate()?;
+        let other = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         assert!(plain.authenticate_credentials_for(&recipient).is_err());
         let mut sealed = plain

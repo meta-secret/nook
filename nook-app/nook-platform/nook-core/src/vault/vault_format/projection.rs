@@ -1,9 +1,7 @@
 //! Structural admission at the YAML boundary. Serde dispatches the family variants.
 
 use super::VaultFormatDocument;
-use super::{StoredVaultYamlV1, StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
-use crate::VaultSchemaVersion;
-use nook_app_common::{VersionFamily, Versioned};
+use super::{StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
 use serde_yaml::{Mapping, Value};
 
 impl VaultFormatDocument<'_> {
@@ -33,27 +31,10 @@ impl StoredVaultYamlVersions {
         let Value::Mapping(root) = serde_yaml::from_str(stored).map_err(parse_error)? else {
             return Err(VaultFormatError::YamlMissingSections);
         };
-        if root.contains_key("schema_version") {
-            if root.contains_key("version") || root.contains_key("data") {
-                return Err(VaultFormatError::YamlMissingSections);
-            }
-            let legacy: StoredVaultYamlV1 = serde_yaml::from_str(stored).map_err(parse_error)?;
-            return match legacy.schema_version {
-                StoredVaultYamlV1::VERSION => Ok(Self::V1(legacy)),
-                found if found > Self::CURRENT => Err(VaultFormatError::UnsupportedSchemaVersion {
-                    found: found.into(),
-                    max_supported: VaultSchemaVersion::CURRENT,
-                }),
-                _ => Err(VaultFormatError::YamlMissingSections),
-            };
-        }
         if !matches!(root.get("data"), Some(Value::Mapping(_))) || !Self::named_fields(&root) {
             return Err(VaultFormatError::YamlMissingSections);
         }
-        match serde_yaml::from_str(stored).map_err(parse_error)? {
-            Self::V1(_) => Err(VaultFormatError::YamlMissingSections),
-            current => Ok(current),
-        }
+        serde_yaml::from_str(stored).map_err(parse_error)
     }
 
     // Serde also accepts structs as sequences and enum tags as ordinals.

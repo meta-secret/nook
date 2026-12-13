@@ -87,9 +87,8 @@ impl AuthProvidersSnapshot {
 mod tests {
     use super::*;
     use crate::{
-        DeviceIdentity, EventId, GithubProvider, IdentityControlMember, IdentityId,
-        IdentityMemberApprover, IdentityMemberKeys, IdentityMemberKind, MemberDevice, MemberLabel,
-        SigningIdentity,
+        AppKey, EventId, GithubProvider, IdentityControlMember, IdentityId, IdentityMemberApprover,
+        IdentityMemberKeys, IdentityMemberKind, MemberDevice, MemberLabel, SigningIdentity,
     };
     use std::slice;
 
@@ -135,7 +134,7 @@ mod tests {
     }
 
     /// A keyring whose log lists these apps as members.
-    fn keyring(apps: &[&DeviceIdentity]) -> anyhow::Result<IdentityControlState> {
+    fn keyring(apps: &[&AppKey]) -> anyhow::Result<IdentityControlState> {
         let members = apps
             .iter()
             .map(|app| {
@@ -171,9 +170,9 @@ mod tests {
 
     #[test]
     fn each_other_app_gets_the_remote_providers_sealed_to_its_own_key() -> anyhow::Result<()> {
-        let web = DeviceIdentity::generate()?;
-        let extension = DeviceIdentity::generate()?;
-        let phone = DeviceIdentity::generate()?;
+        let web = AppKey::generate()?;
+        let extension = AppKey::generate()?;
+        let phone = AppKey::generate()?;
         let state = keyring(&[&web, &extension, &phone])?;
         let providers = snapshot(vec![
             local("local"),
@@ -208,8 +207,8 @@ mod tests {
 
     #[test]
     fn an_s3_row_reaches_the_other_app_with_its_secret_sealed_to_that_app() -> anyhow::Result<()> {
-        let web = DeviceIdentity::generate()?;
-        let extension = DeviceIdentity::generate()?;
+        let web = AppKey::generate()?;
+        let extension = AppKey::generate()?;
         let state = keyring(&[&web, &extension])?;
         let s3 = row("s3", StoredProvider::s3_fixture()?);
         let providers = snapshot(vec![local("local"), s3.clone()]);
@@ -232,7 +231,7 @@ mod tests {
 
     #[test]
     fn a_keyring_with_no_other_app_shares_nothing() -> anyhow::Result<()> {
-        let web = DeviceIdentity::generate()?;
+        let web = AppKey::generate()?;
         let state = keyring(&[&web])?;
         let providers = snapshot(vec![github("github", "pat")?]);
 

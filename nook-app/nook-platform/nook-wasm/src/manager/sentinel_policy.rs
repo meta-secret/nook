@@ -58,7 +58,7 @@ impl NookVaultManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AgeArmoredCiphertext, DeviceId, DeviceMode, VaultArchitecture};
+    use nook_core::{AgeArmoredCiphertext, AppId, DeviceMode, VaultArchitecture};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -83,7 +83,7 @@ mod tests {
         );
 
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -108,10 +108,11 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn architecture_rejects_invalid_share_indexes_and_versions() -> anyhow::Result<()> {
+    fn architecture_rejects_invalid_share_indexes_and_conflicting_thresholds() -> anyhow::Result<()>
+    {
         let mut manager = NookVaultManager::new();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),
@@ -124,17 +125,17 @@ mod tests {
 
         manager.vault.meta.sentinel_shares.clear();
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("0123456789abcdef")?,
+            AppId::parse("0123456789abcdef")?,
             nook_core::SentinelShareEnvelope {
-                version: nook_core::SentinelShareVersion::LEGACY,
-                threshold: 2.into(),
+                version: nook_core::SentinelShareVersion::CURRENT,
+                threshold: 3.into(),
                 required_participants: 3.into(),
                 share_index: 1.into(),
                 ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
             },
         );
         manager.vault.meta.sentinel_shares.insert(
-            DeviceId::parse("fedcba9876543210")?,
+            AppId::parse("fedcba9876543210")?,
             nook_core::SentinelShareEnvelope {
                 version: nook_core::SentinelShareVersion::CURRENT,
                 threshold: 2.into(),

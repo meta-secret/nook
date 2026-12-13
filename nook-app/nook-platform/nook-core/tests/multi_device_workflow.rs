@@ -8,9 +8,9 @@ use nook_core::MemberLabelState;
 use std::io;
 
 use nook_core::{
-    ApiKeySecret, Database, DeviceEnrollment, DeviceIdentity, JoinRequestApproval,
-    JoinRequestIssuance, SecretId, SecretValue, VaultCrypto, VaultFormat, VaultFormatDocument,
-    VaultKeys, VaultRecordSet, VaultRecordView,
+    ApiKeySecret, AppKey, Database, JoinRequestApproval, JoinRequestIssuance, SecretId,
+    SecretValue, VaultCrypto, VaultFormat, VaultFormatDocument, VaultKeys, VaultRecordSet,
+    VaultRecordView,
 };
 
 fn sid(label: &str) -> SecretId {
@@ -32,10 +32,8 @@ fn encrypt_user_secrets(
     Ok(db.to_stored_records_with_crypto(crypto)?)
 }
 
-fn genesis_vault(
-    keys: &VaultKeys,
-) -> anyhow::Result<(DeviceIdentity, Vec<nook_core::StoredSecretRecord>)> {
-    let genesis = DeviceIdentity::generate()?;
+fn genesis_vault(keys: &VaultKeys) -> anyhow::Result<(AppKey, Vec<nook_core::StoredSecretRecord>)> {
+    let genesis = AppKey::generate()?;
     let mut records = vec![genesis.auth_record(&keys.secrets_key, &keys.members_key)?];
     records.extend(VaultMember::genesis_members_records(
         GenesisMembersRecordsRequest {
@@ -55,11 +53,18 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     let (genesis, mut records) = genesis_vault(&keys)?;
 
     let mut db = Database::new();
-    db.insert(sid("github.com"), api_key("hunter2"));
+    db.insert(sid("secret_aaaaaaaaaaa"), api_key("hunter2"));
     records.extend(encrypt_user_secrets(&db, &crypto)?);
 
-    let device_two = DeviceIdentity::generate()?;
-    records.push(JoinRequestIssuance::new(&device_two, "2026-06-21T00:00:00Z").issue()?);
+    let device_two = AppKey::generate()?;
+    records.push(
+        JoinRequestIssuance::with_signing_key(
+            &device_two,
+            "2026-06-21T00:00:00Z",
+            &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+        )
+        .issue()?,
+    );
     let join_two = VaultRecordView::new(&records)
         .list_join_requests()?
         .pop()
@@ -79,8 +84,15 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         member_records,
     })?;
 
-    let device_three = DeviceIdentity::generate()?;
-    records.push(JoinRequestIssuance::new(&device_three, "2026-06-21T01:00:00Z").issue()?);
+    let device_three = AppKey::generate()?;
+    records.push(
+        JoinRequestIssuance::with_signing_key(
+            &device_three,
+            "2026-06-21T01:00:00Z",
+            &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+        )
+        .issue()?,
+    );
     let join_three = VaultRecordView::new(&records)
         .list_join_requests()?
         .pop()
@@ -142,36 +154,11 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
 fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&VaultKeys::generate()?.secrets_key)?;
     let mut db = Database::new();
-    db.insert(sid("site"), api_key("secret"));
+    db.insert(sid("secret_site0000000"), api_key("secret"));
     let records = encrypt_user_secrets(&db, &crypto)?;
 
-    let device = DeviceIdentity::generate()?;
+    let device = AppKey::generate()?;
     assert!(VaultRecordView::new(&records).secrets_key(&device).is_err());
-    Ok(())
-}
-
-#[test]
-fn oob_enroll_writes_self_member_roster_only() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let device = DeviceIdentity::generate()?;
-    let (auth, members) = DeviceEnrollment::with_keys(
-        &keys.secrets_key,
-        &keys.members_key,
-        &device,
-        "2026-06-21T02:00:00Z",
-    )
-    .enroll()?;
-    let mut records = vec![auth];
-    records.extend(members);
-    let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-        records: &records,
-        members_key: &keys.members_key,
-    })?;
-    assert_eq!(roster.len(), 1);
-    assert_eq!(
-        roster.first().map(|member| &member.device_id),
-        Some(device.device_id())
-    );
     Ok(())
 }
 
@@ -196,7 +183,7 @@ fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Resu
 
 #[test]
 fn resolve_members_key_fails_without_auth_envelope() -> anyhow::Result<()> {
-    let device = DeviceIdentity::generate()?;
+    let device = AppKey::generate()?;
     assert!(VaultRecordView::new(&[]).members_key(&device).is_err());
     Ok(())
 }
@@ -204,17 +191,7 @@ fn resolve_members_key_fails_without_auth_envelope() -> anyhow::Result<()> {
 #[test]
 fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
-    let device = DeviceIdentity::generate()?;
-    let (auth, members) = DeviceEnrollment::with_keys(
-        &keys.secrets_key,
-        &keys.members_key,
-        &device,
-        "2026-06-21T03:00:00Z",
-    )
-    .enroll()?;
-    let mut records = vec![auth];
-    records.extend(members);
-
+    let (device, records) = genesis_vault(&keys)?;
     let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
         records: &records,
         members_key: &keys.members_key,
@@ -225,7 +202,7 @@ fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
         .unwrap_or_else(|| panic!("roster fixture must contain one member"));
     assert_eq!(member.auth_id, device.auth_id());
     assert_eq!(member.public_key, device.public_key());
-    assert_eq!(member.device_id, device.device_id().to_owned());
+    assert_eq!(member.device_id, device.app_id().to_owned());
     Ok(())
 }
 
@@ -233,8 +210,15 @@ fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
 fn approve_join_writes_distinct_secrets_and_members_envelopes() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
     let (genesis, mut records) = genesis_vault(&keys)?;
-    let joiner = DeviceIdentity::generate()?;
-    records.push(JoinRequestIssuance::new(&joiner, "2026-06-21T04:00:00Z").issue()?);
+    let joiner = AppKey::generate()?;
+    records.push(
+        JoinRequestIssuance::with_signing_key(
+            &joiner,
+            "2026-06-21T04:00:00Z",
+            &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+        )
+        .issue()?,
+    );
     let join = VaultRecordView::new(&records)
         .list_join_requests()?
         .pop()
@@ -295,8 +279,15 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
 fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
     let (genesis, mut records) = genesis_vault(&keys)?;
-    let joiner = DeviceIdentity::generate()?;
-    records.push(JoinRequestIssuance::new(&joiner, "2026-06-21T04:00:00Z").issue()?);
+    let joiner = AppKey::generate()?;
+    records.push(
+        JoinRequestIssuance::with_signing_key(
+            &joiner,
+            "2026-06-21T04:00:00Z",
+            &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
+        )
+        .issue()?,
+    );
     let join = VaultRecordView::new(&records)
         .list_join_requests()?
         .pop()

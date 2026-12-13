@@ -136,6 +136,7 @@ pub(in crate::manager) struct VaultSessionState {
 
 pub(in crate::manager) struct VaultSessionGraphProjection<'a> {
     pub(in crate::manager) graph: &'a EventGraph,
+    pub(in crate::manager) members_key: &'a nook_core::SymmetricKey,
     pub(in crate::manager) store_id: &'a StoreId,
     pub(in crate::manager) architecture: &'a VaultArchitecture,
 }
@@ -189,7 +190,8 @@ impl VaultSessionState {
             ..Self::default()
         };
         VaultUserRecordBatch::new(records).replace(&mut vault.meta);
-        VaultMetaGraphProjection::new(input.graph).materialize(&mut vault.meta)?;
+        VaultMetaGraphProjection::new(input.graph)
+            .materialize_unlocked(&mut vault.meta, input.members_key)?;
         if let SentinelConfiguration::Enabled(policy) =
             SentinelPolicy::from_share_records(&vault.meta)?
         {
@@ -456,7 +458,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn locking_discards_vault_access_but_preserves_public_selection() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        let identity = nook_core::DeviceIdentity::generate()?;
+        let identity = nook_core::AppKey::generate()?;
         let keys = nook_core::VaultKeys::generate()?;
         manager.use_unlocked_app_key(
             &identity,

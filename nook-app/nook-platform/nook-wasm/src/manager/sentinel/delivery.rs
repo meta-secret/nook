@@ -22,11 +22,11 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// without retaining a borrow of the live vault manager across `IndexedDB` work.
 #[wasm_bindgen]
 pub struct NookSentinelStoredDeliveriesRequest {
-    identity: nook_core::DeviceIdentity,
+    identity: nook_core::AppKey,
 }
 
 impl NookSentinelStoredDeliveriesRequest {
-    fn new(identity: nook_core::DeviceIdentity) -> Self {
+    fn new(identity: nook_core::AppKey) -> Self {
         Self { identity }
     }
 }
@@ -38,7 +38,7 @@ impl NookSentinelStoredDeliveriesRequest {
     ) -> Result<Vec<NookSentinelStoredDeliverySummary>, crate::NookRejection> {
         let mut summaries = Vec::new();
         for entry in
-            NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.device_id().as_str())
+            NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.app_id().as_str())
                 .await?
         {
             let stored: StoredSentinelGenesisDelivery = serde_json::from_str(&entry.delivery_json)
@@ -95,7 +95,7 @@ impl NookVaultManager {
         package_json: String,
     ) -> Result<String, crate::NookRejection> {
         let package = SentinelOnboardingPackage::decode(&package_json)?;
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let accepted = SentinelOnboardingRecipient {
             package: &package,
             identity: &identity,
@@ -109,7 +109,7 @@ impl NookVaultManager {
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
                 store_id: package.delivery.store_id.as_str(),
-                device_id: identity.device_id().as_str(),
+                device_id: identity.app_id().as_str(),
                 delivery_json: &stored_json,
             },
         )
@@ -142,11 +142,11 @@ impl NookVaultManager {
         &mut self,
         store_id: String,
     ) -> Result<String, crate::NookRejection> {
-        let identity = self.ensure_device_identity()?;
+        let identity = self.unlocked_app_key()?;
         let stored_json = match NookDatabase::load_sentinel_genesis_share_delivery(
             SentinelDbLoadSentinelGenesisShareDelivery {
                 store_id: store_id.trim(),
-                device_id: identity.device_id().as_str(),
+                device_id: identity.app_id().as_str(),
             },
         )
         .await?
@@ -214,19 +214,19 @@ mod tests {
     #[cfg(test)]
     use nook_core::VaultType;
     use nook_core::{
-        DeviceIdentity, SentinelGenesisDeliveryRecipient, SentinelGenesisRequest,
-        SentinelGenesisResponder, SentinelGenesisShareDelivery, SigningIdentity,
-        StartSentinelGenesisArgs, StoredSecretRecord,
+        AppKey, SentinelGenesisDeliveryRecipient, SentinelGenesisRequest, SentinelGenesisResponder,
+        SentinelGenesisShareDelivery, SigningIdentity, StartSentinelGenesisArgs,
+        StoredSecretRecord,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn genesis_fixture() -> anyhow::Result<(
-        DeviceIdentity,
+        AppKey,
         SentinelGenesisRequest,
         nook_core::SentinelGenesisOutput,
     )> {
-        let owner = DeviceIdentity::generate()?;
-        let member = DeviceIdentity::generate()?;
+        let owner = AppKey::generate()?;
+        let member = AppKey::generate()?;
         let owner_signing = SigningIdentity::generate()?.0;
         let member_signing = SigningIdentity::generate()?.0;
         let session = StartSentinelGenesisArgs {
@@ -269,7 +269,7 @@ mod tests {
         let delivery = issued
             .participant_deliveries
             .into_iter()
-            .find(|delivery| delivery.device_id == *member.device_id())
+            .find(|delivery| delivery.device_id == *member.app_id())
             .ok_or_else(|| anyhow::anyhow!("member delivery must exist"))?;
         let record = delivery
             .check(&SentinelGenesisDeliveryRecipient {

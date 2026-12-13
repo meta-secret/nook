@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(choice.identity.name, ProviderVaultName::named("Personal"));
         assert_eq!(choice.details.devices, ProviderKeyringDevices::Unavailable);
         let [vault] = choice.details.vaults.as_slice() else {
-            anyhow::bail!("a legacy namespace supplies one vault link");
+            anyhow::bail!("one observed namespace supplies one vault link");
         };
         assert_eq!(vault.name, ProviderVaultName::named("Family"));
         assert_eq!(

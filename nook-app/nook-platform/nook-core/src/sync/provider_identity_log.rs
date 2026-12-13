@@ -740,13 +740,13 @@ mod tests {
                 })?;
         fixture.append(Signer::Founder, registration)?;
         let sealed = fixture.state()?.naming_operation(&IdentityNaming {
-            name: "Legacy hidden name",
+            name: "Private name",
             joining: None,
         })?;
         fixture.append(Signer::Founder, sealed)?;
-        let legacy = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
-        assert_eq!(legacy.public_name, IdentityPublicName::Unpublished);
-        let [vault] = legacy.details.vaults.as_slice() else {
+        let unpublished = provider_events(&fixture.log)?.read(&ListingIdentity::NoIdentityInUse)?;
+        assert_eq!(unpublished.public_name, IdentityPublicName::Unpublished);
+        let [vault] = unpublished.details.vaults.as_slice() else {
             anyhow::bail!("the verified registry retains the vault while locked");
         };
         assert_eq!(vault.store_id, store_id);

@@ -234,7 +234,7 @@ impl NookVaultManager {
             .inventory(remote.cache_ref(), location);
         store
             .publish_events(S3Publication {
-                publisher: publisher.device_id(),
+                publisher: publisher.app_id(),
                 events: &checked,
                 discovery,
                 approved,

@@ -52,7 +52,7 @@ impl NookVaultManager {
             events: &events,
             roster: &roster,
             local_signer,
-            secret_id: &SecretId::from_vault_record(id),
+            secret_id: &SecretId::parse(id)?,
         }
         .derive()?;
         Ok(NookSecretHistory::from_core(&history))
