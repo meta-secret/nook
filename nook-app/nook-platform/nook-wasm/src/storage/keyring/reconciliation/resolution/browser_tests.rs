@@ -193,3 +193,48 @@ async fn cleanup_preserves_a_successor_marker() -> Result<(), NookError> {
     );
     NookDatabase::clear_vault_db().await
 }
+
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(
+        unowned_function,
+        reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+    )
+)]
+#[wasm_bindgen_test]
+async fn stale_tab_cannot_prepare_rotation_or_merge_after_signed_rotation() -> Result<(), NookError>
+{
+    let vault = SignedVault::new().await?;
+    let stale = vault.genesis().await?;
+    let current = vault.rotate(&stale).await?;
+    let persistence =
+        crate::storage::event_db::VaultEventPersistence::new((&vault.store_id).into());
+    assert!(
+        persistence
+            .strict_epoch_heads(&stale.key_epoch)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        persistence.strict_epoch_heads(&current.key_epoch).await?,
+        vec![current.checkpoint.clone()]
+    );
+
+    vault.fork(&current).await?;
+    let heads = persistence.strict_epoch_heads(&current.key_epoch).await?;
+    assert_eq!(heads.len(), 2);
+    assert!(
+        persistence
+            .strict_epoch_heads(&stale.key_epoch)
+            .await
+            .is_err()
+    );
+    assert!(vault.reconciliation(&stale).reconcile().await.is_err());
+    assert!(matches!(vault.reconciliation(&current).reconcile().await?,
+        super::KeyringReconciliationProgress::MergeRequired { parents } if parents == heads));
+    assert_eq!(
+        persistence.strict_epoch_heads(&current.key_epoch).await?,
+        heads
+    );
+    NookDatabase::clear_vault_db().await
+}

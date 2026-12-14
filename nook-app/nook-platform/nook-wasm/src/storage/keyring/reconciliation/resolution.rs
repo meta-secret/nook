@@ -135,6 +135,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
             _ if matches!(expected, Checkpoint::Current) => {
                 graph.validate_manifest(&events.event_ids().into_iter().collect())?;
                 graph.validate_authorizations()?;
+                VerifiedVaultReconciliation::validate_signing_epoch(&graph, self.key_epoch)?;
                 transaction.finish(Ok(Vec::new())).await?;
                 return Ok(ReconciliationAdmission::MergeRequired { parents: heads });
             }

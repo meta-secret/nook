@@ -1,6 +1,8 @@
 //! Signed browser fixture exercising the real graph, journal and directory boundaries.
 use super::{ConnectedVaultReconciliation, KeyringReconciliationStore, ReconciliationIntent};
-use crate::storage::event_db::{EpochPairAppend, EventAppend, VaultEventPersistence};
+use crate::storage::event_db::{
+    EpochPairAppend, EventAppend, RemoteEventUnion, VaultEventPersistence,
+};
 use crate::{KeyringDbEnsureLocalKeyringForAppKey, NookDatabase, NookError, StoredStringRecord};
 use nook_auth2::Sha256Hex;
 use nook_core::{
@@ -59,17 +61,40 @@ impl SignedVault {
     }
 
     fn event(&self, input: EventInput) -> Result<SignedEvent, NookError> {
+        self.event_at(input, "2026-10-07T00:00:00Z")
+    }
+
+    fn event_at(&self, input: EventInput, at: &str) -> Result<SignedEvent, NookError> {
         let (event, bytes) = AppendEventInput {
             store_id: &self.store_id,
             actor_id: &self.signer.actor_id()?,
             signing_identity: &self.signer,
             parents: input.parents,
-            created_at: &IsoTimestamp::try_from("2026-10-07T00:00:00Z".to_owned())?,
+            created_at: &IsoTimestamp::try_from(at.to_owned())?,
             key_epoch: &input.key_epoch,
             operations: input.operations,
         }
         .build()?;
         Ok(SignedEvent { event, bytes })
+    }
+
+    pub(super) async fn fork(&self, frontier: &SignedFrontier) -> Result<(), NookError> {
+        let mut events = Vec::new();
+        for at in ["2026-10-07T00:00:01Z", "2026-10-07T00:00:02Z"] {
+            let branch = self.event_at(
+                EventInput {
+                    parents: vec![frontier.checkpoint.clone()],
+                    key_epoch: frontier.key_epoch.clone(),
+                    operations: Vec::new(),
+                },
+                at,
+            )?;
+            events.push((branch.event.id()?, branch.bytes.as_ref().to_vec()));
+        }
+        VaultEventPersistence::new((&self.store_id).into())
+            .union_remote(RemoteEventUnion { events: &events })
+            .await?;
+        Ok(())
     }
 
     pub(super) async fn genesis(&self) -> Result<SignedFrontier, NookError> {

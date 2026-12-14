@@ -182,7 +182,9 @@ impl NookVaultManager {
         prepared: PreparedEpochRotation,
         trigger: VaultOperation,
     ) -> Result<PersistedSecurityEpochRecoveryPlan, NookError> {
-        let parents = self.strict_epoch_heads().await?;
+        let parents = VaultEventPersistence::new(&self.vault.store_id)
+            .strict_epoch_heads(&prepared.previous_key_epoch)
+            .await?;
         prepared.require_frontier(&parents)?;
         let previous_key_epoch = KeyringVaultEventId::try_from(&prepared.previous_key_epoch)?;
         let previous_checkpoint = KeyringVaultEventId::try_from(&prepared.previous_checkpoint)?;
@@ -416,7 +418,7 @@ impl NookVaultManager {
         )
         .map_err(SecurityEpochRotationFailure::before)?;
         let previous_checkpoint = self
-            .ensure_causal_event_checkpoint()
+            .ensure_causal_event_checkpoint(&previous_key_epoch)
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
         let prepared = self
