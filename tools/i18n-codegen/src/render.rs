@@ -185,6 +185,8 @@ const BOOTSTRAP: &[(&str, &str)] = &[
     ("migrationDescription", "vault_migration.description"),
     ("migrationRetained", "vault_migration.retained"),
     ("migrationUpgrade", "vault_migration.upgrade"),
+    ("migrationLater", "vault_migration.later"),
+    ("migrationPostponed", "vault_migration.postponed"),
     ("migrationWorking", "vault_migration.working"),
     ("migrationReleases", "vault_migration.releases"),
     ("migrationFailed", "vault_migration.failed"),

@@ -43,7 +43,7 @@ class WindowsIsolationConfig {
       },
       {
         command:
-          'bun x --no-install vite --config vite.next-format-test.config.ts --host 127.0.0.1 --port 5176 --strictPort',
+          'bun x --no-install vite --config vite.baseline-test.config.ts --host 127.0.0.1 --port 5176 --strictPort',
         cwd: '../nook-vault-simple',
         url: 'http://127.0.0.1:5176',
         reuseExistingServer: false,

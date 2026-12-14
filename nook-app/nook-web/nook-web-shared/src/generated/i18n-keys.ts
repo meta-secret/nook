@@ -2830,6 +2830,8 @@ export const I18N_KEYS = {
   VaultMigrationDescription: 'vault_migration.description',
   VaultMigrationEarlierTitle: 'vault_migration.earlier_title',
   VaultMigrationFailed: 'vault_migration.failed',
+  VaultMigrationLater: 'vault_migration.later',
+  VaultMigrationPostponed: 'vault_migration.postponed',
   VaultMigrationReleases: 'vault_migration.releases',
   VaultMigrationRetained: 'vault_migration.retained',
   VaultMigrationRetired: 'vault_migration.retired',
