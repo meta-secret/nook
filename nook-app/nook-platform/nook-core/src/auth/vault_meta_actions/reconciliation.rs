@@ -1,7 +1,7 @@
 //! Reconciliation takes its authority exclusively from one admitted vault graph.
 
 #[cfg(test)]
-mod fixtures;
+mod fixtures_test;
 mod history;
 mod issuer;
 mod transition;
@@ -38,7 +38,7 @@ pub enum VaultReconciliation<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::fixtures::SignedVault;
+    use super::fixtures_test::SignedVault;
     use super::*;
     use crate::{
         EventInsertStatus, MemberLabel, MultiDeviceError, SigningIdentity, SymmetricKey,

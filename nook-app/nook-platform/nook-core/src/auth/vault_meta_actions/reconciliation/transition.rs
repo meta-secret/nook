@@ -186,7 +186,7 @@ impl VerifiedVaultReconciliation<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixtures::SignedVault;
+    use super::super::fixtures_test::SignedVault;
     use nook_auth2::{
         AppKey, DeviceSigningPublicKey, DirectoryOwnedVaultOpening, KeyringCreation,
         KeyringDirectory, KeyringMember, KeyringSelection, KeyringVaultBinding,
