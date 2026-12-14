@@ -1,11 +1,10 @@
 //! Keyring adoption and verified epoch reconciliation at connect completion.
 use super::{
-    EventGraphAuthorizationProjection, EventId, KeyringDbEnsureLocalKeyringForAppKey,
-    KeyringVaultDekEpoch, KeyringVaultEventId, NookDatabase, NookError, NookVaultManager,
-    SimpleGenesisCompletion, SimpleGenesisProgress, StoreId, VaultNameState, VerifiedPreviousEpoch,
+    KeyringDbEnsureLocalKeyringForAppKey, NookDatabase, NookError, NookVaultManager,
+    SimpleGenesisCompletion, SimpleGenesisProgress, VaultNameState,
 };
-use crate::storage::keyring::VaultKeyringInput;
-use nook_core::{EventLookup, VaultStoreIdentityRef};
+use crate::storage::keyring::{ConnectedVaultReconciliation, KeyringReconciliationProgress};
+use nook_core::{EventId, StoreId, VaultStoreIdentityRef};
 
 impl NookVaultManager {
     pub(super) async fn complete_connected_keyring(
@@ -41,59 +40,25 @@ impl NookVaultManager {
             NookDatabase::ensure_local_keyring_for_app_key(local_keyring).await?;
             return Ok(());
         };
-        let store_id = StoreId::parse(assigned)?;
+        let store_id = StoreId::try_from(assigned.to_owned())?;
         if !self.event_log.enabled {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultEventLogRequired,
             ));
         }
-        let key_epoch = self.ensure_key_epoch().await?;
-        let checkpoint = self.ensure_causal_event_checkpoint().await?;
-        // Creating the checkpoint can append a merge event. Load after
-        // that write and derive ancestry and recipients from one graph.
-        let event_store = NookDatabase::load_local_event_store(store_id.as_str()).await?;
-        let graph = event_store.load_graph(store_id.as_str())?;
-        let checkpoint_event_id = EventId::parse(&checkpoint)?;
-        let ordered_event_ids = graph.topological_order()?;
-        let key_epoch_event_id = EventId::parse(&key_epoch)?;
-        let verified_previous_key_epoch = match graph.get(&key_epoch_event_id) {
-            EventLookup::UnknownEvent => VerifiedPreviousEpoch::Unverified,
-            EventLookup::Recorded(event) if event.body.key_epoch == key_epoch_event_id => {
-                VerifiedPreviousEpoch::Unverified
-            }
-            EventLookup::Recorded(event) => VerifiedPreviousEpoch::Verified(
-                KeyringVaultEventId::parse(event.body.key_epoch.as_str())?,
-            ),
-        };
-        let committed_event_ids = ordered_event_ids
-            .iter()
-            .map(|event_id| KeyringVaultEventId::parse(event_id.as_str()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let checkpoint_ancestors = ordered_event_ids
-            .iter()
-            .filter(|event_id| graph.is_ancestor(event_id, &checkpoint_event_id))
-            .map(|event_id| KeyringVaultEventId::parse(event_id.as_str()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Some(envelopes) = self.vault.meta.auth.get(&identity.auth_id()) else {
-            NookDatabase::ensure_local_keyring_for_app_key(local_keyring).await?;
-            return Ok(());
-        };
-        let input = VaultKeyringInput {
-            app_key: identity,
+        let key_epoch = EventId::try_from(self.ensure_key_epoch().await?)?;
+        let reconciliation = ConnectedVaultReconciliation {
             store_id: &store_id,
-            secrets_envelope: envelopes.secrets_key.clone(),
-            members_envelope: envelopes.members_key.clone(),
-            key_epoch: KeyringVaultDekEpoch::Known {
-                key_epoch: KeyringVaultEventId::parse(&key_epoch)?,
-                checkpoint: KeyringVaultEventId::parse(&checkpoint)?,
-            },
-            verified_previous_key_epoch,
-            committed_event_ids,
-            checkpoint_ancestors,
-            authorized_auth_ids: EventGraphAuthorizationProjection::new(&graph)
-                .active_auth_ids()?,
+            app_key: identity,
+            label: &label,
+            key_epoch: &key_epoch,
         };
-        NookDatabase::ensure_keyring_from_vault(input).await?;
+        if let KeyringReconciliationProgress::MergeRequired { parents } =
+            reconciliation.reconcile().await?
+        {
+            let checkpoint = self.append_observed_operations(Vec::new(), parents).await?;
+            reconciliation.complete_merge(&checkpoint).await?;
+        }
         Ok(())
     }
 }
@@ -101,6 +66,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use nook_core::{KeyringVaultDekEpoch, KeyringVaultEventId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -122,6 +88,8 @@ mod tests {
         manager.ensure_keyring_after_connect(&identity).await?;
 
         let checkpoint = manager.append_vault_operations(Vec::new()).await?;
+        // Mutating a session cache must not hide the grant in the durable signed graph.
+        manager.vault.meta.auth.clear();
         manager.ensure_keyring_after_connect(&identity).await?;
         let store_id = StoreId::parse(&manager.vault.store_id)?;
         let directory = NookDatabase::load_keyring_directory().await?;
@@ -135,7 +103,7 @@ mod tests {
             dek.key_epoch,
             KeyringVaultDekEpoch::Known {
                 key_epoch: KeyringVaultEventId::parse(&manager.event_log.key_epoch)?,
-                checkpoint: KeyringVaultEventId::parse(checkpoint.as_str())?,
+                checkpoint: KeyringVaultEventId::try_from(&checkpoint)?,
             }
         );
         assert!(matches!(

@@ -318,15 +318,23 @@ impl NookVaultManager {
         self.persist_built_vault_event(built).await
     }
 
-    /// Return one verified event that causally dominates the current frontier.
-    pub(in crate::manager) async fn ensure_causal_event_checkpoint(
-        &mut self,
-    ) -> Result<String, NookError> {
-        let heads = self.load_event_heads().await?;
+    async fn strict_epoch_heads(&self) -> Result<Vec<EventId>, NookError> {
+        let store = NookDatabase::load_local_event_store_strict(&self.vault.store_id).await?;
+        let graph = store.load_graph(&self.vault.store_id)?;
+        graph.validate_manifest(&store.event_ids().into_iter().collect())?;
+        graph.validate_authorizations()?;
+        Ok(graph.heads())
+    }
+
+    /// A security transition must descend from one signed checkpoint.
+    async fn ensure_causal_event_checkpoint(&mut self) -> Result<EventId, NookError> {
+        let heads = self.strict_epoch_heads().await?;
         match heads.as_slice() {
-            [] => self.ensure_key_epoch().await,
+            [] => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            )),
             [head] => Ok(head.clone()),
-            _ => Ok(self.append_vault_operations(Vec::new()).await?.into_inner()),
+            _ => self.append_observed_operations(Vec::new(), heads).await,
         }
     }
 
