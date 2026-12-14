@@ -1,7 +1,7 @@
 //! Drive event files keep their identity across listing, upload and discovery.
 use nook_core::DriveEventParent;
 use reqwest::{Client, RequestBuilder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::iter;
 
 /// A Drive file ID, distinct from the event digest and authorization token.
@@ -12,15 +12,19 @@ pub(super) struct DriveFileId {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Drive file ID is blank")]
-pub(super) struct BlankDriveFileId;
+pub(super) enum DriveFileIdError {
+    #[error("Drive file ID is blank")]
+    Blank,
+    #[error("Checkpoint file ID is padded")]
+    Padded,
+}
 
 impl TryFrom<String> for DriveFileId {
-    type Error = BlankDriveFileId;
+    type Error = DriveFileIdError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         match value.trim() {
-            "" => Err(BlankDriveFileId),
+            "" => Err(DriveFileIdError::Blank),
             _ => Ok(Self { value }),
         }
     }
@@ -42,10 +46,28 @@ impl PartialEq<DriveEventParent> for DriveFileId {
     }
 }
 
-// The encrypted discovery checkpoint stores the IDs of all copies as strings.
-impl From<DriveFileId> for String {
+/// Preserve the checkpoint's string encoding. Validate restored copies when
+/// they enter the index so invalid IDs still report `InvalidCheckpoint`.
+#[derive(Deserialize, Serialize)]
+#[serde(transparent)]
+pub(super) struct CheckpointCopy {
+    value: String,
+}
+
+impl From<DriveFileId> for CheckpointCopy {
     fn from(file: DriveFileId) -> Self {
-        file.value
+        Self { value: file.value }
+    }
+}
+
+impl TryFrom<CheckpointCopy> for DriveFileId {
+    type Error = DriveFileIdError;
+
+    fn try_from(copy: CheckpointCopy) -> Result<Self, Self::Error> {
+        match copy.value.trim() {
+            id if id == copy.value => Self::try_from(copy.value),
+            _ => Err(DriveFileIdError::Padded),
+        }
     }
 }
 
