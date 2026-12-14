@@ -12,12 +12,8 @@ fn envelopes_for(
     keys: &VaultKeys,
 ) -> anyhow::Result<(AgeArmoredCiphertext, AgeArmoredCiphertext)> {
     Ok((
-        app_key
-            .public_key()
-            .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-        app_key
-            .public_key()
-            .seal_bytes(keys.members_key.as_str().as_bytes())?,
+        keys.secrets_key.seal_for(&app_key.public_key())?,
+        keys.members_key.seal_for(&app_key.public_key())?,
     ))
 }
 

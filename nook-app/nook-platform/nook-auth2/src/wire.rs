@@ -1,8 +1,7 @@
 //! Typed key-access and crypto strings.
 
-use crate::DevicePublicKey;
-use crate::errors::{MultiDeviceResult, ValidationError, ValidationResult};
-use age::pq::Identity;
+use crate::errors::{MultiDeviceError, MultiDeviceResult, ValidationError, ValidationResult};
+use age::pq::{Identity, Recipient};
 use age::scrypt;
 use age::secrecy::{ExposeSecret, SecretString};
 use ed25519_dalek::SigningKey;
@@ -148,6 +147,65 @@ impl fmt::Display for AgeArmoredCiphertext {
 impl AsRef<str> for AgeArmoredCiphertext {
     fn as_ref(&self) -> &str {
         &self.0
+    }
+}
+
+/// Preserve the validated spelling for signed records. Derive IDs from the age recipient.
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify, Serialize,
+)]
+#[tsify(type = "string")]
+#[serde(try_from = "String")]
+pub struct DevicePublicKey(String);
+
+impl From<Recipient> for DevicePublicKey {
+    fn from(recipient: Recipient) -> Self {
+        Self(recipient.to_string())
+    }
+}
+
+impl TryFrom<String> for DevicePublicKey {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+/// The JavaScript device public key property requires the encoded recipient.
+impl From<DevicePublicKey> for String {
+    fn from(value: DevicePublicKey) -> Self {
+        let DevicePublicKey(encoded) = value;
+        encoded
+    }
+}
+
+impl DevicePublicKey {
+    pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let key = raw.trim();
+        key.parse::<Recipient>()
+            .map(|_| Self(key.to_owned()))
+            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
+    }
+
+    /// Authorization requires the exact wire value, without trimming or re-encoding.
+    #[expect(
+        clippy::match_bool,
+        reason = "exact wire equality maps directly to a key validation result"
+    )]
+    pub fn require_matching_wire_key(&self, encoded: &str) -> ValidationResult<()> {
+        let Self(validated) = self;
+        match validated == encoded {
+            true => Ok(()),
+            false => Err(ValidationError::DevicePublicKeyInvalid),
+        }
+    }
+
+    pub(crate) fn recipient(&self) -> MultiDeviceResult<Recipient> {
+        let Self(encoded) = self;
+        encoded
+            .parse::<Recipient>()
+            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
     }
 }
 

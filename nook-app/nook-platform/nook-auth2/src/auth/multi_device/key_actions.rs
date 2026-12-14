@@ -10,15 +10,15 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::errors::{
-    AgeCryptoError, MultiDeviceError, MultiDeviceResult, ValidationError, ValidationResult,
+use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
+use crate::{
+    AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
+    StoredRecordPayload,
 };
-use crate::{AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, SecretId, StoredRecordPayload};
 use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclarationV1};
 use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::VersionFamily;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -78,64 +78,7 @@ impl JoinRequest {
     }
 }
 
-/// Preserve the validated spelling for signed records. Derive IDs from the age recipient.
-#[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify, Serialize,
-)]
-#[tsify(type = "string")]
-#[serde(try_from = "String")]
-pub struct DevicePublicKey(String);
-
-impl From<Recipient> for DevicePublicKey {
-    fn from(recipient: Recipient) -> Self {
-        Self(recipient.to_string())
-    }
-}
-
-impl TryFrom<String> for DevicePublicKey {
-    type Error = ValidationError;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
-    }
-}
-
-/// The JavaScript device public key property requires the encoded recipient.
-impl From<DevicePublicKey> for String {
-    fn from(value: DevicePublicKey) -> Self {
-        let DevicePublicKey(encoded) = value;
-        encoded
-    }
-}
-
 impl DevicePublicKey {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let key = raw.trim();
-        key.parse::<Recipient>()
-            .map(|_| Self(key.to_owned()))
-            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
-    }
-
-    /// Authorization requires the exact wire value, without trimming or re-encoding.
-    #[expect(
-        clippy::match_bool,
-        reason = "exact wire equality maps directly to a key validation result"
-    )]
-    pub fn require_matching_wire_key(&self, encoded: &str) -> ValidationResult<()> {
-        let Self(validated) = self;
-        match validated == encoded {
-            true => Ok(()),
-            false => Err(ValidationError::DevicePublicKeyInvalid),
-        }
-    }
-
-    fn recipient(&self) -> MultiDeviceResult<Recipient> {
-        let Self(encoded) = self;
-        encoded
-            .parse::<Recipient>()
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
-    }
-
     pub fn try_app_id(&self) -> MultiDeviceResult<AppId> {
         Ok(AppKeyDerivation::app_id(&self.recipient()?))
     }

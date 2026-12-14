@@ -1,6 +1,6 @@
 use crate::{
-    AgeArmoredCiphertext, DeviceIdentitySecret, DeviceSigningPublicKey, SecretId, SecretType,
-    StoredRecordPayload, StoredSecretRecord, SymmetricKey,
+    AgeArmoredCiphertext, DeviceIdentitySecret, DevicePublicKey, DeviceSigningPublicKey, SecretId,
+    SecretType, StoredRecordPayload, StoredSecretRecord, SymmetricKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub use state::*;
 
 pub use access::{ConnectAccessStatus, DeviceJoinStatus};
 pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance};
-pub use key_actions::{AuthRecordIssuance, DevicePublicKey, VaultRecordView};
+pub use key_actions::{AuthRecordIssuance, VaultRecordView};
 
 pub use sentinel::{
     OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
