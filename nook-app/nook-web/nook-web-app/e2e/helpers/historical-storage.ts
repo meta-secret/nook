@@ -25,6 +25,11 @@ export async function openHistoricalStorage(
     route.fulfill({ contentType: 'application/json', body: '{"releases":[]}' }),
   )
   await page.goto('/migration-fixture')
+  await writeHistoricalRow(page, row)
+  await page.goto(destination)
+}
+
+export async function writeHistoricalRow(page: Page, row: HistoricalRow) {
   await page.evaluate(
     (input) =>
       new Promise<void>((resolve, reject) => {
@@ -58,7 +63,6 @@ export async function openHistoricalStorage(
       }),
     row,
   )
-  await page.goto(destination)
 }
 
 /** Check the original database for the upgraded generation locator. */
