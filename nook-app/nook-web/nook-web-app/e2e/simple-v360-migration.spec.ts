@@ -84,7 +84,8 @@ class SimpleV360 {
       await expect(
         this.page.locator('meta[name="nook-app-kind"]'),
       ).toHaveAttribute('content', 'simple')
-      await expect(this.page.locator('#nook-release-build')).toHaveText(
+      await expect(this.page.locator('#nook-release-build')).toHaveJSProperty(
+        'textContent',
         JSON.stringify(SimpleV360.build),
       )
     })
