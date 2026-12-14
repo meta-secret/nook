@@ -5,6 +5,7 @@ use super::{
     ChangeToken, DiscoveryState, DriveChecksum, DriveDiscovery, DriveFileId, DriveIndex,
     IndexedEvent,
 };
+use crate::storage::drive_events::files::CheckpointCopy;
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookError, storage::ResumeEvidence};
 use nook_core::{
@@ -44,7 +45,7 @@ impl From<&EventLogLocation> for CheckpointLog {
 struct CheckpointEvent {
     id: EventId,
     digest: Sha256Hex,
-    copies: Vec<String>,
+    copies: Vec<CheckpointCopy>,
 }
 
 impl DriveCheckpoint {
@@ -70,12 +71,12 @@ impl DriveDiscovery {
         let DiscoveryState::Current(index) = &self.0 else {
             return Ok(ResumeEvidence::Cold);
         };
-        let mut grouped = BTreeMap::<&EventId, Vec<String>>::new();
+        let mut grouped = BTreeMap::<&EventId, Vec<CheckpointCopy>>::new();
         for (file, event) in &index.files {
             grouped
                 .entry(&event.id)
                 .or_default()
-                .push(file.as_str().to_owned());
+                .push(file.clone().into());
         }
         let mut events = Vec::with_capacity(index.verified.len());
         for (id, digest) in &index.verified {
@@ -125,10 +126,7 @@ impl DriveDiscovery {
                     checksum: DriveChecksum::Unknown,
                 };
                 let file = DriveFileId::try_from(file).map_err(|_| DriveCheckpoint::invalid())?;
-                if file.as_str().trim() != file.as_str()
-                    || file.as_str() == parent.folder_id
-                    || files.insert(file, indexed).is_some()
-                {
+                if file == parent || files.insert(file, indexed).is_some() {
                     return Err(DriveCheckpoint::invalid());
                 }
             }
@@ -251,7 +249,10 @@ mod tests {
             saved.events = vec![CheckpointEvent {
                 id: event.event_id.clone(),
                 digest: Sha256Hex::from_bytes(&event.bytes),
-                copies: vec!["a".to_owned(), "b".to_owned()],
+                copies: vec![
+                    DriveFileId::try_from("a".to_owned())?.into(),
+                    DriveFileId::try_from("b".to_owned())?.into(),
+                ],
             }];
             let ids = BTreeSet::from([event.event_id.clone()]);
             let mut discovery = DriveDiscovery::restore(saved, &Fixture::placement()?, &ids)?;
@@ -340,7 +341,9 @@ mod tests {
         let Some(row) = snapshot.events.first_mut() else {
             anyhow::bail!("Missing expected copy")
         };
-        row.copies.push("a".to_owned());
+        assert_eq!(serde_json::to_value(&row.copies)?, serde_json::json!(["a"]));
+        row.copies
+            .push(DriveFileId::try_from("a".to_owned())?.into());
         assert!(DriveDiscovery::restore(snapshot, &placed, &ids).is_err());
         let mut restored_under_new_parent = fixture.restart().await?;
         let mut discovery = fixture.restart().await?;

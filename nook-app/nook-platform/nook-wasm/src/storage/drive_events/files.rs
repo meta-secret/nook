@@ -1,5 +1,7 @@
 //! Drive event files keep their identity across listing, upload and discovery.
-use serde::Deserialize;
+use nook_core::DriveEventParent;
+use reqwest::{Client, RequestBuilder};
+use serde::{Deserialize, Serialize};
 use std::iter;
 
 /// A Drive file ID, distinct from the event digest and authorization token.
@@ -10,23 +12,62 @@ pub(super) struct DriveFileId {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Drive file ID is blank")]
-pub(super) struct BlankDriveFileId;
+pub(super) enum DriveFileIdError {
+    #[error("Drive file ID is blank")]
+    Blank,
+    #[error("Checkpoint file ID is padded")]
+    Padded,
+}
 
 impl TryFrom<String> for DriveFileId {
-    type Error = BlankDriveFileId;
+    type Error = DriveFileIdError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         match value.trim() {
-            "" => Err(BlankDriveFileId),
+            "" => Err(DriveFileIdError::Blank),
             _ => Ok(Self { value }),
         }
     }
 }
 
 impl DriveFileId {
-    pub(super) fn as_str(&self) -> &str {
-        &self.value
+    pub(super) fn media_request(&self, client: &Client) -> RequestBuilder {
+        client.get(format!(
+            "https://www.googleapis.com/drive/v3/files/{}?alt=media",
+            urlencoding::encode(&self.value)
+        ))
+    }
+}
+
+// A change can refer to the namespace folder itself.
+impl PartialEq<DriveEventParent> for DriveFileId {
+    fn eq(&self, parent: &DriveEventParent) -> bool {
+        self.value == parent.folder_id
+    }
+}
+
+/// Preserve the checkpoint's string encoding. Validate restored copies when
+/// they enter the index so invalid IDs still report `InvalidCheckpoint`.
+#[derive(Deserialize, Serialize)]
+#[serde(transparent)]
+pub(super) struct CheckpointCopy {
+    value: String,
+}
+
+impl From<DriveFileId> for CheckpointCopy {
+    fn from(file: DriveFileId) -> Self {
+        Self { value: file.value }
+    }
+}
+
+impl TryFrom<CheckpointCopy> for DriveFileId {
+    type Error = DriveFileIdError;
+
+    fn try_from(copy: CheckpointCopy) -> Result<Self, Self::Error> {
+        match copy.value.trim() {
+            id if id == copy.value => Self::try_from(copy.value),
+            _ => Err(DriveFileIdError::Padded),
+        }
     }
 }
 

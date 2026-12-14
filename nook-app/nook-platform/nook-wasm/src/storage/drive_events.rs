@@ -449,15 +449,9 @@ impl DriveEventStore<'_> {
         &self,
         download: DriveDownload<'_>,
     ) -> Result<Vec<u8>, NookError> {
-        let download_url = format!(
-            "https://www.googleapis.com/drive/v3/files/{}?alt=media",
-            urlencoding::encode(download.file_id.as_str())
-        );
+        let request = download.file_id.media_request(download.client);
         let download = DriveRequest::EventRead
-            .successful(
-                DriveStorageClient::fresh(download.client.get(&download_url))
-                    .bearer_auth(self.token.expose()),
-            )
+            .successful(DriveStorageClient::fresh(request).bearer_auth(self.token.expose()))
             .await?;
         let bytes = download
             .bytes()
@@ -675,7 +669,7 @@ mod tests {
             mut event,
             bytes,
         } = EventFixture::new()?;
-        event.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
+        event.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         let divergent = VaultEvent::serialize_event_storage_yaml(&event)?.into();
         let err = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
             location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
@@ -856,14 +850,13 @@ mod tests {
         let Some(second) = files.get(&EventId::parse(&format!("sha256u:{SECOND}"))?) else {
             anyhow::bail!("Missing second event")
         };
-        assert_eq!(
-            first.ids().map(DriveFileId::as_str).collect::<Vec<_>>(),
-            ["file-a", "file-a-copy"]
-        );
-        assert_eq!(
-            second.ids().map(DriveFileId::as_str).collect::<Vec<_>>(),
-            ["file-b"]
-        );
+        let expected = [
+            DriveFileId::try_from("file-a".to_owned())?,
+            DriveFileId::try_from("file-a-copy".to_owned())?,
+        ];
+        assert!(first.ids().eq(&expected));
+        let expected = [DriveFileId::try_from("file-b".to_owned())?];
+        assert!(second.ids().eq(&expected));
         assert!(DriveEventStore::is_sha256_base64url_digest(FIRST));
         assert!(!DriveEventStore::is_sha256_base64url_digest("short"));
         Ok(())

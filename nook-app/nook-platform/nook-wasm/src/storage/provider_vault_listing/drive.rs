@@ -66,7 +66,7 @@ mod tests {
 
     #[derive(Serialize)]
     struct Properties<'a> {
-        event_id: &'a str,
+        event_id: &'a EventId,
     }
 
     #[derive(Serialize)]
@@ -88,9 +88,7 @@ mod tests {
             Self {
                 id: format!("copy-{}", event.encoded_digest()),
                 name: format!("{}.yaml", event.encoded_digest()),
-                app_properties: Properties {
-                    event_id: event.as_str(),
-                },
+                app_properties: Properties { event_id: event },
                 created_time: "2026-10-12T00:00:00Z",
             }
         }
@@ -115,7 +113,7 @@ mod tests {
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
-            root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
+            root: DriveEventParent::parse_folder_id(&format!("root-{}", StoreId::generate()?))?,
         };
         let genesis = EventFixture::new()?;
         let app = AppKey::generate()?;
@@ -129,7 +127,7 @@ mod tests {
                     device_id: app.app_id().clone(),
                     encryption_public_key: app.public_key().clone(),
                     signing_public_key: joiner.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    label: MemberLabel::from(String::new()),
                 }],
                 ..genesis.event.body.clone()
             },

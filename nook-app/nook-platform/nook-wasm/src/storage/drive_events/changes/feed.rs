@@ -144,7 +144,7 @@ impl DriveIndex {
             (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder(self)),
             (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
                 if file.mime_type == nook_core::DriveMimeType::Folder
-                    || file_id.as_str() == self.parent.folder_id
+                    || file_id == self.parent
                     || file.parents.is_empty()
                 {
                     return Ok(FeedResult::InspectFolder(self));
