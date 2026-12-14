@@ -61,8 +61,9 @@ Nook replaces that with device keys and deliberate consent:
 **Upgrading Simple Vault.** Open Simple in the browser profile and on
 the site where you used v3.6.0. If your local vault is eligible, close
 tabs running earlier releases before choosing **Create upgraded copy**.
-Choose **Not now** to wait. Simple keeps the original. Edits made in an
-old tab after the upgrade stay in that copy.
+Choose **Not now** to wait. Simple keeps the original. Local edits do
+not transfer directly between copies. Both copies can still exchange
+changes through a shared sync provider.
 
 Unlock still requires your passkey with WebAuthn PRF. The upgrade cannot
 recover missing credentials or convert PIN-protected keys. Unknown vault

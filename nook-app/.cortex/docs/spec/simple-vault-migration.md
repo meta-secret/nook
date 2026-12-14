@@ -420,8 +420,8 @@ original release before reopening the current app.
 
 Browser provider credentials live in `nook_auth`. Local-folder grants
 live in `nook_file_sync`. Both are separate origin-scoped databases.
-The original and migrated apps can still reach the same provider. A local
-migration does not isolate writes to that provider. An archived release can
-change its legacy database independently of later local edits. Opening it
-after migration shows the legacy database's current contents. It cannot
-restore a secret that was first created in generation 2.
+Local writes do not transfer directly between databases. Both copies
+can still exchange changes through a shared provider when their readers
+support those events. Opening an archived release shows the original
+database’s current contents. It cannot recover a secret saved only in
+generation 2.
