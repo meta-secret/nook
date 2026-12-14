@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str;
 
 use super::checked_event_write::{CheckedEventWrite, ParsedLogEvent};
+use super::cloud_floor::CloudFloor;
 use super::drive::wire::{CreatedTime, DrivePageRequest, PageAfter, PageCompletion};
 use super::event_store::{EventStore, StoredEventRead};
 use super::omittable_list::OmittableList;
@@ -82,15 +83,56 @@ struct DriveEventCandidates<'a, I: IntoIterator<Item = Vec<u8>>> {
 }
 struct AcceptedDriveEvent {
     event: ParsedLogEvent,
-    bytes: Vec<u8>,
+    bytes: EventStorageBytes,
 }
 enum DriveCandidateSelection {
-    NoMatchingEvent,
+    NoFiles,
+    Malformed,
+    Mismatched,
     Accepted(Box<AcceptedDriveEvent>),
 }
 impl DriveCandidateSelection {
-    fn accepted(event: AcceptedDriveEvent) -> Self {
-        Self::Accepted(Box::new(event))
+    /// A matching copy takes precedence over junk. A decoded wrong ID
+    /// provides more specific evidence than a parse failure, in either order.
+    fn include(self, incoming: Self) -> Result<Self, NookError> {
+        use nook_core::EventCopyComparison;
+        let Self::Accepted(other) = incoming else {
+            return Ok(match self {
+                Self::NoFiles | Self::Malformed => incoming,
+                Self::Accepted(_) | Self::Mismatched => self,
+            });
+        };
+        let Self::Accepted(existing) = self else {
+            return Ok(Self::Accepted(other));
+        };
+        match existing.event.compare_copy(&other.event) {
+            EventCopyComparison::KeepExisting => Ok(Self::Accepted(existing)),
+            EventCopyComparison::PreferIncoming => Ok(Self::Accepted(other)),
+            EventCopyComparison::Diverged => {
+                Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged))
+            }
+        }
+    }
+
+    fn read(self) -> Result<RemoteEventRead, NookError> {
+        match self {
+            Self::NoFiles => Ok(RemoteEventRead::Unavailable),
+            Self::Malformed => {
+                Err(DriveRequest::EventRead.malformed(AnswerDefect::UnexpectedShape))
+            }
+            Self::Mismatched => {
+                Err(DriveRequest::EventRead.protocol(ProtocolViolation::UnexpectedEvent))
+            }
+            Self::Accepted(event) => Ok(RemoteEventRead::Retrieved(event.bytes)),
+        }
+    }
+
+    /// For create-only publication, only a matching copy counts as stored.
+    fn stored_copy(self) -> RemoteEventRead {
+        match self {
+            Self::Accepted(event) => RemoteEventRead::Retrieved(event.bytes),
+            Self::NoFiles | Self::Malformed | Self::Mismatched => RemoteEventRead::Unavailable,
+        }
     }
 }
 /// One admitted event file of a listing: its event, when Drive created it,
@@ -108,7 +150,7 @@ struct ListedEventRead<'a> {
     file_ids: Vec<String>,
 }
 
-use nook_core::{DriveEventParent, EventId, EventLogLocation, LocalEventWrite};
+use nook_core::{DriveEventParent, EventId, EventLogLocation, EventStorageBytes, LocalEventWrite};
 
 /// Event IO under an already resolved namespace parent; see `DriveNamespace`.
 pub(crate) struct DriveEventStore<'a> {
@@ -233,41 +275,31 @@ impl DriveEventStore<'_> {
 impl DriveEventStore<'_> {
     fn select_matching_drive_event_bytes(
         request: DriveEventCandidates<'_, impl IntoIterator<Item = Vec<u8>>>,
-    ) -> Result<RemoteEventRead, NookError> {
+    ) -> Result<DriveCandidateSelection, NookError> {
         let DriveEventCandidates {
             event_id,
             location,
             candidates,
         } = request;
-        let mut accepted = DriveCandidateSelection::NoMatchingEvent;
+        let mut selected = DriveCandidateSelection::NoFiles;
         for bytes in candidates {
             let Ok(event) = ParsedLogEvent::parse(&bytes, location) else {
+                selected = selected.include(DriveCandidateSelection::Malformed)?;
                 continue;
             };
-            let Ok(parsed_id) = event.id() else {
-                continue;
-            };
-            if parsed_id != *event_id {
-                continue;
-            }
-            if let DriveCandidateSelection::Accepted(existing) = &accepted {
-                match existing.event.compare_copy(&event) {
-                    nook_core::EventCopyComparison::KeepExisting => continue,
-                    nook_core::EventCopyComparison::PreferIncoming => {}
-                    nook_core::EventCopyComparison::Diverged => {
-                        return Err(DriveRequest::EventRead
-                            .protocol(ProtocolViolation::EventContentDiverged));
-                    }
+            let candidate = match event.id() {
+                Ok(id) if id == *event_id => {
+                    DriveCandidateSelection::Accepted(Box::new(AcceptedDriveEvent {
+                        event,
+                        bytes: bytes.into(),
+                    }))
                 }
-            }
-            accepted = DriveCandidateSelection::accepted(AcceptedDriveEvent { event, bytes });
+                Ok(_) => DriveCandidateSelection::Mismatched,
+                Err(_) => DriveCandidateSelection::Malformed,
+            };
+            selected = selected.include(candidate)?;
         }
-        Ok(match accepted {
-            DriveCandidateSelection::NoMatchingEvent => RemoteEventRead::Unavailable,
-            DriveCandidateSelection::Accepted(event) => {
-                RemoteEventRead::Retrieved(event.bytes.into())
-            }
-        })
+        Ok(selected)
     }
 
     fn parent_query_fragment(parent: &DriveEventParent) -> String {
@@ -286,11 +318,14 @@ impl DriveEventStore<'_> {
     /// count once.
     pub(crate) async fn list_drive_event_times(
         &self,
+        floor: CloudFloor,
     ) -> Result<Vec<nook_core::ProviderVaultTime>, NookError> {
         let mut events = BTreeMap::new();
         for listed in self.list_drive_events().await? {
             events.entry(listed.event_id).or_insert(listed.created);
         }
+        // Metadata can reveal rollback, but only a validated log may advance the floor.
+        floor.check(&events.keys().cloned().collect()).await?;
         events.values().map(CreatedTime::provider_time).collect()
     }
 
@@ -370,20 +405,26 @@ impl DriveEventStore<'_> {
         &self,
         read: ListedEventRead<'_>,
     ) -> Result<StoredEventRead, NookError> {
-        let event_id = read.event_id;
+        let selected = self.select_listed_event(&read).await?;
+        Ok(StoredEventRead {
+            event_id: read.event_id,
+            read: selected.read()?,
+        })
+    }
+
+    async fn select_listed_event(
+        &self,
+        read: &ListedEventRead<'_>,
+    ) -> Result<DriveCandidateSelection, NookError> {
         let token = self.token.expose();
         let mut candidates = Vec::with_capacity(read.file_ids.len());
         for file_id in &read.file_ids {
             candidates.push(Self::download_drive_event_file(read.client, token, file_id).await?);
         }
-        let selected = Self::select_matching_drive_event_bytes(DriveEventCandidates {
-            event_id: &event_id,
+        Self::select_matching_drive_event_bytes(DriveEventCandidates {
+            event_id: &read.event_id,
             location: self.location,
             candidates,
-        })?;
-        Ok(StoredEventRead {
-            event_id,
-            read: selected,
         })
     }
 
@@ -403,15 +444,14 @@ impl DriveEventStore<'_> {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }
         }
-        let read = self
-            .read_listed_event(ListedEventRead {
+        let selection = self
+            .select_listed_event(&ListedEventRead {
                 client: &Client::new(),
                 event_id: event_id.clone(),
                 file_ids: files.keys().cloned().collect(),
             })
-            .await?
-            .read;
-        Ok(DriveEventLookup { read, files })
+            .await?;
+        Ok(DriveEventLookup { selection, files })
     }
 
     async fn download_drive_event_file(
@@ -447,7 +487,7 @@ impl DriveEventStore<'_> {
         let event_id = checked.event_id();
         let bytes = checked.bytes();
         let lookup = self.read_drive_event(event_id).await?;
-        match lookup.read {
+        match lookup.selection.stored_copy() {
             RemoteEventRead::Retrieved(existing) if checked.matches(existing.as_ref()) => {
                 return Ok(VerifiedDriveWrite {
                     files: lookup.files,
@@ -542,7 +582,7 @@ impl EventStore for DriveEventStore<'_> {
     /// No file of the event's name in the namespace folder reads as an
     /// event the namespace does not hold.
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
-        Ok(self.read_drive_event(event_id).await?.read)
+        self.read_drive_event(event_id).await?.selection.read()
     }
 
     /// Delete the namespace folder, which is this store's parent.
@@ -622,13 +662,11 @@ mod tests {
     fn select_matching_skips_unreadable_duplicate_and_keeps_valid_event() -> anyhow::Result<()> {
         let EventFixture(event_id, _, bytes) = EventFixture::new()?;
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
-            location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                "store_abcdefghijk",
-            )?),
+            location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
-            candidates: [b"not yaml".to_vec(), Vec::new(), bytes.clone()],
+            candidates: [b"not yaml".to_vec(), bytes.clone(), Vec::new()],
         })?;
-        assert_eq!(selected, RemoteEventRead::Retrieved(bytes.into()));
+        assert_eq!(selected.read()?, RemoteEventRead::Retrieved(bytes.into()));
         Ok(())
     }
 
@@ -640,16 +678,31 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn select_matching_treats_all_unreadable_candidates_as_absent() -> anyhow::Result<()> {
+    fn a_malformed_group_is_not_a_missing_drive_event() -> anyhow::Result<()> {
+        use nook_core::{ProviderFailure, ProviderFailureCause, ProviderRequest};
         let EventFixture(event_id, _, _) = EventFixture::new()?;
-        let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
-            location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                "store_abcdefghijk",
-            )?),
+        let location = EventLogLocation::Keyring(nook_core::KeyringId::generate()?);
+        let malformed = || {
+            DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
+                location: &location,
+                event_id: &event_id,
+                candidates: [b"not yaml".to_vec(), b"{bad:".to_vec()],
+            })
+        };
+        assert_eq!(malformed()?.stored_copy(), RemoteEventRead::Unavailable);
+        assert!(matches!(
+            malformed()?.read(),
+            Err(NookError::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::EventRead),
+                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+            }))
+        ));
+        let absent = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
+            location: &location,
             event_id: &event_id,
-            candidates: [b"not yaml".to_vec(), b"{bad:".to_vec()],
+            candidates: [],
         })?;
-        assert_eq!(selected, RemoteEventRead::Unavailable);
+        assert_eq!(absent.read()?, RemoteEventRead::Unavailable);
         Ok(())
     }
 
@@ -664,13 +717,11 @@ mod tests {
     fn select_matching_accepts_identical_duplicates() -> anyhow::Result<()> {
         let EventFixture(event_id, _, bytes) = EventFixture::new()?;
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
-            location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                "store_abcdefghijk",
-            )?),
+            location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
             candidates: [bytes.clone(), bytes.clone()],
         })?;
-        assert_eq!(selected, RemoteEventRead::Retrieved(bytes.into()));
+        assert_eq!(selected.read()?, RemoteEventRead::Retrieved(bytes.into()));
         Ok(())
     }
 
@@ -687,9 +738,7 @@ mod tests {
         event.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
         let divergent = VaultEvent::serialize_event_storage_yaml(&event)?.into();
         let err = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
-            location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                "store_abcdefghijk",
-            )?),
+            location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
             candidates: [bytes, divergent],
         })
@@ -718,18 +767,23 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn select_matching_ignores_a_valid_event_for_a_different_requested_id() -> anyhow::Result<()> {
+    fn a_wrong_event_id_is_distinct_from_a_malformed_or_missing_event() -> anyhow::Result<()> {
+        use nook_core::{ProviderFailure, ProviderFailureCause, ProviderRequest};
         let EventFixture(event_id, _, _) = EventFixture::new()?;
         let EventFixture(other_id, _, other_bytes) = EventFixture::new()?;
         assert_ne!(event_id, other_id);
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
-            location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                "store_abcdefghijk",
-            )?),
+            location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
-            candidates: [other_bytes],
+            candidates: [other_bytes, Vec::new()],
         })?;
-        assert_eq!(selected, RemoteEventRead::Unavailable);
+        assert!(matches!(
+            selected.read(),
+            Err(NookError::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::EventRead),
+                cause: ProviderFailureCause::Protocol(ProtocolViolation::UnexpectedEvent),
+            }))
+        ));
         Ok(())
     }
 

@@ -17,11 +17,19 @@ pub struct ProviderFailure {
 }
 
 impl ProviderFailure {
-    /// A rejected credential names what to renew; any other failure shows
-    /// its operation's message.
+    /// Name a rejected credential or an unverifiable Drive event without
+    /// exposing any of the response body.
     pub(super) fn message(self) -> FailureMessage {
         match self.cause {
             ProviderFailureCause::Answered(answer) => self.request.answer_message(answer.meaning),
+            ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
+            | ProviderFailureCause::Protocol(
+                ProtocolViolation::UnexpectedEvent | ProtocolViolation::EventContentDiverged,
+            ) if self.request == ProviderRequest::GoogleDrive(DriveRequest::EventRead) => {
+                FailureMessage::Own(MessageKey::of(
+                    keys::ProviderSetupKey::GoogleEventUnverified,
+                ))
+            }
             ProviderFailureCause::Signing(_)
             | ProviderFailureCause::Transport(_)
             | ProviderFailureCause::MalformedAnswer(_)

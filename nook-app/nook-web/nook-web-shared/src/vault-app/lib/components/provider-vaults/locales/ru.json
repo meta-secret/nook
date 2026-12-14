@@ -99,6 +99,7 @@
     "icloud_unknown_error": "CloudKit не удалось завершить вход. Проверьте, что API-токен iCloud включён для этого контейнера и разрешён origin браузера.",
     "icloud_sign_in_failed": "Не удалось войти через iCloud.",
     "icloud_oauth_unconfigured": "Вход через iCloud не настроен. Укажите ICLOUD_CONTAINER_ID и ICLOUD_API_TOKEN в auth/icloud/config.ts.",
+    "google_event_unverified": "Nook не удалось проверить часть резервной копии на Google Диске. Оставьте исходные файлы без изменений.",
     "google_vaults_list_failed": "Не удалось прочитать сейфы в папке «meta-secret-nook» вашего Google Диска."
   },
   "provider_vaults": {

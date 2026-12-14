@@ -6,8 +6,8 @@
 //! Google Drive reports when each namespace folder and event file was
 //! created; the other transports report only how many event files a
 //! namespace holds. Only the events of a vault no keyring here holds are
-//! read, to see whether this device asked for or was granted access; nothing
-//! is decrypted.
+//! read, to see whether this device asked for or was granted access. Drive
+//! needs only vault metadata when there is no app key to check.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -77,6 +77,10 @@ pub(crate) trait ProviderLocation {
 
     /// Names the location in a refused write ("Drive event parse: …").
     const PROVIDER: &'static str;
+
+    /// A transport that checks history during metadata discovery can defer
+    /// vault downloads until there is an app key to check.
+    const UNHELD_VAULTS: UnheldVaultRead = UnheldVaultRead::VerifyHistory;
 
     /// Every namespace of one kind at the location.
     async fn namespaces(
@@ -254,6 +258,11 @@ pub(crate) trait ProviderLocation {
         &self,
         inspection: VaultInspection<'_>,
     ) -> Result<InspectedVaults, NookError> {
+        if let UnheldVaultRead::CheckAccess = Self::UNHELD_VAULTS
+            && let ListingKeyring::NoKeyringInUse = inspection.this_browser
+        {
+            return Ok(InspectedVaults::default());
+        }
         let vaults = self.vaults().await?;
         let read: Vec<InspectedVault<'_>> = stream::iter(
             vaults
@@ -314,6 +323,11 @@ pub(crate) struct ListedVault<N> {
     pub(crate) namespace: N,
 }
 
+pub(crate) enum UnheldVaultRead {
+    VerifyHistory,
+    CheckAccess,
+}
+
 /// The unheld vaults a listing inspects, read against this browser's key.
 #[derive(Clone, Copy)]
 pub(crate) struct VaultInspection<'a> {
@@ -343,6 +357,7 @@ pub(crate) struct NamespaceWrite<'a, N> {
 impl ProviderLocation for DriveVaultListing<'_> {
     type Namespace = ListedNamespaceFolder;
     const PROVIDER: &'static str = "Drive";
+    const UNHELD_VAULTS: UnheldVaultRead = UnheldVaultRead::CheckAccess;
 
     async fn namespaces(
         &self,
@@ -369,7 +384,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
             parent: folder.folder.clone(),
             location: folder.placed.location(),
         }
-        .list_drive_event_times()
+        .list_drive_event_times(self.floor(&folder.placed))
         .await?;
         Ok(ProviderVaultObservation {
             store_id,
@@ -714,6 +729,58 @@ mod tests {
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn drive_inspects_unheld_vaults_only_with_an_app_key() -> anyhow::Result<()> {
+        use crate::storage::fetch_stub::FetchStub;
+        use nook_core::{ListingAppKey, ListingLocalKeyring, ProviderFailure, ProviderRequest};
+
+        let token = ProviderSecretText::try_from("fixture".to_owned())?;
+        let listing = DriveVaultListing {
+            token: &token,
+            root: DriveEventParent::shared_folder_id("root"),
+        };
+        let stub = FetchStub::install(Vec::new())?;
+        let store_ids = [StoreId::generate()?];
+        let unchecked = listing
+            .inspect_vaults(VaultInspection {
+                store_ids: &store_ids,
+                this_browser: &ListingKeyring::NoKeyringInUse,
+            })
+            .await?;
+        assert!(unchecked.granted.is_empty());
+        assert!(unchecked.requested.is_empty());
+        assert!(stub.calls().is_empty());
+
+        let key = ListingAppKey {
+            app_id: AppKey::generate()?.app_id().clone(),
+            keyring_id: KeyringId::generate()?,
+            local: ListingLocalKeyring::Fresh,
+        };
+        let checked = listing
+            .inspect_vaults(VaultInspection {
+                store_ids: &store_ids,
+                this_browser: &ListingKeyring::InUse(key),
+            })
+            .await;
+        assert!(matches!(
+            checked,
+            Err(NookError::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::NamespaceLookup),
+                ..
+            }))
+        ));
+        assert_eq!(stub.calls().len(), 1);
+        Ok(())
+    }
+
     #[cfg(feature = "browser-wasm-tests")]
     #[wasm_bindgen_test]
     #[cfg_attr(
@@ -761,6 +828,24 @@ mod tests {
                 events: &events,
             })
             .await?;
+        // The metadata-only listing must reject removal of an admitted ID.
+        #[cfg(target_arch = "wasm32")]
+        {
+            use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+            let stub = FetchStub::install(vec![FetchRoute::ok("GET", "files?q=", "{}")])?;
+            let missing = listing
+                .observation(ListedVault {
+                    store_id: id.clone(),
+                    namespace: ListedNamespaceFolder {
+                        placed: placed.clone(),
+                        folder: DriveEventParent::shared_folder_id("vault"),
+                        created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
+                    },
+                })
+                .await;
+            assert!(matches!(missing, Err(NookError::Database(_))));
+            assert_eq!(stub.calls().len(), 1);
+        }
         assert!(
             listing
                 .admit_events(DirectLog {

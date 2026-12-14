@@ -1,8 +1,8 @@
 //! Drive can create immutable event files, but has no folder-wide CAS.
 //! Check the live change feed before publication and again before acknowledgement.
 use super::{
-    CheckedEventWrite, DriveChecksum, DriveDiscovery, DriveEventFile, DriveEventStore, EventId,
-    ListedEvent, NookError, RemoteEventRead,
+    CheckedEventWrite, DriveCandidateSelection, DriveChecksum, DriveDiscovery, DriveEventFile,
+    DriveEventStore, EventId, ListedEvent, NookError,
 };
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveEventParent, Sha256Hex};
@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 pub(super) struct DriveEventLookup {
-    pub(super) read: RemoteEventRead,
+    pub(super) selection: DriveCandidateSelection,
     pub(super) files: BTreeMap<String, DriveChecksum>,
 }
 
