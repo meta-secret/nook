@@ -38,10 +38,11 @@ mod tests {
     use super::super::tests::{ProjectionFixtures, ProjectionGraphInsert, STORE};
     use super::*;
     use crate::event::{VaultEvent, VaultEventBody, VaultEventSchemaVersion};
+    use crate::keyring_control::test_fixtures::Installation;
     use crate::test_support::{actor, public_key, signing_key as key, store};
     use crate::{
-        AgeArmoredCiphertext, DevicePublicKey, EpochCheckpoint, EpochMetadataState, EventError,
-        EventGraphRejection, EventResult, MemberLabel, ProjectionIntegrity, VaultOperation,
+        EpochCheckpoint, EpochMetadataState, EventError, EventGraphRejection, EventResult,
+        ProjectionIntegrity, VaultOperation,
     };
     use nook_auth2::{AppId, Sha256Hex};
     use std::collections::BTreeSet;
@@ -84,28 +85,21 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn concurrent_access_grant_and_rotation_surface_conflict() -> EventResult<()> {
-        let signing_key = key();
+    fn concurrent_access_grant_and_rotation_surface_conflict() -> anyhow::Result<()> {
+        let member = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis_id = {
-            let prepared = ProjectionFixtures::genesis(graph, &signing_key)?;
+            let prepared = ProjectionFixtures::genesis(graph, &member.signer)?;
             graph = prepared.graph;
             prepared.event_id
         };
         let grant = ProjectionFixtures::signed_operation(
-            &signing_key,
+            &member.signer,
             vec![genesis_id.clone()],
-            VaultOperation::JoinApproved {
-                device_id: AppId::parse("abcd1234ef567890")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age1member".to_owned()),
-                signing_public_key: public_key(&signing_key),
-                label: MemberLabel::from_trusted("Member".to_owned()),
-                secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("secret".to_owned()),
-                members_key_ciphertext: AgeArmoredCiphertext::from_trusted("members".to_owned()),
-            },
+            member.keys("Member").join_approval()?,
         )?;
         let revoke = ProjectionFixtures::signed_operation(
-            &signing_key,
+            &member.signer,
             vec![genesis_id],
             VaultOperation::DeviceRevoked {
                 device_id: AppId::parse("fedcba9876543210")?,
@@ -131,9 +125,9 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn concurrent_join_request_does_not_conflict_with_rotation() -> EventResult<()> {
+    fn concurrent_join_request_does_not_conflict_with_rotation() -> anyhow::Result<()> {
         let owner_key = key();
-        let joiner_key = key();
+        let joiner = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis_id = {
             let prepared = ProjectionFixtures::genesis(graph, &owner_key)?;
@@ -141,14 +135,9 @@ mod tests {
             prepared.event_id
         };
         let request = ProjectionFixtures::signed_operation(
-            &joiner_key,
+            &joiner.signer,
             vec![genesis_id.clone()],
-            VaultOperation::JoinRequested {
-                device_id: AppId::parse("abcd1234ef567890")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age1joiner".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("Joiner".to_owned()),
-            },
+            joiner.keys("Joiner").join_request(),
         )?;
         let request_id = request.id()?;
         let rotation = ProjectionFixtures::signed_operation(
@@ -202,9 +191,9 @@ mod tests {
     }
 
     #[test]
-    fn ordered_security_changes_remain_resolved_without_a_checkpoint() -> EventResult<()> {
+    fn ordered_security_changes_remain_resolved_without_a_checkpoint() -> anyhow::Result<()> {
         let owner_key = key();
-        let member_key = key();
+        let member = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis_id = {
             let prepared = ProjectionFixtures::genesis(graph, &owner_key)?;
@@ -216,18 +205,10 @@ mod tests {
             EpochCheckpoint::Unrotated
         );
 
-        let device_id = AppId::parse("abcd1234ef567890")?;
         let grant = ProjectionFixtures::signed_operation(
             &owner_key,
             vec![genesis_id],
-            VaultOperation::JoinApproved {
-                device_id: device_id.clone(),
-                encryption_public_key: DevicePublicKey::from_trusted("age1member".to_owned()),
-                signing_public_key: public_key(&member_key),
-                label: MemberLabel::from_trusted("Member".to_owned()),
-                secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("secret".to_owned()),
-                members_key_ciphertext: AgeArmoredCiphertext::from_trusted("members".to_owned()),
-            },
+            member.keys("Member").join_approval()?,
         )?;
         let grant_id = grant.id()?;
         graph = graph
@@ -241,7 +222,9 @@ mod tests {
         let revoke = ProjectionFixtures::signed_operation(
             &owner_key,
             vec![grant_id],
-            VaultOperation::DeviceRevoked { device_id },
+            VaultOperation::DeviceRevoked {
+                device_id: member.app.app_id().clone(),
+            },
         )?;
         graph = graph
             .insert(crate::EventGraphInsert {

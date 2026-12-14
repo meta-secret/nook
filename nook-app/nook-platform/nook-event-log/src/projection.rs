@@ -792,11 +792,11 @@ mod tests {
 mod partial_visibility {
     //! Two devices write past a shared prefix without learning each other's next event.
     use super::tests::{ProjectionFixtures as Fixture, ProjectionGraphInsert, STORE};
-    use super::{EventGraph, EventResult, VaultOperation, VaultProjection};
+    use super::{EventGraph, EventResult, VaultProjection};
     use crate::VaultEvent;
-    use crate::test_support::{public_key, signing_key};
+    use crate::keyring_control::test_fixtures::Installation;
+    use crate::test_support::signing_key;
     use ed25519_dalek::SigningKey;
-    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, MemberLabel};
 
     struct Fork {
         laptop: SigningKey,
@@ -806,26 +806,16 @@ mod partial_visibility {
     }
 
     impl Fork {
-        fn create(phone_clock: &str) -> EventResult<Self> {
+        fn create(phone_clock: &str) -> anyhow::Result<Self> {
             let laptop = signing_key();
-            let phone = signing_key();
+            let device = Installation::new()?;
             let genesis = Fixture::genesis(EventGraph::new(), &laptop)?;
             let approval = Fixture::signed_operation(
                 &laptop,
                 vec![genesis.event_id],
-                VaultOperation::JoinApproved {
-                    device_id: AppId::parse("0123456789abcdef")?,
-                    encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                    signing_public_key: public_key(&phone),
-                    label: MemberLabel::from_trusted("phone".to_owned()),
-                    secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted(
-                        "secret-key".to_owned(),
-                    ),
-                    members_key_ciphertext: AgeArmoredCiphertext::from_trusted(
-                        "members-key".to_owned(),
-                    ),
-                },
+                device.keys("phone").join_approval()?,
             )?;
+            let phone = device.signer;
             let common =
                 Fixture::secret_created(vec![approval.id()?], "secret_original100", &laptop)?;
             let d = Fixture::secret_created(vec![common.id()?], "secret_laptop00100", &laptop)?;

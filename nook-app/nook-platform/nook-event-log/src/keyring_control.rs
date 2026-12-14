@@ -52,8 +52,41 @@ pub(crate) mod test_fixtures {
     };
 
     pub(crate) use super::*;
+    use crate::VaultOperation;
     pub(crate) use crate::test_support::{public_key, signing_key};
     pub(crate) use crate::{EventError, EventId, EventStorageBytes};
+
+    impl KeyringMemberKeys {
+        pub(crate) fn join_request(self) -> VaultOperation {
+            VaultOperation::JoinRequested {
+                device_id: self.app_id,
+                encryption_public_key: self.encryption_public_key,
+                signing_public_key: self.signing_public_key,
+                label: self.label,
+            }
+        }
+
+        pub(crate) fn join_approval(self) -> anyhow::Result<VaultOperation> {
+            let sealed = self.wrap_vault_keys(&VaultKeys::generate()?)?;
+            Ok(VaultOperation::JoinApproved {
+                device_id: self.app_id,
+                encryption_public_key: self.encryption_public_key,
+                signing_public_key: self.signing_public_key,
+                label: self.label,
+                secrets_key_ciphertext: sealed.secrets_key_ciphertext,
+                members_key_ciphertext: sealed.members_key_ciphertext,
+            })
+        }
+
+        pub(crate) fn sentinel_enrolment(self) -> VaultOperation {
+            VaultOperation::SentinelParticipantEnrolled {
+                device_id: self.app_id,
+                encryption_public_key: self.encryption_public_key,
+                signing_public_key: self.signing_public_key,
+                label: self.label,
+            }
+        }
+    }
 
     pub(crate) struct Installation {
         pub(crate) app: AppKey,
