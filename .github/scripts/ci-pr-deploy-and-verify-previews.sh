@@ -119,47 +119,40 @@ if [ -z "$preview_url" ]; then
   exit 1
 fi
 
-body="$(mktemp)"
-headers="$(mktemp)"
+body="$deploy_dir/alias.body"
+headers="$deploy_dir/alias.headers"
+failed_checks=()
 verify_pages_aliases() {
   site_status="$(curl --connect-timeout 3 --max-time 8 -sS -o "$body" -w '%{http_code}' "$site_url/" || true)"
   retired_status="$(curl --connect-timeout 3 --max-time 8 -sS -D "$headers" -o /dev/null -w '%{http_code}' "$site_url/simple/" || true)"
-  site_ok=false
-  if [ "$site_status" = "200" ] \
-    && grep -Fq '<title>Nook — Keys, not accounts</title>' "$body" \
-    && grep -Fq "$simple_url/" "$body" \
-    && grep -Fq "$sentinel_url/" "$body" \
-    && [ "$retired_status" = "404" ] \
-    && tr -d '\r' < "$headers" | grep -Eiq '^cache-control:.*no-store'; then
-    site_ok=true
-  fi
+  [ "$site_status" = "200" ] || failed_checks+=("site.status-200")
+  grep -Fq '<title>Nook — Keys, not accounts</title>' "$body" || failed_checks+=("site.title")
+  grep -Fq "$simple_url/" "$body" || failed_checks+=("site.simple-url")
+  grep -Fq "$sentinel_url/" "$body" || failed_checks+=("site.sentinel-url")
+  [ "$retired_status" = "404" ] || failed_checks+=("site.simple-retired.status-404")
+  grep -Eiq '^cache-control:.*no-store' "$headers" || failed_checks+=("site.simple-retired.no-store")
 
   simple_status="$(curl --connect-timeout 3 --max-time 8 -sS -D "$headers" -o "$body" -w '%{http_code}' "$simple_url/" || true)"
   simple_extension="$(curl --connect-timeout 3 --max-time 8 -sS -o /dev/null -w '%{http_code}' "$simple_url/extension-connect" || true)"
-  simple_ok=false
-  if [ "$simple_status" = "200" ] \
-    && grep -Fq '<meta name="nook-app-kind" content="simple"' "$body" \
-    && tr -d '\r' < "$headers" | grep -Eiq '^content-security-policy:' \
-    && tr -d '\r' < "$headers" | grep -Eiq '^x-content-type-options:[[:space:]]*nosniff' \
-    && [ "$simple_extension" = "200" ]; then
-    simple_ok=true
-  fi
+  [ "$simple_status" = "200" ] || failed_checks+=("simple.status-200")
+  grep -Fq '<meta name="nook-app-kind" content="simple"' "$body" || failed_checks+=("simple.app-kind")
+  grep -Eiq '^content-security-policy:' "$headers" || failed_checks+=("simple.csp")
+  grep -Eiq '^x-content-type-options:[[:space:]]*nosniff' "$headers" || failed_checks+=("simple.nosniff")
+  [ "$simple_extension" = "200" ] || failed_checks+=("simple.extension-connect.status-200")
 
   sentinel_status="$(curl --connect-timeout 3 --max-time 8 -sS -D "$headers" -o "$body" -w '%{http_code}' "$sentinel_url/" || true)"
   sentinel_extension="$(curl --connect-timeout 3 --max-time 8 -sS -o /dev/null -w '%{http_code}' "$sentinel_url/extension-connect" || true)"
-  sentinel_ok=false
-  if [ "$sentinel_status" = "200" ] \
-    && grep -Fq '<meta name="nook-app-kind" content="sentinel"' "$body" \
-    && tr -d '\r' < "$headers" | grep -Eiq '^content-security-policy:' \
-    && tr -d '\r' < "$headers" | grep -Eiq '^x-content-type-options:[[:space:]]*nosniff' \
-    && [ "$sentinel_extension" = "404" ]; then
-    sentinel_ok=true
-  fi
+  [ "$sentinel_status" = "200" ] || failed_checks+=("sentinel.status-200")
+  grep -Fq '<meta name="nook-app-kind" content="sentinel"' "$body" || failed_checks+=("sentinel.app-kind")
+  grep -Eiq '^content-security-policy:' "$headers" || failed_checks+=("sentinel.csp")
+  grep -Eiq '^x-content-type-options:[[:space:]]*nosniff' "$headers" || failed_checks+=("sentinel.nosniff")
+  [ "$sentinel_extension" = "404" ] || failed_checks+=("sentinel.extension-connect.status-404")
 
-  [ "$site_ok" = true ] && [ "$simple_ok" = true ] && [ "$sentinel_ok" = true ]
+  [ "${#failed_checks[@]}" -eq 0 ]
 }
 
 if ! verify_pages_aliases; then
+  printf '::error::Preview check failed: %s\n' "${failed_checks[@]}"
   echo "::error::Isolated Pages aliases failed verification (site=$site_status/$retired_status, simple=$simple_status/$simple_extension, sentinel=$sentinel_status/$sentinel_extension)"
   exit 1
 fi
