@@ -41,8 +41,8 @@ mod tests {
     use super::fixtures::SignedVault;
     use super::*;
     use crate::{
-        EventInsertStatus, MemberLabel, MultiDeviceError, SymmetricKey, ValidationError,
-        VaultOperation,
+        EventInsertStatus, MemberLabel, MultiDeviceError, SigningIdentity, SymmetricKey,
+        ValidationError, VaultOperation,
     };
 
     #[test]
@@ -90,6 +90,41 @@ mod tests {
                 ValidationError::SymmetricKeyInvalid
             ))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn merging_a_rotation_cannot_replay_a_grant_from_its_sibling_branch() -> anyhow::Result<()> {
+        let old = SignedVault::new()?;
+        let mut rotated = old.clone();
+        rotated.rotate()?;
+        // This old-epoch branch descends from the trigger but skips its commit.
+        // The extra generation makes the stale approval sort after the commit.
+        let sibling = old.sign(vec![rotated.key_epoch.clone()], vec![])?;
+        let branch = sibling.id()?;
+        assert_eq!(rotated.insert(sibling)?, EventInsertStatus::Applied);
+
+        let mut neutral = rotated.clone();
+        neutral.advance_checkpoint()?;
+        assert_eq!(neutral.verified()?.keys(), &rotated.keys);
+
+        let peer = AppKey::generate()?;
+        let (signer, _) = SigningIdentity::generate()?;
+        for approval in [
+            old.approval(&old.app, &old.signing)?,
+            old.approval(&peer, &signer)?,
+        ] {
+            let mut fork = rotated.clone();
+            let grant = old.sign(vec![branch.clone()], vec![approval])?;
+            let grant_id = grant.id()?;
+            assert_eq!(fork.insert(grant)?, EventInsertStatus::Applied);
+            assert!(fork.graph.are_concurrent(&grant_id, &fork.checkpoint));
+            fork.advance_checkpoint()?;
+            assert!(matches!(
+                VerifiedVaultReconciliation::verify(fork.request()),
+                Err(MultiDeviceError::InvalidDeviceIdentity(_))
+            ));
+        }
         Ok(())
     }
 

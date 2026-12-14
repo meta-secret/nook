@@ -5,7 +5,7 @@
 use super::{VaultReconciliationCommit, VaultReconciliationRequest};
 use crate::{
     EpochCheckpoint, EventGraph, EventId, EventLookup, KeyEpoch, KeyringVaultEventId,
-    ProjectionEpoch, StoreId, VaultEventBody, VaultProjection,
+    ProjectionEpoch, StoreId, VaultEventBody, VaultOperation, VaultProjection,
 };
 use nook_auth2::{MultiDeviceError, MultiDeviceResult};
 use nook_event_log::{EpochCheckpointRequirement, ProjectionIntegrity, SecurityRotationTrigger};
@@ -88,6 +88,7 @@ impl<'a> SignedHistory<'a> {
         let mut previous = None;
         let mut latest = EpochCheckpoint::Unrotated;
         let mut epochs = BTreeMap::from([(current, 0)]);
+        let mut closing_commits = BTreeMap::new();
         for id in order.iter().skip(1) {
             let event = Self::body(graph, id)?;
             match event
@@ -114,12 +115,30 @@ impl<'a> SignedHistory<'a> {
                                 && !epochs.contains_key(trigger_id) => {}
                         _ => return Err(Self::invalid()),
                     }
+                    closing_commits.insert(current, id);
                     previous = Some(current);
                     current = trigger_id;
                     latest = EpochCheckpoint::Committed(id.clone());
                     epochs.insert(current, epochs.len());
                 }
             }
+        }
+        // Inheritance proves that a grant descends from its opening checkpoint.
+        // It must also precede the checkpoint that retires that epoch. A grant
+        // descending from the trigger alone can be concurrent with its commit,
+        // even when a later merge has already adopted the rotated epoch.
+        for (id, event) in graph.events() {
+            let Some(commit) = closing_commits.get(&event.body.key_epoch) else {
+                continue;
+            };
+            let grants_keys = event
+                .body
+                .operations
+                .iter()
+                .any(|op| matches!(op, VaultOperation::JoinApproved { .. }));
+            let true = (!grants_keys || graph.is_ancestor(id, commit)) else {
+                return Err(Self::invalid());
+            };
         }
         let committed = graph
             .current_epoch_checkpoint()
