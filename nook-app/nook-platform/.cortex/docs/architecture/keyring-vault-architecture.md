@@ -215,9 +215,31 @@ keyring may enroll.
   - Reject matching event rows absent from the index.
   - Parse every event row and require its computed event ID to match the index
     and row key before treating it as authorization evidence.
-- **Vault reconciliation:** Derive DEK recipients from the signed event
-  graph's active approvals after revocations, not from stale encrypted auth
-  rows.
+
+#### Verified vault reconciliation
+
+For Simple vaults, `nook-core` derives `VerifiedVaultReconciliation` from
+one strictly loaded and verified event graph. Apply the
+[checkpoint visibility rules](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#event-identity)
+before deriving the proof. Keep its fields private and forbid deserialization,
+unchecked trait implementations and test bypasses. The wire format stays unchanged.
+
+- Match the signed `store_id` to the expected vault. Bind the sole causal
+  head, projected key epoch and signed rotation history to the same proof.
+- Replay approvals and revocations once to bind the app identity, active
+  members and both app envelopes (`secrets_key` and `members_key`). Without
+  an active app grant, return `VaultReconciliation::LocalOnly` and issue no DEKs.
+- Require an exact match for the selected app and each local recipient
+  against an active signed approval. Check the app ID, auth ID, encryption
+  public key and Ed25519 signing public key. Local membership and stale
+  encrypted auth rows cannot authorize a grant.
+
+The proof owns import and reconciliation, including directory updates.
+Callers cannot supply the evidence as separate fields. Use the vault's
+existing owner or, for an unowned vault, the app's existing keyring.
+Require signed ancestry to advance across missed rotations. Reject stale
+or mismatched evidence without changing the keyring or directory.
+Skip the grant update when recipients, epoch and keys already match.
 
 ### Pending keyring operations
 
@@ -264,7 +286,17 @@ Import requires an enrolled app key, matching authorization and public
 key, a valid DEK grant and a known checkpoint epoch. A new grant can be
 pending its first checkpoint, but cannot authorize an import in that
 state. Locked remote sync persists the verified projected epoch before
-self-enrollment can append a membership event. The V2 marker preserves progress across reloads.
+self-enrollment can append a membership event.
+
+The V2 marker constrains [verified reconciliation](#verified-vault-reconciliation)
+across reloads. It cannot authorize a grant.
+
+- Resume rotation first for `prepared` or `epoch-committed` markers.
+- Require a `committed` marker to match the vault, signed rotation trigger
+  and checkpoint, including the previous key epoch and checkpoint.
+- After the directory write succeeds durably, compare and delete only the
+  exact marker bytes that matched. Preserve any successor marker. Cancellation
+  or a failed write leaves the marker in place.
 
 The local directory caches the replicated keyring control log. Keyring sync
 applies the log's members and DEK envelopes to the matching local record.
