@@ -2012,6 +2012,7 @@ dependencies = [
  "getrandom",
  "hex",
  "hkdf",
+ "hmac",
  "nook-app-common",
  "nook-authenticator-domain",
  "nook-i18n",
