@@ -2,8 +2,10 @@
 
 `nook-web-extension` is Nook's browser-integration package. The toolbar icon
 opens the extension's side panel, docked at full height beside the page and
-open across tab switches. The panel uses the same passkey setup as the
-authentication tab. Unlock also requires a passkey. The website and
+open across tab switches. The panel uses the same device setup as the
+authentication tab. Choose a passkey by default or opt into a generated
+five-word PIN for a new device key. Confirm the words before continuing.
+Use the same method after locking. The website and
 extension have separate storage.
 The panel lists the current site's saved items in one section per connected
 keyring and vault. Each login has an explicit Fill. The panel also offers Open
@@ -44,7 +46,7 @@ ES256 key generation, signing, and counter persistence to Rust/WASM. The user
 can always choose the browser or a security key instead. Locked, unavailable,
 or account-less Nook sessions automatically use that native fallback.
 
-After a passkey authorization, the extension keeps its decrypted device
+After local authorization, the extension keeps its decrypted device
 identity only in an offscreen extension document under a 15-minute lease.
 Status, read, retry, and closing or reopening the side panel or
 authentication tab do not renew it. Reopening
@@ -54,11 +56,11 @@ prompts rather than reducing them. The identity is never written to browser-vend
 
 The extension first-run model is specified in
 [`nook-app/nook-web/nook-web-extension/.cortex/docs/spec/browser-extension.md`](.cortex/docs/spec/browser-extension.md).
-The extension becomes its own passkey-protected Nook device and pairs only
+The extension becomes its own protected Nook device and pairs only
 through vault consent at the configured Simple Vault
 `/extension-connect` route; it does not borrow or scrape the Simple web app
 device key. There is no website-first enable screen, floating companion
-window, or toolbar popup. The side panel runs the passkey setup and unlock
+window, or toolbar popup. The side panel runs device setup and unlock
 ceremonies itself, and opening another page never closes it. The auth tab also
 displays localized return guidance after a Pilot unlock; the page HUD waits for
 a fresh Continue click and rechecks the current origin/workflow before it acts.
@@ -71,7 +73,7 @@ capability checks.
 Approval copies the canonical encrypted, signed event log into the extension's
 own IndexedDB through a Rust/WASM-validated runtime message. The extension is
 marked connected only when that graph contains a current approval and encrypted
-key envelope for its passkey-protected device. Afterward, Simple Vault sends the
+key envelope for its protected device. Afterward, Simple Vault sends the
 same encrypted projection after local changes and provider pulls, so local
 website/extension updates do not require a sync provider. Pairing metadata,
 provider grants, and encrypted vault data all remain in extension-origin

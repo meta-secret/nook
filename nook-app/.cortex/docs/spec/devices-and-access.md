@@ -29,7 +29,7 @@
   - Use explicit unknown states when evidence is unavailable.
 - **Browser extension:** Treat it as another app installation.
   - The website and the extension are separate apps, each with its own app
-    key and passkey. The website only ever uses its own app key.
+    key and local protection. The website only ever uses its own app key.
   - Extension setup enrolls its internal app key into a selected keyring.
   - Each further keyring it joins gets its own app key, as on the web app;
     see the extension's
@@ -43,9 +43,9 @@ See
 1. A person owns or joins zero or more keyrings.
 2. A keyring contains passkey records and app public keys.
    Creating a vault requires a keyring with at least one key.
-3. Require a WebAuthn PRF passkey for the local app key (`app_id`).
-   Setup, unlock, changes, joining, recovery, import and restore follow
-   the same rule on the web and in the extension. Stop if PRF is unavailable.
+3. Default to WebAuthn PRF for the local app key (`app_id`). Apply the
+   [word PIN exception](../../../../.cortex/teams/security/architecture/security-architecture.md#locked-and-unlocked-boundary)
+   only to explicit enrollment and unlock of a local wrapped key.
    The app public key is a member of the keyring.
 4. The keyring generates each vault DEK and wraps it to current app public
    keys.

@@ -133,9 +133,10 @@ The inspector distinguishes the records that establish each observation.
     store, including identifiers and signing seed envelopes. It never
     decrypts keys. An empty V1 store or a PIN record leaves the format
     unknown.
-  - **V2.** Check for `V2` on the root and every
-    `data.entries[].wrappedAppKey`. Each wrapped key's `data.protection`
-    must be `passkey-derived` or `passkey-wrapped-local`.
+  - **V2.** Check for `V2` on the root. Inspect each
+    `data.entries[].wrappedAppKey` independently. V2 accepts
+    `passkey-derived` and `passkey-wrapped-local`. V3 also accepts
+    `word-pin`. A V2 passkey retains its protection when upgraded to V3.
   - **Unknown.** Unsupported tags, malformed headers and oversized
     records cannot establish compatibility.
 - Keyring control records use `identity_event:` keys in the `events` store.
@@ -314,7 +315,7 @@ The conversion supports the following Simple v3.6.0 records.
 - **Protected keys.** Convert numeric version 1 at
   `local_identity_keyring_v1` to a tagged V2 local key store.
   Wrap each passkey-derived (3) or passkey-wrapped-local (4) record in
-  its V2 envelope. Preserve device and keyring identifiers, passkey
+  the current wrapped-key envelope. Preserve device and keyring identifiers, passkey
   parameters, ciphertext and encrypted signing seeds.
 - **Vault projections.** Convert flat YAML with `schema_version: 1` to
   tagged V2 at the same `vault:<store_id>` key. Preserve the vault
@@ -397,7 +398,7 @@ The next unlock still requires the original credentials.
 
 ### Keyring and provider scope
 
-Ordinary unlock requires a tagged V2 store with V2 passkey records.
+Ordinary unlock requires a tagged V2 store with supported wrapped keys.
 The [baseline conversion](#preservation-condition) runs locally in Rust
 without decrypting secrets or changing the passkey. It leaves remote
 objects intact. [Provider reads](../../../nook-platform/nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
@@ -407,7 +408,7 @@ upgrade. Reading a provider never authorizes local migration.
 Keep unsupported data in the original database. Block migration for
 any of the following conditions.
 
-- PIN protection, V1 wrapped keys inside V2 or plaintext signing seeds.
+- Legacy PIN protection, V1 wrapped keys inside V2 or plaintext signing seeds.
 - A directory that fails current validation, including grants without a
   recognized key epoch. Each protected key must match a directory entry.
 - Unknown vault rows or unreadable pending operations.

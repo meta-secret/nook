@@ -41,7 +41,8 @@ flowchart TD
 ### A. Login & Storage Provider Flow
 
 1. **Device protection gate:**
-   - Setup and unlock require a passkey with WebAuthn PRF. When PRF is unavailable, explain the requirement and stop setup.
+   - Offer a passkey by default. For a new local key, allow explicit word PIN setup.
+     Hide the generated words before confirmation. Unlock with the stored method only.
 2. **Login gate (vault locked):** If no saved providers exist, the user sees a provider list (Local, GitHub). This is the primary entry point — not a settings page.
 3. **First-time setup:** User picks a storage provider. GitHub requires a one-time PAT entry; local needs no credentials. On successful connect, the provider (including a device-sealed GitHub PAT) is saved to IndexedDB (`nook_auth`). The vault is created with **device keys** as the default unlock method.
 4. **Return visits:** The login gate shows device-key unlock.

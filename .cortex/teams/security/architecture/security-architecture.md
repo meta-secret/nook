@@ -42,7 +42,7 @@ deployment behavior. Encryption at rest does not remove those dependencies.
   - Keyring-owned envelopes distribute current keys to authorized apps.
 - **App encryption identity**
   - Uses a hybrid age identity (ML-KEM-768 + X25519) to open recipient envelopes.
-  - The private identity is passkey-derived or passkey-wrapped
+  - The private identity is passkey-derived, passkey-wrapped or PIN-wrapped
     according to the stored protection record.
 - **Event-signing identity**
   - Uses a separate Ed25519 seed and public key.
@@ -105,9 +105,18 @@ allocators, dependencies, browsers or the operating system.
 ### Locked and unlocked boundary
 
 Never write plaintext private keys, signing seeds or vault decryption
-keys to a database, even temporarily. Require a PRF-capable passkey
-for setup, unlock, changes, recovery, import and restore on the web
-and in the extension. Stop if the required PRF result is missing.
+keys to a database, even temporarily. On the web and in the extension,
+require WebAuthn PRF for passkey setup and unlock, protection changes,
+recovery, import and restore. Stop if the required PRF result is missing.
+
+Allow one explicit alternative when enrolling a new local app key.
+A user can choose and confirm a generated word PIN to wrap that key.
+Only a stored `word-pin` record permits subsequent PIN unlock. Never
+switch an existing passkey, retry a failed ceremony with a PIN, or accept
+the retired `pin` format. The words cannot authorize membership or
+reconstruct a lost device key. Anyone with the wrapped key can test
+guesses offline. See the [wrapping profile](../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#word-pin).
+
 Never use a standalone seed for signing or recovery. Leave unknown
 vault rows untouched and reject them during generation migration.
 The app key opens its sealed Ed25519 seed and authorized vault key
@@ -132,7 +141,7 @@ IndexedDB namespace, or WebAuthn relying-party identity merely because they
 belong to the same product.
 
 Simple Vault and the browser extension are separate apps, each with its own
-app key and passkey. Simple Vault only ever uses its own app key; no app key
+app key and local protection. Simple Vault only ever uses its own app key; no app key
 crosses the origin boundary. Cross-origin or extension messages use explicit,
 bounded protocols.
 
