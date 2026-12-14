@@ -113,7 +113,7 @@ a date.
 Opening Releases shows the archive catalog. Inspecting this browser’s
 vault requires selecting **Check this device**. Inspection works while the
 vault is locked. It checks the storage generation, vault and keyring
-presence, and local key store headers on the current origin. It creates no
+presence, and local key store format on the current origin. It creates no
 database, modifies no copy and sends no observations to a server.
 The result omits entries, identifiers and keys. Inspection reads no
 ordinary vault or event payloads. Opening the vault still requires
@@ -127,13 +127,15 @@ The inspector distinguishes the records that establish each observation.
   have independent schema versions that this check does not read.
 - The protected local key store occupies the fixed `local_identity_keyring_v1`
   record in the same object store. IndexedDB supplies the full JSON
-  string. WASM reads it in bounded chunks and checks for `V2` on the
-  root and every `data.entries[].wrappedAppKey`. Each wrapped key's
-  `data.protection` must be `passkey-derived` or `passkey-wrapped-local`.
-  The inspector skips the values of `identityId`, `appId` and
-  `signingSeedEnvelope`. It reports V2 (inventory ID `2`, format `2.0.0`)
-  or unknown. Unsupported tags, numeric headers, malformed headers and
-  oversized records yield unknown.
+  string. Rust reports the format without exposing the contents.
+  - **V1.** A nonempty numeric version 1 store must pass validation
+    for the v3.6.0 passkey format. An empty V1 store or a PIN record
+    leaves the format unknown.
+  - **V2.** Check for `V2` on the root and every
+    `data.entries[].wrappedAppKey`. Each wrapped key's `data.protection`
+    must be `passkey-derived` or `passkey-wrapped-local`.
+  - **Unknown.** Unsupported tags, malformed headers and oversized
+    records cannot establish compatibility.
 - Keyring control records use `identity_event:` keys in the `events` store.
   Their presence supplies evidence of local keyring data even when the
   protected envelope is absent. In that case the check has no envelope version
@@ -159,8 +161,12 @@ an archived copy of the application alone cannot establish compatibility.
 
 The `simple-browser-keyring-v1` reader rejects version 2 of the protected
 envelope even when it recognizes the database layout. The
-current `simple-browser-keyring-v2` reader accepts only V2. Neither
-browsing releases nor checking this device rewrites an older local key store.
+current `simple-browser-keyring-v2` reader requires V2 for direct access.
+For a recognized V1 passkey store in the baseline layout, a V2 build
+targeting that same layout cannot open the copy. A build targeting
+isolated storage can offer the upgrade when its migration path is
+available. The startup check still validates the full source.
+Browsing releases and checking this device leave the store untouched.
 
 The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates keyrings
