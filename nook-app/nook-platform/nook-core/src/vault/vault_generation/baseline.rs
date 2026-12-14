@@ -190,13 +190,14 @@ mod tests {
             (Store::Vault, Baseline::DOCUMENT, Baseline::YAML),
             (Store::Events, Baseline::EVENT, Baseline::SIGNED),
         ] {
-            assert!(Baseline::get(&source, store, key)?.text()? == original);
-            assert!(Baseline::get(&candidate, store, key)?.text()? != original);
+            let source_unchanged = Baseline::get(&source, store, key)?.text()? == original;
+            assert!(source_unchanged);
+            let candidate_changed = Baseline::get(&candidate, store, key)?.text()? != original;
+            assert!(candidate_changed);
         }
-        assert!(
-            Baseline::get(&candidate, Store::ProviderReceipts, "floor")?
-                == &Value::Bytes(vec![7, 9])
-        );
+        let receipt = Baseline::get(&candidate, Store::ProviderReceipts, "floor")?;
+        let receipt_preserved = receipt == &Value::Bytes(vec![7, 9]);
+        assert!(receipt_preserved);
         Ok(())
     }
 
@@ -261,8 +262,9 @@ mod tests {
                 prf_output: &output,
             })?;
         let unlocked = crate::AppKey::from_secret_str(&material)?;
-        assert!(unlocked.app_id() == app.app_id());
-        assert!(entry.open_signing_seed(&unlocked)?.as_str() == seed);
+        assert_eq!(unlocked.app_id(), app.app_id());
+        let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed;
+        assert!(seed_matches);
         Ok(())
     }
 

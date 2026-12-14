@@ -184,7 +184,8 @@ mod tests {
         assert!(unlock(&WebAuthnPrfOutput::try_from(vec![9; 32])?).is_err());
         let unlocked = unlock(&WebAuthnPrfOutput::try_from(vec![10; 32])?)?;
         let key = AppKey::from_secret_str(&unlocked)?;
-        assert!(entry.open_signing_seed(&key)?.as_str() == seed);
+        let seed_matches = entry.open_signing_seed(&key)?.as_str() == seed;
+        assert!(seed_matches);
         Ok(())
     }
 

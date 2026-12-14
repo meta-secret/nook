@@ -667,7 +667,8 @@ mod tests {
         let [entry] = store.entries() else {
             anyhow::bail!("missing migrated key");
         };
-        assert!(entry.open_signing_seed(&app)?.as_str() == "11".repeat(32));
+        let seed_matches = entry.open_signing_seed(&app)?.as_str() == "11".repeat(32);
+        assert!(seed_matches);
         assert_eq!(route.locator(&source).await?, Some(migrated.fingerprint()));
         Ok(())
     }
@@ -689,7 +690,7 @@ mod tests {
         )
         .await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        assert!(
+        assert!(matches!(
             route
                 .decide(
                     &source,
@@ -697,12 +698,15 @@ mod tests {
                     GenerationState::Empty,
                     MigrationChoice::Inspect
                 )
-                .await?
-                == SimpleVaultMigrationStatus::MigrationRequired
-        );
-        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
+                .await?,
+            SimpleVaultMigrationStatus::MigrationRequired
+        ));
+        assert!(matches!(
+            SimpleGeneration::durable_state(&target).await?,
+            GenerationState::Empty
+        ));
         original.verify(&SimpleGeneration::snapshot(&source).await?)?;
-        assert!(
+        assert!(matches!(
             route
                 .decide(
                     &source,
@@ -710,9 +714,9 @@ mod tests {
                     GenerationState::Empty,
                     MigrationChoice::Upgrade
                 )
-                .await?
-                == SimpleVaultMigrationStatus::Ready
-        );
+                .await?,
+            SimpleVaultMigrationStatus::Ready
+        ));
         original.verify(&SimpleGeneration::snapshot(&target).await?)?;
         assert_eq!(route.locator(&source).await?, Some(original.fingerprint()));
         Ok(())
@@ -728,7 +732,7 @@ mod tests {
             VaultGenerationFormat::Baseline,
             SimpleGeneration::native_format(),
         )?;
-        assert!(
+        assert!(matches!(
             route
                 .decide(
                     &source,
@@ -736,10 +740,13 @@ mod tests {
                     GenerationState::Empty,
                     MigrationChoice::Inspect
                 )
-                .await?
-                == SimpleVaultMigrationStatus::Ready
-        );
-        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Active);
+                .await?,
+            SimpleVaultMigrationStatus::Ready
+        ));
+        assert!(matches!(
+            SimpleGeneration::durable_state(&target).await?,
+            GenerationState::Active
+        ));
         assert!(SimpleGeneration::snapshot(&target).await?.is_empty());
         Ok(())
     }

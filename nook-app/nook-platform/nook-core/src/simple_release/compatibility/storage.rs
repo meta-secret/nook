@@ -214,10 +214,9 @@ mod tests {
     #[test]
     fn passkey_v1_requires_a_compatible_reader_and_an_unused_destination() {
         use super::super::{HeaderProfile, SimpleCompatibilityStatus as Status};
-        use VaultGenerationFormat::{Baseline, Isolated};
         use std::collections::BTreeMap;
         let source = SimpleLocalGeneration {
-            format: Baseline,
+            format: VaultGenerationFormat::Baseline,
             state: SimpleLocalState::Active,
             contents: SimpleLocalContents::VaultAndKeyring,
             keyring: SimpleKeyringHeader::PasskeyV1,
@@ -225,16 +224,17 @@ mod tests {
             migration: SimpleLocalMigration::NoKnownBlocker,
         };
         let target = SimpleLocalGeneration {
-            format: Isolated,
+            format: VaultGenerationFormat::Isolated,
             state: SimpleLocalState::Missing,
             contents: SimpleLocalContents::None,
             keyring: SimpleKeyringHeader::Absent,
             ..source
         };
-        let copies = [(Isolated, target)].into();
-        let original = HeaderProfile::BrowserKeyringV1.capabilities(Baseline);
-        let current = HeaderProfile::BrowserKeyringV2.capabilities(Baseline);
-        let upgrade = HeaderProfile::BrowserKeyringV2.capabilities(Isolated);
+        let copies = [(VaultGenerationFormat::Isolated, target)].into();
+        let original =
+            HeaderProfile::BrowserKeyringV1.capabilities(VaultGenerationFormat::Baseline);
+        let current = HeaderProfile::BrowserKeyringV2.capabilities(VaultGenerationFormat::Baseline);
+        let upgrade = HeaderProfile::BrowserKeyringV2.capabilities(VaultGenerationFormat::Isolated);
         assert_eq!(source.classify(Some(&original), &copies), Status::Direct);
         assert_eq!(
             source.classify(Some(&current), &copies),
