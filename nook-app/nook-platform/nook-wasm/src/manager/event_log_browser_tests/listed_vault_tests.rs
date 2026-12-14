@@ -53,6 +53,7 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
     let other = StoreId::generate()?;
     let mismatched = fixture.listed_source(&other).await?.encode()?;
     let (mut manager, previous) = replacement_manager(&fixture).await?;
+    let previous_keys = manager.vault.crypto.keys()?.clone();
     manager.application = VaultApplication::Simple;
     NookDatabase::remove_local_vault(target.as_str()).await?;
     let directory = NookDatabase::load_keyring_directory().await?;
@@ -81,7 +82,7 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
             .await
             .is_err()
     );
-    assert_rollback(&manager, &previous).await?;
+    assert_rollback(&manager, &previous_keys, &previous).await?;
     assert!(
         NookDatabase::load_local_event_store(other.as_str())
             .await?

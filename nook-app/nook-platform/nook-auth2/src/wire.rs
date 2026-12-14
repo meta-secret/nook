@@ -7,7 +7,7 @@ use age::secrecy::{ExposeSecret, SecretString};
 use ed25519_dalek::SigningKey;
 use hmac::{Hmac, KeyInit};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::str::Utf8Error;
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -207,6 +207,12 @@ impl DevicePublicKey {
             true => Ok(()),
             false => Err(ValidationError::DevicePublicKeyInvalid),
         }
+    }
+
+    /// Sentinel fingerprints bind the exact recipient spelling in the signed record.
+    pub(crate) fn contribute_to_sentinel_fingerprint(&self, digest: &mut Sha256) {
+        let Self(encoded) = self;
+        digest.update(encoded.as_bytes());
     }
 
     pub(crate) fn recipient(&self) -> MultiDeviceResult<Recipient> {

@@ -293,6 +293,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .load_graph(target.as_str())?;
     assert!(graph.authorized_roster()?.revoked.contains(&device_id));
     let (mut receiver, previous) = replacement_manager(&fixture).await?;
+    let previous_keys = receiver.vault.crypto.keys()?.clone();
     receiver.application = VaultApplication::Simple;
     let before = NookDatabase::load_local_event_store(target.as_str())
         .await?
@@ -303,7 +304,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
             .await
             .is_err()
     );
-    assert_rollback(&receiver, &previous).await?;
+    assert_rollback(&receiver, &previous_keys, &previous).await?;
     assert_eq!(
         NookDatabase::load_local_event_store(target.as_str())
             .await?

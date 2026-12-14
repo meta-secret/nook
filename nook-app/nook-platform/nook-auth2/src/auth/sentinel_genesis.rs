@@ -419,7 +419,7 @@ impl ParticipantKeys<'_> {
         digest.update(b"nook-sentinel-genesis-participant-v1\0");
         digest.update(session_id.as_str().as_bytes());
         digest.update(b"\0");
-        digest.update(encryption.as_str().as_bytes());
+        encryption.contribute_to_sentinel_fingerprint(&mut digest);
         digest.update(b"\0");
         digest.update(signing.as_str().as_bytes());
         hex::encode(digest.finalize())
@@ -433,7 +433,7 @@ impl ParticipantKeys<'_> {
         } = *self;
         let mut digest = Sha256::new();
         digest.update(b"nook-sentinel-genesis-public-key-v1\0");
-        digest.update(encryption.as_str().as_bytes());
+        encryption.contribute_to_sentinel_fingerprint(&mut digest);
         digest.update(b"\0");
         digest.update(signing.as_str().as_bytes());
         hex::encode(digest.finalize())

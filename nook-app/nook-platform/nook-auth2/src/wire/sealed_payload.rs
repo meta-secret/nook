@@ -87,7 +87,7 @@ impl<'a> From<&'a EnrollmentInviteVault> for InviteVault<'a> {
 }
 
 #[derive(Serialize)]
-struct Invite<'a> {
+struct EnrollmentInvitePayload<'a> {
     invite_id: &'a KeyringInviteId,
     signing_seed: &'a InviteSigningSeed,
     vaults: Vec<InviteVault<'a>>,
@@ -103,7 +103,7 @@ impl EnrollmentProviderPayload<&EnrollmentProviders, &EnrollmentInvite> {
         let payload = EnrollmentProviderPayload {
             providers: self.providers,
             keyring: self.keyring,
-            invite: Invite {
+            invite: EnrollmentInvitePayload {
                 invite_id: &self.invite.invite_id,
                 signing_seed: &self.invite.signing_seed,
                 vaults: self.invite.vaults.iter().map(InviteVault::from).collect(),

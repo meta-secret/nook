@@ -249,18 +249,15 @@ impl JoinApproval<Pending> {
     ) -> Result<JoinTransition<Approved>, JoinRejection<Pending>> {
         use nook_core::{MemberLabel, VaultOperation};
 
-        // The convergence property observed here (join row removal) does not read
-        // these wrapped-key envelopes, but the event store validates them as
-        // age-armored on parse, so produce syntactically valid ciphertexts by
-        // wrapping the keys with the approver's own vault crypto.
+        // Approval grants both vault keys to the device that requested the join.
         let prepared: VaultResult<_> = (|| {
             let approver = world
                 .devices
                 .get(approver_index)
                 .unwrap_or_else(|| panic!("approver index must exist"));
             Ok((
-                approver.crypto.encrypt_value(&approver.secrets_key)?,
-                approver.crypto.encrypt_value(&approver.members_key)?,
+                approver.secrets_key.seal_for(&self.join.public_key)?,
+                approver.members_key.seal_for(&self.join.public_key)?,
             ))
         })();
         let (secrets_key_ciphertext, members_key_ciphertext) = match prepared {

@@ -448,8 +448,8 @@ pub fn approve_join(
             encryption_public_key: join.public_key.clone(),
             signing_public_key: join.signing_public_key.clone(),
             label: MemberLabel::from_trusted(label.to_owned()),
-            secrets_key_ciphertext: device.crypto.encrypt_value(&device.secrets_key)?,
-            members_key_ciphertext: device.crypto.encrypt_value(&device.members_key)?,
+            secrets_key_ciphertext: device.secrets_key.seal_for(&join.public_key)?,
+            members_key_ciphertext: device.members_key.seal_for(&join.public_key)?,
         })
     })();
     let operation = match prepared {

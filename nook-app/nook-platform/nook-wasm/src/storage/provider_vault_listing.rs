@@ -499,14 +499,12 @@ impl CountedVaultNamespace {
             read: Box::pin(async move {
                 let events = read.await?;
                 // A counted namespace cannot lose its entire observed history.
-                if let [] = events.as_slice()
-                    && self.event_count != 0
-                {
-                    return Err(NookError::Precondition(
+                match self.event_count {
+                    1.. if events.is_empty() => Err(NookError::Precondition(
                         EnginePrecondition::CloudHistoryMissing,
-                    ));
+                    )),
+                    _ => Ok(events),
                 }
-                Ok(events)
             }),
         }
     }
