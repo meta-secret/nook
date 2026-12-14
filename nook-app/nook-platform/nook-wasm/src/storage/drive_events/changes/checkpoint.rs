@@ -69,7 +69,7 @@ impl DriveDiscovery {
         };
         let mut grouped = BTreeMap::<&EventId, Vec<String>>::new();
         for (file, event) in &index.files {
-            grouped.entry(&event.id).or_default().push(file.clone());
+            grouped.entry(&event.id).or_default().push(file.0.clone());
         }
         let mut events = Vec::with_capacity(index.verified.len());
         for (id, digest) in &index.verified {
@@ -121,7 +121,7 @@ impl DriveDiscovery {
                 if file.is_empty()
                     || file.trim() != file
                     || file == parent.folder_id
-                    || files.insert(file, indexed).is_some()
+                    || files.insert(file.into(), indexed).is_some()
                 {
                     return Err(DriveCheckpoint::invalid());
                 }

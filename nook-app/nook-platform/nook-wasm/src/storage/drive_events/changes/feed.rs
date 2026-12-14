@@ -1,5 +1,5 @@
 //! Google Drive cursor and page transport, scoped to the indexed event folder.
-use super::{DriveEventStore, DriveIndex, IndexedEvent, NookError};
+use super::{DriveEventStore, DriveFileId, DriveIndex, IndexedEvent, NookError};
 use crate::DriveStorageClient;
 use crate::storage::drive_events::{DriveEventFile, ListedEvent};
 use crate::storage::provider_request::ProviderRequestExt;
@@ -79,7 +79,7 @@ impl From<Option<ChangeToken>> for CursorField {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Change {
-    file_id: String,
+    file_id: DriveFileId,
     removed: bool,
     file: ChangeDetails,
 }
@@ -138,7 +138,7 @@ impl DriveIndex {
             removed,
             file,
         } = change;
-        if file_id.trim().is_empty() {
+        if file_id.0.trim().is_empty() {
             return Err(DriveRequest::ChangesList.malformed(AnswerDefect::UnexpectedShape));
         }
         let known = self.files.remove(&file_id).is_some();
@@ -147,7 +147,7 @@ impl DriveIndex {
             (true, ChangeDetails::Removed) => return Ok(FeedResult::InspectFolder(self)),
             (false, ChangeDetails::Present(file)) if file.metadata.id == file_id => {
                 if file.mime_type == nook_core::DriveMimeType::Folder
-                    || file_id == self.parent.folder_id
+                    || file_id.0 == self.parent.folder_id
                     || file.parents.is_empty()
                 {
                     return Ok(FeedResult::InspectFolder(self));

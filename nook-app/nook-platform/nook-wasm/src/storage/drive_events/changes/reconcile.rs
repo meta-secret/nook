@@ -68,7 +68,7 @@ impl DriveEventStore<'_> {
         let mut files = BTreeMap::new();
         for event in listing {
             dirty.insert(event.event_id.clone());
-            if event.file_id.trim().is_empty()
+            if event.file_id.0.trim().is_empty()
                 || files
                     .insert(
                         event.file_id,

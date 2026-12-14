@@ -12,17 +12,14 @@ use crate::storage::provider_request::ProviderRequestExt;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
 use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 pub(crate) use publication::DrivePublication;
-use publication::{DriveEventLookup, VerifiedDriveWrite};
+use publication::{DriveEventLookup, DriveEventUpload, VerifiedDriveWrite};
 
 use crate::DriveStorageClient;
 use futures_util::{StreamExt, TryStreamExt, stream};
-#[cfg(test)]
-use nook_core::GenesisImportRequest;
 use nook_core::ProviderSecretText;
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
-use std::str;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::checked_event_write::{CheckedEventWrite, ParsedLogEvent};
 use super::cloud_floor::CloudFloor;
@@ -135,19 +132,57 @@ impl DriveCandidateSelection {
         }
     }
 }
+
+/// A Drive identifier, kept distinct from an event digest and the account token.
+#[derive(Clone, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(transparent)]
+struct DriveFileId(String);
+
+impl From<String> for DriveFileId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
+/// A listed event always has a first file, and may have duplicates.
+struct ListedEventFiles {
+    first: DriveFileId,
+    additional: Vec<DriveFileId>,
+}
+
+impl From<DriveFileId> for ListedEventFiles {
+    fn from(first: DriveFileId) -> Self {
+        Self {
+            first,
+            additional: Vec::new(),
+        }
+    }
+}
+
+impl ListedEventFiles {
+    fn ids(&self) -> impl Iterator<Item = &DriveFileId> {
+        std::iter::once(&self.first).chain(&self.additional)
+    }
+}
+
+struct DriveDownload<'a> {
+    client: &'a Client,
+    file_id: &'a DriveFileId,
+}
+
 /// One admitted event file of a listing: its event, when Drive created it,
 /// and the file it downloads from.
 struct ListedDriveEvent {
     event_id: EventId,
     created: CreatedTime,
-    file_id: String,
+    file_id: DriveFileId,
     checksum: DriveChecksum,
 }
 /// One event of a listing to read, from the files the listing named for it.
 struct ListedEventRead<'a> {
     client: &'a Client,
     event_id: EventId,
-    file_ids: Vec<String>,
+    file_ids: ListedEventFiles,
 }
 
 use nook_core::{DriveEventParent, EventId, EventLogLocation, EventStorageBytes, LocalEventWrite};
@@ -172,7 +207,7 @@ struct DriveEventListResponse {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DriveEventFile {
-    id: String,
+    id: DriveFileId,
     name: String,
     app_properties: EventAttestation,
     created_time: CreatedTime,
@@ -194,18 +229,6 @@ impl From<nook_core::Sha256Hex> for DriveChecksum {
         Self::Known(value)
     }
 }
-#[derive(Serialize)]
-struct DriveEventProperties {
-    event_id: String,
-}
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DriveEventMetadata<'a> {
-    name: &'a str,
-    parents: [&'a str; 1],
-    app_properties: DriveEventProperties,
-}
-
 const SHA256_BASE64URL_LEN: usize = 43;
 
 impl DriveEventStore<'_> {
@@ -259,10 +282,15 @@ impl DriveEventStore<'_> {
     }
 
     /// Each listed event with the files that hold it, duplicates together.
-    fn files_by_event(listed: Vec<ListedDriveEvent>) -> BTreeMap<EventId, Vec<String>> {
-        let mut files: BTreeMap<EventId, Vec<String>> = BTreeMap::new();
+    fn files_by_event(listed: Vec<ListedDriveEvent>) -> BTreeMap<EventId, ListedEventFiles> {
+        let mut files = BTreeMap::<EventId, ListedEventFiles>::new();
         for event in listed {
-            files.entry(event.event_id).or_default().push(event.file_id);
+            match files.entry(event.event_id) {
+                Entry::Vacant(entry) => {
+                    entry.insert(event.file_id.into());
+                }
+                Entry::Occupied(mut entry) => entry.get_mut().additional.push(event.file_id),
+            }
         }
         files
     }
@@ -340,7 +368,6 @@ impl DriveEventStore<'_> {
     }
 
     async fn list_query(&self, query: &str) -> Result<Vec<ListedDriveEvent>, NookError> {
-        let token = self.token.expose();
         let url = format!(
             "https://www.googleapis.com/drive/v3/files?q={}&fields=nextPageToken,incompleteSearch,files(id,name,appProperties,createdTime,sha256Checksum)&pageSize=1000",
             urlencoding::encode(query)
@@ -362,7 +389,10 @@ impl DriveEventStore<'_> {
                 incomplete_search,
                 next_page_token,
             } = DriveRequest::EventList
-                .json(DriveStorageClient::fresh(client.get(&request_url)).bearer_auth(token))
+                .json(
+                    DriveStorageClient::fresh(client.get(&request_url))
+                        .bearer_auth(self.token.expose()),
+                )
                 .await?;
             if incomplete_search {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
@@ -405,10 +435,15 @@ impl DriveEventStore<'_> {
         &self,
         read: &ListedEventRead<'_>,
     ) -> Result<DriveCandidateSelection, NookError> {
-        let token = self.token.expose();
-        let mut candidates = Vec::with_capacity(read.file_ids.len());
-        for file_id in &read.file_ids {
-            candidates.push(Self::download_drive_event_file(read.client, token, file_id).await?);
+        let mut candidates = Vec::with_capacity(1 + read.file_ids.additional.len());
+        for file_id in read.file_ids.ids() {
+            candidates.push(
+                self.download_drive_event_file(DriveDownload {
+                    client: read.client,
+                    file_id,
+                })
+                .await?,
+            );
         }
         Self::select_matching_drive_event_bytes(DriveEventCandidates {
             event_id: &read.event_id,
@@ -427,33 +462,43 @@ impl DriveEventStore<'_> {
         let mut files = BTreeMap::new();
         for event in listing {
             if event.event_id != *event_id
-                || event.file_id.trim().is_empty()
+                || event.file_id.0.trim().is_empty()
                 || files.insert(event.file_id, event.checksum).is_some()
             {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }
         }
-        let selection = self
-            .select_listed_event(&ListedEventRead {
-                client: &Client::new(),
-                event_id: event_id.clone(),
-                file_ids: files.keys().cloned().collect(),
-            })
-            .await?;
+        let mut ids = files.keys();
+        let selection = match ids.next() {
+            None => DriveCandidateSelection::NoFiles,
+            Some(first) => {
+                self.select_listed_event(&ListedEventRead {
+                    client: &Client::new(),
+                    event_id: event_id.clone(),
+                    file_ids: ListedEventFiles {
+                        first: first.clone(),
+                        additional: ids.cloned().collect(),
+                    },
+                })
+                .await?
+            }
+        };
         Ok(DriveEventLookup { selection, files })
     }
 
     async fn download_drive_event_file(
-        client: &reqwest::Client,
-        token: &str,
-        file_id: &str,
+        &self,
+        download: DriveDownload<'_>,
     ) -> Result<Vec<u8>, NookError> {
         let download_url = format!(
             "https://www.googleapis.com/drive/v3/files/{}?alt=media",
-            urlencoding::encode(file_id)
+            urlencoding::encode(&download.file_id.0)
         );
         let download = DriveRequest::EventRead
-            .successful(DriveStorageClient::fresh(client.get(&download_url)).bearer_auth(token))
+            .successful(
+                DriveStorageClient::fresh(download.client.get(&download_url))
+                    .bearer_auth(self.token.expose()),
+            )
             .await?;
         let bytes = download
             .bytes()
@@ -471,8 +516,6 @@ impl DriveEventStore<'_> {
         if checked.location() != self.location {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::InvalidTarget));
         }
-        let token = self.token.expose();
-        let parent = &self.parent;
         let event_id = checked.event_id();
         let bytes = checked.bytes();
         let lookup = self.read_drive_event(event_id).await?;
@@ -490,11 +533,11 @@ impl DriveEventStore<'_> {
             }
             RemoteEventRead::Unavailable => {}
         }
-        let file_name = format!("{}.yaml", event_id.encoded_digest());
-        let content = str::from_utf8(bytes)
-            .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
-        let (boundary, body) = Self::event_upload_body(parent, event_id, &file_name, content)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let upload = DriveEventUpload {
+            parent: &self.parent,
+            checked,
+        };
+        let body = upload.event_upload_body()?;
 
         let client = Client::new();
         let created: publication::CreatedDriveEvent = DriveRequest::EventCreate
@@ -505,17 +548,23 @@ impl DriveEventStore<'_> {
                         "fields",
                         "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
                     )])
-                    .bearer_auth(token)
+                    .bearer_auth(self.token.expose())
                     .header(
                         "Content-Type",
-                        format!("multipart/related; boundary={boundary}"),
+                        format!("multipart/related; boundary={}", DriveEventUpload::BOUNDARY),
                     )
                     .body(body),
             )
             .await?;
-        let digest = nook_core::Sha256Hex::from_bytes(bytes);
-        let file_id = created.confirm(&self.parent, event_id, &digest)?;
-        if Self::download_drive_event_file(&client, token, &file_id).await? != bytes {
+        let publication::ConfirmedDriveEvent { file_id, digest } = created.confirm(&upload)?;
+        if self
+            .download_drive_event_file(DriveDownload {
+                client: &client,
+                file_id: &file_id,
+            })
+            .await?
+            != bytes
+        {
             return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }
         let mut files = lookup.files;
@@ -526,35 +575,6 @@ impl DriveEventStore<'_> {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::DuplicateId));
         }
         Ok(VerifiedDriveWrite { files, digest })
-    }
-
-    fn event_upload_body(
-        parent: &DriveEventParent,
-        event_id: &EventId,
-        file_name: &str,
-        content: &str,
-    ) -> serde_json::Result<(String, String)> {
-        let metadata = DriveEventMetadata {
-            name: file_name,
-            parents: [Self::parent_id_for_create(parent)],
-            app_properties: DriveEventProperties {
-                event_id: event_id.to_string(),
-            },
-        };
-        let boundary = "nook_event_boundary";
-        let mut body = String::new();
-        body.push_str("--");
-        body.push_str(boundary);
-        body.push_str("\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n");
-        body.push_str(&serde_json::to_string(&metadata)?);
-        body.push_str("\r\n--");
-        body.push_str(boundary);
-        body.push_str("\r\nContent-Type: application/x-yaml\r\n\r\n");
-        body.push_str(content);
-        body.push_str("\r\n--");
-        body.push_str(boundary);
-        body.push_str("--");
-        Ok((boundary.to_owned(), body))
     }
 }
 
@@ -611,33 +631,9 @@ impl EventStore for DriveEventStore<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{
-        Ed25519Signature, EventId, GenesisImportPayload, IsoTimestamp, SigningIdentity, StoreId,
-        VaultEvent,
-    };
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use nook_core::{Ed25519Signature, StoreId, VaultEvent};
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    struct EventFixture(EventId, VaultEvent, Vec<u8>);
-
-    impl EventFixture {
-        fn new() -> anyhow::Result<Self> {
-            let (keyring, _seed) = SigningIdentity::generate()?;
-            let event = VaultEvent::build_genesis_import_event(GenesisImportRequest {
-                store_id: &StoreId::parse("store_testtoken11")?,
-                actor_id: &keyring.actor_id()?,
-                key_epoch: &EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
-                payload: GenesisImportPayload {
-                    source_content_hash: nook_auth2::Sha256Hex::from_trusted("deadbeef".repeat(8)),
-                    secrets: vec![],
-                },
-                created_at: &IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
-                signing_key: keyring.signing_key(),
-            })?;
-            let event_id = event.id()?;
-            let bytes = VaultEvent::serialize_event_storage_yaml(&event)?.into();
-            Ok(Self(event_id, event, bytes))
-        }
-    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
@@ -648,7 +644,9 @@ mod tests {
         )
     )]
     fn select_matching_skips_unreadable_duplicate_and_keeps_valid_event() -> anyhow::Result<()> {
-        let EventFixture(event_id, _, bytes) = EventFixture::new()?;
+        let EventFixture {
+            event_id, bytes, ..
+        } = EventFixture::new()?;
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
             location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
@@ -668,7 +666,7 @@ mod tests {
     )]
     fn a_malformed_group_is_not_a_missing_drive_event() -> anyhow::Result<()> {
         use nook_core::{ProviderFailure, ProviderFailureCause, ProviderRequest};
-        let EventFixture(event_id, _, _) = EventFixture::new()?;
+        let EventFixture { event_id, .. } = EventFixture::new()?;
         let location = EventLogLocation::Keyring(nook_core::KeyringId::generate()?);
         let malformed = || {
             DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
@@ -703,7 +701,9 @@ mod tests {
         )
     )]
     fn select_matching_accepts_identical_duplicates() -> anyhow::Result<()> {
-        let EventFixture(event_id, _, bytes) = EventFixture::new()?;
+        let EventFixture {
+            event_id, bytes, ..
+        } = EventFixture::new()?;
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
             location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             event_id: &event_id,
@@ -722,7 +722,11 @@ mod tests {
         )
     )]
     fn select_matching_rejects_same_id_divergent_envelopes() -> anyhow::Result<()> {
-        let EventFixture(event_id, mut event, bytes) = EventFixture::new()?;
+        let EventFixture {
+            event_id,
+            mut event,
+            bytes,
+        } = EventFixture::new()?;
         event.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
         let divergent = VaultEvent::serialize_event_storage_yaml(&event)?.into();
         let err = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
@@ -757,8 +761,12 @@ mod tests {
     )]
     fn a_wrong_event_id_is_distinct_from_a_malformed_or_missing_event() -> anyhow::Result<()> {
         use nook_core::{ProviderFailure, ProviderFailureCause, ProviderRequest};
-        let EventFixture(event_id, _, _) = EventFixture::new()?;
-        let EventFixture(other_id, _, other_bytes) = EventFixture::new()?;
+        let EventFixture { event_id, .. } = EventFixture::new()?;
+        let EventFixture {
+            event_id: other_id,
+            bytes: other_bytes,
+            ..
+        } = EventFixture::new()?;
         assert_ne!(event_id, other_id);
         let selected = DriveEventStore::select_matching_drive_event_bytes(DriveEventCandidates {
             location: &EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
@@ -772,28 +780,6 @@ mod tests {
                 cause: ProviderFailureCause::Protocol(ProtocolViolation::UnexpectedEvent),
             }))
         ));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn multipart_upload_body_preserves_parent_event_id_and_yaml() -> anyhow::Result<()> {
-        let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let parent = DriveEventParent::shared_folder_id("shared-folder");
-        let (boundary, body) =
-            DriveEventStore::event_upload_body(&parent, &event_id, "event.yaml", "event: yaml")?;
-        assert_eq!(boundary, "nook_event_boundary");
-        assert!(body.contains("\"name\":\"event.yaml\""));
-        assert!(body.contains("\"parents\":[\"shared-folder\"]"));
-        assert!(body.contains(&format!("\"event_id\":\"{}\"", event_id)));
-        assert!(body.contains("Content-Type: application/x-yaml"));
-        assert!(body.contains("\r\n\r\nevent: yaml\r\n--nook_event_boundary--"));
         Ok(())
     }
 
@@ -914,18 +900,20 @@ mod tests {
         let files = DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(
             page.files.into_rows(),
         )?);
-        let by_event: Vec<(String, Vec<String>)> = files
-            .into_iter()
-            .map(|(event_id, ids)| (event_id.to_string(), ids))
+        let by_event: Vec<(String, Vec<&str>)> = files
+            .iter()
+            .map(|(event_id, group)| {
+                (
+                    event_id.to_string(),
+                    group.ids().map(|id| id.0.as_str()).collect(),
+                )
+            })
             .collect();
         assert_eq!(
             by_event,
             vec![
-                (format!("sha256u:{SECOND}"), vec!["file-b".to_owned()]),
-                (
-                    format!("sha256u:{FIRST}"),
-                    vec!["file-a".to_owned(), "file-a-copy".to_owned()]
-                ),
+                (format!("sha256u:{SECOND}"), vec!["file-b"]),
+                (format!("sha256u:{FIRST}"), vec!["file-a", "file-a-copy"]),
             ]
         );
         assert!(DriveEventStore::is_sha256_base64url_digest(FIRST));
