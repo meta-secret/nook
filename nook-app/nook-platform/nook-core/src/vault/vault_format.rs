@@ -83,7 +83,8 @@ impl<'a> VaultFormatDocument<'a> {
         &self,
         parse_error: fn(serde_yaml::Error) -> VaultFormatError,
     ) -> VaultFormatResult<ValidatedProjection> {
-        StoredVaultYamlVersions::decode(self.stored.trim(), parse_error)?
+        // A final YAML block scalar can own the document’s trailing newline.
+        StoredVaultYamlVersions::decode(self.stored, parse_error)?
             .curr()
             .admit()
     }
@@ -97,7 +98,7 @@ impl<'a> VaultFormatDocument<'a> {
         }
         self.detect()?;
         Ok(
-            StoredVaultYamlVersions::decode(trimmed, VaultFormatError::YamlParseVersion)?
+            StoredVaultYamlVersions::decode(self.stored, VaultFormatError::YamlParseVersion)?
                 .version()
                 .into(),
         )
@@ -573,6 +574,21 @@ mod tests {
 
         let parsed = VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?;
         assert_eq!(parsed, records);
+        Ok(())
+    }
+
+    #[test]
+    fn final_block_scalar_preserves_the_payload_line_ending() -> TestResult {
+        for payload in ["first\nlast", "first\nlast\n", "first\nlast\n\n"] {
+            let records = [StoredSecretRecord {
+                key: VaultFormatTestData::sid("secret_aaaaaaaaaaa"),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
+                value: StoredRecordPayload::from_trusted(payload.to_owned()),
+            }];
+            let stored = VaultRecordSet::serialize_yaml(&records)?;
+            let projection = VaultFormatDocument::new(stored.as_str());
+            assert_eq!(projection.deserialize_yaml()?, records);
+        }
         Ok(())
     }
 
