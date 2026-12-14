@@ -223,7 +223,8 @@ needs migration.
 ### Required actions
 
 - Keep domain identifiers and counts wrapped at the WASM boundary.
-- Expose a primitive getter only for explicit edge unwrapping.
+- Review every conversion under
+  [domain values at the JavaScript edge](#domain-values-at-the-javascript-edge).
 - Export a canonical fieldless core enum directly through `wasm_bindgen`.
 - Wrap data-carrying core enums in generated WASM objects when direct export is
   unavailable.
@@ -303,10 +304,56 @@ Primary modules:
 
 - **Inventory and versions:** Follow
   [typed newtypes](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md).
-- **Boundary strings.** WASM getters may return `String` for open text
-  or an external format that requires it.
-  - Parse incoming values into domain types before calling core.
-  - Use `.as_str()` or `.into_inner()` only at the JavaScript edge.
+
+### Domain values at the JavaScript edge
+
+**STOP and redesign before exposing a raw value.** A request to unwrap
+a domain type is strong evidence of misplaced responsibility under the
+single responsibility principle. The
+[Rust domain API review](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#keep-behavior-on-domain-types)
+is mandatory for every adapter.
+
+1. Identify the behavior, its owner and the invariants it protects.
+2. Move the operation to the owning struct or enum. Keep representation
+   fields private. Pass domain inputs through Rust and return typed
+   outcomes.
+3. Reassess the design against Rust ownership and borrowing practices.
+   Reviewers MUST reject raw output for caller convenience. Only a
+   named, unavoidable external contract can require a raw representation.
+
+Even at the JavaScript edge, Rust code **MUST NOT** define or call
+`as_str()`, `into_inner()` or `from_trusted()` on domain types.
+Reject aliases, raw callbacks, `AsRef`, `Deref`, formatting or
+serialization used to bypass this rule. Never convert a `SymmetricKey`
+or another secret key to raw output. Keep its zeroizing Rust owner.
+
+These Rust fragments show independent input and output adapter calls.
+Assume `raw: String` from the host and an owned `join: JoinRequest`.
+The input operation propagates validation errors. The published
+[`NookJoinRequest.publicKey`](../../../nook-wasm/src/types/access.rs)
+property requires a nonsecret string.
+
+**Prohibited.** These calls violate the API rule even if they compile.
+
+```rust
+let recipient = DevicePublicKey::from_trusted(raw);
+let public_key = join.public_key.as_str().to_owned();
+// Consuming the field through a raw getter also violates the rule.
+let public_key = join.public_key.into_inner();
+```
+
+**Required.** Validate untrusted input through `TryFrom`. Reject
+unchecked constructors and blanket conversions. Use the infallible
+`From<DevicePublicKey> for String` only to encode the public field
+for JavaScript. Preserve the wire format.
+
+```rust
+let recipient = DevicePublicKey::try_from(raw)?;
+// At the publicKey output boundary:
+let public_key = String::from(join.public_key);
+```
+
+### User-facing messages and secret records
 
 When a core policy enum selects a user-facing message:
 
