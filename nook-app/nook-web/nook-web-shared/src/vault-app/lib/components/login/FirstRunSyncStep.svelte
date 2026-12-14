@@ -144,7 +144,12 @@
     return async (choice) => {
       // Keyrings list only from a connected provider.
       const current = connection
-      if (current.kind !== FirstRunConnectionKind.Connected) return
+      switch (current.kind) {
+        case FirstRunConnectionKind.NotConnected:
+          return
+        case FirstRunConnectionKind.Connected:
+          break
+      }
       working = choice.keyring.keyringId
       try {
         const run: FirstRunKeyringRun = {
@@ -156,11 +161,24 @@
       } finally {
         working = ''
       }
-      switch (vault.firstRun === FirstRunStage.Sync && current === connection) {
-        case true:
-          return load(current.source)
-        case false:
+      switch (vault.firstRun) {
+        case FirstRunStage.Sync:
+          break
+        case FirstRunStage.Off:
+        case FirstRunStage.Protect:
+        case FirstRunStage.Storage:
+        case FirstRunStage.Discover:
+        case FirstRunStage.LocalVault:
+        case FirstRunStage.Name:
+        case FirstRunStage.Vault:
+        case FirstRunStage.Joining:
+        case FirstRunStage.Connect:
           return
+      }
+      // A replacement sign-in owns its own read.
+      switch (connection) {
+        case current:
+          return load(current.source)
       }
     }
   }
