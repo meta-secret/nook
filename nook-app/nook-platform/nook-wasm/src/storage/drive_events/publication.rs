@@ -40,7 +40,7 @@ pub(super) struct DriveEventUpload<'a> {
 }
 
 impl DriveEventUpload<'_> {
-    pub(super) const BOUNDARY: &str = "nook_event_boundary";
+    pub(super) const BOUNDARY: &'static str = "nook_event_boundary";
 
     pub(super) fn event_upload_body(&self) -> Result<String, NookError> {
         let event_id = self.checked.event_id();
