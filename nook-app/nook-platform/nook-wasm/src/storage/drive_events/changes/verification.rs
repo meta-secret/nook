@@ -12,9 +12,7 @@ use super::{
     DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, IndexedEvent,
     NookError,
 };
-use crate::storage::drive_events::{
-    ListedEventRead, ParsedLogEvent, RemoteEventRead, VerifiedDriveWrite,
-};
+use crate::storage::drive_events::{ListedEventRead, ParsedLogEvent, VerifiedDriveWrite};
 
 #[derive(Default)]
 struct Copies {
@@ -124,16 +122,14 @@ impl Copies {
         {
             return Ok(digest.clone());
         }
-        let read = store
+        let bytes = store
             .read_listed_event(ListedEventRead {
                 client: &Client::new(),
                 event_id: id.clone(),
                 file_ids: self.files,
             })
-            .await?;
-        let RemoteEventRead::Retrieved(bytes) = read.read else {
-            return Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent));
-        };
+            .await?
+            .bytes;
         if let LocalEventBytes::Stored(local) = local
             && ParsedLogEvent::parse(local.as_ref(), store.location)?
                 .compare_copy(&ParsedLogEvent::parse(bytes.as_ref(), store.location)?)

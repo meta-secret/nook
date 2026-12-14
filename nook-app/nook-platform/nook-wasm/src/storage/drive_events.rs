@@ -27,7 +27,7 @@ use std::str;
 use super::checked_event_write::{CheckedEventWrite, ParsedLogEvent};
 use super::cloud_floor::CloudFloor;
 use super::drive::wire::{CreatedTime, DrivePageRequest, PageAfter, PageCompletion};
-use super::event_store::{EventStore, StoredEventRead};
+use super::event_store::EventStore;
 use super::omittable_list::OmittableList;
 use super::remote_event::RemoteEventRead;
 use crate::NookError;
@@ -383,33 +383,22 @@ impl DriveEventStore<'_> {
         Ok(event_ids)
     }
 
-    /// Every event in this namespace, from one listing: each event downloads
-    /// from the files the listing names, several at a time, instead of one
-    /// name lookup and one download per event in turn.
-    async fn read_drive_events(&self) -> Result<Vec<StoredEventRead>, NookError> {
-        let client = Client::new();
-        stream::iter(Self::files_by_event(self.list_drive_events().await?))
-            .map(|(event_id, file_ids)| {
-                self.read_listed_event(ListedEventRead {
-                    client: &client,
-                    event_id,
-                    file_ids,
-                })
-            })
-            .buffered(<Self as EventStore>::READ_CONCURRENCY)
-            .try_collect()
-            .await
-    }
-
+    /// Every listed ID requires a matching copy. Only an exact-name lookup
+    /// can report absence to its caller.
     async fn read_listed_event(
         &self,
         read: ListedEventRead<'_>,
-    ) -> Result<StoredEventRead, NookError> {
+    ) -> Result<LocalEventWrite, NookError> {
         let selected = self.select_listed_event(&read).await?;
-        Ok(StoredEventRead {
-            event_id: read.event_id,
-            read: selected.read()?,
-        })
+        match selected.read()? {
+            RemoteEventRead::Retrieved(bytes) => Ok(LocalEventWrite {
+                event_id: read.event_id,
+                bytes,
+            }),
+            RemoteEventRead::Unavailable => {
+                Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent))
+            }
+        }
     }
 
     async fn select_listed_event(
@@ -604,19 +593,18 @@ impl EventStore for DriveEventStore<'_> {
     /// One listing and several downloads at once, instead of one name lookup
     /// and one download per event.
     async fn events(&self) -> Result<Vec<LocalEventWrite>, NookError> {
-        self.read_drive_events()
-            .await?
-            .into_iter()
-            .map(|entry| match entry.read {
-                RemoteEventRead::Retrieved(bytes) => Ok(LocalEventWrite {
-                    event_id: entry.event_id,
-                    bytes,
-                }),
-                RemoteEventRead::Unavailable => {
-                    Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent))
-                }
+        let client = Client::new();
+        stream::iter(Self::files_by_event(self.list_drive_events().await?))
+            .map(|(event_id, file_ids)| {
+                self.read_listed_event(ListedEventRead {
+                    client: &client,
+                    event_id,
+                    file_ids,
+                })
             })
-            .collect::<Result<Vec<_>, NookError>>()
+            .buffered(Self::READ_CONCURRENCY)
+            .try_collect()
+            .await
     }
 }
 
