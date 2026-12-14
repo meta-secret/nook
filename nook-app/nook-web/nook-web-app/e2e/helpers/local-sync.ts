@@ -1,3 +1,4 @@
+import { activeVaultDatabase } from './active-vault-database'
 import { ok } from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { isMap, parseDocument } from 'yaml'
@@ -66,9 +67,10 @@ export function storeIdOfVaultYaml(yaml: string): string {
 
 /** Read canonical local vault YAML bytes stored in IndexedDB (active vault). */
 export async function readLocalVaultYamlFromIdb(page: Page): Promise<string> {
-  return page.evaluate(() => {
+  const database = await activeVaultDatabase(page)
+  return page.evaluate((databaseName) => {
     return new Promise<string>((resolve, reject) => {
-      const request = indexedDB.open('nook_db')
+      const request = indexedDB.open(databaseName)
       request.onerror = () =>
         reject(((v) => (v ? v : new Error('idb open failed')))(request.error))
       request.onsuccess = () => {
@@ -105,7 +107,7 @@ export async function readLocalVaultYamlFromIdb(page: Page): Promise<string> {
         tx.oncomplete = () => db.close()
       }
     })
-  })
+  }, database)
 }
 
 /** Install oauth-file REST responses with the file-backed provider by default. */

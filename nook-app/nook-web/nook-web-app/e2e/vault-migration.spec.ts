@@ -15,8 +15,11 @@ import { expect, test } from './fixtures'
 import {
   createLocalVaultOnLogin,
   disableLoginAutoUnlock,
+  listLocalVaultEntries,
+  readLocalVaultYamlFromIdb,
   revealSecretValue,
   saveApiKeyInVault,
+  storeIdOfVaultYaml,
   unlockVaultOnLogin,
   waitForVaultAppMount,
   waitForVaultInitialized,
@@ -77,10 +80,15 @@ test('opens Simple storage only after explicit migration and retains the histori
   // row, even when the click returns while the vault still reports idle.
   await expect(page.getByTestId('add-secret-panel')).toBeHidden()
   expect(await revealSecretValue(page, label)).toBe(value)
+  // The retained registry is empty. Only the upgraded copy has a vault.
+  const active = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
+  const [entry] = await listLocalVaultEntries(page)
+  expect(entry?.store_id).toBe(active)
   await disableLoginAutoUnlock(page)
   await page.reload()
   await unlockVaultOnLogin(page)
   expect(await revealSecretValue(page, label)).toBe(value)
+  expect(storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))).toBe(active)
   const retained = await readHistoricalRow(page, row)
   expect(retained).toBe(row.value)
   await page.goto('/releases/')

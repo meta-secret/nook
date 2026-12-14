@@ -1,3 +1,4 @@
+import { activeVaultDatabase } from './active-vault-database'
 import { ok } from 'node:assert/strict'
 import type { Page } from '@playwright/test'
 import { readStringProperty, requireRecord } from './guards'
@@ -12,12 +13,13 @@ export type LocalVaultRegistryEntry = {
 export async function listLocalVaultEntries(
   page: Page,
 ): Promise<LocalVaultRegistryEntry[]> {
-  const vaults = await page.evaluate(async () => {
+  const database = await activeVaultDatabase(page)
+  const vaults = await page.evaluate(async (databaseName) => {
     // Reading before a device joins must not create a vault database.
     const databases = await indexedDB.databases()
-    if (!databases.some((database) => database.name === 'nook_db')) return []
+    if (!databases.some((entry) => entry.name === databaseName)) return []
     return new Promise<unknown[]>((resolve, reject) => {
-      const request = indexedDB.open('nook_db')
+      const request = indexedDB.open(databaseName)
       request.onerror = () =>
         reject(((v) => (v ? v : new Error('idb open failed')))(request.error))
       request.onsuccess = () => {
@@ -52,7 +54,7 @@ export async function listLocalVaultEntries(
         tx.oncomplete = () => db.close()
       }
     })
-  })
+  }, database)
   return vaults.map((value) => {
     const row = requireRecord(value, 'vault entry')
     const store_id = readStringProperty(row, 'store_id', 'vault entry')
