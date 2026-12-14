@@ -75,7 +75,7 @@ impl DriveDiscovery {
             grouped
                 .entry(&event.id)
                 .or_default()
-                .push(file.as_str().to_owned());
+                .push(file.clone().into());
         }
         let mut events = Vec::with_capacity(index.verified.len());
         for (id, digest) in &index.verified {
@@ -124,11 +124,11 @@ impl DriveDiscovery {
                     id: event.id.clone(),
                     checksum: DriveChecksum::Unknown,
                 };
+                if file.trim() != file {
+                    return Err(DriveCheckpoint::invalid());
+                }
                 let file = DriveFileId::try_from(file).map_err(|_| DriveCheckpoint::invalid())?;
-                if file.as_str().trim() != file.as_str()
-                    || file.as_str() == parent.folder_id
-                    || files.insert(file, indexed).is_some()
-                {
+                if file == parent || files.insert(file, indexed).is_some() {
                     return Err(DriveCheckpoint::invalid());
                 }
             }

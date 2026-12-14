@@ -1,4 +1,6 @@
 //! Drive event files keep their identity across listing, upload and discovery.
+use nook_core::DriveEventParent;
+use reqwest::{Client, RequestBuilder};
 use serde::Deserialize;
 use std::iter;
 
@@ -25,8 +27,25 @@ impl TryFrom<String> for DriveFileId {
 }
 
 impl DriveFileId {
-    pub(super) fn as_str(&self) -> &str {
-        &self.value
+    pub(super) fn media_request(&self, client: &Client) -> RequestBuilder {
+        client.get(format!(
+            "https://www.googleapis.com/drive/v3/files/{}?alt=media",
+            urlencoding::encode(&self.value)
+        ))
+    }
+}
+
+// A change can refer to the namespace folder itself.
+impl PartialEq<DriveEventParent> for DriveFileId {
+    fn eq(&self, parent: &DriveEventParent) -> bool {
+        self.value == parent.folder_id
+    }
+}
+
+// The encrypted discovery checkpoint stores the IDs of all copies as strings.
+impl From<DriveFileId> for String {
+    fn from(file: DriveFileId) -> Self {
+        file.value
     }
 }
 

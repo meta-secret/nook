@@ -7,6 +7,7 @@ use super::{
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveEventParent, Sha256Hex};
 use nook_core::{DriveRequest, ProtocolViolation};
+use reqwest::Body;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
@@ -42,7 +43,7 @@ pub(super) struct DriveEventUpload<'a> {
 impl DriveEventUpload<'_> {
     pub(super) const BOUNDARY: &'static str = "nook_event_boundary";
 
-    pub(super) fn event_upload_body(&self) -> Result<String, NookError> {
+    pub(super) fn event_upload_body(&self) -> Result<Body, NookError> {
         let event_id = self.checked.event_id();
         let content = str::from_utf8(self.checked.bytes())
             .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
@@ -67,7 +68,7 @@ impl DriveEventUpload<'_> {
         body.push_str("\r\n--");
         body.push_str(boundary);
         body.push_str("--");
-        Ok(body)
+        Ok(Body::from(body))
     }
 }
 
@@ -94,7 +95,7 @@ impl CreatedDriveEvent {
         let digest = Sha256Hex::from_bytes(upload.checked.bytes());
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
-            || self.metadata.id.as_str() == parent.folder_id
+            || self.metadata.id == *parent
             || DriveEventStore::drive_listed_event_id(&self.metadata)
                 != ListedEvent::Event(event_id.to_string())
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
@@ -184,6 +185,10 @@ mod tests {
             checked: &checked,
         };
         let body = upload.event_upload_body()?;
+        let Some(bytes) = body.as_bytes() else {
+            anyhow::bail!("Expected a buffered multipart body")
+        };
+        let body = str::from_utf8(bytes)?;
         assert_eq!(DriveEventUpload::BOUNDARY, "nook_event_boundary");
         assert!(body.contains(&format!(
             r#""name":"{}.yaml""#,
@@ -220,12 +225,12 @@ mod tests {
         let created = serde_json::json!({
             "id": "created", "parents": ["vault"], "trashed": false,
             "name": format!("{}.yaml", event.event_id.encoded_digest()),
-            "appProperties": { "event_id": event.event_id.as_str() },
+            "appProperties": { "event_id": event.event_id },
             "createdTime": "2026-11-01T12:00:00Z"
         });
         let confirmed =
             serde_json::from_value::<CreatedDriveEvent>(created.clone())?.confirm(&upload)?;
-        assert_eq!(confirmed.file_id.as_str(), "created");
+        assert!(confirmed.file_id == DriveFileId::try_from("created".to_owned())?);
         assert_eq!(confirmed.digest, Sha256Hex::from_bytes(&event.bytes));
         let mut blank_id = created.clone();
         blank_id["id"] = serde_json::json!("");
