@@ -49,7 +49,7 @@ impl DriveVaultListing<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
-    use super::super::{ProviderLocation, VaultInspection};
+    use super::super::{ProviderLocation, UnheldVault, VaultInspection};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
@@ -94,6 +94,13 @@ mod tests {
                 created_time: "2026-10-12T00:00:00Z",
             }
         }
+
+        fn media_url(&self) -> String {
+            format!(
+                "https://www.googleapis.com/drive/v3/files/{}?alt=media",
+                self.id
+            )
+        }
     }
 
     #[wasm_bindgen_test]
@@ -129,43 +136,48 @@ mod tests {
             joiner.signing_key(),
         )?;
         let tip_id = tip.id()?;
-        let page = Page {
-            files: [File::new(&genesis.event_id), File::new(&tip_id)],
-        };
+        let files = [File::new(&genesis.event_id), File::new(&tip_id)];
+        let [ancestor_url, tip_url] = files.each_ref().map(File::media_url);
+        let page = serde_json::to_string(&Page { files })?;
         let stub = FetchStub::install(vec![
-            FetchRoute::ok("GET", "observed-vault", &serde_json::to_string(&page)?),
-            FetchRoute::ok(
-                "GET",
-                genesis.event_id.encoded_digest(),
-                str::from_utf8(&genesis.bytes)?,
-            ),
-            FetchRoute::failing("GET", tip_id.encoded_digest(), 404),
+            FetchRoute::ok("GET", "observed-vault", &page),
+            FetchRoute::ok("GET", "observed-vault", &page),
+            FetchRoute::ok("GET", &ancestor_url, str::from_utf8(&genesis.bytes)?),
+            FetchRoute::failing("GET", &tip_url, 404),
         ])?;
         let store_id = genesis.event.body.store_id.clone();
         let placed = PlacedNamespace::vault(KeyringId::generate()?, store_id.clone());
-        let mut observed = listing
-            .observation(ListedVault {
-                store_id,
+        let vault = || -> anyhow::Result<_> {
+            Ok(ListedVault {
+                store_id: store_id.clone(),
                 namespace: ListedNamespaceFolder {
                     placed: placed.clone(),
                     folder: DriveEventParent::shared_folder_id("observed-vault"),
                     created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                 },
             })
-            .await?;
+        };
+        let observed = listing.observation(vault()?).await?;
         assert_eq!(observed.observation.events.len(), 2);
         let unchecked = listing
             .inspect_vaults(VaultInspection {
-                unheld: vec![&mut observed],
+                unheld: vec![UnheldVault {
+                    store_id: observed.observation.store_id,
+                    read: observed.read,
+                }],
                 this_browser: &ListingKeyring::NoKeyringInUse,
             })
             .await?;
         assert!(matches!(unchecked, InspectedVaults::NoKeyringInUse));
         assert_eq!(stub.calls().len(), 1);
 
+        let observed = listing.observation(vault()?).await?;
         let checked = listing
             .inspect_vaults(VaultInspection {
-                unheld: vec![&mut observed],
+                unheld: vec![UnheldVault {
+                    store_id: observed.observation.store_id,
+                    read: observed.read,
+                }],
                 this_browser: &ListingKeyring::InUse(ListingAppKey {
                     app_id: app.app_id().clone(),
                     keyring_id: KeyringId::generate()?,
@@ -180,7 +192,10 @@ mod tests {
                 cause: ProviderFailureCause::Answered(answer),
             })) if answer.meaning() == StatusMeaning::NotFound
         ));
-        assert_eq!(stub.calls().len(), 3);
+        let calls = stub.calls();
+        assert_eq!(calls.len(), 4);
+        assert!(calls.contains(&format!("GET {ancestor_url}")));
+        assert!(calls.contains(&format!("GET {tip_url}")));
         // A valid ancestor is insufficient to admit a partial first read.
         listing.floor(&placed).check(&BTreeSet::new()).await?;
         Ok(())

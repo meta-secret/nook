@@ -7,7 +7,9 @@ use nook_core::{LocalEventWrite, ProviderVaultTime};
 use reqwest::Client;
 use std::collections::BTreeMap;
 
-pub(crate) struct DriveVaultEventListing(pub(super) Vec<ListedDriveEvent>);
+pub(crate) struct DriveVaultEventListing {
+    pub(super) files: Vec<ListedDriveEvent>,
+}
 
 impl DriveVaultEventListing {
     /// Count each ID once and check prior history without admitting new IDs.
@@ -16,7 +18,7 @@ impl DriveVaultEventListing {
         floor: CloudFloor,
     ) -> Result<Vec<ProviderVaultTime>, NookError> {
         let mut events = BTreeMap::new();
-        for listed in &self.0 {
+        for listed in &self.files {
             events
                 .entry(listed.event_id.clone())
                 .or_insert(&listed.created);
@@ -35,7 +37,7 @@ impl DriveVaultEventListing {
         store: &DriveEventStore<'_>,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         let client = Client::new();
-        stream::iter(DriveEventStore::files_by_event(self.0))
+        stream::iter(DriveEventStore::files_by_event(self.files))
             .map(|(event_id, file_ids)| {
                 store.read_listed_event(ListedEventRead {
                     client: &client,

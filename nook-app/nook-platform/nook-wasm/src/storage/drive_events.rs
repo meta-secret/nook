@@ -315,9 +315,9 @@ impl DriveEventStore<'_> {
     pub(crate) async fn vault_event_listing(
         &self,
     ) -> Result<listing::DriveVaultEventListing, NookError> {
-        Ok(listing::DriveVaultEventListing(
-            self.list_drive_events().await?,
-        ))
+        Ok(listing::DriveVaultEventListing {
+            files: self.list_drive_events().await?,
+        })
     }
 
     async fn list_drive_events(&self) -> Result<Vec<ListedDriveEvent>, NookError> {
