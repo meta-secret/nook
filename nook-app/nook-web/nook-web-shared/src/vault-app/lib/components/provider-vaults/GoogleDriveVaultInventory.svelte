@@ -19,7 +19,7 @@ Checking which passkey opens a keyring decrypts in memory.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
-  import { isReadonlyArrayNonEmpty } from 'effect/Array'
+  import { match as matchChoices } from 'effect/Array'
   import { Button } from '$lib/components/ui/button'
   import { Lock, Plus, RefreshCw } from '@lucide/svelte'
   import type {
@@ -76,6 +76,10 @@ Checking which passkey opens a keyring decrypts in memory.
   } from '$lib/components/provider-vaults/drive-vault-inventory'
 
   import type { BackupRestore } from '$lib/vault/first-run'
+
+  type DriveChoiceViews = Parameters<
+    typeof matchChoices<ProviderKeyringChoice, DriveInventoryView>
+  >[1]
 
   let {
     backupRestore = false,
@@ -142,23 +146,24 @@ Checking which passkey opens a keyring decrypts in memory.
       checks: current.checks,
       authenticated: vault.keyringInUse,
     }
+    const action: ReadyConnection = {
+      kind: ConnectPlanKind.Ready,
+      run: onConnect,
+    }
+    const views: DriveChoiceViews = {
+      onEmpty: () => ({
+        kind: DriveInventoryViewKind.Empty,
+        root: current.listing.root,
+        action,
+      }),
+      onNonEmpty: (choices) => ({
+        kind: DriveInventoryViewKind.Listed,
+        choices,
+        action,
+      }),
+    }
     return keyringChoices(request).match<DriveInventoryView>(
-      (choices) => {
-        const action: ReadyConnection = {
-          kind: ConnectPlanKind.Ready,
-          run: onConnect,
-        }
-        switch (true) {
-          case isReadonlyArrayNonEmpty(choices):
-            return { kind: DriveInventoryViewKind.Listed, choices, action }
-          default:
-            return {
-              kind: DriveInventoryViewKind.Empty,
-              root: current.listing.root,
-              action,
-            }
-        }
-      },
+      matchChoices(views),
       (failure) => ({ kind: DriveInventoryViewKind.ChoicesFailed, failure }),
     )
   })
