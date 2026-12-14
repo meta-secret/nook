@@ -275,6 +275,16 @@ mod tests {
                 "identity_event:idn_abcdefghijk:wrong",
                 Baseline::SIGNED,
             ),
+            (
+                Store::Events,
+                "identity_event: idn_abcdefghijk:sha256u:gz8dmegGa32h7CHt_iNCXfr5-eYB52gmnACQMZIK6u0",
+                Baseline::SIGNED,
+            ),
+            (
+                Store::Events,
+                "event:store_requestvlt1 :sha256u:4qqou7VpmiFgS3pZvRqFNfS7M6nHIh9N5Je-rDX84Xo",
+                include_str!("../../../fixtures/generation/v3.0.1-signed-genesis.yaml"),
+            ),
             (Store::Vault, "signing_seed", "rejected"),
         ] {
             let source = Baseline::image(vec![(store, name, Value::Text(raw.to_owned()))])?;

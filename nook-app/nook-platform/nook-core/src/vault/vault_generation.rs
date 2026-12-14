@@ -460,8 +460,11 @@ impl VaultGenerationImage {
     ) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
         if let Some(key) = key.strip_prefix("event:") {
-            let (store, id) = key.split_once(':').ok_or(invalid)?;
-            let store = StoreId::parse(store).map_err(|_| invalid)?;
+            let (scope, id) = key.split_once(':').ok_or(invalid)?;
+            let store = StoreId::parse(scope).map_err(|_| invalid)?;
+            if store.as_str() != scope {
+                return Err(invalid);
+            }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = VaultEvent::parse_event_storage_bytes(&bytes).map_err(|_| invalid)?;
             event.validate_encrypted_payloads().map_err(|_| invalid)?;
@@ -474,8 +477,11 @@ impl VaultGenerationImage {
                 return Err(invalid);
             }
         } else if let Some(key) = key.strip_prefix("identity_event:") {
-            let (keyring, id) = key.split_once(':').ok_or(invalid)?;
-            let keyring = KeyringId::parse(keyring).map_err(|_| invalid)?;
+            let (scope, id) = key.split_once(':').ok_or(invalid)?;
+            let keyring = KeyringId::parse(scope).map_err(|_| invalid)?;
+            if keyring.as_str() != scope {
+                return Err(invalid);
+            }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = KeyringEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
             event.validate_encrypted_payloads().map_err(|_| invalid)?;
