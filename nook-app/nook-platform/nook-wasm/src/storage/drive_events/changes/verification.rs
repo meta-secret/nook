@@ -196,7 +196,7 @@ mod tests {
             &event.event_id,
             VerifiedDriveWrite {
                 files: BTreeMap::from([(
-                    "created".to_owned().into(),
+                    DriveFileId::try_from("created".to_owned())?,
                     DriveChecksum::Known(digest.clone()),
                 )]),
                 digest,
@@ -255,7 +255,7 @@ mod tests {
             str::from_utf8(bytes.as_ref())?,
         )])?;
         let copies = Copies {
-            files: ListedEventFiles::from(DriveFileId::from("edited".to_owned())),
+            files: ListedEventFiles::from(DriveFileId::try_from("edited".to_owned())?),
             shared_checksum: DriveChecksum::Unknown,
         };
         let result = copies.resolve(&store, &fixture.event_id, signed).await;

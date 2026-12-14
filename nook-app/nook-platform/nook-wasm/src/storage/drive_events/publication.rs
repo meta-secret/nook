@@ -94,8 +94,7 @@ impl CreatedDriveEvent {
         let digest = Sha256Hex::from_bytes(upload.checked.bytes());
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
-            || self.metadata.id.0.trim().is_empty()
-            || self.metadata.id.0 == parent.folder_id
+            || self.metadata.id.as_str() == parent.folder_id
             || DriveEventStore::drive_listed_event_id(&self.metadata)
                 != ListedEvent::Event(event_id.to_string())
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
@@ -226,14 +225,16 @@ mod tests {
         });
         let confirmed =
             serde_json::from_value::<CreatedDriveEvent>(created.clone())?.confirm(&upload)?;
-        assert_eq!(confirmed.file_id.0, "created");
+        assert_eq!(confirmed.file_id.as_str(), "created");
         assert_eq!(confirmed.digest, Sha256Hex::from_bytes(&event.bytes));
+        let mut blank_id = created.clone();
+        blank_id["id"] = serde_json::json!("");
+        assert!(serde_json::from_value::<CreatedDriveEvent>(blank_id).is_err());
         for (field, value) in [
             ("parents", serde_json::json!(["other"])),
             ("trashed", serde_json::json!(true)),
             ("appProperties", serde_json::json!({})),
             ("name", serde_json::json!("other.yaml")),
-            ("id", serde_json::json!("")),
             (
                 "sha256Checksum",
                 serde_json::to_value(Sha256Hex::from_bytes(b"other"))?,

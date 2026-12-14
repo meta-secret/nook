@@ -7,9 +7,11 @@
 )]
 
 mod changes;
+mod files;
 mod publication;
 use crate::storage::provider_request::ProviderRequestExt;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
+use files::{DriveFileId, ListedEventFiles};
 use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
 pub(crate) use publication::DrivePublication;
 use publication::{DriveEventLookup, DriveEventUpload, VerifiedDriveWrite};
@@ -130,38 +132,6 @@ impl DriveCandidateSelection {
             Self::Accepted(event) => RemoteEventRead::Retrieved(event.bytes),
             Self::NoFiles | Self::Malformed | Self::Mismatched => RemoteEventRead::Unavailable,
         }
-    }
-}
-
-/// A Drive identifier, kept distinct from an event digest and the account token.
-#[derive(Clone, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(transparent)]
-struct DriveFileId(String);
-
-impl From<String> for DriveFileId {
-    fn from(id: String) -> Self {
-        Self(id)
-    }
-}
-
-/// A listed event always has a first file, and may have duplicates.
-struct ListedEventFiles {
-    first: DriveFileId,
-    additional: Vec<DriveFileId>,
-}
-
-impl From<DriveFileId> for ListedEventFiles {
-    fn from(first: DriveFileId) -> Self {
-        Self {
-            first,
-            additional: Vec::new(),
-        }
-    }
-}
-
-impl ListedEventFiles {
-    fn ids(&self) -> impl Iterator<Item = &DriveFileId> {
-        std::iter::once(&self.first).chain(&self.additional)
     }
 }
 
@@ -461,9 +431,7 @@ impl DriveEventStore<'_> {
         let listing = self.list_query(&query).await?;
         let mut files = BTreeMap::new();
         for event in listing {
-            if event.event_id != *event_id
-                || event.file_id.0.trim().is_empty()
-                || files.insert(event.file_id, event.checksum).is_some()
+            if event.event_id != *event_id || files.insert(event.file_id, event.checksum).is_some()
             {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }
@@ -492,7 +460,7 @@ impl DriveEventStore<'_> {
     ) -> Result<Vec<u8>, NookError> {
         let download_url = format!(
             "https://www.googleapis.com/drive/v3/files/{}?alt=media",
-            urlencoding::encode(&download.file_id.0)
+            urlencoding::encode(download.file_id.as_str())
         );
         let download = DriveRequest::EventRead
             .successful(
@@ -860,6 +828,7 @@ mod tests {
         assert_eq!(listed(page)?, [format!("sha256u:{FIRST}")]);
         for invalid in [
             no_time,
+            row("   ", FIRST),
             serde_json::json!({"name": 3}),
             serde_json::Value::Null,
         ] {
@@ -900,21 +869,20 @@ mod tests {
         let files = DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(
             page.files.into_rows(),
         )?);
-        let by_event: Vec<(String, Vec<&str>)> = files
-            .iter()
-            .map(|(event_id, group)| {
-                (
-                    event_id.to_string(),
-                    group.ids().map(|id| id.0.as_str()).collect(),
-                )
-            })
-            .collect();
+        assert_eq!(files.len(), 2);
+        let Some(first) = files.get(&EventId::parse(&format!("sha256u:{FIRST}"))?) else {
+            anyhow::bail!("Missing first event")
+        };
+        let Some(second) = files.get(&EventId::parse(&format!("sha256u:{SECOND}"))?) else {
+            anyhow::bail!("Missing second event")
+        };
         assert_eq!(
-            by_event,
-            vec![
-                (format!("sha256u:{SECOND}"), vec!["file-b"]),
-                (format!("sha256u:{FIRST}"), vec!["file-a", "file-a-copy"]),
-            ]
+            first.ids().map(DriveFileId::as_str).collect::<Vec<_>>(),
+            ["file-a", "file-a-copy"]
+        );
+        assert_eq!(
+            second.ids().map(DriveFileId::as_str).collect::<Vec<_>>(),
+            ["file-b"]
         );
         assert!(DriveEventStore::is_sha256_base64url_digest(FIRST));
         assert!(!DriveEventStore::is_sha256_base64url_digest("short"));

@@ -1,7 +1,10 @@
 //! Only the encrypted, authenticated manager envelope may supply this snapshot.
 //! Its account, mounted root and placement are authenticated before restoration.
 //! The live lookup independently checks the parent folder and drains the feed.
-use super::{ChangeToken, DiscoveryState, DriveChecksum, DriveDiscovery, DriveIndex, IndexedEvent};
+use super::{
+    ChangeToken, DiscoveryState, DriveChecksum, DriveDiscovery, DriveFileId, DriveIndex,
+    IndexedEvent,
+};
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookError, storage::ResumeEvidence};
 use nook_core::{
@@ -69,7 +72,10 @@ impl DriveDiscovery {
         };
         let mut grouped = BTreeMap::<&EventId, Vec<String>>::new();
         for (file, event) in &index.files {
-            grouped.entry(&event.id).or_default().push(file.0.clone());
+            grouped
+                .entry(&event.id)
+                .or_default()
+                .push(file.as_str().to_owned());
         }
         let mut events = Vec::with_capacity(index.verified.len());
         for (id, digest) in &index.verified {
@@ -118,10 +124,10 @@ impl DriveDiscovery {
                     id: event.id.clone(),
                     checksum: DriveChecksum::Unknown,
                 };
-                if file.is_empty()
-                    || file.trim() != file
-                    || file == parent.folder_id
-                    || files.insert(file.into(), indexed).is_some()
+                let file = DriveFileId::try_from(file).map_err(|_| DriveCheckpoint::invalid())?;
+                if file.as_str().trim() != file.as_str()
+                    || file.as_str() == parent.folder_id
+                    || files.insert(file, indexed).is_some()
                 {
                     return Err(DriveCheckpoint::invalid());
                 }
