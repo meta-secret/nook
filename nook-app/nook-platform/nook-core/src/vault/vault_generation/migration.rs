@@ -30,6 +30,13 @@ impl<F> VaultMigrationStep<F> {
         }
     }
 
+    fn prepare(&self, before: &Image) -> Result<Option<Image>, Error> {
+        (self.admit)(before)?;
+        let after = self.apply.map_or(Ok(None), |transform| transform(before))?;
+        (self.verify)(before, after.as_ref().unwrap_or(before))?;
+        Ok(after)
+    }
+
     /// Change physical namespace while keeping the historical reader's bytes.
     pub const fn preserve(from: F, to: F, admit: Admission, verify: Verify) -> Self {
         Self {
@@ -86,11 +93,11 @@ impl<'a, F: Copy + Eq> VaultMigrationPlan<'a, F> {
         Ok(Self { steps })
     }
 
-    /// Check admission using the first historical source reader before offering consent.
+    /// Dry-run the first transition in memory. Consent requires an admissible target.
     pub fn validate_source(&self, source: &Image) -> Result<(), Error> {
         self.steps
             .first()
-            .map_or(Ok(()), |step| (step.admit)(source))
+            .map_or(Ok(()), |step| step.prepare(source).map(drop))
     }
 
     /// Intermediate images never become writable. The caller retains the
@@ -100,9 +107,7 @@ impl<'a, F: Copy + Eq> VaultMigrationPlan<'a, F> {
         let mut candidate = None;
         for step in &self.steps {
             let before = candidate.as_ref().unwrap_or(original);
-            (step.admit)(before)?;
-            let after = step.apply.map_or(Ok(None), |transform| transform(before))?;
-            (step.verify)(before, after.as_ref().unwrap_or(before))?;
+            let after = step.prepare(before)?;
             if after.is_some() {
                 candidate = after;
             }
@@ -112,10 +117,11 @@ impl<'a, F: Copy + Eq> VaultMigrationPlan<'a, F> {
 }
 
 impl VaultGenerationFormatV1 {
-    const STEPS: &[VaultMigrationStep<Self>] = &[VaultMigrationStep::preserve(
+    const STEPS: &[VaultMigrationStep<Self>] = &[VaultMigrationStep::new(
         Self::Baseline,
         Self::Isolated,
-        Image::validate_migration,
+        Image::validate_layout,
+        Image::isolate_baseline,
         Image::verify_isolated_browser_storage,
     )];
 
@@ -126,7 +132,19 @@ impl VaultGenerationFormatV1 {
 
 impl Image {
     fn verify_isolated_browser_storage(&self, isolated: &Self) -> Result<(), Error> {
-        self.verify(isolated)
+        // Only occupied values can be replaced. Validate all current bindings,
+        // including event IDs and directory membership, before staging.
+        isolated.validate_migration()?;
+        for store in super::VaultGenerationStore::ALL {
+            if !self
+                .rows(store)
+                .map(|(key, _)| key)
+                .eq(isolated.rows(store).map(|(key, _)| key))
+            {
+                return Err(Error::ImageMismatch);
+            }
+        }
+        Ok(())
     }
 }
 

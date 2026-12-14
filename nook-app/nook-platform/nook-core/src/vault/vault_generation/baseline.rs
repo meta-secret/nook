@@ -1,0 +1,286 @@
+//! Readers used only on the baseline → isolated transition. Format dispatch
+//! happens before decoding. A rejected record never selects another reader.
+use super::{
+    EventStorageBytes, KeyringEvent, KeyringId, StoreId, VaultFormatDocument,
+    VaultGenerationImage as Image, VaultGenerationMigrationError as Error,
+    VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
+};
+use crate::ProjectionMigration;
+use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
+use nook_event_log::KeyringEventMigration;
+use serde::Deserialize;
+
+enum Row {
+    Preserve,
+    Replace(Value),
+}
+
+// Dispatch on wire type only. The owning decoder checks the actual version,
+// duplicate fields, payload shape and protection parameters on the original.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Header {
+    Numeric {
+        #[serde(rename = "version")]
+        _version: nook_app_common::ObjectVersion,
+    },
+    Tagged {
+        #[serde(rename = "version")]
+        _version: String,
+    },
+}
+
+impl Image {
+    pub(super) fn isolate_baseline(&self) -> Result<Option<Self>, Error> {
+        let mut candidate = None;
+        for store in [Store::Vault, Store::Events] {
+            for (key, value) in self.rows(store) {
+                if let Row::Replace(new) = value.isolate_row(store, key)? {
+                    // Keep the original for publication. Clone at most once,
+                    // and only when historical bytes actually need conversion.
+                    let image = candidate.get_or_insert_with(|| Self {
+                        stores: self.stores.clone(),
+                    });
+                    let existing = image
+                        .stores
+                        .get_mut(&store)
+                        .and_then(|rows| rows.get_mut(key))
+                        .ok_or(Error::ImageMismatch)?;
+                    *existing = new;
+                }
+            }
+        }
+        Ok(candidate)
+    }
+}
+
+impl Value {
+    fn isolate_row(&self, store: Store, key: &str) -> Result<Row, Error> {
+        let invalid = Error::InvalidRecord;
+        match store {
+            Store::Vault if key == "local_identity_keyring_v1" => {
+                let raw = self.text()?;
+                let header: Header = serde_json::from_str(raw).map_err(|_| invalid)?;
+                match header {
+                    Header::Tagged { .. } => Ok(Row::Preserve),
+                    Header::Numeric { .. } => {
+                        let store = LocalKeyStore::migrate_v3_6_0(raw).map_err(|_| invalid)?;
+                        let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(store))
+                            .map_err(|_| invalid)?;
+                        Ok(Row::Replace(Self::Text(tagged)))
+                    }
+                }
+            }
+            Store::Vault => {
+                let Some(id) = key.strip_prefix("vault:") else {
+                    return Ok(Row::Preserve);
+                };
+                let store = StoreId::parse(id).map_err(|_| invalid)?;
+                match VaultFormatDocument::new(self.text()?)
+                    .migrate_v1(&store)
+                    .map_err(|_| invalid)?
+                {
+                    ProjectionMigration::Current => Ok(Row::Preserve),
+                    ProjectionMigration::Converted(document) => {
+                        Ok(Row::Replace(Self::Text(document.into_inner())))
+                    }
+                }
+            }
+            Store::Events => {
+                let Some(scope) = key.strip_prefix("identity_event:") else {
+                    return Ok(Row::Preserve);
+                };
+                let (keyring, _) = scope.split_once(':').ok_or(invalid)?;
+                let keyring = KeyringId::parse(keyring).map_err(|_| invalid)?;
+                let bytes = EventStorageBytes::from(self.text()?.as_bytes().to_vec());
+                match KeyringEvent::migrate_storage_bytes(&bytes, &keyring).map_err(|_| invalid)? {
+                    KeyringEventMigration::Current => Ok(Row::Preserve),
+                    KeyringEventMigration::Migrated(event) => {
+                        let bytes = event.serialize_storage_yaml().map_err(|_| invalid)?;
+                        let yaml = String::from_utf8(bytes.into()).map_err(|_| invalid)?;
+                        Ok(Row::Replace(Self::Text(yaml)))
+                    }
+                }
+            }
+            Store::Projections | Store::ProviderReceipts | Store::Outbox => Ok(Row::Preserve),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AppId, VaultGenerationFormat, WrappedDeviceIdentity};
+    use nook_app_common::ObjectVersion;
+    use serde::Serialize;
+    use std::collections::BTreeMap;
+
+    #[derive(Serialize)]
+    struct HistoricalStore {
+        version: ObjectVersion,
+        entries: Vec<HistoricalEntry>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct HistoricalEntry {
+        identity_id: KeyringId,
+        app_id: AppId,
+        wrapped_app_key: WrappedDeviceIdentity,
+        signing_seed_envelope: crate::AgeArmoredCiphertext,
+    }
+
+    struct Baseline;
+
+    impl Baseline {
+        const STORE: &str = "local_identity_keyring_v1";
+        const DOCUMENT: &str = "vault:store_SMypl8K0w9Y";
+        const EVENT: &str =
+            "identity_event:idn_abcdefghijk:sha256u:gz8dmegGa32h7CHt_iNCXfr5-eYB52gmnACQMZIK6u0";
+        const YAML: &str = include_str!("../../../fixtures/generation/v3.6.0-projection.yaml");
+        const SIGNED: &str =
+            include_str!("../../../../nook-event-log/tests/fixtures/v3.6.0/identity-event.yaml");
+
+        fn image(rows: Vec<(Store, &str, Value)>) -> Result<Image, Error> {
+            let mut stores = Store::ALL
+                .into_iter()
+                .map(|store| (store, Vec::new()))
+                .collect::<BTreeMap<_, _>>();
+            for (store, key, value) in rows {
+                stores
+                    .entry(store)
+                    .or_default()
+                    .push((key.to_owned(), value));
+            }
+            Image::from_stores(stores)
+        }
+
+        fn get<'a>(image: &'a Image, store: Store, name: &str) -> Result<&'a Value, Error> {
+            image
+                .rows(store)
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value)
+                .ok_or(Error::InvalidRecord)
+        }
+    }
+
+    #[test]
+    fn historical_envelopes_convert_once_without_changing_signed_ids_or_floors()
+    -> anyhow::Result<()> {
+        let source = Baseline::image(vec![
+            (
+                Store::Vault,
+                Baseline::DOCUMENT,
+                Value::Text(Baseline::YAML.to_owned()),
+            ),
+            (
+                Store::Events,
+                Baseline::EVENT,
+                Value::Text(Baseline::SIGNED.to_owned()),
+            ),
+            (Store::ProviderReceipts, "floor", Value::Bytes(vec![7, 9])),
+        ])?;
+        let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
+        assert!(source.validate_migration().is_err());
+        plan.validate_source(&source)?;
+        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        candidate.validate_migration()?;
+        assert!(plan.execute(&candidate)?.is_none());
+        for (store, key, original) in [
+            (Store::Vault, Baseline::DOCUMENT, Baseline::YAML),
+            (Store::Events, Baseline::EVENT, Baseline::SIGNED),
+        ] {
+            assert!(Baseline::get(&source, store, key)?.text()? == original);
+            assert!(Baseline::get(&candidate, store, key)?.text()? != original);
+        }
+        assert!(
+            Baseline::get(&candidate, Store::ProviderReceipts, "floor")?
+                == &Value::Bytes(vec![7, 9])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn archived_passkey_wrap_and_signing_seed_still_open_after_isolation() -> anyhow::Result<()> {
+        let app = crate::AppKey::generate()?;
+        let keyring = crate::KeyringDirectory::empty()
+            .create_keyring(crate::KeyringCreation {
+                label: "Protected",
+                app_key: &app,
+                member_label: crate::MemberLabelState::Unnamed,
+            })
+            .map_err(|rejected| rejected.cause)?;
+        let setup = crate::DeviceKeyProtectionSetup::generate()?;
+        let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
+        let wrapped = crate::DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+            &crate::PasskeyProtectionInput {
+                credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 32])?,
+                user_handle: setup.user_handle(),
+                prf_input: setup.prf_input(),
+                prf_output: &output,
+            },
+        )?;
+        let seed = "11".repeat(32);
+        let store = HistoricalStore {
+            version: ObjectVersion::new(1),
+            entries: vec![HistoricalEntry {
+                identity_id: keyring.keyring_id,
+                app_id: app.app_id().clone(),
+                wrapped_app_key: wrapped,
+                signing_seed_envelope: app.seal_utf8(&seed)?,
+            }],
+        };
+        let source = Baseline::image(vec![
+            (
+                Store::Vault,
+                Baseline::STORE,
+                Value::Text(serde_json::to_string(&store)?),
+            ),
+            (
+                Store::Vault,
+                "identity_directory_v1",
+                Value::Text(keyring.directory.encode()?),
+            ),
+        ])?;
+        let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
+        plan.validate_source(&source)?;
+        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        assert!(
+            Baseline::get(&source, Store::Vault, Baseline::STORE)?
+                .read_key_store()
+                .is_err()
+        );
+        let current = Baseline::get(&candidate, Store::Vault, Baseline::STORE)?.read_key_store()?;
+        let [entry] = current.entries() else {
+            anyhow::bail!("expected one migrated entry");
+        };
+        let material = entry
+            .wrapped_app_key()
+            .unlock_passkey(&crate::PasskeyIdentityUnlock {
+                stored_device_id: entry.app_id().as_str(),
+                prf_output: &output,
+            })?;
+        let unlocked = crate::AppKey::from_secret_str(&material)?;
+        assert!(unlocked.app_id() == app.app_id());
+        assert!(entry.open_signing_seed(&unlocked)?.as_str() == seed);
+        Ok(())
+    }
+
+    #[test]
+    fn bad_event_id_and_unprotected_rows_block_consent_and_execution() -> anyhow::Result<()> {
+        let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
+        for (store, name, raw) in [
+            (
+                Store::Events,
+                "identity_event:idn_abcdefghijk:wrong",
+                Baseline::SIGNED,
+            ),
+            (Store::Vault, "signing_seed", "rejected"),
+        ] {
+            let source = Baseline::image(vec![(store, name, Value::Text(raw.to_owned()))])?;
+            assert_eq!(plan.validate_source(&source), Err(Error::InvalidRecord));
+            assert!(matches!(plan.execute(&source), Err(Error::InvalidRecord)));
+        }
+        Ok(())
+    }
+}
