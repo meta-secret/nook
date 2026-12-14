@@ -223,7 +223,7 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
     let epoch = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
     let epoch_name = epoch.to_string();
     manager.event_log.key_epoch = epoch.to_string();
-    manager.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&keys.secrets_key)?);
+    manager.vault.crypto = VaultCryptoState::unlock(keys)?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
         ..Default::default()
@@ -247,8 +247,7 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
 async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     manager.vault.architecture.vault_type = VaultType::Sentinel;
-    manager.vault.secrets_key = "sentinel-secret".to_owned().into();
-    manager.vault.members_key = "sentinel-members".to_owned().into();
+    manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
     let epoch = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
@@ -263,8 +262,8 @@ async fn wasm_sentinel_epoch_adoption_fails_closed_before_key_lookup() -> anyhow
         error,
         NookError::MultiDevice(MultiDeviceError::SentinelCeremonyRequired)
     ));
-    assert!(manager.vault.secrets_key.is_empty());
-    assert!(manager.vault.members_key.is_empty());
+
+    assert!(manager.vault.crypto.keys().is_err());
     assert!(!manager.vault.crypto.is_unlocked());
     Ok(())
 }

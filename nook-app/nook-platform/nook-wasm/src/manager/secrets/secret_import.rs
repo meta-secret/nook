@@ -14,7 +14,7 @@ use nook_core::{
     OnePasswordExport, PasswordManagerExport, PasswordManagerSource, ProtonPassImportInput,
 };
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
-use nook_core::{SecretImportUnsupportedRecordCount, SymmetricKey, VaultOperation, VaultType};
+use nook_core::{SecretImportUnsupportedRecordCount, VaultOperation, VaultType};
 #[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -76,8 +76,8 @@ impl NookVaultManager {
             ));
         }
 
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let coalesced = CoalescedSecretImport::new(items, &secrets_key)?;
+        let secrets_key = &self.vault.crypto.keys()?.secrets_key;
+        let coalesced = CoalescedSecretImport::new(items, secrets_key)?;
         let dedup_state = self.live_secret_dedup_state().await?;
         let crypto = self.vault.crypto.get()?;
         let catalog = if self.application.is_simple()
@@ -491,8 +491,7 @@ mod prepared_page_tests {
             .map_err(NookError::from)?
             .to_string();
         manager.vault.last_synced_content = manager.serialize_current_projection_yaml()?;
-        manager.vault.secrets_key = Default::default();
-        manager.vault.members_key = Default::default();
+
         manager.vault.crypto = VaultCryptoState::Locked;
 
         manager
@@ -780,7 +779,7 @@ mod secret_import_browser_tests {
             .await?
             .event_ids();
         manager.ensure_vault_crypto_from_cache().await?;
-        let secrets_key = SymmetricKey::parse(&manager.vault.secrets_key)?;
+        let secrets_key = &manager.vault.crypto.keys()?.secrets_key;
         let dedup_state = manager.live_secret_dedup_state().await?;
         let prepared = {
             let coalesced = CoalescedSecretImport::new(
@@ -792,7 +791,7 @@ mod secret_import_browser_tests {
                         })
                     })
                     .collect(),
-                &secrets_key,
+                secrets_key,
             )?;
             let preparation = coalesced.prepare(ImportPreparation {
                 dedup_state,

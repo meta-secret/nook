@@ -1,9 +1,12 @@
 import type {
   CredentialCheckReport,
   NookGoogleDriveVaultListing,
+  ProviderKeyringChoice,
   ProviderListedKeyring,
   ProviderVaultSummary,
 } from "$app-wasm";
+import type { NonEmptyReadonlyArray } from "effect/Array";
+import type { KeyringChoicesFailure } from "./keyring-plan.svelte";
 
 export enum DriveVaultInventoryKind {
   Loading = "loading",
@@ -40,8 +43,48 @@ type DrivePasskeyCheck =
       readonly keyringId: string;
     };
 
-/** The step's one action button: Connect & sync, or the keyring plan
- * followed by it. An empty label keeps the button's own words. */
+export enum ConnectPlanKind {
+  Pending = "pending",
+  Ready = "ready",
+}
+
+type PendingConnection = { readonly kind: ConnectPlanKind.Pending };
+export type ReadyConnection = {
+  readonly kind: ConnectPlanKind.Ready;
+  readonly run: () => Promise<void>;
+};
+type ConnectAction = PendingConnection | ReadyConnection;
+
+export enum DriveInventoryViewKind {
+  Loading = "loading",
+  ReadFailed = "read-failed",
+  ChoicesFailed = "choices-failed",
+  Empty = "empty",
+  Listed = "listed",
+}
+
+/** Only the current account's successfully grouped listing can connect. */
+export type DriveInventoryView =
+  | {
+      readonly kind: DriveInventoryViewKind.Loading;
+      readonly action: PendingConnection;
+    }
+  | { readonly kind: DriveInventoryViewKind.ReadFailed }
+  | {
+      readonly kind: DriveInventoryViewKind.ChoicesFailed;
+      readonly failure: KeyringChoicesFailure;
+    }
+  | {
+      readonly kind: DriveInventoryViewKind.Empty;
+      readonly root: NookGoogleDriveVaultListing["root"];
+      readonly action: ReadyConnection;
+    }
+  | {
+      readonly kind: DriveInventoryViewKind.Listed;
+      readonly choices: NonEmptyReadonlyArray<ProviderKeyringChoice>;
+      readonly action: ReadyConnection;
+    };
+
 /** How the step shows its one action. */
 export enum ConnectButtonLook {
   /** The step's primary button. */
@@ -51,13 +94,16 @@ export enum ConnectButtonLook {
   NewKeyring = "new-keyring",
 }
 
-export type ConnectPlanButton = {
+export type ConnectButtonAppearance = {
   readonly busy: boolean;
   readonly label: string;
   /** The new-keyring option's second line; the primary button has none. */
   readonly detail: string;
   readonly look: ConnectButtonLook;
-  readonly run: () => Promise<void>;
+};
+
+export type ConnectPlanButton = ConnectButtonAppearance & {
+  readonly action: ConnectAction;
 };
 
 /** The vaults a found Nook root holds; none before it is listed. */

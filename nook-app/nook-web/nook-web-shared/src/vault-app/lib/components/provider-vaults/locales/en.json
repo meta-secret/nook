@@ -99,6 +99,7 @@
     "icloud_unknown_error": "Apple CloudKit could not complete sign-in. Check that the iCloud API token is enabled for this container and that this browser origin is allowed.",
     "icloud_sign_in_failed": "iCloud sign-in failed.",
     "icloud_oauth_unconfigured": "iCloud sign-in is not configured. Set ICLOUD_CONTAINER_ID and ICLOUD_API_TOKEN in auth/icloud/config.ts.",
+    "google_event_unverified": "Nook couldn’t verify part of your Google Drive backup. Keep the original files intact.",
     "google_vaults_list_failed": "Could not read the vaults in your Google Drive “meta-secret-nook” folder."
   },
   "provider_vaults": {

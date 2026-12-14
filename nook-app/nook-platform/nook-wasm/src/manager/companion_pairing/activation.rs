@@ -140,7 +140,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         let installation = &self.binding.request.installation;
         let device_id = AppId::parse(&installation.app_id)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
-        let public_key = DevicePublicKey::parse(&installation.encryption_public_key)
+        let public_key = DevicePublicKey::try_from(installation.encryption_public_key.clone())
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let signing_public_key = DeviceSigningPublicKey::parse(&installation.signing_public_key)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
@@ -271,7 +271,7 @@ mod tests {
                 installation: CompanionPairingInstallation {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
-                    encryption_public_key: identity.public_key().as_str().to_owned(),
+                    encryption_public_key: String::from(identity.public_key()),
                     signing_public_key: extension_signing.public_key().as_str().to_owned(),
                     installation_label: "Extension".to_owned(),
                 },
@@ -340,12 +340,12 @@ mod tests {
                         encryption_public_key: identity.public_key(),
                         signing_public_key: manager.event_log.signing_public_key.clone(),
                         label: MemberLabel::from_trusted("Extension".to_owned()),
-                        secrets_key_ciphertext: identity
-                            .public_key()
-                            .seal_bytes(vault_keys.secrets_key.as_str().as_bytes())?,
-                        members_key_ciphertext: identity
-                            .public_key()
-                            .seal_bytes(vault_keys.members_key.as_str().as_bytes())?,
+                        secrets_key_ciphertext: vault_keys
+                            .secrets_key
+                            .seal_for(&identity.public_key())?,
+                        members_key_ciphertext: vault_keys
+                            .members_key
+                            .seal_for(&identity.public_key())?,
                     },
                 ],
             })?;

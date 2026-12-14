@@ -24,6 +24,7 @@ getrandom = "0.4.3"
 ed25519-dalek = { version = "3.0.0", features = ["rand_core"] }
 hex = "0.4.3"
 hkdf = "0.13.0"
+hmac = "0.13.0"
 pbkdf2 = { version = "0.13.0", features = ["sha2"] }
 percent-encoding = "2.3.2"
 serde = { version = "1.0.229", features = ["derive"] }

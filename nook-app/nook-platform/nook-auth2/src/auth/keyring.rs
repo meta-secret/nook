@@ -1,5 +1,4 @@
 //! A keyring groups passkeys, app-key members, and vault DEKs.
-mod vault_import;
 
 pub enum KeyringVaultBinding<'a> {
     Bound(&'a KeyringVaultDek),
@@ -24,8 +23,8 @@ use sha2::{Digest, Sha256};
 
 mod transition;
 pub use transition::{
-    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection, KeyringVaultImport,
-    KeyringVaultKeyOpening, KeyringVaultKeys, KeyringVaultReconciliation,
+    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection, KeyringVaultKeyOpening,
+    KeyringVaultKeys,
 };
 
 const KEYRING_ID_PREFIX: &str = "idn_";
@@ -186,13 +185,10 @@ impl KeyringVaultDek {
 
 /// Keyring-held DEK envelopes for one vault.
 ///
-/// Grant comparison is internal to keyring reconciliation:
-/// ```compile_fail,E0624
-/// use nook_auth2::{AppKey, KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, VaultKeys};
-/// let compare = |grant: &KeyringVaultDek, app: &AppKey, members: &[KeyringMember],
-///                keys: &VaultKeys, epoch: &KeyringVaultDekEpoch| {
-///     grant.reconciliation_with(app, members, keys, epoch)
-/// };
+/// Vault import requires the verified reconciliation proof.
+/// ```compile_fail,E0599
+/// use nook_auth2::{Keyring, KeyringVaultDek};
+/// let import = |keyring: Keyring, grant: KeyringVaultDek| keyring.import_vault(grant);
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct KeyringVaultDek {
@@ -213,45 +209,6 @@ pub enum KeyringVaultDekEpoch {
         key_epoch: KeyringVaultEventId,
         checkpoint: KeyringVaultEventId,
     },
-}
-
-#[derive(Debug, Clone)]
-pub enum KeyringVaultDekEpochUpdate {
-    Observe {
-        key_epoch: KeyringVaultDekEpoch,
-        checkpoint_ancestors: Vec<KeyringVaultEventId>,
-    },
-    Rotate {
-        previous_key_epoch: KeyringVaultEventId,
-        previous_checkpoint_ancestors: Vec<KeyringVaultEventId>,
-        key_epoch: KeyringVaultEventId,
-        checkpoint: KeyringVaultEventId,
-    },
-}
-
-impl KeyringVaultDekEpochUpdate {
-    #[must_use]
-    pub fn committed_epoch(&self) -> KeyringVaultDekEpoch {
-        match self {
-            Self::Observe { key_epoch, .. } => key_epoch.clone(),
-            Self::Rotate {
-                key_epoch,
-                checkpoint,
-                ..
-            } => KeyringVaultDekEpoch::Known {
-                key_epoch: key_epoch.clone(),
-                checkpoint: checkpoint.clone(),
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct KeyringVaultDekReconciliation {
-    pub secrets_envelope: AgeArmoredCiphertext,
-    pub members_envelope: AgeArmoredCiphertext,
-    pub epoch_update: KeyringVaultDekEpochUpdate,
-    pub authorized_auth_ids: Vec<AuthKeyId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -622,6 +579,27 @@ impl Keyring {
     }
 }
 
+/// Paired ciphertexts for one member. No vault or epoch is bound here.
+pub struct MemberVaultEnvelopes {
+    pub secrets: MemberDekEnvelope,
+    pub members: MemberDekEnvelope,
+}
+
+impl KeyringMember {
+    pub fn seal_vault_keys(&self, keys: &VaultKeys) -> MultiDeviceResult<MemberVaultEnvelopes> {
+        Ok(MemberVaultEnvelopes {
+            secrets: MemberDekEnvelope {
+                app_id: self.app_id.clone(),
+                envelope: keys.secrets_key.seal_for(&self.public_key)?,
+            },
+            members: MemberDekEnvelope {
+                app_id: self.app_id.clone(),
+                envelope: keys.members_key.seal_for(&self.public_key)?,
+            },
+        })
+    }
+}
+
 /// Named values required by KeyringVaultDek::wrap_vault_keys_for_members.
 struct WrapVaultKeysForMembersRequest<'a> {
     keys: &'a VaultKeys,
@@ -641,18 +619,9 @@ impl KeyringVaultDek {
         let mut secrets_envelopes = Vec::with_capacity(members.len());
         let mut members_envelopes = Vec::with_capacity(members.len());
         for member in members {
-            secrets_envelopes.push(MemberDekEnvelope {
-                app_id: member.app_id.clone(),
-                envelope: member
-                    .public_key
-                    .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-            });
-            members_envelopes.push(MemberDekEnvelope {
-                app_id: member.app_id.clone(),
-                envelope: member
-                    .public_key
-                    .seal_bytes(keys.members_key.as_str().as_bytes())?,
-            });
+            let pair = member.seal_vault_keys(keys)?;
+            secrets_envelopes.push(pair.secrets);
+            members_envelopes.push(pair.members);
         }
         Ok(KeyringVaultDek {
             store_id,
@@ -681,7 +650,7 @@ mod tests {
 
     use super::*;
     use crate::AppKey;
-    use crate::{KeyringMemberSigningUpdate, KeyringVaultKeyOpening, KeyringVaultReconciliation};
+    use crate::{KeyringMemberSigningUpdate, KeyringVaultKeyOpening};
 
     #[test]
     fn keyring_requires_member_before_vault_dek() -> anyhow::Result<()> {
@@ -726,7 +695,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("generated vault DEK must contain an envelope"))?;
         let opened = app_key.decrypt_envelope(&envelope.envelope)?;
-        assert_eq!(opened.as_str(), keys.secrets_key.as_str());
+        assert_eq!(opened, keys.secrets_key);
         let opened_keyring = keyring.open_or_generate_vault_dek(KeyringVaultKeyOpening {
             app_key: &app_key,
             store_id: store.clone(),
@@ -735,47 +704,6 @@ mod tests {
         let reopened = opened_keyring.keys;
         assert_eq!(reopened, keys);
         assert_eq!(keyring.vault_deks.len(), 1);
-        let rotated = crate::VaultKeys::generate()?;
-        keyring = keyring.reconcile_vault_member(KeyringVaultReconciliation {
-            app_key: &app_key,
-            store_id: &store,
-            reconciliation: &KeyringVaultDekReconciliation {
-                secrets_envelope: app_key
-                    .public_key()
-                    .seal_bytes(rotated.secrets_key.as_str().as_bytes())?,
-                members_envelope: app_key
-                    .public_key()
-                    .seal_bytes(rotated.members_key.as_str().as_bytes())?,
-                epoch_update: KeyringVaultDekEpochUpdate::Observe {
-                    key_epoch: KeyringVaultDekEpoch::Known {
-                        key_epoch: crate::KeyringVaultEventId::parse(&format!(
-                            "sha256u:{}",
-                            "e".repeat(43)
-                        ))?,
-                        checkpoint: crate::KeyringVaultEventId::parse(&format!(
-                            "sha256u:{}",
-                            "f".repeat(43)
-                        ))?,
-                    },
-                    checkpoint_ancestors: Vec::new(),
-                },
-                authorized_auth_ids: vec![app_key.auth_id(), second_key.auth_id()],
-            },
-        })?;
-        assert_eq!(
-            keyring.open_vault_dek(KeyringVaultKeyOpening {
-                app_key: &app_key,
-                store_id: store.clone()
-            })?,
-            rotated
-        );
-        assert_eq!(
-            keyring.open_vault_dek(KeyringVaultKeyOpening {
-                app_key: &second_key,
-                store_id: store
-            })?,
-            rotated
-        );
         Ok(())
     }
 

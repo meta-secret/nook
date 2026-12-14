@@ -2261,6 +2261,7 @@ export const I18N_KEYS = {
   ProviderSetupGithubPatDesc: 'provider_setup.github_pat_desc',
   ProviderSetupGoogleChangeAccount: 'provider_setup.google_change_account',
   ProviderSetupGoogleConnectionSubtitle: 'provider_setup.google_connection_subtitle',
+  ProviderSetupGoogleEventUnverified: 'provider_setup.google_event_unverified',
   ProviderSetupGoogleFolderExisting: 'provider_setup.google_folder_existing',
   ProviderSetupGoogleOauthUnconfigured: 'provider_setup.google_oauth_unconfigured',
   ProviderSetupGoogleScopeDenied: 'provider_setup.google_scope_denied',

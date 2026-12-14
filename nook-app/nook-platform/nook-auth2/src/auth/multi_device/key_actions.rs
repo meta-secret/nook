@@ -26,13 +26,6 @@ use std::{
     iter,
 };
 
-impl SymmetricKey {
-    /// Generate one vault key while preserving the multi-device error boundary.
-    pub fn generate_for_vault() -> MultiDeviceResult<Self> {
-        Self::generate().map_err(MultiDeviceError::Validation)
-    }
-}
-
 impl CompactToken {
     /// Generate the compact, URL-safe random suffix used by persisted ids.
     pub fn generate() -> MultiDeviceResult<Self> {
@@ -47,8 +40,8 @@ impl VaultKeys {
     /// Generate independent secrets and member encryption keys.
     pub fn generate() -> MultiDeviceResult<Self> {
         Ok(Self {
-            secrets_key: SymmetricKey::generate_for_vault()?,
-            members_key: SymmetricKey::generate_for_vault()?,
+            secrets_key: SymmetricKey::generate()?,
+            members_key: SymmetricKey::generate()?,
         })
     }
 }
@@ -87,17 +80,11 @@ impl JoinRequest {
 
 impl DevicePublicKey {
     pub fn try_app_id(&self) -> MultiDeviceResult<AppId> {
-        self.as_str()
-            .parse::<Recipient>()
-            .map(|recipient| AppKeyDerivation::app_id(&recipient))
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
+        Ok(AppKeyDerivation::app_id(&self.recipient()?))
     }
 
     pub fn auth_id(&self) -> MultiDeviceResult<AuthKeyId> {
-        self.as_str()
-            .parse::<Recipient>()
-            .map(|recipient| AppKeyDerivation::auth_id(&recipient))
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
+        Ok(AppKeyDerivation::auth_id(&self.recipient()?))
     }
 
     #[cfg_attr(
@@ -108,19 +95,11 @@ impl DevicePublicKey {
         )
     )]
     pub fn seal_bytes(&self, plaintext: &[u8]) -> MultiDeviceResult<AgeArmoredCiphertext> {
-        let recipient = self
-            .as_str()
-            .parse::<Recipient>()
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))?;
-        AppKey::seal_recipient_bytes(plaintext, &recipient)
+        AppKey::seal_recipient_bytes(plaintext, &self.recipient()?)
     }
 }
 
 impl AppKey {
-    pub fn auth_id_for_public_key(public_key: &DevicePublicKey) -> MultiDeviceResult<AuthKeyId> {
-        public_key.auth_id()
-    }
-
     pub fn auth_record(
         &self,
         secrets_key: &SymmetricKey,
@@ -278,12 +257,8 @@ impl<'a> AuthRecordIssuance<'a> {
 
     pub fn issue(self) -> MultiDeviceResult<StoredSecretRecord> {
         let envelopes = AuthEnvelopes {
-            secrets_key: self
-                .recipient_public
-                .seal_bytes(self.secrets_key.as_str().as_bytes())?,
-            members_key: self
-                .recipient_public
-                .seal_bytes(self.members_key.as_str().as_bytes())?,
+            secrets_key: self.secrets_key.seal_for(self.recipient_public)?,
+            members_key: self.members_key.seal_for(self.recipient_public)?,
         };
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.auth_id.as_str()),

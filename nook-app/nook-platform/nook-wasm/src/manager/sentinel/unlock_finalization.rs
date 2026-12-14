@@ -89,8 +89,7 @@ impl<'a> PendingUnlockCompletion<'a> {
         let keys = ready.finalize()?;
         let records = self.manager.stored_records_snapshot();
         let meta = VaultMetaState::from_stored_records(&records)?;
-        self.manager
-            .apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        self.manager.apply_vault_keys(keys)?;
         self.manager.vault.meta = meta;
         #[cfg(test)]
         self.checkpoint
@@ -157,8 +156,7 @@ impl CompletionCheckpoint {
         step: CompletionStep,
     ) -> Result<(), NookError> {
         assert!(manager.vault.crypto.is_unlocked());
-        assert!(!manager.vault.secrets_key.is_empty());
-        assert!(!manager.vault.members_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_ok());
         if matches!(
             step,
             CompletionStep::CatalogPurge | CompletionStep::AccessResult
@@ -197,16 +195,6 @@ mod tests {
     }
 
     impl Fixture {
-        fn require_invalid_key(result: Result<(), NookError>) -> anyhow::Result<()> {
-            match result {
-                Err(NookError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)) => {
-                    Ok(())
-                }
-                Err(error) => Err(error.into()),
-                Ok(()) => Err(anyhow::anyhow!("invalid vault key must be rejected")),
-            }
-        }
-
         fn new() -> anyhow::Result<Self> {
             let identity = AppKey::generate()?;
             let signer = SigningIdentity::generate()?.0;
@@ -296,8 +284,7 @@ mod tests {
         }
 
         fn assert_reset(&self, manager: &NookVaultManager) {
-            assert!(manager.vault.secrets_key.is_empty());
-            assert!(manager.vault.members_key.is_empty());
+            assert!(manager.vault.crypto.keys().is_err());
             assert!(!manager.vault.crypto.is_unlocked());
             assert!(manager.stored_records_snapshot().is_empty());
             assert!(manager.vault.store_id.is_empty());
@@ -329,18 +316,15 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn partial_key_installation_is_reset() -> anyhow::Result<()> {
+    fn abandoned_key_installation_is_reset() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let mut manager = fixture.manager()?;
         {
             let completion = PendingUnlockCompletion::new(&mut manager);
-            Fixture::require_invalid_key(
-                completion
-                    .manager
-                    .apply_vault_keys("invalid", "partially-installed"),
-            )?;
-            assert!(completion.manager.vault.members_key.as_str() == "partially-installed");
-            assert!(completion.manager.vault.secrets_key.as_str() == "invalid");
+            completion
+                .manager
+                .apply_vault_keys(nook_core::VaultKeys::generate()?)?;
+            assert!(completion.manager.vault.crypto.keys().is_ok());
         }
         fixture.assert_reset(&manager);
         assert_eq!(
@@ -541,7 +525,7 @@ mod tests {
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?;
             assert!(manager.vault.meta.secrets.is_empty());
             assert!(manager.vault.crypto.is_unlocked());
-            assert!(!manager.vault.secrets_key.is_empty());
+            assert!(manager.vault.crypto.keys().is_ok());
             assert!(!manager.vault.last_synced_content.is_empty());
             assert!(matches!(manager.sentinel_unlock, CeremonyState::Inactive));
             assert!(manager.finalize_sentinel_unlock().await.is_err());

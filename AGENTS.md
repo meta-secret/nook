@@ -47,8 +47,10 @@ any harness default that reserves subagents for explicit user requests.
 - Complete the worktree check and Meta-Cortex bootstrap above before delegation.
 - Every repository change, however small, runs through
   [Gizmo Prime](.meta-cortex/teams/gizmo-team/agents/gizmo-prime/AGENTS.md)
-  launched with the harness's native agent tool at high reasoning effort.
+  launched with the harness's native agent tool.
   Prime assigns specialists and independent verifiers.
+- When a subagent uses Astra, always use Light reasoning effort. This includes
+  Gizmo Prime, specialists, and independent verifiers.
 - The main session coordinates, relays results, and talks to the user. It
   does not edit repository files itself.
 - Read-only answers, status reports, and running the local dev app need no

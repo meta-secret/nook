@@ -12,6 +12,7 @@ use nook_core::{
     VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
 };
 mod extension_import;
+pub(in crate::manager) use extension_import::ExtensionImportTargets;
 mod provider_io;
 mod provider_sync;
 pub(in crate::manager) use provider_sync::ManifestWrite;
@@ -317,15 +318,20 @@ impl NookVaultManager {
         self.persist_built_vault_event(built).await
     }
 
-    /// Return one verified event that causally dominates the current frontier.
-    pub(in crate::manager) async fn ensure_causal_event_checkpoint(
+    /// A security transition must descend from one signed checkpoint.
+    async fn ensure_causal_event_checkpoint(
         &mut self,
-    ) -> Result<String, NookError> {
-        let heads = self.load_event_heads().await?;
+        expected_epoch: &EventId,
+    ) -> Result<EventId, NookError> {
+        let heads = VaultEventPersistence::new(&self.vault.store_id)
+            .strict_epoch_heads(expected_epoch)
+            .await?;
         match heads.as_slice() {
-            [] => self.ensure_key_epoch().await,
+            [] => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultEventLogRequired,
+            )),
             [head] => Ok(head.clone()),
-            _ => Ok(self.append_vault_operations(Vec::new()).await?.into_inner()),
+            _ => self.append_observed_operations(Vec::new(), heads).await,
         }
     }
 
@@ -408,8 +414,8 @@ impl NookVaultManager {
         let membership = VaultMetaGraphProjection::new(graph);
         match self.vault.architecture.vault_type {
             nook_core::VaultType::Simple => {
-                let members_key = nook_core::SymmetricKey::parse(&self.vault.members_key)?;
-                membership.materialize_unlocked(&mut meta, &members_key)?;
+                let members_key = &self.vault.crypto.keys()?.members_key;
+                membership.materialize_unlocked(&mut meta, members_key)?;
             }
             nook_core::VaultType::Sentinel => membership.materialize(&mut meta)?,
         }
@@ -419,11 +425,10 @@ impl NookVaultManager {
 
         // A locked session keeps the ciphertext. An unnamed graph leaves the
         // current display name intact. Decryption is the last fallible step.
-        if let (
-            nook_core::ProjectedVaultName::Named(ciphertext),
-            VaultCryptoState::Unlocked(crypto),
-        ) = (&projection.vault_name, &self.vault.crypto)
+        if let (nook_core::ProjectedVaultName::Named(ciphertext), VaultCryptoState::Unlocked(_)) =
+            (&projection.vault_name, &self.vault.crypto)
         {
+            let crypto = self.vault.crypto.get()?;
             let armored = nook_core::AgeArmoredCiphertext::from_trusted_armored(
                 ciphertext.as_str().to_owned(),
             );

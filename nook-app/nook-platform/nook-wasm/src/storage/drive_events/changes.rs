@@ -18,7 +18,7 @@ pub(crate) use reconcile::DriveProbe;
 use nook_core::{DriveEventParent, EventId, EventLogLocation};
 use reqwest::Client;
 
-use super::{DriveChecksum, DriveEventStore};
+use super::{DriveChecksum, DriveEventStore, DriveFileId};
 use crate::NookError;
 
 /// The manager scopes this to the exact prepared connection, including its
@@ -39,7 +39,7 @@ struct DriveIndex {
     location: EventLogLocation,
     cursor: ChangeToken,
     // Drive names are not unique. Removing one copy must leave its siblings.
-    files: BTreeMap<String, IndexedEvent>,
+    files: BTreeMap<DriveFileId, IndexedEvent>,
     verified: BTreeMap<EventId, nook_core::Sha256Hex>,
 }
 

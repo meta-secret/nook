@@ -21,17 +21,13 @@ use crate::NookDatabase;
 use crate::TypedInput;
 use crate::conversion::LoadedVault;
 use crate::storage::keyring::SimpleGenesisProgress;
-use crate::storage::keyring::VerifiedPreviousEpoch;
 
 use crate::storage::keyring::{PendingSimpleGenesis, SimpleGenesisCompletion};
 
 use crate::storage::keyring;
 use crate::{NookError, NookStorageConnection};
 use nook_core::{AssessConnectAccessRequest, VaultMetaState};
-use nook_core::{
-    ConnectAccessStatus, EventGraphAuthorizationProjection, EventId, KeyringVaultDekEpoch,
-    KeyringVaultEventId, StorageConnection, StorageMode, StoreId, VaultAccessStatus,
-};
+use nook_core::{ConnectAccessStatus, StorageConnection, StorageMode, VaultAccessStatus};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[cfg(test)]
@@ -44,6 +40,8 @@ mod tests {
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use nook_core::{EventId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -162,8 +160,7 @@ mod tests {
         let identity = nook_core::AppKey::generate()?;
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
-        assert!(!simple.vault.secrets_key.is_empty());
-        assert!(!simple.vault.members_key.is_empty());
+        assert!(simple.vault.crypto.keys().is_ok());
         assert!(
             simple
                 .stored_records_snapshot()
@@ -190,8 +187,7 @@ mod tests {
             },
         );
         sentinel.initialize_genesis_vault(&identity)?;
-        assert!(!sentinel.vault.secrets_key.is_empty());
-        assert!(!sentinel.vault.members_key.is_empty());
+        assert!(sentinel.vault.crypto.keys().is_ok());
         assert!(
             !sentinel
                 .stored_records_snapshot()
@@ -636,7 +632,10 @@ impl NookVaultManager {
                     secrets_key,
                     members_key,
                 } = loaded;
-                self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
+                self.apply_vault_keys(nook_core::VaultKeys {
+                    secrets_key,
+                    members_key,
+                })?;
                 self.vault.meta = meta;
                 self.event_log.enabled = true;
                 self.apply_loaded_event_projection(&graph)?;

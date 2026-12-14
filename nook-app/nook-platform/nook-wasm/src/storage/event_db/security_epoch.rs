@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Transaction-bound persistence for admitted event graphs.
+use super::IndexedEvents;
 use crate::NookError;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::indexed_db::StoredStringRecord;
@@ -117,11 +118,11 @@ impl<'a> VaultEventPersistence<'a> {
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
         request.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
-        let (ids, local) = TransactionEvents {
+        let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
         }
-        .load()
+        .for_append(request.event)
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
         let (graph, event_id) = graph.insert(request.event)?;
@@ -143,11 +144,11 @@ impl<'a> VaultEventPersistence<'a> {
         request.trigger.validate_storage()?;
         request.checkpoint.validate_storage()?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
-        let (ids, local) = TransactionEvents {
+        let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
         }
-        .load()
+        .strict()
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
         let (graph, trigger_id, checkpoint_id) = graph.insert_pair(request)?;
@@ -175,7 +176,10 @@ impl<'a> VaultEventPersistence<'a> {
         let store_id = self.store_id;
         let remote_events = request.events;
         let transaction = EventTransaction::begin(AppendKind::Remote).await?;
-        let (persisted_ids, mut local) = TransactionEvents {
+        let IndexedEvents {
+            ids: persisted_ids,
+            mut local,
+        } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
         }

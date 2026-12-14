@@ -9,10 +9,9 @@ use crate::{
     DomesticAccountSecret, InternationalAccountSecret, PasskeyCredentialKey, SecretValue,
     SymmetricKey,
 };
-use hmac::{Hmac, KeyInit, Mac};
+use hmac::Mac;
 use nook_auth2::{ValidationError, ValidationResult};
 use nook_event_log::SecretFingerprint;
-use sha2::Sha256;
 use zeroize::{Zeroize, Zeroizing};
 const IDENTITY_DOMAIN: &[u8] = b"nook/secret-identity/v1\0";
 const VERSION_DOMAIN: &[u8] = b"nook/secret-version/v1\0";
@@ -61,10 +60,13 @@ pub(super) struct CanonicalSecretFingerprint<'a> {
 }
 impl CanonicalSecretFingerprint<'_> {
     pub(super) fn finish(self) -> ValidationResult<SecretFingerprint> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.secrets_key.as_str().as_bytes())
+        let mut mac = self
+            .secrets_key
+            .hmac_sha256()
             .map_err(|_| ValidationError::SecretFingerprintKeyInvalid)?;
+        let CanonicalSecretBytes(bytes) = &self.canonical;
         mac.update(self.kind.domain());
-        mac.update(&self.canonical.0);
+        mac.update(bytes);
         let scheme = self.kind.scheme();
         Ok(SecretFingerprint::from_trusted(format!(
             "{scheme}{}",
@@ -594,7 +596,7 @@ mod tests {
             assert!(ptr::eq(prepared.secrets_key, &raw const fixture.key));
         }
         assert_eq!(fixture.value, original);
-        assert_eq!(fixture.key.as_str(), "a".repeat(64));
+        assert_eq!(fixture.key, SymmetricKey::parse(&"a".repeat(64))?);
         assert_eq!(
             fixture.value.fingerprint(&fixture.key)?.as_str(),
             "hmac-sha256:v2:01f1bd07a8e721b68e5d973fe5e86917830c5081438ca066bae7acbe8bf28499"

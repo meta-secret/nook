@@ -92,70 +92,54 @@ impl EventGraph {
 mod tests {
     use super::super::tests::{SelfApproval, signed_operation};
     use super::*;
+    use crate::EventInsertStatus;
     use crate::event::SentinelShareIssuedPayload;
-    use crate::test_support::{public_key, signing_key};
-    use crate::{EventInsertStatus, EventResult};
-    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, MemberLabel};
+    use crate::keyring_control::test_fixtures::Installation;
+    use crate::test_support::signing_key;
+    use nook_auth2::{AgeArmoredCiphertext, AppId};
     #[test]
-    fn simple_membership_requires_only_self_signed_membership_operations() -> EventResult<()> {
-        let joiner_key = signing_key();
-        let other_key = signing_key();
+    fn simple_membership_requires_only_self_signed_membership_operations() -> anyhow::Result<()> {
+        let joiner = Installation::new()?;
+        let other = Installation::new()?;
         let graph = EventGraph::new();
         let parent = crate::EventId::parse("sha256u:zMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMw")?;
         let join_request = signed_operation(
             vec![parent.clone()],
-            VaultOperation::JoinRequested {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-joiner".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("Phone".to_owned()),
-            },
-            &joiner_key,
+            joiner.keys("Phone").join_request(),
+            &joiner.signer,
         )?;
         assert!(graph.is_self_signed_membership_event(&join_request)?);
 
         let mismatched_request = signed_operation(
             vec![parent.clone()],
-            VaultOperation::JoinRequested {
-                device_id: AppId::parse("fedcba9876543210")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-other".to_owned()),
-                signing_public_key: public_key(&other_key),
-                label: MemberLabel::from_trusted("Other".to_owned()),
-            },
-            &joiner_key,
+            other.keys("Other").join_request(),
+            &joiner.signer,
         )?;
         assert!(!graph.is_self_signed_membership_event(&mismatched_request)?);
 
         let join_approval = signed_operation(
             vec![parent],
-            VaultOperation::JoinApproved {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-joiner".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("Phone".to_owned()),
-                secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("secrets".to_owned()),
-                members_key_ciphertext: AgeArmoredCiphertext::from_trusted("members".to_owned()),
-            },
-            &joiner_key,
+            joiner.keys("Phone").join_approval()?,
+            &joiner.signer,
         )?;
         assert!(graph.is_self_signed_membership_event(&join_approval)?);
 
         let mut mixed = join_request.clone();
         mixed.body.operations.push(VaultOperation::VaultCleared);
-        mixed = VaultEvent::sign(mixed.body, &joiner_key)?;
+        mixed = VaultEvent::sign(mixed.body, &joiner.signer)?;
         assert!(!graph.is_self_signed_membership_event(&mixed)?);
 
         let mut empty = join_request;
         empty.body.operations.clear();
-        empty = VaultEvent::sign(empty.body, &joiner_key)?;
+        empty = VaultEvent::sign(empty.body, &joiner.signer)?;
         assert!(!graph.is_self_signed_membership_event(&empty)?);
         Ok(())
     }
 
     #[test]
-    fn self_signed_sentinel_participant_enrolled_is_quarantined() -> EventResult<()> {
+    fn self_signed_sentinel_participant_enrolled_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let stranger_key = signing_key();
+        let stranger = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -163,13 +147,8 @@ mod tests {
 
         let enrol = signed_operation(
             vec![genesis_id],
-            VaultOperation::SentinelParticipantEnrolled {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&stranger_key),
-                label: MemberLabel::from_trusted("phone".to_owned()),
-            },
-            &stranger_key,
+            stranger.keys("phone").sentinel_enrolment(),
+            &stranger.signer,
         )?;
         let enrol_id = enrol.id()?;
         let insertion = graph.insert_fixture_event(enrol)?;
@@ -182,10 +161,10 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn self_signed_join_approved_after_sentinel_enrol_is_quarantined() -> EventResult<()> {
+    fn self_signed_join_approved_after_sentinel_enrol_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
-        let stranger_key = signing_key();
+        let joiner = Installation::new()?;
+        let stranger = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -193,12 +172,7 @@ mod tests {
 
         let sentinel_enrol = signed_operation(
             vec![genesis_id],
-            VaultOperation::SentinelParticipantEnrolled {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("phone".to_owned()),
-            },
+            joiner.keys("phone").sentinel_enrolment(),
             &root_key,
         )?;
         let sentinel_enrol_id = sentinel_enrol.id()?;
@@ -206,16 +180,15 @@ mod tests {
 
         SelfApproval {
             parent: sentinel_enrol_id,
-            stranger_key: &stranger_key,
-            encryption_public_key: "age-pub-2",
+            stranger: &stranger,
         }
         .assert_quarantined(graph)?;
         Ok(())
     }
     #[test]
-    fn self_signed_join_approved_after_sentinel_shares_is_quarantined() -> EventResult<()> {
+    fn self_signed_join_approved_after_sentinel_shares_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let stranger_key = signing_key();
+        let stranger = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -240,32 +213,27 @@ mod tests {
 
         SelfApproval {
             parent: shares_id,
-            stranger_key: &stranger_key,
-            encryption_public_key: "age-pub",
+            stranger: &stranger,
         }
         .assert_quarantined(graph)?;
         Ok(())
     }
     #[test]
-    fn self_signed_join_approved_after_sentinel_genesis_root_is_quarantined() -> EventResult<()> {
-        let root_key = signing_key();
-        let stranger_key = signing_key();
+    fn self_signed_join_approved_after_sentinel_genesis_root_is_quarantined() -> anyhow::Result<()>
+    {
+        let owner = Installation::new()?;
+        let stranger = Installation::new()?;
         let mut graph = EventGraph::new();
 
         // Sentinel-style root: genesis import that also records the owner's
         // SentinelParticipantEnrolled in the same empty-parent event (allowed via
         // parents.is_empty() short-circuit on actor auth).
-        let mut sentinel_genesis = VaultEvent::fixture_genesis(&root_key)?;
+        let mut sentinel_genesis = VaultEvent::fixture_genesis(&owner.signer)?;
         sentinel_genesis
             .body
             .operations
-            .push(VaultOperation::SentinelParticipantEnrolled {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&root_key),
-                label: MemberLabel::from_trusted("owner".to_owned()),
-            });
-        sentinel_genesis = VaultEvent::sign(sentinel_genesis.body, &root_key)?;
+            .push(owner.keys("owner").sentinel_enrolment());
+        sentinel_genesis = VaultEvent::sign(sentinel_genesis.body, &owner.signer)?;
         let sentinel_genesis_id = sentinel_genesis.id()?;
         let insertion = graph.insert_fixture_event(sentinel_genesis)?;
         graph = insertion.graph;
@@ -273,8 +241,7 @@ mod tests {
 
         SelfApproval {
             parent: sentinel_genesis_id,
-            stranger_key: &stranger_key,
-            encryption_public_key: "age-pub-2",
+            stranger: &stranger,
         }
         .assert_quarantined(graph)?;
         Ok(())

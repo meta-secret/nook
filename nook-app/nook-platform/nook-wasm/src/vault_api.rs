@@ -347,7 +347,7 @@ impl NookVaultManager {
 snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
 let mut snapshot = snapshot.decode()?;
 
-    let public_key = DevicePublicKey::parse(device_public_key)?;
+    let public_key = DevicePublicKey::try_from(device_public_key.to_owned())?;
     snapshot = snapshot
         .seal_credentials_for(&public_key)
         .map_err(ProviderCredentialRejection::into_cause)?;
@@ -805,7 +805,7 @@ mod projection_tests {
         let identity = AppKey::generate()?;
         let snapshot = AuthProvidersSnapshot::default();
         let sealed = seal_auth_providers_for_device_public_key(
-            identity.public_key().as_str(),
+            &String::from(identity.public_key()),
             &Tsify::into_ts(&(snapshot.clone()))?,
         )?
         .to_rust()?;

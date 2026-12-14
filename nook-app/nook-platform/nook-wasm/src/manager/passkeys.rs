@@ -12,7 +12,7 @@ use nook_core::VaultSecretSession;
 
 use crate::{NookError, NookPasskeyAccount, NookPasskeyAssertion, NookPasskeyRegistration};
 use js_sys::Object;
-use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, SymmetricKey, VaultOperation};
+use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -47,12 +47,9 @@ impl Drop for DecryptedPasskeys {
 mod tests {
     use super::NookVaultManager;
     use crate::manager::VaultCryptoState;
-    use nook_core::SecretId;
-    #[cfg(test)]
-    use nook_core::VaultCrypto;
-    #[cfg(test)]
-    use nook_core::VaultKeys;
-    use nook_core::{PasskeyAuthenticatorError, SecretType, StoredRecordPayload};
+    use nook_core::{
+        PasskeyAuthenticatorError, SecretId, SecretType, StoredRecordPayload, VaultKeys,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -70,10 +67,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn passkey_crypto_round_trip_decrypts_only_passkey_records() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut manager = NookVaultManager::new();
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
-        manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
 
         let request: nook_core::PasskeyRegistrationRequest =
             serde_json::from_value(serde_json::json!({
@@ -162,10 +157,7 @@ mod browser_tests {
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
-        manager.apply_vault_keys(
-            &keys.secrets_key.as_str().to_owned(),
-            &keys.members_key.as_str().to_owned(),
-        )?;
+        manager.apply_vault_keys(keys)?;
 
         let accounts = manager
             .list_website_passkey_accounts("example.com", "https://example.com")
@@ -244,9 +236,9 @@ impl NookVaultManager {
         passkey: &nook_core::PasskeySecret,
     ) -> Result<nook_core::EncryptedSecretPayload, NookError> {
         let mut value = SecretValue::Passkey(passkey.clone());
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let identity_fingerprint = value.identity_fingerprint(&secrets_key)?;
-        let fingerprint = value.fingerprint(&secrets_key)?;
+        let secrets_key = &self.vault.crypto.keys()?.secrets_key;
+        let identity_fingerprint = value.identity_fingerprint(secrets_key)?;
+        let fingerprint = value.fingerprint(secrets_key)?;
         let mut yaml = value.to_yaml()?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();

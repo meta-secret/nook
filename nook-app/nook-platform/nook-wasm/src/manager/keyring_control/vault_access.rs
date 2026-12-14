@@ -11,9 +11,8 @@ use nook_core::{
     AuthProvidersSnapshot, EventId, EventLogLocation, KeyEpoch, KeyringControlState,
     KeyringNameStatus, KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach,
     KeyringVaultRegistration, MultiDeviceError, OpenedVaultDek, ProjectionEpoch, ProviderRows,
-    SecretTypeFilter, StorageConnection, StorageProvider, StoreId, SymmetricKey,
-    VaultHolderRotation, VaultKeys, VaultOperation, VaultProjection, VaultRevocationDue,
-    VaultRevokedHolders, VaultType,
+    SecretTypeFilter, StorageConnection, StorageProvider, StoreId, VaultHolderRotation,
+    VaultOperation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -75,7 +74,7 @@ impl NookVaultManager {
         };
         self.application
             .validate_session_access(VaultType::Simple)?;
-        self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        self.apply_vault_keys(keys)?;
         if let Err(error) = self.apply_loaded_event_projection(&graph) {
             self.reset_vault_session();
             return Err(error.into());
@@ -95,7 +94,7 @@ impl NookVaultManager {
         if self_enroll {
             let records = self.vault.meta.to_stored_records();
             if let Err(error) = self
-                .persist_self_enrolled_membership(&records, &app_key, &keys)
+                .persist_self_enrolled_membership(&records, &app_key)
                 .await
             {
                 self.reset_vault_session();
@@ -119,13 +118,6 @@ impl NookVaultManager {
             .await?;
         drop(self.status.tx.send("READY".to_owned()));
         NookSecretPage::from_core(page).map_err(Into::into)
-    }
-
-    fn open_vault_keys(&self) -> Result<VaultKeys, NookError> {
-        Ok(VaultKeys {
-            secrets_key: SymmetricKey::parse(&self.vault.secrets_key)?,
-            members_key: SymmetricKey::parse(&self.vault.members_key)?,
-        })
     }
 }
 
@@ -327,11 +319,10 @@ impl NookVaultManager {
                 EventId::parse(&self.ensure_key_epoch().await?)?
             }
         };
-        let keys = self.open_vault_keys()?;
         let dek = OpenedVaultDek {
             store_id: &store_id,
             key_epoch: &key_epoch,
-            keys: &keys,
+            keys: self.vault.crypto.keys()?,
         };
         let mut operations = match (KeyringVaultEpochStatus {
             state: &state,

@@ -203,14 +203,40 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
 
     const writes = watchDriveWrites(reader)
 
+    // The directory lists actual keyring events, but their downloaded
+    // contents cannot be verified. This is distinct from an empty Drive.
+    const media =
+      /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/e2e-file-event-[^?]+\?.*\balt=media\b/
+    await reader.route(media, (route) => {
+      const response: Parameters<typeof route.fulfill>[0] = {
+        status: 200,
+        contentType: 'application/x-yaml',
+        body: 'malformed event',
+      }
+      return route.fulfill(response)
+    })
     await openCloudSetupFromKeyring(reader)
     const guide = reader.getByTestId('setup-guide')
     await guide.getByTestId('provider-option-oauth-file').click()
     const inventory = guide.getByTestId('guided-cloud-inventory')
     const groups = inventory.getByTestId('setup-keyring')
-    await expect(groups).toHaveCount(2, {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    const failure = inventory.getByTestId('guided-inventory-error')
+    const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+    await expect(failure).toBeVisible(timeout)
+    await expect(failure).toHaveText(
+      enLocale.provider_setup.google_event_unverified,
+      timeout,
+    )
+    await expect(groups).toHaveCount(0)
+    await expect(inventory.getByTestId('guided-inventory-empty')).toHaveCount(0)
+    await expect(inventory.getByTestId('guided-inventory-backup')).toHaveCount(
+      0,
+    )
+    expect(writes).toHaveLength(0)
+    await reader.unroute(media)
+    await inventory.getByTestId('guided-inventory-refresh').click()
+    await expect(groups).toHaveCount(2, timeout)
+    await expect(failure).toHaveCount(0)
     const cloudVault = (storeId: string) =>
       reader.locator(
         `[data-testid="inventory-vault"][data-store-id="${storeId}"]`,

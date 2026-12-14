@@ -131,6 +131,13 @@ impl AsRef<str> for AppId {
 #[serde(try_from = "String")]
 pub struct StoreId(String);
 
+/// Borrow the validated store identifier at the `IndexedDB` event row boundary.
+impl<'a> From<&'a StoreId> for &'a str {
+    fn from(StoreId(value): &'a StoreId) -> Self {
+        value
+    }
+}
+
 impl TryFrom<String> for StoreId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {

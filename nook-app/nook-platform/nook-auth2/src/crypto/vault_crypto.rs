@@ -5,7 +5,7 @@ use std::{
 
 use crate::errors::{VaultCryptoError, VaultCryptoResult};
 use crate::{AgeArmoredCiphertext, DecryptedPlaintext, SymmetricKey};
-use age::{scrypt, secrecy};
+use age::scrypt;
 
 /// Session-scoped age encryptor/decryptor.
 ///
@@ -77,12 +77,10 @@ impl AgeEnvelope {
 
 impl VaultCrypto {
     pub fn new(passphrase: &SymmetricKey) -> VaultCryptoResult<Self> {
-        let secret = secrecy::SecretString::from(passphrase.as_str().to_owned());
-        let mut recipient = scrypt::Recipient::new(secret.clone());
+        let mut recipient = passphrase.scrypt_recipient();
         recipient.set_work_factor(PROGRAMMATIC_SCRYPT_LOG_N);
-        let identity = scrypt::Identity::new(secret);
         Ok(Self {
-            identity,
+            identity: passphrase.scrypt_identity(),
             recipient,
         })
     }

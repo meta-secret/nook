@@ -4,9 +4,7 @@ use super::NookVaultManager;
 use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
-use nook_core::{
-    SecretId, SecretValue, StorageConnection, StorageMode, SymmetricKey, VaultOperation,
-};
+use nook_core::{SecretId, SecretValue, StorageConnection, StorageMode, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -56,10 +54,10 @@ impl NookVaultManager {
                 "Sentinel vault is not ready for secret creation.".to_owned(),
             ));
         }
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
+        let secrets_key = &self.vault.crypto.keys()?.secrets_key;
         let mut typed_value = SecretValue::from_yaml_str(input.secret_type, input.data.as_str())?;
-        let identity_fingerprint = typed_value.identity_fingerprint(&secrets_key)?;
-        let fingerprint = typed_value.fingerprint(&secrets_key)?;
+        let identity_fingerprint = typed_value.identity_fingerprint(secrets_key)?;
+        let fingerprint = typed_value.fingerprint(secrets_key)?;
         typed_value.zeroize_plaintext();
         let crypto = self.vault.crypto.get()?;
         // Admission can still fail if another tab writes first. Keep the live
@@ -294,10 +292,10 @@ impl NookVaultManager {
         }
         let id = nook_core::SecretId::parse(&id)?;
         SecretValue::validate_secret_data(data.as_str())?;
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
+        let secrets_key = &self.vault.crypto.keys()?.secrets_key;
         let mut typed_value = SecretValue::from_yaml_str(secret_type, data.as_str())?;
-        let identity_fingerprint = typed_value.identity_fingerprint(&secrets_key)?;
-        let fingerprint = typed_value.fingerprint(&secrets_key)?;
+        let identity_fingerprint = typed_value.identity_fingerprint(secrets_key)?;
+        let fingerprint = typed_value.fingerprint(secrets_key)?;
         typed_value.zeroize_plaintext();
 
         let armored = self.vault.crypto.get()?.encrypt_value(data.as_str())?;

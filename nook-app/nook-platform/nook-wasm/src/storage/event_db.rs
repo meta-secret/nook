@@ -434,6 +434,11 @@ impl NookDatabase {
     }
 }
 
+struct IndexedEvents {
+    ids: Vec<String>,
+    local: LocalEventStore,
+}
+
 /// Load one vault graph from an already-open `events` store.
 ///
 /// Callers use this inside a multi-store transaction when authorization
@@ -443,6 +448,12 @@ impl NookDatabase {
     pub(crate) async fn load_local_event_store_from_store(
         request: EventDbLoadLocalEventStoreFromStore<'_>,
     ) -> Result<LocalEventStore, NookError> {
+        Ok(Self::load_indexed_events(request).await?.local)
+    }
+
+    async fn load_indexed_events(
+        request: EventDbLoadLocalEventStoreFromStore<'_>,
+    ) -> Result<IndexedEvents, NookError> {
         let EventDbLoadLocalEventStoreFromStore { store, store_id } = request;
         let mut local = LocalEventStore::new();
         let index_key = serde_wasm_bindgen::to_value(&format!("event_index:{store_id}"))
@@ -493,10 +504,10 @@ impl NookDatabase {
                 "Event row {event_id} is missing from the index."
             )));
         }
-        for raw_id in ids {
+        for raw_id in &ids {
             let key = serde_wasm_bindgen::to_value(&NookDatabase::event_key(EventDbEventKey {
                 store_id,
-                event_id: &raw_id,
+                event_id: raw_id,
             }))
             .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
             let value = store
@@ -509,7 +520,7 @@ impl NookDatabase {
                 })?;
             let bytes: String = serde_wasm_bindgen::from_value(value)
                 .map_err(|error| NookError::IndexedDb(format!("Event decode error: {error:?}")))?;
-            let event_id = EventId::parse(&raw_id).map_err(|error| {
+            let event_id = EventId::parse(raw_id).map_err(|error| {
                 NookError::Serialization(format!("Invalid indexed event id {raw_id}: {error}"))
             })?;
             let bytes: nook_core::EventStorageBytes = bytes.into_bytes().into();
@@ -522,7 +533,7 @@ impl NookDatabase {
             }
             local = local.put_event(nook_core::LocalEventWrite { event_id, bytes });
         }
-        Ok(local)
+        Ok(IndexedEvents { ids, local })
     }
 }
 

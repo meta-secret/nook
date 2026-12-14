@@ -6,15 +6,12 @@
 
 use std::future::{self, Future};
 
-use nook_core::{
-    EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace,
-    ProviderVaultObservation,
-};
+use nook_core::{EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace};
 
 use super::{LocalFolderEventWrite, OpenedLocalFolder};
 use crate::NookError;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
 };
 
 /// The namespaces in one local folder the user picked.
@@ -41,14 +38,14 @@ impl ProviderLocation for LocalFolderLocation {
     async fn observation(
         &self,
         vault: ListedVault<PlacedNamespace>,
-    ) -> Result<ProviderVaultObservation, NookError> {
+    ) -> Result<ObservedVault<'_>, NookError> {
         let event_count = self.folder.count_events(&vault.namespace).await?;
         Ok(CountedVaultNamespace {
             keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
-        .observation())
+        .observation(async move { self.events(&vault.namespace).await }))
     }
 
     async fn events(&self, placed: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {

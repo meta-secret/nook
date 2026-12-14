@@ -19,7 +19,6 @@ impl NookVaultManager {
         &mut self,
         records: &[nook_core::StoredSecretRecord],
         identity: &nook_core::AppKey,
-        keys: &nook_core::VaultKeys,
     ) -> Result<(), NookError> {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
@@ -30,6 +29,7 @@ impl NookVaultManager {
             ));
         }
         let signing = self.ensure_signing_identity().await?;
+        let keys = self.vault.crypto.keys()?;
         let signing_pk =
             DeviceSigningPublicKey::from_trusted(hex::encode(signing.verifying_key().as_bytes()));
         let existing_roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
@@ -86,12 +86,12 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.protect_test_identity(&owner_identity).await?;
-        manager.apply_genesis_vault_keys(&owner_identity, &keys)?;
+        manager.apply_genesis_vault_keys(&owner_identity, keys)?;
         manager.bootstrap_event_log_genesis().await?;
         let records = manager.vault.meta.to_stored_records();
 
         manager
-            .persist_self_enrolled_membership(&records, &joiner_identity, &keys)
+            .persist_self_enrolled_membership(&records, &joiner_identity)
             .await
             .map_err(|error| anyhow::anyhow!("membership persistence failed: {error:?}"))?;
         let graph = NookDatabase::load_local_event_store(&manager.vault.store_id)
@@ -116,9 +116,8 @@ mod browser_tests {
     async fn self_enrolled_membership_requires_an_event_log() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         let identity = AppKey::generate()?;
-        let keys = nook_core::VaultKeys::generate()?;
         let result = manager
-            .persist_self_enrolled_membership(&[], &identity, &keys)
+            .persist_self_enrolled_membership(&[], &identity)
             .await;
         assert!(
             result.is_err(),

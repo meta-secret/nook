@@ -100,8 +100,11 @@ impl NookCompanionPairingApprovalAuthority {
             .device_identity()
             .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
         let signing = &manager.event_log.signing_public_key;
+        identity
+            .public_key()
+            .require_matching_wire_key(&approval.request.installation.encryption_public_key)
+            .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
         if identity.app_id().as_str() != approval.request.installation.app_id
-            || identity.public_key().as_str() != approval.request.installation.encryption_public_key
             || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
             || signing.as_str() != approval.request.installation.signing_public_key
         {
@@ -226,7 +229,7 @@ mod tests {
                 installation: CompanionPairingInstallation {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
-                    encryption_public_key: identity.public_key().as_str().to_owned(),
+                    encryption_public_key: String::from(identity.public_key()),
                     signing_public_key: signing.public_key().as_str().to_owned(),
                     installation_label: "Extension".to_owned(),
                 },

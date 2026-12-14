@@ -15,8 +15,7 @@ use nook_core::{
     EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash, ProjectionEpoch,
     StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection, VaultMetaRecordRewrap,
 };
-use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, Zeroizing};
+use serde::Deserialize;
 
 enum EpochPublication {
     Unpublished,
@@ -24,8 +23,8 @@ enum EpochPublication {
 }
 
 struct PreparedEpochRotation {
-    previous_key_epoch: nook_core::KeyringVaultEventId,
-    previous_checkpoint: nook_core::KeyringVaultEventId,
+    previous_key_epoch: EventId,
+    previous_checkpoint: EventId,
     new_keys: nook_core::VaultKeys,
     secrets: Vec<nook_core::EncryptedSecretPayload>,
     members_checkpoint_hash: nook_auth2::Sha256Hex,
@@ -74,23 +73,35 @@ impl SecurityEpochRotationFailure {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SecurityEpochRecoveryPlan {
-    new_secrets_key: String,
-    new_members_key: String,
+    new_secrets_key: SymmetricKey,
+    new_members_key: SymmetricKey,
     trigger_event_yaml: String,
     checkpoint_event_yaml: String,
 }
 
-impl Drop for SecurityEpochRecoveryPlan {
-    fn drop(&mut self) {
-        self.new_secrets_key.zeroize();
-        self.new_members_key.zeroize();
-    }
-}
-
 impl SecurityEpochRecoveryPlan {
+    fn seal_for(
+        &self,
+        identity: &nook_core::AppKey,
+    ) -> Result<nook_core::AgeArmoredCiphertext, NookError> {
+        nook_auth2::EpochRecoverySeal {
+            new_secrets_key: &self.new_secrets_key,
+            new_members_key: &self.new_members_key,
+            trigger_event_yaml: &self.trigger_event_yaml,
+            checkpoint_event_yaml: &self.checkpoint_event_yaml,
+        }
+        .seal_for(identity)
+        .map_err(|error| match error {
+            nook_core::MultiDeviceError::AuthEnvelopesSerialize(source) => {
+                NookError::Serialization(source.to_string())
+            }
+            other => NookError::from(other),
+        })
+    }
+
     fn built_event_from_yaml(yaml: &str) -> Result<BuiltVaultEvent, NookError> {
         let bytes = yaml.as_bytes().to_vec();
         let storage_bytes = nook_core::EventStorageBytes::from(bytes.clone());
@@ -119,23 +130,26 @@ impl NookVaultManager {
 
     fn prepare_security_epoch_rotation(
         &self,
-        previous_key_epoch: nook_core::KeyringVaultEventId,
-        previous_checkpoint: nook_core::KeyringVaultEventId,
+        previous_key_epoch: EventId,
+        previous_checkpoint: EventId,
     ) -> Result<PreparedEpochRotation, NookError> {
-        let old_secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let old_members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
         let user_records = nook_core::VaultRecordView::new(&records_snapshot).user_records()?;
         let (new_keys, secrets) =
-            VaultKeyRotation::new(&user_records, &old_secrets_key).rotate()?;
-        let members_checkpoint_hash =
-            MembersCheckpointHash::new(&records_snapshot, &old_members_key, &new_keys.members_key)
-                .compute()?;
+            VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
+        let members_checkpoint_hash = MembersCheckpointHash::new(
+            &records_snapshot,
+            &old_keys.members_key,
+            &new_keys.members_key,
+        )
+        .compute()?;
         let rotated_meta_records =
-            VaultMetaRecordRewrap::new(&records_snapshot, &old_members_key, &new_keys).rewrap()?;
+            VaultMetaRecordRewrap::new(&records_snapshot, &old_keys.members_key, &new_keys)
+                .rewrap()?;
         let vault_name = nook_core::VaultNameEpochReencryption::new(
             &self.vault.projected_name,
-            &old_secrets_key,
+            &old_keys.secrets_key,
             &new_keys.secrets_key,
         )
         .reencrypt()?;
@@ -152,11 +166,12 @@ impl NookVaultManager {
 }
 
 impl PreparedEpochRotation {
-    fn rotation_frontier_matches(&self, parents: &[nook_core::EventId]) -> bool {
+    fn require_frontier(&self, parents: &[EventId]) -> Result<(), NookError> {
         match parents {
-            [] => self.previous_checkpoint == self.previous_key_epoch,
-            [parent] => parent.as_str() == self.previous_checkpoint.as_str(),
-            _ => false,
+            [parent] if parent == &self.previous_checkpoint => Ok(()),
+            _ => Err(NookError::Database(
+                "Vault changed while preparing security epoch rotation; retry.".to_owned(),
+            )),
         }
     }
 }
@@ -167,20 +182,13 @@ impl NookVaultManager {
         prepared: PreparedEpochRotation,
         trigger: VaultOperation,
     ) -> Result<PersistedSecurityEpochRecoveryPlan, NookError> {
-        let previous_key_epoch = prepared.previous_key_epoch.clone();
-        let previous_checkpoint = prepared.previous_checkpoint.clone();
-        let parents = self
-            .load_event_heads()
-            .await?
-            .into_iter()
-            .map(|parent| EventId::parse(&parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        if !prepared.rotation_frontier_matches(&parents) {
-            return Err(NookError::Database(
-                "Vault changed while preparing security epoch rotation; retry.".to_owned(),
-            ));
-        }
-        let previous_epoch = EventId::parse(prepared.previous_key_epoch.as_str())?;
+        let parents = VaultEventPersistence::new(&self.vault.store_id)
+            .strict_epoch_heads(&prepared.previous_key_epoch)
+            .await?;
+        prepared.require_frontier(&parents)?;
+        let previous_key_epoch = KeyringVaultEventId::try_from(&prepared.previous_key_epoch)?;
+        let previous_checkpoint = KeyringVaultEventId::try_from(&prepared.previous_checkpoint)?;
+        let previous_epoch = prepared.previous_key_epoch;
         let trigger_event = self
             .build_vault_operations_event(vec![trigger], parents, previous_epoch)
             .await?;
@@ -202,17 +210,12 @@ impl NookVaultManager {
         let checkpoint_event_yaml = String::from_utf8(checkpoint_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let plan = SecurityEpochRecoveryPlan {
-            new_secrets_key: prepared.new_keys.secrets_key.as_str().to_owned(),
-            new_members_key: prepared.new_keys.members_key.as_str().to_owned(),
+            new_secrets_key: prepared.new_keys.secrets_key,
+            new_members_key: prepared.new_keys.members_key,
             trigger_event_yaml,
             checkpoint_event_yaml,
         };
-        let plan_json = Zeroizing::new(
-            serde_json::to_string(&plan)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        );
-        let identity = self.device_identity()?;
-        let plan_envelope = identity.seal_utf8(&plan_json)?;
+        let plan_envelope = plan.seal_for(&self.device_identity()?)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         KeyringReconciliationStore::new(&store_id)
             .mark(ReconciliationIntent {
@@ -289,7 +292,7 @@ impl SecurityEpochRecoveryPlan {
         let store_id = StoreId::parse(store_id)?;
         let trigger_event = Self::built_event_from_yaml(&self.trigger_event_yaml)?;
         let trigger_event_id = trigger_event.event.id()?;
-        let key_epoch = KeyringVaultEventId::parse(trigger_event_id.as_str())?;
+        let key_epoch = KeyringVaultEventId::try_from(&trigger_event_id)?;
         if matches!(persisted_key_epoch, EpochPublication::Published(persisted) if persisted != &key_epoch)
         {
             return Err(NookError::Database(
@@ -298,7 +301,7 @@ impl SecurityEpochRecoveryPlan {
         }
         let checkpoint_event = Self::built_event_from_yaml(&self.checkpoint_event_yaml)?;
         let checkpoint_id = checkpoint_event.event.id()?;
-        let checkpoint = KeyringVaultEventId::parse(checkpoint_id.as_str())?;
+        let checkpoint = KeyringVaultEventId::try_from(&checkpoint_id)?;
         Ok(PreparedSecurityEpochExecution {
             plan: self,
             store_id,
@@ -314,7 +317,7 @@ impl SecurityEpochRecoveryPlan {
 
 impl CommittedSecurityEpochExecution {
     async fn complete(self, manager: &mut NookVaultManager) -> Result<(), NookError> {
-        let local = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
+        let local = NookDatabase::load_local_event_store_strict(&manager.vault.store_id).await?;
         let graph = local.load_graph(&manager.vault.store_id)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &manager.vault.store_id)?;
         let advanced = self.projection_advanced_past(&projection);
@@ -352,10 +355,10 @@ impl CommittedSecurityEpochExecution {
         .await?;
 
         let new_keys = nook_core::VaultKeys {
-            secrets_key: SymmetricKey::parse(&plan.new_secrets_key)?,
-            members_key: SymmetricKey::parse(&plan.new_members_key)?,
+            secrets_key: plan.new_secrets_key,
+            members_key: plan.new_members_key,
         };
-        manager.apply_vault_keys(new_keys.secrets_key.as_str(), new_keys.members_key.as_str())?;
+        manager.apply_vault_keys(new_keys)?;
         manager.apply_event_projection_to_session().await?;
         manager
             .queue_event_outbox_for_current_provider(&checkpoint_id, &checkpoint_event.bytes)
@@ -394,6 +397,7 @@ impl NookVaultManager {
         let plan_json = identity.open_utf8(&plan_envelope)?;
         let plan: SecurityEpochRecoveryPlan = serde_json::from_str(plan_json.as_str())
             .map_err(|error| NookError::Serialization(error.to_string()))?;
+        drop(plan_json);
         self.execute_security_epoch_recovery_plan(plan, &plan_envelope, persisted_key_epoch)
             .await
             .map_err(SecurityEpochRotationFailure::into_error)?;
@@ -407,20 +411,16 @@ impl NookVaultManager {
         self.activate_event_log_mode()
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_key_epoch = KeyringVaultEventId::parse(
-            &self
-                .ensure_key_epoch()
+        let previous_key_epoch = EventId::try_from(
+            self.ensure_key_epoch()
                 .await
                 .map_err(SecurityEpochRotationFailure::before)?,
         )
         .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_checkpoint = KeyringVaultEventId::parse(
-            &self
-                .ensure_causal_event_checkpoint()
-                .await
-                .map_err(SecurityEpochRotationFailure::before)?,
-        )
-        .map_err(SecurityEpochRotationFailure::before)?;
+        let previous_checkpoint = self
+            .ensure_causal_event_checkpoint(&previous_key_epoch)
+            .await
+            .map_err(SecurityEpochRotationFailure::before)?;
         let prepared = self
             .prepare_security_epoch_rotation(previous_key_epoch, previous_checkpoint)
             .map_err(SecurityEpochRotationFailure::before)?;
@@ -464,8 +464,8 @@ mod tests {
             )?;
             let yaml = String::from_utf8(VaultEvent::serialize_event_storage_yaml(&event)?.into())?;
             Ok(Self {
-                new_secrets_key: String::new(),
-                new_members_key: String::new(),
+                new_secrets_key: SymmetricKey::generate()?,
+                new_members_key: SymmetricKey::generate()?,
                 trigger_event_yaml: yaml.clone(),
                 checkpoint_event_yaml: yaml,
             })
@@ -509,7 +509,7 @@ mod tests {
         )
     )]
     fn rotation_frontier_requires_the_captured_checkpoint() -> anyhow::Result<()> {
-        let epoch = KeyringVaultEventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
+        let epoch = EventId::try_from(format!("sha256u:{}", "A".repeat(43)))?;
         let other = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
         let mut prepared = PreparedEpochRotation {
             vault_name: nook_core::EpochVaultName::Unnamed,
@@ -520,12 +520,12 @@ mod tests {
             members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("00".repeat(32)),
             rotated_meta_records: Vec::new(),
         };
-        assert!(prepared.rotation_frontier_matches(&[]));
-        assert!(!prepared.rotation_frontier_matches(slice::from_ref(&other)));
-        prepared.previous_checkpoint = KeyringVaultEventId::parse(other.as_str())?;
-        assert!(!prepared.rotation_frontier_matches(&[]));
-        assert!(prepared.rotation_frontier_matches(slice::from_ref(&other)));
-        assert!(!prepared.rotation_frontier_matches(&[other.clone(), other]));
+        assert!(prepared.require_frontier(&[]).is_err());
+        assert!(prepared.require_frontier(slice::from_ref(&other)).is_err());
+        prepared.previous_checkpoint = other.clone();
+        assert!(prepared.require_frontier(&[]).is_err());
+        prepared.require_frontier(slice::from_ref(&other))?;
+        assert!(prepared.require_frontier(&[other.clone(), other]).is_err());
         Ok(())
     }
 
@@ -672,11 +672,10 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn committed_epoch_failure_resets_the_live_session() {
+    fn committed_epoch_failure_resets_the_live_session() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_committed_epoch_failure".to_owned();
-        manager.vault.secrets_key = "old-secrets-key".to_owned().into();
-        manager.vault.members_key = "old-members-key".to_owned().into();
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         manager.event_log.key_epoch = "old-key-epoch".to_owned();
 
         let failure = manager.fail_closed_after_committed_security_epoch(NookError::Database(
@@ -688,9 +687,9 @@ mod tests {
             SecurityEpochRotationFailure::AfterCommit(_)
         ));
         assert!(manager.vault.store_id.is_empty());
-        assert!(manager.vault.secrets_key.is_empty());
-        assert!(manager.vault.members_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_err());
         assert!(manager.event_log.key_epoch.is_empty());
+        Ok(())
     }
 
     #[wasm_bindgen_test]

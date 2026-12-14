@@ -45,7 +45,7 @@ impl NookVaultManager {
         // Only the Simple app adds the extension; Sentinel never connects to it.
         self.application.validate_extension_keyring_approval()?;
         let app_id = AppId::parse(&app_id)?;
-        let encryption_public_key = DevicePublicKey::parse(&encryption_public_key)?;
+        let encryption_public_key = DevicePublicKey::try_from(encryption_public_key)?;
         if encryption_public_key.try_app_id()? != app_id {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::AppKeyMismatch).into(),
@@ -128,7 +128,7 @@ mod browser_tests {
             manager
                 .add_keyring_member(
                     self.app.app_id().to_string(),
-                    self.app.public_key().to_string(),
+                    String::from(self.app.public_key()),
                     self.signer.public_key().to_string(),
                     "Nook Extension".to_owned(),
                 )
@@ -177,7 +177,7 @@ mod browser_tests {
         let refused = manager
             .add_keyring_member(
                 other.app_id().to_string(),
-                extension.app.public_key().to_string(),
+                String::from(extension.app.public_key()),
                 extension.signer.public_key().to_string(),
                 "Nook Extension".to_owned(),
             )

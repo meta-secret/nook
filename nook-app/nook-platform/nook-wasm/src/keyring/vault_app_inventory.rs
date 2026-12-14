@@ -84,7 +84,7 @@ pub mod tests {
         manager
             .approve_extension_device(
                 extension.app_id().to_string(),
-                extension.public_key().to_string(),
+                String::from(extension.public_key()),
                 signing_key,
                 "Nook Extension".to_owned(),
             )

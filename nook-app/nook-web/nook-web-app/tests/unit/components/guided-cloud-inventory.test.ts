@@ -1,6 +1,14 @@
 import { KeyringDetailsFixture } from '../keyring-details-fixture'
-import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
-import { ok } from 'neverthrow'
+import {
+  DeviceProtectionStatus,
+  NookVaultManager,
+  type NookFailure,
+} from '$app-wasm'
+import { err, ok } from 'neverthrow'
+import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
+import { VaultOAuthActions } from '$lib/vault/oauth'
+import { ProviderInventoryDiagnostics } from '$lib/vault/first-run'
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
 import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { KeyringRecoveryKind } from '$lib/vault/keyring-join-wait'
@@ -49,6 +57,32 @@ function show(draft = ProviderDraftFixture.googleDriveSignedIn()) {
     }),
   }
 }
+
+test('an unexpected Drive event explains why the account cannot be used for backup', async () => {
+  const failure: NookFailure = {
+    kind: 'provider',
+    detail: {
+      request: { kind: 'googleDrive', detail: 'eventRead' },
+      cause: { kind: 'protocol', detail: { kind: 'unexpectedEvent' } },
+    },
+  }
+  const rejected = new OAuthFailure(
+    OAuthFailureKind.GoogleVaultListing,
+  ).because(new NookFailureFixture(failure))
+  vi.spyOn(ProviderInventoryDiagnostics, 'record').mockImplementation(() => {})
+  vi.spyOn(
+    VaultOAuthActions.prototype,
+    'listGoogleDriveVaults',
+  ).mockResolvedValue(err(rejected))
+  const { view, onBackup } = show()
+
+  expect((await view.findByRole('alert')).textContent?.trim()).toBe(
+    en.provider_setup.google_event_unverified,
+  )
+  expect(view.queryAllByTestId('guided-inventory-empty')).toHaveLength(0)
+  expect(view.queryAllByTestId('guided-inventory-backup')).toHaveLength(0)
+  expect(onBackup).not.toHaveBeenCalled()
+})
 
 test('failed and pending reads withhold backup; a successful retry enables an explicit write', async () => {
   let resolveRead: (result: GuidedInventoryRead) => void = () => {}

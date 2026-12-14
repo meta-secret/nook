@@ -7,6 +7,7 @@
 use super::VaultEventPersistence;
 use crate::NookDatabase;
 use crate::NookError;
+use crate::storage::event_db::{EventDbLoadLocalEventStoreFromStore, IndexedEvents};
 use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::{EventId, LocalEventStore};
 use rexie::{Store, Transaction, TransactionMode};
@@ -173,7 +174,27 @@ impl PersistedEventIds<'_> {
     }
 }
 impl TransactionEvents<'_> {
-    pub(super) async fn load(&self) -> Result<(Vec<String>, LocalEventStore), NookError> {
+    pub(super) async fn for_append(
+        &self,
+        event: &nook_core::VaultEvent,
+    ) -> Result<IndexedEvents, NookError> {
+        // A merge checkpoint must not certify a partial index, even if another tab
+        // changed storage between selecting parents and opening this transaction.
+        if event.body.operations.is_empty() && event.body.parents.len() > 1 {
+            return self.strict().await;
+        }
+        self.load().await
+    }
+
+    pub(super) async fn strict(&self) -> Result<IndexedEvents, NookError> {
+        NookDatabase::load_indexed_events(EventDbLoadLocalEventStoreFromStore {
+            store: self.store,
+            store_id: self.vault.store_id,
+        })
+        .await
+    }
+
+    pub(super) async fn load(&self) -> Result<IndexedEvents, NookError> {
         let events = self.store;
         let store_id = self.vault.store_id;
         let mut ids: Vec<String> = match (EventString {
@@ -206,7 +227,7 @@ impl TransactionEvents<'_> {
                 });
             }
         }
-        Ok((ids, local))
+        Ok(IndexedEvents { ids, local })
     }
 }
 

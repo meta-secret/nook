@@ -19,7 +19,7 @@ Checking which passkey opens a keyring decrypts in memory.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
-  import { ok, type Result } from 'neverthrow'
+  import { match as matchChoices } from 'effect/Array'
   import { Button } from '$lib/components/ui/button'
   import { Lock, Plus, RefreshCw } from '@lucide/svelte'
   import type {
@@ -42,7 +42,6 @@ Checking which passkey opens a keyring decrypts in memory.
     KeyringDecisionText,
     KeyringRunKind,
     keyringChoices,
-    type KeyringChoicesFailure,
     type KeyringChoicesRequest,
     type PlannedDecision,
   } from '$lib/components/provider-vaults/keyring-plan.svelte'
@@ -64,14 +63,23 @@ Checking which passkey opens a keyring decrypts in memory.
   import { AccessCheckActions, keyringOpens } from '$lib/vault/access-check'
   import {
     ConnectButtonLook,
+    ConnectPlanKind,
+    DriveInventoryViewKind,
     DrivePasskeyCheckKind,
     DriveVaultInventoryKind,
     listedVaults,
+    type ConnectButtonAppearance,
     type ConnectPlanButton,
+    type DriveInventoryView,
     type DriveVaultInventory,
+    type ReadyConnection,
   } from '$lib/components/provider-vaults/drive-vault-inventory'
 
   import type { BackupRestore } from '$lib/vault/first-run'
+
+  type DriveChoiceViews = Parameters<
+    typeof matchChoices<ProviderKeyringChoice, DriveInventoryView>
+  >[1]
 
   let {
     backupRestore = false,
@@ -113,36 +121,58 @@ Checking which passkey opens a keyring decrypts in memory.
   )
   const disabled = $derived(busy || working || checking || !joinIdle)
 
-  const choices = $derived.by(
-    (): Result<readonly ProviderKeyringChoice[], KeyringChoicesFailure> => {
-      if (
-        inventory.token !== accessToken ||
-        inventory.kind !== DriveVaultInventoryKind.Loaded
-      )
-        return ok([])
-      const listed = listedVaults(inventory.listing)
-      const request: KeyringChoicesRequest = {
-        vaults: listed.vaults,
-        keyrings: listed.keyrings,
-        checks: inventory.checks,
-        authenticated: vault.keyringInUse,
-      }
-      return keyringChoices(request)
-    },
-  )
+  const loading: DriveInventoryView = {
+    kind: DriveInventoryViewKind.Loading,
+    action: { kind: ConnectPlanKind.Pending },
+  }
+  const view = $derived.by((): DriveInventoryView => {
+    const current = inventory
+    switch (current.token) {
+      case accessToken:
+        break
+      default:
+        return loading
+    }
+    switch (current.kind) {
+      case DriveVaultInventoryKind.Loading:
+        return loading
+      case DriveVaultInventoryKind.Failed:
+        return { kind: DriveInventoryViewKind.ReadFailed }
+      case DriveVaultInventoryKind.Loaded:
+        break
+    }
+    const request: KeyringChoicesRequest = {
+      ...listedVaults(current.listing),
+      checks: current.checks,
+      authenticated: vault.keyringInUse,
+    }
+    const action: ReadyConnection = {
+      kind: ConnectPlanKind.Ready,
+      run: onConnect,
+    }
+    const views: DriveChoiceViews = {
+      onEmpty: () => ({
+        kind: DriveInventoryViewKind.Empty,
+        root: current.listing.root,
+        action,
+      }),
+      onNonEmpty: (choices) => ({
+        kind: DriveInventoryViewKind.Listed,
+        choices,
+        action,
+      }),
+    }
+    return keyringChoices(request).match<DriveInventoryView>(
+      matchChoices(views),
+      (failure) => ({ kind: DriveInventoryViewKind.ChoicesFailed, failure }),
+    )
+  })
 
-  const listedKeyrings = $derived(choices.isOk() ? choices.value.length : 0)
   const firstRun = $derived(new FirstRunActions(vault))
-  const verifiedEmpty = $derived(
-    inventory.kind === DriveVaultInventoryKind.Loaded &&
-      inventory.token === accessToken &&
-      (inventory.listing.root === 'absent' ||
-        (choices.isOk() && listedKeyrings === 0)),
-  )
   const canCreate = $derived(
     driveRecovery &&
       onCreateEmptyDrive !== false &&
-      verifiedEmpty &&
+      view.kind === DriveInventoryViewKind.Empty &&
       firstRun.canCreateFromEmptyDrive(),
   )
 
@@ -416,13 +446,8 @@ Checking which passkey opens a keyring decrypts in memory.
     return () => restore(selection)
   }
 
-  const button = $derived.by((): ConnectPlanButton => {
-    const busy =
-      inventory.token !== accessToken ||
-      inventory.kind === DriveVaultInventoryKind.Loading ||
-      working ||
-      checking ||
-      workingOn !== ''
+  const button = $derived.by((): ConnectButtonAppearance => {
+    const busy = working || checking || workingOn !== ''
     if (setupMode) {
       const detail: Parameters<typeof vault.t>[0] = {
         key: I18N_KEYS.ProviderIdentitiesNewIdentityDetail,
@@ -435,7 +460,6 @@ Checking which passkey opens a keyring decrypts in memory.
           ? vault.t(detail)
           : vault.t(I18N_KEYS.FirstRunSyncCreateBody),
         look: ConnectButtonLook.NewKeyring,
-        run: onConnect,
       }
     }
     return {
@@ -443,7 +467,6 @@ Checking which passkey opens a keyring decrypts in memory.
       label: '',
       detail: '',
       look: ConnectButtonLook.Primary,
-      run: onConnect,
     }
   })
 </script>
@@ -490,7 +513,7 @@ Checking which passkey opens a keyring decrypts in memory.
     join={vault.keyringRecovery.join}
     connect={connectionFor(vault.keyringRecovery.join.keyringId)}
   />
-{:else if inventory.token !== accessToken || inventory.kind === DriveVaultInventoryKind.Loading}
+{:else if view.kind === DriveInventoryViewKind.Loading}
   <p
     class="flex items-center gap-2 text-[11px] text-muted-foreground"
     role="status"
@@ -499,7 +522,11 @@ Checking which passkey opens a keyring decrypts in memory.
     <RefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
     {vault.t(I18N_KEYS.ProviderVaultsLoading)}
   </p>
-{:else if driveRecovery && verifiedEmpty}
+{:else if view.kind === DriveInventoryViewKind.ChoicesFailed}
+  <p class="text-xs text-destructive" role="alert">
+    {vault.t(view.failure.translationKey)}
+  </p>
+{:else if view.kind === DriveInventoryViewKind.Empty && driveRecovery}
   <p
     class="text-sm text-muted-foreground"
     role="status"
@@ -518,64 +545,59 @@ Checking which passkey opens a keyring decrypts in memory.
       {vault.t(I18N_KEYS.ProviderVaultsCreateKeyring)}
     </Button>
   {/if}
-{:else if inventory.kind === DriveVaultInventoryKind.Loaded && inventory.listing.root === 'absent'}
+{:else if view.kind === DriveInventoryViewKind.Empty && view.root === 'absent'}
   <p
     class="text-[11px] text-pretty text-muted-foreground"
     data-testid="google-folder-on-connect"
   >
     {vault.t(I18N_KEYS.ProviderVaultsRootAbsent)}
   </p>
-{:else if inventory.kind === DriveVaultInventoryKind.Loaded && inventory.listing.root === 'found'}
-  {#if choices.isErr()}
-    <p class="text-xs text-destructive" role="alert">
-      {vault.t(choices.error.translationKey)}
+{:else if view.kind === DriveInventoryViewKind.Empty}
+  <p
+    class="text-[11px] text-pretty text-muted-foreground"
+    data-testid="google-drive-vaults-empty"
+  >
+    {vault.t(I18N_KEYS.ProviderVaultsRootEmpty)}
+  </p>
+{:else if view.kind === DriveInventoryViewKind.Listed}
+  {@const compact = { reveal }}
+  <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
+    <p class="nk-subpanel-head">
+      {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}
     </p>
-  {:else if listedKeyrings === 0}
-    <p
-      class="text-[11px] text-pretty text-muted-foreground"
-      data-testid="google-drive-vaults-empty"
-    >
-      {vault.t(I18N_KEYS.ProviderVaultsRootEmpty)}
-    </p>
-  {:else}
-    {@const compact = { reveal }}
-    <div class="w-full max-w-lg space-y-2" data-testid="google-drive-vaults">
-      <p class="nk-subpanel-head">
-        {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.ProviderVaultsListTitle)}
-      </p>
-      {#if setupMode}
-        <SetupKeyringList
-          {vault}
-          guided={Boolean(backupRestore)}
-          choices={choices.value}
-          working={workingOn}
-          {disabled}
-          {compact}
-          onContinue={act(FirstRunKeyringAction.Continue)}
-          onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
-          onCheck={act(FirstRunKeyringAction.CheckJoin)}
-          recovery={{ kind: SetupRecoveryKind.NotOffered }}
-        />
-      {:else}
-        <ProviderKeyringList
-          {vault}
-          guided={Boolean(backupRestore)}
-          choices={choices.value}
-          run={running}
-          {disabled}
-          {checking}
-          {compact}
-          onDecide={runDecision}
-          onFindPasskey={checkPasskey}
-        />
-      {/if}
-    </div>
-  {/if}
+    {#if setupMode}
+      <SetupKeyringList
+        {vault}
+        guided={Boolean(backupRestore)}
+        choices={view.choices}
+        working={workingOn}
+        {disabled}
+        {compact}
+        onContinue={act(FirstRunKeyringAction.Continue)}
+        onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
+        onCheck={act(FirstRunKeyringAction.CheckJoin)}
+        recovery={{ kind: SetupRecoveryKind.NotOffered }}
+      />
+    {:else}
+      <ProviderKeyringList
+        {vault}
+        guided={Boolean(backupRestore)}
+        choices={view.choices}
+        run={running}
+        {disabled}
+        {checking}
+        {compact}
+        onDecide={runDecision}
+        onFindPasskey={checkPasskey}
+      />
+    {/if}
+  </div>
 {/if}
 <KeyringJoinKeyGate {vault} onRequested={() => load(accessToken)} />
-{#if setupMode && listedKeyrings > 0}
+{#if setupMode && view.kind === DriveInventoryViewKind.Listed}
   <OptionDivider {vault} />
 {/if}
-{#if vault.keyringRecovery.kind === KeyringRecoveryKind.None && !driveRecovery}
-  {@render connectButton(button)}
+{#if vault.keyringRecovery.kind === KeyringRecoveryKind.None && !driveRecovery && 'action' in view}
+  {@const plan: ConnectPlanButton = { ...button, action: view.action }}
+  {@render connectButton(plan)}
 {/if}

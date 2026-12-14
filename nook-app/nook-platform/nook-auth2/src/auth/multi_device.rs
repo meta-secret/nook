@@ -378,7 +378,7 @@ mod tests {
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
 
-        let wrong_members_key = SymmetricKey::generate_for_vault()?;
+        let wrong_members_key = SymmetricKey::generate()?;
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
                 identity: &genesis,

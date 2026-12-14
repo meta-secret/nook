@@ -199,10 +199,11 @@ impl EventGraph {
 pub(super) mod tests {
     use super::*;
     use crate::event::{VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation};
+    use crate::keyring_control::test_fixtures::Installation;
     use crate::test_support::{ChildSecret, actor, epoch, public_key, signing_key, store};
     use crate::{EventGraphRejection, EventId, EventInsertStatus, EventResult};
     use ed25519_dalek::SigningKey;
-    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, IsoTimestamp, MemberLabel};
+    use nook_auth2::IsoTimestamp;
 
     pub(in crate::graph) fn signed_operation(
         parents: Vec<EventId>,
@@ -232,43 +233,16 @@ pub(super) mod tests {
         Ok((graph, genesis_id))
     }
 
-    pub(super) fn join_approval(
-        signing_key: &SigningKey,
-        device_id: &str,
-        encryption_public_key: &str,
-        label: &str,
-    ) -> EventResult<VaultOperation> {
-        Ok(VaultOperation::JoinApproved {
-            device_id: AppId::parse(device_id)?,
-            encryption_public_key: DevicePublicKey::from_trusted(encryption_public_key.to_owned()),
-            signing_public_key: public_key(signing_key),
-            label: MemberLabel::from_trusted(label.to_owned()),
-            secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("secret-key".to_owned()),
-            members_key_ciphertext: AgeArmoredCiphertext::from_trusted("members-key".to_owned()),
-        })
-    }
-
     pub(super) struct SelfApproval<'a> {
         pub(super) parent: EventId,
-        pub(super) stranger_key: &'a SigningKey,
-        pub(super) encryption_public_key: &'a str,
+        pub(super) stranger: &'a Installation,
     }
     impl SelfApproval<'_> {
-        pub(super) fn assert_quarantined(self, graph: EventGraph) -> EventResult<()> {
-            let Self {
-                parent,
-                stranger_key,
-                encryption_public_key,
-            } = self;
+        pub(super) fn assert_quarantined(self, graph: EventGraph) -> anyhow::Result<()> {
             let event = signed_operation(
-                vec![parent],
-                join_approval(
-                    stranger_key,
-                    "fedcba9876543210",
-                    encryption_public_key,
-                    "laptop",
-                )?,
-                stranger_key,
+                vec![self.parent],
+                self.stranger.keys("laptop").join_approval()?,
+                &self.stranger.signer,
             )?;
             let event_id = event.id()?;
             let insertion = graph.insert_fixture_event(event)?;
@@ -336,9 +310,9 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn self_signed_join_request_is_allowed_before_approval() -> EventResult<()> {
+    fn self_signed_join_request_is_allowed_before_approval() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
+        let joiner = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -346,13 +320,8 @@ pub(super) mod tests {
 
         let join = signed_operation(
             vec![genesis_id],
-            VaultOperation::JoinRequested {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("phone".to_owned()),
-            },
-            &joiner_key,
+            joiner.keys("phone").join_request(),
+            &joiner.signer,
         )?;
         let insertion = graph.insert_fixture_event(join)?;
         assert_eq!(insertion.status, EventInsertStatus::Applied);
@@ -360,15 +329,15 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn self_signed_join_approval_is_allowed() -> EventResult<()> {
+    fn self_signed_join_approval_is_allowed() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
+        let joiner = Installation::new()?;
         let (mut graph, genesis_id) = graph_with_genesis(&root_key)?;
 
         let enrol = signed_operation(
             vec![genesis_id],
-            join_approval(&joiner_key, "0123456789abcdef", "age-pub", "phone")?,
-            &joiner_key,
+            joiner.keys("phone").join_approval()?,
+            &joiner.signer,
         )?;
         let enrol_id = enrol.id()?;
         let insertion = graph.insert_fixture_event(enrol)?;
@@ -379,21 +348,21 @@ pub(super) mod tests {
             parents: vec![enrol_id],
             secret_id: "secret_joiner00010",
         }
-        .sign(&joiner_key)?;
+        .sign(&joiner.signer)?;
         let insertion = graph.insert_fixture_event(child)?;
         assert_eq!(insertion.status, EventInsertStatus::Applied);
         Ok(())
     }
 
     #[test]
-    fn join_approval_authorizes_future_joiner_events() -> EventResult<()> {
+    fn join_approval_authorizes_future_joiner_events() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
+        let joiner = Installation::new()?;
         let (mut graph, genesis_id) = graph_with_genesis(&root_key)?;
 
         let approval = signed_operation(
             vec![genesis_id],
-            join_approval(&joiner_key, "0123456789abcdef", "age-pub", "phone")?,
+            joiner.keys("phone").join_approval()?,
             &root_key,
         )?;
         let approval_id = approval.id()?;
@@ -403,17 +372,16 @@ pub(super) mod tests {
             parents: vec![approval_id],
             secret_id: "secret_joiner00010",
         }
-        .sign(&joiner_key)?;
+        .sign(&joiner.signer)?;
         let insertion = graph.insert_fixture_event(child)?;
         assert_eq!(insertion.status, EventInsertStatus::Applied);
         Ok(())
     }
 
     #[test]
-    fn revoked_actor_cannot_append_after_observing_revocation() -> EventResult<()> {
+    fn revoked_actor_cannot_append_after_observing_revocation() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
-        let device_id = AppId::parse("0123456789abcdef")?;
+        let joiner = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -421,16 +389,7 @@ pub(super) mod tests {
 
         let approval = signed_operation(
             vec![genesis_id],
-            VaultOperation::JoinApproved {
-                device_id: device_id.clone(),
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("phone".to_owned()),
-                secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("secret-key".to_owned()),
-                members_key_ciphertext: AgeArmoredCiphertext::from_trusted(
-                    "members-key".to_owned(),
-                ),
-            },
+            joiner.keys("phone").join_approval()?,
             &root_key,
         )?;
         let approval_id = approval.id()?;
@@ -438,7 +397,9 @@ pub(super) mod tests {
 
         let revoke = signed_operation(
             vec![approval_id],
-            VaultOperation::DeviceRevoked { device_id },
+            VaultOperation::DeviceRevoked {
+                device_id: joiner.app.app_id().clone(),
+            },
             &root_key,
         )?;
         let revoke_id = revoke.id()?;
@@ -448,7 +409,7 @@ pub(super) mod tests {
             parents: vec![revoke_id],
             secret_id: "secret_revoked0001",
         }
-        .sign(&joiner_key)?;
+        .sign(&joiner.signer)?;
         let insertion = graph.insert_fixture_event(child)?;
         assert!(matches!(
             insertion.status,
@@ -458,9 +419,9 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn owner_signed_sentinel_participant_enrolled_is_allowed() -> EventResult<()> {
+    fn owner_signed_sentinel_participant_enrolled_is_allowed() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner_key = signing_key();
+        let joiner = Installation::new()?;
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -468,12 +429,7 @@ pub(super) mod tests {
 
         let enrol = signed_operation(
             vec![genesis_id],
-            VaultOperation::SentinelParticipantEnrolled {
-                device_id: AppId::parse("0123456789abcdef")?,
-                encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                signing_public_key: public_key(&joiner_key),
-                label: MemberLabel::from_trusted("phone".to_owned()),
-            },
+            joiner.keys("phone").sentinel_enrolment(),
             &root_key,
         )?;
         let enrol_id = enrol.id()?;
@@ -485,7 +441,7 @@ pub(super) mod tests {
             parents: vec![enrol_id],
             secret_id: "secret_joiner00010",
         }
-        .sign(&joiner_key)?;
+        .sign(&joiner.signer)?;
         let insertion = graph.insert_fixture_event(child)?;
         assert_eq!(insertion.status, EventInsertStatus::Applied);
         Ok(())

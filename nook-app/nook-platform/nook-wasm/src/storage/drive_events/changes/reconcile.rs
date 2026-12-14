@@ -68,16 +68,15 @@ impl DriveEventStore<'_> {
         let mut files = BTreeMap::new();
         for event in listing {
             dirty.insert(event.event_id.clone());
-            if event.file_id.trim().is_empty()
-                || files
-                    .insert(
-                        event.file_id,
-                        IndexedEvent {
-                            id: event.event_id,
-                            checksum: event.checksum,
-                        },
-                    )
-                    .is_some()
+            if files
+                .insert(
+                    event.file_id,
+                    IndexedEvent {
+                        id: event.event_id,
+                        checksum: event.checksum,
+                    },
+                )
+                .is_some()
             {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::DuplicateId));
             }

@@ -15,11 +15,242 @@ mod progress;
 mod resolution;
 pub(crate) use progress::PendingKeyringReconciliation;
 use progress::{PendingKeyringReconciliationProgress, ReconciliationUpdate};
+pub(crate) use resolution::{ConnectedVaultReconciliation, KeyringReconciliationProgress};
 #[cfg(all(test, target_arch = "wasm32"))]
-use resolution::EpochObservation;
-pub(crate) enum VerifiedPreviousEpoch {
-    Unverified,
-    Verified(KeyringVaultEventId),
+mod fixture {
+    //! Signed browser fixture exercising the real graph, journal and directory boundaries.
+    use super::{ConnectedVaultReconciliation, KeyringReconciliationStore, ReconciliationIntent};
+    use crate::storage::event_db::{
+        EpochPairAppend, EventAppend, RemoteEventUnion, VaultEventPersistence,
+    };
+    use crate::{
+        KeyringDbEnsureLocalKeyringForAppKey, NookDatabase, NookError, StoredStringRecord,
+    };
+    use nook_auth2::Sha256Hex;
+    use nook_core::{
+        AppKey, AppendEventInput, CanonicalEventBodyBytes, EpochMetadataState, EpochVaultName,
+        EventId, EventStorageBytes, IsoTimestamp, KeyringVaultBinding, KeyringVaultDekEpoch,
+        KeyringVaultEventId, MemberLabel, SigningIdentity, StoreId, VaultEvent, VaultKeys,
+        VaultOperation,
+    };
+
+    pub(super) struct SignedFrontier {
+        pub(super) key_epoch: EventId,
+        pub(super) checkpoint: EventId,
+    }
+
+    pub(super) struct SignedVault {
+        pub(super) store_id: StoreId,
+        pub(super) app_key: AppKey,
+        signer: SigningIdentity,
+    }
+
+    struct EventInput {
+        parents: Vec<EventId>,
+        key_epoch: EventId,
+        operations: Vec<VaultOperation>,
+    }
+
+    struct SignedEvent {
+        event: VaultEvent,
+        bytes: EventStorageBytes,
+    }
+
+    impl SignedEvent {
+        fn append(&self) -> EventAppend<'_> {
+            EventAppend {
+                event: &self.event,
+                bytes: self.bytes.as_ref(),
+            }
+        }
+    }
+
+    impl SignedVault {
+        pub(super) async fn new() -> Result<Self, NookError> {
+            NookDatabase::clear_vault_db().await?;
+            let app_key = AppKey::generate()?;
+            NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
+                app_key: &app_key,
+                label: "Personal",
+            })
+            .await?;
+            let (signer, _) = SigningIdentity::generate()?;
+            Ok(Self {
+                store_id: StoreId::generate()?,
+                app_key,
+                signer,
+            })
+        }
+
+        fn event(&self, input: EventInput) -> Result<SignedEvent, NookError> {
+            self.event_at(input, "2026-10-07T00:00:00Z")
+        }
+
+        fn event_at(&self, input: EventInput, at: &str) -> Result<SignedEvent, NookError> {
+            let (event, bytes) = AppendEventInput {
+                store_id: &self.store_id,
+                actor_id: &self.signer.actor_id()?,
+                signing_identity: &self.signer,
+                parents: input.parents,
+                created_at: &IsoTimestamp::try_from(at.to_owned())?,
+                key_epoch: &input.key_epoch,
+                operations: input.operations,
+            }
+            .build()?;
+            Ok(SignedEvent { event, bytes })
+        }
+
+        pub(super) async fn fork(&self, frontier: &SignedFrontier) -> Result<(), NookError> {
+            let mut events = Vec::new();
+            for at in ["2026-10-07T00:00:01Z", "2026-10-07T00:00:02Z"] {
+                let branch = self.event_at(
+                    EventInput {
+                        parents: vec![frontier.checkpoint.clone()],
+                        key_epoch: frontier.key_epoch.clone(),
+                        operations: Vec::new(),
+                    },
+                    at,
+                )?;
+                events.push((branch.event.id()?, branch.bytes.as_ref().to_vec()));
+            }
+            VaultEventPersistence::new((&self.store_id).into())
+                .union_remote(RemoteEventUnion { events: &events })
+                .await?;
+            Ok(())
+        }
+
+        pub(super) async fn genesis(&self) -> Result<SignedFrontier, NookError> {
+            let keys = VaultKeys::generate()?;
+            let recipient = self.app_key.public_key();
+            let key_epoch = EventId::from_body_bytes(&CanonicalEventBodyBytes::from(
+                b"signed reconciliation genesis".to_vec(),
+            ));
+            let root = self.event(EventInput {
+                parents: Vec::new(),
+                key_epoch: key_epoch.clone(),
+                operations: vec![
+                    VaultOperation::VaultImported {
+                        source_content_hash: Sha256Hex::from_bytes(b"fixture"),
+                        secrets: Vec::new(),
+                    },
+                    VaultOperation::JoinApproved {
+                        device_id: self.app_key.app_id().clone(),
+                        encryption_public_key: self.app_key.public_key(),
+                        signing_public_key: self.signer.public_key(),
+                        label: MemberLabel::from("Owner".to_owned()),
+                        secrets_key_ciphertext: keys.secrets_key.seal_for(&recipient)?,
+                        members_key_ciphertext: keys.members_key.seal_for(&recipient)?,
+                    },
+                ],
+            })?;
+            VaultEventPersistence::new((&self.store_id).into())
+                .append(root.append())
+                .await?;
+            Ok(SignedFrontier {
+                key_epoch,
+                checkpoint: root.event.id()?,
+            })
+        }
+
+        pub(super) async fn rotate(
+            &self,
+            previous: &SignedFrontier,
+        ) -> Result<SignedFrontier, NookError> {
+            let trigger = self.event(EventInput {
+                parents: vec![previous.checkpoint.clone()],
+                key_epoch: previous.key_epoch.clone(),
+                operations: vec![VaultOperation::DeviceRevoked {
+                    device_id: AppKey::generate()?.app_id().clone(),
+                }],
+            })?;
+            let key_epoch = trigger.event.id()?;
+            let keys = VaultKeys::generate()?;
+            let grant = self
+                .app_key
+                .auth_record(&keys.secrets_key, &keys.members_key)?;
+            let checkpoint = self.event(EventInput {
+                parents: vec![key_epoch.clone()],
+                key_epoch: key_epoch.clone(),
+                operations: vec![VaultOperation::EpochCheckpoint {
+                    vault_name: EpochVaultName::Unnamed,
+                    secrets: Vec::new(),
+                    members_checkpoint_hash: Sha256Hex::from_bytes(b"fixture checkpoint"),
+                    rotated_meta_records: EpochMetadataState::from(vec![grant]),
+                }],
+            })?;
+            VaultEventPersistence::new((&self.store_id).into())
+                .append_epoch_pair(EpochPairAppend {
+                    trigger: trigger.append(),
+                    checkpoint: checkpoint.append(),
+                })
+                .await?;
+            Ok(SignedFrontier {
+                key_epoch,
+                checkpoint: checkpoint.event.id()?,
+            })
+        }
+
+        pub(super) fn journal(&self) -> KeyringReconciliationStore<'_> {
+            KeyringReconciliationStore::new(&self.store_id)
+        }
+
+        pub(super) fn reconciliation<'a>(
+            &'a self,
+            frontier: &'a SignedFrontier,
+        ) -> ConnectedVaultReconciliation<'a> {
+            ConnectedVaultReconciliation {
+                store_id: &self.store_id,
+                key_epoch: &frontier.key_epoch,
+                app_key: &self.app_key,
+                label: "Personal",
+            }
+        }
+
+        pub(super) async fn committed_rotation(&self) -> Result<SignedFrontier, NookError> {
+            let previous = self.genesis().await?;
+            self.reconciliation(&previous).reconcile().await?;
+            let journal = self.journal();
+            journal
+                .mark(ReconciliationIntent {
+                    previous_key_epoch: &KeyringVaultEventId::try_from(&previous.key_epoch)?,
+                    previous_checkpoint: &KeyringVaultEventId::try_from(&previous.checkpoint)?,
+                    plan_envelope: self.app_key.seal_utf8("rotation-plan")?,
+                })
+                .await?;
+            let next = self.rotate(&previous).await?;
+            journal
+                .commit_epoch(&KeyringVaultEventId::try_from(&next.key_epoch)?)
+                .await?
+                .commit_checkpoint(&KeyringVaultEventId::try_from(&next.checkpoint)?)
+                .await?;
+            Ok(next)
+        }
+
+        pub(super) async fn marker(&self) -> Result<StoredStringRecord, NookError> {
+            NookDatabase::idb_get_string(&self.journal().key()).await
+        }
+
+        pub(super) async fn assert_bound(
+            &self,
+            expected: &SignedFrontier,
+        ) -> Result<(), NookError> {
+            let directory = NookDatabase::load_keyring_directory().await?;
+            let [record] = directory.keyrings() else {
+                return Err(NookError::invariant("expected a single keyring"));
+            };
+            let KeyringVaultBinding::Bound(dek) = record.vault_dek(&self.store_id) else {
+                return Err(NookError::invariant("expected a signed vault binding"));
+            };
+            assert_eq!(
+                dek.key_epoch,
+                KeyringVaultDekEpoch::Known {
+                    key_epoch: KeyringVaultEventId::try_from(&expected.key_epoch)?,
+                    checkpoint: KeyringVaultEventId::try_from(&expected.checkpoint)?,
+                }
+            );
+            Ok(())
+        }
+    }
 }
 const PENDING_KEYRING_RECONCILIATION_PREFIX: &str = "pending_identity_reconciliation_v2:";
 
@@ -265,42 +496,12 @@ impl EpochCommittedReconciliation<'_> {
 }
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests {
-
-    use crate::{IdbPutStringRequest, NookDatabase, StoredStringRecord};
-    use nook_core::{
-        AppKey, KeyringVaultDekEpoch, KeyringVaultDekEpochUpdate, KeyringVaultEventId, StoreId,
-    };
-    use std::slice;
-
-    use super::{
-        EpochObservation, KeyringReconciliationStore, NookError, PendingKeyringReconciliation,
-        PendingKeyringReconciliationProgress, PendingKeyringRotation, ReconciliationIntent,
-        VerifiedPreviousEpoch,
-    };
+    use super::fixture::SignedVault;
+    use super::{PendingKeyringRotation, ReconciliationIntent};
+    use crate::{NookDatabase, NookError, StoredStringRecord};
+    use nook_core::{EnginePrecondition, KeyringVaultEventId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    struct ReconciliationFixture {
-        store_id: StoreId,
-    }
-    impl ReconciliationFixture {
-        fn event_id(fill: char) -> Result<nook_core::KeyringVaultEventId, NookError> {
-            KeyringVaultEventId::parse(&format!("sha256u:{}", fill.to_string().repeat(43)))
-                .map_err(|error| NookError::Database(error.to_string()))
-        }
-
-        fn new() -> Result<Self, NookError> {
-            Ok(Self {
-                store_id: StoreId::parse("store_abcdefghijk")
-                    .map_err(|error| NookError::Database(error.to_string()))?,
-            })
-        }
-
-        fn plan_envelope() -> Result<nook_core::AgeArmoredCiphertext, NookError> {
-            AppKey::generate()?
-                .seal_utf8("rotation-plan")
-                .map_err(NookError::from)
-        }
-    }
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -311,19 +512,22 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn pending_checkpoint_cannot_authorize_import_without_a_marker() -> Result<(), NookError>
     {
-        let store_id = ReconciliationFixture::new()?.store_id;
-        let store = KeyringReconciliationStore::new(&store_id);
-        NookDatabase::idb_delete_key(&store.key()).await?;
-        let result = store
-            .resolve(EpochObservation {
-                observed: KeyringVaultDekEpoch::PendingCheckpoint,
-                verified_previous_key_epoch: VerifiedPreviousEpoch::Unverified,
-                committed_event_ids: &[],
-                checkpoint_ancestors: &[],
-            })
-            .await;
-        assert!(matches!(result, Err(NookError::IndexedDb(_))));
-        Ok(())
+        let vault = SignedVault::new().await?;
+        let root = vault.genesis().await?;
+        let request = vault.reconciliation(&root);
+        assert!(request.complete_merge(&root.key_epoch).await.is_err());
+        NookDatabase::clear_local_event_store((&vault.store_id).into()).await?;
+        assert!(matches!(
+            request.reconcile().await,
+            Err(NookError::Precondition(
+                EnginePrecondition::VaultEventLogRequired
+            ))
+        ));
+        assert!(matches!(
+            vault.marker().await?,
+            StoredStringRecord::MissingKey
+        ));
+        NookDatabase::clear_vault_db().await
     }
 
     #[cfg_attr(
@@ -335,49 +539,43 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn abort_only_removes_the_matching_prepared_rotation() -> Result<(), NookError> {
-        let store_id = ReconciliationFixture::new()?.store_id;
-        let key = KeyringReconciliationStore::new(&store_id).key();
-        NookDatabase::idb_delete_key(&key).await?;
-        let first_plan = ReconciliationFixture::plan_envelope()?;
-        KeyringReconciliationStore::new(&store_id)
+        let vault = SignedVault::new().await?;
+        let root = vault.genesis().await?;
+        let journal = vault.journal();
+        let first_plan = vault.app_key.seal_utf8("first")?;
+        let previous_key_epoch = KeyringVaultEventId::try_from(&root.key_epoch)?;
+        let previous_checkpoint = KeyringVaultEventId::try_from(&root.checkpoint)?;
+        journal
             .mark(ReconciliationIntent {
-                previous_key_epoch: &ReconciliationFixture::event_id('a')?,
-                previous_checkpoint: &ReconciliationFixture::event_id('b')?,
+                previous_key_epoch: &previous_key_epoch,
+                previous_checkpoint: &previous_checkpoint,
                 plan_envelope: first_plan.clone(),
             })
             .await?;
-
-        KeyringReconciliationStore::new(&store_id)
-            .abort(&first_plan)
-            .await?;
+        journal.abort(&first_plan).await?;
         assert!(matches!(
-            KeyringReconciliationStore::new(&store_id).load().await?,
+            journal.load().await?,
             PendingKeyringRotation::Complete
         ));
 
-        let successor_plan = ReconciliationFixture::plan_envelope()?;
-        KeyringReconciliationStore::new(&store_id)
+        let successor_plan = vault.app_key.seal_utf8("successor")?;
+        journal
             .mark(ReconciliationIntent {
-                previous_key_epoch: &ReconciliationFixture::event_id('c')?,
-                previous_checkpoint: &ReconciliationFixture::event_id('d')?,
+                previous_key_epoch: &previous_key_epoch,
+                previous_checkpoint: &previous_checkpoint,
                 plan_envelope: successor_plan.clone(),
             })
             .await?;
-        KeyringReconciliationStore::new(&store_id)
-            .abort(&first_plan)
-            .await?;
+        journal.abort(&first_plan).await?;
+        assert!(
+            matches!(journal.load().await?, PendingKeyringRotation::Prepared { plan_envelope } if plan_envelope == successor_plan)
+        );
+        journal.abort(&successor_plan).await?;
         assert!(matches!(
-            KeyringReconciliationStore::new(&store_id).load().await?,
-            PendingKeyringRotation::Prepared { .. } | PendingKeyringRotation::EpochCommitted { .. }
-        ));
-        KeyringReconciliationStore::new(&store_id)
-            .abort(&successor_plan)
-            .await?;
-        assert!(matches!(
-            KeyringReconciliationStore::new(&store_id).load().await?,
+            journal.load().await?,
             PendingKeyringRotation::Complete
         ));
-        Ok(())
+        NookDatabase::clear_vault_db().await
     }
 
     #[cfg_attr(
@@ -389,48 +587,37 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn awaiting_checkpoint_blocks_an_advanced_epoch() -> Result<(), NookError> {
-        let store_id = ReconciliationFixture::new()?.store_id;
-        let previous_epoch = ReconciliationFixture::event_id('a')?;
-        let key_epoch = ReconciliationFixture::event_id('c')?;
-        let plan_envelope = ReconciliationFixture::plan_envelope()?;
-        KeyringReconciliationStore::new(&store_id)
+        let vault = SignedVault::new().await?;
+        let previous = vault.genesis().await?;
+        let next = vault.rotate(&previous).await?;
+        let previous_epoch = KeyringVaultEventId::try_from(&previous.key_epoch)?;
+        let key_epoch = KeyringVaultEventId::try_from(&next.key_epoch)?;
+        let plan_envelope = vault.app_key.seal_utf8("rotation-plan")?;
+        let journal = vault.journal();
+        journal
             .mark(ReconciliationIntent {
                 previous_key_epoch: &previous_epoch,
-                previous_checkpoint: &ReconciliationFixture::event_id('b')?,
+                previous_checkpoint: &KeyringVaultEventId::try_from(&previous.checkpoint)?,
                 plan_envelope: plan_envelope.clone(),
             })
             .await?;
-        let prepared = KeyringReconciliationStore::new(&store_id).load().await?;
-        assert!(matches!(
-            prepared,
-            PendingKeyringRotation::Prepared {
-                plan_envelope: stored
-            } if stored == plan_envelope
+        assert!(matches!(journal.load().await?,
+            PendingKeyringRotation::Prepared {plan_envelope: stored} if stored == plan_envelope
         ));
-        let _epoch_commit = KeyringReconciliationStore::new(&store_id)
-            .commit_epoch(&key_epoch)
-            .await?;
-        let committed = KeyringReconciliationStore::new(&store_id).load().await?;
+        let request = vault.reconciliation(&next);
         assert!(matches!(
-            committed,
-            PendingKeyringRotation::EpochCommitted {
-                key_epoch: stored,
-                ..
-            } if stored == key_epoch
+            request.reconcile().await,
+            Err(NookError::IndexedDb(_))
         ));
-        let result = KeyringReconciliationStore::new(&store_id)
-            .resolve(EpochObservation {
-                observed: KeyringVaultDekEpoch::Known {
-                    key_epoch,
-                    checkpoint: ReconciliationFixture::event_id('d')?,
-                },
-                verified_previous_key_epoch: VerifiedPreviousEpoch::Unverified,
-                committed_event_ids: &[],
-                checkpoint_ancestors: &[],
-            })
-            .await;
-        assert!(result.is_err());
-        NookDatabase::idb_delete_key(&KeyringReconciliationStore::new(&store_id).key()).await
+        let _epoch_commit = journal.commit_epoch(&key_epoch).await?;
+        assert!(matches!(journal.load().await?,
+            PendingKeyringRotation::EpochCommitted {key_epoch: stored, ..} if stored == key_epoch
+        ));
+        assert!(matches!(
+            request.reconcile().await,
+            Err(NookError::IndexedDb(_))
+        ));
+        NookDatabase::clear_vault_db().await
     }
 
     #[cfg_attr(
@@ -442,115 +629,15 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn committed_checkpoint_reconciles_through_an_advanced_head() -> Result<(), NookError> {
-        let store_id = ReconciliationFixture::new()?.store_id;
-        let previous_epoch = ReconciliationFixture::event_id('a')?;
-        let previous_checkpoint = ReconciliationFixture::event_id('b')?;
-        let key_epoch = ReconciliationFixture::event_id('c')?;
-        let checkpoint = ReconciliationFixture::event_id('d')?;
-        let advanced_epoch = ReconciliationFixture::event_id('e')?;
-        let advanced_checkpoint = ReconciliationFixture::event_id('f')?;
-        KeyringReconciliationStore::new(&store_id)
-            .mark(ReconciliationIntent {
-                previous_key_epoch: &previous_epoch,
-                previous_checkpoint: &previous_checkpoint,
-                plan_envelope: ReconciliationFixture::plan_envelope()?,
-            })
-            .await?;
-        let epoch_commit = KeyringReconciliationStore::new(&store_id)
-            .commit_epoch(&key_epoch)
-            .await?;
-        epoch_commit.commit_checkpoint(&checkpoint).await?;
-        let resolution = KeyringReconciliationStore::new(&store_id)
-            .resolve(EpochObservation {
-                observed: KeyringVaultDekEpoch::Known {
-                    key_epoch: advanced_epoch.clone(),
-                    checkpoint: advanced_checkpoint.clone(),
-                },
-                verified_previous_key_epoch: VerifiedPreviousEpoch::Unverified,
-                committed_event_ids: &[
-                    key_epoch.clone(),
-                    checkpoint.clone(),
-                    advanced_epoch.clone(),
-                    advanced_checkpoint.clone(),
-                ],
-                checkpoint_ancestors: slice::from_ref(&checkpoint),
-            })
-            .await?;
+        let vault = SignedVault::new().await?;
+        let committed = vault.committed_rotation().await?;
+        let advanced = vault.rotate(&committed).await?;
+        vault.reconciliation(&advanced).reconcile().await?;
+        vault.assert_bound(&advanced).await?;
         assert!(matches!(
-            resolution.update(),
-            KeyringVaultDekEpochUpdate::Rotate {
-                key_epoch: resolved_epoch,
-                checkpoint: resolved,
-                ..
-            } if *resolved_epoch == advanced_epoch && *resolved == advanced_checkpoint
+            vault.marker().await?,
+            StoredStringRecord::MissingKey
         ));
-        KeyringReconciliationStore::new(&store_id)
-            .clear_consumed(resolution.marker()?)
-            .await
-    }
-
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    #[wasm_bindgen_test]
-    async fn cleanup_preserves_a_successor_marker() -> Result<(), NookError> {
-        let store_id = ReconciliationFixture::new()?.store_id;
-        let key = KeyringReconciliationStore::new(&store_id).key();
-        let first_epoch = ReconciliationFixture::event_id('c')?;
-        let checkpoint = ReconciliationFixture::event_id('d')?;
-        KeyringReconciliationStore::new(&store_id)
-            .mark(ReconciliationIntent {
-                previous_key_epoch: &ReconciliationFixture::event_id('a')?,
-                previous_checkpoint: &ReconciliationFixture::event_id('b')?,
-                plan_envelope: ReconciliationFixture::plan_envelope()?,
-            })
-            .await?;
-        let epoch_commit = KeyringReconciliationStore::new(&store_id)
-            .commit_epoch(&first_epoch)
-            .await?;
-        epoch_commit.commit_checkpoint(&checkpoint).await?;
-        let resolution = KeyringReconciliationStore::new(&store_id)
-            .resolve(EpochObservation {
-                observed: KeyringVaultDekEpoch::Known {
-                    key_epoch: first_epoch.clone(),
-                    checkpoint: checkpoint.clone(),
-                },
-                verified_previous_key_epoch: VerifiedPreviousEpoch::Unverified,
-                committed_event_ids: &[first_epoch.clone(), checkpoint.clone()],
-                checkpoint_ancestors: &[],
-            })
-            .await?;
-        let consumed = resolution.marker()?;
-        let successor = PendingKeyringReconciliation {
-            store_id: store_id.clone(),
-            previous_key_epoch: ReconciliationFixture::event_id('e')?,
-            previous_checkpoint: ReconciliationFixture::event_id('f')?,
-            progress: PendingKeyringReconciliationProgress::Prepared {
-                plan_envelope: ReconciliationFixture::plan_envelope()?,
-            },
-        };
-        let successor_raw = successor.encode()?;
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key: &key,
-            value: &successor_raw,
-        })
-        .await?;
-
-        KeyringReconciliationStore::new(&store_id)
-            .clear_consumed(consumed)
-            .await?;
-
-        let preserved = match NookDatabase::idb_get_string(&key).await? {
-            StoredStringRecord::Stored(value) => Ok(value),
-            StoredStringRecord::MissingKey => Err({
-                NookError::IndexedDb("Successor reconciliation marker disappeared.".to_owned())
-            }),
-        }?;
-        assert_eq!(preserved, successor_raw);
-        NookDatabase::idb_delete_key(&key).await
+        NookDatabase::clear_vault_db().await
     }
 }

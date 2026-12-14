@@ -776,7 +776,7 @@ mod tests {
             },
             keyring_logs: &[verified],
         }
-        .listing();
+        .listing()?;
         let [entry] = listing.keyrings.as_slice() else {
             anyhow::bail!("the signed keyring is listed");
         };

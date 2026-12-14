@@ -403,7 +403,7 @@ impl AppKey {
 
     #[must_use]
     pub fn public_key(&self) -> DevicePublicKey {
-        DevicePublicKey::from_trusted(self.identity.to_public().to_string())
+        self.identity.to_public().into()
     }
 
     #[must_use]
@@ -421,7 +421,7 @@ impl AppKey {
         envelope: &AgeArmoredCiphertext,
     ) -> MultiDeviceResult<SymmetricKey> {
         let plaintext = Self::open_identity_bytes(envelope, &self.identity)?;
-        SymmetricKey::try_from(plaintext.into_inner()).map_err(MultiDeviceError::Validation)
+        SymmetricKey::try_from(plaintext).map_err(MultiDeviceError::Validation)
     }
 
     /// Seal an arbitrary UTF-8 string to this device's own public key so only
@@ -451,14 +451,21 @@ impl AppKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::JoinRequestIssuance;
+    use crate::{JoinRequestIssuance, ValidationError};
     use std::cmp::Ordering;
 
     #[test]
     fn sealed_text_is_redacted_and_invalid_utf8_does_not_echo_plaintext() -> anyhow::Result<()> {
         let key = AppKey::generate()?;
         let marker = "private-test-marker";
-        let mut opened = key.open_utf8(&key.seal_utf8(marker)?)?;
+        let envelope = key.seal_utf8(marker)?;
+        assert!(matches!(
+            key.decrypt_envelope(&envelope),
+            Err(MultiDeviceError::Validation(
+                ValidationError::SymmetricKeyInvalid
+            ))
+        ));
+        let mut opened = key.open_utf8(&envelope)?;
         assert_eq!(opened.as_str().cmp(marker), Ordering::Equal);
         assert!(!format!("{opened:?}").contains(marker));
         opened.zeroize_plaintext();

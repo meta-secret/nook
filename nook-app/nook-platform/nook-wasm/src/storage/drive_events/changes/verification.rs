@@ -2,7 +2,7 @@
 //! whole-file checksum per observed event, not a vote from each duplicate.
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveRequest, ProtocolViolation};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use crate::NookDatabase;
 use nook_core::{EventId, LocalEventBytes, Sha256Hex};
@@ -13,14 +13,23 @@ use super::{
     NookError,
 };
 use crate::storage::drive_events::{
-    ListedEventRead, ParsedLogEvent, RemoteEventRead, VerifiedDriveWrite,
+    ListedEventFiles, ListedEventRead, ParsedLogEvent, VerifiedDriveWrite,
 };
 
-#[derive(Default)]
 struct Copies {
-    files: Vec<String>,
-    digests: BTreeSet<Sha256Hex>,
-    missing_digest: bool,
+    files: ListedEventFiles,
+    shared_checksum: DriveChecksum,
+}
+
+impl DriveChecksum {
+    /// A group can skip the downloads only if every copy reports the same digest.
+    #[must_use]
+    fn shared_with(&self, other: &Self) -> Self {
+        match self {
+            Self::Known(_) if self == other => self.clone(),
+            Self::Known(_) | Self::Unknown => Self::Unknown,
+        }
+    }
 }
 
 impl DriveDiscovery {
@@ -71,15 +80,22 @@ impl DriveIndex {
             return Ok(self);
         }
         let mut groups = BTreeMap::<EventId, Copies>::new();
-        for (file_id, file) in &self.files {
-            if dirty.contains(&file.id) {
-                let copies = groups.entry(file.id.clone()).or_default();
-                copies.files.push(file_id.clone());
-                match &file.checksum {
-                    DriveChecksum::Known(checksum) => {
-                        copies.digests.insert(checksum.clone());
-                    }
-                    DriveChecksum::Unknown => copies.missing_digest = true,
+        for (file_id, file) in self
+            .files
+            .iter()
+            .filter(|(_, file)| dirty.contains(&file.id))
+        {
+            match groups.entry(file.id.clone()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(Copies {
+                        files: file_id.clone().into(),
+                        shared_checksum: file.checksum.clone(),
+                    });
+                }
+                Entry::Occupied(entry) => {
+                    let copies = entry.into_mut();
+                    copies.files.additional.push(file_id.clone());
+                    copies.shared_checksum = copies.shared_checksum.shared_with(&file.checksum);
                 }
             }
         }
@@ -114,26 +130,22 @@ impl Copies {
         id: &EventId,
         local: LocalEventBytes,
     ) -> Result<Sha256Hex, NookError> {
-        if !self.missing_digest
-            && self.digests.len() == 1
-            && let Some(digest) = self.digests.first()
+        if let DriveChecksum::Known(digest) = self.shared_checksum
             && match &local {
                 LocalEventBytes::UnknownEvent => true,
-                LocalEventBytes::Stored(bytes) => Sha256Hex::from_bytes(bytes.as_ref()) == *digest,
+                LocalEventBytes::Stored(bytes) => Sha256Hex::from_bytes(bytes.as_ref()) == digest,
             }
         {
-            return Ok(digest.clone());
+            return Ok(digest);
         }
-        let read = store
+        let bytes = store
             .read_listed_event(ListedEventRead {
                 client: &Client::new(),
                 event_id: id.clone(),
                 file_ids: self.files,
             })
-            .await?;
-        let RemoteEventRead::Retrieved(bytes) = read.read else {
-            return Err(DriveRequest::EventRead.protocol(ProtocolViolation::MissingEvent));
-        };
+            .await?
+            .bytes;
         if let LocalEventBytes::Stored(local) = local
             && ParsedLogEvent::parse(local.as_ref(), store.location)?
                 .compare_copy(&ParsedLogEvent::parse(bytes.as_ref(), store.location)?)
@@ -149,6 +161,7 @@ impl Copies {
 mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::drive_events::DriveFileId;
     use crate::storage::event_db::EventDbSaveEventBytes;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
@@ -183,7 +196,7 @@ mod tests {
             &event.event_id,
             VerifiedDriveWrite {
                 files: BTreeMap::from([(
-                    "created".to_owned(),
+                    DriveFileId::try_from("created".to_owned())?,
                     DriveChecksum::Known(digest.clone()),
                 )]),
                 digest,
@@ -242,9 +255,8 @@ mod tests {
             str::from_utf8(bytes.as_ref())?,
         )])?;
         let copies = Copies {
-            files: vec!["edited".to_owned()],
-            digests: BTreeSet::new(),
-            missing_digest: true,
+            files: ListedEventFiles::from(DriveFileId::try_from("edited".to_owned())?),
+            shared_checksum: DriveChecksum::Unknown,
         };
         let result = copies.resolve(&store, &fixture.event_id, signed).await;
         assert!(matches!(result, Err(NookError::Provider(_))));

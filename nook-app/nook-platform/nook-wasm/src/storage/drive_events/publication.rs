@@ -1,24 +1,75 @@
 //! Drive can create immutable event files, but has no folder-wide CAS.
 //! Check the live change feed before publication and again before acknowledgement.
 use super::{
-    CheckedEventWrite, DriveChecksum, DriveDiscovery, DriveEventFile, DriveEventStore, EventId,
-    ListedEvent, NookError, RemoteEventRead,
+    CheckedEventWrite, DriveCandidateSelection, DriveChecksum, DriveDiscovery, DriveEventFile,
+    DriveEventStore, DriveFileId, EventId, ListedEvent, NookError,
 };
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{DriveEventParent, Sha256Hex};
 use nook_core::{DriveRequest, ProtocolViolation};
-use serde::Deserialize;
+use reqwest::Body;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+use std::str;
 
 pub(super) struct DriveEventLookup {
-    pub(super) read: RemoteEventRead,
-    pub(super) files: BTreeMap<String, DriveChecksum>,
+    pub(super) selection: DriveCandidateSelection,
+    pub(super) files: BTreeMap<DriveFileId, DriveChecksum>,
 }
 
 pub(super) struct VerifiedDriveWrite {
-    pub(super) files: BTreeMap<String, DriveChecksum>,
+    pub(super) files: BTreeMap<DriveFileId, DriveChecksum>,
     pub(super) digest: Sha256Hex,
+}
+
+#[derive(Serialize)]
+struct DriveEventProperties<'a> {
+    event_id: &'a EventId,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveEventMetadata<'a> {
+    name: String,
+    parents: [&'a str; 1],
+    app_properties: DriveEventProperties<'a>,
+}
+
+pub(super) struct DriveEventUpload<'a> {
+    pub(super) parent: &'a DriveEventParent,
+    pub(super) checked: &'a CheckedEventWrite<'a>,
+}
+
+impl DriveEventUpload<'_> {
+    pub(super) const BOUNDARY: &'static str = "nook_event_boundary";
+
+    pub(super) fn event_upload_body(&self) -> Result<Body, NookError> {
+        let event_id = self.checked.event_id();
+        let content = str::from_utf8(self.checked.bytes())
+            .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
+        let metadata = DriveEventMetadata {
+            name: format!("{}.yaml", event_id.encoded_digest()),
+            parents: [DriveEventStore::parent_id_for_create(self.parent)],
+            app_properties: DriveEventProperties { event_id },
+        };
+        let boundary = Self::BOUNDARY;
+        let mut body = String::new();
+        body.push_str("--");
+        body.push_str(boundary);
+        body.push_str("\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n");
+        body.push_str(
+            &serde_json::to_string(&metadata)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+        );
+        body.push_str("\r\n--");
+        body.push_str(boundary);
+        body.push_str("\r\nContent-Type: application/x-yaml\r\n\r\n");
+        body.push_str(content);
+        body.push_str("\r\n--");
+        body.push_str(boundary);
+        body.push_str("--");
+        Ok(Body::from(body))
+    }
 }
 
 #[derive(Deserialize)]
@@ -29,24 +80,32 @@ pub(super) struct CreatedDriveEvent {
     metadata: DriveEventFile,
 }
 
+pub(super) struct ConfirmedDriveEvent {
+    pub(super) file_id: DriveFileId,
+    pub(super) digest: Sha256Hex,
+}
+
 impl CreatedDriveEvent {
     pub(super) fn confirm(
         self,
-        parent: &DriveEventParent,
-        event_id: &EventId,
-        digest: &Sha256Hex,
-    ) -> Result<String, NookError> {
+        upload: &DriveEventUpload<'_>,
+    ) -> Result<ConfirmedDriveEvent, NookError> {
+        let parent = upload.parent;
+        let event_id = upload.checked.event_id();
+        let digest = Sha256Hex::from_bytes(upload.checked.bytes());
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
-            || self.metadata.id.trim().is_empty()
-            || self.metadata.id == parent.folder_id
+            || self.metadata.id == *parent
             || DriveEventStore::drive_listed_event_id(&self.metadata)
                 != ListedEvent::Event(event_id.to_string())
-            || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if &value != digest)
+            || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
         {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::UnexpectedEvent));
         }
-        Ok(self.metadata.id)
+        Ok(ConfirmedDriveEvent {
+            file_id: self.metadata.id,
+            digest,
+        })
     }
 }
 
@@ -102,10 +161,11 @@ impl DriveEventStore<'_> {
     }
 }
 
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
+    use nook_core::{EventLogLocation, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -116,30 +176,70 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
+    fn multipart_upload_body_preserves_parent_event_id_and_yaml() -> anyhow::Result<()> {
+        let event = EventFixture::new()?;
+        let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
+        let checked = event.checked(&location)?;
+        let upload = DriveEventUpload {
+            parent: &DriveEventParent::shared_folder_id("shared-folder"),
+            checked: &checked,
+        };
+        let body = upload.event_upload_body()?;
+        let Some(bytes) = body.as_bytes() else {
+            anyhow::bail!("Expected a buffered multipart body")
+        };
+        let body = str::from_utf8(bytes)?;
+        assert_eq!(DriveEventUpload::BOUNDARY, "nook_event_boundary");
+        assert!(body.contains(&format!(
+            r#""name":"{}.yaml""#,
+            event.event_id.encoded_digest()
+        )));
+        assert!(body.contains(r#""parents":["shared-folder"]"#));
+        assert!(body.contains(&format!(r#""event_id":"{}""#, event.event_id)));
+        assert!(body.contains("Content-Type: application/x-yaml"));
+        assert!(body.ends_with(&format!(
+            "\r\n\r\n{}\r\n--nook_event_boundary--",
+            str::from_utf8(&event.bytes)?
+        )));
+        Ok(())
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
     fn create_response_must_attest_the_live_file_in_the_selected_folder() -> anyhow::Result<()> {
         let event = EventFixture::new()?;
-        let digest = Sha256Hex::from_bytes(&event.bytes);
+        let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
+        let checked = event.checked(&location)?;
         let parent = DriveEventParent::shared_folder_id("vault");
+        let upload = DriveEventUpload {
+            parent: &parent,
+            checked: &checked,
+        };
         let created = serde_json::json!({
             "id": "created", "parents": ["vault"], "trashed": false,
             "name": format!("{}.yaml", event.event_id.encoded_digest()),
-            "appProperties": { "event_id": event.event_id.as_str() },
+            "appProperties": { "event_id": event.event_id },
             "createdTime": "2026-11-01T12:00:00Z"
         });
-        assert_eq!(
-            serde_json::from_value::<CreatedDriveEvent>(created.clone())?.confirm(
-                &parent,
-                &event.event_id,
-                &digest
-            )?,
-            "created"
-        );
+        let confirmed =
+            serde_json::from_value::<CreatedDriveEvent>(created.clone())?.confirm(&upload)?;
+        assert!(confirmed.file_id == DriveFileId::try_from("created".to_owned())?);
+        assert_eq!(confirmed.digest, Sha256Hex::from_bytes(&event.bytes));
+        let mut blank_id = created.clone();
+        blank_id["id"] = serde_json::json!("");
+        assert!(serde_json::from_value::<CreatedDriveEvent>(blank_id).is_err());
         for (field, value) in [
             ("parents", serde_json::json!(["other"])),
             ("trashed", serde_json::json!(true)),
             ("appProperties", serde_json::json!({})),
             ("name", serde_json::json!("other.yaml")),
-            ("id", serde_json::json!("")),
             (
                 "sha256Checksum",
                 serde_json::to_value(Sha256Hex::from_bytes(b"other"))?,
@@ -149,7 +249,7 @@ mod tests {
             wrong[field] = value;
             assert!(
                 serde_json::from_value::<CreatedDriveEvent>(wrong)?
-                    .confirm(&parent, &event.event_id, &digest)
+                    .confirm(&upload)
                     .is_err(),
                 "{field}"
             );

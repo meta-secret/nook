@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(participant.signing_public_key, signing.public_key());
         assert_eq!(participant.label, "Owner");
 
-        let members_key = crate::SymmetricKey::generate_for_vault()?;
+        let members_key = crate::SymmetricKey::generate()?;
         let records = SentinelMemberRecordProjection::new(&SentinelMemberRecordProjectionRequest {
             state: &state,
             members_key: &members_key,

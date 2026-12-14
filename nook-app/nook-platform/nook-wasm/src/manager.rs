@@ -32,7 +32,7 @@ use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
     AppKey, DeviceIdentitySecret, MultiDeviceError, SentinelGenesisPhase, StorageConnection,
-    SymmetricKey, VaultCrypto, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
+    SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
     VaultType, VaultVersionWrite,
 };
 use nook_core::{VaultMetaState, VaultOperation};
@@ -97,7 +97,6 @@ pub(in crate::manager) use session::{
 use crate::NookError;
 use crate::{NookJoinRequest, NookSecretRecord, NookVaultArchitecture, NookVaultMember};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 #[wasm_bindgen]
 impl NookVaultManager {
@@ -225,7 +224,7 @@ impl NookVaultManager {
         DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
             .ok()
             .and_then(|secret| AppKey::from_secret_str(&secret).ok())
-            .map(|identity| identity.public_key().as_str().to_owned())
+            .map(|identity| String::from(identity.public_key()))
             .unwrap_or_default()
     }
 
@@ -336,7 +335,7 @@ impl NookVaultManager {
     pub(crate) fn vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
         NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
             records: &self.stored_records_snapshot(),
-            members_key: &self.vault.members_key,
+            members_key: &self.vault.crypto.keys()?.members_key,
         })
     }
 
@@ -415,15 +414,12 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn apply_vault_keys(
         &mut self,
-        secrets_key: &str,
-        members_key: &str,
+        keys: VaultKeys,
     ) -> Result<(), NookError> {
+        let crypto = VaultCryptoState::unlock(keys)?;
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.event_log.checkpoint = event_log::PullCheckpoint::Unverified;
-        self.vault.secrets_key = secrets_key.to_owned().into();
-        self.vault.members_key = members_key.to_owned().into();
-        let parsed_secrets = SymmetricKey::parse(secrets_key)?;
-        self.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&parsed_secrets)?);
+        self.vault.crypto = crypto;
         Ok(())
     }
 
@@ -441,8 +437,6 @@ impl NookVaultManager {
     pub(in crate::manager) fn clear_vault_keys(&mut self) {
         self.event_log.clear_discovery();
         self.vault.projection = VaultSessionProjection::Unhydrated;
-        self.vault.secrets_key.zeroize();
-        self.vault.members_key.zeroize();
         self.vault.crypto = VaultCryptoState::Locked;
     }
 
@@ -462,7 +456,10 @@ impl NookVaultManager {
             let (secrets_key, members_key) =
                 nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
                     .unlock(&identity)?;
-            self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
+            self.apply_vault_keys(VaultKeys {
+                secrets_key,
+                members_key,
+            })?;
             return Ok(());
         }
         // The stored cache is the active local vault's, which need not be the
@@ -479,7 +476,10 @@ impl NookVaultManager {
             };
             let (secrets_key, members_key) =
                 nook_core::VaultProjectionCache::new(&cache).unlock_for(&identity, scope)?;
-            self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
+            self.apply_vault_keys(VaultKeys {
+                secrets_key,
+                members_key,
+            })?;
             self.vault.last_synced_content = cache;
             return Ok(());
         }
@@ -509,15 +509,15 @@ impl NookVaultManager {
         &mut self,
     ) -> Result<bool, NookError> {
         if self.vault.architecture.vault_type != VaultType::Simple
-            || self.vault.members_key.is_empty()
+            || !self.vault.crypto.is_unlocked()
             || self.vault.store_id.is_empty()
         {
             return Ok(false);
         }
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
-        let changed = Self::project_member_records(&graph, &mut self.vault.meta, &members_key)?;
+        let members_key = &self.vault.crypto.keys()?.members_key;
+        let changed = Self::project_member_records(&graph, &mut self.vault.meta, members_key)?;
         if changed {
             self.persist_projection_cache().await?;
         }
@@ -627,7 +627,7 @@ mod tests {
         assert!(manager.device_public_key().is_empty());
 
         let identity = AppKey::generate()?;
-        let expected = identity.public_key().as_str().to_owned();
+        let expected = String::from(identity.public_key());
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.device_public_key(), expected);
 

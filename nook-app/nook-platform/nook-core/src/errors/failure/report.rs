@@ -403,6 +403,40 @@ mod tests {
     }
 
     #[test]
+    fn drive_event_verification_failures_keep_the_cause_and_name_the_backup() {
+        use crate::{AnswerDefect, ProtocolViolation};
+        let operation = MessageKey::of(keys::ProviderSetupKey::GoogleVaultsListFailed);
+        let read = ProviderRequest::GoogleDrive(DriveRequest::EventRead);
+        for cause in [
+            ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+            ProviderFailureCause::Protocol(ProtocolViolation::UnexpectedEvent),
+            ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged),
+        ] {
+            let failure = NookFailure::Provider(ProviderFailure {
+                request: read,
+                cause,
+            });
+            let report = failure.clone().report(operation.clone());
+            assert_eq!(report.failure, failure);
+            assert_eq!(
+                report.message_key,
+                MessageKey::of(keys::ProviderSetupKey::GoogleEventUnverified)
+            );
+            let list = NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::EventList),
+                cause,
+            });
+            assert_eq!(list.report(operation.clone()).message_key, operation);
+        }
+        assert_eq!(
+            read.answered(StatusCode::UNAUTHORIZED)
+                .report(operation)
+                .message_key,
+            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+        );
+    }
+
+    #[test]
     fn a_provider_answer_names_the_credential_to_renew() {
         let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
         for (failure, shown) in [

@@ -464,6 +464,18 @@ for pool ceilings, queue behavior, retained caches, and rollout constraints.
 - Product and requested research uploads run concurrently after validation.
   Both must succeed before publishing their outputs. GitHub comments and
   deployment records remain ordered after that upload join.
+- Before uploading Simple, staging checks that `release.json` and the
+  `nook-release-build` script in `index.html` both identify the same preview
+  build (channel, exact PR head SHA, preview tag, and base tag). Staging adds
+  `Cache-Control: no-store` for `/release.json` in the Pages `_headers` file.
+- After deployment, CI checks the public site, Simple, and Sentinel aliases
+  once. A failed check fails verification without polling or retries. For
+  Simple, CI requests `/release.json` with `Cache-Control: no-cache, no-store`
+  and a 15-second timeout. It requires HTTP 200 without following redirects,
+  an exact metadata match, and the expected build in the served HTML shell.
+  On a metadata mismatch, CI reports the expected SHA, the observed SHA or
+  `invalid commit`, and sanitized values of `Age`, `Cache-Control`,
+  `CF-Cache-Status`, and `CF-Ray` limited to 96 characters each.
 - Scope detection runs before either producer, without
   compiler or deployment credentials. Each producer initializes its own metadata
   and local-cache settings after BuildKit and Node setup.

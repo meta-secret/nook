@@ -338,22 +338,22 @@ pub use auth::vault_meta_actions::{
     DeviceAuthorization, EventGraphAuthorizationProjection, EventGraphDeviceAccess,
     EventGraphDeviceAccessRequest, MemberRecordProjection, SentinelMemberRecordProjection,
     SentinelMemberRecordProjectionRequest, VaultMetaGraphProjection, VaultMetaOperationApplier,
-    VaultMetaOperationRequest,
+    VaultMetaOperationRequest, VaultReconciliation, VaultReconciliationCommit,
+    VaultReconciliationRequest, VerifiedVaultReconciliation,
 };
 pub use multi_device::SimpleKeyringGenesisOperationsInput;
 pub use nook_auth2::{
     AdoptedKeyringLabel, AppId, AppKey, AppKeyMembership, DirectoryMemberSigningUpdate,
-    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshKeyringNaming, Keyring,
-    KeyringConnectionKey, KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory,
-    KeyringDirectoryRejection, KeyringDirectoryResolution, KeyringDirectoryVaultKeys, KeyringId,
-    KeyringInvitationBinding, KeyringInvitationBindingRequest, KeyringInviteId, KeyringMember,
-    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringPublicName, KeyringRejection,
-    KeyringSelection, KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch,
-    KeyringVaultDekEpochUpdate, KeyringVaultDekReconciliation, KeyringVaultEventId,
-    KeyringVaultImport, KeyringVaultKeyOpening, KeyringVaultKeys, KeyringVaultReconciliation,
-    LocalKeyRetirement, LocalKeyringLog, MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement,
-    ReplicatedKeyringAddition, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
-    ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
+    DirectoryOwnedVaultOpening, FreshKeyringNaming, Keyring, KeyringConnectionKey,
+    KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
+    KeyringDirectoryResolution, KeyringDirectoryVaultKeys, KeyringId, KeyringInvitationBinding,
+    KeyringInvitationBindingRequest, KeyringInviteId, KeyringMember, KeyringMemberSigningUpdate,
+    KeyringMemberVaultGrant, KeyringPublicName, KeyringRejection, KeyringSelection,
+    KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch, KeyringVaultEventId,
+    KeyringVaultKeyOpening, KeyringVaultKeys, LocalKeyRetirement, LocalKeyringLog,
+    MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement, ReplicatedKeyringAddition,
+    ReplicatedKeyringAdoption, ReplicatedKeyringMembership, ReplicatedVaultGrant,
+    SentinelShareEnvelope, VaultMember,
 };
 
 pub use auth::creation_evidence::{
@@ -443,8 +443,9 @@ pub use provider_keyring_log::{
 };
 pub use provider_keyring_recovery::KeyringRecoveryOffer;
 pub use provider_vault_access::{
-    BrowserKeyringVault, BrowserVaultKeys, ProviderVaultAccess, ProviderVaultEvents,
-    ProviderVaultInspection, ProviderVaultKeyholding, ProviderVaultStanding,
+    BrowserKeyringVault, BrowserVaultKeys, InspectedVaults, MissingVaultInspection,
+    ProviderVaultAccess, ProviderVaultEvents, ProviderVaultInspection, ProviderVaultKeyholding,
+    ProviderVaultStanding,
 };
 pub use provider_vault_join::ProviderVaultAccessRequest;
 pub use provider_vault_listing::{

@@ -1,49 +1,124 @@
 //! Typed key-access and crypto strings.
 
-use crate::errors::{ValidationError, ValidationResult};
+use crate::errors::{MultiDeviceError, MultiDeviceResult, ValidationError, ValidationResult};
 use age::pq::{Identity, Recipient};
-use age::secrecy::ExposeSecret;
+use age::scrypt;
+use age::secrecy::{ExposeSecret, SecretString};
+use ed25519_dalek::SigningKey;
+use hmac::{Hmac, KeyInit};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::str::Utf8Error;
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod metadata;
+mod sealed_payload;
 pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
     KeyringVaultEventId, Sha256Hex,
 };
+pub(crate) use sealed_payload::EnrollmentEncryption;
+pub use sealed_payload::EpochRecoverySeal;
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;
 
-#[derive(
-    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Zeroize, ZeroizeOnDrop,
-)]
+/// Only dropping the owner wipes the key. A live key must remain valid for cryptography.
+/// Plaintext serialization belongs exclusively to the encrypted payload encoders.
+///
+/// ```compile_fail,E0277
+/// use nook_auth2::SymmetricKey;
+/// let expose = |key: &SymmetricKey| serde_json::to_string(key);
+/// ```
+#[derive(Clone, PartialEq, Eq, Deserialize, ZeroizeOnDrop)]
 #[serde(try_from = "String")]
 pub struct SymmetricKey(String);
 
 impl SymmetricKey {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let key = raw.trim();
+        Self::validate(key)?;
+        Ok(Self(key.to_owned()))
     }
 
-    #[must_use]
-    pub fn into_inner(mut self) -> String {
-        mem::take(&mut self.0)
+    fn validate(key: &str) -> ValidationResult<()> {
+        match key.len() {
+            HEX_32_BYTE_LEN if key.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
+            _ => Err(ValidationError::SymmetricKeyInvalid),
+        }
+    }
+
+    pub fn generate() -> ValidationResult<Self> {
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SymmetricKeyInvalid)?;
+        Ok(Self(hex::encode(bytes.as_slice())))
+    }
+
+    /// Seal the original hex text, including case, as required by existing envelopes.
+    pub fn seal_for(&self, recipient: &DevicePublicKey) -> MultiDeviceResult<AgeArmoredCiphertext> {
+        let Self(material) = self;
+        recipient.seal_bytes(material.as_bytes())
+    }
+
+    /// Callers supply their own domain separation and canonical message framing.
+    pub fn hmac_sha256(&self) -> ValidationResult<Hmac<Sha256>> {
+        let Self(material) = self;
+        Hmac::<Sha256>::new_from_slice(material.as_bytes())
+            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+    }
+
+    /// Independent roles must not reuse the same bytes under different hex casing.
+    #[expect(
+        clippy::match_bool,
+        reason = "case-insensitive equality maps directly to a key validation result"
+    )]
+    pub fn require_distinct(&self, other: &Self) -> ValidationResult<()> {
+        let Self(left) = self;
+        let Self(right) = other;
+        match left.eq_ignore_ascii_case(right) {
+            true => Err(ValidationError::SymmetricKeyInvalid),
+            false => Ok(()),
+        }
+    }
+
+    pub(crate) fn scrypt_identity(&self) -> scrypt::Identity {
+        let Self(material) = self;
+        scrypt::Identity::new(SecretString::from(material.clone()))
+    }
+
+    pub(crate) fn scrypt_recipient(&self) -> scrypt::Recipient {
+        let Self(material) = self;
+        scrypt::Recipient::new(SecretString::from(material.clone()))
+    }
+}
+
+impl TryFrom<String> for SymmetricKey {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> ValidationResult<Self> {
+        let mut guarded = Zeroizing::new(value);
+        let trimmed = guarded.trim();
+        Self::validate(trimmed)?;
+        match guarded.len() {
+            HEX_32_BYTE_LEN => Ok(Self(mem::take(&mut *guarded))),
+            _ => Ok(Self(trimmed.to_owned())),
+        }
+    }
+}
+
+impl TryFrom<DecryptedPlaintext> for SymmetricKey {
+    type Error = ValidationError;
+
+    fn try_from(mut plaintext: DecryptedPlaintext) -> ValidationResult<Self> {
+        let DecryptedPlaintext(material) = &mut plaintext;
+        Self::try_from(mem::take(material))
     }
 }
 
 impl fmt::Debug for SymmetricKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SymmetricKey([REDACTED])")
-    }
-}
-
-impl AsRef<str> for SymmetricKey {
-    fn as_ref(&self) -> &str {
-        &self.0
     }
 }
 
@@ -83,6 +158,7 @@ impl AsRef<str> for AgeArmoredCiphertext {
     }
 }
 
+/// Preserve the validated spelling for signed records. Derive IDs from the age recipient.
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify, Serialize,
 )]
@@ -90,32 +166,60 @@ impl AsRef<str> for AgeArmoredCiphertext {
 #[serde(try_from = "String")]
 pub struct DevicePublicKey(String);
 
+impl From<Recipient> for DevicePublicKey {
+    fn from(recipient: Recipient) -> Self {
+        Self(recipient.to_string())
+    }
+}
+
+impl TryFrom<String> for DevicePublicKey {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+/// The JavaScript device public key property requires the encoded recipient.
+impl From<DevicePublicKey> for String {
+    fn from(value: DevicePublicKey) -> Self {
+        let DevicePublicKey(encoded) = value;
+        encoded
+    }
+}
+
 impl DevicePublicKey {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let key = raw.trim();
+        key.parse::<Recipient>()
+            .map(|_| Self(key.to_owned()))
+            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
     }
 
-    #[must_use]
-    pub fn into_inner(mut self) -> String {
-        mem::take(&mut self.0)
+    /// Authorization requires the exact wire value, without trimming or re-encoding.
+    #[expect(
+        clippy::match_bool,
+        reason = "exact wire equality maps directly to a key validation result"
+    )]
+    pub fn require_matching_wire_key(&self, encoded: &str) -> ValidationResult<()> {
+        let Self(validated) = self;
+        match validated == encoded {
+            true => Ok(()),
+            false => Err(ValidationError::DevicePublicKeyInvalid),
+        }
     }
 
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
+    /// Sentinel fingerprints bind the exact recipient spelling in the signed record.
+    pub(crate) fn contribute_to_sentinel_fingerprint(&self, digest: &mut Sha256) {
+        let Self(encoded) = self;
+        digest.update(encoded.as_bytes());
     }
-}
 
-impl fmt::Display for DevicePublicKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl AsRef<str> for DevicePublicKey {
-    fn as_ref(&self) -> &str {
-        &self.0
+    pub(crate) fn recipient(&self) -> MultiDeviceResult<Recipient> {
+        let Self(encoded) = self;
+        encoded
+            .parse::<Recipient>()
+            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
     }
 }
 
@@ -305,37 +409,6 @@ impl AsRef<str> for DeviceIdentitySecret {
     }
 }
 
-impl SymmetricKey {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        Self::validate(raw.trim()).map(|key| Self(key.to_owned()))
-    }
-
-    fn validate(key: &str) -> ValidationResult<&str> {
-        if key.len() != HEX_32_BYTE_LEN || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(ValidationError::SymmetricKeyInvalid);
-        }
-        Ok(key)
-    }
-
-    pub fn generate() -> ValidationResult<Self> {
-        let mut bytes = Zeroizing::new([0u8; 32]);
-        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SymmetricKeyInvalid)?;
-        Ok(Self(hex::encode(bytes.as_slice())))
-    }
-}
-
-impl TryFrom<String> for SymmetricKey {
-    type Error = ValidationError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        let value = Self(value);
-        let trimmed = Self::validate(value.as_str().trim())?;
-        if trimmed.len() == value.as_str().len() {
-            return Ok(value);
-        }
-        Ok(Self(trimmed.to_owned()))
-    }
-}
-
 impl AgeArmoredCiphertext {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         if !raw.contains(AGE_ARMOR_MARKER) {
@@ -351,22 +424,6 @@ impl AgeArmoredCiphertext {
 }
 
 impl TryFrom<String> for AgeArmoredCiphertext {
-    type Error = ValidationError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
-    }
-}
-
-impl DevicePublicKey {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let key = raw.trim();
-        key.parse::<Recipient>()
-            .map(|_| Self(key.to_owned()))
-            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
-    }
-}
-
-impl TryFrom<String> for DevicePublicKey {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -437,27 +494,45 @@ impl fmt::Debug for ProviderSecretText {
 }
 
 impl SigningSeedHex {
-    pub fn parse(raw: &str) -> ValidationResult<Self> {
-        Self::validate(raw.trim()).map(|seed| Self(seed.to_owned()))
+    pub(crate) fn generate() -> ValidationResult<Self> {
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SigningSeedInvalid)?;
+        Ok(Self(hex::encode(bytes.as_slice())))
     }
 
-    fn validate(seed: &str) -> ValidationResult<&str> {
-        if seed.len() != HEX_32_BYTE_LEN || !seed.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(ValidationError::SigningSeedInvalid);
+    pub(crate) fn signing_key(&self) -> ValidationResult<SigningKey> {
+        let Self(encoded) = self;
+        let mut seed = Zeroizing::new([0u8; 32]);
+        hex::decode_to_slice(encoded, seed.as_mut_slice())
+            .map_err(|_| ValidationError::SigningSeedInvalid)?;
+        Ok(SigningKey::from_bytes(&seed))
+    }
+
+    pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let seed = raw.trim();
+        Self::validate(seed)?;
+        Ok(Self(seed.to_owned()))
+    }
+
+    fn validate(seed: &str) -> ValidationResult<()> {
+        match seed.len() {
+            HEX_32_BYTE_LEN if seed.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
+            _ => Err(ValidationError::SigningSeedInvalid),
         }
-        Ok(seed)
     }
 }
 
 impl TryFrom<String> for SigningSeedHex {
     type Error = ValidationError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        let value = Self(value);
-        let trimmed = Self::validate(value.as_str().trim())?;
-        if trimmed.len() == value.as_str().len() {
-            return Ok(value);
+
+    fn try_from(value: String) -> ValidationResult<Self> {
+        let mut guarded = Zeroizing::new(value);
+        let trimmed = guarded.trim();
+        Self::validate(trimmed)?;
+        match guarded.len() {
+            HEX_32_BYTE_LEN => Ok(Self(mem::take(&mut *guarded))),
+            _ => Ok(Self(trimmed.to_owned())),
         }
-        Ok(Self(trimmed.to_owned()))
     }
 }
 
@@ -477,6 +552,7 @@ impl From<String> for OpaqueCiphertext {
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
+    use crate::{AppKey, InviteSigningSeed};
     use age::pq::Identity;
     use age::secrecy::ExposeSecret;
     use std::cmp::Ordering;
@@ -536,9 +612,6 @@ mod tests {
         WipedOnDrop::check::<SigningSeedHex>();
         WipedOnDrop::check::<DeviceIdentitySecret>();
         WipedOnDrop::check::<DecryptedPlaintext>();
-        let mut key = SymmetricKey::generate()?;
-        key.zeroize();
-        assert!(key.as_str().is_empty());
         let invalid = Zeroizing::new(b"private-test-marker\xff".to_vec());
         let Err(error) = DecryptedPlaintext::from_utf8(invalid) else {
             anyhow::bail!("invalid UTF-8 was admitted");
@@ -548,12 +621,21 @@ mod tests {
     }
 
     #[test]
-    fn symmetric_key_roundtrip_and_generate() -> anyhow::Result<()> {
-        let key = SymmetricKey::generate()?;
-        assert_eq!(key.as_str().len(), 64);
-        assert_eq!(SymmetricKey::parse(key.as_str())?, key);
-        assert_eq!(format!("{key:?}"), "SymmetricKey([REDACTED])");
-        assert_eq!(Zeroizing::new(key.into_inner()).len(), 64);
+    fn sealing_preserves_key_text_but_role_separation_compares_material() -> anyhow::Result<()> {
+        let device = AppKey::generate()?;
+        let mixed = SymmetricKey::try_from(format!(" {} ", "aB".repeat(32)))?;
+        let lower = SymmetricKey::parse(&"ab".repeat(32))?;
+        assert_ne!(mixed, lower);
+        assert_eq!(
+            mixed.require_distinct(&lower),
+            Err(ValidationError::SymmetricKeyInvalid)
+        );
+        mixed.require_distinct(&SymmetricKey::parse(&"cd".repeat(32))?)?;
+        for key in [mixed, SymmetricKey::generate()?] {
+            let envelope = key.seal_for(&device.public_key())?;
+            assert_eq!(device.decrypt_envelope(&envelope)?, key);
+            assert_eq!(format!("{key:?}"), "SymmetricKey([REDACTED])");
+        }
         Ok(())
     }
 
@@ -574,8 +656,11 @@ mod tests {
         let encoded = identity.to_string();
         let secret = encoded.expose_secret();
         let pk = DevicePublicKey::parse(&public)?;
-        assert!(pk.as_str().starts_with("age1pq1"));
-        assert_eq!(pk.as_str(), public);
+        assert!(public.starts_with("age1pq1"));
+        assert_eq!(pk, DevicePublicKey::from(identity.to_public()));
+        pk.require_matching_wire_key(&public)?;
+        assert!(pk.require_matching_wire_key(&format!(" {public}")).is_err());
+        assert_eq!(String::from(pk), public);
         let sk = DeviceIdentitySecret::parse(secret)?;
         assert_eq!(sk.as_str().cmp(secret), Ordering::Equal);
         assert_eq!(format!("{sk:?}"), "DeviceIdentitySecret([REDACTED])");
@@ -586,6 +671,10 @@ mod tests {
     fn invalid_key_and_ciphertext_strings_fail_validation() -> anyhow::Result<()> {
         assert!(SymmetricKey::parse("short").is_err());
         assert!(SymmetricKey::parse(&"zz".repeat(32)).is_err());
+        assert_eq!(
+            InviteSigningSeed::try_from("short".to_owned()),
+            Err(ValidationError::SymmetricKeyInvalid)
+        );
         assert!(AgeArmoredCiphertext::parse("plain text").is_err());
         assert!(DevicePublicKey::parse("not-an-age-recipient").is_err());
         assert!(DeviceIdentitySecret::parse("not-an-age-secret").is_err());

@@ -154,7 +154,11 @@ impl VaultProjection {
     /// Rebuild projection from the event graph. Result is independent of provider order
     /// and of the topological tie-break used internally.
     pub fn from_graph(graph: &EventGraph, store_id: &str) -> EventResult<Self> {
-        let expected_store = StoreId::parse(store_id)?;
+        Self::for_store(graph, &StoreId::parse(store_id)?)
+    }
+
+    /// Project the signed history for an already-validated store identity.
+    pub fn for_store(graph: &EventGraph, expected_store: &StoreId) -> EventResult<Self> {
         let order = graph.topological_order()?;
         let mut projection = Self {
             store_id: expected_store.clone(),
@@ -174,7 +178,7 @@ impl VaultProjection {
                     });
                 }
             };
-            if event.body.store_id != expected_store {
+            if &event.body.store_id != expected_store {
                 return Err(EventError::ProjectionStoreMismatch);
             }
             if !event.body.schema_version.is_supported() {
@@ -205,19 +209,21 @@ impl VaultProjection {
                 projection.apply_operation(&event_id, operation, &mut replacements)?;
             }
 
-            if let Ok(epoch_id) = EventId::parse(event.body.key_epoch.as_str()) {
-                let epoch = KeyEpoch(epoch_id);
-                if projection.epoch != ProjectionEpoch::Current(epoch.clone()) {
-                    if let Some(reason) = epoch_events.get(&event_id).copied() {
-                        projection.epoch_history.push(EpochRecord {
-                            epoch: epoch.clone(),
-                            started_by: event_id.clone(),
-                            reason,
-                        });
-                    }
-                    projection.epoch = ProjectionEpoch::Current(epoch);
-                }
+            // Graph admission has already validated the signed epoch.
+            let epoch = KeyEpoch(event.body.key_epoch.clone());
+            match &projection.epoch {
+                ProjectionEpoch::Current(current) if current == &epoch => continue,
+                ProjectionEpoch::BeforeGenesis | ProjectionEpoch::Current(_) => {}
             }
+            projection.epoch = ProjectionEpoch::Current(epoch.clone());
+            let Some(reason) = epoch_events.get(&event_id).copied() else {
+                continue;
+            };
+            projection.epoch_history.push(EpochRecord {
+                epoch,
+                started_by: event_id,
+                reason,
+            });
         }
 
         projection.security_conflicts = Self::detect_security_conflicts(graph, &security_events);
@@ -792,11 +798,11 @@ mod tests {
 mod partial_visibility {
     //! Two devices write past a shared prefix without learning each other's next event.
     use super::tests::{ProjectionFixtures as Fixture, ProjectionGraphInsert, STORE};
-    use super::{EventGraph, EventResult, VaultOperation, VaultProjection};
+    use super::{EventGraph, EventResult, VaultProjection};
     use crate::VaultEvent;
-    use crate::test_support::{public_key, signing_key};
+    use crate::keyring_control::test_fixtures::Installation;
+    use crate::test_support::signing_key;
     use ed25519_dalek::SigningKey;
-    use nook_auth2::{AgeArmoredCiphertext, AppId, DevicePublicKey, MemberLabel};
 
     struct Fork {
         laptop: SigningKey,
@@ -806,26 +812,16 @@ mod partial_visibility {
     }
 
     impl Fork {
-        fn create(phone_clock: &str) -> EventResult<Self> {
+        fn create(phone_clock: &str) -> anyhow::Result<Self> {
             let laptop = signing_key();
-            let phone = signing_key();
+            let device = Installation::new()?;
             let genesis = Fixture::genesis(EventGraph::new(), &laptop)?;
             let approval = Fixture::signed_operation(
                 &laptop,
                 vec![genesis.event_id],
-                VaultOperation::JoinApproved {
-                    device_id: AppId::parse("0123456789abcdef")?,
-                    encryption_public_key: DevicePublicKey::from_trusted("age-pub".to_owned()),
-                    signing_public_key: public_key(&phone),
-                    label: MemberLabel::from_trusted("phone".to_owned()),
-                    secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted(
-                        "secret-key".to_owned(),
-                    ),
-                    members_key_ciphertext: AgeArmoredCiphertext::from_trusted(
-                        "members-key".to_owned(),
-                    ),
-                },
+                device.keys("phone").join_approval()?,
             )?;
+            let phone = device.signer;
             let common =
                 Fixture::secret_created(vec![approval.id()?], "secret_original100", &laptop)?;
             let d = Fixture::secret_created(vec![common.id()?], "secret_laptop00100", &laptop)?;

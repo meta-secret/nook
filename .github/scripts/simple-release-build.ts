@@ -58,19 +58,32 @@ function embed(directory: string, identity: Record<string, string>): void {
   }
 }
 
+export type PreviewBuild = {
+  readonly channel: 'preview';
+  readonly commit: string;
+  readonly preview: string;
+  readonly baseTag: string;
+};
+
 export function stampPreview(
   directory: string,
   sha: unknown,
   deployment: unknown,
   baseTag: string,
-): void {
+): PreviewBuild {
   const preview = text(deployment);
   if (!/^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$/.test(preview))
     throw new Error('Invalid Simple preview name');
   requireSimpleRelease(baseTag);
-  const build = { channel: 'preview', commit: commit(sha), preview, baseTag };
+  const build: PreviewBuild = {
+    channel: 'preview',
+    commit: commit(sha),
+    preview,
+    baseTag,
+  };
   embed(directory, build);
   writeFileSync(join(directory, 'release.json'), JSON.stringify(build) + '\n');
+  return build;
 }
 
 if (import.meta.main) {

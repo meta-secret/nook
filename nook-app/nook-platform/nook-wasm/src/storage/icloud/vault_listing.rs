@@ -9,7 +9,7 @@ use std::future::{self, Future};
 
 use nook_core::{
     EventLogNamespaceKind, ICloudSharedTarget, KeyringId, LocalEventWrite, PlacedNamespace,
-    ProviderSecretText, ProviderVaultObservation,
+    ProviderSecretText,
 };
 
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudEventStore, ICloudPublication};
@@ -17,7 +17,7 @@ use crate::NookError;
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
 };
 use crate::storage::remote_event::RemoteEventRead;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -58,14 +58,14 @@ impl ProviderLocation for ICloudLocation<'_> {
     async fn observation(
         &self,
         vault: ListedVault<PlacedNamespace>,
-    ) -> Result<ProviderVaultObservation, NookError> {
+    ) -> Result<ObservedVault<'_>, NookError> {
         let event_count = self.store(&vault.namespace).event_ids().await?.len();
         Ok(CountedVaultNamespace {
             keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
-        .observation())
+        .observation(async move { self.events(&vault.namespace).await }))
     }
 
     async fn events(&self, placed: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {
