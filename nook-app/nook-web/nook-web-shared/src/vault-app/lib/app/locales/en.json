@@ -222,7 +222,7 @@
     "description": "This browser has data from an earlier version of Simple. Close other Nook tabs, then create an upgraded copy of your local vaults and keyring.",
     "later": "Not now",
     "postponed": "Upgrade postponed. You can close this tab or choose an earlier release.",
-    "retained": "Your original stays in this browser. Later edits to the two copies stay separate. They share browser credentials and connected sync providers.",
+    "retained": "Your original stays in this browser. The two local copies share browser credentials. Connected providers can sync changes between them.",
     "upgrade": "Create upgraded copy",
     "working": "Copying and verifying…",
     "releases": "Choose an earlier release",

@@ -17,6 +17,7 @@ test('postponing leaves migration idle until explicit consent', async () => {
     messages,
     status: wasm.SimpleVaultMigrationStatus.MigrationRequired,
   })
+  expect(view.getByText(messages.migrationRetained)).toBeTruthy()
   const later = view.getByRole('button', { name: messages.migrationLater })
   await fireEvent.click(later)
   expect(view.getByRole('status').textContent).toContain(
