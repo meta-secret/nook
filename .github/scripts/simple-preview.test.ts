@@ -72,6 +72,7 @@ void test('stale metadata fails with bounded diagnostics and no arbitrary header
     (error: Error) => {
       assert.match(error.message, /cf-cache-status=HIT/);
       assert.match(error.message, /age=52/);
+      assert.doesNotMatch(error.message, /cache-control=/);
       assert.ok(error.message.includes(served.commit));
       assert.doesNotMatch(error.message, /private|a{97}/);
       return true;

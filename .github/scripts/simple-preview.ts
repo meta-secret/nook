@@ -6,6 +6,7 @@ import type { PreviewBuild } from './simple-release-build.ts';
 import { readObject } from './simple-release-catalog.ts';
 
 const metadataPath = '/release.json';
+const diagnosticHeaders = new Set(['age', 'cache-control', 'cf-cache-status', 'cf-ray']);
 
 export function verifyPreviewShell({
   home,
@@ -62,9 +63,9 @@ export function verifyPreviewMetadata({
   headers: Headers;
 }): void {
   const observed = served.commit;
-  const diagnostics = ['age', 'cache-control', 'cf-cache-status', 'cf-ray']
-    .map((key) => {
-      const value = headers.get(key) ?? '';
+  const diagnostics = Array.from(headers.entries())
+    .filter(([key]) => diagnosticHeaders.has(key))
+    .map(([key, value]) => {
       return key + '=' + value.slice(0, 96).replace(/[^a-z0-9 ,=_-]/gi, '_');
     })
     .join(' ');
