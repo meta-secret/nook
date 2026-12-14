@@ -165,11 +165,11 @@ impl EpochRecoverySeal<'_> {
 mod tests {
     use super::*;
     use crate::{
-        EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
+        DecryptedPlaintext, EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
     };
     use serde_json::json;
-    use std::{cmp::Ordering, str};
+    use std::str;
 
     #[test]
     fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
@@ -231,7 +231,8 @@ mod tests {
             r#""newMembersKey":"CdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCd","#,
             r#""triggerEventYaml":"trigger\n","checkpointEventYaml":"checkpoint\n"}"#,
         );
-        assert_eq!(opened.as_str().cmp(expected), Ordering::Equal);
+        let expected = DecryptedPlaintext::from_utf8(Zeroizing::new(expected.as_bytes().to_vec()))?;
+        assert_eq!(opened, expected);
         Ok(())
     }
 }
