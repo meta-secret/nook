@@ -235,33 +235,42 @@ frontend.
 
 ## Storage format selection
 
-Simple v3.0.1 establishes the baseline format in the IndexedDB database
-`nook_db`. A release targeting that format opens the database in place.
-The release tag can change without prompting for migration. The first
-implemented transition applies when a later writer explicitly targets the
-isolated database `nook_simple_generation_2`. Its WASM build selects the
-`next-vault-generation` feature. The source contains device identity
-records, local vault records, signed events, encrypted projections, provider
-receipts, and the outbox. A YAML projection by itself cannot reconstruct
-these stores. A writer targeting the isolated format can initialize an empty
-profile directly. It needs consent to migrate a populated baseline. See the
-[IndexedDB layout](../../../nook-platform/nook-wasm/src/storage/indexed_db.rs).
+Simple checks the local storage layout automatically on startup before
+unlock. The production writer targets `nook_simple_generation_2` on the
+current origin. Simple v3.6.0 used the baseline database `nook_db`
+introduced in v3.0.1. Eligibility depends on the records stored there.
+
+- **Active target.** Open the isolated database directly. Later changes
+  in the original database do not trigger another import.
+- **Empty profile.** Initialize isolated storage without a prompt.
+- **Eligible baseline.** Show the upgrade offer before copying data.
+  **Create upgraded copy** authorizes the conversion. **Not now** pauses
+  startup without migrating. The user can reconsider or choose an
+  earlier release. Returning to the current app checks again.
+- **Blocked or failed upgrade.** Keep the original available to a
+  compatible release. Report the problem and allow a fresh check on
+  reload. Never treat unreadable data as a new profile.
+
+The [IndexedDB layout](../../../nook-platform/nook-wasm/src/storage/indexed_db.rs)
+includes device records, signed events, encrypted projections, provider
+receipts and the outbox. A YAML file alone cannot reconstruct these stores.
+The startup check is independent of the optional Releases inventory.
 
 ```mermaid
 flowchart LR
     Old["Baseline-targeting release"] --> Source[("Original nook_db")]
     Source -->|"Read five stores"| Migration["Rust migration"]
     Migration -->|"Stage eligible records"| Candidate[("Generation 2")]
-    Candidate -->|"Read back"| Verify["Compare against source"]
+    Candidate -->|"Read back"| Verify["Compare against converted image"]
     Verify -->|"Pass and activate"| Current["Open in isolated-layout release"]
 ```
 
 ### Saving an existing baseline vault
 
 The [projection writer](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#saving-a-projection-in-place)
-requires tagged V2 for baseline and isolated storage. A label edit or
-save preserves signed events and the local key store. Changing the storage layout
-cannot convert an obsolete projection, event or local key store.
+requires tagged V2 for ordinary saves. A label edit preserves signed events
+and the local key store. Only the explicit upgrade can convert the
+[supported baseline records](#preservation-condition).
 
 ### Crossing more than one layout
 
@@ -287,25 +296,32 @@ storage layouts in the example. The current compiled layouts are
 
 ### Preservation condition
 
-Model the source as a finite map from a pair of store name and record key to
-the stored value. Rust preserves each value's storage type, including a text
-list or a byte array. A target passes the preservation check exactly when its
-key set equals the source key set and each corresponding value compares
-equal. An empty value is a present record. Moving a value to another key or
-store changes the map. Reject plaintext search catalogs and malformed
-encrypted buckets. Check the ciphertext fields in each vault projection
-before copying it. Public labels and identifiers can remain readable.
+Rust derives the expected target from the complete source snapshot.
+The conversion supports the following Simple v3.6.0 records.
 
-For a signed event, equality preserves the original encoded event bytes.
-Its event ID, parents, signature, and encrypted payload retain their values.
-Readers apply the event's original schema and signature checks.
-The same equality preserves the wrapped device identity used by the unlock
-path. Passkey availability still depends on the browser and authenticator.
+- **Protected keys.** Convert numeric version 1 at
+  `local_identity_keyring_v1` to a tagged V2 local key store.
+  Wrap each passkey-derived (3) or passkey-wrapped-local (4) record in
+  its V2 envelope. Preserve device and keyring identifiers, passkey
+  parameters, ciphertext and encrypted signing seeds.
+- **Vault projections.** Convert flat YAML with `schema_version: 1` to
+  tagged V2 at the same `vault:<store_id>` key. Preserve the vault
+  identity, label, revision, architecture and encrypted records.
+  Validate each ciphertext field before staging. Public labels and
+  identifiers can remain readable. The projection remains a cache.
+  It cannot supply missing events.
+- **Keyring events.** Verify the flat schema 1 event before encoding it
+  in a V2 envelope. Its V2 provenance is `Unrecorded` because v3.6.0
+  collected no site evidence. Preserve the canonical signed body, event
+  ID and signature. Never infer a site from the migration origin.
+- **Other admitted records.** Preserve each value exactly, including
+  signed schema 3 vault events, the keyring directory and already
+  current records. Preserve recorded provenance on V2 keyring events.
 
-Copy the admitted V2 local key store unchanged. Reject a source containing
-unsupported [payloads](../../../nook-platform/nook-core/.cortex/docs/architecture/vault-schema-versioning.md#supported-inputs).
-A staged generation must identify its source database. Never infer that
-binding from the active layout.
+Read back the staged image. Require exactly the expected store names,
+record keys, storage types and values. A present empty value differs
+from an absent key. Compare the source separately with its original
+snapshot before publishing. Bind the stage to its source database.
 
 ### Publication
 
@@ -313,7 +329,8 @@ binding from the active layout.
    migration. Baseline releases can continue using their database.
 2. Read all five baseline stores in one IndexedDB transaction. Validate
    keyring directory and local key store bindings, supported vault documents, and stored event
-   envelopes. Stage the candidate, seal it, and read it back from storage.
+   envelopes. Apply the supported conversions. Stage the candidate,
+   seal it and read it back from storage.
 3. Compare the sealed candidate with the expected complete image. Record
    its fingerprint so publication identifies the exact candidate checked.
 4. In one baseline write transaction, compare the source rows with the
@@ -361,23 +378,32 @@ replicas remain on their provider.
 
 ### Verification boundary
 
-The transformation preserves the stored inputs to existing readers. Its
-correctness argument assumes the same credentials, readers, and external
-inputs. A readback tests the candidate against the expected map. Equality checks
-scan all copied rows. Publication depends on browser transaction ordering
-and SHA-256 collision resistance. Remote availability
-depends on the provider.
+Readback verifies the converted records without unlocking the vault.
+It cannot establish passkey availability or provider access. Publication
+depends on browser transaction ordering and SHA-256 collision resistance.
+The next unlock still requires the original credentials.
 
 ### Keyring and provider scope
 
-The current build requires `LocalKeyStoreV2` with V2 passkey records. It
-cannot unlock or recover PIN-protected keys, V1 stores or V1 wrapped
-keys inside V2. Opening a database leaves unknown rows in the `vault`
-store untouched. Generation migration rejects a source containing
-such rows and leaves them in place.
+Ordinary unlock requires a tagged V2 store with V2 passkey records.
+The [baseline conversion](#preservation-condition) runs locally in Rust
+without decrypting secrets or changing the passkey. It leaves remote
+data and provider protocols alone. A provider may still hold older
+records that current readers reject.
+
+Keep unsupported data in the original database. Block migration for
+any of the following conditions.
+
+- PIN protection, V1 wrapped keys inside V2 or plaintext signing seeds.
+- A directory that fails current validation, including grants without a
+  recognized key epoch. Each protected key must match a directory entry.
+- Unknown vault rows or unreadable pending operations.
+- Unsupported event schemas, invalid signatures or mismatched identifiers.
+- Plaintext search catalogs or malformed encrypted buckets.
 
 Pending outbox entries also block cutover because two
-writers could deliver the same queued work. Sync those edits first.
+writers could deliver the same queued work. Sync those edits in the
+original release before reopening the current app.
 
 Browser provider credentials live in `nook_auth`. Local-folder grants
 live in `nook_file_sync`. Both are separate origin-scoped databases.
