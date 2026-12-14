@@ -17,7 +17,7 @@ use crate::{
     SecretTypeFilter, SecretValue, StoredRecordPayload, SymmetricKey, VaultCrypto,
     VaultSecretSession,
 };
-use hmac::{Hmac, KeyInit, Mac};
+use hmac::Mac;
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -120,7 +120,7 @@ impl SecretSearchCatalogEntry {
         let Ok(item_json) = serde_json::to_vec(&self.item).map(Zeroizing::new) else {
             return false;
         };
-        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(integrity_key.as_str().as_bytes()) else {
+        let Ok(mut mac) = integrity_key.hmac_sha256() else {
             return false;
         };
         mac.update(SEARCH_CATALOG_INTEGRITY_DOMAIN);
@@ -148,7 +148,9 @@ impl SecretSearchCatalogEntry {
         let item_json = serde_json::to_vec(request.item)
             .map(Zeroizing::new)
             .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(request.integrity_key.as_str().as_bytes())
+        let mut mac = request
+            .integrity_key
+            .hmac_sha256()
             .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
         mac.update(SEARCH_CATALOG_INTEGRITY_DOMAIN);
         mac.update(&request.payload_digest.as_bytes());
