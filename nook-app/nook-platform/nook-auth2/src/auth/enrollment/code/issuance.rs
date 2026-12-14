@@ -9,10 +9,11 @@ use crate::auth::enrollment::{
     EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIssueInput,
     EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviderPayload,
 };
+use crate::wire::EnrollmentEncryption;
 use crate::{EnrollmentError, EnrollmentResult};
 use aes_gcm::{
     Aes256Gcm,
-    aead::{Aead, KeyInit, array::Array},
+    aead::{KeyInit, array::Array},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -130,13 +131,10 @@ impl CheckedEnrollmentIssuance<'_> {
         .derive();
         let cipher = Aes256Gcm::new_from_slice(key.as_slice())
             .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
-        // The payload holds vault DEKs and the invite seed: wipe it once sealed.
-        let plaintext = zeroize::Zeroizing::new(
-            serde_json::to_vec(&inner).map_err(EnrollmentError::Serialize)?,
-        );
-        let ciphertext = cipher
-            .encrypt(&Array(iv), plaintext.as_slice())
-            .map_err(|_| EnrollmentError::WrongPassword)?;
+        let ciphertext = inner.encrypt(EnrollmentEncryption {
+            cipher: &cipher,
+            nonce: &Array(iv),
+        })?;
 
         let label = self.entry_label.trim();
         let envelope = EnrollmentCodeEnvelope {

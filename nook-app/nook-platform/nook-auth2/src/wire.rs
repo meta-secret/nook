@@ -13,16 +13,25 @@ use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod metadata;
+mod sealed_payload;
 pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
     KeyringVaultEventId, Sha256Hex,
 };
+pub(crate) use sealed_payload::EnrollmentEncryption;
+pub use sealed_payload::EpochRecoverySeal;
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;
 
 /// Only dropping the owner wipes the key. A live key must remain valid for cryptography.
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, ZeroizeOnDrop)]
+/// Plaintext serialization belongs exclusively to the encrypted payload encoders.
+///
+/// ```compile_fail,E0277
+/// use nook_auth2::SymmetricKey;
+/// let expose = |key: &SymmetricKey| serde_json::to_string(key);
+/// ```
+#[derive(Clone, PartialEq, Eq, Deserialize, ZeroizeOnDrop)]
 #[serde(try_from = "String")]
 pub struct SymmetricKey(String);
 

@@ -469,7 +469,7 @@ impl InviteSigningSeed {
 }
 
 /// One vault an invite opens: its DEK pair at its current key epoch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct EnrollmentInviteVault {
     pub store_id: crate::StoreId,
     pub key_epoch: crate::KeyringVaultEventId,
@@ -490,7 +490,7 @@ impl EnrollmentInviteVault {
 /// One-time invitation into a keyring, carried inside the passphrase-
 /// encrypted enrollment code. The joiner signs itself into the keyring with
 /// the seed and takes every owned vault's DEK from here, with no approval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct EnrollmentInvite {
     pub invite_id: crate::KeyringInviteId,
     pub signing_seed: InviteSigningSeed,
@@ -623,11 +623,11 @@ pub struct EnrollmentCodeEnvelope {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
-    providers: P,
+pub(crate) struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
+    pub(crate) providers: P,
     #[serde(rename = "identity")]
-    keyring: EnrollmentKeyringTarget,
-    invite: I,
+    pub(crate) keyring: EnrollmentKeyringTarget,
+    pub(crate) invite: I,
 }
 
 impl EnrollmentProvider {
@@ -711,13 +711,12 @@ impl EnrollmentEmail<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        EnrollmentEmail, EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviderPayload,
-        GithubEnrollmentToken, OAuthAccountIdentity, OAuthFileEnrollment,
-        PersonalEnrollmentProvider, SharedEnrollmentProvider, SharedEnrollmentProviderData,
+        EnrollmentEmail, EnrollmentProvider, GithubEnrollmentToken, OAuthAccountIdentity,
+        OAuthFileEnrollment, PersonalEnrollmentProvider, SharedEnrollmentProvider,
+        SharedEnrollmentProviderData,
     };
     use crate::{EnrollmentError, IsoTimestamp, ProviderSecretText};
     use serde_json::json;
-    use std::str;
 
     #[test]
     fn shared_drive_requires_its_provider_preset_and_email_kind() -> anyhow::Result<()> {
@@ -896,50 +895,6 @@ mod tests {
             }
         });
         assert!(serde_json::from_value::<EnrollmentProvider>(blank_token).is_err());
-        Ok(())
-    }
-    #[test]
-    fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
-        let provider = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
-            "joiner@example.com".to_owned(),
-            "shared-folder-abc".to_owned(),
-        ));
-        let payload = EnrollmentProviderPayload {
-            providers: super::EnrollmentProviders::single(provider),
-            keyring: super::EnrollmentKeyringTarget::fixture("Shared keyring"),
-            invite: super::EnrollmentInvite::fixture()?,
-        };
-        let encoded = serde_json::to_vec(&payload)?;
-        let wire = str::from_utf8(&encoded)?;
-        assert!(
-            wire.contains(
-                r#""identity":{"identity_id":"idn_abcdefghijk","label":"Shared keyring"}"#
-            )
-        );
-        let decoded: EnrollmentProviderPayload = serde_json::from_slice(&encoded)?;
-        assert_eq!(decoded.keyring.label, "Shared keyring");
-        match decoded.providers.first().data() {
-            EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
-                storage_target_id,
-                ..
-            }) => assert_eq!(storage_target_id, "shared-folder-abc"),
-            other => anyhow::bail!("expected shared Google Drive grant, got {other:?}"),
-        }
-        let serialized = String::from_utf8(encoded)?;
-        assert!(!serialized.contains("access_token"));
-        assert!(!serialized.contains("refresh_token"));
-
-        let invalid = json!({
-            "providers": [{
-                "onboardingType": "shared-provider-grant",
-                "provider": {
-                    "type": "oauth-file",
-                    "preset": "google-drive",
-                    "access_token": "owner-token"
-                }
-            }]
-        });
-        assert!(serde_json::from_value::<EnrollmentProviderPayload>(invalid).is_err());
         Ok(())
     }
 }
