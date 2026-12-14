@@ -8,6 +8,7 @@ use crate::{
     KeyringProvenanceVersions,
 };
 use nook_app_common::VersionFamily;
+use nook_auth2::KeyringId;
 use serde_json::Value;
 use serde_yaml::{Mapping, Value as Yaml};
 use std::str;
@@ -91,7 +92,48 @@ impl KeyringEventBody {
     }
 }
 
+/// A current record must retain its original storage bytes.
+pub enum KeyringEventMigration {
+    Current,
+    Migrated(Box<KeyringEventV2>),
+}
+
 impl KeyringEventV2 {
+    /// Explicit local upgrade only. Ordinary readers still require the tagged
+    /// envelope. Graph authorization and storage-key checks belong to the caller.
+    pub fn migrate_storage_bytes(
+        bytes: &EventStorageBytes,
+        expected: &KeyringId,
+    ) -> EventResult<KeyringEventMigration> {
+        let mut fields: Mapping = serde_yaml::from_slice(bytes.as_ref())
+            .map_err(|error| EventError::invalid_event_yaml(&error))?;
+        match (fields.get("version"), fields.get("schema_version")) {
+            (Some(_), None) => {
+                Self::parse_storage_bytes(bytes)?.validate_envelope(expected)?;
+                Ok(KeyringEventMigration::Current)
+            }
+            (None, Some(_)) => {
+                // v3.6.0 flattened the signed schema-1 body beside the signature.
+                // The frozen body codec rejects any remaining envelope fields.
+                let signature = fields.remove("signature").ok_or_else(|| {
+                    EventError::ParseStoredEvent("missing keyring signature".to_owned())
+                })?;
+                let event = Self {
+                    body: serde_yaml::from_value(Yaml::Mapping(fields))
+                        .map_err(|error| EventError::invalid_event_yaml(&error))?,
+                    signature: serde_yaml::from_value(signature)
+                        .map_err(|error| EventError::invalid_event_yaml(&error))?,
+                    provenance: KeyringProvenanceVersions::unrecorded(),
+                };
+                event.validate_envelope(expected)?;
+                Ok(KeyringEventMigration::Migrated(Box::new(event)))
+            }
+            (None, None) | (Some(_), Some(_)) => Err(EventError::ParseStoredEvent(
+                "expected a single keyring event revision".to_owned(),
+            )),
+        }
+    }
+
     pub fn parse_storage_bytes(bytes: &EventStorageBytes) -> EventResult<Self> {
         let event = KeyringEventVersions::read_storage(bytes)?.curr();
         event.body.schema_version.require_supported()?;
@@ -117,6 +159,7 @@ mod tests {
         ProvenanceSigning, SigningIdentity,
     };
     use nook_app_common::Versioned;
+    use nook_auth2::IsoTimestamp;
 
     impl Fixture {
         fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<KeyringEvent> {
@@ -173,6 +216,10 @@ mod tests {
         }
         let reversed = serde_yaml::to_string(&record)?.into_bytes().into();
         assert_ne!(written, reversed);
+        assert!(matches!(
+            KeyringEvent::migrate_storage_bytes(&reversed, &fixture.keyring_id)?,
+            KeyringEventMigration::Current
+        ));
         let restored = KeyringEvent::parse_storage_bytes(&reversed)?;
         assert_eq!(restored, with_evidence);
         assert_eq!(restored.validate_envelope(&fixture.keyring_id)?, bare.id()?);
@@ -209,6 +256,75 @@ mod tests {
         );
         let flat = serde_yaml::to_string(&flat)?.into_bytes().into();
         assert!(KeyringEvent::parse_storage_bytes(&flat).is_err());
+
+        let KeyringEventMigration::Migrated(migrated) =
+            KeyringEvent::migrate_storage_bytes(&flat, &fixture.keyring_id)?
+        else {
+            anyhow::bail!("a flat v3.6.0 event must be migrated");
+        };
+        assert_eq!(migrated.serialize_storage_yaml()?, bytes);
+        assert_eq!(migrated.id()?, signed.id()?);
+        assert!(matches!(
+            KeyringEvent::migrate_storage_bytes(&bytes, &fixture.keyring_id)?,
+            KeyringEventMigration::Current
+        ));
+        assert!(KeyringEvent::migrate_storage_bytes(&flat, &KeyringId::generate()?).is_err());
+        Ok(())
+    }
+
+    // Independently signed fixture in the flat v3.6.0 wire format.
+    #[test]
+    fn flat_identity_event_retains_the_original_signed_id() -> anyhow::Result<()> {
+        let bytes = include_bytes!("../../../tests/fixtures/v3.6.0/identity-event.yaml")
+            .to_vec()
+            .into();
+        let keyring = KeyringId::parse("idn_abcdefghijk")?;
+        let KeyringEventMigration::Migrated(event) =
+            KeyringEvent::migrate_storage_bytes(&bytes, &keyring)?
+        else {
+            anyhow::bail!("expected a historical event");
+        };
+        let restored = KeyringEvent::parse_storage_bytes(&event.serialize_storage_yaml()?)?;
+        assert_eq!(restored.provenance(), &KeyringProvenanceV2::Unrecorded);
+        assert_eq!(
+            restored.validate_envelope(&keyring)?,
+            EventId::parse("sha256u:gz8dmegGa32h7CHt_iNCXfr5-eYB52gmnACQMZIK6u0")?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migration_rejects_tampering_and_ambiguous_envelopes() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let mut signed = fixture.signed_genesis()?;
+        let mut fields = serde_yaml::to_value(&signed.body)?;
+        let Some(flat) = fields.as_mapping_mut() else {
+            anyhow::bail!("expected a signed body");
+        };
+        flat.insert(
+            Yaml::from("signature"),
+            serde_yaml::to_value(&signed.signature)?,
+        );
+        flat.insert(Yaml::from("version"), Yaml::from("V2"));
+        let mixed = serde_yaml::to_string(flat)?.into_bytes().into();
+        assert!(KeyringEvent::migrate_storage_bytes(&mixed, &fixture.keyring_id).is_err());
+        assert!(flat.remove("version").is_some());
+        flat.insert(
+            Yaml::from("provenance"),
+            serde_yaml::to_value(&signed.provenance)?,
+        );
+        let mixed = serde_yaml::to_string(flat)?.into_bytes().into();
+        assert!(KeyringEvent::migrate_storage_bytes(&mixed, &fixture.keyring_id).is_err());
+        assert!(flat.remove("provenance").is_some());
+        signed.body.created_at = IsoTimestamp::from_trusted("2026-11-10T00:00:00Z".to_owned());
+        flat.insert(
+            Yaml::from("created_at"),
+            serde_yaml::to_value(&signed.body.created_at)?,
+        );
+        let altered = serde_yaml::to_string(flat)?.into_bytes().into();
+        for bytes in [altered, signed.serialize_storage_yaml()?] {
+            assert!(KeyringEvent::migrate_storage_bytes(&bytes, &fixture.keyring_id).is_err());
+        }
         Ok(())
     }
 

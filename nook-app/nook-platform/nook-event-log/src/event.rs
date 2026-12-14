@@ -571,6 +571,20 @@ mod tests {
         Ok(())
     }
 
+    // Independently signed fixture in the v3.6.0 schema-3 wire format.
+    #[test]
+    fn historical_vault_genesis_requires_no_rewrite() -> anyhow::Result<()> {
+        let bytes = include_bytes!("../tests/fixtures/v3.6.0/vault-event.yaml")
+            .to_vec()
+            .into();
+        let event = VaultEvent::parse_event_storage_bytes(&bytes)?;
+        assert_eq!(
+            event.validate_envelope(&StoreId::parse("store_testtoken11")?)?,
+            EventId::parse("sha256u:MxWoa3c9ytFUOVuu8NMH4UVmASZDDcJdfwov7r-3ASs")?
+        );
+        Ok(())
+    }
+
     #[test]
     fn current_checkpoints_preserve_signed_schema_and_storage_bytes() -> anyhow::Result<()> {
         let signing_key = test_signing_key();

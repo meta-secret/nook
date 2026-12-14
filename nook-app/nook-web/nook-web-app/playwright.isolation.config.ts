@@ -47,7 +47,7 @@ export default defineConfig({
     },
     {
       command:
-        'bun run dev -- --config vite.next-format-test.config.ts --host 127.0.0.1 --port 5176',
+        'bun run dev -- --config vite.baseline-test.config.ts --host 127.0.0.1 --port 5176',
       cwd: '../nook-vault-simple',
       url: 'http://127.0.0.1:5176',
       reuseExistingServer: !process.env.CI,
@@ -60,7 +60,7 @@ export default defineConfig({
       use: { baseURL: 'http://127.0.0.1:5174' },
     },
     {
-      name: 'simple-next-format',
+      name: 'simple-baseline',
       testMatch: '**/vault-migration.spec.ts',
       use: { baseURL: 'http://127.0.0.1:5176' },
     },

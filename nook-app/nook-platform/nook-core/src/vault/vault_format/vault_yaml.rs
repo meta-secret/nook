@@ -1,4 +1,6 @@
 mod device_wrapper;
+mod migration;
+pub use migration::ProjectionMigration;
 
 use super::{VaultName, VaultNameVersions, VaultStoreIdentity, VaultStoreIdentityVersions};
 use crate::errors::{VaultFormatError, VaultFormatResult};

@@ -106,13 +106,11 @@ pub(crate) struct SimpleGeneration;
 
 impl SimpleGeneration {
     pub(crate) const fn native_format() -> nook_core::VaultGenerationFormat {
-        #[cfg(feature = "next-vault-generation")]
-        const NATIVE_FORMAT: nook_core::VaultGenerationFormat =
-            nook_core::VaultGenerationFormat::Isolated;
-        #[cfg(not(feature = "next-vault-generation"))]
-        const NATIVE_FORMAT: nook_core::VaultGenerationFormat =
-            nook_core::VaultGenerationFormat::Baseline;
-        NATIVE_FORMAT
+        if cfg!(feature = "baseline-vault-generation") {
+            VaultGenerationFormat::Baseline
+        } else {
+            VaultGenerationFormat::Isolated
+        }
     }
 
     pub(super) const fn uses_isolated_layout() -> bool {

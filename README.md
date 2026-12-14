@@ -58,11 +58,16 @@ Nook replaces that with device keys and deliberate consent:
   the vault for you.
 - **Open machinery.** The code, protocols, and trade-offs are built in the open.
 
-**Breaking change.** Local unlock requires a passkey with WebAuthn PRF.
-PIN-protected keys, V1 local key stores and V1 wrapped keys inside V2
-stores no longer open. Unknown vault records remain in place and
-[block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
-If these were your only keys, the encrypted vault may be inaccessible.
+**Upgrading Simple Vault.** Open Simple in the browser profile and on
+the site where you used v3.6.0. If your local vault is eligible, close
+tabs running earlier releases before choosing **Create upgraded copy**.
+Choose **Not now** to wait. Simple keeps the original. Local edits do
+not transfer directly between copies. Both copies can still exchange
+changes through a shared sync provider.
+
+Unlock still requires your passkey with WebAuthn PRF. The upgrade cannot
+recover missing credentials or convert PIN-protected keys. Unknown vault
+records [block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
 
 GitHub, Google Drive, iCloud, S3-compatible storage, and local-folder sync are
 available today. Google Drive stores one folder per keyring under

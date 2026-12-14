@@ -1,0 +1,35 @@
+schema_version: 1
+store_id: store_SMypl8K0w9Y
+secrets:
+- id: secret_aaaaaaaaaaa
+  type: api-key
+  data: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCA3TDBoNlByRHlWcldzNTJl
+    cEVyenNRIDE1Ck85R0dXSUVKb1ladmVRWm02Nlo2bTBMZVFHcWtpUm9INThlRzlB
+    MW80K2sKLS0tIEtFQVQzYlZvQ1pqMVdGeW9xTG1pYmZJVllhYXpwRUFMQWE5Mm04
+    aE0wS3cKLEEDGMJH9j3/EHVojXMqhDmvyNedjryYhjjr3XrdQM5HFVcsLMERbBWp
+    QQGYNovv/HVwjnC+Kel3ZfzbyhE1RR+k2hsBzW75Hwqb5luEAVOlaQtwLqiIO06/
+    -----END AGE ENCRYPTED FILE-----
+- id: secret_bbbbbbbbbbb
+  type: api-key
+  data: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCB6MEdCSzdCcjMvYzBYR210
+    SXNCRUhBIDE1ClhuSDhHb3dSdHhTZnVrUmwvR3NtUzNHVWtTWnN3cEpJaDlwUnJ5
+    amFjMVkKLS0tIEZvR2pYWFZlYnVpRXE3a2hGclIxTkFyektKSW1HZDhESU5OckVV
+    QjBTbU0KiD9q690PojKge6AAKVdHheN1sYQQJ7zMsDyRd3QhYYTrzRSwPeGlhwlX
+    WN7umOI1XcTdrQh35BfS5WSBk1UV+5tkIAZuAU9wuqqRKfUjJiITGCK93iR3LIX+
+    pARp7AS64lot2b5rIu/rw18eHdjet9ehX/IW+ClB4Q==
+    -----END AGE ENCRYPTED FILE-----
+- id: secret_ccccccccccc
+  type: api-key
+  data: |
+    -----BEGIN AGE ENCRYPTED FILE-----
+    YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBEK1FOWUxra2c2bVAvdU9T
+    NlY0akVRIDE1CkRUdnJSMVpMbjZMUE1nY2NERElOUWd4blRQYWdLeTJ3a1UwQWpk
+    MkdFUTQKLS0tIHAwVnlzcDJBMTlhNDdlc1JCRjJodGpzOWU1SEZoc0ZBeVAxMUp1
+    aU0wQlEKov4+HItEtw5R3T3VKzmEo0ns9yNAGPXTQjn88XQWWZqgiv3doYKLoUTH
+    FtzbNFq+RcYdH/fpRpta38UwvgP+gF80rO06HGGupivixCMcRsMcrUys/CuDityd
+    qqQGKIY6ag==
+    -----END AGE ENCRYPTED FILE-----

@@ -1,3 +1,4 @@
+import { activeVaultDatabase } from './active-vault-database'
 import type { VaultState } from '../../../nook-web-shared/src/vault-app/lib/vault.svelte'
 import { expect, type Page } from '@playwright/test'
 import { keepVaultIdleLockDisabled } from './device-enrollment'
@@ -69,7 +70,12 @@ export async function addSecret(
   try {
     await expect(row).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   } catch (error) {
-    const debug = await page.evaluate(async (expectedKey) => {
+    const input = {
+      expectedKey: key,
+      databaseName: await activeVaultDatabase(page),
+    }
+    const debug = await page.evaluate(async (args) => {
+      const { expectedKey, databaseName } = args
       const vault = (
         window as Window & {
           __nookVault?: {
@@ -84,7 +90,7 @@ export async function addSecret(
         }
       ).__nookVault
       const idbYaml = await new Promise<string>((resolve) => {
-        const request = indexedDB.open('nook_db')
+        const request = indexedDB.open(databaseName)
         request.onerror = () => resolve(`idb-open-error:${request.error}`)
         request.onsuccess = () => {
           const db = request.result
@@ -124,7 +130,7 @@ export async function addSecret(
         ),
       }
       return debug
-    }, key)
+    }, input)
     throw new Error(
       `Secret row "${key}" did not appear. Debug: ${JSON.stringify(debug)}. Original: ${
         error instanceof Error ? error.message : String(error)

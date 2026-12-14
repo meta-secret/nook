@@ -10,6 +10,7 @@ mod builder;
 mod graph;
 mod projection;
 mod provenance;
+mod provider;
 mod recovery;
 mod wire;
 
@@ -35,11 +36,11 @@ pub use provenance::{
 pub use recovery::{KeyringRecoveryAddition, KeyringRecoveryApproval};
 pub use wire::{
     KeyringControlOperation, KeyringControlOperationV1, KeyringControlOperationVersions,
-    KeyringEvent, KeyringEventBody, KeyringEventSchemaVersion, KeyringEventV2,
-    KeyringEventVersions, KeyringInvite, KeyringInviteProof, KeyringMemberKeys, KeyringMountTarget,
-    KeyringMountTargetV1, KeyringMountTargetVersions, KeyringProviderMount, KeyringVaultDekGrant,
-    MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberVaultDek,
-    ProviderMountId, S3MountTarget,
+    KeyringEvent, KeyringEventBody, KeyringEventMigration, KeyringEventSchemaVersion,
+    KeyringEventV2, KeyringEventVersions, KeyringInvite, KeyringInviteProof, KeyringMemberKeys,
+    KeyringMountTarget, KeyringMountTargetV1, KeyringMountTargetVersions, KeyringProviderMount,
+    KeyringVaultDekGrant, MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName,
+    MemberVaultDek, ProviderMountId, S3MountTarget,
 };
 
 #[cfg(test)]

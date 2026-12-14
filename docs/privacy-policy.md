@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** December 11, 2026
+**Last updated:** December 14, 2026
 
 ## 1. Introduction
 
@@ -34,7 +34,9 @@ when starting the log or registering a vault.
 Nook stores the following information **locally in your browser** using
 IndexedDB and related browser storage.
 
-- **Vault and keyring** (`nook_db`) hold encrypted vault contents and the signed keyring log described above.
+- **Vault and keyring** hold encrypted vault contents and the signed keyring log.
+  Simple uses `nook_simple_generation_2`. When you approve an upgrade,
+  Simple keeps the original copy in `nook_db` on the same site.
 - **Device identity key** lets this browser participate in the vault.
 - **Sync provider settings** (`nook_auth`) include the labels and credentials you save to sync encrypted replicas, such as a GitHub personal access token or Google OAuth access token.
 - **Preferences** include your language and theme.

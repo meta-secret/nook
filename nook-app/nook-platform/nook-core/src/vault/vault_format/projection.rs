@@ -39,7 +39,7 @@ impl StoredVaultYamlVersions {
 
     // Serde also accepts structs as sequences and enum tags as ordinals.
     // A projection has named fields throughout. Only row sections are lists.
-    fn named_fields(fields: &Mapping) -> bool {
+    pub(super) fn named_fields(fields: &Mapping) -> bool {
         fields
             .iter()
             .all(|(key, value)| match (key.as_str(), value) {

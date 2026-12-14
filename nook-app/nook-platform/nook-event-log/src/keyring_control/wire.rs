@@ -7,6 +7,8 @@
 
 mod storage;
 
+pub use storage::KeyringEventMigration;
+
 use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};

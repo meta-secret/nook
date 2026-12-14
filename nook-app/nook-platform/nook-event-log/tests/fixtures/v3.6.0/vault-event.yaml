@@ -1,0 +1,12 @@
+schema_version: 3
+store_id: store_testtoken11
+actor_id: key_dab29879230ed43a8f6eefeaba4f2fadccbb66c65b9f4e9e5acb2792ee9cc29a
+actor_signing_public_key: 05e31e2d6c47a150c43433f7d447d439332d6f00e2b179b91fbafcb6fe11653f
+created_at: 2026-10-12T00:00:00Z
+parents: []
+key_epoch: sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo
+operations:
+  - type: vault-imported
+    source_content_hash: deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+    secrets: []
+signature: ed25519:25f3a1dbfc4f8a437a8980aa11ce431151b5e7590c943693ab1d979c59c2178911dbc1a0fd11c501c320045118543ca52f085db51e5a8029dd1f0d8202ddac0b

@@ -1,13 +1,9 @@
-//! Browser generation 1 → 2 moves the five vault stores into an isolated
-//! namespace. The transformation never serializes, decrypts or re-signs rows.
-//!
-//! For every admitted source, staging sees the very same immutable
-//! map. Its domain, value types and values are identical by construction.
-//! The adapter copies these rows into the new namespace and compares a
-//! complete reread, covering signing inputs, wrapped keys, and rollback floors.
-//! This argument concerns the transformation; the storage adapter separately
-//! checks the staged image and guards publication against a changed source.
+//! Browser generation 1 → 2 stages an isolated copy. Historical envelopes are
+//! converted without unlocking keys. Current rows retain their exact bytes.
+//! The adapter rereads the candidate and guards publication against changes
+//! to the independently retained source.
 
+mod baseline;
 mod fingerprint;
 mod local_key_store;
 mod migration;
@@ -374,7 +370,7 @@ impl VaultGenerationImage {
             .map(|(key, value)| (key.as_str(), value))
     }
 
-    pub fn validate_migration(&self) -> Result<(), VaultGenerationMigrationError> {
+    fn validate_layout(&self) -> Result<(), VaultGenerationMigrationError> {
         let vault = self
             .stores
             .get(&VaultGenerationStore::Vault)
@@ -394,6 +390,15 @@ impl VaultGenerationImage {
                 }
             }
         }
+        Ok(())
+    }
+
+    pub fn validate_migration(&self) -> Result<(), VaultGenerationMigrationError> {
+        self.validate_layout()?;
+        let vault = self
+            .stores
+            .get(&VaultGenerationStore::Vault)
+            .ok_or(VaultGenerationMigrationError::MissingStore)?;
         Self::validate_keyring(vault)?;
         for (key, value) in vault {
             if (key == "device_access_profile" || key.starts_with("device_access_profile:"))
@@ -455,8 +460,11 @@ impl VaultGenerationImage {
     ) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
         if let Some(key) = key.strip_prefix("event:") {
-            let (store, id) = key.split_once(':').ok_or(invalid)?;
-            let store = StoreId::parse(store).map_err(|_| invalid)?;
+            let (scope, id) = key.split_once(':').ok_or(invalid)?;
+            let store = StoreId::parse(scope).map_err(|_| invalid)?;
+            if store.as_str() != scope {
+                return Err(invalid);
+            }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = VaultEvent::parse_event_storage_bytes(&bytes).map_err(|_| invalid)?;
             event.validate_encrypted_payloads().map_err(|_| invalid)?;
@@ -469,8 +477,11 @@ impl VaultGenerationImage {
                 return Err(invalid);
             }
         } else if let Some(key) = key.strip_prefix("identity_event:") {
-            let (keyring, id) = key.split_once(':').ok_or(invalid)?;
-            let keyring = KeyringId::parse(keyring).map_err(|_| invalid)?;
+            let (scope, id) = key.split_once(':').ok_or(invalid)?;
+            let keyring = KeyringId::parse(scope).map_err(|_| invalid)?;
+            if keyring.as_str() != scope {
+                return Err(invalid);
+            }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
             let event = KeyringEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
             event.validate_encrypted_payloads().map_err(|_| invalid)?;

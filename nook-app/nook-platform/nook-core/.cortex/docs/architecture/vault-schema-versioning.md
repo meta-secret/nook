@@ -58,13 +58,16 @@ vault save counter distinct from this value.
 
 ## Supported inputs
 
-Ship only current Nook payloads. An active type can still be V1.
-Retain historical descriptors as evidence without compiling retired
-readers, writers or conversion steps. Reject unsupported inputs before
-writing. Never guess their shape, supply missing required values, try
-a retired decoder or delete data to make a read succeed. A browser
-generation change can move eligible current records between layouts.
-It cannot upgrade unsupported payloads.
+Ordinary local reads, saves and outgoing replication use current formats.
+An active type can still be V1. Reject unsupported data without guessing
+its shape, deleting it or trying another reader after a decoding failure.
+
+The [Simple baseline upgrade](../../../../../.cortex/docs/spec/simple-vault-migration.md#preservation-condition)
+has a separate input contract. It can convert the v3.6.0 projection,
+passkey store and keyring event into existing V2 formats. The target
+uses the existing isolated layout. Validate its records with current
+readers. [Provider reads](#reading-a-keyring-event) also support the
+historical keyring event. Neither path adds a writer variant.
 
 The static review used the 975 Rust sources tracked at `2de8c706c`,
 including platform, preflight, tools, tests and fuzz targets.
@@ -240,20 +243,19 @@ Validate it and serialize `LocalKeyStoreVersions::from(key_store)`
 directly, moving the store without cloning it. Verify the stored text
 matches the write exactly. Keep JSON out of the public domain API.
 
-IndexedDB and [generation migration](../../../src/vault/vault_generation.rs)
-share `VaultGenerationValue::read_key_store()`. It deserializes tagged JSON
-directly into `LocalKeyStoreVersions`, then calls `.curr()` and
-`.validate()` before use.
-Generation migration also checks directory bindings and copies the
-original local key store bytes unchanged.
+The ordinary IndexedDB reader deserializes tagged JSON directly into
+`LocalKeyStoreVersions`. It calls `.curr()` and `.validate()` before use.
+[Generation migration](../../../src/vault/vault_generation.rs) checks
+directory bindings and copies an admitted V2 store unchanged.
 
 Serde can accept positional arrays and numeric variant indices.
 Keep checks for named objects and text tags private to storage.
 Never dispatch through dynamic JSON maps or a custom family deserializer.
 The physical key `local_identity_keyring_v1` stays unchanged. Require
 `"V2"` on the root and on each `data.entries[].wrappedAppKey`. Reject
-numeric headers, V1 tags and unsupported protection methods. Neither
-family has a V1 reader or upgrade path. The passkey protection record
+numeric headers, V1 tags and unsupported protection methods in current
+storage. Only the [baseline upgrade](#supported-inputs) accepts a numeric
+version 1 source store. The passkey protection record
 versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
 
 ### Reading a keyring event
@@ -261,8 +263,13 @@ versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs
 The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
 requires tagged V2 events and V2 provenance. A recorded relying party ID
 uses `CreationRpIdVersions::V1`. Verify the canonical body signature
-and the separate signature on recorded evidence. Reject a flat event or
-missing evidence instead of inventing an `Unrecorded` value.
+and the separate signature on recorded evidence. Reject missing
+provenance in a V2 envelope even during migration.
+
+The [baseline upgrade](#supported-inputs) and
+[provider reads](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
+can convert a verified flat v3.6.0 keyring event. Both paths preserve
+the original signed body and event ID. Local writes use V2.
 
 ### Adding a version to a nested enum
 
@@ -396,7 +403,7 @@ order, product tag, package version or manifest envelope version.
 
 ### Saving a projection in place
 
-The baseline and isolated layouts both require tagged V2 projections.
+Current writers require tagged V2 projections on both layouts.
 A save or label edit uses the same V2 writer. Reject an unsupported
 destination or mismatched `store_id`. A projection rewrite leaves the
 signed events and local key store untouched.

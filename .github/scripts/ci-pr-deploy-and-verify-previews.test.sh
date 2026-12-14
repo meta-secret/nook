@@ -109,9 +109,14 @@ case "$url" in
     status=404
     ;;
 esac
-if [ "$NOOK_TEST_STALE_SITE" = 1 ] && [[ "$url" == https://*.nokey-sh.pages.dev/ ]]; then
-  body='<title>Stale preview alias</title>'
-fi
+case "$NOOK_TEST_PREVIEW_FAULT:$url" in
+  stale:https://*.nokey-sh.pages.dev/)
+    body='<title>Stale preview alias</title>' ;;
+  isolation:https://*.nokey-simple.pages.dev/)
+    response_headers=$'content-security-policy: private-fixture-value\r\n' ;;
+  isolation:https://*.nokey-sentinel.pages.dev/extension-connect)
+    status=200 ;;
+esac
 
 if [ -n "$output" ]; then
   printf '%s' "$body" > "$output"
@@ -184,7 +189,7 @@ run_preview_fixture() {
     NOOK_TEST_HELPER_CALLS="$helper_calls" \
     NOOK_TEST_TASK_CALLS="$task_calls" \
     NOOK_TEST_VERIFICATION_CALLS="$verification_calls" \
-    NOOK_TEST_STALE_SITE="$1" \
+    NOOK_TEST_PREVIEW_FAULT="$1" \
     NOOK_TEST_SITE_REQUESTS="$site_requests" \
     NOOK_HOST_PAGES_DEPLOY=1 \
     NOOK_WRANGLER_BIN="$fixture_root/wrangler" \
@@ -196,14 +201,32 @@ run_preview_fixture() {
     GITHUB_OUTPUT="$github_output" \
     "$real_bash" "$script" 2>&1
 }
-if output="$(run_preview_fixture 1)"; then
+if output="$(run_preview_fixture stale)"; then
   echo 'Stale alias unexpectedly passed' >&2
   exit 1
 fi
 grep -Fq 'Isolated Pages aliases failed verification' <<< "$output"
+grep -Fxq '::error::Preview check failed: site.title' <<< "$output"
+grep -Fxq '::error::Preview check failed: site.simple-url' <<< "$output"
+grep -Fxq '::error::Preview check failed: site.sentinel-url' <<< "$output"
+if grep -Fq 'Stale preview alias' <<< "$output"; then
+  echo 'Preview check printed the response body' >&2
+  exit 1
+fi
 test "$(wc -l < "$site_requests")" -eq 1
 test ! -s "$verification_calls"
-if ! output="$(run_preview_fixture 0)"; then
+if output="$(run_preview_fixture isolation)"; then
+  echo 'Broken isolation unexpectedly passed' >&2
+  exit 1
+fi
+grep -Fxq '::error::Preview check failed: simple.nosniff' <<< "$output"
+grep -Fxq '::error::Preview check failed: sentinel.extension-connect.status-404' <<< "$output"
+if grep -Fq 'private-fixture-value' <<< "$output"; then
+  echo 'Preview check printed a response header' >&2
+  exit 1
+fi
+test ! -s "$verification_calls"
+if ! output="$(run_preview_fixture healthy)"; then
   printf '%s\n' "$output" >&2
   echo 'preview deploy extension contract test: deployment unexpectedly failed' >&2
   exit 1
