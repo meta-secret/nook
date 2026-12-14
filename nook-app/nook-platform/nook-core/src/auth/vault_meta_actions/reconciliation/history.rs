@@ -27,16 +27,10 @@ impl<'a> SignedHistory<'a> {
         let [head] = heads.as_slice() else {
             return Err(Self::invalid());
         };
-        let complete = head == request.checkpoint
-            && graph.pending_events().is_empty()
-            && graph.quarantined().is_empty();
-        let true = complete else {
+        let true = head == request.checkpoint else {
             return Err(Self::invalid());
         };
-        // EventGraph admits signed envelopes. Validate the entire set, including
-        // parent closure and security triggers, before trusting any projection.
-        let ids = graph.events().map(|(id, _)| id.clone()).collect();
-        graph.validate_manifest(&ids).map_err(|_| Self::invalid())?;
+        let previous_epoch = Self::verify_epochs(graph, request.key_epoch)?;
         let projection =
             VaultProjection::for_store(graph, request.store_id).map_err(|_| Self::invalid())?;
         match (&projection.epoch, projection.integrity()) {
@@ -44,7 +38,6 @@ impl<'a> SignedHistory<'a> {
                 if epoch == request.key_epoch => {}
             _ => return Err(Self::invalid()),
         }
-        let previous_epoch = Self::verify_epochs(graph, request.key_epoch)?;
         let recorded = graph
             .events()
             .map(|(id, _)| Ok((KeyringVaultEventId::try_from(id)?, id)))
@@ -75,10 +68,18 @@ impl<'a> SignedHistory<'a> {
     /// The initial epoch is a signed genesis field, not necessarily an event
     /// ID in the graph. Only a real security checkpoint can advance it. A
     /// merge inherits the newest epoch actually committed by its parents.
-    fn verify_epochs(
+    pub(super) fn verify_epochs(
         graph: &'a EventGraph,
         expected: &EventId,
     ) -> MultiDeviceResult<Option<&'a EventId>> {
+        let complete = graph.pending_events().is_empty() && graph.quarantined().is_empty();
+        let true = complete else {
+            return Err(Self::invalid());
+        };
+        // EventGraph admits signed envelopes. Validate the entire set, including
+        // parent closure and security triggers, before trusting any projection.
+        let ids = graph.events().map(|(id, _)| id.clone()).collect();
+        graph.validate_manifest(&ids).map_err(|_| Self::invalid())?;
         let order = graph.topological_order().map_err(|_| Self::invalid())?;
         let Some(root) = order.first() else {
             return Err(Self::invalid());

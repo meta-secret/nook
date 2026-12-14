@@ -20,6 +20,12 @@ pub struct VerifiedVaultReconciliation<'a> {
 }
 
 impl<'a> VerifiedVaultReconciliation<'a> {
+    /// Check the signing epoch before merging heads or starting a rotation.
+    /// Callers must independently authorize the signer against this graph.
+    pub fn validate_signing_epoch(graph: &EventGraph, expected: &EventId) -> MultiDeviceResult<()> {
+        SignedHistory::verify_epochs(graph, expected).map(|_| ())
+    }
+
     pub fn verify(
         request: VaultReconciliationRequest<'a>,
     ) -> MultiDeviceResult<VaultReconciliation<'a>> {
@@ -121,6 +127,43 @@ impl ApprovedMember {
         tuple
             .signing_actor()
             .map_err(|_| MultiDeviceError::InvalidMemberId)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod signing_tests {
+    use super::super::fixtures::SignedVault;
+    use super::VerifiedVaultReconciliation;
+    use crate::EventInsertStatus;
+
+    #[test]
+    fn signing_tracks_genesis_and_each_committed_rotation() -> anyhow::Result<()> {
+        let mut vault = SignedVault::new()?;
+        let validate = VerifiedVaultReconciliation::validate_signing_epoch;
+        validate(&vault.graph, &vault.key_epoch)?;
+        assert!(validate(&vault.graph, &vault.checkpoint).is_err());
+        for _ in 0..2 {
+            let stale = vault.key_epoch.clone();
+            vault.rotate()?;
+            vault.advance_checkpoint()?;
+            assert!(validate(&vault.graph, &stale).is_err());
+            validate(&vault.graph, &vault.key_epoch)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_neutral_concurrent_head_cannot_restore_a_stale_signing_epoch() -> anyhow::Result<()> {
+        let mut vault = SignedVault::new()?;
+        let stale = vault.key_epoch.clone();
+        let neutral = vault.sign(vault.graph.heads(), vec![])?;
+        vault.rotate()?;
+        assert_eq!(vault.insert(neutral)?, EventInsertStatus::Applied);
+        assert_eq!(vault.graph.heads().len(), 2);
+        let validate = VerifiedVaultReconciliation::validate_signing_epoch;
+        assert!(validate(&vault.graph, &stale).is_err());
+        validate(&vault.graph, &vault.key_epoch)?;
         Ok(())
     }
 }
