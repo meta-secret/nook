@@ -229,7 +229,7 @@ impl NookVaultManager {
                     }
                     _ => return Err(MultiDeviceError::KeyringEnrollmentRequired.into()),
                 };
-                self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+                self.apply_vault_keys(keys)?;
                 self.apply_loaded_event_projection(graph)?;
                 self.application
                     .validate_session_access(self.vault.architecture.vault_type)?;
@@ -239,21 +239,21 @@ impl NookVaultManager {
                 if self_enroll && self.vault.meta.joins.contains_key(device.app_key.app_id()) {
                     return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
                 }
-        let page = NookSecretPage::from_core(self.query_secret_page(
-            "",
-            SecretTypeFilter::All,
-            0,
-            page_limit,
-        )?)?;
-                Ok((projection, self_enroll.then_some(keys), page))
+                let page = NookSecretPage::from_core(self.query_secret_page(
+                    "",
+                    SecretTypeFilter::All,
+                    0,
+                    page_limit,
+                )?)?;
+                Ok((projection, self_enroll, page))
             })
             .await?;
         self.event_log.heads = heads;
         self.activate_event_log_mode().await?;
         self.persist_projected_key_epoch(&projection).await?;
-        if let Some(keys) = self_enroll {
+        if self_enroll {
             let records = self.vault.meta.to_stored_records();
-            self.persist_self_enrolled_membership(&records, device.app_key, &keys)
+            self.persist_self_enrolled_membership(&records, device.app_key)
                 .await?;
         }
         self.persist_projection_cache().await?;

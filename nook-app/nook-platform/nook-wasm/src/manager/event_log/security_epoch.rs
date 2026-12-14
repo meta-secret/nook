@@ -15,8 +15,7 @@ use nook_core::{
     EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash, ProjectionEpoch,
     StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection, VaultMetaRecordRewrap,
 };
-use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, Zeroizing};
+use serde::Deserialize;
 
 enum EpochPublication {
     Unpublished,
@@ -74,23 +73,35 @@ impl SecurityEpochRotationFailure {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SecurityEpochRecoveryPlan {
-    new_secrets_key: String,
-    new_members_key: String,
+    new_secrets_key: SymmetricKey,
+    new_members_key: SymmetricKey,
     trigger_event_yaml: String,
     checkpoint_event_yaml: String,
 }
 
-impl Drop for SecurityEpochRecoveryPlan {
-    fn drop(&mut self) {
-        self.new_secrets_key.zeroize();
-        self.new_members_key.zeroize();
-    }
-}
-
 impl SecurityEpochRecoveryPlan {
+    fn seal_for(
+        &self,
+        identity: &nook_core::AppKey,
+    ) -> Result<nook_core::AgeArmoredCiphertext, NookError> {
+        nook_auth2::EpochRecoverySeal {
+            new_secrets_key: &self.new_secrets_key,
+            new_members_key: &self.new_members_key,
+            trigger_event_yaml: &self.trigger_event_yaml,
+            checkpoint_event_yaml: &self.checkpoint_event_yaml,
+        }
+        .seal_for(identity)
+        .map_err(|error| match error {
+            nook_core::MultiDeviceError::AuthEnvelopesSerialize(source) => {
+                NookError::Serialization(source.to_string())
+            }
+            other => NookError::from(other),
+        })
+    }
+
     fn built_event_from_yaml(yaml: &str) -> Result<BuiltVaultEvent, NookError> {
         let bytes = yaml.as_bytes().to_vec();
         let storage_bytes = nook_core::EventStorageBytes::from(bytes.clone());
@@ -122,20 +133,23 @@ impl NookVaultManager {
         previous_key_epoch: nook_core::KeyringVaultEventId,
         previous_checkpoint: nook_core::KeyringVaultEventId,
     ) -> Result<PreparedEpochRotation, NookError> {
-        let old_secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let old_members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
         let user_records = nook_core::VaultRecordView::new(&records_snapshot).user_records()?;
         let (new_keys, secrets) =
-            VaultKeyRotation::new(&user_records, &old_secrets_key).rotate()?;
-        let members_checkpoint_hash =
-            MembersCheckpointHash::new(&records_snapshot, &old_members_key, &new_keys.members_key)
-                .compute()?;
+            VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
+        let members_checkpoint_hash = MembersCheckpointHash::new(
+            &records_snapshot,
+            &old_keys.members_key,
+            &new_keys.members_key,
+        )
+        .compute()?;
         let rotated_meta_records =
-            VaultMetaRecordRewrap::new(&records_snapshot, &old_members_key, &new_keys).rewrap()?;
+            VaultMetaRecordRewrap::new(&records_snapshot, &old_keys.members_key, &new_keys)
+                .rewrap()?;
         let vault_name = nook_core::VaultNameEpochReencryption::new(
             &self.vault.projected_name,
-            &old_secrets_key,
+            &old_keys.secrets_key,
             &new_keys.secrets_key,
         )
         .reencrypt()?;
@@ -202,17 +216,12 @@ impl NookVaultManager {
         let checkpoint_event_yaml = String::from_utf8(checkpoint_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let plan = SecurityEpochRecoveryPlan {
-            new_secrets_key: prepared.new_keys.secrets_key.as_str().to_owned(),
-            new_members_key: prepared.new_keys.members_key.as_str().to_owned(),
+            new_secrets_key: prepared.new_keys.secrets_key,
+            new_members_key: prepared.new_keys.members_key,
             trigger_event_yaml,
             checkpoint_event_yaml,
         };
-        let plan_json = Zeroizing::new(
-            serde_json::to_string(&plan)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        );
-        let identity = self.device_identity()?;
-        let plan_envelope = identity.seal_utf8(&plan_json)?;
+        let plan_envelope = plan.seal_for(&self.device_identity()?)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         KeyringReconciliationStore::new(&store_id)
             .mark(ReconciliationIntent {
@@ -352,10 +361,10 @@ impl CommittedSecurityEpochExecution {
         .await?;
 
         let new_keys = nook_core::VaultKeys {
-            secrets_key: SymmetricKey::parse(&plan.new_secrets_key)?,
-            members_key: SymmetricKey::parse(&plan.new_members_key)?,
+            secrets_key: plan.new_secrets_key,
+            members_key: plan.new_members_key,
         };
-        manager.apply_vault_keys(new_keys.secrets_key.as_str(), new_keys.members_key.as_str())?;
+        manager.apply_vault_keys(new_keys)?;
         manager.apply_event_projection_to_session().await?;
         manager
             .queue_event_outbox_for_current_provider(&checkpoint_id, &checkpoint_event.bytes)
@@ -394,6 +403,7 @@ impl NookVaultManager {
         let plan_json = identity.open_utf8(&plan_envelope)?;
         let plan: SecurityEpochRecoveryPlan = serde_json::from_str(plan_json.as_str())
             .map_err(|error| NookError::Serialization(error.to_string()))?;
+        drop(plan_json);
         self.execute_security_epoch_recovery_plan(plan, &plan_envelope, persisted_key_epoch)
             .await
             .map_err(SecurityEpochRotationFailure::into_error)?;
@@ -464,8 +474,8 @@ mod tests {
             )?;
             let yaml = String::from_utf8(VaultEvent::serialize_event_storage_yaml(&event)?.into())?;
             Ok(Self {
-                new_secrets_key: String::new(),
-                new_members_key: String::new(),
+                new_secrets_key: SymmetricKey::generate()?,
+                new_members_key: SymmetricKey::generate()?,
                 trigger_event_yaml: yaml.clone(),
                 checkpoint_event_yaml: yaml,
             })
@@ -672,11 +682,10 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn committed_epoch_failure_resets_the_live_session() {
+    fn committed_epoch_failure_resets_the_live_session() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_committed_epoch_failure".to_owned();
-        manager.vault.secrets_key = "old-secrets-key".to_owned().into();
-        manager.vault.members_key = "old-members-key".to_owned().into();
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         manager.event_log.key_epoch = "old-key-epoch".to_owned();
 
         let failure = manager.fail_closed_after_committed_security_epoch(NookError::Database(
@@ -688,9 +697,9 @@ mod tests {
             SecurityEpochRotationFailure::AfterCommit(_)
         ));
         assert!(manager.vault.store_id.is_empty());
-        assert!(manager.vault.secrets_key.is_empty());
-        assert!(manager.vault.members_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_err());
         assert!(manager.event_log.key_epoch.is_empty());
+        Ok(())
     }
 
     #[wasm_bindgen_test]

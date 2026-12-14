@@ -8,9 +8,7 @@ use super::session::SessionCatalogAvailability;
 use super::{NookError, NookVaultManager, SearchCatalogRestore, SearchCatalogState};
 use crate::storage::indexed_db::SecretSearchBucketMutation;
 use crate::{NookDatabase, SaveSecretSearchCatalogBucketsRequest};
-use nook_core::{
-    AgeArmoredCiphertext, SearchCatalogBucketPayload, SecretSearchCatalog, SymmetricKey,
-};
+use nook_core::{AgeArmoredCiphertext, SearchCatalogBucketPayload, SecretSearchCatalog};
 use secrecy::ExposeSecret;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -117,9 +115,8 @@ impl NookVaultManager {
             self.vault.catalog_availability(),
             SessionCatalogAvailability::Restore
         ) {
-            self.vault.crypto.get()?;
-            let vault_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-            let crypto = nook_core::VaultCrypto::for_search_catalog(&vault_key)?;
+            let vault_key = &self.vault.crypto.keys()?.secrets_key;
+            let crypto = nook_core::VaultCrypto::for_search_catalog(vault_key)?;
             let restored = SearchCatalogRestore::load(&store_id, &crypto).await;
             self.vault.search_catalog = match restored {
                 SearchCatalogRestore::Restored(catalog) => SearchCatalogState::Ready(catalog),
@@ -133,11 +130,11 @@ impl NookVaultManager {
 
         if self.vault.search_catalog_dirty {
             let crypto = self.vault.crypto.get()?;
-            let integrity_key = SymmetricKey::parse(&self.vault.secrets_key)?;
+            let integrity_key = &self.vault.crypto.keys()?.secrets_key;
             let outcome = self.vault.search_catalog.get_mut()?.reconcile(
                 &self.vault.meta.secrets,
                 crypto,
-                &integrity_key,
+                integrity_key,
             )?;
             self.vault.search_catalog_dirty = false;
             for bucket in outcome.changed_buckets() {
@@ -181,7 +178,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::manager::VaultCryptoState;
-    use nook_core::VaultCrypto;
+    use nook_core::{SymmetricKey, VaultCrypto};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct CatalogFixture {
@@ -320,8 +317,7 @@ mod tests {
         let keys = nook_core::VaultKeys::generate()?;
         let store_id = nook_core::StoreId::generate()?;
         manager.vault.store_id = store_id.to_string();
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
-        manager.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&keys.secrets_key)?);
+        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
             store_id: store_id.as_str(),
             writes: &[SecretSearchBucketMutation::Write {

@@ -132,7 +132,7 @@ mod wasm_tests {
                 note: "not an authenticator".to_owned(),
             }),
         )?;
-        manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
 
         let all = manager.list_authenticator_accounts("")?;
         assert_eq!(all.len(), 2);
@@ -172,7 +172,7 @@ mod wasm_tests {
                 note: "not a totp".to_owned(),
             }),
         )?;
-        manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
 
         let AuthenticatorFill::Ready(code) = manager.authenticator_code_for_fill(
             "secret_SMypl8K0w9a",

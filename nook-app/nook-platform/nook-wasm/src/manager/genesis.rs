@@ -9,7 +9,7 @@ use crate::storage::keyring::StoredKeyring;
 use nook_core::{
     GenesisMembersRecordsRequest, Keyring, KeyringVaultGenesisRecordsRequest, VaultMember,
 };
-use nook_core::{SymmetricKey, VaultMetaState, VaultType};
+use nook_core::{VaultMetaState, VaultType};
 
 impl NookVaultManager {
     /// Create vault keys through a first-class Keyring (fail closed without members).
@@ -44,21 +44,21 @@ impl NookVaultManager {
                 "Pending genesis keyring no longer exists.".to_owned(),
             )),
         }?;
-        self.apply_keyring_genesis_vault_keys(&keyring, &keys)?;
+        self.apply_keyring_genesis_vault_keys(&keyring, keys)?;
         Ok(pending)
     }
 
     fn apply_keyring_genesis_vault_keys(
         &mut self,
         keyring: &nook_core::Keyring,
-        keys: &nook_core::VaultKeys,
+        keys: nook_core::VaultKeys,
     ) -> Result<(), NookError> {
         self.prepare_genesis_vault_keys(keys)?;
         if self.vault.architecture.vault_type == VaultType::Simple {
             for record in
                 Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
                     keyring,
-                    keys,
+                    keys: self.vault.crypto.keys()?,
                     enrolled_at: "genesis",
                 })?
             {
@@ -75,15 +75,16 @@ impl NookVaultManager {
         identity: &nook_core::AppKey,
     ) -> Result<(), NookError> {
         let keys = nook_core::VaultKeys::generate()?;
-        self.apply_genesis_vault_keys(identity, &keys)
+        self.apply_genesis_vault_keys(identity, keys)
     }
 
     pub(in crate::manager) fn apply_genesis_vault_keys(
         &mut self,
         identity: &nook_core::AppKey,
-        keys: &nook_core::VaultKeys,
+        keys: nook_core::VaultKeys,
     ) -> Result<(), NookError> {
         self.prepare_genesis_vault_keys(keys)?;
+        let keys = self.vault.crypto.keys()?;
         match self.vault.architecture.vault_type {
             VaultType::Simple => {
                 let genesis = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -104,9 +105,9 @@ impl NookVaultManager {
         Ok(())
     }
 
-    fn prepare_genesis_vault_keys(&mut self, keys: &nook_core::VaultKeys) -> Result<(), NookError> {
+    fn prepare_genesis_vault_keys(&mut self, keys: nook_core::VaultKeys) -> Result<(), NookError> {
         self.vault.meta = VaultMetaState::default();
-        self.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        self.apply_vault_keys(keys)?;
         self.vault.last_synced_content.clear();
         Ok(())
     }
@@ -117,11 +118,10 @@ impl NookVaultManager {
         self.vault.meta.secrets.clear();
         if self.needs_genesis_persist()? {
             let identity = self.device_identity()?;
-            let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-            let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+            let keys = self.vault.crypto.keys()?;
             match self.vault.architecture.vault_type {
                 VaultType::Simple => {
-                    let genesis = identity.auth_record(&secrets_key, &members_key)?;
+                    let genesis = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
                     self.vault.meta.apply_record(&genesis)?;
                 }
                 VaultType::Sentinel => {
@@ -130,7 +130,7 @@ impl NookVaultManager {
             }
             for member in VaultMember::genesis_members_records(GenesisMembersRecordsRequest {
                 identity: &identity,
-                members_key: &members_key,
+                members_key: &keys.members_key,
                 enrolled_at: "genesis",
             })? {
                 self.vault.meta.apply_record(&member)?;

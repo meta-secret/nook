@@ -4,7 +4,7 @@ use super::NookVaultManager;
 use crate::{NookDatabase, NookError, NookSecretHistory};
 use nook_core::{
     EventLookup, ResolveMemberRosterRequest, SecretHistoryLocalSigner, SecretHistoryRequest,
-    SecretId, SymmetricKey, VaultMember, VaultProjection,
+    SecretId, VaultMember, VaultProjection,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -38,10 +38,10 @@ impl NookVaultManager {
             };
             events.push((event_id, event));
         }
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let members_key = &self.vault.crypto.keys()?.members_key;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &self.stored_records_snapshot(),
-            members_key: &members_key,
+            members_key,
         })?;
         let local_signer = match &self.event_log.signing_public_key {
             nook_core::DeviceSigningPublicKey::Unavailable => SecretHistoryLocalSigner::Unavailable,

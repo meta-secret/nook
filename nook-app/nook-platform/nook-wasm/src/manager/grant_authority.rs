@@ -41,7 +41,7 @@ mod tests {
             manager.active_extension_vault_scope()?.decode()?,
             ExtensionActiveVaultScope::NoActiveVault
         );
-        manager.apply_vault_keys(&"a".repeat(64), &"b".repeat(64))?;
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         assert_eq!(
             manager.active_extension_vault_scope()?.decode()?,
             ExtensionActiveVaultScope::Active(ActiveExtensionVault {
@@ -53,7 +53,7 @@ mod tests {
             manager.active_extension_vault_scope()?.decode()?,
             ExtensionActiveVaultScope::NoActiveVault
         );
-        manager.apply_vault_keys(&"a".repeat(64), &"b".repeat(64))?;
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         assert!(manager.active_extension_vault_scope().is_err());
         Ok(())
     }

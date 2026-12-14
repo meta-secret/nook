@@ -7,7 +7,7 @@ use crate::manager::search_catalog::extension_hint::{
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
 use nook_core::{
     AuthEnvelopes, DeviceSigningPublicKey, MemberLabel, SearchCatalogHintAdmitRequest,
-    SearchCatalogHintContext, SignedSearchCatalogHint, SymmetricKey, VaultEvent, VaultEventBody,
+    SearchCatalogHintContext, SignedSearchCatalogHint, VaultEvent, VaultEventBody,
     VaultEventSchemaVersion,
 };
 use tsify::Ts;
@@ -32,9 +32,8 @@ impl CatalogPairingFixture {
             .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
         let device = extension.device_identity()?;
         let signing_key = extension.ensure_signing_identity().await?.public_key();
-        let secrets_key = SymmetricKey::parse(&publisher.vault.secrets_key)?;
-        let members_key = SymmetricKey::parse(&publisher.vault.members_key)?;
-        let auth = device.auth_record(&secrets_key, &members_key)?;
+        let keys = publisher.vault.crypto.keys()?;
+        let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
         let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
         let approval = VaultOperation::JoinApproved {
             device_id: device.app_id().clone(),
@@ -89,7 +88,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .open_extension_passkey_vault_js(
             &fixture.store_id,
             &fixture.device_id,
-            fixture.device_public_key.as_str(),
+            &String::from(fixture.device_public_key.clone()),
             fixture.signing_public_key.as_str(),
         )
         .await
@@ -199,7 +198,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .open_extension_passkey_vault_js(
             &fixture.store_id,
             &fixture.device_id,
-            fixture.device_public_key.as_str(),
+            &String::from(fixture.device_public_key.clone()),
             fixture.signing_public_key.as_str(),
         )
         .await

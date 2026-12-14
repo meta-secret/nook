@@ -60,7 +60,7 @@ mod tests {
     use crate::{NookDatabase, NookReplacementConflict};
     use nook_core::{
         AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId, SecretType,
-        SecretValue, StoreId, SymmetricKey, VaultOperation,
+        SecretValue, StoreId, VaultOperation,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -104,7 +104,7 @@ mod tests {
                 .await
                 .map_err(|_| anyhow::anyhow!("create fixture"))?;
             let offline = Self::login("offline");
-            let key = SymmetricKey::parse(&manager.vault.secrets_key)?;
+            let key = &manager.vault.crypto.keys()?.secrets_key;
             let encrypted = manager
                 .vault
                 .crypto
@@ -116,8 +116,8 @@ mod tests {
                     &right,
                     SecretType::Login,
                     encrypted.as_str(),
-                    offline.identity_fingerprint(&key)?,
-                    offline.fingerprint(&key)?,
+                    offline.identity_fingerprint(key)?,
+                    offline.fingerprint(key)?,
                 ),
             };
             let parents = manager

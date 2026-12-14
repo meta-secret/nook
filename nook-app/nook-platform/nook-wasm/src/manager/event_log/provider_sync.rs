@@ -14,7 +14,7 @@ use crate::storage::remote_event::RemoteEventRead;
 use nook_core::{
     CheckedRemoteEvent, EventLogNamespaceKind, EventStorageBytes, MultiDeviceError,
     ProjectionEpoch, RemoteEventBatch, RemoteEventWrites, RemoteStoreIdentity, StorageMode,
-    StoreId, VaultCrypto, VaultEvent, VaultMetaGraphProjection, VaultType,
+    StoreId, VaultEvent, VaultMetaGraphProjection, VaultType,
 };
 use nook_core::{EventError, LocalEventBytes};
 use std::collections::BTreeSet;
@@ -137,11 +137,11 @@ impl NookVaultManager {
                 return Err(error);
             }
         };
-        let crypto = match VaultCrypto::new(&keys.secrets_key) {
+        let crypto = match VaultCryptoState::unlock(keys) {
             Ok(crypto) => crypto,
             Err(error) => {
                 self.clear_vault_keys();
-                return Err(error.into());
+                return Err(error);
             }
         };
         let next_epoch = key_epoch.as_str().to_owned();
@@ -154,9 +154,7 @@ impl NookVaultManager {
             self.clear_vault_keys();
             return Err(error);
         }
-        self.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
-        self.vault.members_key = keys.members_key.as_str().to_owned().into();
-        self.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        self.vault.crypto = crypto;
         self.event_log.key_epoch = next_epoch;
         Ok(())
     }

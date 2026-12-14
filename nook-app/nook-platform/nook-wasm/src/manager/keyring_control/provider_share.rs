@@ -250,7 +250,7 @@ mod browser_tests {
             manager
                 .add_keyring_member(
                     extension.app_id().to_string(),
-                    extension.public_key().to_string(),
+                    String::from(extension.public_key()),
                     SigningIdentity::generate()?.0.public_key().to_string(),
                     "Nook Extension".to_owned(),
                 )

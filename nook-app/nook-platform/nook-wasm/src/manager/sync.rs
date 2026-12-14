@@ -255,8 +255,7 @@ mod browser_tests {
         );
         assert_eq!(fresh.vault.store_id, held);
         assert!(!fresh.vault.crypto.is_unlocked());
-        assert!(fresh.vault.secrets_key.is_empty());
-        assert!(fresh.vault.members_key.is_empty());
+        assert!(fresh.vault.crypto.keys().is_err());
         fresh.begin_vault_session(other.as_str())?;
         assert!(fresh.restore_active_vault_session(&held).await.is_err());
         assert_eq!(fresh.vault.store_id, other.as_str());
@@ -325,7 +324,7 @@ mod browser_tests {
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
         manager.vault.last_synced_content.clear();
-        manager.vault.members_key = "ab".repeat(32).into();
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
 
         let result = manager
             .sync_vault_from_storage(&tsify::Tsify::into_ts(&StorageConnection::Local)?)

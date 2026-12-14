@@ -18,7 +18,7 @@ use crate::storage::event_store::EventStore;
 use crate::storage::keyring;
 use nook_core::{
     EventLogLocation, EventLogNamespaceKind, IsoTimestamp, MemberLabel, PlacedNamespace, StoreId,
-    SymmetricKey, VaultEvent, VaultEventSchemaVersion, VaultPlacement, VaultType,
+    VaultEvent, VaultEventSchemaVersion, VaultPlacement, VaultType,
 };
 
 use super::{EventId, NookError, NookVaultManager, VaultOperation};
@@ -245,11 +245,7 @@ impl NookVaultManager {
             source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
             secrets: vec![],
         }];
-        if let crate::manager::session::VaultKeyMaterial::Available { secrets, members } =
-            self.vault.key_material()
-        {
-            let secrets_key = SymmetricKey::parse(secrets)?;
-            let members_key = SymmetricKey::parse(members)?;
+        if self.vault.crypto.is_unlocked() {
             match self.vault.architecture.vault_type {
                 VaultType::Simple => {
                     operations.extend(
@@ -257,10 +253,7 @@ impl NookVaultManager {
                             pending,
                             identity: &identity,
                             signing_public_key: &signing_public_key,
-                            keys: &nook_core::VaultKeys {
-                                secrets_key,
-                                members_key,
-                            },
+                            keys: self.vault.crypto.keys()?,
                             created_at,
                         }
                         .operations()
