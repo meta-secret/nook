@@ -19,6 +19,7 @@ Checking which passkey opens a keyring decrypts in memory.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
+  import { isReadonlyArrayNonEmpty } from 'effect/Array'
   import { Button } from '$lib/components/ui/button'
   import { Lock, Plus, RefreshCw } from '@lucide/svelte'
   import type {
@@ -147,15 +148,15 @@ Checking which passkey opens a keyring decrypts in memory.
           kind: ConnectPlanKind.Ready,
           run: onConnect,
         }
-        switch (choices.length) {
-          case 0:
+        switch (true) {
+          case isReadonlyArrayNonEmpty(choices):
+            return { kind: DriveInventoryViewKind.Listed, choices, action }
+          default:
             return {
               kind: DriveInventoryViewKind.Empty,
               root: current.listing.root,
               action,
             }
-          default:
-            return { kind: DriveInventoryViewKind.Listed, choices, action }
         }
       },
       (failure) => ({ kind: DriveInventoryViewKind.ChoicesFailed, failure }),

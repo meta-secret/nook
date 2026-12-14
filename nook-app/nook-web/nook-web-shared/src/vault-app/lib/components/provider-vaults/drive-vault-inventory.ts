@@ -5,6 +5,7 @@ import type {
   ProviderListedKeyring,
   ProviderVaultSummary,
 } from "$app-wasm";
+import type { NonEmptyReadonlyArray } from "effect/Array";
 import type { KeyringChoicesFailure } from "./keyring-plan.svelte";
 
 export enum DriveVaultInventoryKind {
@@ -52,6 +53,7 @@ export type ReadyConnection = {
   readonly kind: ConnectPlanKind.Ready;
   readonly run: () => Promise<void>;
 };
+type ConnectAction = PendingConnection | ReadyConnection;
 
 export enum DriveInventoryViewKind {
   Loading = "loading",
@@ -79,7 +81,7 @@ export type DriveInventoryView =
     }
   | {
       readonly kind: DriveInventoryViewKind.Listed;
-      readonly choices: readonly ProviderKeyringChoice[];
+      readonly choices: NonEmptyReadonlyArray<ProviderKeyringChoice>;
       readonly action: ReadyConnection;
     };
 
@@ -101,7 +103,7 @@ export type ConnectButtonAppearance = {
 };
 
 export type ConnectPlanButton = ConnectButtonAppearance & {
-  readonly action: PendingConnection | ReadyConnection;
+  readonly action: ConnectAction;
 };
 
 /** The vaults a found Nook root holds; none before it is listed. */
