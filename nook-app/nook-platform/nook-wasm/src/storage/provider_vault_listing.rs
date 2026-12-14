@@ -424,6 +424,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
         }
         .events()
         .await?;
+        let events = DirectLog::for_storage(&folder.placed, events)?;
         self.admit_events(DirectLog {
             placed: &folder.placed,
             events: &events,

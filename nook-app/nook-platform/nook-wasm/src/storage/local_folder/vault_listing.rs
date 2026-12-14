@@ -57,7 +57,8 @@ impl ProviderLocation for LocalFolderLocation {
                 Ok(LocalEventWrite {
                     event_id: EventId::parse(&file.event_id)?,
                     bytes: file.content.into_bytes().into(),
-                })
+                }
+                .normalize_provider_copy(placed.location())?)
             })
             .collect()
     }

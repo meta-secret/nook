@@ -280,9 +280,19 @@ impl DriveEventStore<'_> {
         } = request;
         let mut selected = DriveCandidateSelection::NoFiles;
         for bytes in candidates {
-            let Ok(event) = ParsedLogEvent::parse(&bytes, location) else {
-                selected = selected.include(DriveCandidateSelection::Malformed)?;
-                continue;
+            let event = match (ParsedLogEvent::parse_provider(&bytes, location), location) {
+                (Ok(event), _) => event,
+                (Err(nook_core::EventError::ParseStoredEvent(_)), EventLogLocation::Keyring(_))
+                | (Err(_), EventLogLocation::Vault(_)) => {
+                    selected = selected.include(DriveCandidateSelection::Malformed)?;
+                    continue;
+                }
+                // Never discard an invalid signature as an unrelated duplicate.
+                (Err(_), EventLogLocation::Keyring(_)) => {
+                    return Err(
+                        DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged)
+                    );
+                }
             };
             let candidate = match event.id() {
                 Ok(id) if id == *event_id => {

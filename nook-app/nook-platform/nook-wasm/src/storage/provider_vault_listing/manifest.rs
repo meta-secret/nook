@@ -13,6 +13,18 @@ pub(crate) struct DirectLog<'a> {
 }
 
 impl DirectLog<'_> {
+    /// Leave transport downloads and inventory digests intact. Only records
+    /// passed into the current graph and storage readers need conversion.
+    pub(crate) fn for_storage(
+        placed: &PlacedNamespace,
+        events: Vec<LocalEventWrite>,
+    ) -> Result<Vec<LocalEventWrite>, NookError> {
+        events
+            .into_iter()
+            .map(|event| Ok(event.normalize_provider_copy(placed.location())?))
+            .collect()
+    }
+
     /// The listing reader fetches every advertised object before handing it
     /// to us. Verify the actual bytes against their addresses and namespace
     /// before an open, join or recovery flow can use any of those records.
@@ -73,6 +85,13 @@ mod tests {
     use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[derive(serde::Serialize)]
+    struct HistoricalGenesis<'a> {
+        #[serde(flatten)]
+        body: &'a nook_core::KeyringEventBody,
+        signature: &'a nook_core::Ed25519Signature,
+    }
+
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -128,7 +147,20 @@ mod tests {
             .is_err()
         );
         let expected = BTreeSet::from([root.id()?, tip.event_id.clone()]);
-        let events = [tip, stored(root)?];
+        let original = root.serialize_storage_yaml()?;
+        let historical = LocalEventWrite {
+            event_id: root.id()?,
+            bytes: serde_json::to_vec(&HistoricalGenesis {
+                body: &root.body,
+                signature: &root.signature,
+            })?
+            .into(),
+        };
+        let events = DirectLog::for_storage(&namespace, vec![tip, historical])?;
+        let Some(genesis) = events.last() else {
+            anyhow::bail!("missing genesis after provider read");
+        };
+        assert_eq!(genesis.bytes, original);
         assert_eq!(
             DirectLog {
                 placed: &namespace,

@@ -74,6 +74,7 @@ impl S3EventStore<'_> {
             .buffered(Self::READ_CONCURRENCY)
             .try_collect()
             .await?;
+        let events = DirectLog::for_storage(self.placed, events)?;
         DirectLog {
             placed: self.placed,
             events: &events,

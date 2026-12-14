@@ -95,6 +95,7 @@ impl ProviderLocation for ICloudLocation<'_> {
             .buffered(ICloudEventStore::READ_CONCURRENCY)
             .try_collect()
             .await?;
+        let events = DirectLog::for_storage(placed, events)?;
         let verified = DirectLog {
             placed,
             events: &events,

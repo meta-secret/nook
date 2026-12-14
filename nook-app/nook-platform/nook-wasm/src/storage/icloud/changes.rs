@@ -236,8 +236,8 @@ impl ChangedRecord {
         let bytes = content.into_bytes().into();
         let id = match placed.location() {
             EventLogLocation::Keyring(keyring) => {
-                nook_core::KeyringEvent::parse_storage_bytes(&bytes)
-                    .and_then(|event| event.validate_envelope(keyring))
+                nook_core::KeyringEvent::parse_provider_bytes(&bytes, keyring)
+                    .and_then(|event| event.id())
             }
             EventLogLocation::Vault(store) => {
                 nook_core::VaultEvent::parse_remote_event_storage_bytes(&bytes)
