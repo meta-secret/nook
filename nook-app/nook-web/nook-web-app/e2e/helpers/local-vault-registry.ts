@@ -1,4 +1,7 @@
-import { activeVaultDatabase } from './active-vault-database'
+import {
+  activeVaultDatabase,
+  type VaultDatabase,
+} from './active-vault-database'
 import { ok } from 'node:assert/strict'
 import type { Page } from '@playwright/test'
 import { readStringProperty, requireRecord } from './guards'
@@ -13,7 +16,14 @@ export type LocalVaultRegistryEntry = {
 export async function listLocalVaultEntries(
   page: Page,
 ): Promise<LocalVaultRegistryEntry[]> {
-  const database = await activeVaultDatabase(page)
+  return listVaultEntriesInDatabase(page, await activeVaultDatabase(page))
+}
+
+/** Inspect the same database across navigation before the next app mounts. */
+export async function listVaultEntriesInDatabase(
+  page: Page,
+  database: VaultDatabase,
+): Promise<LocalVaultRegistryEntry[]> {
   const vaults = await page.evaluate(async (databaseName) => {
     // Reading before a device joins must not create a vault database.
     const databases = await indexedDB.databases()
