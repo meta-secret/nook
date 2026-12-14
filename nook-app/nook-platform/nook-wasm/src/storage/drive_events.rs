@@ -7,6 +7,7 @@
 )]
 
 mod changes;
+mod listing;
 mod publication;
 use crate::storage::provider_request::ProviderRequestExt;
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
@@ -15,7 +16,6 @@ pub(crate) use publication::DrivePublication;
 use publication::{DriveEventLookup, VerifiedDriveWrite};
 
 use crate::DriveStorageClient;
-use futures_util::{StreamExt, TryStreamExt, stream};
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
 use nook_core::ProviderSecretText;
@@ -25,7 +25,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str;
 
 use super::checked_event_write::{CheckedEventWrite, ParsedLogEvent};
-use super::cloud_floor::CloudFloor;
 use super::drive::wire::{CreatedTime, DrivePageRequest, PageAfter, PageCompletion};
 use super::event_store::EventStore;
 use super::omittable_list::OmittableList;
@@ -313,20 +312,12 @@ impl DriveEventStore<'_> {
         parent.folder_id.as_str()
     }
 
-    /// When Drive created each event file in this namespace: one entry per
-    /// event, read from the listing alone. Duplicate files of one event
-    /// count once.
-    pub(crate) async fn list_drive_event_times(
+    pub(crate) async fn vault_event_listing(
         &self,
-        floor: CloudFloor,
-    ) -> Result<Vec<nook_core::ProviderVaultTime>, NookError> {
-        let mut events = BTreeMap::new();
-        for listed in self.list_drive_events().await? {
-            events.entry(listed.event_id).or_insert(listed.created);
-        }
-        // Metadata can reveal rollback, but only a validated log may advance the floor.
-        floor.check(&events.keys().cloned().collect()).await?;
-        events.values().map(CreatedTime::provider_time).collect()
+    ) -> Result<listing::DriveVaultEventListing, NookError> {
+        Ok(listing::DriveVaultEventListing(
+            self.list_drive_events().await?,
+        ))
     }
 
     async fn list_drive_events(&self) -> Result<Vec<ListedDriveEvent>, NookError> {
@@ -593,18 +584,7 @@ impl EventStore for DriveEventStore<'_> {
     /// One listing and several downloads at once, instead of one name lookup
     /// and one download per event.
     async fn events(&self) -> Result<Vec<LocalEventWrite>, NookError> {
-        let client = Client::new();
-        stream::iter(Self::files_by_event(self.list_drive_events().await?))
-            .map(|(event_id, file_ids)| {
-                self.read_listed_event(ListedEventRead {
-                    client: &client,
-                    event_id,
-                    file_ids,
-                })
-            })
-            .buffered(Self::READ_CONCURRENCY)
-            .try_collect()
-            .await
+        self.vault_event_listing().await?.read(self).await
     }
 }
 

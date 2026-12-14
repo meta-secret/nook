@@ -14,14 +14,14 @@
 
 use nook_core::{
     EventId, EventLogLocation, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace,
-    ProviderVaultObservation, S3Request, S3RequestFailure, StoreId, VaultPlacement,
+    S3Request, S3RequestFailure, StoreId, VaultPlacement,
 };
 
 use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
 };
 use crate::storage::remote_event::RemoteEventRead;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -121,26 +121,20 @@ impl ProviderLocation for S3VaultListing<'_> {
 
     fn observation(
         &self,
-        vault: ListedVault<&S3Namespace>,
-    ) -> impl Future<Output = Result<ProviderVaultObservation, NookError>> {
-        future::ready(
-            vault
-                .namespace
-                .inventory
-                .as_ref()
-                .ok_or_else(|| NookError::S3Request {
-                    request: S3Request::HeadRead,
-                    failure: S3RequestFailure::MalformedResponse,
-                })
-                .map(|inventory| {
-                    CountedVaultNamespace {
-                        keyring: vault.namespace.placed.keyring().clone(),
-                        store_id: vault.store_id,
-                        event_count: inventory.ids.len(),
-                    }
-                    .observation()
-                }),
-        )
+        vault: ListedVault<S3Namespace>,
+    ) -> impl Future<Output = Result<ObservedVault<'_>, NookError>> {
+        let Some(inventory) = &vault.namespace.inventory else {
+            return future::ready(Err(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::MalformedResponse,
+            }));
+        };
+        future::ready(Ok(CountedVaultNamespace {
+            keyring: vault.namespace.placed.keyring().clone(),
+            store_id: vault.store_id,
+            event_count: inventory.ids.len(),
+        }
+        .observation(async move { self.events(&vault.namespace).await })))
     }
 
     async fn events(&self, namespace: &S3Namespace) -> Result<Vec<LocalEventWrite>, NookError> {
@@ -338,14 +332,15 @@ mod browser_tests {
         ];
         routes.extend(published.routes());
         let _stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
-        let observations = S3VaultListing {
+        let listing = S3VaultListing {
             storage: S3Storage {
                 connection: &connection,
             },
-        }
-        .observations()
-        .await
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        };
+        let observations = listing
+            .observations()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
         let [vault] = observations.as_slice() else {
             anyhow::bail!("one vault is listed");
         };
@@ -380,13 +375,12 @@ mod browser_tests {
             listed("manifests%2F", page(&[], &[])),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let observed = S3VaultListing {
+        let listing = S3VaultListing {
             storage: S3Storage {
                 connection: &connection,
             },
-        }
-        .observations()
-        .await;
+        };
+        let observed = listing.observations().await;
         assert!(
             observed
                 .map_err(|error| anyhow::anyhow!("{error}"))?

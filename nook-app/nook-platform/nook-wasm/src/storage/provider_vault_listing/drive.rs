@@ -1,0 +1,188 @@
+//! Bind a Drive vault observation to the exact files used to inspect access.
+use super::{
+    DirectLog, DriveEventStore, DriveVaultListing, ListedNamespaceFolder, ListedVault, NookError,
+    ObservedVault, ProviderVaultObservation,
+};
+
+impl DriveVaultListing<'_> {
+    /// A vault folder, by when Drive created it and each of its event files.
+    pub(super) async fn observe_vault(
+        &self,
+        vault: ListedVault<ListedNamespaceFolder>,
+    ) -> Result<ObservedVault<'_>, NookError> {
+        let ListedVault {
+            store_id,
+            namespace: folder,
+        } = vault;
+        let listing = DriveEventStore {
+            token: self.token,
+            parent: folder.folder.clone(),
+            location: folder.placed.location(),
+        }
+        .vault_event_listing()
+        .await?;
+        let observation = ProviderVaultObservation {
+            store_id,
+            keyring: folder.placed.keyring().clone(),
+            namespace_created: folder.created.provider_time()?,
+            events: listing.times(self.floor(&folder.placed)).await?,
+        };
+        Ok(ObservedVault {
+            observation,
+            read: Box::pin(async move {
+                let store = DriveEventStore {
+                    token: self.token,
+                    parent: folder.folder,
+                    location: folder.placed.location(),
+                };
+                let events = listing.read(&store).await?;
+                self.admit_events(DirectLog {
+                    placed: &folder.placed,
+                    events: &events,
+                })
+                .await?;
+                Ok(events)
+            }),
+        })
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+mod tests {
+    use super::super::{ProviderLocation, VaultInspection};
+    use super::*;
+    use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use nook_core::{
+        AppKey, DriveEventParent, DriveRequest, EventId, InspectedVaults, KeyringId, ListingAppKey,
+        ListingKeyring, ListingLocalKeyring, MemberLabel, PlacedNamespace, ProviderFailure,
+        ProviderFailureCause, ProviderRequest, ProviderSecretText, SigningIdentity, StatusMeaning,
+        StoreId, VaultEvent, VaultEventBody, VaultOperation,
+    };
+    use serde::Serialize;
+    use std::collections::BTreeSet;
+    use std::str;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Serialize)]
+    struct Properties<'a> {
+        event_id: &'a str,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct File<'a> {
+        id: String,
+        name: String,
+        app_properties: Properties<'a>,
+        created_time: &'static str,
+    }
+
+    #[derive(Serialize)]
+    struct Page<'a> {
+        files: [File<'a>; 2],
+    }
+
+    impl<'a> File<'a> {
+        fn new(event: &'a EventId) -> Self {
+            Self {
+                id: format!("copy-{}", event.encoded_digest()),
+                name: format!("{}.yaml", event.encoded_digest()),
+                app_properties: Properties {
+                    event_id: event.as_str(),
+                },
+                created_time: "2026-10-12T00:00:00Z",
+            }
+        }
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    async fn drive_requires_the_observed_signed_tip_only_with_an_app_key() -> anyhow::Result<()> {
+        let token = ProviderSecretText::try_from("fixture".to_owned())?;
+        let listing = DriveVaultListing {
+            token: &token,
+            root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
+        };
+        let genesis = EventFixture::new()?;
+        let app = AppKey::generate()?;
+        let (joiner, _) = SigningIdentity::generate()?;
+        let tip = VaultEvent::sign(
+            VaultEventBody {
+                actor_id: joiner.actor_id()?,
+                actor_signing_public_key: joiner.public_key(),
+                parents: vec![genesis.event_id.clone()],
+                operations: vec![VaultOperation::JoinRequested {
+                    device_id: app.app_id().clone(),
+                    encryption_public_key: app.public_key().clone(),
+                    signing_public_key: joiner.public_key(),
+                    label: MemberLabel::from_trusted(String::new()),
+                }],
+                ..genesis.event.body.clone()
+            },
+            joiner.signing_key(),
+        )?;
+        let tip_id = tip.id()?;
+        let page = Page {
+            files: [File::new(&genesis.event_id), File::new(&tip_id)],
+        };
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok("GET", "observed-vault", &serde_json::to_string(&page)?),
+            FetchRoute::ok(
+                "GET",
+                genesis.event_id.encoded_digest(),
+                str::from_utf8(&genesis.bytes)?,
+            ),
+            FetchRoute::failing("GET", tip_id.encoded_digest(), 404),
+        ])?;
+        let store_id = genesis.event.body.store_id.clone();
+        let placed = PlacedNamespace::vault(KeyringId::generate()?, store_id.clone());
+        let mut observed = listing
+            .observation(ListedVault {
+                store_id,
+                namespace: ListedNamespaceFolder {
+                    placed: placed.clone(),
+                    folder: DriveEventParent::shared_folder_id("observed-vault"),
+                    created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
+                },
+            })
+            .await?;
+        assert_eq!(observed.observation.events.len(), 2);
+        let unchecked = listing
+            .inspect_vaults(VaultInspection {
+                unheld: vec![&mut observed],
+                this_browser: &ListingKeyring::NoKeyringInUse,
+            })
+            .await?;
+        assert!(matches!(unchecked, InspectedVaults::NoKeyringInUse));
+        assert_eq!(stub.calls().len(), 1);
+
+        let checked = listing
+            .inspect_vaults(VaultInspection {
+                unheld: vec![&mut observed],
+                this_browser: &ListingKeyring::InUse(ListingAppKey {
+                    app_id: app.app_id().clone(),
+                    keyring_id: KeyringId::generate()?,
+                    local: ListingLocalKeyring::Fresh,
+                }),
+            })
+            .await;
+        assert!(matches!(
+            checked,
+            Err(NookError::Provider(ProviderFailure {
+                request: ProviderRequest::GoogleDrive(DriveRequest::EventRead),
+                cause: ProviderFailureCause::Answered(answer),
+            })) if answer.meaning() == StatusMeaning::NotFound
+        ));
+        assert_eq!(stub.calls().len(), 3);
+        // A valid ancestor is insufficient to admit a partial first read.
+        listing.floor(&placed).check(&BTreeSet::new()).await?;
+        Ok(())
+    }
+}

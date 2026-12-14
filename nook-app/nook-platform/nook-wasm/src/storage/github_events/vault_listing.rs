@@ -6,9 +6,7 @@
 
 use std::future::{self, Future};
 
-use nook_core::{
-    EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace, ProviderVaultObservation,
-};
+use nook_core::{EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace};
 
 use super::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubEventStore, GitHubPublication, GitHubRepository,
@@ -18,7 +16,7 @@ use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::DirectLog;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ProviderLocation,
+    CountedVaultNamespace, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
 };
 use std::slice;
 
@@ -57,15 +55,15 @@ impl ProviderLocation for GitHubRepository<'_> {
     /// A vault, by how many event files it holds.
     async fn observation(
         &self,
-        vault: ListedVault<&PlacedNamespace>,
-    ) -> Result<ProviderVaultObservation, NookError> {
-        let event_count = self.store(vault.namespace).event_ids().await?.len();
+        vault: ListedVault<PlacedNamespace>,
+    ) -> Result<ObservedVault<'_>, NookError> {
+        let event_count = self.store(&vault.namespace).event_ids().await?.len();
         Ok(CountedVaultNamespace {
             keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,
             event_count,
         }
-        .observation())
+        .observation(async move { self.events(&vault.namespace).await }))
     }
 
     async fn events(&self, placed: &PlacedNamespace) -> Result<Vec<LocalEventWrite>, NookError> {
