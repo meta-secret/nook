@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { activeVaultDatabase } from './helpers/active-vault-database'
 import {
   connectLocalVault,
   saveApiKeyInVault,
@@ -7,6 +8,7 @@ import {
   revealSecretValue,
   switchToVaultFromKeyrings,
   listLocalVaultEntries,
+  listVaultEntriesInDatabase,
   createIsolatedContext,
   createFirstRunKey,
   passExtensionStep,
@@ -85,15 +87,16 @@ test.describe('keyrings hub', () => {
       'data-status',
       'locked',
     )
-    const vaults = await listLocalVaultEntries(page)
+    const database = await activeVaultDatabase(page)
+    const vaults = await listVaultEntriesInDatabase(page, database)
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('keyring-switcher').click()
-    expect(await listLocalVaultEntries(page)).toEqual(vaults)
+    expect(await listVaultEntriesInDatabase(page, database)).toEqual(vaults)
     await Promise.all([
       page.waitForURL((url) => url.pathname === '/setup'),
       page.getByTestId('delete-local-vault-confirm').click(),
     ])
-    expect(await listLocalVaultEntries(page)).toEqual([])
+    expect(await listVaultEntriesInDatabase(page, database)).toEqual([])
   })
 
   test('locks and unlocks the keyring on its card', async ({ page }) => {

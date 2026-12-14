@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-enum VaultDatabase {
+export enum VaultDatabase {
   Baseline = 'nook_db',
   Simple = 'nook_simple_generation_2',
 }
