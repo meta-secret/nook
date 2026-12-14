@@ -7,7 +7,7 @@ use super::{
 };
 use crate::WrappedDeviceIdentityV2;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use std::{fmt, marker::PhantomData};
+use std::{cmp::Ordering, fmt, marker::PhantomData};
 
 // A derived Serde struct also accepts positional arrays. The released store
 // and every entry were JSON objects with named fields.
@@ -74,14 +74,14 @@ impl TryFrom<EntryV1> for LocalKeyStoreEntryV2 {
 
     fn try_from(entry: EntryV1) -> MultiDeviceResult<Self> {
         let keyring_id = KeyringId::parse(entry.identity_id.as_str())?;
-        match keyring_id == entry.identity_id {
-            true => Ok(Self {
+        match keyring_id.cmp(&entry.identity_id) {
+            Ordering::Equal => Ok(Self {
                 keyring_id,
                 app_id: entry.app_id,
                 wrapped_app_key: entry.wrapped_app_key.into(),
                 signing_seed_envelope: entry.signing_seed_envelope,
             }),
-            false => Err(MultiDeviceError::Validation(
+            Ordering::Less | Ordering::Greater => Err(MultiDeviceError::Validation(
                 crate::ValidationError::StoreIdInvalid,
             )),
         }
@@ -184,7 +184,7 @@ mod tests {
         assert!(unlock(&WebAuthnPrfOutput::try_from(vec![9; 32])?).is_err());
         let unlocked = unlock(&WebAuthnPrfOutput::try_from(vec![10; 32])?)?;
         let key = AppKey::from_secret_str(&unlocked)?;
-        assert_eq!(entry.open_signing_seed(&key)?.as_str(), seed);
+        assert!(entry.open_signing_seed(&key)?.as_str() == seed);
         Ok(())
     }
 
