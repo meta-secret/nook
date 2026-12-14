@@ -15,8 +15,7 @@ use nook_core::{
     EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash, ProjectionEpoch,
     StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection, VaultMetaRecordRewrap,
 };
-use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
+use serde::Deserialize;
 
 enum EpochPublication {
     Unpublished,
@@ -74,7 +73,7 @@ impl SecurityEpochRotationFailure {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SecurityEpochRecoveryPlan {
     new_secrets_key: SymmetricKey,
@@ -84,6 +83,25 @@ struct SecurityEpochRecoveryPlan {
 }
 
 impl SecurityEpochRecoveryPlan {
+    fn seal_for(
+        &self,
+        identity: &nook_core::AppKey,
+    ) -> Result<nook_core::AgeArmoredCiphertext, NookError> {
+        nook_auth2::EpochRecoverySeal {
+            new_secrets_key: &self.new_secrets_key,
+            new_members_key: &self.new_members_key,
+            trigger_event_yaml: &self.trigger_event_yaml,
+            checkpoint_event_yaml: &self.checkpoint_event_yaml,
+        }
+        .seal_for(identity)
+        .map_err(|error| match error {
+            nook_core::MultiDeviceError::AuthEnvelopesSerialize(source) => {
+                NookError::Serialization(source.to_string())
+            }
+            other => NookError::from(other),
+        })
+    }
+
     fn built_event_from_yaml(yaml: &str) -> Result<BuiltVaultEvent, NookError> {
         let bytes = yaml.as_bytes().to_vec();
         let storage_bytes = nook_core::EventStorageBytes::from(bytes.clone());
@@ -203,12 +221,7 @@ impl NookVaultManager {
             trigger_event_yaml,
             checkpoint_event_yaml,
         };
-        let plan_json = Zeroizing::new(
-            serde_json::to_string(&plan)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        );
-        let identity = self.device_identity()?;
-        let plan_envelope = identity.seal_utf8(&plan_json)?;
+        let plan_envelope = plan.seal_for(&self.device_identity()?)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         KeyringReconciliationStore::new(&store_id)
             .mark(ReconciliationIntent {
@@ -390,6 +403,7 @@ impl NookVaultManager {
         let plan_json = identity.open_utf8(&plan_envelope)?;
         let plan: SecurityEpochRecoveryPlan = serde_json::from_str(plan_json.as_str())
             .map_err(|error| NookError::Serialization(error.to_string()))?;
+        drop(plan_json);
         self.execute_security_epoch_recovery_plan(plan, &plan_envelope, persisted_key_epoch)
             .await
             .map_err(SecurityEpochRotationFailure::into_error)?;
