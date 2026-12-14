@@ -14,12 +14,12 @@
 
 use crate::errors::VaultResult;
 use crate::{
-    KeyringDirectory, KeyringSelection, KeyringSession, KeyringVaultAppGrant,
-    KeyringVaultAppGrantKind, ListingAppKey, ListingKeyring, ListingLocalKeyring, LocalEventStore,
-    LocalEventWrite, LocalKeyStore, LocalKeyringLog, StoreId, VaultMetaGraphProjection,
-    VaultMetaState,
+    KeyringDirectory, KeyringSelection, KeyringVaultAppGrant, KeyringVaultAppGrantKind,
+    ListingAppKey, ListingKeyring, ListingLocalKeyring, LocalEventStore, LocalEventWrite,
+    LocalKeyStore, LocalKeyringLog, StoreId, VaultMetaGraphProjection, VaultMetaState,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tsify::Tsify;
 
 /// A vault another keyring on this browser holds keys for.
@@ -180,21 +180,27 @@ impl ProviderVaultEvents<'_> {
     }
 }
 
+/// Only a listing that checked an app key can report requests or grants.
+#[derive(Clone, Debug)]
+pub enum InspectedVaults {
+    NoKeyringInUse,
+    Checked(BTreeMap<StoreId, ProviderVaultStanding>),
+}
+
+/// A missing inspection cannot establish that this device is a stranger.
+#[derive(Debug, thiserror::Error)]
+#[error("A listed vault has no access inspection")]
+pub struct MissingVaultInspection;
+
 /// What this device holds that opens a listed vault.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ProviderVaultKeyholding<'a> {
     /// Vaults the keyring in use holds.
     pub keyring_vaults: &'a [StoreId],
     /// Vaults other keyrings on this browser hold.
     pub browser_vaults: &'a [BrowserKeyringVault],
-    /// Vaults a member granted this device's app key.
-    pub granted_vaults: &'a [StoreId],
-    /// Vaults this device asked to be granted.
-    pub requested_vaults: &'a [StoreId],
-    /// Whether a keyring is in use on this browser. Without one nothing
-    /// here was checked: the user's passkey may still recover the keyring
-    /// that owns a vault.
-    pub session: KeyringSession,
+    /// One standing per unheld vault when an app key was checked.
+    pub inspected: InspectedVaults,
 }
 
 impl ProviderVaultKeyholding<'_> {
@@ -202,36 +208,35 @@ impl ProviderVaultKeyholding<'_> {
     pub const NONE: ProviderVaultKeyholding<'static> = ProviderVaultKeyholding {
         keyring_vaults: &[],
         browser_vaults: &[],
-        granted_vaults: &[],
-        requested_vaults: &[],
-        session: KeyringSession::NoKeyring,
+        inspected: InspectedVaults::NoKeyringInUse,
     };
 
     /// The way this device can open one listed vault.
-    #[must_use]
-    pub fn access(&self, store_id: &StoreId) -> ProviderVaultAccess {
+    pub fn access(
+        &self,
+        store_id: &StoreId,
+    ) -> Result<ProviderVaultAccess, MissingVaultInspection> {
         if self.keyring_vaults.contains(store_id) {
-            return ProviderVaultAccess::Syncs;
+            return Ok(ProviderVaultAccess::Syncs);
         }
         if let Some(held) = self
             .browser_vaults
             .iter()
             .find(|held| &held.store_id == store_id)
         {
-            return ProviderVaultAccess::OtherKeyringHere {
+            return Ok(ProviderVaultAccess::OtherKeyringHere {
                 keyring_label: held.keyring_label.clone(),
-            };
+            });
         }
-        if self.granted_vaults.contains(store_id) {
-            return ProviderVaultAccess::Granted;
+        match &self.inspected {
+            InspectedVaults::NoKeyringInUse => Ok(ProviderVaultAccess::Unchecked),
+            InspectedVaults::Checked(standings) => match standings.get(store_id) {
+                Some(ProviderVaultStanding::Granted) => Ok(ProviderVaultAccess::Granted),
+                Some(ProviderVaultStanding::Requested) => Ok(ProviderVaultAccess::Requested),
+                Some(ProviderVaultStanding::Stranger) => Ok(ProviderVaultAccess::Locked),
+                None => Err(MissingVaultInspection),
+            },
         }
-        if self.session == KeyringSession::NoKeyring {
-            return ProviderVaultAccess::Unchecked;
-        }
-        if self.requested_vaults.contains(store_id) {
-            return ProviderVaultAccess::Requested;
-        }
-        ProviderVaultAccess::Locked
     }
 }
 
@@ -291,29 +296,33 @@ mod tests {
         }];
         let granted = store("store_grantedvlt1")?;
         let asked = store("store_askedvault1")?;
-        let granted_vaults = [granted.clone()];
-        let requested_vaults = [asked.clone()];
+        let mut standings = BTreeMap::new();
+        standings.insert(granted.clone(), ProviderVaultStanding::Granted);
+        standings.insert(asked.clone(), ProviderVaultStanding::Requested);
+        standings.insert(stranger.clone(), ProviderVaultStanding::Stranger);
         let keys = ProviderVaultKeyholding {
             keyring_vaults: &keyring_vaults,
             browser_vaults: &browser_vaults,
-            granted_vaults: &granted_vaults,
-            requested_vaults: &requested_vaults,
-            session: KeyringSession::KeyringInUse,
+            inspected: InspectedVaults::Checked(standings),
         };
-        assert_eq!(keys.access(&granted), ProviderVaultAccess::Granted);
-        assert_eq!(keys.access(&asked), ProviderVaultAccess::Requested);
-        assert_eq!(keys.access(&own), ProviderVaultAccess::Syncs);
+        assert_eq!(keys.access(&granted)?, ProviderVaultAccess::Granted);
+        assert_eq!(keys.access(&asked)?, ProviderVaultAccess::Requested);
+        assert_eq!(keys.access(&own)?, ProviderVaultAccess::Syncs);
         assert_eq!(
-            keys.access(&travel),
+            keys.access(&travel)?,
             ProviderVaultAccess::OtherKeyringHere {
                 keyring_label: "Travel".to_owned()
             }
         );
-        assert_eq!(keys.access(&stranger), ProviderVaultAccess::Locked);
+        assert_eq!(keys.access(&stranger)?, ProviderVaultAccess::Locked);
+        assert!(matches!(
+            keys.access(&store("store_missingvlt1")?),
+            Err(MissingVaultInspection)
+        ));
         // Without a keyring in use nothing was checked, so recovery may
         // still open the vault with the user's passkey.
         assert_eq!(
-            ProviderVaultKeyholding::NONE.access(&own),
+            ProviderVaultKeyholding::NONE.access(&own)?,
             ProviderVaultAccess::Unchecked
         );
         Ok(())

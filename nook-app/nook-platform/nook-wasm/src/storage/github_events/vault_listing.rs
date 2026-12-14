@@ -57,9 +57,9 @@ impl ProviderLocation for GitHubRepository<'_> {
     /// A vault, by how many event files it holds.
     async fn observation(
         &self,
-        vault: ListedVault<PlacedNamespace>,
+        vault: ListedVault<&PlacedNamespace>,
     ) -> Result<ProviderVaultObservation, NookError> {
-        let event_count = self.store(&vault.namespace).event_ids().await?.len();
+        let event_count = self.store(vault.namespace).event_ids().await?.len();
         Ok(CountedVaultNamespace {
             keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,

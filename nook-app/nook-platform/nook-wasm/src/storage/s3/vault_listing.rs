@@ -121,12 +121,13 @@ impl ProviderLocation for S3VaultListing<'_> {
 
     fn observation(
         &self,
-        vault: ListedVault<S3Namespace>,
+        vault: ListedVault<&S3Namespace>,
     ) -> impl Future<Output = Result<ProviderVaultObservation, NookError>> {
         future::ready(
             vault
                 .namespace
                 .inventory
+                .as_ref()
                 .ok_or_else(|| NookError::S3Request {
                     request: S3Request::HeadRead,
                     failure: S3RequestFailure::MalformedResponse,
@@ -345,9 +346,10 @@ mod browser_tests {
         .observations()
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let [observation] = observations.as_slice() else {
-            anyhow::bail!("one vault is listed: {observations:?}");
+        let [vault] = observations.as_slice() else {
+            anyhow::bail!("one vault is listed");
         };
+        let observation = &vault.observation;
         assert_eq!(observation.store_id, store_id);
         assert_eq!(observation.keyring, KeyringId::parse("idn_abcdefghijk")?);
         assert_eq!(observation.events.len(), 1);

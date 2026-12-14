@@ -40,9 +40,9 @@ impl ProviderLocation for LocalFolderLocation {
     /// A vault, by how many event files it holds.
     async fn observation(
         &self,
-        vault: ListedVault<PlacedNamespace>,
+        vault: ListedVault<&PlacedNamespace>,
     ) -> Result<ProviderVaultObservation, NookError> {
-        let event_count = self.folder.count_events(&vault.namespace).await?;
+        let event_count = self.folder.count_events(vault.namespace).await?;
         Ok(CountedVaultNamespace {
             keyring: vault.namespace.keyring().clone(),
             store_id: vault.store_id,

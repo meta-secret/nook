@@ -17,7 +17,9 @@
 use std::cmp::Ordering;
 
 use crate::errors::{ValidationError, ValidationResult};
-use crate::provider_vault_access::{ProviderVaultAccess, ProviderVaultKeyholding};
+use crate::provider_vault_access::{
+    MissingVaultInspection, ProviderVaultAccess, ProviderVaultKeyholding,
+};
 use crate::{
     KeyringId, KeyringPublicName, KeyringWords, ListedKeyringLog, ProviderKeyringLog,
     ProviderListedKeyring, StoreId,
@@ -260,14 +262,14 @@ impl ProviderVaultSummary {
         keys: &ProviderVaultKeyholding<'_>,
         names: BrowserNames<'_>,
         keyring_logs: &[ListedKeyringLog],
-    ) -> Self {
+    ) -> Result<Self, MissingVaultInspection> {
         let ProviderVaultObservation {
             store_id,
             keyring,
             namespace_created,
             events,
         } = observation;
-        let access = keys.access(&store_id);
+        let access = keys.access(&store_id)?;
         let event_times = events
             .iter()
             .filter_map(|time| time.instant())
@@ -282,7 +284,7 @@ impl ProviderVaultSummary {
             .copied()
             .max()
             .or_else(|| namespace_created.instant());
-        Self {
+        Ok(Self {
             short_id: Self::short_id(&store_id),
             name: ProviderVaultName::of(&store_id, names.vaults),
             keyring: FilingKeyring::of(
@@ -297,7 +299,7 @@ impl ProviderVaultSummary {
             last_activity: ProviderVaultTime::from_instant(last_activity),
             event_count: ProviderEventCount::of(events.len()),
             access,
-        }
+        })
     }
 
     /// The vaults that sync first, then by access, then the most recently active.
@@ -337,8 +339,7 @@ pub struct ProviderVaultListingRequest<'a> {
 
 impl ProviderVaultListingRequest<'_> {
     /// Summarize every listed vault and decide how this device can open it.
-    #[must_use]
-    pub fn listing(self) -> ProviderVaultListing {
+    pub fn listing(self) -> Result<ProviderVaultListing, MissingVaultInspection> {
         let Self {
             observations,
             keys,
@@ -350,7 +351,7 @@ impl ProviderVaultListingRequest<'_> {
             .map(|observation| {
                 ProviderVaultSummary::summarize(observation, &keys, names, keyring_logs)
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>, _>>()?;
         vaults.sort_by(ProviderVaultSummary::listing_order);
         let keyrings = keyring_logs
             .iter()
@@ -365,7 +366,7 @@ impl ProviderVaultListingRequest<'_> {
                 details: listed.details.named(names.vaults),
             })
             .collect();
-        ProviderVaultListing { vaults, keyrings }
+        Ok(ProviderVaultListing { vaults, keyrings })
     }
 }
 
@@ -403,11 +404,12 @@ impl ProviderVaultListing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{InspectedVaults, ProviderVaultStanding};
     use crate::{
         ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringJoin, ProviderKeyringVault,
         ProviderLogCount, ProviderSiteHint,
     };
-    use std::slice;
+    use std::{collections::BTreeMap, slice};
 
     fn at(raw: &str) -> anyhow::Result<ProviderVaultTime> {
         Ok(ProviderVaultTime::Reported {
@@ -487,7 +489,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing();
+        .listing()?;
         assert_eq!(
             listing.vaults,
             [ProviderVaultSummary {
@@ -523,7 +525,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing();
+        .listing()?;
         let [vault] = listing.vaults.as_slice() else {
             anyhow::bail!("one vault is listed");
         };
@@ -546,7 +548,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing();
+        .listing()?;
         let [vault] = listing.vaults.as_slice() else {
             anyhow::bail!("one vault is listed");
         };
@@ -563,6 +565,10 @@ mod tests {
         let granted = store("store_grantedvlt1")?;
         let older = store("store_oldvault001")?;
         let newer = store("store_newvault001")?;
+        let mut standings = BTreeMap::new();
+        standings.insert(granted.clone(), ProviderVaultStanding::Granted);
+        standings.insert(older.clone(), ProviderVaultStanding::Stranger);
+        standings.insert(newer.clone(), ProviderVaultStanding::Stranger);
         let observation = |store_id: &StoreId, time: &str| -> anyhow::Result<_> {
             Ok(ProviderVaultObservation {
                 store_id: store_id.clone(),
@@ -580,14 +586,13 @@ mod tests {
             ],
             keys: ProviderVaultKeyholding {
                 keyring_vaults: slice::from_ref(&own),
-                granted_vaults: slice::from_ref(&granted),
-                session: crate::KeyringSession::KeyringInUse,
+                inspected: InspectedVaults::Checked(standings),
                 ..ProviderVaultKeyholding::NONE
             },
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing();
+        .listing()?;
         let ranked = listing
             .vaults
             .iter()
@@ -636,7 +641,7 @@ mod tests {
             },
             keyring_logs: &[],
         }
-        .listing();
+        .listing()?;
         let name_of = |store_id: &StoreId| {
             listing
                 .vaults
@@ -708,7 +713,7 @@ mod tests {
             },
             keyring_logs: &theirs_log,
         }
-        .listing();
+        .listing()?;
         let keyring_of = |token: &str| {
             listing
                 .vaults
@@ -866,7 +871,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &logs,
         }
-        .listing()
+        .listing()?
         .keyring_discovery();
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("one vault's keyring must be listed, not opened");
@@ -909,7 +914,7 @@ mod tests {
             },
             keyring_logs: &logs,
         }
-        .listing();
+        .listing()?;
         assert_eq!(listed.vaults.len(), 1);
         let [entry] = listed.keyrings.as_slice() else {
             anyhow::bail!("the provider lists one keyring");
@@ -932,7 +937,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &logs,
         }
-        .listing()
+        .listing()?
         .keyring_discovery();
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("a keyring without vaults must be listed");
@@ -956,7 +961,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing()
+        .listing()?
         .keyring_discovery();
         assert_eq!(empty, ProviderKeyringDiscovery::Empty);
         // A vault folder without its keyring's log offers no way in.
@@ -966,7 +971,7 @@ mod tests {
             names: BrowserNames::NONE,
             keyring_logs: &[],
         }
-        .listing()
+        .listing()?
         .keyring_discovery();
         assert_eq!(unowned, ProviderKeyringDiscovery::Empty);
         Ok(())

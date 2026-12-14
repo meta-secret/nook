@@ -443,8 +443,9 @@ pub use provider_keyring_log::{
 };
 pub use provider_keyring_recovery::KeyringRecoveryOffer;
 pub use provider_vault_access::{
-    BrowserKeyringVault, BrowserVaultKeys, ProviderVaultAccess, ProviderVaultEvents,
-    ProviderVaultInspection, ProviderVaultKeyholding, ProviderVaultStanding,
+    BrowserKeyringVault, BrowserVaultKeys, InspectedVaults, MissingVaultInspection,
+    ProviderVaultAccess, ProviderVaultEvents, ProviderVaultInspection, ProviderVaultKeyholding,
+    ProviderVaultStanding,
 };
 pub use provider_vault_join::ProviderVaultAccessRequest;
 pub use provider_vault_listing::{

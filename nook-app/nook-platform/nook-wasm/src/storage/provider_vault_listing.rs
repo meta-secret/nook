@@ -21,18 +21,18 @@ use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
     AppId, BrowserKeyringVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
-    EventStorageBytes, KeyringId, KeyringSelection, KnownKeyringName, KnownVaultName,
-    ListedKeyringLog, ListingKeyring, LocalEventWrite, LocalKeyringLog, PlacedNamespace,
-    ProviderKeyringLogEvents, ProviderVaultEvents, ProviderVaultKeyholding, ProviderVaultListing,
-    ProviderVaultListingRequest, ProviderVaultObservation, ProviderVaultStanding,
-    ProviderVaultTime, StoreId,
+    EventStorageBytes, InspectedVaults, KeyringId, KeyringSelection, KeyringSession,
+    KnownKeyringName, KnownVaultName, ListedKeyringLog, ListingKeyring, LocalEventWrite,
+    LocalKeyringLog, PlacedNamespace, ProviderKeyringLogEvents, ProviderVaultEvents,
+    ProviderVaultKeyholding, ProviderVaultListing, ProviderVaultListingRequest,
+    ProviderVaultObservation, ProviderVaultStanding, ProviderVaultTime, StoreId,
 };
 use nook_core::{DriveRequest, EnginePrecondition, ProtocolViolation};
 use nook_core::{KeyringDirectoryRejection, ProviderSecretText};
 
 use futures_util::future::try_join;
 use futures_util::{StreamExt, TryStreamExt, stream};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
 use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
@@ -94,7 +94,7 @@ pub(crate) trait ProviderLocation {
     /// What the location reports about one vault's namespace.
     async fn observation(
         &self,
-        vault: ListedVault<Self::Namespace>,
+        vault: ListedVault<&Self::Namespace>,
     ) -> Result<ProviderVaultObservation, NookError>;
 
     /// Every event one namespace holds, read and not yet verified.
@@ -152,7 +152,7 @@ pub(crate) trait ProviderLocation {
 
     /// One observation per vault namespace. A vault listed twice, under two
     /// keyrings or duplicated by hand, fails closed, as sync does.
-    async fn observations(&self) -> Result<Vec<ProviderVaultObservation>, NookError> {
+    async fn observations(&self) -> Result<Vec<ObservedVault<Self::Namespace>>, NookError> {
         let vaults = self.vaults().await?;
         let mut listed = BTreeSet::new();
         for vault in &vaults {
@@ -164,7 +164,18 @@ pub(crate) trait ProviderLocation {
             }
         }
         stream::iter(vaults)
-            .map(|vault| self.observation(vault))
+            .map(|vault| async move {
+                let observation = self
+                    .observation(ListedVault {
+                        store_id: vault.store_id,
+                        namespace: &vault.namespace,
+                    })
+                    .await?;
+                Ok(ObservedVault {
+                    observation,
+                    namespace: vault.namespace,
+                })
+            })
             .buffered(FOLDER_CONCURRENCY)
             .try_collect()
             .await
@@ -256,31 +267,47 @@ pub(crate) trait ProviderLocation {
     /// asked for or was granted access.
     async fn inspect_vaults(
         &self,
-        inspection: VaultInspection<'_>,
+        inspection: VaultInspection<'_, Self::Namespace>,
     ) -> Result<InspectedVaults, NookError> {
         if let UnheldVaultRead::CheckAccess = Self::UNHELD_VAULTS
             && let ListingKeyring::NoKeyringInUse = inspection.this_browser
         {
-            return Ok(InspectedVaults::default());
+            return Ok(InspectedVaults::NoKeyringInUse);
         }
-        let vaults = self.vaults().await?;
-        let read: Vec<InspectedVault<'_>> = stream::iter(
-            vaults
-                .into_iter()
-                .filter(|vault| inspection.store_ids.contains(&vault.store_id)),
-        )
-        .map(|vault| async move {
-            Ok::<_, NookError>(InspectedVault {
-                events: self.events(&vault.namespace).await?,
-                store_id: vault.store_id,
-                this_browser: inspection.this_browser,
+        let this_browser = inspection.this_browser;
+        let mut read = stream::iter(inspection.unheld)
+            .map(|vault| async move {
+                let events = self.events(&vault.namespace).await?;
+                // A first listing may have no admitted IDs yet. A vault
+                // already observed with events cannot now be empty.
+                if let [_, ..] = vault.observation.events.as_slice()
+                    && let [] = events.as_slice()
+                {
+                    return Err(NookError::Precondition(
+                        EnginePrecondition::CloudHistoryMissing,
+                    ));
+                }
+                let inspected = ProviderVaultEvents {
+                    store_id: &vault.observation.store_id,
+                    events,
+                }
+                .inspect(this_browser)?;
+                Ok(InspectedVault {
+                    store_id: vault.observation.store_id.clone(),
+                    standing: inspected.standing,
+                })
             })
-        })
-        .buffered(FOLDER_CONCURRENCY)
-        .try_collect()
-        .await?;
-        read.into_iter()
-            .try_fold(InspectedVaults::default(), InspectedVaults::record)
+            .buffered(FOLDER_CONCURRENCY);
+        let mut inspected = match this_browser.session() {
+            KeyringSession::NoKeyring => InspectedVaults::NoKeyringInUse,
+            KeyringSession::KeyringInUse => InspectedVaults::Checked(BTreeMap::new()),
+        };
+        while let Some(vault) = read.try_next().await? {
+            if let InspectedVaults::Checked(standings) = &mut inspected {
+                standings.insert(vault.store_id, vault.standing);
+            }
+        }
+        Ok(inspected)
     }
 
     /// Every keyring log and every vault the location holds, read side by
@@ -302,18 +329,20 @@ pub(crate) trait ProviderLocation {
         let (observations, keyring_logs) =
             try_join(self.observations(), self.keyring_logs(&held.keyring)).await?;
         super::keyring::JoinReservation::reconcile(&held.keyring, &keyring_logs).await?;
-        let unheld = held.unheld(&observations);
         let inspected = self
             .inspect_vaults(VaultInspection {
-                store_ids: &unheld,
+                unheld: held.unheld(&observations),
                 this_browser: &held.keyring,
             })
             .await?;
-        Ok(held.listing(VaultListingParts {
-            observations,
-            inspected: &inspected,
+        held.listing(VaultListingParts {
+            observations: observations
+                .into_iter()
+                .map(|vault| vault.observation)
+                .collect(),
+            inspected,
             keyring_logs: &keyring_logs,
-        }))
+        })
     }
 }
 
@@ -323,15 +352,20 @@ pub(crate) struct ListedVault<N> {
     pub(crate) namespace: N,
 }
 
+/// Keep the namespace that supplied the metadata for the required event read.
+pub(crate) struct ObservedVault<N> {
+    pub(crate) observation: ProviderVaultObservation,
+    namespace: N,
+}
+
 pub(crate) enum UnheldVaultRead {
     VerifyHistory,
     CheckAccess,
 }
 
 /// The unheld vaults a listing inspects, read against this browser's key.
-#[derive(Clone, Copy)]
-pub(crate) struct VaultInspection<'a> {
-    pub(crate) store_ids: &'a [StoreId],
+pub(crate) struct VaultInspection<'a, N> {
+    unheld: Vec<&'a ObservedVault<N>>,
     pub(crate) this_browser: &'a ListingKeyring,
 }
 
@@ -373,7 +407,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
     /// A vault folder, by when Drive created it and each of its event files.
     async fn observation(
         &self,
-        vault: ListedVault<ListedNamespaceFolder>,
+        vault: ListedVault<&ListedNamespaceFolder>,
     ) -> Result<ProviderVaultObservation, NookError> {
         let ListedVault {
             store_id,
@@ -557,46 +591,16 @@ impl DriveVaultListing<'_> {
     }
 }
 
-/// The unheld vaults sorted by what their events tell.
-#[derive(Default)]
-pub(crate) struct InspectedVaults {
-    pub(crate) granted: Vec<StoreId>,
-    pub(crate) requested: Vec<StoreId>,
-}
-
-/// One unheld vault's events, read against this browser's key.
-pub(crate) struct InspectedVault<'a> {
-    pub(crate) store_id: StoreId,
-    pub(crate) events: Vec<LocalEventWrite>,
-    pub(crate) this_browser: &'a ListingKeyring,
-}
-
-impl InspectedVaults {
-    /// Sort one more vault by what its events tell.
-    pub(crate) fn record(mut self, vault: InspectedVault<'_>) -> Result<Self, NookError> {
-        let InspectedVault {
-            store_id,
-            events,
-            this_browser,
-        } = vault;
-        let inspection = ProviderVaultEvents {
-            store_id: &store_id,
-            events,
-        }
-        .inspect(this_browser)?;
-        match inspection.standing {
-            ProviderVaultStanding::Granted => self.granted.push(store_id),
-            ProviderVaultStanding::Requested => self.requested.push(store_id),
-            ProviderVaultStanding::Stranger => {}
-        }
-        Ok(self)
-    }
+/// A single standing for one unheld vault.
+struct InspectedVault {
+    store_id: StoreId,
+    standing: ProviderVaultStanding,
 }
 
 /// What one listing read, to relate to the keys this browser holds.
 pub(crate) struct VaultListingParts<'a> {
     pub(crate) observations: Vec<ProviderVaultObservation>,
-    pub(crate) inspected: &'a InspectedVaults,
+    pub(crate) inspected: InspectedVaults,
     pub(crate) keyring_logs: &'a [ListedKeyringLog],
 }
 
@@ -680,11 +684,11 @@ impl BrowserHeldVaults {
 
     /// The listed vaults no keyring here holds: only a member's grant opens
     /// them.
-    pub(crate) fn unheld(&self, observations: &[ProviderVaultObservation]) -> Vec<StoreId> {
+    fn unheld<'a, N>(&self, observations: &'a [ObservedVault<N>]) -> Vec<&'a ObservedVault<N>> {
         observations
             .iter()
-            .map(|observation| observation.store_id.clone())
-            .filter(|store_id| {
+            .filter(|vault| {
+                let store_id = &vault.observation.store_id;
                 !self.keyring_vaults.contains(store_id)
                     && !self
                         .other_keyring_vaults
@@ -695,7 +699,7 @@ impl BrowserHeldVaults {
     }
 
     /// Relate what one listing read to the keys this browser holds.
-    pub(crate) fn listing(&self, parts: VaultListingParts<'_>) -> ProviderVaultListing {
+    fn listing(&self, parts: VaultListingParts<'_>) -> Result<ProviderVaultListing, NookError> {
         let VaultListingParts {
             observations,
             inspected,
@@ -706,9 +710,7 @@ impl BrowserHeldVaults {
             keys: ProviderVaultKeyholding {
                 keyring_vaults: &self.keyring_vaults,
                 browser_vaults: &self.other_keyring_vaults,
-                granted_vaults: &inspected.granted,
-                requested_vaults: &inspected.requested,
-                session: self.keyring.session(),
+                inspected,
             },
             names: BrowserNames {
                 vaults: &self.names,
@@ -717,6 +719,9 @@ impl BrowserHeldVaults {
             keyring_logs,
         }
         .listing()
+        .map_err(|nook_core::MissingVaultInspection| {
+            NookError::Precondition(EnginePrecondition::StateInvariant)
+        })
     }
 }
 
@@ -738,25 +743,39 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn drive_inspects_unheld_vaults_only_with_an_app_key() -> anyhow::Result<()> {
-        use crate::storage::fetch_stub::FetchStub;
-        use nook_core::{ListingAppKey, ListingLocalKeyring, ProviderFailure, ProviderRequest};
+    async fn drive_requires_the_observed_vault_history_only_with_an_app_key() -> anyhow::Result<()>
+    {
+        use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use nook_core::{ListingAppKey, ListingLocalKeyring};
 
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
             root: DriveEventParent::shared_folder_id("root"),
         };
-        let stub = FetchStub::install(Vec::new())?;
-        let store_ids = [StoreId::generate()?];
+        let stub = FetchStub::install(vec![FetchRoute::ok("GET", "observed-vault", "{}")])?;
+        let store_id = StoreId::generate()?;
+        let keyring = KeyringId::generate()?;
+        let observed = ObservedVault {
+            namespace: ListedNamespaceFolder {
+                placed: PlacedNamespace::vault(keyring.clone(), store_id.clone()),
+                folder: DriveEventParent::shared_folder_id("observed-vault"),
+                created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
+            },
+            observation: CountedVaultNamespace {
+                store_id,
+                keyring,
+                event_count: 1,
+            }
+            .observation(),
+        };
         let unchecked = listing
             .inspect_vaults(VaultInspection {
-                store_ids: &store_ids,
+                unheld: vec![&observed],
                 this_browser: &ListingKeyring::NoKeyringInUse,
             })
             .await?;
-        assert!(unchecked.granted.is_empty());
-        assert!(unchecked.requested.is_empty());
+        assert!(matches!(unchecked, InspectedVaults::NoKeyringInUse));
         assert!(stub.calls().is_empty());
 
         let key = ListingAppKey {
@@ -766,16 +785,15 @@ mod tests {
         };
         let checked = listing
             .inspect_vaults(VaultInspection {
-                store_ids: &store_ids,
+                unheld: vec![&observed],
                 this_browser: &ListingKeyring::InUse(key),
             })
             .await;
         assert!(matches!(
             checked,
-            Err(NookError::Provider(ProviderFailure {
-                request: ProviderRequest::GoogleDrive(DriveRequest::NamespaceLookup),
-                ..
-            }))
+            Err(NookError::Precondition(
+                EnginePrecondition::CloudHistoryMissing
+            ))
         ));
         assert_eq!(stub.calls().len(), 1);
         Ok(())
@@ -836,7 +854,7 @@ mod tests {
             let missing = listing
                 .observation(ListedVault {
                     store_id: id.clone(),
-                    namespace: ListedNamespaceFolder {
+                    namespace: &ListedNamespaceFolder {
                         placed: placed.clone(),
                         folder: DriveEventParent::shared_folder_id("vault"),
                         created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
@@ -897,7 +915,7 @@ mod tests {
 
         async fn observation(
             &self,
-            _: ListedVault<PlacedNamespace>,
+            _: ListedVault<&PlacedNamespace>,
         ) -> Result<ProviderVaultObservation, NookError> {
             Err(NookError::Database("unexpected observation".to_owned()))
         }
