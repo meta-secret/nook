@@ -23,8 +23,8 @@ enum EpochPublication {
 }
 
 struct PreparedEpochRotation {
-    previous_key_epoch: nook_core::KeyringVaultEventId,
-    previous_checkpoint: nook_core::KeyringVaultEventId,
+    previous_key_epoch: EventId,
+    previous_checkpoint: EventId,
     new_keys: nook_core::VaultKeys,
     secrets: Vec<nook_core::EncryptedSecretPayload>,
     members_checkpoint_hash: nook_auth2::Sha256Hex,
@@ -130,8 +130,8 @@ impl NookVaultManager {
 
     fn prepare_security_epoch_rotation(
         &self,
-        previous_key_epoch: nook_core::KeyringVaultEventId,
-        previous_checkpoint: nook_core::KeyringVaultEventId,
+        previous_key_epoch: EventId,
+        previous_checkpoint: EventId,
     ) -> Result<PreparedEpochRotation, NookError> {
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
@@ -166,11 +166,12 @@ impl NookVaultManager {
 }
 
 impl PreparedEpochRotation {
-    fn rotation_frontier_matches(&self, parents: &[nook_core::EventId]) -> bool {
+    fn require_frontier(&self, parents: &[EventId]) -> Result<(), NookError> {
         match parents {
-            [] => self.previous_checkpoint == self.previous_key_epoch,
-            [parent] => parent.as_str() == self.previous_checkpoint.as_str(),
-            _ => false,
+            [parent] if parent == &self.previous_checkpoint => Ok(()),
+            _ => Err(NookError::Database(
+                "Vault changed while preparing security epoch rotation; retry.".to_owned(),
+            )),
         }
     }
 }
@@ -181,20 +182,13 @@ impl NookVaultManager {
         prepared: PreparedEpochRotation,
         trigger: VaultOperation,
     ) -> Result<PersistedSecurityEpochRecoveryPlan, NookError> {
-        let previous_key_epoch = prepared.previous_key_epoch.clone();
-        let previous_checkpoint = prepared.previous_checkpoint.clone();
-        let parents = self
-            .load_event_heads()
-            .await?
-            .into_iter()
-            .map(|parent| EventId::parse(&parent))
-            .collect::<Result<Vec<_>, _>>()?;
-        if !prepared.rotation_frontier_matches(&parents) {
-            return Err(NookError::Database(
-                "Vault changed while preparing security epoch rotation; retry.".to_owned(),
-            ));
-        }
-        let previous_epoch = EventId::parse(prepared.previous_key_epoch.as_str())?;
+        let parents = VaultEventPersistence::new(&self.vault.store_id)
+            .strict_epoch_heads(&prepared.previous_key_epoch)
+            .await?;
+        prepared.require_frontier(&parents)?;
+        let previous_key_epoch = KeyringVaultEventId::try_from(&prepared.previous_key_epoch)?;
+        let previous_checkpoint = KeyringVaultEventId::try_from(&prepared.previous_checkpoint)?;
+        let previous_epoch = prepared.previous_key_epoch;
         let trigger_event = self
             .build_vault_operations_event(vec![trigger], parents, previous_epoch)
             .await?;
@@ -298,7 +292,7 @@ impl SecurityEpochRecoveryPlan {
         let store_id = StoreId::parse(store_id)?;
         let trigger_event = Self::built_event_from_yaml(&self.trigger_event_yaml)?;
         let trigger_event_id = trigger_event.event.id()?;
-        let key_epoch = KeyringVaultEventId::parse(trigger_event_id.as_str())?;
+        let key_epoch = KeyringVaultEventId::try_from(&trigger_event_id)?;
         if matches!(persisted_key_epoch, EpochPublication::Published(persisted) if persisted != &key_epoch)
         {
             return Err(NookError::Database(
@@ -307,7 +301,7 @@ impl SecurityEpochRecoveryPlan {
         }
         let checkpoint_event = Self::built_event_from_yaml(&self.checkpoint_event_yaml)?;
         let checkpoint_id = checkpoint_event.event.id()?;
-        let checkpoint = KeyringVaultEventId::parse(checkpoint_id.as_str())?;
+        let checkpoint = KeyringVaultEventId::try_from(&checkpoint_id)?;
         Ok(PreparedSecurityEpochExecution {
             plan: self,
             store_id,
@@ -323,7 +317,7 @@ impl SecurityEpochRecoveryPlan {
 
 impl CommittedSecurityEpochExecution {
     async fn complete(self, manager: &mut NookVaultManager) -> Result<(), NookError> {
-        let local = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
+        let local = NookDatabase::load_local_event_store_strict(&manager.vault.store_id).await?;
         let graph = local.load_graph(&manager.vault.store_id)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &manager.vault.store_id)?;
         let advanced = self.projection_advanced_past(&projection);
@@ -417,20 +411,16 @@ impl NookVaultManager {
         self.activate_event_log_mode()
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_key_epoch = KeyringVaultEventId::parse(
-            &self
-                .ensure_key_epoch()
+        let previous_key_epoch = EventId::try_from(
+            self.ensure_key_epoch()
                 .await
                 .map_err(SecurityEpochRotationFailure::before)?,
         )
         .map_err(SecurityEpochRotationFailure::before)?;
-        let previous_checkpoint = KeyringVaultEventId::parse(
-            &self
-                .ensure_causal_event_checkpoint()
-                .await
-                .map_err(SecurityEpochRotationFailure::before)?,
-        )
-        .map_err(SecurityEpochRotationFailure::before)?;
+        let previous_checkpoint = self
+            .ensure_causal_event_checkpoint(&previous_key_epoch)
+            .await
+            .map_err(SecurityEpochRotationFailure::before)?;
         let prepared = self
             .prepare_security_epoch_rotation(previous_key_epoch, previous_checkpoint)
             .map_err(SecurityEpochRotationFailure::before)?;
@@ -519,7 +509,7 @@ mod tests {
         )
     )]
     fn rotation_frontier_requires_the_captured_checkpoint() -> anyhow::Result<()> {
-        let epoch = KeyringVaultEventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
+        let epoch = EventId::try_from(format!("sha256u:{}", "A".repeat(43)))?;
         let other = EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
         let mut prepared = PreparedEpochRotation {
             vault_name: nook_core::EpochVaultName::Unnamed,
@@ -530,12 +520,12 @@ mod tests {
             members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("00".repeat(32)),
             rotated_meta_records: Vec::new(),
         };
-        assert!(prepared.rotation_frontier_matches(&[]));
-        assert!(!prepared.rotation_frontier_matches(slice::from_ref(&other)));
-        prepared.previous_checkpoint = KeyringVaultEventId::parse(other.as_str())?;
-        assert!(!prepared.rotation_frontier_matches(&[]));
-        assert!(prepared.rotation_frontier_matches(slice::from_ref(&other)));
-        assert!(!prepared.rotation_frontier_matches(&[other.clone(), other]));
+        assert!(prepared.require_frontier(&[]).is_err());
+        assert!(prepared.require_frontier(slice::from_ref(&other)).is_err());
+        prepared.previous_checkpoint = other.clone();
+        assert!(prepared.require_frontier(&[]).is_err());
+        prepared.require_frontier(slice::from_ref(&other))?;
+        assert!(prepared.require_frontier(&[other.clone(), other]).is_err());
         Ok(())
     }
 

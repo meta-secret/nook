@@ -36,7 +36,7 @@ mod genesis_cleanup;
 mod local_key_store;
 pub(crate) use local_key_store::LOCAL_KEY_STORE_KEY;
 mod reconciliation;
-pub(crate) use reconciliation::VerifiedPreviousEpoch;
+pub(crate) use reconciliation::{ConnectedVaultReconciliation, KeyringReconciliationProgress};
 mod recovery;
 pub(crate) mod simple_genesis;
 pub(crate) use genesis_cleanup::SimpleGenesisCompletion;
@@ -464,14 +464,12 @@ impl NookDatabase {
         request: KeyringDbEnsureLocalKeyringForAppKey<'_>,
     ) -> Result<nook_core::Keyring, NookError> {
         let KeyringDbEnsureLocalKeyringForAppKey { app_key, label } = request;
-        let app_key = app_key.clone();
-        let label = label.to_owned();
         NookDatabase::update_keyring_directory(move |directory| {
             NookDatabase::ensure_local_keyring_in_directory(
                 KeyringDbEnsureLocalKeyringInDirectory {
                     directory,
-                    app_key: &app_key,
-                    label: &label,
+                    app_key,
+                    label,
                     allow_peer_only_bootstrap: false,
                 },
             )
@@ -523,27 +521,6 @@ impl NookDatabase {
                 })
             })?;
         Ok(KeyringDirectoryWrite { directory, value })
-    }
-}
-
-/// Bind a vault to its verified local keyring and event checkpoint.
-pub(crate) struct VaultKeyringInput<'a> {
-    pub(crate) app_key: &'a nook_core::AppKey,
-    pub(crate) store_id: &'a nook_core::StoreId,
-    pub(crate) secrets_envelope: nook_core::AgeArmoredCiphertext,
-    pub(crate) members_envelope: nook_core::AgeArmoredCiphertext,
-    pub(crate) key_epoch: nook_core::KeyringVaultDekEpoch,
-    pub(crate) verified_previous_key_epoch: reconciliation::VerifiedPreviousEpoch,
-    pub(crate) committed_event_ids: Vec<nook_core::KeyringVaultEventId>,
-    pub(crate) checkpoint_ancestors: Vec<nook_core::KeyringVaultEventId>,
-    pub(crate) authorized_auth_ids: Vec<nook_core::AuthKeyId>,
-}
-
-impl NookDatabase {
-    pub(crate) async fn ensure_keyring_from_vault(
-        input: VaultKeyringInput<'_>,
-    ) -> Result<nook_core::Keyring, NookError> {
-        input.reconcile().await
     }
 }
 

@@ -12,6 +12,20 @@ use nook_core::{
     EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultEvent, VaultOperation,
 };
 
+impl super::VaultEventPersistence<'_> {
+    pub(crate) async fn strict_epoch_heads(
+        &self,
+        expected_epoch: &EventId,
+    ) -> Result<Vec<EventId>, NookError> {
+        let store = crate::NookDatabase::load_local_event_store_strict(self.store_id).await?;
+        let graph = store.load_graph(self.store_id)?;
+        graph.validate_manifest(&store.event_ids().into_iter().collect())?;
+        graph.validate_authorizations()?;
+        nook_core::VerifiedVaultReconciliation::validate_signing_epoch(&graph, expected_epoch)?;
+        Ok(graph.heads())
+    }
+}
+
 pub(super) struct VaultAppendGraph<'a> {
     graph: EventGraph,
     store_id: &'a str,
