@@ -22,6 +22,7 @@ use crate::{
     WrappedDeviceIdentityVersions,
 };
 
+mod migration;
 mod transition;
 pub use transition::{
     LocalKeyStoreEntryRejection, LocalKeyStoreRejection, RemovedLocalKey, WrappedAppKeyReplacement,
