@@ -30,16 +30,13 @@ use nook_app_common::Current;
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
-use crate::{
-    AppKey, Keyring, KeyringId, KeyringMember, KeyringVaultImport, KeyringVaultKeyOpening,
-    KeyringVaultReconciliation, StoreId,
-};
+use crate::{AppKey, Keyring, KeyringId, KeyringMember, KeyringVaultKeyOpening, StoreId};
 
 mod transition;
 pub use transition::{
-    DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, DirectoryVaultImport,
-    KeyringCreation, KeyringDirectoryRejection, KeyringDirectoryResolution,
-    KeyringDirectoryVaultKeys, LocalKeyRetirement,
+    DirectoryMemberSigningUpdate, DirectoryOwnedVaultOpening, KeyringCreation,
+    KeyringDirectoryRejection, KeyringDirectoryResolution, KeyringDirectoryVaultKeys,
+    LocalKeyRetirement,
 };
 
 /// Explicit local keyring-selection state. A directory may retain peer-only
@@ -67,11 +64,6 @@ pub enum KeyringDirectoryVersions {
 }
 
 pub type KeyringDirectory = Current<KeyringDirectoryVersions>;
-
-enum VaultImportDestination {
-    VaultOwner(KeyringId),
-    AppKeyOwner(KeyringId),
-}
 
 impl KeyringDirectoryV1 {
     #[must_use]
@@ -210,104 +202,6 @@ impl KeyringDirectoryV1 {
                 cause,
             }),
         }
-    }
-
-    /// Import the current vault grants into an existing, enrolled keyring.
-    pub fn import_vault(
-        self,
-        request: DirectoryVaultImport<'_>,
-    ) -> Result<KeyringDirectoryResolution, KeyringDirectoryRejection> {
-        match self.vault_import_destination(&request) {
-            Err(cause) => Err(KeyringDirectoryRejection {
-                directory: self,
-                cause,
-            }),
-            Ok(VaultImportDestination::VaultOwner(keyring_id)) => {
-                let directory = self.take_keyring(&keyring_id)?.update(|keyring| {
-                    keyring.reconcile_vault_member(KeyringVaultReconciliation {
-                        app_key: request.app_key,
-                        store_id: &request.store_id,
-                        reconciliation: &request.reconciliation,
-                    })
-                })?;
-                Ok(KeyringDirectoryResolution {
-                    directory,
-                    keyring_id,
-                }
-                .select())
-            }
-            Ok(VaultImportDestination::AppKeyOwner(keyring_id)) => {
-                let directory = self.take_keyring(&keyring_id)?.update(|keyring| {
-                    keyring.import_vault(KeyringVaultImport {
-                        app_key: request.app_key,
-                        store_id: request.store_id,
-                        reconciliation: &request.reconciliation,
-                    })
-                })?;
-                Ok(KeyringDirectoryResolution {
-                    directory,
-                    keyring_id,
-                }
-                .select())
-            }
-        }
-    }
-
-    fn vault_import_destination(
-        &self,
-        request: &DirectoryVaultImport<'_>,
-    ) -> MultiDeviceResult<VaultImportDestination> {
-        self.ensure_app_key_active(request.app_key)?;
-        match self
-            .keyrings
-            .iter()
-            .find(|record| record.owns_vault(&request.store_id))
-        {
-            Some(record) => Ok(VaultImportDestination::VaultOwner(
-                record.keyring_id.clone(),
-            )),
-            None => match self.keyring_for_app_key(request.app_key)? {
-                AppKeyMembership::Enrolled(keyring_id) => {
-                    Ok(VaultImportDestination::AppKeyOwner(keyring_id))
-                }
-                AppKeyMembership::Unenrolled => Err(MultiDeviceError::KeyringEnrollmentRequired),
-            },
-        }
-    }
-
-    pub fn reconcile_vault_dek(
-        self,
-        request: KeyringVaultReconciliation<'_>,
-    ) -> Result<KeyringDirectoryResolution, KeyringDirectoryRejection> {
-        match self.reconciliation_owner(&request) {
-            Err(cause) => Err(KeyringDirectoryRejection {
-                directory: self,
-                cause,
-            }),
-            Ok(keyring_id) => {
-                let directory = self
-                    .take_keyring(&keyring_id)?
-                    .update(|keyring| keyring.reconcile_vault_member(request))?;
-                Ok(KeyringDirectoryResolution {
-                    directory,
-                    keyring_id,
-                })
-            }
-        }
-    }
-
-    fn reconciliation_owner(
-        &self,
-        request: &KeyringVaultReconciliation<'_>,
-    ) -> MultiDeviceResult<KeyringId> {
-        self.ensure_app_key_active(request.app_key)?;
-        self.keyrings
-            .iter()
-            .find(|record| record.owns_vault(request.store_id))
-            .map(|record| record.keyring_id.clone())
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: format!("vault:{}", request.store_id),
-            })
     }
 
     pub fn open_vault_dek(
@@ -556,16 +450,6 @@ mod tests {
     use super::*;
     use crate::MemberLabelState;
 
-    fn known_epoch(epoch: char, checkpoint: char) -> anyhow::Result<crate::KeyringVaultDekEpoch> {
-        let id = |fill: char| {
-            crate::KeyringVaultEventId::parse(&format!("sha256u:{}", fill.to_string().repeat(43)))
-        };
-        Ok(crate::KeyringVaultDekEpoch::Known {
-            key_epoch: id(epoch)?,
-            checkpoint: id(checkpoint)?,
-        })
-    }
-
     #[test]
     fn creates_and_selects_independent_keyrings() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
@@ -727,148 +611,5 @@ mod tests {
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
         Ok(())
-    }
-
-    #[test]
-    #[allow(
-        unknown_lints,
-        non_local_effect_before_unhandled_error,
-        reason = "the contract intentionally exercises rejected vault reconciliation and verifies that state stays unchanged"
-    )]
-    fn imported_vault_reuses_matching_keyring_without_enrolling_unrelated_key() -> anyhow::Result<()>
-    {
-        let app_key = AppKey::generate()?;
-        let mut directory = KeyringDirectory::empty();
-        let resolved_keyring = directory.create_keyring(KeyringCreation {
-            label: "Personal",
-            app_key: &app_key,
-            member_label: MemberLabelState::Unnamed,
-        })?;
-        directory = resolved_keyring.directory;
-        let personal = resolved_keyring.keyring_id;
-        let store_id = crate::StoreId::generate()?;
-        let keys = crate::VaultKeys::generate()?;
-        let secrets_envelope = keys.secrets_key.seal_for(&app_key.public_key())?;
-        let members_envelope = keys.members_key.seal_for(&app_key.public_key())?;
-        let unbound = KeyringDirectory::empty().import_vault(DirectoryVaultImport {
-            app_key: &app_key,
-            store_id: store_id.clone(),
-            reconciliation: observed_reconciliation(
-                &app_key,
-                secrets_envelope.clone(),
-                members_envelope.clone(),
-            )?,
-        });
-        assert!(matches!(
-            unbound,
-            Err(KeyringDirectoryRejection {
-                cause: MultiDeviceError::KeyringEnrollmentRequired,
-                ..
-            })
-        ));
-
-        let resolved_keyring = directory.import_vault(DirectoryVaultImport {
-            app_key: &app_key,
-            store_id: store_id.clone(),
-            reconciliation: observed_reconciliation(
-                &app_key,
-                secrets_envelope.clone(),
-                members_envelope.clone(),
-            )?,
-        })?;
-        directory = resolved_keyring.directory;
-        let imported_id = resolved_keyring.keyring_id;
-        assert_eq!(imported_id, personal);
-        assert_eq!(directory.keyrings().len(), 1);
-        assert_eq!(directory.selected()?.keyring_id, imported_id);
-        assert_eq!(
-            directory
-                .selected()?
-                .vault_deks
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("imported keyring must contain its vault DEK"))?
-                .key_epoch,
-            known_epoch('e', 'f')?
-        );
-
-        let resolved_keyring = directory.import_vault(DirectoryVaultImport {
-            app_key: &app_key,
-            store_id: store_id,
-            reconciliation: observed_reconciliation(&app_key, secrets_envelope, members_envelope)?,
-        })?;
-        directory = resolved_keyring.directory;
-        let same_id = resolved_keyring.keyring_id;
-        assert_eq!(same_id, imported_id);
-        assert_eq!(directory.keyrings().len(), 1);
-
-        directory = directory
-            .open_or_generate_vault_dek(KeyringVaultKeyOpening {
-                app_key: &app_key,
-                store_id: crate::StoreId::generate()?,
-            })?
-            .directory;
-        let recovered_app_key = AppKey::generate()?;
-        let imported_vault = directory
-            .selected()?
-            .vault_deks
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("selected keyring must contain its imported vault"))?;
-        let recovered_secrets_envelope =
-            keys.secrets_key.seal_for(&recovered_app_key.public_key())?;
-        let recovered_members_envelope =
-            keys.members_key.seal_for(&recovered_app_key.public_key())?;
-        let result = directory.import_vault(DirectoryVaultImport {
-            app_key: &recovered_app_key,
-            store_id: imported_vault.store_id,
-            reconciliation: observed_reconciliation(
-                &recovered_app_key,
-                recovered_secrets_envelope,
-                recovered_members_envelope,
-            )?,
-        });
-        let rejected = match result {
-            Err(rejected) => rejected,
-            Ok(_) => anyhow::bail!("Unenrolled import was accepted"),
-        };
-        directory = rejected.directory;
-        assert!(matches!(
-            rejected.cause,
-            MultiDeviceError::KeyringEnrollmentRequired
-        ));
-        let selected = directory.selected()?;
-        assert_eq!(selected.vault_deks.len(), 2);
-        assert!(
-            !selected
-                .members
-                .iter()
-                .any(|member| member.app_id == *recovered_app_key.app_id())
-        );
-        assert!(
-            !selected
-                .vault_deks
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("selected keyring must retain its first vault"))?
-                .secrets_envelopes
-                .iter()
-                .any(|entry| entry.app_id == *recovered_app_key.app_id())
-        );
-        Ok(())
-    }
-
-    fn observed_reconciliation(
-        app_key: &AppKey,
-        secrets_envelope: crate::AgeArmoredCiphertext,
-        members_envelope: crate::AgeArmoredCiphertext,
-    ) -> anyhow::Result<crate::KeyringVaultDekReconciliation> {
-        Ok(crate::KeyringVaultDekReconciliation {
-            secrets_envelope,
-            members_envelope,
-            epoch_update: crate::KeyringVaultDekEpochUpdate::Observe {
-                key_epoch: known_epoch('e', 'f')?,
-                checkpoint_ancestors: Vec::new(),
-            },
-            authorized_auth_ids: vec![app_key.auth_id()],
-        })
     }
 }
