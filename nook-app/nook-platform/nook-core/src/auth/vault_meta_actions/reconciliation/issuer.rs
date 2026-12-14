@@ -49,11 +49,7 @@ impl<'a> VerifiedVaultReconciliation<'a> {
             secrets_key: app_key.decrypt_envelope(&envelopes.secrets_key)?,
             members_key: app_key.decrypt_envelope(&envelopes.members_key)?,
         };
-        let true = keys.secrets_key != keys.members_key else {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "Vault secrets and members require distinct keys.".to_owned(),
-            ));
-        };
+        keys.secrets_key.require_distinct(&keys.members_key)?;
         Ok(VaultReconciliation::Verified(Self {
             history,
             app_key,

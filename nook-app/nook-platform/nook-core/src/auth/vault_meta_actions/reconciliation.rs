@@ -40,7 +40,10 @@ pub enum VaultReconciliation<'a> {
 mod tests {
     use super::fixtures::SignedVault;
     use super::*;
-    use crate::{EventInsertStatus, MemberLabel, VaultOperation};
+    use crate::{
+        EventInsertStatus, MemberLabel, MultiDeviceError, SymmetricKey, ValidationError,
+        VaultOperation,
+    };
 
     #[test]
     fn only_the_current_signed_pair_can_authorize_the_app() -> anyhow::Result<()> {
@@ -78,9 +81,15 @@ mod tests {
         *members_key_ciphertext = vault.keys.members_key.seal_for(&peer.public_key())?;
         vault.append(vec![approval])?;
         assert!(vault.verified().is_err());
-        vault.keys.members_key = vault.keys.secrets_key.clone();
+        vault.keys.secrets_key = SymmetricKey::try_from("ab".repeat(32))?;
+        vault.keys.members_key = SymmetricKey::try_from("AB".repeat(32))?;
         vault.append(vec![vault.approval(&vault.app, &vault.signing)?])?;
-        assert!(vault.verified().is_err());
+        assert!(matches!(
+            VerifiedVaultReconciliation::verify(vault.request()),
+            Err(MultiDeviceError::Validation(
+                ValidationError::SymmetricKeyInvalid
+            ))
+        ));
         Ok(())
     }
 
