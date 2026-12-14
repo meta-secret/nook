@@ -159,26 +159,7 @@ verify_pages_aliases() {
   [ "$site_ok" = true ] && [ "$simple_ok" = true ] && [ "$sentinel_ok" = true ]
 }
 
-verification_passed=false
-verification_attempts="${NOOK_PREVIEW_VERIFY_ATTEMPTS:-6}"
-verification_delay_seconds="${NOOK_PREVIEW_VERIFY_DELAY_SECONDS:-5}"
-if [[ ! "$verification_attempts" =~ ^[1-9][0-9]*$ ]] \
-  || [[ ! "$verification_delay_seconds" =~ ^[0-9]+$ ]]; then
-  echo "::error::Preview verification retry settings must be non-negative integers with at least one attempt"
-  exit 1
-fi
-for ((attempt = 1; attempt <= verification_attempts; attempt++)); do
-  if verify_pages_aliases; then
-    verification_passed=true
-    break
-  fi
-  if [ "$attempt" -lt "$verification_attempts" ]; then
-    echo "::notice::Pages aliases have not converged after verification attempt $attempt/$verification_attempts (site=$site_status/$retired_status, simple=$simple_status/$simple_extension, sentinel=$sentinel_status/$sentinel_extension)"
-    sleep "$verification_delay_seconds"
-  fi
-done
-
-if [ "$verification_passed" != true ]; then
+if ! verify_pages_aliases; then
   echo "::error::Isolated Pages aliases failed verification (site=$site_status/$retired_status, simple=$simple_status/$simple_extension, sentinel=$sentinel_status/$sentinel_extension)"
   exit 1
 fi

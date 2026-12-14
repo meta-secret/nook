@@ -1,4 +1,9 @@
-import { releaseBaseTag } from './simple-release-build.ts';
+import {
+  previewRequest,
+  verifyPreviewMetadata,
+  verifyPreviewShell,
+} from './simple-preview.ts';
+import { type PreviewBuild, releaseBaseTag } from './simple-release-build.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -86,13 +91,23 @@ export async function verifySimplePreview(
       .digest('hex'),
     'd346054d339d248e575032517e94144394875ad870e9dd9243c8162c427d9b0c',
   );
-  const build = {
+  const build: PreviewBuild = {
     channel: 'preview',
     commit: sha,
     preview,
     baseTag: releaseBaseTag(sha),
   };
-  assert.deepEqual(await (await get(origin, '/release.json')).json(), build);
+  const metadata = await fetch(previewRequest(origin));
+  assert.equal(
+    metadata.status,
+    200,
+    '/release.json returned HTTP ' + metadata.status,
+  );
+  verifyPreviewMetadata({
+    build,
+    served: object(await metadata.json()),
+    headers: metadata.headers,
+  });
   const home = await (await get(origin, '/')).text();
   const formatBytes = Buffer.from(
     await (await get(origin, '/simple-vault-format.json')).arrayBuffer(),
@@ -104,13 +119,7 @@ export async function verifySimplePreview(
   );
   const format = object(JSON.parse(formatBytes.toString('utf8')));
   formatLineage(format.vaultFormatLineage);
-  assert.ok(
-    home.includes(
-      '<script type="application/json" id="nook-release-build">' +
-        JSON.stringify(build) +
-        '</script>',
-    ),
-  );
+  verifyPreviewShell({ home, build });
   assert.match(home, /<script[^>]+src="\.\/assets\//);
   for (const page of ['/releases/', '/releases/ru']) {
     assert.equal(
