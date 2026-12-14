@@ -634,12 +634,10 @@ owns, as
 states. Setup and keyring recovery read the vault namespaces a target holds
 before anything is written, to describe each keyring; the user decides per
 keyring, never per vault.
-Each listed namespace becomes a `ProviderVaultSummary` computed in Rust from
-transport metadata. Only the events of a vault no keyring on this browser
-holds are downloaded, to read whether this app asked for or was granted
-access. Nothing is decrypted. A vault this
-browser registered shows the name its vault registry keeps; any other vault's
-name stays sealed under that vault's key, so the row shows its short id.
+Rust builds each `ProviderVaultSummary` from transport metadata.
+The listing skips event downloads for vaults a local keyring holds.
+Nothing is decrypted. The browser shows the name from its local vault
+registry when available. Otherwise it shows the vault’s short ID.
 
 - **Short id:** the first eight characters of the store token.
 - **Keyring:** the keyring whose folder files the vault, by its label when
@@ -660,6 +658,18 @@ Transports report what their listings carry cheaply:
   vault’s placement. Counting event IDs checks prior observations
   without advancing them.
 
+For Google Drive, Rust verifies each signed keyring control log even
+when the listing needs no vault events.
+
+- **No local app key selected.** Rust lists vaults from metadata alone.
+  It checks the listed event IDs against the
+  [previously admitted IDs](#checking-native-cloud-history-after-restart)
+  without advancing that record. Metadata cannot establish access.
+- **Local app key selected.** Rust reads the full signed log of each
+  vault that no local keyring holds. It checks whether this app
+  requested or received access.
+
+If Rust cannot verify a required event, the listing fails.
 A namespace duplicated by hand fails the listing closed, as sync does. How
 setup groups listed vaults under their keyrings and decides per keyring is
 owned by
@@ -713,9 +723,13 @@ Fetch:
 - treats identical duplicates as one event; and
 - reports divergent valid envelopes as corruption.
 
-When every same-name candidate is unreadable, the event is treated as absent.
-`put-if-absent` can then publish good local bytes. Outbox flush must not treat a
-listed name alone as proof the event is already present.
+If Drive returns files by name but none matches the event ID, a
+required read fails. It reports an ID mismatch if any copy yields a
+different ID. Otherwise it reports malformed data.
+
+The create-only write (`put-if-absent`) treats those invalid copies
+as absent so it can publish valid local bytes. A listed name alone cannot
+confirm delivery during outbox flush.
 
 Drive list only counts files whose `appProperties.event_id` matches the filename
 digest. Name-only junk cannot inflate assess/sync downloads. Provider sync

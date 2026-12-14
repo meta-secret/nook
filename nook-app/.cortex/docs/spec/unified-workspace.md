@@ -108,6 +108,9 @@ the invite and recovery choices at 04. Each path shows its own progress.
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
    keyrings in the chosen location before creating anything there.
+   - If the Drive listing fails, setup shows the error. It never shows
+     an empty location or offers to create or connect a keyring from
+     that failed listing.
    - **Choose an existing keyring.** Compare the
      [site and passkey hints](devices-and-access.md#recognizing-a-keyring-in-a-backup)
      beside the keyring’s creation date when available. Expand a row
