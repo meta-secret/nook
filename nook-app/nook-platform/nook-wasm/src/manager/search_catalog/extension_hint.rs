@@ -8,7 +8,7 @@ use nook_core::{
     ImportedSearchCatalogRows, PublishedSearchCatalogHintRequest,
     SECRET_SEARCH_CATALOG_BUCKET_COUNT, SearchCatalogBucketPayload, SearchCatalogHintAdmitRequest,
     SearchCatalogHintContext, SearchCatalogHintSignRequest, SecretSearchCatalog,
-    SignedSearchCatalogHint, StoreId, SymmetricKey, VaultType,
+    SignedSearchCatalogHint, StoreId, VaultType,
 };
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
@@ -74,11 +74,11 @@ impl NookVaultManager {
         if graph.heads() != [import.committed_event] {
             return Ok(NookEncryptedSearchCatalogHint::Absent);
         }
-        let key = SymmetricKey::parse(&self.vault.secrets_key)?;
+        let key = &self.vault.crypto.keys()?.secrets_key;
         let sparse = SecretSearchCatalog::from_imported_rows(ImportedSearchCatalogRows {
             rows: import.rows,
             live: &self.vault.meta.secrets,
-            integrity_key: &key,
+            integrity_key,
         })?;
         let crypto = self.vault.crypto.get()?;
         let mut buckets = Vec::new();
@@ -210,7 +210,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_core::VaultCrypto;
+    use nook_core::{SymmetricKey, VaultCrypto};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]

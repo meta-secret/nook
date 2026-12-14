@@ -13,10 +13,7 @@ impl NookVaultManager {
         if !self.is_sentinel_session() {
             return SentinelVaultUnlockState::NotSentinel;
         }
-        if matches!(
-            self.vault.key_material(),
-            crate::manager::session::VaultKeyMaterial::Available { .. }
-        ) {
+        if self.vault.crypto.is_unlocked() {
             return SentinelVaultUnlockState::Unlocked;
         }
         if self.vault.meta.sentinel_shares.is_empty() {
@@ -104,8 +101,7 @@ mod tests {
         );
 
         let keys = nook_core::VaultKeys::generate()?;
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
-        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
+        manager.apply_vault_keys(keys)?;
         assert_eq!(
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::Unlocked

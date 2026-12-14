@@ -91,14 +91,14 @@ impl NookJoinRequest {
 #[derive(Clone, Copy)]
 pub(crate) struct VaultMemberRecordsRequest<'a> {
     pub(crate) records: &'a [nook_core::StoredSecretRecord],
-    pub(crate) members_key: &'a str,
+    pub(crate) members_key: &'a SymmetricKey,
 }
 
 /// Named values required by `NookVaultMember::vault_members_to_vec`.
 #[derive(Clone, Copy)]
 pub(crate) struct VaultMemberProjectionRequest<'a> {
     pub(crate) records: &'a [nook_core::StoredSecretRecord],
-    pub(crate) members_key: &'a str,
+    pub(crate) members_key: &'a SymmetricKey,
 }
 
 impl NookVaultMember {
@@ -112,7 +112,7 @@ impl NookVaultMember {
         Ok(VaultMember::resolve_member_roster(
             ResolveMemberRosterRequest {
                 records,
-                members_key: &SymmetricKey::parse(members_key)?,
+                members_key,
             },
         )?)
     }
@@ -175,12 +175,11 @@ mod browser_tests {
                 .unwrap()
                 .is_empty()
         );
-        assert!(
-            NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
-                records: &[],
-                members_key: "not-a-key"
-            })
-            .is_err()
-        );
+        assert!(matches!(
+            crate::NookVaultManager::new().vault_members(),
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
+        ));
     }
 }

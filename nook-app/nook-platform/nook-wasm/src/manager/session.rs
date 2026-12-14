@@ -11,7 +11,7 @@ use nook_core::{
 
 use secrecy::{ExposeSecret, SecretString};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 use crate::NookError;
 
@@ -29,13 +29,33 @@ impl StorageSession {
 
 pub(in crate::manager) enum VaultCryptoState {
     Locked,
-    Unlocked(nook_core::VaultCrypto),
+    Unlocked(UnlockedVault),
+}
+
+/// The cryptographic capability and validated keys are installed and dropped together.
+pub(in crate::manager) struct UnlockedVault {
+    crypto: nook_core::VaultCrypto,
+    keys: nook_core::VaultKeys,
 }
 
 impl VaultCryptoState {
+    pub(in crate::manager) fn unlock(keys: nook_core::VaultKeys) -> Result<Self, NookError> {
+        let crypto = nook_core::VaultCrypto::new(&keys.secrets_key)?;
+        Ok(Self::Unlocked(UnlockedVault { crypto, keys }))
+    }
+
+    pub(in crate::manager) fn keys(&self) -> Result<&nook_core::VaultKeys, NookError> {
+        match self {
+            Self::Unlocked(session) => Ok(&session.keys),
+            Self::Locked => Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked,
+            )),
+        }
+    }
+
     pub(in crate::manager) fn get(&self) -> Result<&nook_core::VaultCrypto, NookError> {
         match self {
-            Self::Unlocked(crypto) => Ok(crypto),
+            Self::Unlocked(session) => Ok(&session.crypto),
             Self::Locked => Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultLocked,
             )),
@@ -114,8 +134,6 @@ impl SearchCatalogState {
 
 pub(in crate::manager) struct VaultSessionState {
     pub(in crate::manager) projection: nook_core::VaultSessionProjection,
-    pub(in crate::manager) secrets_key: Zeroizing<String>,
-    pub(in crate::manager) members_key: Zeroizing<String>,
     pub(in crate::manager) crypto: VaultCryptoState,
     pub(in crate::manager) meta: nook_core::VaultMetaState,
     pub(in crate::manager) last_synced_content: String,
@@ -145,8 +163,6 @@ impl Default for VaultSessionState {
     fn default() -> Self {
         Self {
             projection: VaultSessionProjection::Unhydrated,
-            secrets_key: Zeroizing::default(),
-            members_key: Zeroizing::default(),
             crypto: VaultCryptoState::Locked,
             meta: VaultMetaState::default(),
             last_synced_content: String::new(),
@@ -165,11 +181,6 @@ impl Default for VaultSessionState {
     }
 }
 
-/// Presence only; cryptographic validation and authorization remain at effects.
-pub(in crate::manager) enum VaultKeyMaterial<'a> {
-    Unavailable,
-    Available { secrets: &'a str, members: &'a str },
-}
 pub(in crate::manager) enum SessionCatalogAvailability<'a> {
     UnavailableStore,
     Restore,
@@ -201,16 +212,6 @@ impl VaultSessionState {
         Ok(vault)
     }
 
-    pub(in crate::manager) fn key_material(&self) -> VaultKeyMaterial<'_> {
-        if self.secrets_key.is_empty() || self.members_key.is_empty() {
-            VaultKeyMaterial::Unavailable
-        } else {
-            VaultKeyMaterial::Available {
-                secrets: &self.secrets_key,
-                members: &self.members_key,
-            }
-        }
-    }
     pub(in crate::manager) fn catalog_availability(&self) -> SessionCatalogAvailability<'_> {
         if self.store_id.is_empty() {
             return SessionCatalogAvailability::UnavailableStore;
@@ -231,8 +232,6 @@ impl VaultSessionState {
 impl VaultSessionState {
     pub(in crate::manager) fn reset(&mut self) {
         let architecture = self.architecture.clone();
-        self.secrets_key.zeroize();
-        self.members_key.zeroize();
         self.crypto = VaultCryptoState::Locked;
         self.projection = VaultSessionProjection::Unhydrated;
         self.meta = VaultMetaState::default();
@@ -422,7 +421,7 @@ mod tests {
         ));
 
         let keys = nook_core::VaultKeys::generate()?;
-        let unlocked = VaultCryptoState::Unlocked(nook_core::VaultCrypto::new(&keys.secrets_key)?);
+        let unlocked = VaultCryptoState::unlock(keys)?;
         assert!(unlocked.is_unlocked());
         assert!(unlocked.get().is_ok());
         Ok(())
@@ -439,7 +438,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = open.as_str().to_owned();
         manager.vault.vault_name = VaultNameState::Named("Open vault".to_owned());
-        manager.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        manager.apply_vault_keys(keys)?;
 
         assert!(manager.begin_vault_session("not a store").is_err());
         assert_eq!(manager.vault.store_id, open.as_str());
@@ -450,7 +449,7 @@ mod tests {
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(manager.vault.store_id, selected.as_str());
         assert!(!manager.vault.crypto.is_unlocked());
-        assert!(manager.vault.secrets_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_err());
         assert!(matches!(manager.vault.vault_name, VaultNameState::Unnamed));
         Ok(())
     }
@@ -464,7 +463,7 @@ mod tests {
             &identity,
             nook_core::SigningIdentity::generate()?.0.public_key(),
         );
-        manager.apply_vault_keys(keys.secrets_key.as_str(), keys.members_key.as_str())?;
+        manager.apply_vault_keys(keys)?;
         let store = StoreId::generate()?;
         manager.vault.store_id = store.to_string();
         manager.vault.search_catalog = SearchCatalogState::Ready(Default::default());
@@ -477,8 +476,7 @@ mod tests {
         assert_eq!(manager.device.id, identity.app_id().as_str());
         assert_eq!(manager.vault.store_id, store.as_str());
         assert!(!manager.device.has_private_key());
-        assert!(manager.vault.members_key.is_empty());
-        assert!(manager.vault.secrets_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_err());
         assert!(!manager.vault.crypto.is_unlocked());
         assert!(!manager.vault.search_catalog.is_ready());
         assert_eq!(
@@ -538,10 +536,9 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn vault_session_reset_clears_sensitive_and_derived_state() {
+    fn vault_session_reset_clears_sensitive_and_derived_state() -> anyhow::Result<()> {
         let mut state = VaultSessionState {
-            secrets_key: "secrets".to_owned().into(),
-            members_key: "members".to_owned().into(),
+            crypto: VaultCryptoState::unlock(nook_core::VaultKeys::generate()?)?,
             last_synced_content: "content".to_owned(),
             ..VaultSessionState::default()
         };
@@ -554,8 +551,7 @@ mod tests {
         state.search_catalog_pending_bucket_mask = 0x42;
         state.reset();
 
-        assert!(state.secrets_key.is_empty());
-        assert!(state.members_key.is_empty());
+        assert!(state.crypto.keys().is_err());
         assert!(matches!(state.crypto, VaultCryptoState::Locked));
         assert!(state.last_synced_content.is_empty());
         assert!(state.store_id.is_empty());
@@ -565,6 +561,7 @@ mod tests {
         assert!(state.search_catalog_store_id.is_empty());
         assert!(state.search_catalog_dirty);
         assert_eq!(state.search_catalog_pending_bucket_mask, 0);
+        Ok(())
     }
 
     #[wasm_bindgen_test]

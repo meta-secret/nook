@@ -8,8 +8,8 @@ use crate::BrowserTimestamp;
 use crate::NookError;
 use crate::{NookJoinRequest, NookVaultMember};
 use nook_core::{
-    AppId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError, SymmetricKey,
-    VaultMetaState, VaultOperation, VaultType,
+    AppId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError, VaultMetaState,
+    VaultOperation, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -82,11 +82,10 @@ impl NookVaultManager {
         let event_device_id = join.device_id.clone();
         let event_public_key = join.public_key.clone();
         let event_signing_public_key = join.signing_public_key.clone();
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let keys = self.vault.crypto.keys()?;
         let (auth_record, join_key, member_records) = nook_core::JoinRequestApproval::new(
-            &secrets_key,
-            &members_key,
+            &keys.secrets_key,
+            &keys.members_key,
             join,
             &identity,
             &records,
@@ -134,11 +133,10 @@ impl NookVaultManager {
         let event_device_id = join.device_id.clone();
         let event_public_key = join.public_key.clone();
         let event_signing_public_key = join.signing_public_key.clone();
-        let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let keys = self.vault.crypto.keys()?;
         let (auth_record, _join_key, member_records) = nook_core::JoinRequestApproval::new(
-            &secrets_key,
-            &members_key,
+            &keys.secrets_key,
+            &keys.members_key,
             join,
             &identity,
             &records,
@@ -202,11 +200,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn empty_multi_device_queries_are_safe() -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
-        manager.vault.members_key = nook_core::VaultKeys::generate()?
-            .members_key
-            .as_str()
-            .to_owned()
-            .into();
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         assert!(manager.init_device().is_err());
         assert!(manager.list_pending_joins()?.is_empty());
         assert!(manager.list_vault_members()?.is_empty());
@@ -373,7 +367,7 @@ mod browser_tests {
             manager
                 .approve_extension_device(
                     joiner.app_id().to_string(),
-                    joiner.public_key().to_string(),
+                    String::from(joiner.public_key()),
                     owner_signing_key,
                     "Browser extension".to_owned(),
                 )

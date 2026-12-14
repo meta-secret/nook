@@ -83,7 +83,7 @@ mod browser_tests {
         let mut website = NookVaultManager::new();
         website.device.identity_private_key = identity.secret_string().into_inner().into();
         website.vault.store_id.clone_from(&extension.vault.store_id);
-        website.apply_vault_keys(&extension.vault.secrets_key, &extension.vault.members_key)?;
+        website.apply_vault_keys(extension.vault.crypto.keys()?.clone())?;
         website.apply_event_projection_to_session().await?;
         let page = website.query_secret_page(
             "",

@@ -805,7 +805,7 @@ mod projection_tests {
         let identity = AppKey::generate()?;
         let snapshot = AuthProvidersSnapshot::default();
         let sealed = seal_auth_providers_for_device_public_key(
-            identity.public_key().as_str(),
+            &String::from(identity.public_key()),
             &Tsify::into_ts(&(snapshot.clone()))?,
         )?
         .to_rust()?;

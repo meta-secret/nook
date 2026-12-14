@@ -13,11 +13,9 @@ use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
     AppKey, AuthEnvelopes, AuthProvidersSnapshot, EventId, EventStorageBytes, StoreId,
-    SymmetricKey, VaultApplication, VaultType,
+    VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-#[cfg(test)]
-use zeroize::Zeroizing;
 
 mod storage;
 use storage::PairingActivationStore;
@@ -73,25 +71,15 @@ impl PairingActivationStorageAdmission<'_> {
             observed_at,
         }
         .validate()?;
-        let mut role_keys = Vec::with_capacity(2);
-        for envelope in [&self.envelopes.secrets_key, &self.envelopes.members_key] {
-            let plaintext = identity
-                .open_utf8(envelope)
-                .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
-            let key = SymmetricKey::parse(plaintext.as_str())
-                .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
-            role_keys.push(key);
-        }
-        let Some([secrets_key, members_key]) = role_keys.as_slice().first_chunk::<2>() else {
-            return Err(CompanionPairingCandidateFailure::EventAuthorization);
-        };
-        if secrets_key
-            .as_str()
-            .eq_ignore_ascii_case(members_key.as_str())
-        {
-            return Err(CompanionPairingCandidateFailure::EventAuthorization);
-        }
-        drop(role_keys);
+        let secrets_key = identity
+            .decrypt_envelope(&self.envelopes.secrets_key)
+            .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
+        let members_key = identity
+            .decrypt_envelope(&self.envelopes.members_key)
+            .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
+        secrets_key
+            .require_distinct(&members_key)
+            .map_err(|_| CompanionPairingCandidateFailure::EventAuthorization)?;
         Ok(())
     }
 }
@@ -272,8 +260,11 @@ impl CurrentActivationBinding<'_> {
             .map_err(|_| CompanionPairingCandidateFailure::ManagerBinding)?;
         let signing = &self.manager.event_log.signing_public_key;
         let installation = &self.approval.request.installation;
+        identity
+            .public_key()
+            .require_matching_wire_key(&installation.encryption_public_key)
+            .map_err(|_| CompanionPairingCandidateFailure::ManagerBinding)?;
         if identity.app_id().as_str() != installation.app_id
-            || identity.public_key().as_str() != installation.encryption_public_key
             || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
             || signing.as_str() != installation.signing_public_key
         {
@@ -379,7 +370,7 @@ impl NookPreparedCompanionPairingActivation {
 mod tests {
     use super::super::tests::ActivationFixture;
     use super::*;
-    use nook_core::{ActiveVaultScope, AppKey, VaultKeys};
+    use nook_core::{ActiveVaultScope, AppKey, SymmetricKey, VaultKeys};
     use std::{cell::RefCell, collections::VecDeque};
 
     pub(super) struct DeterministicClock {
@@ -621,9 +612,9 @@ mod tests {
         let manager = &fixture.manager;
         let mut prepared = fixture.prepared;
         let other = AppKey::generate()?;
-        prepared.envelopes.secrets_key = other
-            .public_key()
-            .seal_bytes(VaultKeys::generate()?.secrets_key.as_str().as_bytes())?;
+        prepared.envelopes.secrets_key = VaultKeys::generate()?
+            .secrets_key
+            .seal_for(&other.public_key())?;
         assert!(matches!(
             prepared.into_candidate(&CandidatePreparation {
                 manager,
@@ -633,10 +624,11 @@ mod tests {
         ));
         let mut fixture = CandidateFixture::new()?;
         let identity = fixture.manager.device_identity()?;
-        let secrets_key = identity.open_utf8(&fixture.prepared.envelopes.secrets_key)?;
-        let same_key = Zeroizing::new(secrets_key.as_str().to_ascii_uppercase());
+        let recipient = identity.public_key();
+        fixture.prepared.envelopes.secrets_key =
+            SymmetricKey::parse(&"ab".repeat(32))?.seal_for(&recipient)?;
         fixture.prepared.envelopes.members_key =
-            identity.public_key().seal_bytes(same_key.as_bytes())?;
+            SymmetricKey::parse(&"AB".repeat(32))?.seal_for(&recipient)?;
         assert!(matches!(
             fixture.prepare_at(ActivationFixture::epoch("160")?),
             Err(CompanionPairingCandidateFailure::EventAuthorization)

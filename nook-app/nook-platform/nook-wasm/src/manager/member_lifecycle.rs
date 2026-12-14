@@ -4,7 +4,7 @@ use super::NookVaultManager;
 use super::event_log::SecurityEpochRotationFailure;
 use nook_core::{
     AuthKeyId, MemberLabel, MultiDeviceError, RenameVaultMemberRequest, ResolveMemberRosterRequest,
-    RevokeVaultMemberRequest, SymmetricKey, VaultMember, VaultMetaState, VaultOperation, VaultType,
+    RevokeVaultMemberRequest, VaultMember, VaultMetaState, VaultOperation, VaultType,
 };
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -18,17 +18,17 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let records = self.stored_records_snapshot();
         let parsed_auth_id = AuthKeyId::parse(&auth_id)?;
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let members_key = &self.vault.crypto.keys()?.members_key;
         let member_records = VaultMember::rename_vault_member(RenameVaultMemberRequest {
             records: &records,
-            members_key: &members_key,
+            members_key,
             auth_id: &parsed_auth_id,
             label: &label,
         })?;
         self.vault.meta.replace_member_records(&member_records)?;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
-            members_key: &members_key,
+            members_key,
         })?;
         let device_id = roster
             .iter()
@@ -56,10 +56,10 @@ impl NookVaultManager {
         let parsed_auth_id = AuthKeyId::parse(&auth_id)?;
         let is_self = parsed_auth_id == identity.auth_id();
         let records = self.stored_records_snapshot();
-        let members_key = SymmetricKey::parse(&self.vault.members_key)?;
+        let members_key = &self.vault.crypto.keys()?.members_key;
         let revoked_device_id = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
-            members_key: &members_key,
+            members_key,
         })?
         .into_iter()
         .find(|member| member.auth_id == parsed_auth_id)
@@ -69,7 +69,7 @@ impl NookVaultManager {
         })?;
         let updated = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
             records: &records,
-            members_key: &members_key,
+            members_key,
             auth_id: &parsed_auth_id,
         })?;
         let staged_meta = VaultMetaState::from_stored_records(&updated)?;

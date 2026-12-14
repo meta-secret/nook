@@ -278,7 +278,7 @@ mod tests {
                     StoredRecordPayload::from_age_armored(ciphertext),
                 ),
             );
-            manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
+            manager.vault.crypto = VaultCryptoState::unlock(keys)?;
             let plan = manager.plan_matching_login_save(&LoginSavePlanRequest {
                 origin: case.origin,
                 username: "synthetic-account",
@@ -344,7 +344,7 @@ mod browser_tests {
             username,
             password,
         )?;
-        manager.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
         Ok(manager)
     }
 
@@ -352,7 +352,7 @@ mod browser_tests {
     fn save_plans_cover_create_update_already_saved_and_invalid() -> anyhow::Result<()> {
         let mut empty = NookVaultManager::new();
         let keys = nook_core::VaultKeys::generate()?;
-        empty.vault.crypto = VaultCryptoState::Unlocked(VaultCrypto::new(&keys.secrets_key)?);
+        empty.vault.crypto = VaultCryptoState::unlock(keys)?;
         assert_eq!(
             empty
                 .plan_matching_login_save(&LoginSavePlanRequest {
@@ -449,9 +449,8 @@ mod browser_tests {
         );
 
         let keys = nook_core::VaultKeys::generate()?;
-        let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut empty = NookVaultManager::new();
-        empty.vault.crypto = VaultCryptoState::Unlocked(crypto);
+        empty.vault.crypto = VaultCryptoState::unlock(keys)?;
         assert!(
             empty
                 .commit_matching_login_save(LoginSaveCommitRequest {

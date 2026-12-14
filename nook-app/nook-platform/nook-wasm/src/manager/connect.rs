@@ -162,8 +162,7 @@ mod tests {
         let identity = nook_core::AppKey::generate()?;
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
-        assert!(!simple.vault.secrets_key.is_empty());
-        assert!(!simple.vault.members_key.is_empty());
+        assert!(simple.vault.crypto.keys().is_ok());
         assert!(
             simple
                 .stored_records_snapshot()
@@ -190,8 +189,7 @@ mod tests {
             },
         );
         sentinel.initialize_genesis_vault(&identity)?;
-        assert!(!sentinel.vault.secrets_key.is_empty());
-        assert!(!sentinel.vault.members_key.is_empty());
+        assert!(sentinel.vault.crypto.keys().is_ok());
         assert!(
             !sentinel
                 .stored_records_snapshot()
@@ -636,7 +634,10 @@ impl NookVaultManager {
                     secrets_key,
                     members_key,
                 } = loaded;
-                self.apply_vault_keys(secrets_key.as_str(), members_key.as_str())?;
+                self.apply_vault_keys(nook_core::VaultKeys {
+                    secrets_key,
+                    members_key,
+                })?;
                 self.vault.meta = meta;
                 self.event_log.enabled = true;
                 self.apply_loaded_event_projection(&graph)?;

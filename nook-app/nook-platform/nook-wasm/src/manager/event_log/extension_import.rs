@@ -13,11 +13,11 @@ use nook_core::{
 use nook_core::{CheckedRemoteEvent, EventId, VaultEvent};
 use std::mem;
 
-struct ExtensionImportTargets {
-    store_id: nook_core::StoreId,
-    device_id: nook_core::AppId,
-    device_public_key: nook_core::DevicePublicKey,
-    device_signing_public_key: nook_core::DeviceSigningPublicKey,
+pub(in crate::manager) struct ExtensionImportTargets {
+    pub(in crate::manager) store_id: StoreId,
+    pub(in crate::manager) device_id: AppId,
+    pub(in crate::manager) device_public_key: DevicePublicKey,
+    pub(in crate::manager) device_signing_public_key: DeviceSigningPublicKey,
 }
 
 impl NookVaultManager {
@@ -62,17 +62,7 @@ impl NookVaultManager {
         Ok(())
     }
 
-    async fn parse_extension_import_targets(
-        expected_store_id: &str,
-        expected_device_id: &str,
-        expected_device_public_key: &str,
-        expected_device_signing_public_key: &str,
-    ) -> Result<ExtensionImportTargets, NookError> {
-        let store_id = StoreId::parse(expected_store_id)?;
-        let device_id = AppId::parse(expected_device_id)?;
-        let device_public_key = DevicePublicKey::parse(expected_device_public_key)?;
-        let device_signing_public_key =
-            DeviceSigningPublicKey::parse(expected_device_signing_public_key)?;
+    async fn require_protected_device(device_id: &AppId) -> Result<(), NookError> {
         let ProtectedLocalKeyring {
             app_id: stored_device_id,
             ..
@@ -91,12 +81,7 @@ impl NookVaultManager {
                 nook_core::EnginePrecondition::ExtensionGrantMismatch,
             ));
         }
-        Ok(ExtensionImportTargets {
-            store_id,
-            device_id,
-            device_public_key,
-            device_signing_public_key,
-        })
+        Ok(())
     }
 
     async fn evaluate_extension_import_grant(
@@ -171,10 +156,7 @@ impl NookVaultManager {
     /// ids/signatures, vault store id, and current (non-revoked) device grant.
     pub(in crate::manager) async fn import_extension_event_log_records(
         &mut self,
-        expected_store_id: &str,
-        expected_device_id: &str,
-        expected_device_public_key: &str,
-        expected_device_signing_public_key: &str,
+        targets: &ExtensionImportTargets,
         records: Vec<ExternalEventLogRecord>,
     ) -> Result<ExtensionEventLogImportStatus, NookError> {
         if self.application != VaultApplication::Extension {
@@ -189,13 +171,7 @@ impl NookVaultManager {
             ));
         }
 
-        let targets = Self::parse_extension_import_targets(
-            expected_store_id,
-            expected_device_id,
-            expected_device_public_key,
-            expected_device_signing_public_key,
-        )
-        .await?;
+        Self::require_protected_device(&targets.device_id).await?;
         if self.device.public_app_id() != targets.device_id.as_str() {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch,
@@ -209,7 +185,7 @@ impl NookVaultManager {
         let previous_sync_outbox = mem::take(&mut self.sync_outbox);
         let import = async {
             let merged = self.sync_external_event_log_records(records).await?;
-            self.evaluate_extension_import_grant(&targets, merged.len())
+            self.evaluate_extension_import_grant(targets, merged.len())
                 .await
         }
         .await;

@@ -5,7 +5,7 @@ use crate::manager::{NookVaultManager, VaultCryptoState, VaultSessionState};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     AppId, AppKey, DeviceAuthorization, DevicePublicKey, DeviceSigningPublicKey, EventGraph,
-    EventGraphDeviceAccess, EventGraphDeviceAccessRequest, StoreId, VaultApplication, VaultCrypto,
+    EventGraphDeviceAccess, EventGraphDeviceAccessRequest, StoreId, VaultApplication,
     VaultProjectionObservation, VaultProjectionRefresh, VaultSessionProjection, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -128,16 +128,16 @@ impl NookVaultManager {
         };
         let secrets_key = identity.decrypt_envelope(&envelopes.secrets_key)?;
         let members_key = identity.decrypt_envelope(&envelopes.members_key)?;
-        let crypto = VaultCrypto::new(&secrets_key)?;
         let mut vault = VaultSessionState::from_event_graph(&VaultSessionGraphProjection {
             graph,
             members_key: &members_key,
             store_id: &request.store_id,
             architecture: &self.vault.architecture,
         })?;
-        vault.secrets_key = secrets_key.as_str().to_owned().into();
-        vault.members_key = members_key.as_str().to_owned().into();
-        vault.crypto = VaultCryptoState::Unlocked(crypto);
+        vault.crypto = VaultCryptoState::unlock(nook_core::VaultKeys {
+            secrets_key,
+            members_key,
+        })?;
         vault.projection = VaultSessionProjection::Hydrated(snapshot);
         // Switching or refreshing adopts only keys from the current graph grant.
         // Drop the prior catalog before it can be used with different vault keys.
@@ -205,8 +205,8 @@ mod tests {
         AppKey, CanonicalEventBodyBytes, DeviceMode, EncryptedSecretPayload, EpochMetadataState,
         EventGraph, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp, MemberLabel,
         SecretFingerprint, SecretId, SecretSearchCatalog, SecretType, Sha256Hex, SigningIdentity,
-        StoreId, ValidationError, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent,
-        VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
+        StoreId, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent, VaultEventBody,
+        VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
     };
     use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -234,9 +234,11 @@ mod tests {
         fn new(envelope_key: FixtureEnvelopeKey) -> anyhow::Result<Self> {
             let identity = AppKey::generate()?;
             let keys = VaultKeys::generate()?;
-            let envelope_secrets_key = match envelope_key {
-                FixtureEnvelopeKey::Generated => keys.secrets_key.as_str(),
-                FixtureEnvelopeKey::Malformed => "invalid",
+            let secrets_key_ciphertext = match envelope_key {
+                FixtureEnvelopeKey::Generated => {
+                    keys.secrets_key.seal_for(&identity.public_key())?
+                }
+                FixtureEnvelopeKey::Malformed => identity.seal_utf8("invalid")?,
             };
             let (signing, _) = SigningIdentity::generate()?;
             let store_id = StoreId::generate()?;
@@ -281,10 +283,10 @@ mod tests {
                         encryption_public_key: fixture.identity.public_key(),
                         signing_public_key: fixture.signing.public_key(),
                         label: MemberLabel::from_trusted("Extension".to_owned()),
-                        secrets_key_ciphertext: fixture.identity.seal_utf8(envelope_secrets_key)?,
-                        members_key_ciphertext: fixture
-                            .identity
-                            .seal_utf8(keys.members_key.as_str())?,
+                        secrets_key_ciphertext,
+                        members_key_ciphertext: keys
+                            .members_key
+                            .seal_for(&fixture.identity.public_key())?,
                     },
                 ],
             })?;
@@ -432,10 +434,12 @@ mod tests {
         // A replacement graph would clear the encrypted rows. Missing member
         // key material must prevent all projection changes from being published.
         let replacement = EventGraph::new();
-        let members_key = mem::take(&mut manager.vault.members_key);
+        let crypto = mem::replace(&mut manager.vault.crypto, VaultCryptoState::Locked);
         assert!(matches!(
             manager.apply_loaded_event_projection(&replacement),
-            Err(NookError::Validation(ValidationError::SymmetricKeyInvalid))
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
         ));
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         assert!(manager.event_log.observes(&fixture.graph.heads()));
@@ -445,7 +449,7 @@ mod tests {
             VaultSessionProjection::Hydrated(_)
         ));
 
-        manager.vault.members_key = members_key;
+        manager.vault.crypto = crypto;
         manager.apply_loaded_event_projection(&replacement)?;
         assert!(manager.vault.meta.secrets.is_empty());
         assert!(manager.event_log.heads.is_empty());
@@ -581,7 +585,7 @@ mod browser_tests {
                 .open_extension_passkey_vault_js(
                     &store_id,
                     &identity.app_id().to_string(),
-                    &identity.public_key().to_string(),
+                    &String::from(identity.public_key()),
                     "",
                 )
                 .await

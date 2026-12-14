@@ -585,8 +585,7 @@ async fn replacement_manager(
         .identity_private_key
         .clone_from(&fixture.device_secret);
     replacement.vault.store_id.clone_from(&previous_store_id);
-    replacement.vault.secrets_key = "previous-secrets-key".to_owned().into();
-    replacement.vault.members_key = "previous-members-key".to_owned().into();
+    replacement.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
     replacement.event_log.signing_public_key =
         nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
     replacement.event_log.key_epoch = "previous-key-epoch".to_owned();
@@ -599,11 +598,11 @@ async fn replacement_manager(
 
 async fn assert_rollback(
     manager: &NookVaultManager,
+    previous_keys: &nook_core::VaultKeys,
     previous_store_id: &str,
 ) -> anyhow::Result<()> {
     assert_eq!(manager.vault.store_id, previous_store_id);
-    assert!(manager.vault.secrets_key.as_str() == "previous-secrets-key");
-    assert!(manager.vault.members_key.as_str() == "previous-members-key");
+    assert_eq!(manager.vault.crypto.keys()?, previous_keys);
     assert_eq!(
         manager.event_log.signing_public_key.as_str(),
         "ab".repeat(32)
@@ -649,10 +648,12 @@ async fn extension_repair_import_replaces_sentinel_vault_and_preserves_device() 
     );
     let status = replacement
         .import_extension_event_log_records(
-            &fixture.store_id,
-            &fixture.device_id,
-            fixture.device_public_key.as_str(),
-            fixture.signing_public_key.as_str(),
+            &ExtensionImportTargets {
+                store_id: StoreId::parse(&fixture.store_id)?,
+                device_id: nook_core::AppId::parse(&fixture.device_id)?,
+                device_public_key: fixture.device_public_key,
+                device_signing_public_key: fixture.signing_public_key,
+            },
             fixture.records,
         )
         .await?;
@@ -692,10 +693,12 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
 
     let result = importer
         .import_extension_event_log_records(
-            &fixture.store_id,
-            &fixture.device_id,
-            fixture.device_public_key.as_str(),
-            fixture.signing_public_key.as_str(),
+            &ExtensionImportTargets {
+                store_id: StoreId::parse(&fixture.store_id)?,
+                device_id: nook_core::AppId::parse(&fixture.device_id)?,
+                device_public_key: fixture.device_public_key,
+                device_signing_public_key: fixture.signing_public_key,
+            },
             fixture.records,
         )
         .await;
@@ -789,18 +792,21 @@ mod listed_vault;
 async fn denied_extension_import_restores_session_and_active_projection() -> anyhow::Result<()> {
     let fixture = import_fixture(false).await?;
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
+    let previous_keys = replacement.vault.crypto.keys()?.clone();
     let unrelated_signing_key = SigningIdentity::generate()?.0.public_key();
     let status = replacement
         .import_extension_event_log_records(
-            &fixture.store_id,
-            &fixture.device_id,
-            fixture.device_public_key.as_str(),
-            unrelated_signing_key.as_str(),
+            &ExtensionImportTargets {
+                store_id: StoreId::parse(&fixture.store_id)?,
+                device_id: nook_core::AppId::parse(&fixture.device_id)?,
+                device_public_key: fixture.device_public_key,
+                device_signing_public_key: unrelated_signing_key,
+            },
             fixture.records,
         )
         .await?;
     assert!(!status.access_granted);
-    assert_rollback(&replacement, &previous_store_id).await
+    assert_rollback(&replacement, &previous_keys, &previous_store_id).await
 }
 
 #[wasm_bindgen_test]
@@ -903,15 +909,18 @@ async fn staged_extension_import_without_ancestors_restores_session_and_active_p
         .await?;
     }
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
+    let previous_keys = replacement.vault.crypto.keys()?.clone();
     let status = replacement
         .import_extension_event_log_records(
-            &fixture.store_id,
-            &fixture.device_id,
-            fixture.device_public_key.as_str(),
-            fixture.signing_public_key.as_str(),
+            &ExtensionImportTargets {
+                store_id: StoreId::parse(&fixture.store_id)?,
+                device_id: nook_core::AppId::parse(&fixture.device_id)?,
+                device_public_key: fixture.device_public_key,
+                device_signing_public_key: fixture.signing_public_key,
+            },
             vec![dependent],
         )
         .await?;
     assert!(!status.access_granted);
-    assert_rollback(&replacement, &previous_store_id).await
+    assert_rollback(&replacement, &previous_keys, &previous_store_id).await
 }

@@ -155,7 +155,7 @@ impl NookJoinRequest {
     pub(crate) fn from_core(join: nook_core::JoinRequest) -> Self {
         Self {
             device_id: join.device_id.to_string(),
-            public_key: join.public_key.as_str().to_owned(),
+            public_key: String::from(join.public_key),
             requested_at: join.requested_at,
         }
     }
@@ -192,7 +192,7 @@ impl NookVaultMember {
         Self {
             auth_id: member.auth_id.to_string(),
             device_id: member.device_id.to_string(),
-            public_key: member.public_key.as_str().to_owned(),
+            public_key: String::from(member.public_key),
             enrolled_at: member.enrolled_at,
             label: member.label.into_display_text(),
         }

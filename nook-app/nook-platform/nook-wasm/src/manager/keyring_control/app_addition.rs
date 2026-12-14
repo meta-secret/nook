@@ -128,7 +128,7 @@ mod browser_tests {
             manager
                 .add_keyring_member(
                     self.app.app_id().to_string(),
-                    self.app.public_key().to_string(),
+                    String::from(self.app.public_key()),
                     self.signer.public_key().to_string(),
                     "Nook Extension".to_owned(),
                 )
@@ -177,7 +177,7 @@ mod browser_tests {
         let refused = manager
             .add_keyring_member(
                 other.app_id().to_string(),
-                extension.app.public_key().to_string(),
+                String::from(extension.app.public_key()),
                 extension.signer.public_key().to_string(),
                 "Nook Extension".to_owned(),
             )

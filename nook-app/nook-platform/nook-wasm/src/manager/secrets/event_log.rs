@@ -1,5 +1,6 @@
 use super::super::event_log::{
-    EventLogStorageRecord, ExtensionEventLogImportStatus, ExternalEventLogRecord,
+    EventLogStorageRecord, ExtensionEventLogImportStatus, ExtensionImportTargets,
+    ExternalEventLogRecord,
 };
 use super::super::search_catalog::extension_hint::{
     ExtensionSearchCatalogSeed, NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
@@ -154,10 +155,16 @@ impl NookVaultManager {
     ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let status = self
             .import_extension_event_log_records(
-                expected_store_id,
-                expected_device_id,
-                expected_device_public_key,
-                expected_device_signing_public_key,
+                &ExtensionImportTargets {
+                    store_id: StoreId::parse(expected_store_id)?,
+                    device_id: nook_core::AppId::parse(expected_device_id)?,
+                    device_public_key: nook_core::DevicePublicKey::parse(
+                        expected_device_public_key,
+                    )?,
+                    device_signing_public_key: nook_core::DeviceSigningPublicKey::parse(
+                        expected_device_signing_public_key,
+                    )?,
+                },
                 records.0,
             )
             .await?;
@@ -179,10 +186,12 @@ impl NookVaultManager {
         };
         let status = self
             .import_extension_event_log_records(
-                request.vault_store_id.as_str(),
-                request.device_id.as_str(),
-                request.device_public_key.as_str(),
-                request.device_signing_public_key.as_str(),
+                &ExtensionImportTargets {
+                    store_id: request.vault_store_id.clone(),
+                    device_id: request.device_id.clone(),
+                    device_public_key: request.device_public_key.clone(),
+                    device_signing_public_key: request.device_signing_public_key.clone(),
+                },
                 records,
             )
             .await?;

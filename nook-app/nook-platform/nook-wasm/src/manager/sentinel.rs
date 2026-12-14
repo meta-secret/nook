@@ -9,7 +9,6 @@ use crate::NookDatabase;
 use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
-use crate::manager::session::VaultKeyMaterial;
 use crate::storage::indexed_db::{SentinelFinalizationJournal, StoredSentinelShareDelivery};
 use nook_core::AppId;
 use nook_core::CheckedSentinelGenesisDelivery;
@@ -21,7 +20,7 @@ use nook_core::VaultFormatDocument;
 use nook_core::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
 use nook_core::{
     MultiDeviceError, SentinelConfiguration, SentinelGenesisPhase, SentinelUnlockSigning, StoreId,
-    SymmetricKey, VaultMetaState, VaultType,
+    VaultMetaState, VaultType,
 };
 use std::mem;
 mod delivery;
@@ -430,20 +429,20 @@ impl NookVaultManager {
     ) -> Result<LoadedVault, NookError> {
         let architecture = VaultFormatDocument::new(content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
-            if matches!(self.vault.key_material(), VaultKeyMaterial::Unavailable) {
-                return Err(MultiDeviceError::SentinelCeremonyRequired.into());
-            }
+            let keys = self
+                .vault
+                .crypto
+                .keys()
+                .map_err(|_| MultiDeviceError::SentinelCeremonyRequired)?;
             // Session already holds reconstructed keys — hydrate records without
             // resolving auth envelopes.
             let format = VaultFormatDocument::new(content).detect()?;
             let stored_records = VaultFormatDocument::new(content).deserialize(format)?;
-            let secrets_key = SymmetricKey::parse(&self.vault.secrets_key)?;
-            let members_key = SymmetricKey::parse(&self.vault.members_key)?;
             let meta = VaultMetaState::from_stored_records(&stored_records)?;
             return Ok(LoadedVault {
                 meta,
-                secrets_key,
-                members_key,
+                secrets_key: keys.secrets_key.clone(),
+                members_key: keys.members_key.clone(),
             });
         }
         LoadedVault::unlock(LoadedVaultUnlockRequest { content, identity })
@@ -705,8 +704,7 @@ mod tests {
         assert_eq!(manager.vault.store_id, "store_prepare0001");
         assert_eq!(manager.vault.meta.sentinel_shares.len(), 2);
         assert_eq!(manager.vault.architecture.vault_type, VaultType::Sentinel);
-        assert!(manager.vault.secrets_key.is_empty());
-        assert!(manager.vault.members_key.is_empty());
+        assert!(manager.vault.crypto.keys().is_err());
         assert!(matches!(manager.vault.crypto, VaultCryptoState::Locked));
         assert_eq!(manager.vault.last_synced_content, yaml);
         Ok(())
@@ -748,11 +746,10 @@ mod tests {
             ))
         ));
 
-        manager.vault.secrets_key = keys.secrets_key.as_str().to_owned().into();
-        manager.vault.members_key = keys.members_key.as_str().to_owned().into();
+        manager.apply_vault_keys(keys)?;
         let loaded = manager.load_stored_vault_or_sentinel_ceremony(&yaml, &identity)?;
-        assert_eq!(loaded.secrets_key, keys.secrets_key);
-        assert_eq!(loaded.members_key, keys.members_key);
+        assert_eq!(loaded.secrets_key, manager.vault.crypto.keys()?.secrets_key);
+        assert_eq!(loaded.members_key, manager.vault.crypto.keys()?.members_key);
         assert_eq!(loaded.meta.sentinel_shares.len(), 2);
         Ok(())
     }
@@ -847,7 +844,7 @@ mod browser_tests {
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::AwaitingShares
         );
-        manager.apply_vault_keys(&"a".repeat(64), &"b".repeat(64))?;
+        manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
         assert_eq!(
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::Unlocked
