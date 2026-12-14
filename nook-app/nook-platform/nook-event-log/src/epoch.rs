@@ -135,6 +135,7 @@ mod tests {
         Ok(())
     }
     use crate::event;
+    use crate::keyring_control::test_fixtures::Installation;
 
     #[test]
     fn genesis_and_revoke_rotations_do_not_conflict() {
@@ -209,14 +210,9 @@ mod tests {
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SentinelParticipantEnrolled {
-                device_id: crate::AppId::parse("0123456789abcdef")?,
-                encryption_public_key: crate::DevicePublicKey::from_trusted(
-                    "age-public-key".to_owned(),
-                ),
-                signing_public_key: crate::DeviceSigningPublicKey::from_trusted("a".repeat(64)),
-                label: crate::MemberLabel::from_trusted("Phone".to_owned()),
-            }),
+            VaultOperation::operation_starts_epoch(
+                &Installation::new()?.keys("Phone").sentinel_enrolment()
+            ),
             EpochTransition::Unchanged
         );
         assert_eq!(

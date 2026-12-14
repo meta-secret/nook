@@ -325,16 +325,28 @@ pub struct KeyringInviteProof<'a> {
 
 const INVITE_PROOF_PURPOSE: &str = "nook-identity-invite-join-v1";
 
+/// The signed invitation payload excludes mutable member labels.
+#[derive(Serialize)]
+struct KeyringInviteMessage<'a> {
+    purpose: &'static str,
+    identity_id: &'a KeyringId,
+    invite_id: &'a KeyringInviteId,
+    app_id: &'a AppId,
+    encryption_public_key: &'a DevicePublicKey,
+    signing_public_key: &'a DeviceSigningPublicKeyV1,
+}
+
 impl KeyringInviteProof<'_> {
     fn message(&self) -> EventResult<CanonicalEventBodyBytes> {
-        CanonicalEventBodyBytes::from_json(&serde_json::json!({
-            "purpose": INVITE_PROOF_PURPOSE,
-            "identity_id": self.keyring_id.as_str(),
-            "invite_id": self.invite_id.as_str(),
-            "app_id": self.member.app_id.as_str(),
-            "encryption_public_key": self.member.encryption_public_key.as_str(),
-            "signing_public_key": self.member.signing_public_key.as_str(),
-        }))
+        let message = KeyringInviteMessage {
+            purpose: INVITE_PROOF_PURPOSE,
+            identity_id: self.keyring_id,
+            invite_id: self.invite_id,
+            app_id: &self.member.app_id,
+            encryption_public_key: &self.member.encryption_public_key,
+            signing_public_key: &self.member.signing_public_key,
+        };
+        CanonicalEventBodyBytes::from_json(&serde_json::to_value(message)?)
     }
 
     /// The invite key's signature over this member's keys.

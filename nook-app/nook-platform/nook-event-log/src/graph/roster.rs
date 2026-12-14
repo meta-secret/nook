@@ -100,45 +100,26 @@ impl EventGraph {
 mod tests {
     use super::super::authorization::tests::signed_operation;
     use super::*;
-    use crate::EventResult;
     use crate::VaultEvent;
+    use crate::keyring_control::test_fixtures::Installation;
     use crate::test_support::{public_key, signing_key};
-    use nook_auth2::AgeArmoredCiphertext;
-
-    fn approval(device: &str, signer: &ed25519_dalek::SigningKey) -> EventResult<VaultOperation> {
-        Ok(VaultOperation::JoinApproved {
-            device_id: AppId::parse(device)?,
-            encryption_public_key: DevicePublicKey::from_trusted(format!("age-{device}")),
-            signing_public_key: public_key(signer),
-            label: MemberLabel::from_trusted(String::new()),
-            secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted("s".to_owned()),
-            members_key_ciphertext: AgeArmoredCiphertext::from_trusted("m".to_owned()),
-        })
-    }
 
     #[test]
-    fn roster_keeps_approved_devices_and_drops_revoked_ones() -> EventResult<()> {
+    fn roster_keeps_approved_devices_and_drops_revoked_ones() -> anyhow::Result<()> {
         let owner = signing_key();
-        let phone = signing_key();
-        let tablet = signing_key();
+        let phone = Installation::new()?;
+        let tablet = Installation::new()?;
         let genesis = VaultEvent::fixture_genesis(&owner)?;
         let genesis_id = genesis.id()?;
-        let approve = signed_operation(
-            vec![genesis_id],
-            approval("0123456789abcdef", &phone)?,
-            &owner,
-        )?;
+        let approve = signed_operation(vec![genesis_id], phone.keys("").join_approval()?, &owner)?;
         let approve_id = approve.id()?;
-        let approve_tablet = signed_operation(
-            vec![approve_id],
-            approval("fedcba9876543210", &tablet)?,
-            &owner,
-        )?;
+        let approve_tablet =
+            signed_operation(vec![approve_id], tablet.keys("").join_approval()?, &owner)?;
         let approve_tablet_id = approve_tablet.id()?;
         let rename = signed_operation(
             vec![approve_tablet_id],
             VaultOperation::MemberRenamed {
-                device_id: AppId::parse("0123456789abcdef")?,
+                device_id: phone.app.app_id().clone(),
                 label: MemberLabel::from_trusted("Phone".to_owned()),
             },
             &owner,
@@ -147,7 +128,7 @@ mod tests {
         let revoke = signed_operation(
             vec![rename_id],
             VaultOperation::DeviceRevoked {
-                device_id: AppId::parse("fedcba9876543210")?,
+                device_id: tablet.app.app_id().clone(),
             },
             &owner,
         )?;
@@ -163,10 +144,11 @@ mod tests {
             .ok_or_else(|| crate::EventError::MissingEvent {
                 event_id: "roster member".to_owned(),
             })?;
-        assert_eq!(member.device_id.as_str(), "0123456789abcdef");
+        assert_eq!(&member.device_id, phone.app.app_id());
+        assert_eq!(member.encryption_public_key, phone.app.public_key());
         assert_eq!(member.label.as_str(), "Phone");
-        assert_eq!(member.signing_public_key, public_key(&phone));
-        assert_eq!(roster.revoked, vec![AppId::parse("fedcba9876543210")?]);
+        assert_eq!(member.signing_public_key, public_key(&phone.signer));
+        assert_eq!(roster.revoked, vec![tablet.app.app_id().clone()]);
         Ok(())
     }
 }

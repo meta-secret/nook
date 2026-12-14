@@ -7,7 +7,8 @@
 
 use ed25519_dalek::SigningKey;
 use nook_auth2::{
-    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, VaultKeys,
+    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, SymmetricKey,
+    VaultKeys,
 };
 
 use super::graph::KeyringControlLog;
@@ -128,15 +129,14 @@ impl KeyringControlLog {
 
 impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
-        let seal = |plaintext: &str| {
-            self.encryption_public_key
-                .seal_bytes(plaintext.as_bytes())
+        let seal = |key: &SymmetricKey| {
+            key.seal_for(&self.encryption_public_key)
                 .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))
         };
         Ok(MemberVaultDek {
             app_id: self.app_id.clone(),
-            secrets_key_ciphertext: seal(keys.secrets_key.as_str())?,
-            members_key_ciphertext: seal(keys.members_key.as_str())?,
+            secrets_key_ciphertext: seal(&keys.secrets_key)?,
+            members_key_ciphertext: seal(&keys.members_key)?,
         })
     }
 
