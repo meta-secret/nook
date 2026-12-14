@@ -219,7 +219,7 @@
     "cleanup_unavailable": "Nook could not check which older vault copies are eligible for removal.",
     "archive_unavailable": "The release archive could not be reached. Ask the site operator to make the earlier release available at this same origin. Your original local data stays in this browser.",
     "earlier_title": "Open your earlier release",
-    "description": "This browser has data from an earlier version of Simple. To use it here, create an upgraded copy of your local vaults and keyring.",
+    "description": "This browser has data from an earlier version of Simple. Close other Nook tabs, then create an upgraded copy of your local vaults and keyring.",
     "later": "Not now",
     "postponed": "Upgrade postponed. You can close this tab or choose an earlier release.",
     "retained": "Your original stays in this browser. Later edits to the two copies stay separate. They share browser credentials and connected sync providers.",
