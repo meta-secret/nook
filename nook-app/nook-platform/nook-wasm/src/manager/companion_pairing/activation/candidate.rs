@@ -626,9 +626,9 @@ mod tests {
         let identity = fixture.manager.device_identity()?;
         let recipient = identity.public_key();
         fixture.prepared.envelopes.secrets_key =
-            SymmetricKey::parse(&"ab".repeat(32))?.seal_for(&recipient)?;
+            SymmetricKey::try_from("ab".repeat(32))?.seal_for(&recipient)?;
         fixture.prepared.envelopes.members_key =
-            SymmetricKey::parse(&"AB".repeat(32))?.seal_for(&recipient)?;
+            SymmetricKey::try_from("AB".repeat(32))?.seal_for(&recipient)?;
         assert!(matches!(
             fixture.prepare_at(ActivationFixture::epoch("160")?),
             Err(CompanionPairingCandidateFailure::EventAuthorization)

@@ -185,7 +185,9 @@ impl NookVaultManager {
         self.open_extension_passkey_vault(&ExtensionVaultOpenRequest {
             store_id: StoreId::parse(expected_store_id)?,
             app_id: AppId::parse(expected_device_id)?,
-            encryption_public_key: DevicePublicKey::parse(expected_device_public_key)?,
+            encryption_public_key: DevicePublicKey::try_from(
+                expected_device_public_key.to_owned(),
+            )?,
             signing_public_key: DeviceSigningPublicKey::parse(expected_device_signing_public_key)?,
         })
         .await

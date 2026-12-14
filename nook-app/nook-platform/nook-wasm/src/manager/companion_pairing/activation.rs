@@ -140,7 +140,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         let installation = &self.binding.request.installation;
         let device_id = AppId::parse(&installation.app_id)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
-        let public_key = DevicePublicKey::parse(&installation.encryption_public_key)
+        let public_key = DevicePublicKey::try_from(installation.encryption_public_key.clone())
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let signing_public_key = DeviceSigningPublicKey::parse(&installation.signing_public_key)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;

@@ -74,7 +74,7 @@ impl NookVaultManager {
         if graph.heads() != [import.committed_event] {
             return Ok(NookEncryptedSearchCatalogHint::Absent);
         }
-        let key = &self.vault.crypto.keys()?.secrets_key;
+        let integrity_key = &self.vault.crypto.keys()?.secrets_key;
         let sparse = SecretSearchCatalog::from_imported_rows(ImportedSearchCatalogRows {
             rows: import.rows,
             live: &self.vault.meta.secrets,

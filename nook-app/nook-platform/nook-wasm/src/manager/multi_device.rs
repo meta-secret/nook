@@ -125,7 +125,7 @@ impl NookVaultManager {
         let records = self.stored_records_snapshot();
         let join = nook_core::JoinRequest {
             device_id: AppId::parse(&join_device_id)?,
-            public_key: DevicePublicKey::parse(&join_public_key)?,
+            public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
             requested_at: BrowserTimestamp::now().into_iso_string(),
         };

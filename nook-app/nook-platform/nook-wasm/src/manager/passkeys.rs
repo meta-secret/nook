@@ -47,11 +47,9 @@ impl Drop for DecryptedPasskeys {
 mod tests {
     use super::NookVaultManager;
     use crate::manager::VaultCryptoState;
-    use nook_core::SecretId;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_core::VaultKeys;
-    use nook_core::{PasskeyAuthenticatorError, SecretType, StoredRecordPayload};
+    use nook_core::{
+        PasskeyAuthenticatorError, SecretId, SecretType, StoredRecordPayload, VaultKeys,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]

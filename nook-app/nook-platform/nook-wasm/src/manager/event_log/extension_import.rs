@@ -156,8 +156,8 @@ impl NookVaultManager {
     /// ids/signatures, vault store id, and current (non-revoked) device grant.
     pub(in crate::manager) async fn import_extension_event_log_records(
         &mut self,
-        targets: &ExtensionImportTargets,
         records: Vec<ExternalEventLogRecord>,
+        resolve_targets: impl FnOnce() -> Result<ExtensionImportTargets, NookError>,
     ) -> Result<ExtensionEventLogImportStatus, NookError> {
         if self.application != VaultApplication::Extension {
             return Err(NookError::Database(
@@ -171,6 +171,8 @@ impl NookVaultManager {
             ));
         }
 
+        // Check application authority and record presence before decoding host input.
+        let targets = resolve_targets()?;
         Self::require_protected_device(&targets.device_id).await?;
         if self.device.public_app_id() != targets.device_id.as_str() {
             return Err(NookError::Precondition(
@@ -185,7 +187,7 @@ impl NookVaultManager {
         let previous_sync_outbox = mem::take(&mut self.sync_outbox);
         let import = async {
             let merged = self.sync_external_event_log_records(records).await?;
-            self.evaluate_extension_import_grant(targets, merged.len())
+            self.evaluate_extension_import_grant(&targets, merged.len())
                 .await
         }
         .await;

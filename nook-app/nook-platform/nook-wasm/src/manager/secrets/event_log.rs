@@ -154,19 +154,18 @@ impl NookVaultManager {
         records: NookExternalEventLogRecords,
     ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let status = self
-            .import_extension_event_log_records(
-                &ExtensionImportTargets {
+            .import_extension_event_log_records(records.0, || {
+                Ok(ExtensionImportTargets {
                     store_id: StoreId::parse(expected_store_id)?,
                     device_id: nook_core::AppId::parse(expected_device_id)?,
-                    device_public_key: nook_core::DevicePublicKey::parse(
-                        expected_device_public_key,
+                    device_public_key: nook_core::DevicePublicKey::try_from(
+                        expected_device_public_key.to_owned(),
                     )?,
                     device_signing_public_key: nook_core::DeviceSigningPublicKey::parse(
                         expected_device_signing_public_key,
                     )?,
-                },
-                records.0,
-            )
+                })
+            })
             .await?;
         Ok(NookExtensionEventLogImportStatus(status))
     }
@@ -185,15 +184,14 @@ impl NookVaultManager {
                 .collect(),
         };
         let status = self
-            .import_extension_event_log_records(
-                &ExtensionImportTargets {
+            .import_extension_event_log_records(records, || {
+                Ok(ExtensionImportTargets {
                     store_id: request.vault_store_id.clone(),
                     device_id: request.device_id.clone(),
                     device_public_key: request.device_public_key.clone(),
                     device_signing_public_key: request.device_signing_public_key.clone(),
-                },
-                records,
-            )
+                })
+            })
             .await?;
         if status.access_granted
             && self
@@ -474,18 +472,31 @@ mod wasm_tests {
             .sync_external_event_log_records_js(NookExternalEventLogRecords(Vec::new()))
             .await?;
         assert_eq!(synced.to_array()?.len(), 0);
-        assert!(
-            manager
+        let (event, event_id, _) = event_fixture()?;
+        for (application, records) in [
+            (
+                nook_core::VaultApplication::Simple,
+                vec![ExternalEventLogRecord { event_id, event }],
+            ),
+            (nook_core::VaultApplication::Extension, Vec::new()),
+        ] {
+            manager.application = application;
+            let result = manager
                 .import_extension_event_log_records_js(
                     "store-fixture",
                     "device-fixture",
                     "public-key-fixture",
                     "signing-key-fixture",
-                    NookExternalEventLogRecords(Vec::new()),
+                    NookExternalEventLogRecords(records),
                 )
-                .await
-                .is_err()
-        );
+                .await;
+            assert!(result.is_err_and(|error| matches!(
+                error.failure(),
+                nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                    nook_core::EnginePrecondition::StateInvariant
+                ))
+            )));
+        }
         Ok(())
     }
 }
