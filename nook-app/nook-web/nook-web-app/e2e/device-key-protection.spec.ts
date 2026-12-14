@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+import { measureWordPin, readWordPin, WordPinAction } from './helpers/word-pin'
 import { ok } from 'node:assert/strict'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -895,3 +897,57 @@ async function queueSentinelInitiatorKeys(page: Page): Promise<void> {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
+
+test.describe('local word PIN', () => {
+  test.use({ trace: 'off', screenshot: 'off', video: 'off' })
+
+  test('reopens the same vault with its generated PIN after locking and reloading', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000)
+    await Effect.runPromise(
+      Effect.tryPromise(async () => {
+        await page.goto('/app/')
+        await openFirstRunProtection(page)
+        const words = page.getByTestId('device-protection-word-pin-words')
+        await expect(words).toHaveCount(0)
+        await page.getByTestId('device-protection-word-pin-choice').click()
+        const pin = await readWordPin(words)
+        await page.getByTestId('device-protection-word-pin-continue').click()
+        await expect(words).toHaveCount(0)
+        const input = page.getByTestId('device-protection-word-pin-input')
+        await pin.confirm(input)
+        const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+        await measureWordPin(page, WordPinAction.WebSetup, async () => {
+          await page.getByTestId('device-protection-word-pin-confirm').click()
+          await expect(page.getByTestId('first-run-protect-step')).toBeHidden(
+            wait,
+          )
+        })
+        await expectFirstVaultOpen(page)
+        const originalStoreId = await openStoreId(page)
+        await page.getByTestId('header-lock-vault-btn').click()
+        await expect(page.getByTestId('keyring-vault-row').first()).toBeVisible(
+          wait,
+        )
+        await page.reload()
+        await openVaultPanelAndUnlock(page, originalStoreId)
+        const unlock = page.getByTestId('device-protection-word-pin-unlock')
+        await expect(input).toBeVisible(wait)
+        await pin.mistype(input)
+        await unlock.click()
+        await expect(page.getByTestId('device-protection-error')).toBeVisible(
+          wait,
+        )
+        await expect(openVaultRow(page)).toHaveCount(0)
+        await pin.confirm(input)
+        await measureWordPin(page, WordPinAction.WebUnlock, async () => {
+          await unlock.click()
+          await expect(input).toBeHidden(wait)
+        })
+        await openVaultPage(page)
+        expect(await openStoreId(page)).toBe(originalStoreId)
+      }),
+    )
+  })
+})
