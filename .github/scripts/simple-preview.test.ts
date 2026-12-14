@@ -66,7 +66,13 @@ void test('stale metadata fails with bounded diagnostics and no arbitrary header
     age: '52',
   });
   verifyPreviewMetadata({ build, headers, served: build });
-  const served = { ...build, commit: 'b'.repeat(40), extra: 'private' };
+  const served = {
+    channel: build.channel,
+    commit: 'b'.repeat(40),
+    preview: build.preview,
+    baseTag: build.baseTag,
+    extra: 'private',
+  };
   assert.throws(
     () => verifyPreviewMetadata({ build, headers, served }),
     (error: Error) => {
@@ -78,7 +84,13 @@ void test('stale metadata fails with bounded diagnostics and no arbitrary header
       return true;
     },
   );
+  const wrongPreview: PreviewBuild = {
+    channel: build.channel,
+    commit: build.commit,
+    preview: '2',
+    baseTag: build.baseTag,
+  };
   assert.throws(() =>
-    verifyPreviewMetadata({ build, headers, served: { ...build, preview: '2' } }),
+    verifyPreviewMetadata({ build, headers, served: wrongPreview }),
   );
 });
