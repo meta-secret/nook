@@ -21,9 +21,8 @@ pub use metadata::{
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;
 
-#[derive(
-    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Zeroize, ZeroizeOnDrop,
-)]
+/// Only dropping the owner wipes the key. A live key must remain valid for cryptography.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, ZeroizeOnDrop)]
 #[serde(try_from = "String")]
 pub struct SymmetricKey(String);
 
@@ -550,13 +549,6 @@ mod tests {
         const fn check<T: ZeroizeOnDrop>() {}
     }
 
-    impl SymmetricKey {
-        fn assert_wiped(&self) {
-            let Self(material) = self;
-            assert!(material.is_empty());
-        }
-    }
-
     #[test]
     fn a_provider_secret_is_never_blank_and_keeps_its_text_exactly() -> anyhow::Result<()> {
         for blank in ["", " ", "\t\n"] {
@@ -605,9 +597,6 @@ mod tests {
         WipedOnDrop::check::<SigningSeedHex>();
         WipedOnDrop::check::<DeviceIdentitySecret>();
         WipedOnDrop::check::<DecryptedPlaintext>();
-        let mut key = SymmetricKey::generate()?;
-        key.zeroize();
-        key.assert_wiped();
         let invalid = Zeroizing::new(b"private-test-marker\xff".to_vec());
         let Err(error) = DecryptedPlaintext::from_utf8(invalid) else {
             anyhow::bail!("invalid UTF-8 was admitted");
