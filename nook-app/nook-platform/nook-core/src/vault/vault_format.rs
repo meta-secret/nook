@@ -16,6 +16,7 @@ mod vault_yaml;
 
 pub use model::*;
 use nook_app_common::{Current, VersionFamily};
+pub use vault_yaml::ProjectionMigration;
 use vault_yaml::{StoredVaultYamlVersions, ValidatedProjection};
 
 pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
