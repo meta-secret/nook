@@ -153,8 +153,9 @@ impl NookVaultManager {
         expected_device_signing_public_key: &str,
         records: NookExternalEventLogRecords,
     ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
+        let NookExternalEventLogRecords(records) = records;
         let status = self
-            .import_extension_event_log_records(records.0, || {
+            .import_extension_event_log_records(records, || {
                 Ok(ExtensionImportTargets {
                     store_id: StoreId::parse(expected_store_id)?,
                     device_id: nook_core::AppId::parse(expected_device_id)?,
@@ -464,6 +465,11 @@ mod wasm_tests {
         Ok(())
     }
 
+    struct ExtensionImportCase {
+        application: nook_core::VaultApplication,
+        records: Vec<ExternalEventLogRecord>,
+    }
+
     #[wasm_bindgen_test]
     async fn event_log_sync_and_extension_import_fail_closed_without_a_vault()
     -> Result<(), crate::NookRejection> {
@@ -473,12 +479,18 @@ mod wasm_tests {
             .await?;
         assert_eq!(synced.to_array()?.len(), 0);
         let (event, event_id, _) = event_fixture()?;
-        for (application, records) in [
-            (
-                nook_core::VaultApplication::Simple,
-                vec![ExternalEventLogRecord { event_id, event }],
-            ),
-            (nook_core::VaultApplication::Extension, Vec::new()),
+        for ExtensionImportCase {
+            application,
+            records,
+        } in [
+            ExtensionImportCase {
+                application: nook_core::VaultApplication::Simple,
+                records: vec![ExternalEventLogRecord { event_id, event }],
+            },
+            ExtensionImportCase {
+                application: nook_core::VaultApplication::Extension,
+                records: Vec::new(),
+            },
         ] {
             manager.application = application;
             let result = manager
