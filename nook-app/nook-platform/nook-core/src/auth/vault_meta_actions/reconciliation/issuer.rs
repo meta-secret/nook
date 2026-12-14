@@ -133,7 +133,7 @@ impl ApprovedMember {
 
 #[cfg(test)]
 mod signing_tests {
-    use super::super::fixtures::SignedVault;
+    use super::super::fixtures_test::SignedVault;
     use super::VerifiedVaultReconciliation;
     use crate::EventInsertStatus;
 
