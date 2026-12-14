@@ -127,10 +127,12 @@ The inspector distinguishes the records that establish each observation.
   have independent schema versions that this check does not read.
 - The protected local key store occupies the fixed `local_identity_keyring_v1`
   record in the same object store. IndexedDB supplies the full JSON
-  string. Rust reports the format without exposing the contents.
-  - **V1.** A nonempty numeric version 1 store must pass validation
-    for the v3.6.0 passkey format. An empty V1 store or a PIN record
-    leaves the format unknown.
+  string. Inspection accepts at most 4,194,304 UTF-16 code units.
+  Rust reports the format without exposing the contents.
+  - **Numeric V1.** The v3.6.0 passkey importer validates the entire encrypted
+    store, including identifiers and signing seed envelopes. It never
+    decrypts keys. An empty V1 store or a PIN record leaves the format
+    unknown.
   - **V2.** Check for `V2` on the root and every
     `data.entries[].wrappedAppKey`. Each wrapped key's `data.protection`
     must be `passkey-derived` or `passkey-wrapped-local`.
@@ -249,7 +251,11 @@ introduced in v3.0.1. Eligibility depends on the records stored there.
 - **Active target.** Open the isolated database directly. Later changes
   in the original database do not trigger another import.
 - **Empty profile.** Initialize isolated storage without a prompt.
+- **Committed upgrade.** Startup can finish activation of the sealed
+  copy matching the published locator without asking again.
 - **Eligible baseline.** Show the upgrade offer before copying data.
+  Close tabs running older releases to avoid independent edits after
+  activation. An old tab can still write to the original database.
   **Create upgraded copy** authorizes the conversion. **Not now** pauses
   startup without migrating. The user can reconsider or choose an
   earlier release. Returning to the current app checks again.
@@ -394,8 +400,9 @@ The next unlock still requires the original credentials.
 Ordinary unlock requires a tagged V2 store with V2 passkey records.
 The [baseline conversion](#preservation-condition) runs locally in Rust
 without decrypting secrets or changing the passkey. It leaves remote
-data and provider protocols alone. A provider may still hold older
-records that current readers reject.
+objects intact. [Provider reads](../../../nook-platform/nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
+can verify flat v3.6.0 keyring events independently of the local
+upgrade. Reading a provider never authorizes local migration.
 
 Keep unsupported data in the original database. Block migration for
 any of the following conditions.

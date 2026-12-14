@@ -58,16 +58,16 @@ vault save counter distinct from this value.
 
 ## Supported inputs
 
-Ordinary reads, saves and replication accept only current Nook payloads.
+Ordinary local reads, saves and outgoing replication use current formats.
 An active type can still be V1. Reject unsupported data without guessing
 its shape, deleting it or trying another reader after a decoding failure.
 
 The [Simple baseline upgrade](../../../../../.cortex/docs/spec/simple-vault-migration.md#preservation-condition)
 has a separate input contract. It can convert the v3.6.0 projection,
-passkey store and keyring event into existing V2 formats. These inputs
-belong only to the local migration path. They add no variants to current
-writer families and change no provider protocol. The target uses the
-existing isolated layout. Validate its records with current readers.
+passkey store and keyring event into existing V2 formats. The target
+uses the existing isolated layout. Validate its records with current
+readers. [Provider reads](#reading-a-keyring-event) also support the
+historical keyring event. Neither path adds a writer variant.
 
 The static review used the 975 Rust sources tracked at `2de8c706c`,
 including platform, preflight, tools, tests and fuzz targets.
@@ -263,9 +263,13 @@ versions remain 3 and 4. See [migration eligibility](../../../../../.cortex/docs
 The [storage reader](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
 requires tagged V2 events and V2 provenance. A recorded relying party ID
 uses `CreationRpIdVersions::V1`. Verify the canonical body signature
-and the separate signature on recorded evidence. Only the
-[baseline upgrade](#supported-inputs) can convert a flat event.
-Reject missing provenance in a V2 envelope even during migration.
+and the separate signature on recorded evidence. Reject missing
+provenance in a V2 envelope even during migration.
+
+The [baseline upgrade](#supported-inputs) and
+[provider reads](../../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#reading-a-keyring-event-envelope)
+can convert a verified flat v3.6.0 keyring event. Both paths preserve
+the original signed body and event ID. Local writes use V2.
 
 ### Adding a version to a nested enum
 
