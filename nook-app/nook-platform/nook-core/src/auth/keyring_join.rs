@@ -435,6 +435,13 @@ mod tests {
             let in_use = created.keyring_id;
             let keys = VaultKeys::generate()?;
             let in_use_vault = StoreId::generate()?;
+            let (signer, _) = SigningIdentity::generate()?;
+            let public_key = in_use_key.public_key();
+            let grant = nook_auth2::ReplicatedVaultGrant {
+                store_id: in_use_vault.clone(),
+                secrets_envelope: keys.secrets_key.seal_for(&public_key)?,
+                members_envelope: keys.members_key.seal_for(&public_key)?,
+            };
             let directory =
                 created
                     .directory
@@ -445,20 +452,12 @@ mod tests {
                         members: vec![nook_auth2::KeyringMember {
                             app_id: in_use_key.app_id().clone(),
                             auth_id: in_use_key.auth_id(),
-                            public_key: in_use_key.public_key(),
-                            signing_public_key: SigningIdentity::generate()?.0.public_key(),
+                            public_key,
+                            signing_public_key: signer.public_key(),
                             label: MemberLabelState::Unnamed,
                         }],
                         revoked: Vec::new(),
-                        own_grants: vec![nook_auth2::ReplicatedVaultGrant {
-                            store_id: in_use_vault.clone(),
-                            secrets_envelope: in_use_key
-                                .public_key()
-                                .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-                            members_envelope: in_use_key
-                                .public_key()
-                                .seal_bytes(keys.members_key.as_str().as_bytes())?,
-                        }],
+                        own_grants: vec![grant],
                         removed_vaults: Vec::new(),
                     })?;
             let fresh = directory.create_keyring(KeyringCreation {
@@ -681,17 +680,14 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("the keyring keeps two vaults"))?;
         let rotated = VaultKeys::generate()?;
         let other = AppKey::generate()?;
+        let recipient = other.public_key();
         keyring.append_by_founder(vec![KeyringControlOperation::VaultDekGranted {
             store_id: store_id.clone(),
             key_epoch: EventId::parse("sha256u:7777777777777777777777777777777777777777770")?,
             recipients: vec![MemberVaultDek {
                 app_id: other.app_id().clone(),
-                secrets_key_ciphertext: other
-                    .public_key()
-                    .seal_bytes(rotated.secrets_key.as_str().as_bytes())?,
-                members_key_ciphertext: other
-                    .public_key()
-                    .seal_bytes(rotated.members_key.as_str().as_bytes())?,
+                secrets_key_ciphertext: rotated.secrets_key.seal_for(&recipient)?,
+                members_key_ciphertext: rotated.members_key.seal_for(&recipient)?,
             }],
         }])?;
         let state = keyring.state()?;

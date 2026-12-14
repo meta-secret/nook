@@ -615,7 +615,8 @@ mod tests {
     use crate::{AppKey, CreateSentinelRootShareRecordsRequest, SigningIdentity, VaultKeys};
 
     #[test]
-    fn failed_revocation_preserves_enrollment_and_sentinel_state() -> anyhow::Result<()> {
+    fn malformed_join_leaves_enrollment_and_sentinel_state_intact_until_revocation()
+    -> anyhow::Result<()> {
         let participants = [AppKey::generate()?, AppKey::generate()?];
         let [member, _] = &participants;
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
@@ -641,12 +642,28 @@ mod tests {
             device_id.clone(),
             JoinRequest {
                 device_id: device_id.clone(),
-                public_key: DevicePublicKey::from_trusted("invalid recipient".to_owned()),
+                public_key: member.public_key(),
                 signing_public_key: signing.public_key(),
                 requested_at: requested_at.as_str().to_owned(),
             },
         );
         let before = state.clone();
+        let malformed = serde_json::json!({
+            "device_id": device_id,
+            "public_key": "invalid recipient",
+            "signing_public_key": signing.public_key(),
+            "requested_at": requested_at,
+        });
+        let record = serde_json::from_value(serde_json::json!({
+            "id": device_id,
+            "data": serde_json::to_string(&malformed)?,
+        }))?;
+        assert!(matches!(
+            state.apply_record(&record),
+            Err(MultiDeviceError::JoinRequestJson(_))
+        ));
+        assert_eq!(state, before);
+
         let revoke = VaultOperation::DeviceRevoked {
             device_id: device_id.clone(),
         };
@@ -654,14 +671,8 @@ mod tests {
             operation: &revoke,
             requested_at: &requested_at,
         };
-        assert!(matches!(
-            VaultMetaOperationApplier::new(&mut state).apply(&request),
-            Err(MultiDeviceError::InvalidRecipientPublicKey(_))
-        ));
-        assert_eq!(state, before);
-
-        state.enrolled_devices.remove(device_id);
         VaultMetaOperationApplier::new(&mut state).apply(&request)?;
+        assert!(!state.enrolled_devices.contains_key(device_id));
         assert!(!state.sentinel_participants.contains_key(device_id));
         assert!(!state.sentinel_shares.contains_key(device_id));
         assert_eq!(state.sentinel_shares.len(), 1);
