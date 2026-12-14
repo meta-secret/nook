@@ -1,7 +1,6 @@
 <!-- Sync was chosen: select a provider, then a keyring in its storage. -->
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import { ok, type Result } from 'neverthrow'
   import { Archive, ArrowRight, Plus, RefreshCw } from '@lucide/svelte'
   import GoogleDriveMark from '$lib/components/provider-marks/GoogleDriveMark.svelte'
   import {
@@ -29,9 +28,9 @@
     type SetupRecovery,
   } from '$lib/components/provider-vaults/setup-keyring-offer'
   import S3ConnectionPanel from '$lib/components/S3ConnectionPanel.svelte'
+  import type { ListedVaults } from '$lib/components/provider-vaults/drive-vault-inventory'
   import {
     keyringChoices,
-    type KeyringChoicesFailure,
     type KeyringChoicesRequest,
   } from '$lib/components/provider-vaults/keyring-plan.svelte'
   import FirstRunMilestone from './FirstRunMilestone.svelte'
@@ -90,19 +89,19 @@
   )
   const busy = $derived(working !== '' || vault.isVerifying || s3Connecting)
 
-  /** Read the provider's keyrings; a failed read says why on the vault.
-   * Keyrings read for a source that changed meanwhile are not shown. */
+  /** A new sign-in can replace a pending read even on the same provider. */
   async function load(listing: FirstRunProviderSource): Promise<void> {
-    inventory = { kind: FirstRunInventoryKind.Loading }
+    const draft = vault.providerDraft
+    const pending: FirstRunInventory = { kind: FirstRunInventoryKind.Loading }
+    inventory = pending
     const read = await actions.listVaults(listing)
-    if (read.kind === FirstRunInventoryKind.Failed)
-      vault.errorMsg = vault.t(read.failure)
-    const current = actions.connection()
-    if (
-      current.kind === FirstRunConnectionKind.Connected &&
-      current.source.kind === listing.kind
-    )
-      inventory = read
+    switch (inventory === pending && draft === vault.providerDraft) {
+      case true:
+        inventory = read
+        return
+      case false:
+        return
+    }
   }
 
   $effect(() => {
@@ -127,19 +126,15 @@
       void load(current.source)
   })
 
-  const choices = $derived.by(
-    (): Result<readonly ProviderKeyringChoice[], KeyringChoicesFailure> => {
-      if (inventory.kind !== FirstRunInventoryKind.Loaded) return ok([])
-      const request: KeyringChoicesRequest = {
-        vaults: inventory.listing.vaults,
-        keyrings: inventory.listing.keyrings,
-        checks: [],
-        authenticated: false,
-      }
-      return keyringChoices(request)
-    },
-  )
-  const listed = $derived(choices.isOk() ? choices.value : [])
+  function choicesFor(listing: ListedVaults) {
+    const request: KeyringChoicesRequest = {
+      vaults: listing.vaults,
+      keyrings: listing.keyrings,
+      checks: [],
+      authenticated: false,
+    }
+    return keyringChoices(request)
+  }
 
   /** The handler of one action: it runs for the keyring picked, then the
    * folder is read again while setup stays on this step. */
@@ -148,7 +143,7 @@
   ): (choice: ProviderKeyringChoice) => Promise<void> {
     return async (choice) => {
       // Keyrings list only from a connected provider.
-      const current = actions.connection()
+      const current = connection
       if (current.kind !== FirstRunConnectionKind.Connected) return
       working = choice.keyring.keyringId
       try {
@@ -161,7 +156,12 @@
       } finally {
         working = ''
       }
-      if (vault.firstRun === FirstRunStage.Sync) await load(current.source)
+      switch (vault.firstRun === FirstRunStage.Sync && current === connection) {
+        case true:
+          return load(current.source)
+        case false:
+          return
+      }
     }
   }
 
@@ -217,6 +217,16 @@
     vault.firstRun = FirstRunStage.Storage
   }
 </script>
+
+{#snippet syncError(message: string)}
+  <p
+    class="text-xs text-destructive"
+    role="alert"
+    data-testid="first-run-sync-error"
+  >
+    {message}
+  </p>
+{/snippet}
 
 <section
   class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
@@ -366,65 +376,63 @@
             : I18N_KEYS.ProviderVaultsLoading,
         )}
       </p>
+    {:else if inventory.kind === FirstRunInventoryKind.Failed}
+      {@render syncError(vault.t(inventory.failure))}
     {:else}
+      {@const choices = choicesFor(inventory.listing)}
       {#if choices.isErr()}
-        <p class="text-xs text-destructive" role="alert">
-          {vault.t(choices.error.translationKey)}
-        </p>
-      {:else if listed.length > 0}
-        <SetupKeyringList
-          {vault}
-          choices={listed}
-          {working}
-          onContinue={act(FirstRunKeyringAction.Continue)}
-          onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
-          onCheck={act(FirstRunKeyringAction.CheckJoin)}
-          {recovery}
-        />
-        <OptionDivider {vault} />
+        {@render syncError(vault.t(choices.error.translationKey))}
       {:else}
-        <p
-          class="text-sm text-muted-foreground"
-          data-testid="first-run-keyrings-empty"
-        >
-          {vault.t(
-            onS3 ? I18N_KEYS.FirstRunSyncEmptyS3 : I18N_KEYS.FirstRunSyncEmpty,
-          )}
-        </p>
-      {/if}
-      {#if onS3 && choices.isOk() && listed.length === 0}
-        <!-- An empty location: creating the keyring is the one thing to do. -->
-        <Button
-          type="button"
-          class="justify-self-start"
-          data-testid="first-run-create-new-keyring"
-          disabled={busy}
-          onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}
-        >
-          <Plus class="size-4" />
-          {vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
-        </Button>
-      {:else}
-        <NewKeyringOption
-          title={vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
-          detail={vault.t(
-            onS3
-              ? I18N_KEYS.FirstRunSyncCreateBodyS3
-              : I18N_KEYS.FirstRunSyncCreateBody,
-          )}
-          testId="first-run-create-new-keyring"
-          disabled={busy}
-          onCreate={() => actions.nameNew(FirstRunPlace.SyncProvider)}
-        />
-      {/if}
-      {#if onS3 && vault.errorMsg}
-        <p
-          class="text-xs text-destructive"
-          role="alert"
-          data-testid="first-run-sync-error"
-        >
-          {vault.errorMsg}
-        </p>
+        {@const listed = choices.value}
+        {#if listed.length > 0}
+          <SetupKeyringList
+            {vault}
+            choices={listed}
+            {working}
+            onContinue={act(FirstRunKeyringAction.Continue)}
+            onAskToJoin={act(FirstRunKeyringAction.AskToJoin)}
+            onCheck={act(FirstRunKeyringAction.CheckJoin)}
+            {recovery}
+          />
+          <OptionDivider {vault} />
+        {:else}
+          <p
+            class="text-sm text-muted-foreground"
+            data-testid="first-run-keyrings-empty"
+          >
+            {vault.t(
+              onS3 ? I18N_KEYS.FirstRunSyncEmptyS3 : I18N_KEYS.FirstRunSyncEmpty,
+            )}
+          </p>
+        {/if}
+        {#if onS3 && listed.length === 0}
+          <!-- An empty location: creating the keyring is the one thing to do. -->
+          <Button
+            type="button"
+            class="justify-self-start"
+            data-testid="first-run-create-new-keyring"
+            disabled={busy}
+            onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}
+          >
+            <Plus class="size-4" />
+            {vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
+          </Button>
+        {:else}
+          <NewKeyringOption
+            title={vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
+            detail={vault.t(
+              onS3
+                ? I18N_KEYS.FirstRunSyncCreateBodyS3
+                : I18N_KEYS.FirstRunSyncCreateBody,
+            )}
+            testId="first-run-create-new-keyring"
+            disabled={busy}
+            onCreate={() => actions.nameNew(FirstRunPlace.SyncProvider)}
+          />
+        {/if}
+        {#if onS3 && vault.errorMsg}
+          {@render syncError(vault.errorMsg)}
+        {/if}
       {/if}
     {/if}
   {/if}
