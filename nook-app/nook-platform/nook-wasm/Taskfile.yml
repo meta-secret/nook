@@ -39,13 +39,13 @@ tasks:
       - task: _wasm:build:run
 
   _wasm:build:next-generation:
-    desc: Build the future-format WASM package for vault migration browser tests.
+    desc: Build the baseline-format WASM package for vault migration browser tests.
     cmds:
       - >-
         cd "{{.PLATFORM_ROOT}}" &&
         wasm-pack build nook-wasm --target web --no-opt --out-name nook_wasm
         --out-dir "../../nook-web/nook-web-shared/src/vault-app/lib/nook-wasm-next"
-        -- --locked --features next-vault-generation
+        -- --locked --features baseline-vault-generation
 
   wasm:build:native:
     desc: Build both WASM packages on the host with the incremental dev profile (seconds after the first build; no Docker, no tests).

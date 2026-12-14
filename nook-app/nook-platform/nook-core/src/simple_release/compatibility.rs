@@ -306,15 +306,8 @@ impl SimpleLocalGeneration {
                 };
             }
             SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
-                match self.keyring {
-                    SimpleKeyringHeader::V2
-                        if reader.reader_profile == HeaderProfile::BrowserKeyringV2 => {}
-                    SimpleKeyringHeader::V2 | SimpleKeyringHeader::Other(_) => {
-                        return Status::Incompatible;
-                    }
-                    SimpleKeyringHeader::Absent | SimpleKeyringHeader::Unknown => {
-                        return Status::Unknown;
-                    }
+                if let Err(status) = self.keyring.check_reader(self.format, reader) {
+                    return status;
                 }
             }
             SimpleLocalContents::Other

@@ -865,6 +865,14 @@ mod tests {
                 r#"{"version":"V2","data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":{"protection":{"passkey-derived":null}}},"signingSeedEnvelope":"opaque"}]}}"#,
                 SimpleKeyringHeader::Unknown,
             ),
+            (
+                r#"{"version":1,"entries":[{"wrappedAppKey":{"protection":"pin"}}]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"version":1,"entries":[]}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
             (r#"[1,[]]"#, SimpleKeyringHeader::Unknown),
             (r#"["V2",{"entries":[]}]"#, SimpleKeyringHeader::Unknown),
             (
