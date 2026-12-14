@@ -7,6 +7,7 @@ import {
   expectFirstVaultOpen,
   openKeyringsPage,
   startFirstRun,
+  waitForVaultAppMount,
 } from './helpers'
 
 /** Run one check on the access check page and wait for its card. */
@@ -69,6 +70,7 @@ test.describe('check access', () => {
 
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await page.goto('/access-check')
+    await waitForVaultAppMount(page)
     await expect(page.getByTestId('access-check-page')).toBeVisible()
     await expect(page).toHaveURL(/\/access-check$/)
 
