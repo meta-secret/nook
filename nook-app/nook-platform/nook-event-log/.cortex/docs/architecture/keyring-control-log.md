@@ -67,9 +67,24 @@ Its `data` contains `body`, `signature` and `provenance`. Require
 evidence. A recorded relying party ID uses `CreationRpIdVersions::V1`.
 
 The [writer contract](../../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#reading-a-keyring-event)
-is `2.0.0`. Reject flat events, unknown tags, missing or duplicate
-fields, extra envelope fields and malformed evidence. Never infer a
-site or silently discard evidence.
+is `2.0.0`. The current storage reader rejects flat events, unknown tags,
+missing or duplicate fields, extra envelope fields and malformed evidence.
+Never infer a site or silently discard evidence.
+
+#### Flat keyring events from v3.6.0
+
+The [Simple baseline upgrade](../../../../../.cortex/docs/spec/simple-vault-migration.md#preservation-condition)
+and provider reads support this historical input. Provider listing, sync,
+joining and recovery can encounter flat events alongside current ones.
+
+- Check transport checksums against the original provider bytes.
+  Verify the keyring binding, event ID and signature.
+- Convert a verified flat event to V2 with `Unrecorded` provenance.
+  Preserve the canonical body, signature and event ID. Apply normal
+  graph validation and actor authorization.
+- Store admitted events locally in V2. Keep outgoing writes in V2.
+  Reading a flat event leaves its provider object intact. It grants
+  no consent to upgrade an existing browser database.
 
 ### Site hints on keyring events
 
@@ -315,8 +330,9 @@ so replicas converge by set union. `PlacedNamespace` owns the layout.
     installation's unlocked app key. A vault found in two keyring folders
     stops sync, because choosing one would fork its log.
 - **Browser**
-  - `nook_db.events` holds `identity_event:{identity_id}:{event_id}` rows and
-    an `identity_event_index:{identity_id}` index in one transaction.
+  - The active database's `events` store holds
+    `identity_event:{identity_id}:{event_id}` rows and an
+    `identity_event_index:{identity_id}` index in one transaction.
 
 - **Discovery**
   - `EventLogNamespaceKind` lists the keyrings or vaults a target holds.

@@ -14,7 +14,9 @@
   - Description: Separate Simple and Sentinel projects, origins, capabilities, and deployment
   - Status: Implemented
 
-- [Simple release compatibility](simple-vault-migration.md) covers release addresses, passkey scope, and vault generation migration.
+- **[Simple release compatibility](simple-vault-migration.md)**
+  - Description: Release addresses, passkey scope and consent to upgrade a local Simple vault
+  - Status: Active
 
 ## Module specifications
 
