@@ -882,11 +882,11 @@ FROM builder-nook-wasm-source AS builder-next-generation-fixture
 RUN --mount=type=secret,id=sccache_s3_access_key,required=false \
     --mount=type=secret,id=sccache_s3_secret_key,required=false \
     cargo build --locked --lib --release --target wasm32-unknown-unknown \
-      -p nook-wasm --features next-vault-generation \
+      -p nook-wasm --features baseline-vault-generation \
     && nook-sccache-report wasm-build-next-generation
 RUN RUSTC_WRAPPER= wasm-pack build nook-wasm --target web --no-opt \
       --out-dir /opt/nook/next-generation-fixture --out-name nook_wasm \
-      -- --locked --features next-vault-generation
+      -- --locked --features baseline-vault-generation
 
 FROM builder-companion-wasm-source AS builder-companion-wasm-build
 

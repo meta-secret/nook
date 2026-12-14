@@ -26,6 +26,12 @@ impl TryFrom<String> for LocalKeyStoreTag {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum LocalKeyStoreHeader {
+    Historical {
+        #[serde(rename = "version")]
+        _version: u32,
+        #[serde(rename = "entries")]
+        _entries: IgnoredAny,
+    },
     Envelope {
         version: LocalKeyStoreTag,
         #[serde(rename = "data")]
@@ -116,6 +122,17 @@ impl LocalKeyStoreReader<'_> {
                 version: LocalKeyStoreTag::V2,
                 ..
             }) => SimpleKeyringHeader::V2,
+            Ok(LocalKeyStoreHeader::Historical { .. }) => {
+                // Only the historical decoder can establish that every entry
+                // has supported passkey protection. A numeric tag alone cannot.
+                let Ok(raw) = super::super::SimpleGeneration::text(text).map(Zeroizing::new) else {
+                    return SimpleKeyringHeader::Unknown;
+                };
+                match nook_auth2::LocalKeyStore::migrate_v3_6_0(&raw) {
+                    Ok(store) if !store.entries().is_empty() => SimpleKeyringHeader::PasskeyV1,
+                    Ok(_) | Err(_) => SimpleKeyringHeader::Unknown,
+                }
+            }
             Err(_) => SimpleKeyringHeader::Unknown,
         }
     }

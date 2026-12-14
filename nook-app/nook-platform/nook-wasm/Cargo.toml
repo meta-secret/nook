@@ -68,8 +68,8 @@ wasm-bindgen-test = "0.3.80"
 web-sys = { version = "0.3.107", features = ["Request", "Response", "ResponseInit"] }
 
 [features]
-# Future-format build fixture. Production opens the v3.0.1 layout directly.
-next-vault-generation = []
+# Test fixture for seeding the predecessor layout. Production Simple uses isolated storage.
+baseline-vault-generation = []
 default = []
 browser-wasm-tests = []
 

@@ -32,6 +32,7 @@ pub enum SimpleLocalContents {
 #[serde(rename_all = "camelCase")]
 pub enum SimpleKeyringHeader {
     Absent,
+    PasskeyV1,
     V2,
     Other(KeyringEnvelopeVersion),
     Unknown,
@@ -65,6 +66,7 @@ pub struct SimpleLocalGeneration {
 pub struct KeyringEnvelopeVersion(ObjectVersion);
 
 impl KeyringEnvelopeVersion {
+    const V1: Self = Self(ObjectVersion::new(1));
     pub(super) const V2: Self = Self(LocalKeyStoreV2::VERSION);
 }
 
@@ -156,8 +158,36 @@ impl SimpleLocalContents {
 }
 
 impl SimpleKeyringHeader {
+    pub(super) fn check_reader(
+        self,
+        source: VaultGenerationFormat,
+        reader: &super::SimpleReleaseCapabilities,
+    ) -> Result<(), super::SimpleCompatibilityStatus> {
+        use super::{HeaderProfile, SimpleCompatibilityStatus as Status};
+        match (self, reader.reader_profile) {
+            (Self::V2, HeaderProfile::BrowserKeyringV2) => Ok(()),
+            (Self::PasskeyV1, HeaderProfile::BrowserKeyringV1)
+                if source == VaultGenerationFormat::Baseline && reader.direct == source =>
+            {
+                Ok(())
+            }
+            (Self::PasskeyV1, HeaderProfile::BrowserKeyringV2)
+                if source == VaultGenerationFormat::Baseline
+                    && reader.direct == VaultGenerationFormat::Isolated =>
+            {
+                Ok(())
+            }
+            (Self::Absent | Self::Unknown, _) => Err(Status::Unknown),
+            (Self::V2 | Self::PasskeyV1 | Self::Other(_), _) => Err(Status::Incompatible),
+        }
+    }
+
     pub(super) fn storage(self, keyring: SimpleKeyringEvidence) -> SimpleKeyringStorage {
         match self {
+            SimpleKeyringHeader::PasskeyV1 => SimpleKeyringStorage::Observed {
+                version: semver::Version::new(1, 0, 0).to_string(),
+                envelope_version: KeyringEnvelopeVersion::V1,
+            },
             SimpleKeyringHeader::V2 => SimpleKeyringStorage::Observed {
                 version: LocalKeyStoreV2::SCHEMA_SEMVER.to_string(),
                 envelope_version: KeyringEnvelopeVersion::V2,
@@ -180,6 +210,42 @@ impl SimpleKeyringHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passkey_v1_requires_a_compatible_reader_and_an_unused_destination() {
+        use super::super::{HeaderProfile, SimpleCompatibilityStatus as Status};
+        use VaultGenerationFormat::{Baseline, Isolated};
+        use std::collections::BTreeMap;
+        let source = SimpleLocalGeneration {
+            format: Baseline,
+            state: SimpleLocalState::Active,
+            contents: SimpleLocalContents::VaultAndKeyring,
+            keyring: SimpleKeyringHeader::PasskeyV1,
+            keyring_evidence: SimpleKeyringEvidence::Unchecked,
+            migration: SimpleLocalMigration::NoKnownBlocker,
+        };
+        let target = SimpleLocalGeneration {
+            format: Isolated,
+            state: SimpleLocalState::Missing,
+            contents: SimpleLocalContents::None,
+            keyring: SimpleKeyringHeader::Absent,
+            ..source
+        };
+        let copies = [(Isolated, target)].into();
+        let original = HeaderProfile::BrowserKeyringV1.capabilities(Baseline);
+        let current = HeaderProfile::BrowserKeyringV2.capabilities(Baseline);
+        let upgrade = HeaderProfile::BrowserKeyringV2.capabilities(Isolated);
+        assert_eq!(source.classify(Some(&original), &copies), Status::Direct);
+        assert_eq!(
+            source.classify(Some(&current), &copies),
+            Status::Incompatible
+        );
+        assert_eq!(source.classify(Some(&upgrade), &copies), Status::Migration);
+        assert_eq!(
+            source.classify(Some(&upgrade), &BTreeMap::new()),
+            Status::Unknown
+        );
+    }
 
     #[test]
     fn version_observations_distinguish_current_retired_and_future_envelopes() {

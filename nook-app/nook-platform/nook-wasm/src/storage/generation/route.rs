@@ -579,6 +579,171 @@ mod tests {
         Ok(())
     }
 
+    #[derive(serde::Serialize)]
+    struct ReleasedKeyStore {
+        version: u32,
+        entries: Vec<ReleasedEntry>,
+    }
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReleasedEntry {
+        identity_id: nook_core::KeyringId,
+        app_id: nook_core::AppId,
+        wrapped_app_key: nook_core::WrappedDeviceIdentity,
+        signing_seed_envelope: nook_core::AgeArmoredCiphertext,
+    }
+
+    #[wasm_bindgen_test]
+    async fn historical_passkey_store_is_only_rewritten_in_the_verified_copy() -> anyhow::Result<()>
+    {
+        use crate::storage::keyring::{KEYRING_DIRECTORY_KEY, LOCAL_KEY_STORE_KEY};
+        use nook_core::{
+            AppKey, DeviceIdentityProtection, DeviceKeyProtectionSetup, KeyringCreation,
+            KeyringDirectory, MemberLabelState, PasskeyProtectionInput, WebAuthnCredentialId,
+            WebAuthnPrfOutput,
+        };
+        let app = AppKey::generate()?;
+        let keyring = KeyringDirectory::empty()
+            .create_keyring(KeyringCreation {
+                label: "Protected",
+                app_key: &app,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(|rejection| rejection.cause)?;
+        let setup = DeviceKeyProtectionSetup::generate()?;
+        let wrapped = DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+            &PasskeyProtectionInput {
+                credential_id: &WebAuthnCredentialId::try_from(vec![7; 32])?,
+                user_handle: setup.user_handle(),
+                prf_input: setup.prf_input(),
+                prf_output: &WebAuthnPrfOutput::try_from(vec![9; 32])?,
+            },
+        )?;
+        let released = serde_json::to_string(&ReleasedKeyStore {
+            version: 1,
+            entries: vec![ReleasedEntry {
+                identity_id: keyring.keyring_id,
+                app_id: app.app_id().clone(),
+                wrapped_app_key: wrapped,
+                signing_seed_envelope: app.seal_utf8(&"11".repeat(32))?,
+            }],
+        })?;
+        let source = BrowserFixture::database().await?;
+        let target = BrowserFixture::database().await?;
+        BrowserFixture::put(&source, KEYRING_DIRECTORY_KEY, &keyring.directory.encode()?).await?;
+        BrowserFixture::put(&source, LOCAL_KEY_STORE_KEY, &released).await?;
+        let route = GenerationRoute::between(
+            VaultGenerationFormat::Baseline,
+            VaultGenerationFormat::Isolated,
+        )?;
+        for (choice, expected) in [
+            (
+                MigrationChoice::Inspect,
+                SimpleVaultMigrationStatus::MigrationRequired,
+            ),
+            (MigrationChoice::Upgrade, SimpleVaultMigrationStatus::Ready),
+        ] {
+            assert_eq!(
+                route
+                    .decide(&source, &target, GenerationState::Empty, choice)
+                    .await?,
+                expected
+            );
+            let original = SimpleGeneration::snapshot(&source).await?;
+            assert!(
+                original
+                    .rows(VaultGenerationStore::Vault)
+                    .any(|(key, value)| key == LOCAL_KEY_STORE_KEY
+                        && matches!(value, VaultGenerationValue::Text(raw) if raw == &released))
+            );
+        }
+        let migrated = SimpleGeneration::snapshot(&target).await?;
+        let (_, value) = migrated
+            .rows(VaultGenerationStore::Vault)
+            .find(|(key, _)| *key == LOCAL_KEY_STORE_KEY)
+            .ok_or(Error::InvalidRecord)?;
+        let store = value.read_key_store()?;
+        let [entry] = store.entries() else {
+            anyhow::bail!("missing migrated key");
+        };
+        assert!(entry.open_signing_seed(&app)?.as_str() == "11".repeat(32));
+        assert_eq!(route.locator(&source).await?, Some(migrated.fingerprint()));
+        Ok(())
+    }
+
+    #[cfg(not(feature = "baseline-vault-generation"))]
+    #[wasm_bindgen_test]
+    async fn production_simple_waits_for_consent_before_copying_current_baseline_records()
+    -> anyhow::Result<()> {
+        let source = BrowserFixture::database().await?;
+        let target = BrowserFixture::database().await?;
+        let route = GenerationRoute::between(
+            VaultGenerationFormat::Baseline,
+            SimpleGeneration::native_format(),
+        )?;
+        BrowserFixture::put(
+            &source,
+            crate::storage::keyring::LOCAL_KEY_STORE_KEY,
+            r#"{ "version": "V2", "data": {"entries":[]} }"#,
+        )
+        .await?;
+        let original = SimpleGeneration::snapshot(&source).await?;
+        assert!(
+            route
+                .decide(
+                    &source,
+                    &target,
+                    GenerationState::Empty,
+                    MigrationChoice::Inspect
+                )
+                .await?
+                == SimpleVaultMigrationStatus::MigrationRequired
+        );
+        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
+        original.verify(&SimpleGeneration::snapshot(&source).await?)?;
+        assert!(
+            route
+                .decide(
+                    &source,
+                    &target,
+                    GenerationState::Empty,
+                    MigrationChoice::Upgrade
+                )
+                .await?
+                == SimpleVaultMigrationStatus::Ready
+        );
+        original.verify(&SimpleGeneration::snapshot(&target).await?)?;
+        assert_eq!(route.locator(&source).await?, Some(original.fingerprint()));
+        Ok(())
+    }
+
+    #[cfg(not(feature = "baseline-vault-generation"))]
+    #[wasm_bindgen_test]
+    async fn fresh_simple_install_activates_an_empty_generation_without_consent()
+    -> anyhow::Result<()> {
+        let source = BrowserFixture::database().await?;
+        let target = BrowserFixture::database().await?;
+        let route = GenerationRoute::between(
+            VaultGenerationFormat::Baseline,
+            SimpleGeneration::native_format(),
+        )?;
+        assert!(
+            route
+                .decide(
+                    &source,
+                    &target,
+                    GenerationState::Empty,
+                    MigrationChoice::Inspect
+                )
+                .await?
+                == SimpleVaultMigrationStatus::Ready
+        );
+        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Active);
+        assert!(SimpleGeneration::snapshot(&target).await?.is_empty());
+        Ok(())
+    }
+
     #[wasm_bindgen_test]
     async fn interrupted_empty_first_open_can_resume() -> anyhow::Result<()> {
         let source = BrowserFixture::database().await?;
