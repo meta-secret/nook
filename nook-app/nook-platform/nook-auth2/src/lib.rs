@@ -78,12 +78,12 @@ pub use auth::keyring::{
     Keyring, KeyringId, KeyringInviteId, KeyringMember, KeyringMemberKeyBinding,
     KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection,
     KeyringVaultAppEnvelopes, KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch,
-    KeyringVaultDekEpochUpdate, KeyringVaultDekReconciliation, KeyringVaultImport,
-    KeyringVaultKeyOpening, KeyringVaultKeys, KeyringVaultReconciliation, MemberDekEnvelope,
+    KeyringVaultKeyOpening, KeyringVaultKeys, MemberDekEnvelope, MemberVaultEnvelopes,
 };
+pub use auth::keyring_dek_grant::{KeyringVaultGrantComparison, KeyringVaultGrantReconciliation};
 pub use auth::keyring_directory::{
     AdoptedKeyringLabel, AppKeyMembership, DirectoryMemberSigningUpdate,
-    DirectoryOwnedVaultOpening, DirectoryVaultImport, FreshKeyringNaming, KeyringConnectionKey,
+    DirectoryOwnedVaultOpening, FreshKeyringNaming, KeyringConnectionKey,
     KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
     KeyringDirectoryResolution, KeyringDirectoryV1, KeyringDirectoryVaultKeys,
     KeyringDirectoryVersions, KeyringInvitationBinding, KeyringInvitationBindingRequest,

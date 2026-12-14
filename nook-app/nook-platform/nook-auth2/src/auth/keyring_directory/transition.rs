@@ -1,5 +1,5 @@
 //! Directory ownership while a keyring record undergoes a consuming transition.
-use super::{KeyringDirectory, KeyringDirectoryV1, KeyringSelection};
+use super::{KeyringDirectory, KeyringDirectoryV1};
 use crate::MemberLabelState;
 use crate::{
     AppKey, Keyring, KeyringId, KeyringMemberSigningUpdate, KeyringRejection, KeyringVaultKeys,
@@ -126,22 +126,9 @@ impl DetachedKeyring {
     }
 }
 
-impl KeyringDirectoryResolution {
-    pub(super) fn select(mut self) -> Self {
-        self.directory.selection = KeyringSelection::Selected(self.keyring_id.clone());
-        self
-    }
-}
-
 pub struct DirectoryMemberSigningUpdate<'a> {
     pub keyring_id: &'a KeyringId,
     pub member: KeyringMemberSigningUpdate<'a>,
-}
-
-pub struct DirectoryVaultImport<'a> {
-    pub app_key: &'a AppKey,
-    pub store_id: crate::StoreId,
-    pub reconciliation: crate::KeyringVaultDekReconciliation,
 }
 
 pub struct DirectoryOwnedVaultOpening<'a> {

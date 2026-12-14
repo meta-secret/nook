@@ -9,20 +9,31 @@ use super::keyring::{KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, Membe
 use super::multi_device::{AppKey, VaultKeys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum KeyringVaultGrantReconciliation {
+pub enum KeyringVaultGrantReconciliation {
     Current,
     RewrapRequired,
 }
 
+/// Comparison alone cannot authorize or apply a keyring transition.
+pub struct KeyringVaultGrantComparison<'a> {
+    pub app_key: &'a AppKey,
+    pub members: &'a [KeyringMember],
+    pub keys: &'a VaultKeys,
+    pub key_epoch: &'a KeyringVaultDekEpoch,
+}
+
 impl KeyringVaultDek {
     #[must_use]
-    pub(super) fn reconciliation_with(
+    pub fn compare_grant(
         &self,
-        app_key: &AppKey,
-        members: &[KeyringMember],
-        keys: &VaultKeys,
-        key_epoch: &KeyringVaultDekEpoch,
+        comparison: KeyringVaultGrantComparison<'_>,
     ) -> KeyringVaultGrantReconciliation {
+        let KeyringVaultGrantComparison {
+            app_key,
+            members,
+            keys,
+            key_epoch,
+        } = comparison;
         if &self.key_epoch != key_epoch
             || self.secrets_envelopes.len() != members.len()
             || self.members_envelopes.len() != members.len()
@@ -94,12 +105,12 @@ mod tests {
         }
 
         fn matches(&self, grant: &KeyringVaultDek) -> bool {
-            grant.reconciliation_with(
-                &self.app,
-                &self.members,
-                &self.keys,
-                &KeyringVaultDekEpoch::PendingCheckpoint,
-            ) == super::KeyringVaultGrantReconciliation::Current
+            grant.compare_grant(super::KeyringVaultGrantComparison {
+                app_key: &self.app,
+                members: &self.members,
+                keys: &self.keys,
+                key_epoch: &KeyringVaultDekEpoch::PendingCheckpoint,
+            }) == super::KeyringVaultGrantReconciliation::Current
         }
     }
 
@@ -156,12 +167,14 @@ mod tests {
             checkpoint: KeyringVaultEventId::parse(&format!("sha256u:{}", "b".repeat(43)))?,
         };
         assert_eq!(
-            fixture.grant.reconciliation_with(
-                &fixture.app,
-                &fixture.members,
-                &fixture.keys,
-                &epoch
-            ),
+            fixture
+                .grant
+                .compare_grant(super::KeyringVaultGrantComparison {
+                    app_key: &fixture.app,
+                    members: &fixture.members,
+                    keys: &fixture.keys,
+                    key_epoch: &epoch,
+                }),
             super::KeyringVaultGrantReconciliation::RewrapRequired
         );
         let different = crate::VaultKeys::generate()?;
