@@ -1,8 +1,98 @@
 # Nook Typed Values and Lint Rollout
 
 Generic modeling and construction rules come from Meta-Cortex Rust development.
-This document covers Nook's closed sets, typed errors, value inventory
-and compiler-lint rollout.
+Nook requires the following review for every Rust domain API change.
+
+## Keep behavior on domain types
+
+**STOP and redesign before exposing a raw value.** An urge to unwrap
+a domain type is strong evidence that the caller has taken on another
+type’s responsibility, violating the single responsibility principle.
+
+1. Identify the behavior the caller needs, its owner and the invariants
+   that owner protects.
+2. Move the operation to the owning struct or enum. Keep representation
+   fields private. Pass domain types through Rust, including private
+   helpers, and return typed outcomes.
+3. Reassess the design against Rust ownership, borrowing and conversion
+   practices. Reviewers MUST reject raw access for caller convenience.
+   Proceed with a raw representation only at a named external contract
+   that cannot consume the domain type.
+
+Rust code **MUST NOT** define or call `as_str()`, `into_inner()` or
+`from_trusted()` on domain types, even at the JavaScript edge. This
+overrides generic guidance permitting edge getters.
+
+- Reject aliases, callbacks that receive raw values and equivalent
+  access through `AsRef`, `Deref`, formatting or serialization.
+- Validate untrusted input with `TryFrom`. Reject unchecked constructors
+  and deserializers that bypass validation.
+
+### Seal a key for a device
+
+These alternative Rust fragments take untrusted public recipient text
+(`raw: String`) and an owned `key: SymmetricKey`. The surrounding operation
+propagates validation and sealing errors. The violations concern API
+design, even when the methods compile.
+
+**Prohibited.** The caller bypasses validation and extracts secret text.
+
+```rust
+let recipient = DevicePublicKey::from_trusted(raw);
+let envelope = recipient.seal_bytes(key.as_str().as_bytes())?;
+// This alternative also removes the secret from its zeroizing owner.
+let secret = key.into_inner();
+```
+
+**Required.** Let the symmetric key seal itself for the typed recipient.
+
+```rust
+let recipient = DevicePublicKey::try_from(raw)?;
+let envelope: AgeArmoredCiphertext = key.seal_for(&recipient)?;
+```
+
+- An already validated `age::pq::Recipient` may supply a
+  `DevicePublicKey` through an infallible `From`. Derive identifiers
+  from the canonical recipient text.
+- A missing or invalid required key fails the operation. Never convert
+  a secret to raw output. Keep secret material with its redacted,
+  [zeroizing owner](../../../security/architecture/security-architecture.md#rust-plaintext-ownership)
+  from input through rejection or drop.
+
+### Encode nonsecret text at an external adapter
+
+Use a concrete, infallible `From` only for the representation the
+external consumer requires. Reject blanket conversions and any
+conversion that exposes secret material. A borrowed
+consumer can use `From<&'a Domain> for &'a str`. An owned string
+contract can use `From<Domain> for String`, as in the
+[public key adapter](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#domain-values-at-the-javascript-edge).
+
+The [browser error constructor](../../../../../nook-app/nook-platform/nook-wasm/src/failure_projection.rs)
+takes `&str`. These illustrative adapter fragments assume a private
+`PublicMessage(String)` holding only approved public text. The caller
+owns `message: PublicMessage`.
+
+**Prohibited.** A general getter exports the representation.
+
+```rust
+let rejection = NookRejection::new(message.as_str());
+```
+
+**Required.** Borrow the message only at the constructor call.
+
+```rust
+struct PublicMessage(String);
+
+impl<'a> From<&'a PublicMessage> for &'a str {
+    fn from(PublicMessage(text): &'a PublicMessage) -> Self {
+        text
+    }
+}
+
+// Inside the browser adapter:
+let rejection = NookRejection::new((&message).into());
+```
 
 ## Closed sets in Rust
 
@@ -177,13 +267,10 @@ enum MigrationError {
 
 ### WASM / JS boundary
 
-Keep identifiers and counts wrapped across the Rust/WASM boundary. Unwrap a
-primitive only through an explicit edge getter when JavaScript must consume it.
-
-`nook-wasm` getters may still return a wire `String` when the external API owns
-that representation. Parse incoming values into the owning enum or validated
-value type before calling core.
-Do not duplicate validation in TypeScript.
+Keep identifiers and counts typed through Rust and WASM. Validate
+incoming values in Rust before calling core. Do not duplicate validation
+in TypeScript. Follow the
+[JavaScript adapter rules](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#domain-values-at-the-javascript-edge).
 
 ### Persisted version numbers
 
@@ -194,8 +281,8 @@ and errors. The family enum defines the supported versions. Store
 the enum directly at roots and in child fields. Its `version` tag is
 the variant name, such as `"V2"` for version 2.
 
-Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Reserve `.get()`
-for a boundary that needs the primitive. Schema discriminators, protocol
+Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Keep the
+validated version typed until serialization. Schema discriminators, protocol
 tags and save counters keep their own types.
 
 ### Legitimately raw (for now)
@@ -234,8 +321,9 @@ Reachable external reexports and inherited methods must pass before staged crate
 
 - [ ] Raw identifier and count primitives are absent from domain and WASM
       signatures unless an external protocol owns the representation.
-- [ ] An explicit edge getter may unwrap a primitive for JavaScript.
-- [ ] Infallible single-field wrappers implement `From<Primitive>`.
+- [ ] Review [behavior ownership](#keep-behavior-on-domain-types) before
+      accepting any raw representation, including at the JavaScript edge.
+- [ ] Constrained inputs use `TryFrom`. Only infallible conversions use `From`.
 - [ ] Aggregate construction keeps independent field names visible.
 - [ ] Associated constants cover only common values with stable meaning.
 
