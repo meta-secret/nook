@@ -3,7 +3,7 @@
 //! providers, so a local-folder mount is unioned through its own handle.
 
 use crate::TypedOutput;
-use nook_core::{EventStorageBytes, KeyringControlState, PlacedNamespace};
+use nook_core::{EventId, KeyringControlState, LocalEventWrite, PlacedNamespace};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookKeyringLogSyncOutcome;
@@ -32,9 +32,12 @@ impl NookVaultManager {
         let mut in_folder = Vec::new();
         let mut pulled = Vec::new();
         for file in folder.read_events(&placed).await? {
-            let bytes = EventStorageBytes::from(file.content.into_bytes());
+            let LocalEventWrite { event_id, bytes } = LocalEventWrite {
+                event_id: EventId::parse(&file.event_id)?,
+                bytes: file.content.into_bytes().into(),
+            }
+            .normalize_provider_copy(placed.location())?;
             let event = nook_core::KeyringEvent::parse_storage_bytes(&bytes)?;
-            let event_id = event.id()?;
             in_folder.push(event_id.clone());
             if log.contains(&event_id) {
                 continue;

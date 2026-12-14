@@ -10,6 +10,7 @@ mod builder;
 mod graph;
 mod projection;
 mod provenance;
+mod provider;
 mod recovery;
 mod wire;
 

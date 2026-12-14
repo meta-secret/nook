@@ -80,6 +80,7 @@ impl ProviderLocation for GitHubRepository<'_> {
             return Ok(Vec::new());
         }
         let events = discovery.read_all(&self.store(placed)).await?;
+        let events = DirectLog::for_storage(placed, events)?;
         let ids = DirectLog {
             placed,
             events: &events,

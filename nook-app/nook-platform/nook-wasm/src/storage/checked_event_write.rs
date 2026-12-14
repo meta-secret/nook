@@ -43,6 +43,23 @@ impl ParsedLogEvent {
         .map_err(NookError::from)
     }
 
+    /// Compare provider copies in their original form. The outgoing write
+    /// parser above still requires a current envelope.
+    pub(super) fn parse_provider(
+        bytes: &[u8],
+        location: &EventLogLocation,
+    ) -> nook_core::EventResult<Self> {
+        match location {
+            EventLogLocation::Keyring(keyring) => Ok(Self::Keyring(
+                KeyringEvent::parse_provider_bytes(&bytes.to_vec().into(), keyring)?,
+            )),
+            EventLogLocation::Vault(_) => {
+                VaultEvent::parse_remote_event_storage_bytes(&bytes.to_vec().into())
+                    .map(Self::Vault)
+            }
+        }
+    }
+
     pub(super) fn id(&self) -> Result<EventId, NookError> {
         match self {
             Self::Vault(event) => event.id(),
@@ -131,7 +148,7 @@ impl<'a> CheckedEventWrite<'a> {
     #[must_use]
     pub(crate) fn matches(&self, bytes: &[u8]) -> bool {
         self.bytes == bytes
-            || ParsedLogEvent::parse(bytes, self.location)
+            || ParsedLogEvent::parse_provider(bytes, self.location)
                 .is_ok_and(|event| event.compare_copy(&self.event) != EventCopyComparison::Diverged)
     }
 }

@@ -8,7 +8,7 @@ use crate::storage::remote_event::RemoteEventRead;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventLogLocation, KeyringControlLog, KeyringControlState, KeyringEvent, KeyringId,
-    MultiDeviceError, StorageMode,
+    LocalEventWrite, MultiDeviceError, StorageMode,
 };
 
 impl NookVaultManager {
@@ -74,12 +74,19 @@ impl NookVaultManager {
                     nook_core::EnginePrecondition::KeyringEventMissing,
                 ));
             };
-            let event = KeyringEvent::parse_storage_bytes(&bytes)?;
-            if &event.id()? != event_id {
-                return Err(NookError::Precondition(
-                    nook_core::EnginePrecondition::KeyringEventMismatched,
-                ));
+            let bytes = LocalEventWrite {
+                event_id: event_id.clone(),
+                bytes,
             }
+            .normalize_provider_copy(&location)
+            .map_err(|error| match error {
+                nook_core::EventError::RemoteEventIdMismatch { .. } => {
+                    NookError::Precondition(nook_core::EnginePrecondition::KeyringEventMismatched)
+                }
+                other => other.into(),
+            })?
+            .bytes;
+            let event = KeyringEvent::parse_storage_bytes(&bytes)?;
             log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
             pulled.push((event_id.clone(), bytes));
         }
@@ -179,6 +186,13 @@ mod tests {
         sha: String,
         encoding: &'static str,
         content: String,
+    }
+
+    #[derive(Serialize)]
+    struct HistoricalEnvelope {
+        #[serde(flatten)]
+        body: nook_core::KeyringEventBody,
+        signature: nook_core::Ed25519Signature,
     }
 
     struct MembershipHistory {
@@ -348,6 +362,55 @@ mod tests {
                 .count(),
             2
         );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn historical_github_pull_stores_current_copies_without_republishing()
+    -> anyhow::Result<()> {
+        let mut history = MembershipHistory::new()?;
+        let expected = history.events.clone();
+        for (_, bytes) in &mut history.events {
+            let event = KeyringEvent::parse_storage_bytes(bytes)?;
+            *bytes = serde_json::to_vec(&HistoricalEnvelope {
+                body: event.body,
+                signature: event.signature,
+            })?
+            .into();
+            assert!(KeyringEvent::parse_storage_bytes(bytes).is_err());
+        }
+        let [(_, first), (_, second)] = history.events.as_slice() else {
+            anyhow::bail!("expected genesis and keyring name");
+        };
+        let stub = FetchStub::install(vec![
+            MembershipHistory::tip()?,
+            history.tree()?,
+            MembershipHistory::file(first)?,
+            MembershipHistory::file(second)?,
+        ])?;
+        let mut manager = NookVaultManager::new();
+        manager.set_test_app_key(&history.app);
+        manager.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
+        let (log, outcome) = manager
+            .union_keyring_log_with_current_provider(&history.id)
+            .await?;
+        assert!(outcome.pulled_new_events);
+        assert!(!outcome.pushed_new_events);
+        assert_eq!(log.storage_bytes()?, expected);
+        assert_eq!(
+            NookDatabase::load_keyring_log(&history.id)
+                .await?
+                .storage_bytes()?,
+            expected
+        );
+        assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         Ok(())
     }
 
