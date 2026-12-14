@@ -52,6 +52,15 @@ export const SETUP_CLOUD_SERVICES: readonly SetupCloudOption[] = [
 export class SetupCloudService {
   constructor(private readonly kind: ProviderKind) {}
 
+  static syncedBrand(mount: StorageProvider): SetupCloudBrand | false {
+    return (
+      mount.syncCheckpoint?.state === "synced" &&
+      (SETUP_CLOUD_SERVICES.find((option) =>
+        new SetupCloudService(option.kind).matches(mount),
+      )?.brand ?? false)
+    );
+  }
+
   matches(provider: StorageProvider): boolean {
     const kind = this.kind;
     const stored = provider.provider;

@@ -242,6 +242,7 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
     ProviderRowFixture.unscoped('unfinished'),
   )
   const { vault, view } = show([pending])
+  expect(view.getByText(en.first_run.guide.cloud_examples)).toBeTruthy()
   expect(view.getByTestId('setup-local-status').textContent).toBe(
     en.first_run.guide.local_status,
   )
@@ -279,6 +280,12 @@ test.each([en, ru])(
   'step 03 skips to the keyrings without a recipient, invitation or cloud rewrite',
   async (locale) => {
     const { vault, view, onOpenVault } = show([drive], 1, locale)
+    const caption = locale.first_run.guide.cloud_connected.replace(
+      '{cloud}',
+      locale.provider_picker.google_drive,
+    )
+    expect(view.getByRole('button', { name: caption })).toBeTruthy()
+    expect(view.queryByText(locale.first_run.guide.cloud_examples)).toBeFalsy()
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
     const openSection = vi.spyOn(vault, 'openSection')

@@ -467,7 +467,16 @@ test.describe('vault architecture modes', () => {
     await expect(devices.last()).toHaveAccessibleName(
       'Each device can sync its own encrypted vault copy through your cloud.',
     )
-    await expect(diagram).toContainText('My cloud')
+    const guide = enLocale.first_run.guide
+    const cloud = diagram.getByRole('button', {
+      name: guide.my_own_cloud + ' ' + guide.cloud_examples,
+    })
+    await expect(cloud).toBeVisible()
+    await cloud.press('Enter')
+    await diagram.getByRole('radio', { name: guide.cloud_offline }).click()
+    await expect(diagram.getByRole('status')).toHaveText(guide.cloud_local)
+    await cloud.click()
+    await expect(diagram.getByRole('radiogroup')).toHaveCount(0)
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
     await expect(
@@ -492,7 +501,8 @@ test.describe('vault architecture modes', () => {
     await expect(
       start.getByTestId('welcome-returning'),
     ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
-    await expect(diagram).toContainText('Моё облако')
+    await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
+    await expect(diagram).toContainText(ruLocale.first_run.guide.cloud_examples)
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),

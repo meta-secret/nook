@@ -5,20 +5,25 @@ import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
+function welcome(locale: typeof enLocale) {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(locale)
+  const onCreate = vi.fn()
+  const onConnectStorage = vi.fn()
+  const view = render(FirstVaultStart, {
+    vault,
+    isBusy: false,
+    isVerifying: false,
+    onCreate,
+    onConnectStorage,
+  })
+  return { vault, view, onCreate, onConnectStorage }
+}
+
 test.each([enLocale, ruLocale])(
   'offers both vault paths before showing either branch’s progress',
   async (locale) => {
-    const vault = VaultStateTestFixture.create()
-    vault.translations = JSON.stringify(locale)
-    const onCreate = vi.fn()
-    const onConnectStorage = vi.fn()
-    const view = render(FirstVaultStart, {
-      vault,
-      isBusy: false,
-      isVerifying: false,
-      onCreate,
-      onConnectStorage,
-    })
+    const { vault, view, onCreate, onConnectStorage } = welcome(locale)
     const dock = within(view.getByTestId('setup-actions'))
     expect(dock.getAllByRole('button')).toEqual([
       dock.getByRole('button', {
@@ -58,7 +63,7 @@ test.each([enLocale, ruLocale])(
     expect(help.getAttribute('aria-expanded')).toBe('false')
     expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
     expect(view.queryByText(guide.personal_vault)).toBeFalsy()
-    expect(within(dataPath).getByText(guide.my_cloud)).toBeTruthy()
+    expect(within(dataPath).getByText(guide.my_own_cloud)).toBeTruthy()
     expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])
@@ -69,6 +74,60 @@ test.each([enLocale, ruLocale])(
     )
     expect(onCreate).toHaveBeenCalledWith(locale.first_run.name_placeholder)
     expect(vault.firstRun).toBe(FirstRunStage.Protect)
+  },
+)
+
+test.each([enLocale, ruLocale])(
+  'previews cloud sync and offline use without configuring the vault',
+  async (locale) => {
+    const { view, onCreate, onConnectStorage } = welcome(locale)
+    const diagram = within(view.getByRole('figure'))
+    const guide = locale.first_run.guide
+    const cloud = diagram.getByRole('button', {
+      name: guide.my_own_cloud + ' ' + guide.cloud_examples,
+    })
+    expect(cloud.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(cloud)
+    expect(cloud.getAttribute('aria-expanded')).toBe('true')
+    const examples = within(
+      diagram.getByRole('radiogroup', { name: guide.cloud_preview }),
+    )
+    const drive = examples.getByRole('radio', {
+      name: locale.provider_picker.google_drive,
+    })
+    expect(drive.getAttribute('aria-checked')).toBe('true')
+    await fireEvent.keyDown(drive, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(
+      examples.getByRole('radio', { name: guide.s3_brand }),
+    )
+    expect(cloud.textContent).toContain(
+      guide.cloud_connected.replace('{cloud}', guide.s3_brand),
+    )
+    await fireEvent.click(
+      examples.getByRole('radio', { name: guide.cloud_offline }),
+    )
+    expect(diagram.getByRole('status').textContent).toContain(guide.cloud_local)
+    expect(
+      diagram.getByRole('img', { name: guide.encrypted_copy }),
+    ).toBeTruthy()
+    const help = diagram.getByRole('button', {
+      name: locale.first_run.how_it_works,
+    })
+    await fireEvent.click(help)
+    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
+    expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
+    await fireEvent.click(
+      diagram.getByRole('button', { name: guide.cloud_example }),
+    )
+    expect(diagram.getByRole('status').textContent).toContain(guide.cloud_local)
+    await fireEvent.click(
+      diagram.getByRole('button', { name: guide.cloud_demo }),
+    )
+    expect(diagram.queryByRole('status')).toBeFalsy()
+    await fireEvent.click(help)
+    expect(cloud.textContent).toContain(guide.cloud_examples)
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(onConnectStorage).not.toHaveBeenCalled()
   },
 )
 

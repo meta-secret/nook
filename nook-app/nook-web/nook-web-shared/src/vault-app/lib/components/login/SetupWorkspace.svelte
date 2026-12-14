@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
   import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -9,6 +10,7 @@
 
   let {
     vault,
+    connected = false,
     labels,
     step,
     complete = false,
@@ -22,6 +24,7 @@
     footer,
   }: {
     vault: VaultState
+    connected?: SetupCloudBrand | false
     labels: readonly string[]
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
@@ -49,7 +52,7 @@
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
+  <DeviceSetupArchitecture {connected} {vault} {receiving} {fromInvite} {utilities} />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"

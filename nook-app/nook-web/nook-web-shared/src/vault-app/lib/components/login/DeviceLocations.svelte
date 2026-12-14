@@ -4,15 +4,79 @@
   import type { VaultState } from '$lib/vault.svelte'
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
+  import CloudIllustration from './CloudIllustration.svelte'
+  import { CloudPreview } from './cloud-preview'
+  import { SetupCloudBrand } from './setup-cloud-service'
+  import { ChoiceChips, type ChoiceChip } from '$lib/components/ui/choice-chips'
 
   let {
     vault,
     receiving = false,
     compact = false,
-  }: { vault: VaultState; receiving?: boolean; compact?: boolean } = $props()
+    connected = false,
+    preview = CloudPreview.Closed,
+    onPreview,
+  }: {
+    vault: VaultState
+    receiving?: boolean
+    compact?: boolean
+    connected?: SetupCloudBrand | false
+    preview?: CloudPreview
+    onPreview?: (mode: CloudPreview) => void
+  } = $props()
+
+  const panelId = $props.id()
+  const offline = $derived(
+    preview === CloudPreview.Offline || preview === CloudPreview.HelpOffline,
+  )
+  const expanded = $derived(
+    preview === CloudPreview.Drive ||
+      preview === CloudPreview.S3 ||
+      preview === CloudPreview.Offline,
+  )
+  const brand: SetupCloudBrand | false = $derived.by(() => {
+    switch (preview) {
+      case CloudPreview.Drive:
+        return SetupCloudBrand.Drive
+      case CloudPreview.S3:
+        return SetupCloudBrand.S3
+      case CloudPreview.Offline:
+        return false
+      case CloudPreview.Closed:
+      case CloudPreview.Help:
+      case CloudPreview.HelpOffline:
+        return connected
+    }
+  })
+  const choices: ChoiceChip<CloudPreview>[] = $derived([
+    {
+      value: CloudPreview.Drive,
+      label: vault.t(I18N_KEYS.ProviderPickerGoogleDrive),
+    },
+    { value: CloudPreview.S3, label: vault.t(I18N_KEYS.FirstRunGuideS3Brand) },
+    {
+      value: CloudPreview.Offline,
+      label: vault.t(I18N_KEYS.FirstRunGuideCloudOffline),
+    },
+  ])
+
+  function togglePreview(): void {
+    switch (preview) {
+      case CloudPreview.Drive:
+      case CloudPreview.S3:
+      case CloudPreview.Offline:
+        onPreview?.(CloudPreview.Closed)
+        break
+      case CloudPreview.Closed:
+      case CloudPreview.Help:
+      case CloudPreview.HelpOffline:
+        onPreview?.(CloudPreview.Drive)
+        break
+    }
+  }
 </script>
 
-<div class="locations" class:receiving class:compact>
+<div class="locations" class:receiving class:compact class:offline>
   {#snippet connector()}
     <span class="connector" aria-hidden="true"
       >{#if compact}<ArrowRightLeft size={24} strokeWidth={2} />{/if}</span
@@ -30,12 +94,22 @@
     </div>
   </div>
   {@render connector()}
-  <div class="location cloud">
-    <span class="location-label"
-      >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
-    >
-    <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
-  </div>
+  {#if receiving || compact || !onPreview}
+    <div class="location cloud">
+      <span class="location-label"
+        >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
+      >
+      <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
+    </div>
+  {:else}
+    <CloudIllustration
+      {vault}
+      {brand}
+      {expanded}
+      controls={panelId}
+      toggle={togglePreview}
+    />
+  {/if}
   {#if !receiving}
     {@render connector()}
     <div class="location destination">
@@ -68,7 +142,69 @@
   {/if}
 </div>
 
+{#if !receiving && !compact && onPreview}
+  <div id={panelId} hidden={!expanded} class="preview">
+    {#if expanded}
+      <p>{vault.t(I18N_KEYS.FirstRunGuideCloudPreview)}</p>
+      <ChoiceChips
+        label={vault.t(I18N_KEYS.FirstRunGuideCloudPreview)}
+        {choices}
+        value={preview}
+        disabled={false}
+        testid="cloud-preview"
+        onpick={onPreview}
+      />
+      <p role="status">
+        {#if offline}
+          {vault.t(I18N_KEYS.FirstRunGuideCloudLocal)}
+        {:else}
+          {vault.t(I18N_KEYS.FirstRunGuideCloudOnline)}
+        {/if}
+      </p>
+    {/if}
+  </div>
+{/if}
+
 <style>
+  .preview:not([hidden]) {
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+    margin-bottom: 1.25rem;
+    color: var(--setup-quiet);
+    text-align: center;
+    text-wrap: balance;
+    font-size: 0.875rem;
+  }
+  .preview :global([role='radiogroup']) {
+    justify-content: center;
+  }
+  .preview :global(button) {
+    min-height: 44px;
+  }
+  .locations:not(.receiving, .compact) {
+    --cloud-size: calc(24 * var(--dot-pitch));
+  }
+  .offline .destination {
+    opacity: 0.32;
+  }
+  .connector {
+    transform-origin: left;
+  }
+  .connector:nth-child(4) {
+    transform-origin: right;
+  }
+  .offline .connector {
+    transform: scaleX(0);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .connector {
+      transition: transform 320ms ease;
+    }
+    .destination {
+      transition: opacity 280ms ease;
+    }
+  }
   .locations {
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
