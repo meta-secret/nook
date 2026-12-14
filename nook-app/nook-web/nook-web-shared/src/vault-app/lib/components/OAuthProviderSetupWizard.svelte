@@ -28,6 +28,7 @@
   } from "$lib/components/oauth-provider-setup-state";
   import {
     ConnectButtonLook,
+    ConnectPlanKind,
     type ConnectPlanButton,
   } from "$lib/components/provider-vaults/drive-vault-inventory";
   import NewKeyringOption from "$lib/components/provider-vaults/NewKeyringOption.svelte";
@@ -185,7 +186,6 @@
       vault.showSuccess(existingFolderNotice);
   }
 
-  /** The step's button when no listing owns it: Connect & sync alone. */
   /** The connection step draws what the provider does instead of saying it. */
   const providerDiagram = $derived.by(() => {
     const request: FirstRunSyncDiagramRequest = {
@@ -197,13 +197,24 @@
     return firstRunSyncDiagram(request);
   });
 
+  /** The step's button when no listing owns it: Connect & sync alone. */
   const directConnect: ConnectPlanButton = {
     busy: false,
     label: "",
     detail: "",
     look: ConnectButtonLook.Primary,
-    run: connectWithVaultTarget,
+    action: { kind: ConnectPlanKind.Ready, run: connectWithVaultTarget },
   };
+
+  function runConnect(button: ConnectPlanButton): void {
+    switch (button.action.kind) {
+      case ConnectPlanKind.Pending:
+        return;
+      case ConnectPlanKind.Ready:
+        void button.action.run();
+        return;
+    }
+  }
 
   async function signInFromAppleControl(node: HTMLElement) {
     const epoch = vault.sessionEpoch;
@@ -580,18 +591,20 @@
 {/if}
 
 {#snippet connectButton(button: ConnectPlanButton)}
+  {@const disabled = !canConnect ||
+    button.action.kind === ConnectPlanKind.Pending ||
+    button.busy ||
+    isVerifying ||
+    isInitializing ||
+    preparingTarget}
   {#if button.look === ConnectButtonLook.NewKeyring}
     <NewKeyringOption
       title={button.label}
       detail={button.detail}
       testId="connect-provider-btn"
-      disabled={!canConnect ||
-        button.busy ||
-        isVerifying ||
-        isInitializing ||
-        preparingTarget}
+      {disabled}
       busy={isVerifying || preparingTarget}
-      onCreate={() => void button.run()}
+      onCreate={() => runConnect(button)}
     />
   {:else}
     <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -599,13 +612,8 @@
         type="button"
         class={guidedDrive ? "device-setup-primary w-full" : "device-setup-primary sm:min-w-[180px]"}
         data-testid="connect-provider-btn"
-        disabled={!canConnect ||
-          (guided && oauthBusy) ||
-          button.busy ||
-          isVerifying ||
-          isInitializing ||
-          preparingTarget}
-        onclick={() => void button.run()}
+        disabled={disabled || (guided && oauthBusy)}
+        onclick={() => runConnect(button)}
       >
         {#if isInitializing}
           <RefreshCw class="size-4 animate-spin" />
