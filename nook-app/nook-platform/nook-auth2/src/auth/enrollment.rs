@@ -5,7 +5,11 @@
 )]
 //! Enrollment-code payloads for one-step QR-based device joins.
 
-use crate::{EnrollmentKeyDerivationIterations, IsoTimestamp, ProviderSecretText, S3KeyPrefix};
+use crate::{
+    EnrollmentKeyDerivationIterations, IsoTimestamp, ProviderSecretText, S3KeyPrefix,
+    SigningSeedHex, ValidationError, ValidationResult,
+};
+use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::{fmt, marker::PhantomData};
 use strum::{EnumString, IntoStaticStr};
@@ -436,20 +440,31 @@ impl EnrollmentKeyringTarget {
 /// matching public key in the keyring log; the code's holder proves the
 /// invite by signing its own keys with this seed. Redacted in `Debug`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct InviteSigningSeed(crate::SymmetricKey);
+#[serde(try_from = "String")]
+pub struct InviteSigningSeed(SigningSeedHex);
+
+impl TryFrom<String> for InviteSigningSeed {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> ValidationResult<Self> {
+        SigningSeedHex::try_from(value)
+            .map(Self)
+            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+    }
+}
 
 impl InviteSigningSeed {
-    pub fn generate() -> crate::ValidationResult<Self> {
-        crate::SymmetricKey::generate().map(Self)
+    pub fn generate() -> ValidationResult<Self> {
+        SigningSeedHex::generate()
+            .map(Self)
+            .map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
 
-    /// The invite's signing key; the seed was validated as 32 hex bytes.
-    pub fn signing_key(&self) -> crate::ValidationResult<ed25519_dalek::SigningKey> {
-        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
-        hex::decode_to_slice(self.0.as_str(), seed.as_mut_slice())
-            .map_err(|_| crate::ValidationError::SymmetricKeyInvalid)?;
-        Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
+    /// The invite uses an Ed25519 seed and retains its original validation error.
+    pub fn signing_key(&self) -> ValidationResult<SigningKey> {
+        let Self(seed) = self;
+        seed.signing_key()
+            .map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
 }
 

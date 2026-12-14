@@ -377,12 +377,8 @@ mod tests {
         epoch_update: KeyringVaultDekEpochUpdate,
     ) -> anyhow::Result<KeyringVaultDekReconciliation> {
         Ok(KeyringVaultDekReconciliation {
-            secrets_envelope: app_key
-                .public_key()
-                .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-            members_envelope: app_key
-                .public_key()
-                .seal_bytes(keys.members_key.as_str().as_bytes())?,
+            secrets_envelope: keys.secrets_key.seal_for(&app_key.public_key())?,
+            members_envelope: keys.members_key.seal_for(&app_key.public_key())?,
             epoch_update,
             authorized_auth_ids: vec![app_key.auth_id()],
         })

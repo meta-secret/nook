@@ -643,15 +643,11 @@ impl KeyringVaultDek {
         for member in members {
             secrets_envelopes.push(MemberDekEnvelope {
                 app_id: member.app_id.clone(),
-                envelope: member
-                    .public_key
-                    .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
+                envelope: keys.secrets_key.seal_for(&member.public_key)?,
             });
             members_envelopes.push(MemberDekEnvelope {
                 app_id: member.app_id.clone(),
-                envelope: member
-                    .public_key
-                    .seal_bytes(keys.members_key.as_str().as_bytes())?,
+                envelope: keys.members_key.seal_for(&member.public_key)?,
             });
         }
         Ok(KeyringVaultDek {
@@ -726,7 +722,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("generated vault DEK must contain an envelope"))?;
         let opened = app_key.decrypt_envelope(&envelope.envelope)?;
-        assert_eq!(opened.as_str(), keys.secrets_key.as_str());
+        assert_eq!(opened, keys.secrets_key);
         let opened_keyring = keyring.open_or_generate_vault_dek(KeyringVaultKeyOpening {
             app_key: &app_key,
             store_id: store.clone(),
@@ -740,12 +736,8 @@ mod tests {
             app_key: &app_key,
             store_id: &store,
             reconciliation: &KeyringVaultDekReconciliation {
-                secrets_envelope: app_key
-                    .public_key()
-                    .seal_bytes(rotated.secrets_key.as_str().as_bytes())?,
-                members_envelope: app_key
-                    .public_key()
-                    .seal_bytes(rotated.members_key.as_str().as_bytes())?,
+                secrets_envelope: rotated.secrets_key.seal_for(&app_key.public_key())?,
+                members_envelope: rotated.members_key.seal_for(&app_key.public_key())?,
                 epoch_update: KeyringVaultDekEpochUpdate::Observe {
                     key_epoch: KeyringVaultDekEpoch::Known {
                         key_epoch: crate::KeyringVaultEventId::parse(&format!(

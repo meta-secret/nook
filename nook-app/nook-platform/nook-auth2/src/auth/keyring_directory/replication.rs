@@ -409,12 +409,8 @@ mod tests {
     ) -> anyhow::Result<ReplicatedVaultGrant> {
         Ok(ReplicatedVaultGrant {
             store_id: store_id.clone(),
-            secrets_envelope: app
-                .public_key()
-                .seal_bytes(keys.secrets_key.as_str().as_bytes())?,
-            members_envelope: app
-                .public_key()
-                .seal_bytes(keys.members_key.as_str().as_bytes())?,
+            secrets_envelope: keys.secrets_key.seal_for(&app.public_key())?,
+            members_envelope: keys.members_key.seal_for(&app.public_key())?,
         })
     }
 

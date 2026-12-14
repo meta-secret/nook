@@ -161,18 +161,18 @@ pub use records::{
     StoredSecretRecord,
 };
 pub use wire::{
-    AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
-    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
-    KeyringVaultEventId, MemberLabel, OpaqueCiphertext, ProviderSecretText, Sha256Hex,
-    SigningSeedHex, SymmetricKey,
+    AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DeviceSigningPublicKey,
+    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp, KeyringVaultEventId,
+    MemberLabel, OpaqueCiphertext, ProviderSecretText, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;
 
 pub use auth::multi_device::{
-    BuildMembersRecordsRequest, DecryptMemberEntryRequest, EncryptMemberEntryRequest,
-    GenesisMembersRecordsRequest, MemberFromIdentityRequest, RenameVaultMemberRequest,
-    ReplaceMemberRecordsRequest, ResolveMemberRosterRequest, RevokeVaultMemberRequest,
+    BuildMembersRecordsRequest, DecryptMemberEntryRequest, DevicePublicKey,
+    EncryptMemberEntryRequest, GenesisMembersRecordsRequest, MemberFromIdentityRequest,
+    RenameVaultMemberRequest, ReplaceMemberRecordsRequest, ResolveMemberRosterRequest,
+    RevokeVaultMemberRequest,
 };
 
 pub use auth::multi_device::{

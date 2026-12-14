@@ -10,28 +10,21 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
-use crate::{
-    AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
-    StoredRecordPayload,
+use crate::errors::{
+    AgeCryptoError, MultiDeviceError, MultiDeviceResult, ValidationError, ValidationResult,
 };
+use crate::{AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, SecretId, StoredRecordPayload};
 use crate::{DeviceSigningPublicKeyVersions, RecordTypeDeclarationV1};
 use age::pq::{Identity, Recipient};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::VersionFamily;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::{Read, Write},
     iter,
 };
-
-impl SymmetricKey {
-    /// Generate one vault key while preserving the multi-device error boundary.
-    pub fn generate_for_vault() -> MultiDeviceResult<Self> {
-        Self::generate().map_err(MultiDeviceError::Validation)
-    }
-}
 
 impl CompactToken {
     /// Generate the compact, URL-safe random suffix used by persisted ids.
@@ -47,8 +40,8 @@ impl VaultKeys {
     /// Generate independent secrets and member encryption keys.
     pub fn generate() -> MultiDeviceResult<Self> {
         Ok(Self {
-            secrets_key: SymmetricKey::generate_for_vault()?,
-            members_key: SymmetricKey::generate_for_vault()?,
+            secrets_key: SymmetricKey::generate()?,
+            members_key: SymmetricKey::generate()?,
         })
     }
 }
@@ -85,19 +78,70 @@ impl JoinRequest {
     }
 }
 
+/// Preserve the validated spelling for signed records. Derive IDs from the age recipient.
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify, Serialize,
+)]
+#[tsify(type = "string")]
+#[serde(try_from = "String")]
+pub struct DevicePublicKey(String);
+
+impl From<Recipient> for DevicePublicKey {
+    fn from(recipient: Recipient) -> Self {
+        Self(recipient.to_string())
+    }
+}
+
+impl TryFrom<String> for DevicePublicKey {
+    type Error = ValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+/// The JavaScript device public key property requires the encoded recipient.
+impl From<DevicePublicKey> for String {
+    fn from(value: DevicePublicKey) -> Self {
+        let DevicePublicKey(encoded) = value;
+        encoded
+    }
+}
+
 impl DevicePublicKey {
-    pub fn try_app_id(&self) -> MultiDeviceResult<AppId> {
-        self.as_str()
+    pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let key = raw.trim();
+        key.parse::<Recipient>()
+            .map(|_| Self(key.to_owned()))
+            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
+    }
+
+    /// Authorization requires the exact wire value, without trimming or re-encoding.
+    #[expect(
+        clippy::match_bool,
+        reason = "exact wire equality maps directly to a key validation result"
+    )]
+    pub fn require_matching_wire_key(&self, encoded: &str) -> ValidationResult<()> {
+        let Self(validated) = self;
+        match validated == encoded {
+            true => Ok(()),
+            false => Err(ValidationError::DevicePublicKeyInvalid),
+        }
+    }
+
+    fn recipient(&self) -> MultiDeviceResult<Recipient> {
+        let Self(encoded) = self;
+        encoded
             .parse::<Recipient>()
-            .map(|recipient| AppKeyDerivation::app_id(&recipient))
             .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
     }
 
+    pub fn try_app_id(&self) -> MultiDeviceResult<AppId> {
+        Ok(AppKeyDerivation::app_id(&self.recipient()?))
+    }
+
     pub fn auth_id(&self) -> MultiDeviceResult<AuthKeyId> {
-        self.as_str()
-            .parse::<Recipient>()
-            .map(|recipient| AppKeyDerivation::auth_id(&recipient))
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
+        Ok(AppKeyDerivation::auth_id(&self.recipient()?))
     }
 
     #[cfg_attr(
@@ -108,19 +152,11 @@ impl DevicePublicKey {
         )
     )]
     pub fn seal_bytes(&self, plaintext: &[u8]) -> MultiDeviceResult<AgeArmoredCiphertext> {
-        let recipient = self
-            .as_str()
-            .parse::<Recipient>()
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))?;
-        AppKey::seal_recipient_bytes(plaintext, &recipient)
+        AppKey::seal_recipient_bytes(plaintext, &self.recipient()?)
     }
 }
 
 impl AppKey {
-    pub fn auth_id_for_public_key(public_key: &DevicePublicKey) -> MultiDeviceResult<AuthKeyId> {
-        public_key.auth_id()
-    }
-
     pub fn auth_record(
         &self,
         secrets_key: &SymmetricKey,
@@ -278,12 +314,8 @@ impl<'a> AuthRecordIssuance<'a> {
 
     pub fn issue(self) -> MultiDeviceResult<StoredSecretRecord> {
         let envelopes = AuthEnvelopes {
-            secrets_key: self
-                .recipient_public
-                .seal_bytes(self.secrets_key.as_str().as_bytes())?,
-            members_key: self
-                .recipient_public
-                .seal_bytes(self.members_key.as_str().as_bytes())?,
+            secrets_key: self.secrets_key.seal_for(self.recipient_public)?,
+            members_key: self.members_key.seal_for(self.recipient_public)?,
         };
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.auth_id.as_str()),

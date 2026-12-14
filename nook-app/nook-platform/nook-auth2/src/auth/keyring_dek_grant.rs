@@ -177,9 +177,7 @@ mod tests {
     fn undecryptable_current_app_envelope_is_not_a_matching_grant() -> anyhow::Result<()> {
         let fixture = GrantFixture::new()?;
         let other = AppKey::generate()?;
-        let encrypted_for_other = other
-            .public_key()
-            .seal_bytes(fixture.keys.secrets_key.as_str().as_bytes())?;
+        let encrypted_for_other = fixture.keys.secrets_key.seal_for(&other.public_key())?;
         let mut unreadable = fixture.grant.clone();
         unreadable
             .secrets_envelopes
@@ -192,9 +190,7 @@ mod tests {
             .members_envelopes
             .first_mut()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a members envelope"))?
-            .envelope = other
-            .public_key()
-            .seal_bytes(fixture.keys.members_key.as_str().as_bytes())?;
+            .envelope = fixture.keys.members_key.seal_for(&other.public_key())?;
         assert!(!fixture.matches(&unreadable));
         Ok(())
     }

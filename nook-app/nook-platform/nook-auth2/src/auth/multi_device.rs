@@ -1,6 +1,6 @@
 use crate::{
-    AgeArmoredCiphertext, DeviceIdentitySecret, DevicePublicKey, DeviceSigningPublicKey, SecretId,
-    SecretType, StoredRecordPayload, StoredSecretRecord, SymmetricKey,
+    AgeArmoredCiphertext, DeviceIdentitySecret, DeviceSigningPublicKey, SecretId, SecretType,
+    StoredRecordPayload, StoredSecretRecord, SymmetricKey,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub use state::*;
 
 pub use access::{ConnectAccessStatus, DeviceJoinStatus};
 pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance};
-pub use key_actions::{AuthRecordIssuance, VaultRecordView};
+pub use key_actions::{AuthRecordIssuance, DevicePublicKey, VaultRecordView};
 
 pub use sentinel::{
     OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
@@ -378,7 +378,7 @@ mod tests {
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
 
-        let wrong_members_key = SymmetricKey::generate_for_vault()?;
+        let wrong_members_key = SymmetricKey::generate()?;
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {
                 identity: &genesis,

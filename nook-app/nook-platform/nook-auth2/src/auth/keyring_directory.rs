@@ -748,12 +748,8 @@ mod tests {
         let personal = resolved_keyring.keyring_id;
         let store_id = crate::StoreId::generate()?;
         let keys = crate::VaultKeys::generate()?;
-        let secrets_envelope = app_key
-            .public_key()
-            .seal_bytes(keys.secrets_key.as_str().as_bytes())?;
-        let members_envelope = app_key
-            .public_key()
-            .seal_bytes(keys.members_key.as_str().as_bytes())?;
+        let secrets_envelope = keys.secrets_key.seal_for(&app_key.public_key())?;
+        let members_envelope = keys.members_key.seal_for(&app_key.public_key())?;
         let unbound = KeyringDirectory::empty().import_vault(DirectoryVaultImport {
             app_key: &app_key,
             store_id: store_id.clone(),
@@ -818,12 +814,10 @@ mod tests {
             .first()
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("selected keyring must contain its imported vault"))?;
-        let recovered_secrets_envelope = recovered_app_key
-            .public_key()
-            .seal_bytes(keys.secrets_key.as_str().as_bytes())?;
-        let recovered_members_envelope = recovered_app_key
-            .public_key()
-            .seal_bytes(keys.members_key.as_str().as_bytes())?;
+        let recovered_secrets_envelope =
+            keys.secrets_key.seal_for(&recovered_app_key.public_key())?;
+        let recovered_members_envelope =
+            keys.members_key.seal_for(&recovered_app_key.public_key())?;
         let result = directory.import_vault(DirectoryVaultImport {
             app_key: &recovered_app_key,
             store_id: imported_vault.store_id,

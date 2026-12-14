@@ -948,7 +948,9 @@ mod tests {
             &[owner, peer_a],
         )
         .reconstruct()?;
-        assert_eq!(first_quorum.secrets_key.as_str().len(), 64);
+        first_quorum
+            .secrets_key
+            .require_distinct(&first_quorum.members_key)?;
         assert!(
             multi_device::SentinelKeyReconstruction::from_identities(&issued.records, &[peer_b])
                 .reconstruct()
