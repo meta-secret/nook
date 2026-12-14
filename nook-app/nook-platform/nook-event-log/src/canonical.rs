@@ -13,6 +13,7 @@
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use nook_auth2::{KeyringVaultEventId, ValidationError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -28,6 +29,14 @@ const SHA256_BYTES_LEN: usize = 32;
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct EventId(String);
+
+impl TryFrom<&EventId> for KeyringVaultEventId {
+    type Error = ValidationError;
+
+    fn try_from(EventId(encoded): &EventId) -> Result<Self, Self::Error> {
+        Self::parse(encoded)
+    }
+}
 
 impl EventId {
     pub fn parse(raw: &str) -> EventResult<Self> {

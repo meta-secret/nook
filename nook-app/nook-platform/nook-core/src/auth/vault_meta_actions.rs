@@ -1,5 +1,12 @@
 //! Owned actions for replaying and projecting vault metadata.
 
+mod reconciliation;
+
+pub use reconciliation::{
+    VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest,
+    VerifiedVaultReconciliation,
+};
+
 use crate::EventLookup;
 use crate::MemberLabelState;
 use crate::{

@@ -154,7 +154,11 @@ impl VaultProjection {
     /// Rebuild projection from the event graph. Result is independent of provider order
     /// and of the topological tie-break used internally.
     pub fn from_graph(graph: &EventGraph, store_id: &str) -> EventResult<Self> {
-        let expected_store = StoreId::parse(store_id)?;
+        Self::for_store(graph, &StoreId::parse(store_id)?)
+    }
+
+    /// Project the signed history for an already-validated store identity.
+    pub fn for_store(graph: &EventGraph, expected_store: &StoreId) -> EventResult<Self> {
         let order = graph.topological_order()?;
         let mut projection = Self {
             store_id: expected_store.clone(),
@@ -174,7 +178,7 @@ impl VaultProjection {
                     });
                 }
             };
-            if event.body.store_id != expected_store {
+            if &event.body.store_id != expected_store {
                 return Err(EventError::ProjectionStoreMismatch);
             }
             if !event.body.schema_version.is_supported() {
@@ -205,19 +209,21 @@ impl VaultProjection {
                 projection.apply_operation(&event_id, operation, &mut replacements)?;
             }
 
-            if let Ok(epoch_id) = EventId::parse(event.body.key_epoch.as_str()) {
-                let epoch = KeyEpoch(epoch_id);
-                if projection.epoch != ProjectionEpoch::Current(epoch.clone()) {
-                    if let Some(reason) = epoch_events.get(&event_id).copied() {
-                        projection.epoch_history.push(EpochRecord {
-                            epoch: epoch.clone(),
-                            started_by: event_id.clone(),
-                            reason,
-                        });
-                    }
-                    projection.epoch = ProjectionEpoch::Current(epoch);
-                }
+            // Graph admission has already validated the signed epoch.
+            let epoch = KeyEpoch(event.body.key_epoch.clone());
+            match &projection.epoch {
+                ProjectionEpoch::Current(current) if current == &epoch => continue,
+                ProjectionEpoch::BeforeGenesis | ProjectionEpoch::Current(_) => {}
             }
+            projection.epoch = ProjectionEpoch::Current(epoch.clone());
+            let Some(reason) = epoch_events.get(&event_id).copied() else {
+                continue;
+            };
+            projection.epoch_history.push(EpochRecord {
+                epoch,
+                started_by: event_id,
+                reason,
+            });
         }
 
         projection.security_conflicts = Self::detect_security_conflicts(graph, &security_events);
