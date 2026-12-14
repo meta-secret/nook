@@ -136,8 +136,8 @@ Checking which passkey opens a keyring decrypts in memory.
   const verifiedEmpty = $derived(
     inventory.kind === DriveVaultInventoryKind.Loaded &&
       inventory.token === accessToken &&
-      (inventory.listing.root === 'absent' ||
-        (choices.isOk() && listedKeyrings === 0)),
+      choices.isOk() &&
+      listedKeyrings === 0,
   )
   const canCreate = $derived(
     driveRecovery &&
@@ -499,6 +499,10 @@ Checking which passkey opens a keyring decrypts in memory.
     <RefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
     {vault.t(I18N_KEYS.ProviderVaultsLoading)}
   </p>
+{:else if choices.isErr()}
+  <p class="text-xs text-destructive" role="alert">
+    {vault.t(choices.error.translationKey)}
+  </p>
 {:else if driveRecovery && verifiedEmpty}
   <p
     class="text-sm text-muted-foreground"
@@ -526,11 +530,7 @@ Checking which passkey opens a keyring decrypts in memory.
     {vault.t(I18N_KEYS.ProviderVaultsRootAbsent)}
   </p>
 {:else if inventory.kind === DriveVaultInventoryKind.Loaded && inventory.listing.root === 'found'}
-  {#if choices.isErr()}
-    <p class="text-xs text-destructive" role="alert">
-      {vault.t(choices.error.translationKey)}
-    </p>
-  {:else if listedKeyrings === 0}
+  {#if listedKeyrings === 0}
     <p
       class="text-[11px] text-pretty text-muted-foreground"
       data-testid="google-drive-vaults-empty"
@@ -576,6 +576,6 @@ Checking which passkey opens a keyring decrypts in memory.
 {#if setupMode && listedKeyrings > 0}
   <OptionDivider {vault} />
 {/if}
-{#if vault.keyringRecovery.kind === KeyringRecoveryKind.None && !driveRecovery}
+{#if vault.keyringRecovery.kind === KeyringRecoveryKind.None && !driveRecovery && inventory.kind !== DriveVaultInventoryKind.Failed && choices.isOk()}
   {@render connectButton(button)}
 {/if}

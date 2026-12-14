@@ -1,13 +1,13 @@
 import { KeyringDetailsFixture } from '../keyring-details-fixture'
 import { fireEvent, render, screen } from '@testing-library/svelte'
-import type { ComponentProps } from 'svelte'
+import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import { Deferred, Effect } from 'effect'
 import KeyringRecoveryWords from '$lib/components/provider-vaults/KeyringRecoveryWords.svelte'
 import { FirstRunRecovery } from '$lib/vault/first-run-recovery'
 import { RecoveryWordsOutcomeKind } from '$lib/vault/recovery-words'
-import { KeyringRunKind } from '$lib/components/provider-vaults/keyring-plan.svelte'
+import * as plan from '$lib/components/provider-vaults/keyring-plan.svelte'
 import initNookWasm, {
   DeviceProtectionStatus,
   NookVaultManager,
@@ -19,7 +19,11 @@ import initNookWasm, {
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
-import { FirstRunActions } from '$lib/vault/first-run'
+import {
+  FirstRunActions,
+  FirstRunInventoryKind,
+  type FirstRunVaultRead,
+} from '$lib/vault/first-run'
 import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { NativeVaultStorageFailure } from '$lib/runtime/storage-failure'
 import {
@@ -29,6 +33,7 @@ import {
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import type { VaultState } from '$lib/vault.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import { en } from '../../fixtures/locales'
 import FirstRunRecoverStep from '../../../../nook-web-shared/src/vault-app/lib/components/login/FirstRunRecoverStep.svelte'
 import FirstRunSyncStep from '../../../../nook-web-shared/src/vault-app/lib/components/login/FirstRunSyncStep.svelte'
 import { VaultOAuthActions } from '$lib/vault/oauth'
@@ -151,7 +156,7 @@ describe('first-run recovery with a passphrase', () => {
       if (owner === 'replaced') {
         // Even a later attempt for the same keyring has its own busy lifetime.
         fixture.vault.keyringControl.recoveryDecision = {
-          kind: KeyringRunKind.Running,
+          kind: plan.KeyringRunKind.Running,
           pick: {
             keyringId: JOIN.keyringId,
             decision: 'recoverWithPassphrase',
@@ -303,7 +308,92 @@ function recoverableOnDrive(): ProviderVaultSummary {
   }
 }
 
+class SignedInDriveStep {
+  readonly vault = VaultStateTestFixture.create()
+
+  constructor() {
+    this.vault.translations = JSON.stringify(en)
+    this.vault.firstRun = FirstRunStage.Sync
+    this.vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+  }
+
+  render() {
+    const props: ComponentProps<typeof FirstRunSyncStep> = { vault: this.vault }
+    return render(FirstRunSyncStep, props)
+  }
+}
+
 describe('first-run recovery from Google Drive', () => {
+  test('a failed listing gives its reason without offering a new keyring', async () => {
+    const failed: FirstRunVaultRead = {
+      kind: FirstRunInventoryKind.Failed,
+      failure: I18N_KEYS.ProviderSetupGoogleVaultsListFailed,
+    }
+    vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue(failed)
+    const step = new SignedInDriveStep()
+    const view = step.render()
+
+    expect((await view.findByRole('alert')).textContent?.trim()).toBe(
+      step.vault.t(failed.failure),
+    )
+    expect(view.queryAllByTestId('first-run-keyrings-empty')).toHaveLength(0)
+    expect(view.queryAllByTestId('first-run-create-new-keyring')).toHaveLength(
+      0,
+    )
+  })
+
+  test('a failed keyring projection cannot authorize creation', async () => {
+    const listed: FirstRunVaultRead = {
+      kind: FirstRunInventoryKind.Loaded,
+      listing: { vaults: [recoverableOnDrive()], keyrings: [] },
+    }
+    vi.spyOn(FirstRunActions.prototype, 'listVaults').mockResolvedValue(listed)
+    const failure = new plan.KeyringChoicesFailure()
+    vi.spyOn(plan, 'keyringChoices').mockReturnValue(err(failure))
+    const step = new SignedInDriveStep()
+    const view = step.render()
+
+    expect((await view.findByRole('alert')).textContent?.trim()).toBe(
+      step.vault.t(failure.translationKey),
+    )
+    expect(view.queryAllByTestId('first-run-keyrings-empty')).toHaveLength(0)
+    expect(view.queryAllByTestId('first-run-create-new-keyring')).toHaveLength(
+      0,
+    )
+  })
+
+  test('a late Drive error cannot replace a newer verified empty listing', async () => {
+    const hold = Effect.runSync(Deferred.make<FirstRunVaultRead>())
+    const pending = Effect.runPromise(Deferred.await(hold))
+    const empty: FirstRunVaultRead = {
+      kind: FirstRunInventoryKind.Loaded,
+      listing: { vaults: [], keyrings: [] },
+    }
+    const list = vi
+      .spyOn(FirstRunActions.prototype, 'listVaults')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(empty)
+    const step = new SignedInDriveStep()
+    const view = step.render()
+    await view.findByTestId('first-run-keyrings-loading')
+    expect(list).toHaveBeenCalledOnce()
+    step.vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
+    await view.findByTestId('first-run-keyrings-empty')
+    const failed: FirstRunVaultRead = {
+      kind: FirstRunInventoryKind.Failed,
+      failure: I18N_KEYS.ProviderSetupGoogleVaultsListFailed,
+    }
+    await Effect.runPromise(Deferred.succeed(hold, failed))
+    await pending
+    await tick()
+
+    expect(step.vault.errorMsg).toBe('')
+    expect(view.queryAllByRole('alert')).toHaveLength(0)
+    expect(view.getByTestId('first-run-keyrings-empty')).toBeTruthy()
+    expect(view.getByTestId('first-run-create-new-keyring')).toBeTruthy()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
   test('a Drive keyring with a recovery passphrase is recovered through Drive', async () => {
     vi.spyOn(
       VaultOAuthActions.prototype,
@@ -317,10 +407,9 @@ describe('first-run recovery from Google Drive', () => {
         },
       }),
     )
-    const vault = VaultStateTestFixture.create()
-    vault.firstRun = FirstRunStage.Sync
-    vault.stageProviderDraft(ProviderDraftFixture.googleDriveSignedIn())
-    const view = render(FirstRunSyncStep, { vault })
+    const step = new SignedInDriveStep()
+    const { vault } = step
+    const view = step.render()
 
     const card = await vi.waitFor(() => view.getByTestId('setup-keyring'))
     expect(card.dataset.setup).toBe('requestToJoin')

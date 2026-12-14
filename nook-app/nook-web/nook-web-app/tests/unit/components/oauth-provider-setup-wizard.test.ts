@@ -974,6 +974,7 @@ describe('Google Drive provider setup', () => {
       expect(view.getByRole('alert').textContent?.trim()).toBe(failed),
     )
     expect(view.queryAllByTestId('provider-vault-row')).toHaveLength(0)
+    expect(view.queryAllByTestId('connect-provider-btn')).toHaveLength(0)
   })
 
   test('reuses the vault folder the provider already has', async () => {
