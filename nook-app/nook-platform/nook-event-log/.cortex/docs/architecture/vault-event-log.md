@@ -664,10 +664,15 @@ when the listing needs no vault events.
 - **No local app key selected.** Rust lists vaults from metadata alone.
   It checks the listed event IDs against the
   [previously admitted IDs](#checking-native-cloud-history-after-restart)
-  without advancing that record. Metadata cannot establish access.
+  without advancing that record. Metadata cannot establish a grant
+  for an app key.
 - **Local app key selected.** Rust reads the full signed log of each
-  vault that no local keyring holds. It checks whether this app
-  requested or received access.
+  vault that no local keyring holds. It uses the exact namespace from
+  the initial listing without listing the folders again. Each such
+  vault ID must have exactly one result for this app (granted,
+  requested or neither). Only a confirmed absence of both a grant
+  and a request marks the vault as locked. A missing result fails
+  the listing.
 
 If Rust cannot verify a required event, the listing fails.
 A namespace duplicated by hand fails the listing closed, as sync does. How
