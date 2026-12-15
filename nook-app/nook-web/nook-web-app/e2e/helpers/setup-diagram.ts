@@ -24,7 +24,10 @@ export async function checkSetupDiagram(diagram: Locator) {
   })
   await expect(cloud).toBeVisible()
   await expect(cloud).toHaveText(guide.my_own_cloud)
-  await expect(diagram.getByText(guide.detail_cloud)).toBeVisible()
+  await expect(
+    diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
+  ).toBeVisible()
+  await expect(diagram.getByText(guide.detail_cloud)).toHaveCount(0)
   const sync = diagram.getByRole('radio', { name: guide.my_cloud })
   const offline = diagram.getByRole('radio', { name: guide.detail_offline })
   await expect(diagram.getByRole('radio')).toHaveCount(2)

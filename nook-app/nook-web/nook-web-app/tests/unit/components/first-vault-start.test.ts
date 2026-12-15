@@ -93,6 +93,7 @@ test.each([enLocale, ruLocale])(
     const cloud = diagram.getByRole('group', { name })
     expect(diagram.queryByRole('button', { name })).toBeFalsy()
     expect(cloud.querySelector('.location-label svg')).toBeFalsy()
+    expect(diagram.queryByText(guide.detail_cloud)).toBeFalsy()
     const options = within(
       diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
     )

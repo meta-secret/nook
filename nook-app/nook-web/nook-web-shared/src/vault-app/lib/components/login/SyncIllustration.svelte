@@ -32,7 +32,6 @@
 </script>
 
 <div class="preview">
-  <span>{label}</span>
   <ChoiceChips
     layout={ChoiceLayout.Segmented}
     {label}
@@ -54,30 +53,32 @@
 <style>
   .preview {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.625rem;
+    justify-content: flex-end;
     margin-top: clamp(1rem, 2vw, 1.5rem);
-    color: var(--setup-quiet);
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
   }
   .preview :global([role='radiogroup']) {
-    align-self: center;
-    max-width: 65%;
+    max-width: 100%;
+    border-color: color-mix(in srgb, var(--foreground) 16%, transparent);
   }
   .preview :global(button) {
-    min-height: 40px;
+    min-height: 34px;
     min-width: 0;
-    padding: 0.5rem clamp(0.5rem, 2vw, 0.875rem);
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
     cursor: pointer;
     line-height: 1.25;
   }
+  .preview :global(button[aria-checked='true']) {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+  .preview :global(button[aria-checked='false']:hover) {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
   .preview :global(button:focus-visible) {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--foreground);
     outline-offset: 2px;
     z-index: 1;
   }
