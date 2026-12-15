@@ -588,7 +588,7 @@ controls, messages and Rust/WASM calls live here once.
         {@attach attachPinInput}
         readonly={pending}
         data-testid={action.inputId}
-        onkeydown={(event) => {
+        onkeydown={(event: KeyboardEvent) => {
           switch (event.key) {
             case 'Enter':
               switch (event.isComposing) {
