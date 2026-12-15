@@ -12,6 +12,7 @@ use crate::BrowserPasskeyPasskeyLabelWithDeviceId;
 use crate::BrowserPasskeyPrfOutput;
 use crate::BrowserPasskeyRequestOptions;
 use crate::BrowserPasskeySignalCurrentUserDetails;
+use crate::manager::session::DeviceAuthentication;
 use crate::passkey_browser::PasskeyPrfEvaluation;
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::storage::keyring::ProtectedLocalKeyring;
@@ -135,7 +136,7 @@ impl NookVaultManager {
         self.vault.encrypted_search_catalog_hint =
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;
         self.device.identity_private_key = SecretString::default();
-        self.device.authentication = crate::manager::session::DeviceAuthentication::Unverified;
+        self.device.authentication = DeviceAuthentication::Unverified;
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
     }

@@ -261,7 +261,8 @@ mod tests {
         };
         let opened = wrapped.unlock_word_pin(&input)?;
         let unlocked = AppKey::from_secret_str(&opened)?;
-        assert!(entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str());
+        let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
+        assert!(seed_matches);
         let wrong = GeneratedWordPin::generate()?;
         assert!(
             wrapped
