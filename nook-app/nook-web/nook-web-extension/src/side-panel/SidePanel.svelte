@@ -178,6 +178,7 @@ closes it.
         return SidePanelConnects.cardShown(request)
       }
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return false
@@ -261,6 +262,7 @@ closes it.
         // Reopening the panel runs startup again; nothing retries here.
         return
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Unlocked:
         break
@@ -314,6 +316,7 @@ closes it.
         void loadVaults()
         return
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return
@@ -330,6 +333,7 @@ closes it.
         await enterUnlocked()
         return
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         break
@@ -385,6 +389,7 @@ closes it.
         return
       }
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return
@@ -397,6 +402,7 @@ closes it.
         view = { ...view, keyringSync }
         return
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return
@@ -619,6 +625,7 @@ closes it.
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return { kind: SidePanelConnectingDeviceKind.NotUnlocked }
@@ -685,6 +692,7 @@ closes it.
         void loadVaults()
         return
       case SidePanelViewKind.Setup:
+      case SidePanelViewKind.WordPinLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return

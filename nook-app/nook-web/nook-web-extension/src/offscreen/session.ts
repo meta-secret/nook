@@ -1,3 +1,4 @@
+import { pendingWordPin } from './extension-word-pin'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
@@ -123,9 +124,11 @@ async function deviceResult(
 }
 
 async function activateSession(): Promise<DeviceResult> {
+  pendingWordPin.cancel()
   sessionMessageDispatcher.resetOperations()
   const activeManager = await getManager()
   sessionExpiryLifecycle.activate(() => {
+    pendingWordPin.cancel()
     const expiredManager = managerAvailability
     managerAvailability = { kind: VaultManagerAvailabilityKind.Locked }
     if (expiredManager.kind === VaultManagerAvailabilityKind.Active) {
