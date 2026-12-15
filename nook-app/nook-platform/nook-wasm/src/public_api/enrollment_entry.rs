@@ -2,8 +2,75 @@
 
 use crate::NookDecryptedEnrollmentPayload;
 use crate::NookError;
+use crate::TypedOutput;
 use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Present the core eligibility decision. Sending still checks the actual
+/// credential against Drive before recording a keyring invitation.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn classify_drive_invite_recipient(
+    signed_in: &str,
+    candidate: &str,
+) -> Result<tsify::Ts<nook_core::DriveInviteRecipient>, crate::NookRejection> {
+    Ok(nook_core::DriveInvite::classify_recipient(signed_in, candidate).encode()?)
+}
+
+/// Only a current, account-bound invitation carries a code across the boundary.
+#[derive(serde::Serialize, serde::Deserialize, tsify::Tsify, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NookDriveInviteDiscovery {
+    Absent,
+    Found { code: String },
+}
+
+/// One explicit provider connection, bounded to the newest private handoff.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn discover_drive_invite(
+    access_token: String,
+) -> Result<tsify::Ts<NookDriveInviteDiscovery>, crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    let InviteSlot::Occupied(file) = drive.invite_slot().await? else {
+        return Ok(NookDriveInviteDiscovery::Absent.encode()?);
+    };
+    let account = drive.invite_account().await?;
+    let code = file.read(&drive).await?;
+    let now = nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+    let discovery = match nook_core::DriveInvite::open(&code, &account, &now)? {
+        Some(code) => NookDriveInviteDiscovery::Found { code },
+        None => NookDriveInviteDiscovery::Absent,
+    };
+    Ok(discovery.encode()?)
+}
+
+/// Cleanup is separate from join confirmation. A newer handoff stays intact.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn remove_drive_invite(
+    access_token: String,
+    code: String,
+) -> Result<(), crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    if let InviteSlot::Occupied(file) = drive.invite_slot().await? {
+        file.trash_matching(&drive, &code).await?;
+    }
+    Ok(())
+}
 
 /// Generate a suggested passphrase for one new device invitation.
 #[wasm_bindgen]
@@ -70,6 +137,22 @@ impl NookEnrollmentEntryLabel {
     let code = EnrollmentLinkInput { input: code }.normalize();
     Ok(CheckedEnrollmentEnvelope::parse(&code)
         .map(|checked| checked.envelope().issued_at.clone())?)
+}
+
+/// Apply word separators only to invitations discovered on private Drive.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn decrypt_drive_enrollment_payload(
+    code: &str,
+    password: String,
+) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
+    let phrase = nook_core::DriveInvitePassphrase::from_input(password);
+    Ok(NookDecryptedEnrollmentPayload::from_core(
+        phrase.decrypt(code)?,
+    ))
 }
 
 #[wasm_bindgen]
@@ -144,6 +227,38 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
+    fn only_found_discovery_carries_ciphertext() -> Result<(), crate::NookRejection> {
+        use crate::TypedInput;
+        for discovery in [
+            NookDriveInviteDiscovery::Absent,
+            NookDriveInviteDiscovery::Found {
+                code: "sealed-fixture".to_owned(),
+            },
+        ] {
+            let encoded = discovery.encode()?;
+            assert!(encoded.decode()? == discovery);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
+    fn recipient_states_cross_the_typed_boundary() -> Result<(), crate::NookRejection> {
+        use crate::TypedInput;
+        use nook_core::DriveInviteRecipient;
+        for (candidate, expected) in [
+            ("Owner@example.test", DriveInviteRecipient::Same),
+            ("other@example.test", DriveInviteRecipient::Other),
+            ("", DriveInviteRecipient::Unavailable),
+        ] {
+            let state = classify_drive_invite_recipient("owner@example.test", candidate)?;
+            assert_eq!(state.decode()?, expected);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
     fn generated_invite_passphrase_is_four_hyphen_separated_words()
     -> Result<(), crate::NookRejection> {
         let phrase = generate_invite_passphrase()?;
@@ -173,6 +288,10 @@ mod tests {
             "https://example.test/#enroll=CODE"
         );
         assert!(peek_enrollment_entry_id("not-a-code").is_err());
+        assert!(
+            decrypt_drive_enrollment_payload("not-a-code", "one two three four five".to_owned())
+                .is_err()
+        );
         assert!(peek_enrollment_entry_label("not-a-code").is_err());
         assert!(peek_enrollment_issued_at("not-a-code").is_err());
         assert!(build_sentinel_genesis_request_link("{}", "https://example.test").is_err());

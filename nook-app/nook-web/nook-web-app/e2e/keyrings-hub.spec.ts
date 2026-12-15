@@ -449,9 +449,7 @@ test('requests a second keyring from the switcher while preserving the first vau
     await owner.getByTestId('setup-start-cloud').click()
     await owner.getByTestId('provider-option-oauth-file').click()
     await createFirstCloudVault(owner, 'Other keyring')
-    await expect(owner.getByTestId('guided-account-picker')).toBeEnabled(
-      timeout,
-    )
+    await expect(owner.getByTestId('drive-add-my-device')).toBeEnabled(timeout)
     await target.stub.install(page, { accessToken: target.pat })
     await connectLocalVault(page)
     await keepVaultIdleLockDisabled(page)

@@ -14,6 +14,8 @@ export enum DeviceProtectionGateFrame {
   Onboarding = "onboarding",
   /** An invite can add a fresh browser with an existing passkey. */
   Invitation = "invitation",
+  /** A private Drive invitation enrolls this browser with a passkey. */
+  DriveInvitation = "drive-invitation",
   /** First-run protection offers an existing passkey before enrollment. */
   FirstRun = "first-run",
 }

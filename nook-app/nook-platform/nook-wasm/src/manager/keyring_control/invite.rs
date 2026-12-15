@@ -4,8 +4,13 @@
 
 use crate::TypedInput;
 use crate::error::{InviteJoinError, SwitchBack};
+use crate::manager::session::DeviceAuthentication;
 use crate::manager::{PreparedProvider, ProviderPreparation};
+use crate::storage::drive::DriveStorageClient;
+use crate::storage::drive::invite::InviteCleanup;
+use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::types::TypedBoundaryError;
+use nook_core::{DriveInvite, DriveInvitePassphrase, ProviderSecretText};
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
 use std::mem;
 
@@ -113,6 +118,24 @@ impl InviteJoinOperation<'_> {
 }
 
 impl NookVaultManager {
+    /// Bind and join both recheck the unlocked app and its stored protection.
+    /// A session reporting "unlocked" alone can also be a word PIN session.
+    pub(in crate::manager) async fn require_drive_invite_passkey(&self) -> Result<(), NookError> {
+        let app = self.unlocked_app_key()?;
+        if self.device.authentication == DeviceAuthentication::Passkey
+            && let ProtectedKeyringLookup::Configured(identity) =
+                self.load_protected_local_keyring().await?
+            && &identity.app_id == app.app_id()
+            && DeviceAuthentication::from(&identity.wrapped_identity)
+                == DeviceAuthentication::Passkey
+        {
+            return Ok(());
+        }
+        Err(NookError::Refusal(
+            nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+        ))
+    }
+
     fn invite_expiry() -> Result<IsoTimestamp, NookError> {
         let expires = Date::new_0();
         expires.set_time(Date::now() + INVITE_LIFETIME_MILLISECONDS);
@@ -218,8 +241,80 @@ impl NookVaultManager {
     }
 }
 
+/// The sender consumes this handle only after the signed keyring event has
+/// synced. Dropping it before publication wipes the credential and phrase.
+#[wasm_bindgen]
+pub struct NookPreparedDriveInvite {
+    code: String,
+    passphrase: DriveInvitePassphrase,
+    credential: ProviderSecretText,
+}
+
+#[wasm_bindgen]
+impl NookPreparedDriveInvite {
+    #[wasm_bindgen]
+    pub async fn publish(self) -> Result<NookDriveInvite, crate::NookRejection> {
+        let drive = DriveStorageClient::new(&self.credential);
+        let previous = drive.invite_slot().await?;
+        let cleanup = drive.publish_invite(previous, &self.code).await?;
+        Ok(NookDriveInvite {
+            code: self.code,
+            passphrase: self.passphrase,
+            cleanup,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct NookDriveInvite {
+    code: String,
+    passphrase: DriveInvitePassphrase,
+    cleanup: InviteCleanup,
+}
+
+#[wasm_bindgen]
+impl NookDriveInvite {
+    #[wasm_bindgen(getter, js_name = cleanupWarning)]
+    pub fn cleanup_warning(&self) -> bool {
+        self.cleanup == InviteCleanup::PreviousFileRetained
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn code(&self) -> String {
+        self.code.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn passphrase(&self) -> String {
+        self.passphrase.as_str().to_owned()
+    }
+}
+
 #[wasm_bindgen]
 impl NookVaultManager {
+    #[wasm_bindgen]
+    pub async fn issue_drive_invite(
+        &mut self,
+        input: &NookEnrollmentIssueInput,
+        access_token: String,
+    ) -> Result<NookPreparedDriveInvite, crate::NookRejection> {
+        let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+        let drive = DriveStorageClient::new(&credential);
+        let account = drive.invite_account().await?;
+        DriveInvite::check_recipient(input.drive_providers(), &account)?;
+        let invite = self.record_keyring_invite().await?;
+        let (code, passphrase) = DriveInvite::issue(
+            input.to_core(invite)?,
+            &account,
+            &Self::keyring_event_time()?,
+        )?;
+        Ok(NookPreparedDriveInvite {
+            code,
+            passphrase,
+            credential,
+        })
+    }
+
     /// Issue a one-time invite into this keyring: record it in the keyring
     /// log, then seal the invite key and every owned vault's current DEK into
     /// a passphrase-encrypted enrollment code. Fails when this installation
@@ -231,6 +326,17 @@ impl NookVaultManager {
         passphrase: String,
     ) -> Result<String, crate::NookRejection> {
         let passphrase = zeroize::Zeroizing::new(passphrase);
+        let invite = self.record_keyring_invite().await?;
+        Ok(EnrollmentIssuance {
+            input: &input.to_core(invite)?,
+            password: &passphrase,
+            entry_label: "",
+        }
+        .check()
+        .and_then(CheckedEnrollmentIssuance::issue)?)
+    }
+
+    async fn record_keyring_invite(&mut self) -> Result<EnrollmentInvite, NookError> {
         let state = self.current_keyring_state().await?;
         let opened = self.opened_keyring_vault_keys(&state)?;
         let invite_id = KeyringInviteId::generate()?;
@@ -257,18 +363,45 @@ impl NookVaultManager {
             .operation(),
         ])
         .await?;
-        let invite = EnrollmentInvite {
+        Ok(EnrollmentInvite {
             invite_id,
             signing_seed,
             vaults,
-        };
-        Ok(EnrollmentIssuance {
-            input: &input.to_core(invite)?,
-            password: &passphrase,
-            entry_label: "",
+        })
+    }
+
+    #[wasm_bindgen]
+    pub async fn bind_local_keyring_to_drive_invitation(
+        &mut self,
+        keyring_id: String,
+        keyring_label: String,
+    ) -> Result<(), crate::NookRejection> {
+        self.require_drive_invite_passkey().await?;
+        self.bind_local_keyring_to_invitation(keyring_id, keyring_label)
+            .await
+    }
+
+    #[wasm_bindgen]
+    pub async fn join_keyring_with_drive_invite(
+        &mut self,
+        code: String,
+        passphrase: String,
+        connection: &tsify::Ts<crate::NookStorageConnection>,
+        grant: &tsify::Ts<InviteGrant>,
+    ) -> Result<(), crate::NookRejection> {
+        let passphrase = DriveInvitePassphrase::from_input(passphrase);
+        self.require_drive_invite_passkey().await?;
+        if !matches!(
+            grant.decode()?,
+            InviteGrant::SharedSignIn {
+                provider: StorageMode::GoogleDrive,
+                ..
+            }
+        ) {
+            return Err(TypedBoundaryError::Input.into());
         }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?)
+        self.join_with_phrase(&code, InvitePhrase::Drive(passphrase), connection, grant)
+            .await
     }
 
     /// The joining installation signs itself into the invited keyring with
@@ -282,7 +415,25 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
-        let passphrase = zeroize::Zeroizing::new(passphrase);
+        let phrase = InvitePhrase::Manual(zeroize::Zeroizing::new(passphrase));
+        self.join_with_phrase(&code, phrase, connection, grant)
+            .await
+    }
+}
+
+enum InvitePhrase {
+    Manual(zeroize::Zeroizing<String>),
+    Drive(DriveInvitePassphrase),
+}
+
+impl NookVaultManager {
+    async fn join_with_phrase(
+        &mut self,
+        code: &str,
+        phrase: InvitePhrase,
+        connection: &tsify::Ts<crate::NookStorageConnection>,
+        grant: &tsify::Ts<InviteGrant>,
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let grant = grant.decode()?;
         match grant {
@@ -290,21 +441,25 @@ impl NookVaultManager {
                 if provider == connection.mode() => {}
             _ => return Err(TypedBoundaryError::Input.into()),
         }
-        let normalized = EnrollmentLinkInput { input: &code }.normalize();
-        let payload = CheckedEnrollmentEnvelope::parse(&normalized)
-            .and_then(|envelope| envelope.decrypt(&passphrase))
-            .map_err(|source| {
-                JoinFailure {
-                    step: InviteJoinStep::PayloadDecryption,
-                    source: source.into(),
-                }
-                .with_grant(JoinContext {
-                    grant,
-                    switch_back: SwitchBack::NotRequired,
-                })
-            })?;
+        let payload = match phrase {
+            InvitePhrase::Drive(words) => words.decrypt(code),
+            InvitePhrase::Manual(password) => {
+                let normalized = EnrollmentLinkInput { input: code }.normalize();
+                CheckedEnrollmentEnvelope::parse(&normalized)
+                    .and_then(|envelope| envelope.decrypt(&password))
+            }
+        }
+        .map_err(|source| {
+            JoinFailure {
+                step: InviteJoinStep::PayloadDecryption,
+                source: source.into(),
+            }
+            .with_grant(JoinContext {
+                grant,
+                switch_back: SwitchBack::NotRequired,
+            })
+        })?;
 
-        drop(passphrase);
         // Validate before changing the active session. A 401 here leaves
         // both the previous provider and the outbox untouched.
         let prepared = PreparedProvider::prepare(ProviderPreparation {

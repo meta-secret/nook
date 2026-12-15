@@ -472,6 +472,7 @@ export type SessionActionsContext = Pick<VaultRuntimeState, "errorMsg"> &
     | "receivedVaultAccess"
     | "guidedKeyringJoin"
     | "guidedKeyringInvite"
+    | "clearPendingDriveInvite"
     | "enrollmentJoinRevision"
     | "isAuthenticated"
     | "joinEnrollmentPrompt"

@@ -6,6 +6,7 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import type { EnrollmentCodeIssueResult } from '$lib/vault/enrollment-issue-failure'
   import {
+    KeyringEnrollmentIssue,
     enrollmentPassphraseReady,
     type EnrollmentCodeIssueRequest,
   } from '$lib/vault/password-enrollment-issue'
@@ -32,7 +33,8 @@
     QrCode,
     RefreshCw,
   } from '@lucide/svelte'
-  import { InviteRowState } from './onboard-device/invite-row-state'
+  import { DriveInviteMode, InviteRowState } from './onboard-device/invite-row-state'
+  import DriveInviteOptions from './onboard-device/DriveInviteOptions.svelte'
   import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
   import SentinelOnboardingGuidance from '$lib/components/onboard-device/SentinelOnboardingGuidance.svelte'
@@ -109,7 +111,7 @@
       return previous
     }
   }
-  let passphrase = $state(untrack(suggestPassphrase))
+
   const phraseEditor = new FormControlFocus<HTMLTextAreaElement>()
   let draftCopied = $state(false)
   let draftRevision = 0
@@ -154,8 +156,40 @@
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
+  const driveMounts = $derived(
+    compatibleMounts.flatMap((mount) => {
+      const provider = mount.provider
+      if (provider.type !== 'oauth-file' || provider.preset !== 'google-drive')
+        return []
+      return [{ ...mount, provider }]
+    }),
+  )
+  let mode = $state<DriveInviteMode>(DriveInviteMode.Private)
+  let passphrase = $state(untrack(() => driveMounts.length ? '' : suggestPassphrase()))
+
+  function chooseLink(choice: DriveInviteMode) {
+    mode = choice
+    passphrase = suggestPassphrase()
+    localError = ''
+  }
+
+  async function issueDrive(providerId: string) {
+    if (isGenerating || isBusy) return
+    onClearCode()
+    localError = ''
+    isGenerating = true
+    requestedHere = true
+    try {
+      const result = await new KeyringEnrollmentIssue(vault).issueDriveInvite(providerId)
+      if (result.isErr()) localError = vault.t(result.error.translationKey)
+    } finally {
+      isGenerating = false
+    }
+  }
+
+  const availableMounts = $derived(mode === DriveInviteMode.Share ? driveMounts : compatibleMounts)
   const invitedMounts = $derived(
-    compatibleMounts.filter((provider) => !excludedIds.includes(provider.id)),
+    availableMounts.filter((provider) => !excludedIds.includes(provider.id)),
   )
   const isSentinelVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Sentinel,
@@ -309,7 +343,10 @@
     requestedHere = false
     resetCopy()
     editingPhrase = false
-    passphrase = suggestPassphrase()
+    generationFailed = false
+    if (driveMounts.length) excludedIds = []
+    mode = DriveInviteMode.Private
+    passphrase = driveMounts.length ? '' : suggestPassphrase()
     joiners = {}
     settingsOpen = false
     localError = ''
@@ -477,6 +514,22 @@
       onNewInvite={newInvite}
     />
   {:else}
+    {#if driveMounts.length && mode === DriveInviteMode.Private}
+      <DriveInviteOptions
+        {vault}
+        {driveMounts}
+        {chooseLink}
+        {issueDrive}
+        {localError}
+        disabled={isBusy || isGenerating}
+        {isGenerating}
+      />
+    {:else}
+    {#if driveMounts.length}
+      <Button variant="setup-secondary" disabled={isBusy || isGenerating} onclick={newInvite}>
+        {vault.t(I18N_KEYS.CommonCancel)}
+      </Button>
+    {/if}
     <form
       class="grid grid-cols-[minmax(0,1fr)]"
       onsubmit={(event) => {
@@ -520,7 +573,7 @@
               class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
               data-testid="onboard-provider-list"
             >
-              {#each compatibleMounts as provider (provider.id)}
+              {#each availableMounts as provider (provider.id)}
                 {@const ticked = !excludedIds.includes(provider.id)}
                 {@const shape = InviteProviderChoices.shapeOf(provider)}
                 <li
@@ -602,6 +655,7 @@
                     shareTitle={providerLabel(provider)}
                     guided
                     selectable
+                    shareDrive={mode === DriveInviteMode.Share}
                     bind:selection={
                       () => joinerOf(provider.id),
                       (picked: SharedJoinerSelection) => {
@@ -790,6 +844,7 @@
         />
       </ol>
     </form>
+    {/if}
   {/each}
 
   {#if isSentinelVault}

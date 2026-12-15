@@ -196,7 +196,7 @@ test('hands the same invitation to a second device and counts it only after join
   expect(shared.getKeyringEventFileCount()).toBe(0)
   expect(shared.getEventFileCount()).toBe(0)
   await guide.getByTestId('guided-inventory-backup').click()
-  const accountPicker = guide.getByTestId('guided-account-picker')
+  const accountPicker = guide.getByTestId('drive-invite-options')
   await expect(accountPicker).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -498,7 +498,7 @@ async function joinWithSyncedPasskey(
   await sender.getByTestId('setup-start-cloud').click()
   await sender.getByTestId('provider-option-oauth-file').click()
   await createFirstCloudVault(sender, 'Travel vault')
-  await expect(sender.getByTestId('guided-account-picker')).toBeVisible({
+  await expect(sender.getByTestId('drive-invite-options')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await pickOnboardInviteAccount(sender)

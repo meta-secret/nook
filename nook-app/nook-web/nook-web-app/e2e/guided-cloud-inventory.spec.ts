@@ -318,7 +318,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
     })
     expect(writes).toEqual([])
     await backup.click()
-    await expect(guide.getByTestId('guided-account-picker')).toBeEnabled({
+    await expect(guide.getByTestId('drive-add-my-device')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 4)
@@ -437,7 +437,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   const target = createSyncTarget('', 'optional-invite', E2eSyncProviderId.File)
   const skipInvite = async (device: Page, label: string) => {
-    await expect(device.getByTestId('guided-account-picker')).toBeVisible(
+    await expect(device.getByTestId('drive-invite-options')).toBeVisible(
       timeout,
     )
     await expect(device.getByTestId('onboard-device-submit')).toHaveCount(0)
@@ -554,7 +554,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
   expect(target.stub.getEventFileCount()).toBe(0)
   await page.getByTestId('guided-create-cloud-vault').click()
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
-  await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
+  await expect(page.getByTestId('drive-invite-options')).toBeVisible(timeout)
   const [original] = await listLocalVaultEntries(page)
   if (!original?.store_id) throw new Error('Missing cloud vault after creation')
   expect(original.label).toBe('Cloud library')
@@ -594,7 +594,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await passExtensionStep(reader)
     await discover()
     await use.click()
-    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+    await expect(reader.getByTestId('drive-invite-options')).toBeVisible(
       timeout,
     )
     await expect(reader.getByTestId('vault-panel')).toHaveCount(0)
@@ -674,7 +674,7 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
   await page.getByTestId('provider-option-oauth-file').click()
   await createFirstCloudVault(page, 'Shared vault')
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
-  await expect(page.getByTestId('guided-account-picker')).toBeVisible(timeout)
+  await expect(page.getByTestId('drive-invite-options')).toBeVisible(timeout)
   const [shared] = await listLocalVaultEntries(page)
   ok(shared?.store_id, 'Expected the original vault')
   await openKeyringsPage(page)
@@ -740,7 +740,7 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
       'Independent vault',
     )
     await reader.getByTestId('guided-create-cloud-vault').click()
-    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+    await expect(reader.getByTestId('drive-invite-options')).toBeVisible(
       timeout,
     )
     expect(target.stub.getSharedFolders()).toHaveLength(foldersBeforeRetry)
@@ -779,7 +779,7 @@ test('keeps a pending join while creating a separate cloud keyring', async ({
     await expect(check).toBeEnabled(timeout)
     await approvePendingRequest(page)
     await check.click()
-    await expect(reader.getByTestId('guided-account-picker')).toBeVisible(
+    await expect(reader.getByTestId('drive-invite-options')).toBeVisible(
       timeout,
     )
     await reader.getByTestId('add-device-skip').click()
@@ -837,7 +837,7 @@ async function interruptCloudCreation(page: Page, request: RegExp) {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   expect(interrupted).toBeGreaterThan(0)
-  await expect(page.getByTestId('guided-account-picker')).toHaveCount(0)
+  await expect(page.getByTestId('drive-invite-options')).toHaveCount(0)
   return target.stub
 }
 
@@ -854,7 +854,7 @@ test('a Drive folder failure preserves the name and creates nothing until retry'
     'Local survivor',
   )
   await page.getByTestId('guided-create-cloud-vault').click()
-  await expect(page.getByTestId('guided-account-picker')).toBeEnabled({
+  await expect(page.getByTestId('drive-add-my-device')).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   expect(await listLocalVaultEntries(page)).toHaveLength(1)
@@ -874,7 +874,7 @@ test('finishes cloud setup while Drive has yet to report its new event files', a
   const releaseChanges = target.stub.holdDriveChanges()
   try {
     await createFirstCloudVault(page, 'Citadel')
-    await expect(page.getByTestId('guided-account-picker')).toBeEnabled({
+    await expect(page.getByTestId('drive-add-my-device')).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
@@ -908,7 +908,7 @@ for (const resume of ['retry', 'reload']) {
         await (await expectSetupLocked(page)).click()
         const mount = page.getByTestId('provider-option-oauth-file')
         await expect(mount).toBeEnabled(timeout)
-        await expect(page.getByTestId('guided-account-picker')).toHaveCount(0)
+        await expect(page.getByTestId('drive-invite-options')).toHaveCount(0)
         await expect(
           page
             .getByRole('list', { name: 'Setup progress' })
@@ -917,9 +917,7 @@ for (const resume of ['retry', 'reload']) {
         await page.unroute(upload)
         await mount.click()
       }
-      await expect(page.getByTestId('guided-account-picker')).toBeEnabled(
-        timeout,
-      )
+      await expect(page.getByTestId('drive-add-my-device')).toBeEnabled(timeout)
       expect(drive.getKeyringEventFileCount()).toBeGreaterThan(0)
       expect(drive.getEventFileCount()).toBeGreaterThan(0)
       expect(drive.getSharedFolders()).toHaveLength(1)

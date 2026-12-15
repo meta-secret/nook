@@ -360,12 +360,13 @@ Current dashboard requirements:
   - Raw app-key identifiers and cryptographic terminology remain internal.
 - App enrollment begins from **Keyring → Devices**.
   - A member issues a one-time keyring invite code there.
-  - For a Google Drive or iCloud mount, the member picks one authorized
-    account with write access. The code names that account and the shared
-    target, never a provider credential. Issuing it grants no provider access.
-  - The joining installation connects the code's mount and joins at once.
-    For Google Drive it signs in with the named account; for iCloud it accepts
-    the share.
+  - For Google Drive, default to the signed-in account. Use the
+    [sharing flow](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
+    only when the member chooses another account.
+  - For iCloud, choose a participant with write access.
+  - The code names the account and shared target. It contains no
+    credentials for either service. The joining device signs in with
+    the named Google account or accepts the iCloud share.
   - An invite uses the app key this browser protects. A fresh local
     keyring can adopt the invited keyring’s ID. It must have one
     member, no vault keys and an empty local keyring log.

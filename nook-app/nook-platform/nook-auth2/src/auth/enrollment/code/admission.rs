@@ -5,7 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{EnrollmentKeyDerivation, IV_LEN};
+use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS};
 use crate::auth::enrollment::{
     DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentKdf, EnrollmentProviderPayload,
@@ -70,6 +70,16 @@ pub struct CheckedEnrollmentEnvelope {
 }
 
 impl CheckedEnrollmentEnvelope {
+    /// Discovered files must use the issuer's work factor. An untrusted
+    /// transport must not choose arbitrary CPU work on the receiving device.
+    pub fn parse_current(code: &str) -> EnrollmentResult<Self> {
+        let checked = Self::parse(code)?;
+        if u32::from(checked.envelope.iterations) != PBKDF2_ITERATIONS {
+            return Err(EnrollmentError::UnsupportedEncryptionParameters);
+        }
+        Ok(checked)
+    }
+
     /// Parse the wire envelope and check its structural parameters.
     pub fn parse(code: &str) -> EnrollmentResult<Self> {
         let cleaned = code.trim();
@@ -220,6 +230,19 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn discovery_refuses_foreign_work_factors_before_derivation() -> anyhow::Result<()> {
+        let mut wire = EnrollmentCodeEnvelope::admission_fixture();
+        for rounds in [1, u32::MAX] {
+            wire.iterations = rounds.into();
+            assert!(matches!(
+                CheckedEnrollmentEnvelope::parse_current(&wire.encode()?),
+                Err(EnrollmentError::UnsupportedEncryptionParameters)
+            ));
+        }
+        Ok(())
     }
 
     #[test]

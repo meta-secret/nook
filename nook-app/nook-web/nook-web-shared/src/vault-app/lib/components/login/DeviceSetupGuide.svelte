@@ -62,7 +62,9 @@
       ? joinedLabel
       : vault.t(
           inviteReady
-            ? I18N_KEYS.FirstRunGuideLinkReady
+            ? vault.issuedEnrollment && vault.issuedEnrollment.driveAccount
+              ? I18N_KEYS.AddDevicePhraseReady
+              : I18N_KEYS.FirstRunGuideLinkReady
             : I18N_KEYS.FirstRunGuideSecondDevice,
         ),
   ])

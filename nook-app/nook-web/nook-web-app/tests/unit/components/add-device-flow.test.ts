@@ -1,3 +1,4 @@
+import { KeyringEnrollmentIssue } from '$lib/vault/password-enrollment-issue'
 import { GuidedKeyringInvitePhase } from '$lib/vault/guided-keyring-invite'
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
@@ -14,7 +15,7 @@ import initNookWasm, {
   NookVaultManager,
   type KeyringControlSnapshot,
 } from '$app-wasm'
-import { type StorageProvider } from '$lib/auth/providers'
+import { KEYRING, cloudMount, snapshot } from './add-device-fixture'
 import { ProviderRowFixture } from '../provider-fixtures'
 import {
   EnrollmentIssueFailure,
@@ -42,34 +43,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-
-const KEYRING = 'Personal'
-
-function cloudMount(): StorageProvider {
-  return {
-    ...ProviderRowFixture.github(ProviderRowFixture.unscoped('github-1')),
-    label: 'GitHub',
-  }
-}
-
-function snapshot(
-  standing: KeyringControlSnapshot['standing'],
-): KeyringControlSnapshot {
-  return {
-    keyringId: 'idn_test',
-    keyringLabel: KEYRING,
-    standing,
-    members: [],
-    devices: [],
-    deviceCount: 0,
-    creation: { state: 'Unavailable' },
-    extensionOnThisDevice: 'notJoined',
-    joinRequests: [],
-    vaults: [],
-    mounts: [],
-    recoveryPassphrases: [],
-  }
-}
 
 function renderFlow(
   standing: KeyringControlSnapshot['standing'],
@@ -412,6 +385,90 @@ describe('add a device', () => {
     expect(view.queryByRole('status')).toBeFalsy()
   })
 
+  test('Drive defaults to a passphrase and keeps links behind an explicit choice', async () => {
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    const list = vi.spyOn(authorizedAccountsClient, 'list')
+    const add = vi.spyOn(authorizedAccountsClient, 'add')
+    const { vault, view } = renderFlow('member', true, mount)
+    const issue = vi
+      .spyOn(KeyringEnrollmentIssue.prototype, 'issueDriveInvite')
+      .mockResolvedValueOnce(
+        err(
+          new EnrollmentIssueFailure(EnrollmentIssueRejection.ProviderNotMount),
+        ),
+      )
+      .mockImplementationOnce(async () => {
+        vault.issuedEnrollment = {
+          code: 'private-example',
+          passphrase: 'maple-frost-pebble-river-moon',
+          driveAccount: 'owner@example.test',
+          cleanupWarning: true,
+          accounts: [{ service: 'google-drive', email: 'owner@example.test' }],
+          providerIds: [mount.id],
+        }
+        return ok('private-example')
+      })
+    expect(view.queryByTestId('guided-account-picker')).toBeFalsy()
+    expect(view.queryByTestId('onboard-customize-passphrase')).toBeFalsy()
+    expect(view.getByTestId('drive-invite-options').textContent).toContain(
+      vault.t(I18N_KEYS.AddDeviceDriveReplacement),
+    )
+    const submit = view.getByTestId('drive-add-my-device')
+    await fireEvent.click(submit)
+    expect(await view.findByTestId('onboard-error')).toBeTruthy()
+    expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
+    await fireEvent.click(submit)
+    expect(issue).toHaveBeenCalledWith(mount.id)
+    const display = await view.findByTestId('onboard-passphrase-display')
+    expect(
+      within(display)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(['maple', 'frost', 'pebble', 'river', 'moon'])
+    expect(view.getByTestId('drive-cleanup-warning').textContent).toContain(
+      vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning),
+    )
+    expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
+    expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
+    expect(view.queryByTestId('copy-onboard-link-btn')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('issued-other-ways'))
+    expect(view.getByTestId('enrollment-qr')).toBeTruthy()
+    expect(view.getByTestId('copy-onboard-link-btn')).toBeTruthy()
+    expect(list).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  test('missing Drive authorization stops private issuance before publication', async () => {
+    const mount = ProviderRowFixture.googleDrive(
+      ProviderRowFixture.unscoped('drive'),
+    )
+    const { vault, view } = renderFlow('member', true, mount)
+    vault.openManager(new NookVaultManager())
+    const access = vi
+      .spyOn(authorizedAccountsClient, 'access')
+      .mockResolvedValue(
+        err(
+          new AuthorizedAccountsFailure(
+            AuthorizedAccountsFailureKind.SignInRequired,
+          ),
+        ),
+      )
+    const sync = vi.spyOn(vault.keyringControl, 'syncWithMounts')
+    const issue = vi.spyOn(vault.keyringControl, 'issueDriveInvite')
+    await fireEvent.click(view.getByTestId('drive-add-my-device'))
+    expect((await view.findByTestId('onboard-error')).textContent).toContain(
+      vault.t(I18N_KEYS.AuthorizedAccountsSignInRequired),
+    )
+    expect(access).toHaveBeenCalledOnce()
+    expect(sync).not.toHaveBeenCalled()
+    expect(issue).not.toHaveBeenCalled()
+    expect(vault.issuedEnrollment).toBe(false)
+    expect(vault.isInviteBusy).toBe(false)
+    expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
+  })
+
   test('requires a current writable account before generating a guided shared invite', async () => {
     const owner = 'owner@example.test'
     const reader = 'reader@example.test'
@@ -435,6 +492,7 @@ describe('add a device', () => {
       }),
     )
     const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(view.getByTestId('drive-other-ways'))
     expect(view.getByTestId('guided-account-picker')).toBeTruthy()
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
     const radio = await view.findByRole('radio', { name: owner })
@@ -499,6 +557,7 @@ describe('add a device', () => {
       'adoptGoogleProviderTokens',
     ).mockResolvedValue(ok(OAuthOperationOutcome.GoogleTokensApplied))
     const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(view.getByTestId('drive-share-person'))
     await fireEvent.click(
       await view.findByTestId('authorized-accounts-add-open'),
     )
@@ -509,6 +568,12 @@ describe('add a device', () => {
     expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
     await fireEvent.click(view.getByTestId('authorized-accounts-add-open'))
     await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
+      target: { value: 'OWNER@example.test' },
+    })
+    await fireEvent.click(view.getByTestId('authorized-account-add-btn'))
+    expect(view.queryByTestId('drive-share-review')).toBeFalsy()
+    expect(add).not.toHaveBeenCalled()
+    await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
       target: { value: partner },
     })
     await fireEvent.keyDown(
@@ -517,6 +582,14 @@ describe('add a device', () => {
         key: 'Enter',
       },
     )
+    expect(add).not.toHaveBeenCalled()
+    expect(view.getByTestId('drive-share-review').textContent).toContain(
+      partner,
+    )
+    await fireEvent.click(view.getByTestId('drive-share-cancel'))
+    expect(add).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('authorized-account-add-btn'))
+    await fireEvent.click(view.getByTestId('drive-share-confirm'))
     expect(add).toHaveBeenCalledWith({ access, email: partner })
     const picked = await view.findByRole('radio', { name: partner })
     expect(picked.matches(':checked')).toBe(true)
@@ -566,13 +639,19 @@ describe('add a device', () => {
         view.getByTestId('invite-row-' + current),
       )
     }
+    await fireEvent.click(view.getByTestId('drive-share-person'))
     expectProgress('recipient')
     const preview = within(view.getByTestId('invite-row-link')).getByRole(
       'heading',
     ).textContent
     const picker = view.getByTestId('guided-account-picker')
     expect(view.queryByTestId('onboard-passphrase-input')).toBeFalsy()
-    await fireEvent.click(await view.findByRole('radio', { name: owner }))
+    expect(
+      (await view.findByRole('radio', { name: owner })).matches(':disabled'),
+    ).toBe(true)
+    await fireEvent.click(view.getByRole('radio', { name: writer }))
+    expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('drive-share-confirm'))
     await fireEvent.click(view.getByTestId('onboard-customize-passphrase'))
     const phrase = view.getByTestId('onboard-passphrase-input')
     expectProgress('link')
@@ -580,9 +659,7 @@ describe('add a device', () => {
     await fireEvent.click(view.getByTestId('onboard-device-submit'))
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
-    await fireEvent.click(view.getByRole('radio', { name: writer }))
     expect(view.getByDisplayValue('example phrase')).toBeTruthy()
-    expect(view.queryByTestId('onboard-error')).toBeFalsy()
     if (mount.provider.type !== 'oauth-file')
       throw new Error('Expected an OAuth file mount')
     vault.keyringControl.mounts = [
@@ -650,10 +727,44 @@ describe('add a device', () => {
     expect(receipt.querySelector('a[href]')).toBeFalsy()
     await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
-    expect(await view.findByRole('radio', { name: writer })).toBeTruthy()
+    expect(view.getByTestId('drive-add-my-device')).toBeTruthy()
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     expect(document.activeElement).toBe(heading)
   })
+
+  test.each(['drive-other-ways', 'drive-share-person'])(
+    '%s cannot select a writer when the signed-in identity is missing',
+    async (mode) => {
+      const mount = ProviderRowFixture.googleDrive(
+        ProviderRowFixture.unscoped('drive'),
+      )
+      vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+        ok({
+          source: AuthorizedAccountsSource.GoogleDrive,
+          folderId: 'folder',
+          accessToken: 'test-token',
+          accountHint: '',
+        }),
+      )
+      const email = 'person@example.test'
+      vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+        ok({
+          accounts: [
+            { accessId: '1', email, role: 'writer', status: 'active' },
+          ],
+        }),
+      )
+      const { view } = renderFlow('member', true, mount)
+      await fireEvent.click(view.getByTestId(mode))
+      expect(
+        (await view.findByRole('radio', { name: email })).matches(':disabled'),
+      ).toBe(true)
+      expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+      expect(view.getByTestId('drive-identity-required')).toBeTruthy()
+      expect(view.queryByTestId('authorized-accounts-add-open')).toBeFalsy()
+      expect(view.queryByTestId('drive-share-confirm')).toBeFalsy()
+    },
+  )
 
   test('a list without an eligible account explains the required access without an account detour in setup', async () => {
     const reader = 'reader@example.test'
@@ -684,6 +795,7 @@ describe('add a device', () => {
       err(new AuthorizedAccountsFailure(AuthorizedAccountsFailureKind.Load)),
     )
     const { view } = renderFlow('member', true, mount)
+    await fireEvent.click(view.getByTestId('drive-share-person'))
     expect(await view.findByTestId('authorized-accounts-error')).toBeTruthy()
     await fireEvent.click(view.getByTestId('authorized-accounts-retry'))
     expect(

@@ -88,6 +88,7 @@ async fn wrapped_passkey_roundtrip_restores_identity() -> Result<(), crate::Nook
 
     manager.protect_passkey_fixture().await?;
     let protected_id = manager.device_id();
+    manager.require_drive_invite_passkey().await?;
     assert_eq!(
         manager.device_protection_device_mode().await?,
         DeviceProtectionDeviceModeState::AntiHacker
@@ -98,6 +99,7 @@ async fn wrapped_passkey_roundtrip_restores_identity() -> Result<(), crate::Nook
     );
 
     manager.lock_device_identity();
+    assert!(manager.require_drive_invite_passkey().await.is_err());
     assert_eq!(
         manager.device_protection_status().await?,
         DeviceProtectionStatus::Passkey
@@ -105,6 +107,7 @@ async fn wrapped_passkey_roundtrip_restores_identity() -> Result<(), crate::Nook
     assert!(manager.begin_device_protection().await.is_err());
 
     manager.unlock_passkey_fixture().await?;
+    manager.require_drive_invite_passkey().await?;
     assert_eq!(manager.device_id(), protected_id);
     assert_eq!(
         manager.device_protection_status().await?,
@@ -254,6 +257,17 @@ async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), cr
         reopened.device.authentication,
         DeviceAuthentication::WordPin
     );
+    let invited = nook_core::KeyringId::generate()?;
+    assert!(
+        reopened
+            .bind_local_keyring_to_drive_invitation(invited.as_str().to_owned(), "Work".to_owned())
+            .await
+            .is_err()
+    );
+    // Stale in-memory authentication cannot override a persisted PIN record.
+    reopened.device.authentication = DeviceAuthentication::Passkey;
+    assert!(reopened.require_drive_invite_passkey().await.is_err());
+    reopened.device.authentication = DeviceAuthentication::WordPin;
     assert_eq!(
         reopened.device_protection_status().await?,
         DeviceProtectionStatus::Unlocked

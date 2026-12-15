@@ -5,12 +5,15 @@
   import { onMount, tick, type Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
+  import { copySelectedPhrase } from './copy-selected-phrase'
+  import DriveInviteIdentity from './DriveInviteIdentity.svelte'
   import InviteRow from './InviteRow.svelte'
   import {
     ArrowRight,
     Check,
     Copy,
     Monitor,
+    QrCode,
     RefreshCw,
     Smartphone,
   } from '@lucide/svelte'
@@ -44,8 +47,11 @@
     onNewInvite: () => void
   } = $props()
 
+  let showOtherWays = $state(false)
+  const showHandoff = $derived(!issued.driveAccount || showOtherWays)
   const linkStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
+    if (!showHandoff) return ''
     const request: Parameters<typeof enrollmentBrowser.buildEnrollmentLink>[0] =
       {
         code: issued.code,
@@ -54,7 +60,7 @@
     return enrollmentBrowser.buildEnrollmentLink(request)
   })
   const symbol = $derived(
-    EnrollmentQrPresentation.fits(enrollmentLink)
+    showHandoff && EnrollmentQrPresentation.fits(enrollmentLink)
       ? EnrollmentQrPresentation.inviteSymbol(enrollmentLink)
       : false,
   )
@@ -62,13 +68,14 @@
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
   const field = new FormControlFocus<HTMLInputElement>()
-  let phrase = $state<HTMLSpanElement>()
+  let phrase = $state<HTMLElement>()
 
-  let handoff: HTMLDivElement
+  let handoff = $state<HTMLDivElement>()
 
   onMount(() => {
-    if (!scrollOnIssue) return
+    if (!scrollOnIssue || issued.driveAccount) return
     const frame = requestAnimationFrame(() => {
+      if (!handoff?.isConnected) return
       const target = handoff.querySelector<HTMLElement>('.qr, .link-actions')
       if (!target) return
       const step = handoff.closest('li')
@@ -148,6 +155,30 @@
   }
 </script>
 
+{#snippet copyControl()}
+  <Button
+    variant="plain"
+    class="phrase-copy"
+    data-testid="onboard-copy-passphrase-btn"
+    aria-label={vault.t(
+      copied === CopiedInviteField.Phrase
+        ? I18N_KEYS.AddDeviceCopied
+        : I18N_KEYS.AddDeviceCopyPassphrase,
+    )}
+    onclick={copyPhrase}
+  >
+    {#if copied === CopiedInviteField.Phrase}<Check
+        size={15}
+        aria-hidden="true"
+      />{:else}<Copy size={15} aria-hidden="true" />{/if}
+    {vault.t(
+      copied === CopiedInviteField.Phrase
+        ? I18N_KEYS.AddDeviceCopied
+        : I18N_KEYS.AddDeviceCopy,
+    )}
+  </Button>
+{/snippet}
+
 {#snippet issuedPhrase()}
   <div class="phrase-field">
     <div class="min-w-0">
@@ -157,27 +188,7 @@
         data-testid="onboard-passphrase-display">{issued.passphrase}</span
       >
     </div>
-    <Button
-      variant="plain"
-      class="phrase-copy"
-      data-testid="onboard-copy-passphrase-btn"
-      aria-label={vault.t(
-        copied === CopiedInviteField.Phrase
-          ? I18N_KEYS.AddDeviceCopied
-          : I18N_KEYS.AddDeviceCopyPassphrase,
-      )}
-      onclick={copyPhrase}
-    >
-      {#if copied === CopiedInviteField.Phrase}<Check
-          size={15}
-          aria-hidden="true"
-        />{:else}<Copy size={15} aria-hidden="true" />{/if}
-      {vault.t(
-        copied === CopiedInviteField.Phrase
-          ? I18N_KEYS.AddDeviceCopied
-          : I18N_KEYS.AddDeviceCopy,
-      )}
-    </Button>
+    {@render copyControl()}
   </div>
 {/snippet}
 
@@ -186,136 +197,196 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
-  {#if issued.accounts.length}
+  {#if showHandoff}
+    {#if issued.accounts.length}
+      <InviteRow
+        label={vault.t(I18N_KEYS.AddDeviceRecipient)}
+        step={1}
+        testId="invite-row-recipient"
+        state={{ complete: vault.t(I18N_KEYS.FirstRunGuideComplete) }}
+      >
+        {#each issued.accounts as account, index (index)}
+          <div class="issued-account" data-testid="onboard-issued-account">
+            {#if !inline || issued.accounts.length > 1}
+              <span>{accountInstruction(account)}</span>
+            {:else}
+              <strong>{account.email}</strong>
+            {/if}
+          </div>
+        {/each}
+      </InviteRow>
+    {/if}
     <InviteRow
-      label={vault.t(I18N_KEYS.AddDeviceRecipient)}
-      step={1}
-      testId="invite-row-recipient"
-      state={{ complete: vault.t(I18N_KEYS.FirstRunGuideComplete) }}
+      step={linkStep}
+      numbered={!issued.driveAccount}
+      label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
+      testId="invite-row-link"
+      state={InviteRowState.Active}
+      handoff
+      focusOnEntry
     >
-      {#each issued.accounts as account, index (index)}
-        <div class="issued-account" data-testid="onboard-issued-account">
-          {#if !inline || issued.accounts.length > 1}
-            <span>{accountInstruction(account)}</span>
-          {:else}
-            <strong>{account.email}</strong>
-          {/if}
+      <div class="handoff" bind:this={handoff}>
+        <div class="next-device" data-testid="onboard-handoff-method">
+          <p>
+            {#if symbol}
+              {vault.t(I18N_KEYS.AddDeviceOpenScan)}
+            {:else}
+              <span data-testid="onboard-qr-too-long"
+                >{vault.t(I18N_KEYS.AddDeviceQrTooLong)}</span
+              >
+            {/if}
+          </p>
+          <span class="device-cue" aria-hidden="true">
+            <Monitor size={17} />
+            <ArrowRight size={13} />
+            <Smartphone size={16} />
+          </span>
         </div>
-      {/each}
+        {#if symbol}
+          <div
+            class="qr"
+            role="img"
+            aria-label={vault.t(I18N_KEYS.AddDeviceQrLabel)}
+            data-testid="enrollment-qr"
+          >
+            <svg
+              viewBox="0 0 {symbol.size} {symbol.size}"
+              shape-rendering="crispEdges"
+              aria-hidden="true"
+            >
+              <rect width="100%" height="100%" fill="white" />
+              <path d={symbol.path} fill="black" />
+            </svg>
+          </div>
+        {/if}
+        <div class="link-actions">
+          <Button
+            type="button"
+            variant="outline"
+            class={issued.driveAccount ? 'min-h-11' : 'device-setup-primary'}
+            data-testid="copy-onboard-link-btn"
+            onclick={copyLink}
+          >
+            {#if copied === CopiedInviteField.Link}<Check
+                size={16}
+                aria-hidden="true"
+              />{:else}<Copy size={16} aria-hidden="true" />{/if}
+            {vault.t(
+              copied === CopiedInviteField.Link
+                ? I18N_KEYS.OnboardDeviceCopiedLink
+                : I18N_KEYS.OnboardDeviceCopyLink,
+            )}
+          </Button>
+          <Button
+            variant="setup-secondary"
+            class="min-h-11 text-sm underline underline-offset-4"
+            aria-expanded={revealLink}
+            aria-controls="issued-manual-link"
+            data-testid="onboard-show-link"
+            onclick={() => (revealLink = !revealLink)}
+          >
+            {vault.t(I18N_KEYS.AddDeviceShowLink)}
+          </Button>
+        </div>
+        <div
+          class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
+          id="issued-manual-link"
+          hidden={!revealLink}
+        >
+          <Label variant="plain" for="issued-join-url" class="text-sm"
+            >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</Label
+          >
+          <Input
+            variant="setup"
+            id="issued-join-url"
+            {@attach field.attach}
+            type="text"
+            readonly
+            ownership={InputOwnership.Controlled}
+            value={enrollmentLink}
+            data-testid="onboarding-link-url"
+            class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
+            onclick={(event: InviteLinkClick) => event.currentTarget.select()}
+          />
+          <p class="text-xs text-muted-foreground">{manualJoin}</p>
+        </div>
+      </div>
     </InviteRow>
   {/if}
   <InviteRow
-    step={linkStep}
-    label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
-    testId="invite-row-link"
-    state={InviteRowState.Active}
-    handoff
-    focusOnEntry
+    step={linkStep + 1}
+    numbered={!issued.driveAccount}
+    label={vault.t(
+      issued.driveAccount
+        ? I18N_KEYS.AddDeviceDriveContinue
+        : I18N_KEYS.AddDevicePassphraseLabel,
+    )}
+    testId="invite-row-passphrase"
+    state={showHandoff ? InviteRowState.Ready : InviteRowState.Active}
+    focusOnEntry={!showHandoff}
   >
-    <div class="handoff" bind:this={handoff}>
-      <div class="next-device" data-testid="onboard-handoff-method">
-        <p>
-          {#if symbol}
-            {vault.t(I18N_KEYS.AddDeviceOpenScan)}
-          {:else}
-            <span data-testid="onboard-qr-too-long"
-              >{vault.t(I18N_KEYS.AddDeviceQrTooLong)}</span
-            >
-          {/if}
-        </p>
-        <span class="device-cue" aria-hidden="true">
-          <Monitor size={17} />
-          <ArrowRight size={13} />
-          <Smartphone size={16} />
-        </span>
+    {#if issued.driveAccount}
+      <div
+        class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
+        data-testid="onboard-passphrase-guidance"
+      >
+        <DriveInviteIdentity email={issued.driveAccount} />
       </div>
-      {#if symbol}
-        <div
-          class="qr"
-          role="img"
-          aria-label={vault.t(I18N_KEYS.AddDeviceQrLabel)}
-          data-testid="enrollment-qr"
-        >
-          <svg
-            viewBox="0 0 {symbol.size} {symbol.size}"
-            shape-rendering="crispEdges"
-            aria-hidden="true"
-          >
-            <rect width="100%" height="100%" fill="white" />
-            <path d={symbol.path} fill="black" />
-          </svg>
+      <div class="drive-phrase">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-base font-semibold">
+            {vault.t(I18N_KEYS.AddDeviceDriveWords)}
+          </h4>
+          {@render copyControl()}
         </div>
-      {/if}
-      <div class="link-actions">
+        <ol
+          bind:this={phrase}
+          class="nk-words drive-words"
+          oncopy={copySelectedPhrase(issued.passphrase)}
+          aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
+          data-testid="onboard-passphrase-display"
+        >
+          {#each issued.passphrase.split('-') as word, index (index)}
+            <li><b>{word}</b></li>
+          {/each}
+        </ol>
+      </div>
+    {:else}
+      <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
+        {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
+      </p>
+      {@render issuedPhrase()}
+    {/if}
+    {#if issued.cleanupWarning}
+      <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
+        {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
+      </p>
+    {/if}
+    <div
+      class:drive-actions={!!issued.driveAccount}
+      class:invite-finish={!issued.driveAccount}
+    >
+      {@render done()}
+      {#if issued.driveAccount}
         <Button
           type="button"
           variant="outline"
-          class="device-setup-primary"
-          data-testid="copy-onboard-link-btn"
-          onclick={copyLink}
+          class="h-auto min-h-11 whitespace-normal"
+          aria-expanded={showOtherWays}
+          data-testid="issued-other-ways"
+          onclick={() => (showOtherWays = !showOtherWays)}
         >
-          {#if copied === CopiedInviteField.Link}<Check
-              size={16}
-              aria-hidden="true"
-            />{:else}<Copy size={16} aria-hidden="true" />{/if}
-          {vault.t(
-            copied === CopiedInviteField.Link
-              ? I18N_KEYS.OnboardDeviceCopiedLink
-              : I18N_KEYS.OnboardDeviceCopyLink,
-          )}
+          <QrCode size={16} aria-hidden="true" />
+          {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
         </Button>
-        <Button
-          variant="setup-secondary"
-          class="min-h-11 text-sm underline underline-offset-4"
-          aria-expanded={revealLink}
-          aria-controls="issued-manual-link"
-          data-testid="onboard-show-link"
-          onclick={() => (revealLink = !revealLink)}
-        >
-          {vault.t(I18N_KEYS.AddDeviceShowLink)}
-        </Button>
-      </div>
-      <div
-        class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
-        id="issued-manual-link"
-        hidden={!revealLink}
-      >
-        <Label variant="plain" for="issued-join-url" class="text-sm"
-          >{vault.t(I18N_KEYS.AddDeviceManualCopy)}</Label
-        >
-        <Input
-          variant="setup"
-          id="issued-join-url"
-          {@attach field.attach}
-          type="text"
-          readonly
-          ownership={InputOwnership.Controlled}
-          value={enrollmentLink}
-          data-testid="onboarding-link-url"
-          class="w-full min-w-0 border border-border bg-background px-3 py-2 font-mono text-xs"
-          onclick={(event: InviteLinkClick) => event.currentTarget.select()}
-        />
-        <p class="text-xs text-muted-foreground">{manualJoin}</p>
-      </div>
-    </div>
-  </InviteRow>
-  <InviteRow
-    step={linkStep + 1}
-    label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
-    testId="invite-row-passphrase"
-    state={InviteRowState.Ready}
-  >
-    <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
-      {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
-    </p>
-    {@render issuedPhrase()}
-    <div class="invite-finish">
-      {@render done()}
+      {/if}
       <Button
         type="button"
-        variant="ghost"
+        variant={issued.driveAccount ? 'outline' : 'ghost'}
         data-testid="onboard-clear-code-btn"
-        class="new-invite"
+        class={issued.driveAccount
+          ? 'h-auto min-h-11 whitespace-normal'
+          : 'new-invite'}
         onclick={onNewInvite}
       >
         <RefreshCw size={16} aria-hidden="true" />{vault.t(
@@ -345,7 +416,66 @@
     font-size: 1rem;
     letter-spacing: 0.01em;
   }
-  .phrase-field :global(.phrase-copy) {
+  .drive-phrase {
+    container-type: inline-size;
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .drive-words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    font-size: 0.9375rem;
+    counter-reset: word;
+  }
+  .drive-words li {
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding: 0.5rem 0.625rem 0.625rem;
+    border-bottom: 2px solid var(--primary);
+    background: var(--accent);
+    color: var(--accent-foreground);
+    counter-increment: word;
+    overflow-wrap: anywhere;
+  }
+  .drive-words li::before {
+    content: counter(word, decimal-leading-zero) / '';
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    user-select: none;
+  }
+  .drive-words b {
+    font-weight: 600;
+  }
+  @container (width < 28rem) {
+    .drive-words li {
+      flex-basis: 100%;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 0.875rem;
+      border: none;
+      border-inline-start: 2px solid var(--primary);
+      padding: 0.375rem 0.75rem;
+    }
+  }
+  .drive-actions {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(9rem, 40%)), 1fr)
+    );
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+  }
+  .drive-actions > :global(button:first-child) {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy) {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -355,13 +485,15 @@
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     font-weight: 500;
-    transition: border-color 120ms, color 120ms;
+    transition:
+      border-color 120ms,
+      color 120ms;
   }
-  .phrase-field :global(.phrase-copy:hover) {
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:hover) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  .phrase-field :global(.phrase-copy:focus-visible) {
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

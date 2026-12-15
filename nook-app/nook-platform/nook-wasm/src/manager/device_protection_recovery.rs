@@ -71,7 +71,7 @@ impl NookVaultManager {
 }
 
 impl NookVaultManager {
-    pub(super) async fn load_protected_local_keyring(
+    pub(in crate::manager) async fn load_protected_local_keyring(
         &self,
     ) -> Result<ProtectedKeyringLookup, NookError> {
         let session_app_id = self.device.public_app_id();

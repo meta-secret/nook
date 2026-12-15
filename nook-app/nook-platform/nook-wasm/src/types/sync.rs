@@ -280,6 +280,10 @@ impl NookEnrollmentIssueInput {
         })
     }
 
+    pub(crate) fn drive_providers(&self) -> &EnrollmentProviders {
+        &self.providers
+    }
+
     /// The issue input with the invite a member just recorded.
     pub(crate) fn to_core(
         &self,

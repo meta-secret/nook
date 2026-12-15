@@ -8,6 +8,7 @@ import {
   enrollment_provider_for_architecture,
   default_vault_architecture,
   type GoogleDriveAccess,
+  type NookFailure,
 } from '$app-wasm'
 import {
   EnrollmentPresentation,
@@ -15,12 +16,26 @@ import {
 } from '$lib/components/join/enrollment-presentation'
 import { EnrollmentGrantAccounts } from '$lib/vault/enrollment-grant-access'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import { NookFailureFixture } from '../nook-failure-fixture'
 import { ProviderRowFixture } from '../provider-fixtures'
 
+import {
+  ProviderPersistenceActions,
+  ProviderSaveOutcome,
+} from '$lib/vault/provider-persistence.svelte'
+import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
+
+const remove = vi.hoisted(() =>
+  vi.fn<typeof import('$app-wasm').remove_drive_invite>(),
+)
+const decryptDrive = vi.hoisted(() => vi.fn())
 const decrypt = vi.hoisted(() => vi.fn())
 vi.mock('$app-wasm', async (load) => ({
   ...(await load<typeof import('$app-wasm')>()),
   decrypt_enrollment_payload: decrypt,
+  decrypt_drive_enrollment_payload: decryptDrive,
+  remove_drive_invite: remove,
 }))
 
 const account = 'member@example.com'
@@ -44,6 +59,8 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   decrypt.mockReset()
+  decryptDrive.mockReset()
+  remove.mockReset()
 })
 
 test.each([
@@ -136,6 +153,8 @@ test.each(['session', 'interaction'])(
         drive,
       })
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+      expect(decrypt).toHaveBeenCalledExactlyOnceWith('code', 'pw')
+      expect(decryptDrive).not.toHaveBeenCalled()
       if (change === 'session') {
         state.sessionEpoch += 1
         state.deviceProtectionStatus = DeviceProtectionStatus.Passkey
@@ -157,3 +176,152 @@ test.each(['session', 'interaction'])(
     }
   },
 )
+
+test('a discovered invitation verifies the grant and joins once even when Drive cleanup fails', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  VaultStateTestFixture.runStorageImmediately(state)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  state.prefillEnrollmentCode = 'code'
+  state.enrollmentFromUrlPending = true
+  state.pendingDriveInvite = { code: 'code', drive }
+  decryptDrive.mockImplementation(() => ({
+    providers: [grant()],
+    entryId: 'entry',
+    keyringId: 'keyring',
+    keyringLabel: 'label',
+    free: vi.fn(),
+  }))
+  const snapshot = {
+    providers: [],
+    activeVaultStoreId: { state: 'unselected' as const },
+  }
+  vi.spyOn(state, 'loadProviders').mockResolvedValue(ok(snapshot))
+  vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
+    ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
+  )
+  const verify = vi
+    .spyOn(EnrollmentGrantAccounts, 'drive')
+    .mockResolvedValue(ok(drive))
+  const bind = vi
+    .spyOn(manager, 'bind_local_keyring_to_drive_invitation')
+    .mockResolvedValue()
+  const join = vi
+    .spyOn(manager, 'join_keyring_with_drive_invite')
+    .mockResolvedValue()
+  vi.spyOn(
+    ProviderPersistenceActions.prototype,
+    'ensureProviderSaved',
+  ).mockResolvedValue(ok(ProviderSaveOutcome.Saved))
+  vi.spyOn(state.keyringControl, 'followInviteJoin').mockResolvedValue(
+    ok(KeyringActionOutcome.Completed),
+  )
+  remove.mockRejectedValue(new Error('fixture failure'))
+  try {
+    const request = {
+      code: 'code',
+      password: 'maple fern garden blue glass',
+      keys: [],
+    }
+    await state.connectWithEnrollmentCode(request)
+    expect(decryptDrive).toHaveBeenCalledExactlyOnceWith(
+      request.code,
+      request.password,
+    )
+    expect(decrypt).not.toHaveBeenCalled()
+    expect(verify).toHaveBeenCalledWith({
+      invited: account,
+      authorization: drive.authorization,
+    })
+    expect(bind).toHaveBeenCalledOnce()
+    expect(join).toHaveBeenCalledOnce()
+    expect(join.mock.calls[0]?.[1]).toBe(request.password)
+    expect(remove).toHaveBeenCalledWith(drive.authorization.accessToken, 'code')
+    expect(state.pendingDriveInvite).toBe(false)
+    expect(state.receivedVaultAccess).toBeTruthy()
+    expect(state.errorMsg).toBe(
+      state.t(I18N_KEYS.LoginEmailInviteCleanupFailed),
+    )
+  } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
+
+test('an expired Drive invitation releases its grant before provider selection', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  state.prefillEnrollmentCode = 'code'
+  state.pendingDriveInvite = { code: 'code', drive }
+  const expired: NookFailure = {
+    kind: 'refusal',
+    detail: { kind: 'invite', detail: 'expired' },
+  }
+  decryptDrive.mockImplementation(() => {
+    throw new NookFailureFixture(expired)
+  })
+  const load = vi.spyOn(state, 'loadProviders')
+  const bind = vi.spyOn(manager, 'bind_local_keyring_to_drive_invitation')
+  try {
+    const request = { code: 'code', password: 'fixture', keys: [] }
+    await state.connectWithEnrollmentCode(request)
+    expect(state.errorMsg).toBe(state.t(I18N_KEYS.JoinInviteExpired))
+    expect(load).not.toHaveBeenCalled()
+    expect(bind).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(state.pendingDriveInvite).toBe(false)
+  } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
+
+test('a private Drive invitation cannot use a PIN-unlocked device key', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  state.deviceProtectionLockedStatus = DeviceProtectionStatus.WordPin
+  state.prefillEnrollmentCode = 'code'
+  state.pendingDriveInvite = { code: 'code', drive }
+  try {
+    const request = { code: 'code', password: 'fixture', keys: [] }
+    await state.connectWithEnrollmentCode(request)
+    expect(state.errorMsg).toBe(
+      state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired),
+    )
+    expect(decryptDrive).not.toHaveBeenCalled()
+    expect(decrypt).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
+
+test('wrong Drive words keep the invitation available without retrying a manual password', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  state.prefillEnrollmentCode = 'code'
+  state.pendingDriveInvite = { code: 'code', drive }
+  decryptDrive.mockImplementation(() => {
+    throw new Error('private fixture detail')
+  })
+  try {
+    const request = { code: 'code', password: 'wrong words', keys: [] }
+    await state.connectWithEnrollmentCode(request)
+    expect(state.errorMsg).toBe(state.t(I18N_KEYS.LoginEmailInviteFailed))
+    expect(state.pendingDriveInvite).toBeTruthy()
+    expect(decryptDrive).toHaveBeenCalledOnce()
+    expect(decrypt).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
