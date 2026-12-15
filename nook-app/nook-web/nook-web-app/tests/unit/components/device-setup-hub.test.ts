@@ -244,7 +244,7 @@ test.each([en, ru])(
     const guide = locale.first_run.guide
     const name = guide.cloud_connected.replace('{cloud}', guide.s3_brand)
     expect(
-      view.getByRole('switch', {
+      view.getByRole('button', {
         name: guide.detail_cloud,
         description: name + ' ' + guide.detail_sync,
       }),
@@ -258,7 +258,7 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
   )
   const { vault, view } = show([pending])
   expect(
-    view.getByRole('switch', {
+    view.getByRole('button', {
       name: en.first_run.guide.detail_cloud,
       description: [
         en.first_run.guide.my_own_cloud,
@@ -308,12 +308,10 @@ test.each([en, ru])(
       '{cloud}',
       locale.provider_picker.google_drive,
     )
-    const preview = view.getByRole('switch', {
+    const preview = view.getByRole('button', {
       name: locale.first_run.guide.detail_cloud,
       description: caption + ' ' + locale.first_run.guide.detail_sync,
     })
-    await fireEvent.click(preview)
-    await fireEvent.click(preview)
     expect(preview.textContent?.trim()).toBe(caption)
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')

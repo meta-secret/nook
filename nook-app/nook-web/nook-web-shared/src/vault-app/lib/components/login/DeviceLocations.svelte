@@ -1,6 +1,11 @@
 <script lang="ts">
-  import { ArrowRightLeft, ChevronDown } from '@lucide/svelte'
-  import type { Snippet } from 'svelte'
+  import {
+    ArrowRightLeft,
+    ChevronDown,
+    LockKeyhole,
+    Play,
+  } from '@lucide/svelte'
+  import { onDestroy, type Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -8,7 +13,7 @@
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
   import LocationDetails from './LocationDetails.svelte'
-  import { SetupDetail, type LocationTopic } from './setup-detail'
+  import { SetupDetail, SyncPreview, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
@@ -29,7 +34,21 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
-  let offline = $state(false)
+  let preview = $state<SyncPreview>(SyncPreview.Idle)
+  const offline = $derived(preview === SyncPreview.Offline)
+  const playing = $derived(preview !== SyncPreview.Idle)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onDestroy(() => clearTimeout(timer))
+
+  function playPreview(): void {
+    if (playing) return
+    preview = SyncPreview.Offline
+    timer = setTimeout(() => {
+      preview = SyncPreview.Sending
+      // Allow the links to reopen, then send one locked packet over each.
+      timer = setTimeout(() => (preview = SyncPreview.Idle), 2200)
+    }, 2000)
+  }
   const expanded = $derived(
     detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
@@ -45,8 +64,7 @@
     [SetupCloudBrand.GitHub]: I18N_KEYS.ProviderPickerGithub,
     [SetupCloudBrand.ICloud]: I18N_KEYS.ProviderPickerIcloud,
   }
-  const cloudCaption = $derived.by(() => {
-    if (offline) return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
+  const connectedCaption = $derived.by(() => {
     switch (connected) {
       case false:
         return vault.t(I18N_KEYS.FirstRunGuideMyOwnCloud)
@@ -62,6 +80,9 @@
       }
     }
   })
+  const cloudCaption = $derived(
+    offline ? vault.t(I18N_KEYS.FirstRunGuideDetailOffline) : connectedCaption,
+  )
   const cloudDescription = $derived(
     [
       cloudCaption,
@@ -142,6 +163,8 @@
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
+      {:else if interactive && preview === SyncPreview.Sending}
+        <span class="packet"><LockKeyhole size={13} strokeWidth={2.5} /></span>
       {/if}
     </span>
   {/snippet}
@@ -158,16 +181,20 @@
       <Button
         variant="plain"
         class="location-trigger"
-        role="switch"
         aria-label={vault.t(I18N_KEYS.FirstRunGuideDetailCloud)}
-        aria-checked={!offline}
+        aria-disabled={playing}
         aria-describedby={panelId + '-preview'}
-        onclick={() => (offline = !offline)}
+        onclick={playPreview}
       >
         <span class="symbol"><CloudIllustration brand={connected} /></span>
-        <span class="location-label switch-label"
-          >{cloudCaption}<span class="toggle" aria-hidden="true"></span></span
-        >
+        <span class="location-label">
+          <span
+            class="caption"
+            aria-live="polite"
+            data-caption={connectedCaption}><span>{cloudCaption}</span></span
+          >
+          <Play size={12} fill="currentColor" aria-hidden="true" />
+        </span>
       </Button>
       <span hidden id={panelId + '-preview'}>{cloudDescription}</span>
     </div>
@@ -218,43 +245,16 @@
     box-sizing: border-box;
     padding-inline-end: 1rem;
   }
-  .location-label.switch-label {
-    padding-inline-end: 1.875rem;
+  .caption {
+    display: grid;
   }
-  .toggle {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 50%;
-    translate: 0 -50%;
-    display: flex;
-    align-items: center;
-    width: 24px;
-    height: 14px;
-    padding: 2px;
-    border-radius: 1rem;
-    background: var(--setup-ink);
-    color: var(--setup-canvas);
+  .caption::before,
+  .caption span {
+    grid-area: 1 / 1;
   }
-  .toggle::after {
-    content: '';
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: currentColor;
-    translate: 10px 0;
-  }
-  .offline .toggle {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px currentColor;
-    color: var(--setup-quiet);
-  }
-  .offline .toggle::after {
-    translate: 0;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .toggle::after {
-      transition: translate 180ms ease;
-    }
+  .caption::before {
+    content: attr(data-caption);
+    visibility: hidden;
   }
   .location-label :global(svg) {
     position: absolute;
@@ -279,10 +279,12 @@
   .locations:not(.receiving, .compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
+  .offline .cloud .symbol,
   .offline .destination .symbol {
     opacity: 0.32;
   }
   .connector {
+    position: relative;
     transform-origin: left;
   }
   .connector:nth-child(4) {
@@ -295,8 +297,41 @@
     .connector {
       transition: transform 320ms ease;
     }
+    .cloud .symbol,
     .destination .symbol {
       transition: opacity 280ms ease;
+    }
+  }
+  .packet {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    color: var(--setup-ink);
+    background: var(--setup-canvas);
+    padding: 2px;
+    border-radius: 50%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .packet {
+      animation: send 850ms ease-in-out 350ms both;
+    }
+    .connector:nth-child(4) .packet {
+      animation-delay: 1250ms;
+    }
+  }
+  @keyframes send {
+    from {
+      left: 0;
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    to {
+      left: 100%;
+      opacity: 0;
     }
   }
   .locations {

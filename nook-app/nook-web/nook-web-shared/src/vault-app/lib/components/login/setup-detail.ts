@@ -7,3 +7,9 @@ export enum SetupDetail {
 }
 
 export type LocationTopic = SetupDetail.Device | SetupDetail.Others;
+
+export enum SyncPreview {
+  Idle = "idle",
+  Offline = "offline",
+  Sending = "sending",
+}

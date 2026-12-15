@@ -64,7 +64,7 @@ test.each([enLocale, ruLocale])(
     expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
     expect(view.queryByText(guide.personal_vault)).toBeFalsy()
     expect(
-      diagram.getByRole('switch', { name: guide.detail_cloud, checked: true }),
+      diagram.getByRole('button', { name: guide.detail_cloud }),
     ).toBeTruthy()
     expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
@@ -87,9 +87,8 @@ test.each([enLocale, ruLocale])(
     const guide = locale.first_run.guide
     expect(guide.cloud_examples).toContain(locale.provider_picker.icloud)
     expect(guide.cloud_examples).not.toContain(guide.s3_brand)
-    const cloud = diagram.getByRole('switch', {
+    const cloud = diagram.getByRole('button', {
       name: guide.detail_cloud,
-      checked: true,
       description: [
         guide.my_own_cloud,
         guide.cloud_examples,
@@ -97,22 +96,11 @@ test.each([enLocale, ruLocale])(
       ].join(' '),
     })
     expect(diagram.queryByRole('radiogroup')).toBeFalsy()
-    await fireEvent.click(cloud)
-    expect(
-      diagram.getByRole('switch', {
-        name: guide.detail_cloud,
-        checked: false,
-        description: guide.detail_offline + ' ' + guide.detail_local,
-      }),
-    ).toBe(cloud)
     const device = diagram.getByRole('button', { name: guide.my_device })
     await fireEvent.click(device)
     expect(diagram.getByRole('region', { name: guide.detail_device }).id).toBe(
       device.getAttribute('aria-controls'),
     )
-    expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
-    await fireEvent.click(cloud)
-    expect(cloud.getAttribute('aria-checked')).toBe('true')
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
     expect(diagram.getByText(guide.detail_unlock_app)).toBeTruthy()
@@ -134,13 +122,45 @@ test.each([enLocale, ruLocale])(
     })
     await fireEvent.click(help)
     expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
-    expect(diagram.getAllByRole('switch')).toHaveLength(1)
+    expect(
+      diagram.getAllByRole('button', { name: guide.detail_cloud }),
+    ).toHaveLength(1)
     await fireEvent.click(help)
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
   },
 )
+
+test('plays once, restores the cloud, and cancels on unmount', async () => {
+  vi.useFakeTimers()
+  try {
+    const { view, onCreate, onConnectStorage } = welcome(enLocale)
+    const guide = enLocale.first_run.guide
+    const cloud = view.getByRole('button', { name: guide.detail_cloud })
+    const packets = () => view.container.querySelectorAll('.connector .packet')
+    await fireEvent.mouseEnter(cloud)
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    await fireEvent.click(cloud)
+    expect(cloud.getAttribute('aria-disabled')).toBe('true')
+    expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
+    await vi.advanceTimersByTimeAsync(1000)
+    await fireEvent.click(cloud)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    expect(packets()).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(2200)
+    expect(packets()).toHaveLength(0)
+    expect(cloud.getAttribute('aria-disabled')).not.toBe('true')
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(onConnectStorage).not.toHaveBeenCalled()
+    await fireEvent.click(cloud)
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 // Each route starts at the welcome screen. Keep role queries scoped to the
 // rendered panel, and read fresh elements only after a navigation replaces it.
