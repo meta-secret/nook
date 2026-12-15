@@ -58,18 +58,77 @@ describe('issued invitation', () => {
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
   })
 
-  test('a private handoff shows the sign-in account beside the passphrase before revealing a link', async () => {
+  test('a private handoff shows five ordered words and copies the exact phrase before revealing a link', async () => {
     const { view, props, issued } = receipt('example-invite')
+    const writeText = vi.fn<(text: string) => Promise<void>>(() =>
+      Promise.resolve(),
+    )
+    vi.stubGlobal('navigator', { languages: ['en'], clipboard: { writeText } })
+    const words = ['maple', 'frost', 'pebble', 'river', 'moon']
+    const passphrase = words.join('-')
     const driveAccount = 'recipient@example.test'
-    await view.rerender({ ...props, issued: { ...issued, driveAccount } })
+    await view.rerender({
+      ...props,
+      issued: { ...issued, driveAccount, passphrase },
+    })
     expect(view.getByText(enLocale.add_device.drive_continue)).toBeTruthy()
     expect(view.getByText(driveAccount)).toBeTruthy()
-    expect(view.getByTestId('onboard-passphrase-display').textContent).toBe(
-      issued.passphrase,
+    expect(view.getByText(enLocale.add_device.drive_words)).toBeTruthy()
+    const display = view.getByTestId('onboard-passphrase-display')
+    expect(display.tagName).toBe('OL')
+    expect(
+      Array.from(display.querySelectorAll('li'), (item) =>
+        item.textContent?.trim(),
+      ),
+    ).toEqual(words)
+    expect(view.queryByText(passphrase)).toBeFalsy()
+    expect(
+      view.queryByText(enLocale.identity_control.onboard_passphrase_hint),
+    ).toBeFalsy()
+    expect(view.getByTestId('issued-other-ways').textContent).toContain(
+      enLocale.add_device.drive_qr_link,
     )
+    expect(writeText).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('onboard-copy-passphrase-btn'))
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledWith(passphrase)
     expect(view.queryByTestId('invite-row-link')).toBeFalsy()
     await fireEvent.click(view.getByTestId('issued-other-ways'))
     expect(view.getByTestId('invite-row-link')).toBeTruthy()
+  })
+
+  test('native copy restores separators only for the entire private word list', async () => {
+    const { view, props, issued } = receipt('example-invite')
+    const passphrase = 'maple-frost-pebble-river-moon'
+    await view.rerender({
+      ...props,
+      issued: { ...issued, driveAccount: 'recipient@example.test', passphrase },
+    })
+    const list = view.getByTestId('onboard-passphrase-display')
+    const first = list.querySelector('li')
+    const selection = window.getSelection()
+    if (!selection || !first)
+      throw new Error('Missing selectable invitation words')
+    const setData = vi.fn()
+    function copy(contents: Element) {
+      const range = document.createRange()
+      range.selectNodeContents(contents)
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      const event = new Event('copy', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', { value: { setData } })
+      contents.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    try {
+      expect(copy(first)).toBe(false)
+      expect(setData).not.toHaveBeenCalled()
+      expect(copy(list)).toBe(true)
+      expect(setData).toHaveBeenCalledTimes(1)
+      expect(setData).toHaveBeenCalledWith('text/plain', passphrase)
+    } finally {
+      selection.removeAllRanges()
+    }
   })
 
   test('keeps the link as the first step when no recipient is required', async () => {

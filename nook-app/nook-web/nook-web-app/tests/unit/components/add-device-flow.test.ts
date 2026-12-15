@@ -402,7 +402,7 @@ describe('add a device', () => {
       .mockImplementationOnce(async () => {
         vault.issuedEnrollment = {
           code: 'private-example',
-          passphrase: 'example generated phrase',
+          passphrase: 'maple-frost-pebble-river-moon',
           driveAccount: 'owner@example.test',
           cleanupWarning: true,
           accounts: [{ service: 'google-drive', email: 'owner@example.test' }],
@@ -421,9 +421,12 @@ describe('add a device', () => {
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
     await fireEvent.click(submit)
     expect(issue).toHaveBeenCalledWith(mount.id)
+    const display = await view.findByTestId('onboard-passphrase-display')
     expect(
-      (await view.findByTestId('onboard-passphrase-display')).textContent,
-    ).toBe('example generated phrase')
+      within(display)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(['maple', 'frost', 'pebble', 'river', 'moon'])
     expect(view.getByTestId('drive-cleanup-warning').textContent).toContain(
       vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning),
     )
