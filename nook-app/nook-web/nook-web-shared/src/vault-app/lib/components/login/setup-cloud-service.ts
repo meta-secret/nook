@@ -57,7 +57,8 @@ export class SetupCloudService {
       mount.syncCheckpoint?.state === "synced" &&
       (SETUP_CLOUD_SERVICES.find((option) =>
         new SetupCloudService(option.kind).matches(mount),
-      )?.brand ?? false)
+      )?.brand ??
+        false)
     );
   }
 
