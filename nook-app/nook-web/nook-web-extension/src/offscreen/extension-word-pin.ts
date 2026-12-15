@@ -47,21 +47,34 @@ export class ExtensionWordPin<
 
   take(): Handle {
     const pending = this.pending
-    if (pending.kind === SetupState.Idle || Date.now() >= pending.deadline) {
-      this.cancel()
-      throw new SessionOperationFailure(SessionOperationFailureKind.Expired)
+    switch (pending.kind) {
+      case SetupState.Idle:
+        throw new SessionOperationFailure(SessionOperationFailureKind.Expired)
+      case SetupState.AwaitingConfirmation:
+        this.pending = { kind: SetupState.Idle }
+        clearTimeout(pending.expiry)
+        switch (Date.now() >= pending.deadline) {
+          case true:
+            pending.handle.free()
+            throw new SessionOperationFailure(
+              SessionOperationFailureKind.Expired,
+            )
+          case false:
+            return pending.handle
+        }
     }
-    this.pending = { kind: SetupState.Idle }
-    clearTimeout(pending.expiry)
-    return pending.handle
   }
 
   cancel(): void {
     const pending = this.pending
-    if (pending.kind === SetupState.Idle) return
-    this.pending = { kind: SetupState.Idle }
-    clearTimeout(pending.expiry)
-    pending.handle.free()
+    switch (pending.kind) {
+      case SetupState.Idle:
+        return
+      case SetupState.AwaitingConfirmation:
+        this.pending = { kind: SetupState.Idle }
+        clearTimeout(pending.expiry)
+        pending.handle.free()
+    }
   }
 }
 
