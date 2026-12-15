@@ -834,7 +834,9 @@ export class PasswordEnrollmentActions {
               );
             } catch {
               if (current() && followed.isOk())
-                state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteCleanupFailed);
+                state.errorMsg = state.t(
+                  I18N_KEYS.LoginEmailInviteCleanupFailed,
+                );
             }
           }
         } finally {

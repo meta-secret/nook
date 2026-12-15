@@ -17,11 +17,16 @@ import { EnrollmentGrantAccounts } from '$lib/vault/enrollment-grant-access'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { ProviderRowFixture } from '../provider-fixtures'
 
-import { ProviderPersistenceActions, ProviderSaveOutcome } from '$lib/vault/provider-persistence.svelte'
+import {
+  ProviderPersistenceActions,
+  ProviderSaveOutcome,
+} from '$lib/vault/provider-persistence.svelte'
 import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
-const remove = vi.hoisted(() => vi.fn<typeof import('$app-wasm').remove_drive_invite>())
+const remove = vi.hoisted(() =>
+  vi.fn<typeof import('$app-wasm').remove_drive_invite>(),
+)
 const decrypt = vi.hoisted(() => vi.fn())
 vi.mock('$app-wasm', async (load) => ({
   ...(await load<typeof import('$app-wasm')>()),
@@ -191,13 +196,22 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
   vi.spyOn(state, 'initDeviceIdentity').mockResolvedValue(
     ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
   )
-  const verify = vi.spyOn(EnrollmentGrantAccounts, 'drive').mockResolvedValue(ok(drive))
-  const bind = vi.spyOn(manager, 'bind_local_keyring_to_drive_invitation').mockResolvedValue()
-  const join = vi.spyOn(manager, 'join_keyring_with_drive_invite').mockResolvedValue()
-  vi.spyOn(ProviderPersistenceActions.prototype, 'ensureProviderSaved')
-    .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
-  vi.spyOn(state.keyringControl, 'followInviteJoin')
-    .mockResolvedValue(ok(KeyringActionOutcome.Completed))
+  const verify = vi
+    .spyOn(EnrollmentGrantAccounts, 'drive')
+    .mockResolvedValue(ok(drive))
+  const bind = vi
+    .spyOn(manager, 'bind_local_keyring_to_drive_invitation')
+    .mockResolvedValue()
+  const join = vi
+    .spyOn(manager, 'join_keyring_with_drive_invite')
+    .mockResolvedValue()
+  vi.spyOn(
+    ProviderPersistenceActions.prototype,
+    'ensureProviderSaved',
+  ).mockResolvedValue(ok(ProviderSaveOutcome.Saved))
+  vi.spyOn(state.keyringControl, 'followInviteJoin').mockResolvedValue(
+    ok(KeyringActionOutcome.Completed),
+  )
   remove.mockRejectedValue(new Error('fixture failure'))
   try {
     const request = { code: 'code', password: 'fixture', keys: [] }
@@ -212,7 +226,9 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
     expect(remove).toHaveBeenCalledWith(drive.authorization.accessToken, 'code')
     expect(state.pendingDriveInvite).toBe(false)
     expect(state.receivedVaultAccess).toBeTruthy()
-    expect(state.errorMsg).toBe(state.t(I18N_KEYS.LoginEmailInviteCleanupFailed))
+    expect(state.errorMsg).toBe(
+      state.t(I18N_KEYS.LoginEmailInviteCleanupFailed),
+    )
   } finally {
     state.clearManager()
     manager.free()
@@ -261,7 +277,9 @@ test('a private Drive invitation cannot use a PIN-unlocked device key', async ()
   try {
     const request = { code: 'code', password: 'fixture', keys: [] }
     await state.connectWithEnrollmentCode(request)
-    expect(state.errorMsg).toBe(state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired))
+    expect(state.errorMsg).toBe(
+      state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired),
+    )
     expect(decrypt).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
   } finally {

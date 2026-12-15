@@ -2,7 +2,10 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { Deferred, Effect } from 'effect'
 import { ok } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
-import { DeviceProtectionStatus } from '$app-wasm'
+import {
+  DeviceProtectionStatus,
+  type NookDriveInviteDiscovery,
+} from '$app-wasm'
 import {
   GoogleDriveOAuthScope,
   GoogleOAuthPrompt,
@@ -15,11 +18,19 @@ import { en } from '../../fixtures/locales'
 import { requireInputElement } from '../test-dom-helpers'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
-const discover = vi.hoisted(() => vi.fn<typeof import('$app-wasm').discover_drive_invite>())
+const discover = vi.hoisted(() =>
+  vi.fn<typeof import('$app-wasm').discover_drive_invite>(),
+)
 vi.mock('$app-wasm', async (load) => ({
   ...(await load<typeof import('$app-wasm')>()),
   discover_drive_invite: discover,
 }))
+
+const found: NookDriveInviteDiscovery = {
+  kind: 'found',
+  code: 'fixture-envelope',
+}
+const absent: NookDriveInviteDiscovery = { kind: 'absent' }
 
 afterEach(() => {
   discover.mockReset()
@@ -31,9 +42,10 @@ async function receiver() {
   vault.translations = JSON.stringify(en)
   vault.isInitializing = false
   vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
-  vi.spyOn(googleOAuthSession, 'prepareGoogleVaultFolderAuth').mockResolvedValue(
-    ok(GoogleOAuthInitializationOutcome.Initialized),
-  )
+  vi.spyOn(
+    googleOAuthSession,
+    'prepareGoogleVaultFolderAuth',
+  ).mockResolvedValue(ok(GoogleOAuthInitializationOutcome.Initialized))
   const tokens = {
     accessToken: 'fixture-grant',
     expiresAt: '2099-01-01T00:00:00Z',
@@ -51,7 +63,7 @@ async function receiver() {
 }
 
 test('a single explicit Drive sign-in carries the invitation through protection to phrase-only enrollment', async () => {
-  discover.mockResolvedValue('fixture-envelope')
+  discover.mockResolvedValue(found)
   const { vault, view, props, button, authorize, use } = await receiver()
   expect(authorize).not.toHaveBeenCalled()
   expect(discover).not.toHaveBeenCalled()
@@ -65,7 +77,9 @@ test('a single explicit Drive sign-in carries the invitation through protection 
   expect(protection.queryByTestId('enrollment-password-input')).toBeFalsy()
   await fireEvent.click(protection.getByTestId('receiver-protect-device'))
   expect(protection.getByTestId('receiver-add-new-device')).toBeTruthy()
-  expect(protection.queryByTestId('device-protection-word-pin-choice')).toBeFalsy()
+  expect(
+    protection.queryByTestId('device-protection-word-pin-choice'),
+  ).toBeFalsy()
   expect(use).not.toHaveBeenCalled()
   protection.unmount()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -73,7 +87,9 @@ test('a single explicit Drive sign-in carries the invitation through protection 
   expect(join.queryByTestId('enrollment-code-input')).toBeFalsy()
   expect(join.container.textContent).not.toContain('fixture-envelope')
   expect(join.container.textContent).not.toContain('fixture-grant')
-  const input = requireInputElement(join.getByTestId('enrollment-password-input'))
+  const input = requireInputElement(
+    join.getByTestId('enrollment-password-input'),
+  )
   input.value = 'fixture phrase'
   await fireEvent.input(input)
   await fireEvent.click(join.getByTestId('submit-enrollment-code-btn'))
@@ -91,6 +107,7 @@ test('a single explicit Drive sign-in carries the invitation through protection 
 })
 
 test('no Drive invitation leaves manual entry available and never enrolls', async () => {
+  discover.mockResolvedValue(absent)
   const { view, vault, button, use, authorize } = await receiver()
   await fireEvent.click(button)
   expect(authorize).toHaveBeenCalledExactlyOnceWith({
@@ -100,27 +117,41 @@ test('no Drive invitation leaves manual entry available and never enrolls', asyn
     accountHint: '',
   })
   expect(await view.findByText(en.login.email_invite_missing)).toBeTruthy()
-  expect(view.getByTestId('enrollment-code-input').matches(':disabled')).toBe(false)
+  expect(view.getByTestId('enrollment-code-input').matches(':disabled')).toBe(
+    false,
+  )
+  expect(vault.pendingDriveInvite).toBe(false)
+  expect(use).not.toHaveBeenCalled()
+})
+
+test('a rejected Drive lookup shows a localized failure without staging an invitation', async () => {
+  discover.mockRejectedValue(new Error('fixture-private-detail'))
+  const { view, vault, button, use } = await receiver()
+  await fireEvent.click(button)
+  expect(
+    await view.findByText(en.login.email_invite_lookup_failed),
+  ).toBeTruthy()
+  expect(view.container.textContent).not.toContain('fixture-private-detail')
   expect(vault.pendingDriveInvite).toBe(false)
   expect(use).not.toHaveBeenCalled()
 })
 
 test('leaving the receiver discards a delayed Drive discovery', async () => {
-  const reply = Effect.runSync(Deferred.make<string>())
+  const reply = Effect.runSync(Deferred.make<NookDriveInviteDiscovery>())
   const delayed = Effect.runPromise(Deferred.await(reply))
   discover.mockReturnValue(delayed)
   const { view, vault, button } = await receiver()
   await fireEvent.click(button)
   await waitFor(() => expect(discover).toHaveBeenCalledOnce())
   view.unmount()
-  Effect.runSync(Deferred.succeed(reply, 'fixture-envelope'))
+  Effect.runSync(Deferred.succeed(reply, found))
   await delayed
   expect(vault.pendingDriveInvite).toBe(false)
   expect(vault.enrollmentFromUrlPending).toBe(false)
 })
 
 test('locking drops the pending envelope and authorization', async () => {
-  discover.mockResolvedValue('fixture-envelope')
+  discover.mockResolvedValue(found)
   const { vault, button } = await receiver()
   await fireEvent.click(button)
   await waitFor(() => expect(vault.enrollmentFromUrlPending).toBe(true))
