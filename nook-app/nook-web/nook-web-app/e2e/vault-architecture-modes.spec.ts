@@ -1,3 +1,4 @@
+import { checkSetupDiagram } from './helpers/setup-diagram'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
 import { ru as ruLocale } from '../tests/fixtures/locales'
@@ -461,13 +462,7 @@ test.describe('vault architecture modes', () => {
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
-    const devices = diagram.getByRole('img')
-    await expect(devices).toHaveCount(2)
-    await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
-    await expect(devices.last()).toHaveAccessibleName(
-      'Each device can sync its own encrypted vault copy through your cloud.',
-    )
-    await expect(diagram).toContainText('My cloud')
+    await checkSetupDiagram(diagram)
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
     await expect(
@@ -492,7 +487,12 @@ test.describe('vault architecture modes', () => {
     await expect(
       start.getByTestId('welcome-returning'),
     ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
-    await expect(diagram).toContainText('Моё облако')
+    await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
+    await expect(
+      diagram.getByText(ruLocale.first_run.guide.cloud_examples, {
+        exact: false,
+      }),
+    ).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),

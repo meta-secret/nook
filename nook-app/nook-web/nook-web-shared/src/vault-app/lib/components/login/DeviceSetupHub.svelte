@@ -169,6 +169,9 @@
     )
     return service ? vault.t(service.label) : ''
   })
+  const connected = $derived(
+    !!selected && SetupCloudService.syncedBrand(selected),
+  )
   const signed = $derived(vault.keyringControl.snapshot)
   const deviceCount = $derived(
     hasSyncedCloud && signed && signed.standing === 'member'
@@ -555,6 +558,7 @@
       {vault}
       step={3}
       complete
+      {connected}
       navigation={completedBack}
       vaultActions={openVault}
       {deviceCount}

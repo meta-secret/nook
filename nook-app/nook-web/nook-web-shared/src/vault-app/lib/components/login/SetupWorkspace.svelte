@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
   import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -9,6 +10,7 @@
 
   let {
     vault,
+    connected = false,
     labels,
     step,
     complete = false,
@@ -22,6 +24,7 @@
     footer,
   }: {
     vault: VaultState
+    connected?: SetupCloudBrand | false
     labels: readonly string[]
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
@@ -49,7 +52,7 @@
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
-  <DeviceSetupArchitecture {vault} {receiving} {fromInvite} {utilities} />
+  <DeviceSetupArchitecture {connected} {vault} {receiving} {fromInvite} {utilities} />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
@@ -211,7 +214,7 @@
     margin-top: 0;
   }
   .setup-panel h2 {
-    margin-block: 0 var(--setup-row-gap);
+    margin-block: var(--setup-row-gap);
     font-size: 1.12rem;
     font-weight: 560;
   }
@@ -337,7 +340,6 @@
     align-items: center;
     gap: 1rem;
     margin-block: var(--setup-row-gap) 0;
-    border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
   }
   .guide:not(.receiving):has(.steps li:first-child[aria-current]) .actions {
@@ -355,28 +357,9 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  /* A centred hairline that fades out separates the map from the step
-     without ruling across the page. */
   .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
     margin-top: 0;
     padding-top: 1.25rem;
-    border-top: 0;
-  }
-  .actions:has(> :global(:is(.local-progress, .local-progress-row)))::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: min(18rem, 40%);
-    height: 1px;
-    transform: translateX(-50%);
-    background: linear-gradient(
-      90deg,
-      transparent,
-      var(--setup-dim) 30%,
-      var(--setup-dim) 70%,
-      transparent
-    );
   }
   .guide :global(.locations) {
     padding-bottom: 14px;

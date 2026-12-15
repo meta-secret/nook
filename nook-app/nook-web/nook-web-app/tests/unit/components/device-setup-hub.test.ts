@@ -124,7 +124,16 @@ function show(mounts: StorageProvider[], deviceCount = 1, locale = en) {
     onOpenVault,
     onManageAccounts: vi.fn(),
   })
-  return { vault, view, onOpenVault }
+  const guide = locale.first_run.guide
+  function cloudPreview(
+    caption = guide.my_own_cloud + ' ' + guide.cloud_examples,
+  ) {
+    return view.getByRole('switch', {
+      name: guide.detail_cloud,
+      description: caption + ' ' + guide.detail_sync,
+    })
+  }
+  return { vault, view, onOpenVault, guide, cloudPreview }
 }
 
 test('cloud entry waits for post-login verification before focusing the picker', async () => {
@@ -156,24 +165,25 @@ test('deferred picker focus respects a user who moved to another control', async
 test.each([en, ru])(
   'the ready step offers cloud sync first and keeps local access available',
   async (locale) => {
-    const { view, onOpenVault } = show([], 1, locale)
+    const { view, onOpenVault, guide } = show([], 1, locale)
     const dock = view.getByTestId('setup-actions')
     expect(
-      within(
-        view.getByRole('list', { name: locale.first_run.guide.progress }),
-      ).getByRole('listitem', { current: 'step' }).textContent,
-    ).toContain(locale.first_run.guide.device_ready)
+      within(view.getByRole('list', { name: guide.progress })).getByRole(
+        'listitem',
+        { current: 'step' },
+      ).textContent,
+    ).toContain(guide.device_ready)
     const localProgress = within(view.getByTestId('local-setup-progress'))
     expect(
       localProgress.getByRole('listitem', { current: 'step' }).textContent,
-    ).toContain(locale.first_run.guide.ready_device)
+    ).toContain(guide.ready_device)
     for (const part of localProgress.getAllByRole('listitem'))
-      expect(part.textContent).toContain(locale.first_run.guide.complete)
+      expect(part.textContent).toContain(guide.complete)
     const cloud = view.getByRole('button', {
-      name: locale.first_run.guide.connect_cloud,
+      name: guide.connect_cloud,
     })
     const local = view.getByRole('button', {
-      name: locale.first_run.guide.open_local,
+      name: guide.open_local,
     })
     // The step's Back leads the dock, then the cloud action, then local.
     expect(within(dock).getAllByRole('button')).toEqual([
@@ -183,11 +193,9 @@ test.each([en, ru])(
     ])
     expect(cloud.classList.contains('device-setup-primary')).toBe(true)
     expect(local.classList.contains('device-setup-secondary')).toBe(true)
-    expect(
-      within(dock).getByText(locale.first_run.guide.cloud_benefit),
-    ).toBeTruthy()
+    expect(within(dock).getByText(guide.cloud_benefit)).toBeTruthy()
     expect(view.getByTestId('setup-local-status').textContent).toBe(
-      locale.first_run.guide.local_status,
+      guide.local_status,
     )
     expect(view.queryByTestId('setup-device-count')).toBeFalsy()
     await fireEvent.click(local)
@@ -199,7 +207,7 @@ test.each([en, ru])(
     expect(view.getByTestId('provider-picker-list')).toBeTruthy()
     expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
     expect(view.getByTestId('setup-local-status').textContent).toBe(
-      locale.first_run.guide.local_status,
+      guide.local_status,
     )
     expect(view.queryByTestId('setup-device-count')).toBeFalsy()
     expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
@@ -237,13 +245,23 @@ test.each([
   },
 )
 
+test.each([en, ru])(
+  'a synced S3 bucket replaces the example providers',
+  (locale) => {
+    const { cloudPreview, guide } = show([s3], 1, locale)
+    const caption = guide.cloud_connected.replace('{cloud}', guide.s3_brand)
+    expect(cloudPreview(caption)).toBeTruthy()
+  },
+)
+
 test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
   const pending = ProviderRowFixture.s3(
     ProviderRowFixture.unscoped('unfinished'),
   )
-  const { vault, view } = show([pending])
+  const { vault, view, cloudPreview, guide } = show([pending])
+  expect(cloudPreview()).toBeTruthy()
   expect(view.getByTestId('setup-local-status').textContent).toBe(
-    en.first_run.guide.local_status,
+    guide.local_status,
   )
   await fireEvent.click(view.getByTestId('setup-back-to-ready'))
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
@@ -278,7 +296,19 @@ test('signed members alone do not imply the local vault has synced', () => {
 test.each([en, ru])(
   'step 03 skips to the keyrings without a recipient, invitation or cloud rewrite',
   async (locale) => {
-    const { vault, view, onOpenVault } = show([drive], 1, locale)
+    const { vault, view, onOpenVault, cloudPreview, guide } = show(
+      [drive],
+      1,
+      locale,
+    )
+    const caption = guide.cloud_connected.replace(
+      '{cloud}',
+      locale.provider_picker.google_drive,
+    )
+    const preview = cloudPreview(caption)
+    await fireEvent.click(preview)
+    await fireEvent.click(preview)
+    expect(preview.textContent?.trim()).toBe(caption)
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
     const openSection = vi.spyOn(vault, 'openSection')

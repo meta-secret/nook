@@ -105,7 +105,7 @@
   />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
-    <DeviceSetupArchitecture {vault} {...utilities ? { utilities } : {}} />
+    <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
       <Button
         variant="plain"

@@ -1,24 +1,30 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
+import { tick } from 'svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
+function welcome(locale: typeof enLocale) {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(locale)
+  const onCreate = vi.fn()
+  const onConnectStorage = vi.fn()
+  const view = render(FirstVaultStart, {
+    vault,
+    isBusy: false,
+    isVerifying: false,
+    onCreate,
+    onConnectStorage,
+  })
+  return { vault, view, onCreate, onConnectStorage }
+}
+
 test.each([enLocale, ruLocale])(
   'offers both vault paths before showing either branch’s progress',
   async (locale) => {
-    const vault = VaultStateTestFixture.create()
-    vault.translations = JSON.stringify(locale)
-    const onCreate = vi.fn()
-    const onConnectStorage = vi.fn()
-    const view = render(FirstVaultStart, {
-      vault,
-      isBusy: false,
-      isVerifying: false,
-      onCreate,
-      onConnectStorage,
-    })
+    const { vault, view, onCreate, onConnectStorage } = welcome(locale)
     const dock = within(view.getByTestId('setup-actions'))
     expect(dock.getAllByRole('button')).toEqual([
       dock.getByRole('button', {
@@ -58,7 +64,9 @@ test.each([enLocale, ruLocale])(
     expect(help.getAttribute('aria-expanded')).toBe('false')
     expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
     expect(view.queryByText(guide.personal_vault)).toBeFalsy()
-    expect(within(dataPath).getByText(guide.my_cloud)).toBeTruthy()
+    expect(
+      diagram.getByRole('switch', { name: guide.detail_cloud, checked: true }),
+    ).toBeTruthy()
     expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])
@@ -71,6 +79,117 @@ test.each([enLocale, ruLocale])(
     expect(vault.firstRun).toBe(FirstRunStage.Protect)
   },
 )
+
+test.each([enLocale, ruLocale])(
+  'explains each location without configuring the vault',
+  async (locale) => {
+    const { view, onCreate, onConnectStorage } = welcome(locale)
+    const diagram = within(view.getByRole('figure'))
+    const guide = locale.first_run.guide
+    expect(guide.cloud_examples).toContain(locale.provider_picker.icloud)
+    expect(guide.cloud_examples).not.toContain(guide.s3_brand)
+    const cloud = diagram.getByRole('switch', {
+      name: guide.detail_cloud,
+      checked: true,
+      description: [
+        guide.my_own_cloud,
+        guide.cloud_examples,
+        guide.detail_sync,
+      ].join(' '),
+    })
+    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
+    await fireEvent.click(cloud)
+    expect(
+      diagram.getByRole('switch', {
+        name: guide.detail_cloud,
+        checked: false,
+        description: guide.detail_offline + ' ' + guide.detail_local,
+      }),
+    ).toBe(cloud)
+    const device = diagram.getByRole('button', { name: guide.my_device })
+    await fireEvent.click(device)
+    expect(diagram.getByRole('region', { name: guide.detail_device }).id).toBe(
+      device.getAttribute('aria-controls'),
+    )
+    expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
+    await fireEvent.click(cloud)
+    expect(cloud.getAttribute('aria-checked')).toBe('true')
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_unlock_app)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_keyring)).toBeTruthy()
+    const others = diagram.getByRole('button', { name: guide.another_device })
+    await fireEvent.click(others)
+    expect(device.getAttribute('aria-expanded')).toBe('false')
+    expect(diagram.getByText(guide.detail_invite)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_recovery)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_copy)).toBeTruthy()
+    await fireEvent.click(
+      diagram.getByRole('button', { name: guide.detail_close }),
+    )
+    expect(document.activeElement).toBe(others)
+    expect(others.getAttribute('aria-expanded')).toBe('false')
+    expect(diagram.queryByRole('region')).toBeFalsy()
+    const help = diagram.getByRole('button', {
+      name: locale.first_run.how_it_works,
+    })
+    await fireEvent.click(help)
+    expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
+    expect(diagram.getAllByRole('switch')).toHaveLength(1)
+    await fireEvent.click(help)
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(onConnectStorage).not.toHaveBeenCalled()
+  },
+)
+
+test('only animates a visible welcome diagram with cloud enabled', async () => {
+  const disconnect = vi.fn()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  let intersect: (inView: boolean) => void = () => {}
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = (isIntersecting) => notify([{ isIntersecting }])
+      }
+      observe = vi.fn()
+      disconnect = disconnect
+    },
+  )
+  try {
+    const { view } = welcome(enLocale)
+    const cloud = view.getByRole('switch', {
+      name: enLocale.first_run.guide.detail_cloud,
+    })
+    const packet = () => view.container.querySelector('.sync-track .packet')
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    intersect(true)
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(true)
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(true)
+    intersect(false)
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    await fireEvent.click(cloud)
+    expect(packet()).toBeFalsy()
+    expect(disconnect).toHaveBeenCalledOnce()
+    await fireEvent.click(cloud)
+    expect(packet()).toBeTruthy()
+    view.unmount()
+    expect(disconnect).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+    hidden.mockRestore()
+  }
+})
 
 // Each route starts at the welcome screen. Keep role queries scoped to the
 // rendered panel, and read fresh elements only after a navigation replaces it.
