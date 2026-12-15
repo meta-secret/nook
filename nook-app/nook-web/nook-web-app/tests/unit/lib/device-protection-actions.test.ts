@@ -106,12 +106,11 @@ describe('device protection actions', () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
     const actions = new DeviceProtectionActions(state)
-    const generated = await actions.beginWordPin()
-    if (generated.isErr()) throw new Error('Setup was not admitted')
-    const free = vi.spyOn(generated.value, 'free')
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
     const request: WordPinRequest = {
       operation: WordPinOperation.Enroll,
-      setup: generated.value,
+      setup,
       pin: 'invalid confirmation',
       initializeSession: true,
     }
@@ -125,12 +124,11 @@ describe('device protection actions', () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing
     const actions = new DeviceProtectionActions(state)
-    const generated = await actions.beginWordPin()
-    if (generated.isErr()) throw new Error('Setup was not admitted')
-    const free = vi.spyOn(generated.value, 'free')
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
     const request: WordPinRequest = {
       operation: WordPinOperation.Enroll,
-      setup: generated.value,
+      setup,
       pin: 'invalid confirmation',
       initializeSession: true,
     }

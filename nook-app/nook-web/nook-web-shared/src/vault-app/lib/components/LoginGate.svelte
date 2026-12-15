@@ -338,15 +338,31 @@
         return
       case WordPinPromptKind.Keyring:
       case WordPinPromptKind.Vault:
-        if (prompt.epoch !== vault.sessionEpoch) return
-        await keyringSwitch.loadProvidersOnceUnlocked()
-        if (prompt.epoch !== vault.sessionEpoch || vault.errorMsg) return
+        switch (vault.sessionEpoch) {
+          case prompt.epoch:
+            await keyringSwitch.loadProvidersOnceUnlocked()
+            break
+          default:
+            return
+        }
+    }
+    switch (vault.sessionEpoch) {
+      case prompt.epoch:
+        break
+      default:
+        return
+    }
+    switch (vault.errorMsg) {
+      case '':
+        break
+      default:
+        return
     }
     switch (prompt.kind) {
       case WordPinPromptKind.Vault:
         return openSelectedVault(prompt.destination)
       case WordPinPromptKind.Keyring:
-        if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
+        return resumeLocalSetup()
     }
   }
 

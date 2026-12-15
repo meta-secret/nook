@@ -32,3 +32,12 @@ export type WordPinFormState =
   | { readonly kind: WordPinStage.Submitting }
   | { readonly kind: WordPinStage.Unlocking }
   | { readonly kind: WordPinStage.Closed };
+
+export enum WordPinFieldKind {
+  Detached,
+  Mounted,
+}
+
+export type WordPinField =
+  | { readonly kind: WordPinFieldKind.Detached }
+  | { readonly kind: WordPinFieldKind.Mounted; readonly node: HTMLInputElement };

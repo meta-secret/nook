@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
-  import { WordPinStage, type WordPinFormState } from './word-pin-state'
+  import type { NookWordPinSetup } from '$app-wasm'
+  import {
+    WordPinStage,
+    WordPinFieldKind,
+    type WordPinField,
+    type WordPinFormState,
+  } from './word-pin-state'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
@@ -23,13 +28,30 @@
   } = $props()
 
   const field = $props.id()
-  const input = new FormControlFocus<HTMLInputElement>()
+  let input: WordPinField = { kind: WordPinFieldKind.Detached }
   const enrolling = $derived(operation === WordPinOperation.Enroll)
+  const submitButton = $derived.by(() => {
+    switch (operation) {
+      case WordPinOperation.Enroll:
+        return { id: 'device-protection-word-pin-confirm', label: I18N_KEYS.DeviceProtectionWordPinConfirm }
+      case WordPinOperation.Unlock:
+        return { id: 'device-protection-word-pin-unlock', label: I18N_KEYS.DeviceProtectionWordPinUnlock }
+    }
+  })
   let stage = $state.raw<WordPinFormState>({ kind: WordPinStage.Generating })
 
+  function clearInput(): void {
+    switch (input.kind) {
+      case WordPinFieldKind.Mounted:
+        input.node.value = ''
+        return
+      case WordPinFieldKind.Detached:
+        return
+    }
+  }
+
   function close(): void {
-    const node = input.ref
-    if (node) node.value = ''
+    clearInput()
     const previous = stage
     stage = { kind: WordPinStage.Closed }
     switch (previous.kind) {
@@ -51,19 +73,50 @@
   }
 
   function hide(): void {
-    if (!document.hidden) return
+    switch (document.visibilityState) {
+      case 'visible':
+        return
+      case 'hidden':
+        break
+    }
     switch (stage.kind) {
       case WordPinStage.Generating:
       case WordPinStage.Revealing:
       case WordPinStage.Confirming:
         return cancel()
-      case WordPinStage.Unlocking: {
-        const node = input.ref
-        if (node) node.value = ''
-        return
-      }
+      case WordPinStage.Unlocking:
+        return clearInput()
       case WordPinStage.Submitting:
       case WordPinStage.Closed:
+        return
+    }
+  }
+
+  function reveal(setup: NookWordPinSetup): void {
+    switch (stage.kind) {
+      case WordPinStage.Generating:
+        stage = { kind: WordPinStage.Revealing, setup }
+        return
+      case WordPinStage.Closed:
+      case WordPinStage.Revealing:
+      case WordPinStage.Confirming:
+      case WordPinStage.Submitting:
+      case WordPinStage.Unlocking:
+        setup.free()
+    }
+  }
+
+  function generationFailed(): void {
+    switch (stage.kind) {
+      case WordPinStage.Generating:
+        cancel()
+        vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+        return
+      case WordPinStage.Closed:
+      case WordPinStage.Revealing:
+      case WordPinStage.Confirming:
+      case WordPinStage.Submitting:
+      case WordPinStage.Unlocking:
         return
     }
   }
@@ -71,26 +124,10 @@
   async function generate(): Promise<void> {
     try {
       const result = await new DeviceProtectionActions(vault).beginWordPin()
-      if (result.isOk()) {
-        switch (stage.kind) {
-          case WordPinStage.Generating:
-            stage = { kind: WordPinStage.Revealing, setup: result.value }
-            return
-          case WordPinStage.Closed:
-          case WordPinStage.Revealing:
-          case WordPinStage.Confirming:
-          case WordPinStage.Submitting:
-          case WordPinStage.Unlocking:
-            result.value.free()
-            return
-        }
-      }
+      result.match(reveal, generationFailed)
     } catch {
-      // The presentation never retains the native error.
+      generationFailed()
     }
-    if (stage.kind === WordPinStage.Closed) return
-    cancel()
-    vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
   }
 
   onMount(() => {
@@ -106,23 +143,54 @@
   })
 
   function confirmWords(): void {
-    if (stage.kind === WordPinStage.Revealing)
-      stage = { kind: WordPinStage.Confirming, setup: stage.setup }
+    switch (stage.kind) {
+      case WordPinStage.Revealing:
+        stage = { kind: WordPinStage.Confirming, setup: stage.setup }
+        return
+      case WordPinStage.Closed:
+      case WordPinStage.Generating:
+      case WordPinStage.Confirming:
+      case WordPinStage.Submitting:
+      case WordPinStage.Unlocking:
+        return
+    }
+  }
+
+  function finishEnrollment(): void {
+    switch (stage.kind) {
+      case WordPinStage.Submitting:
+        return cancel()
+      case WordPinStage.Closed:
+      case WordPinStage.Generating:
+      case WordPinStage.Revealing:
+      case WordPinStage.Confirming:
+      case WordPinStage.Unlocking:
+        return
+    }
   }
 
   function attachInput(node: HTMLInputElement) {
-    const detach = input.attach(node)
+    const mounted: WordPinField = { kind: WordPinFieldKind.Mounted, node }
+    input = mounted
     node.focus()
     return () => {
       node.value = ''
-      detach?.()
+      switch (input) {
+        case mounted:
+          input = { kind: WordPinFieldKind.Detached }
+      }
     }
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    const node = input.ref
-    if (!node || vault.isVerifying) return
+    switch (input.kind) {
+      case WordPinFieldKind.Detached:
+        return
+      case WordPinFieldKind.Mounted:
+        break
+    }
+    const node = input.node
     const pin = node.value
     node.value = ''
     switch (stage.kind) {
@@ -135,7 +203,7 @@
         }
         stage = { kind: WordPinStage.Submitting }
         await onSubmit(request)
-        onCancel()
+        finishEnrollment()
         return
       }
       case WordPinStage.Unlocking: {
@@ -145,7 +213,7 @@
           initializeSession,
         }
         await onSubmit(request)
-        input.focus()
+        node.focus()
         return
       }
       case WordPinStage.Generating:
@@ -169,9 +237,13 @@
     </p>
   {/if}
   {#if stage.kind === WordPinStage.Generating || stage.kind === WordPinStage.Submitting}
-    <p role="status">{vault.t(vault.isVerifying
-      ? I18N_KEYS.DeviceProtectionWordPinBusy
-      : I18N_KEYS.CommonLoading)}</p>
+    <p role="status">
+      {#if stage.kind === WordPinStage.Submitting}
+        {vault.t(I18N_KEYS.DeviceProtectionWordPinBusy)}
+      {:else}
+        {vault.t(I18N_KEYS.CommonLoading)}
+      {/if}
+    </p>
   {:else if stage.kind === WordPinStage.Revealing}
     <p
       class="rounded-md border bg-muted p-4 text-lg leading-relaxed font-medium break-words"
@@ -200,11 +272,13 @@
       <Button
         type="submit"
         disabled={vault.isVerifying}
-        data-testid={enrolling ? 'device-protection-word-pin-confirm' : 'device-protection-word-pin-unlock'}
+        data-testid={submitButton.id}
       >
-        {vault.t(vault.isVerifying
-          ? I18N_KEYS.DeviceProtectionWordPinBusy
-          : enrolling ? I18N_KEYS.DeviceProtectionWordPinConfirm : I18N_KEYS.DeviceProtectionWordPinUnlock)}
+        {#if vault.isVerifying}
+          {vault.t(I18N_KEYS.DeviceProtectionWordPinBusy)}
+        {:else}
+          {vault.t(submitButton.label)}
+        {/if}
       </Button>
     </form>
   {/if}
