@@ -28,6 +28,8 @@ export type IssuedEnrollmentAccount = {
 
 /** Plaintext invitation details live only in this unlocked session. */
 export type IssuedEnrollment = {
+  readonly driveAccount?: string;
+  readonly cleanupWarning?: boolean;
   readonly code: string;
   readonly passphrase: string;
   readonly providerIds: readonly string[];

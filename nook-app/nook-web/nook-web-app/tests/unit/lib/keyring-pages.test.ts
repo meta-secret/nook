@@ -17,6 +17,7 @@ import {
   KeyringActionOutcome,
   KeyringControlViewKind,
 } from '$lib/vault/keyring-control.svelte'
+import { publishDriveInvite } from '$lib/vault/publish-drive-invite'
 import { KeyringPages } from '$lib/vault/keyring-pages'
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
@@ -367,6 +368,36 @@ describe('naming this browser in its keyring', () => {
     expect(rename).not.toHaveBeenCalled()
     expect(sync).toHaveBeenCalledOnce()
   })
+
+  test.each(['sync failure', 'changed scope'])(
+    'Drive leaves the previous invitation untouched after %s',
+    async (failure) => {
+      const publish = vi.fn<Parameters<typeof publishDriveInvite>[0]['prepared']['publish']>()
+      const free = vi.fn()
+      const syncError = new VaultStorageFailure(VaultStorageFailureKind.TimedOut)
+      let current = true
+      const request: Parameters<typeof publishDriveInvite>[0] = {
+        prepared: { publish, free },
+        sync: async () => {
+          if (failure === 'sync failure') return err(syncError)
+          current = false
+          return ok(KeyringActionOutcome.Completed)
+        },
+        current: () => current,
+      }
+      const result = await publishDriveInvite(request)
+      expect(result.isErr()).toBe(true)
+      if (result.isErr()) {
+        expect(result.error.kind).toBe(
+          failure === 'sync failure'
+            ? VaultStorageFailureKind.TimedOut
+            : VaultStorageFailureKind.GenerationChanged,
+        )
+      }
+      expect(publish).not.toHaveBeenCalled()
+      expect(free).toHaveBeenCalledOnce()
+    },
+  )
 
   test('issuing an invitation leaves an unnamed browser unnamed', async () => {
     const { vault, manager, rename, sync } = openKeyring('')

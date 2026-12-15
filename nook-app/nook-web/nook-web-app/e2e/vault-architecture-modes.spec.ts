@@ -741,6 +741,7 @@ test.describe('vault architecture modes', () => {
     ).toHaveCount(0)
 
     await openOnboardDevicePanel(page)
+    await page.getByTestId('drive-share-person').click()
     const settings = page.getByTestId('invite-provider-settings')
     await expect(settings).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -800,6 +801,7 @@ test.describe('vault architecture modes', () => {
       E2E_GOOGLE_ACCOUNT_EMAIL,
       SHARED_JOINER_IDENTITY,
     ])
+    await page.getByTestId('drive-share-person').click()
     await pickOnboardInviteAccount(page, {
       inviteAccount: SHARED_JOINER_IDENTITY,
     })

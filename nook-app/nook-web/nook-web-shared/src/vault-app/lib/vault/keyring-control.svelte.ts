@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { publishDriveInvite } from "./publish-drive-invite";
 import type { ReceivedVaultAccess } from "./state/session.svelte";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
@@ -15,6 +16,7 @@ import {
   type NookKeyringLogSyncOutcome,
   type KeyringVaultView,
   type NookEnrollmentIssueInput,
+  type NookPreparedDriveInvite,
   type NookSecretPage,
   type NookVaultManager,
   type ProviderVaultName,
@@ -107,14 +109,23 @@ type KeyringMountSync = {
 };
 
 /** Named values required by `KeyringControlModel.issueInvite`. */
-export type KeyringInviteIssue = {
+type InviteTarget = {
   readonly guided?: {
     keyringId: string;
     mountId: string;
     current: () => boolean;
   };
   readonly input: NookEnrollmentIssueInput;
-  readonly passphrase: string;
+};
+
+export type KeyringInviteIssue = InviteTarget & { readonly passphrase: string };
+type DriveIssue = InviteTarget & {
+  readonly accessToken: string;
+  readonly current: () => boolean;
+};
+type InviteOperation<T> = {
+  readonly guided: InviteTarget["guided"];
+  readonly issue: (manager: NookVaultManager) => Promise<T>;
 };
 
 export type KeyringMemberRename = {
@@ -519,28 +530,62 @@ export class KeyringControlModel {
     passphrase,
     guided,
   }: KeyringInviteIssue): Promise<Result<string, VaultStorageFailure>> {
+    const operation: InviteOperation<string> = {
+      guided,
+      issue: (manager) => manager.issue_keyring_invite_code(input, passphrase),
+    };
+    const issued = await this.prepareInvite(operation);
+    if (issued.isErr()) return err(issued.error);
+    const synced = await this.syncWithMounts(guided || false);
+    if (synced.isErr()) return err(synced.error);
+    return ok(issued.value);
+  }
+
+  async issueDriveInvite({
+    input,
+    accessToken,
+    current,
+    guided,
+  }: DriveIssue): ReturnType<typeof publishDriveInvite> {
+    const operation: InviteOperation<NookPreparedDriveInvite> = {
+      guided,
+      issue: async (manager) => {
+        if (!current())
+          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        return manager.issue_drive_invite(input, accessToken);
+      },
+    };
+    const prepared = await this.prepareInvite(operation);
+    if (prepared.isErr()) return err(prepared.error);
+    const publication: Parameters<typeof publishDriveInvite>[0] = {
+      prepared: prepared.value,
+      sync: () => this.syncWithMounts(guided || false),
+      current,
+    };
+    return publishDriveInvite(publication);
+  }
+
+  private async prepareInvite<T>({
+    guided,
+    issue,
+  }: InviteOperation<T>): Promise<Result<T, VaultStorageFailure>> {
     if (!guided) {
       const ensured = await this.refresh();
       if (ensured.isErr()) return err(ensured.error);
       const reconciled = await this.reconcileOpenVault();
       if (reconciled.isErr()) return err(reconciled.error);
     }
-    const request: ScopedKeyringOperation<string> = {
+    const request: ScopedKeyringOperation<T> = {
       expectedKeyringId: guided ? guided.keyringId : false,
       operation: async (manager) => {
         if (guided && !guided.current())
           throw new VaultStorageFailure(
             VaultStorageFailureKind.GenerationChanged,
           );
-        return manager.issue_keyring_invite_code(input, passphrase);
+        return issue(manager);
       },
     };
-    const issued = await this.withManager(request);
-    if (issued.isErr()) return err(issued.error);
-    const synced = await this.syncWithMounts(guided || false);
-    if (synced.isErr()) return err(synced.error);
-    log.info("keyring invite issued");
-    return ok(issued.value);
+    return this.withManager(request);
   }
 
   async revoke(

@@ -284,6 +284,7 @@ test.describe('Google Drive authorized accounts', () => {
     const secretValue = 'shared-without-owner-google-credentials'
     await addSecret(owner, secretKey, secretValue)
     await openOnboardDevicePanel(owner)
+    await owner.getByTestId('drive-share-person').click()
     const picker = owner
       .getByTestId('onboard-device-panel')
       .getByTestId('authorized-accounts')
