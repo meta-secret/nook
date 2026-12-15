@@ -1,3 +1,4 @@
+import type { NookWordPinSetup } from "$app-wasm";
 import type { FailureReport, MessageKey, NookVaultManager } from "$app-wasm";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
@@ -54,8 +55,25 @@ interface VaultDeviceProtectionSetupRequest {
   readonly initializeSession: boolean;
 }
 
+export enum WordPinOperation {
+  Enroll = "enroll",
+  Unlock = "unlock",
+}
+
+export type WordPinRequest = {
+  readonly initializeSession: boolean;
+  readonly pin: string;
+} & (
+  | { readonly operation: WordPinOperation.Enroll; readonly setup: NookWordPinSetup }
+  | { readonly operation: WordPinOperation.Unlock }
+);
+
 interface DeviceProtectionUnlockRequest {
   readonly initializeSession: boolean;
+}
+
+interface InitializationRequest extends DeviceProtectionUnlockRequest {
+  readonly method?: DeviceProtectionStatus.WordPin | DeviceProtectionStatus.Passkey;
 }
 
 type DeviceProtectionRecoveryManager = Pick<
@@ -195,7 +213,8 @@ export class DeviceProtectionActions {
 
   private async finishAuthorizedInitialization({
     initializeSession,
-  }: DeviceProtectionUnlockRequest): Promise<
+    method = DeviceProtectionStatus.Passkey,
+  }: InitializationRequest): Promise<
     Result<
       AuthorizedDeviceInitializationOutcome,
       StorageOperationFailure | OAuthFailure
@@ -203,7 +222,7 @@ export class DeviceProtectionActions {
   > {
     const state = this.state;
     state.deviceAuthorizationInProgress = true;
-    state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
+    state.deviceProtectionLockedStatus = method;
     if (initializeSession) {
       const initialized = await state.continueInitializationAfterDeviceUnlock();
       if (initialized.isErr()) return storageErr(initialized.error);
@@ -426,6 +445,87 @@ export class DeviceProtectionActions {
     return DeviceProtectionActionOutcome.Incomplete;
   }
 
+  async beginWordPin(): Promise<Result<NookWordPinSetup, StorageOperationFailure>> {
+    const state = this.state;
+    return state.enqueueStorage<NookWordPinSetup>(async () => {
+      const manager = state.admitManager();
+      if (manager.isErr()) return storageErr(manager.error);
+      try {
+        return storageOk(await manager.value.begin_word_pin_setup());
+      } catch (failure) {
+        return storageErr(new NativeVaultStorageFailure(failure));
+      }
+    });
+  }
+
+  async authorizeWordPin(request: WordPinRequest): Promise<DeviceProtectionActionOutcome> {
+    const state = this.state;
+    let pending = request.operation === WordPinOperation.Enroll ? request.setup : undefined;
+    if (!state.hasManager || state.isVerifying) {
+      pending?.free();
+      return DeviceProtectionActionOutcome.Incomplete;
+    }
+    state.isVerifying = true;
+    state.errorMsg = "";
+    const epoch = state.sessionEpoch;
+    let deviceIdentityUnlocked = false;
+    try {
+      // Yield before the synchronous KDF so the cleared field and busy
+      // indication can render. This is a single user-triggered operation.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const ceremony = await state.enqueueStorage<DeviceProtectionActionOutcome>(async () => {
+        const manager = state.admitManager();
+        if (manager.isErr()) return storageErr(manager.error);
+        if (state.sessionEpoch !== epoch) return storageOk(DeviceProtectionActionOutcome.Incomplete);
+        try {
+          if (request.operation === WordPinOperation.Enroll) {
+            // wasm-bindgen consumes the setup handle, including on mismatch.
+            pending = undefined;
+            await manager.value.setup_device_protection_with_word_pin(
+              request.setup,
+              request.pin,
+            );
+          } else {
+            await manager.value.unlock_device_protection_with_word_pin(request.pin);
+          }
+        } catch {
+          return storageOk(DeviceProtectionActionOutcome.Incomplete);
+        }
+        deviceIdentityUnlocked = true;
+        return storageOk(DeviceProtectionActionOutcome.Ready);
+      });
+      if (ceremony.isOk() && ceremony.value === DeviceProtectionActionOutcome.Ready && state.sessionEpoch === epoch) {
+        const initialization: InitializationRequest = {
+          initializeSession: request.initializeSession,
+          method: DeviceProtectionStatus.WordPin,
+        };
+        const initialized = await this.finishAuthorizedInitialization(initialization);
+        if (initialized.isOk() && state.sessionEpoch === epoch)
+          return DeviceProtectionActionOutcome.Ready;
+      }
+    } catch {
+      // Never propagate or serialize native failures from secret entry.
+    } finally {
+      pending?.free();
+      state.deviceAuthorizationInProgress = false;
+      state.isVerifying = false;
+      state.isInitializing = false;
+    }
+    if (deviceIdentityUnlocked) {
+      const locked = await state.lockDeviceProtection();
+      if (locked.isErr()) {
+        state.errorMsg = state.t(locked.error.translationKey);
+        return DeviceProtectionActionOutcome.Incomplete;
+      }
+    }
+    state.errorMsg = state.t(
+      request.operation === WordPinOperation.Enroll
+        ? I18N_KEYS.DeviceProtectionWordPinSetupFailed
+        : I18N_KEYS.DeviceProtectionWordPinUnlockFailed,
+    );
+    return DeviceProtectionActionOutcome.Incomplete;
+  }
+
   async unlockDeviceProtection({
     initializeSession,
   }: DeviceProtectionUnlockRequest): Promise<DeviceProtectionActionOutcome> {
@@ -515,7 +615,9 @@ export class DeviceProtectionRecoveryActions {
   }: PersistedProtectionStatusRequest): void {
     const state = this.state;
     state.deviceProtectionStatus = status;
-    state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
+    state.deviceProtectionLockedStatus = status === DeviceProtectionStatus.WordPin
+      ? status
+      : DeviceProtectionStatus.Passkey;
   }
 
   private async refreshPersistedProtectionStatus(): Promise<

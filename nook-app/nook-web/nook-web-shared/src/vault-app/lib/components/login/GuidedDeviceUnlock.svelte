@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DeviceProtectionStatus } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
@@ -82,7 +83,9 @@
       </h1>
       {#if !discovering && !onRetry && !vault.deviceProtectionReady}
         <p id="setup-unlock-method">
-          {vault.t(I18N_KEYS.FirstRunUnlockDevicePasskey)}
+          {vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+            ? I18N_KEYS.DeviceProtectionWordPinTitle
+            : I18N_KEYS.FirstRunUnlockDevicePasskey)}
         </p>
       {/if}
     </div>
