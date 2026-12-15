@@ -6,6 +6,7 @@ use crate::TypedInput;
 use crate::error::{InviteJoinError, SwitchBack};
 use crate::manager::{PreparedProvider, ProviderPreparation};
 use crate::storage::drive::DriveStorageClient;
+use crate::storage::drive::invite::InviteCleanup;
 use crate::types::TypedBoundaryError;
 use nook_core::{DriveInvite, DriveInvitePassphrase};
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
@@ -224,10 +225,16 @@ impl NookVaultManager {
 pub struct NookDriveInvite {
     code: String,
     passphrase: DriveInvitePassphrase,
+    cleanup: InviteCleanup,
 }
 
 #[wasm_bindgen]
 impl NookDriveInvite {
+    #[wasm_bindgen(getter, js_name = cleanupWarning)]
+    pub fn cleanup_warning(&self) -> bool {
+        self.cleanup == InviteCleanup::PreviousFileRetained
+    }
+
     #[wasm_bindgen(getter)]
     pub fn code(&self) -> String {
         self.code.clone()
@@ -258,8 +265,12 @@ impl NookVaultManager {
             &account,
             &Self::keyring_event_time()?,
         )?;
-        drive.publish_invite(previous, &code).await?;
-        Ok(NookDriveInvite { code, passphrase })
+        let cleanup = drive.publish_invite(previous, &code).await?;
+        Ok(NookDriveInvite {
+            code,
+            passphrase,
+            cleanup,
+        })
     }
 
     /// Issue a one-time invite into this keyring: record it in the keyring

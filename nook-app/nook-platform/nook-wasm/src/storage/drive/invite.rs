@@ -1,6 +1,7 @@
 //! A single private, app-created invitation in My Drive. Never use a mounted
 //! keyring folder here, because it can carry inherited sharing permissions.
 use super::DriveStorageClient;
+use super::wire::PageCompletion;
 use crate::NookError;
 use crate::storage::provider_request::ProviderRequestExt;
 use futures_util::TryStreamExt;
@@ -37,7 +38,10 @@ struct Account {
 )]
 #[serde(rename_all = "camelCase")]
 struct Listing {
+    #[serde(default)]
     files: Vec<Candidate>,
+    #[serde(skip_serializing)]
+    next_page_token: PageCompletion,
     incomplete_search: bool,
 }
 
@@ -61,6 +65,12 @@ pub(crate) enum InviteSlot {
 
 pub(crate) struct PrivateFile(String);
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum InviteCleanup {
+    Complete,
+    PreviousFileRetained,
+}
+
 impl Candidate {
     fn private(self, operation: DriveRequest) -> Result<PrivateFile, NookError> {
         if !self.owned_by_me || self.shared || self.trashed {
@@ -80,7 +90,9 @@ impl Candidate {
 
 impl Listing {
     fn slot(mut self) -> Result<InviteSlot, NookError> {
-        if self.incomplete_search {
+        if self.incomplete_search
+            || (self.files.is_empty() && self.next_page_token != PageCompletion::Complete)
+        {
             return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
         }
         if self.files.len() > 1 {
@@ -131,7 +143,7 @@ impl DriveStorageClient<'_> {
         let query = format!(
             "'root' in parents and 'me' in owners and name = '{NAME}' and appProperties has {{ key='nookDeviceInvite' and value='1' }}"
         );
-        let fields = format!("incompleteSearch,files({FIELDS})");
+        let fields = format!("incompleteSearch,nextPageToken,files({FIELDS})");
         let listing: Listing = DriveRequest::EventList
             .json(Self::fresh(
                 self.client
@@ -153,7 +165,7 @@ impl DriveStorageClient<'_> {
         &self,
         slot: InviteSlot,
         code: &str,
-    ) -> Result<(), NookError> {
+    ) -> Result<InviteCleanup, NookError> {
         let op = DriveRequest::EventCreate;
         if code.len() > MAX_BYTES {
             return Err(op.protocol(ProtocolViolation::TransferBudgetExceeded));
@@ -183,10 +195,14 @@ impl DriveStorageClient<'_> {
             .await?;
         created.private(op)?;
         // Never reuse an ID: an earlier recipient may still be cleaning up.
-        if let InviteSlot::Occupied(previous) = slot {
-            previous.trash(self).await?;
+        // The new invitation is already published. Never lose its only
+        // passphrase because cleanup of an older invitation failed.
+        if let InviteSlot::Occupied(previous) = slot
+            && previous.trash(self).await.is_err()
+        {
+            return Ok(InviteCleanup::PreviousFileRetained);
         }
-        Ok(())
+        Ok(InviteCleanup::Complete)
     }
 }
 
@@ -281,6 +297,7 @@ mod tests {
             assert!(
                 Listing {
                     files: vec![invalid],
+                    next_page_token: PageCompletion::Complete,
                     incomplete_search: false
                 }
                 .slot()
@@ -290,6 +307,7 @@ mod tests {
         assert!(
             Listing {
                 files: vec![],
+                next_page_token: PageCompletion::Complete,
                 incomplete_search: true
             }
             .slot()
@@ -298,7 +316,21 @@ mod tests {
         assert!(
             Listing {
                 files: vec![Candidate::owner_file(), Candidate::owner_file()],
+                next_page_token: PageCompletion::Complete,
                 incomplete_search: false
+            }
+            .slot()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn an_empty_intermediate_page_cannot_prove_absence() {
+        assert!(
+            Listing {
+                files: vec![],
+                next_page_token: PageCompletion::Continue("next".to_owned()),
+                incomplete_search: false,
             }
             .slot()
             .is_err()
@@ -317,6 +349,7 @@ mod tests {
             assert!(matches!(
                 Listing {
                     files,
+                    next_page_token: PageCompletion::Complete,
                     incomplete_search: false
                 }
                 .slot(),
@@ -341,6 +374,7 @@ mod tests {
             };
             let listing = Listing {
                 files: vec![Candidate::owner_file()],
+                next_page_token: PageCompletion::Complete,
                 incomplete_search: false,
             };
             let new = Candidate {
@@ -369,12 +403,38 @@ mod tests {
             };
             assert!(list.contains("nookDeviceInvite"));
             assert!(list.contains("pageSize=1"));
+            assert!(list.contains("nextPageToken"));
             assert!(list.contains("%27root%27+in+parents"));
             assert!(list.contains("%27me%27+in+owners"));
             assert!(list.contains("orderBy=createdTime+desc"));
             assert!(upload.starts_with("POST "));
             assert!(trash.ends_with("/private_1"));
             assert!(!calls.join(" ").contains("sealed-code"));
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
+        async fn a_failed_retirement_still_reports_successful_publication() -> anyhow::Result<()> {
+            let new = Candidate {
+                id: "private_2".to_owned(),
+                ..Candidate::owner_file()
+            };
+            let stub = FetchStub::install(vec![
+                FetchRoute::ok(
+                    "POST",
+                    "/upload/drive/v3/files?uploadType=multipart",
+                    &serde_json::to_string(&new)?,
+                ),
+                FetchRoute::failing("PATCH", "/files/private_1", 403),
+            ])?;
+            let token = WasmFixture::secret("fixture")?;
+            let drive = DriveStorageClient::new(&token);
+            let previous = Candidate::owner_file().private(DriveRequest::EventList)?;
+            let cleanup = drive
+                .publish_invite(InviteSlot::Occupied(previous), "sealed-code")
+                .await?;
+            assert_eq!(cleanup, InviteCleanup::PreviousFileRetained);
+            assert_eq!(stub.calls().len(), 2);
             Ok(())
         }
 
