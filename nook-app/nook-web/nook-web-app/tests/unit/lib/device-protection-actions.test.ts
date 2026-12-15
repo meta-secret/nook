@@ -102,13 +102,50 @@ describe('device protection actions', () => {
     )
   })
 
+  test('busy setup releases the generated handle before WASM submission', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Enroll,
+      setup,
+      pin: 'invalid confirmation',
+      initializeSession: true,
+    }
+    state.isVerifying = true
+    expect(await actions.authorizeWordPin(request)).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(free).toHaveBeenCalledOnce()
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+  })
+
+  test('mismatched confirmation consumes the setup once inside WASM', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Enroll,
+      setup,
+      pin: 'invalid confirmation',
+      initializeSession: true,
+    }
+    expect(await actions.authorizeWordPin(request)).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(free).not.toHaveBeenCalled()
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(warnWithContext).not.toHaveBeenCalled()
+  })
+
   test('unlocking with words keeps that method for the next lock', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.WordPin
     const manager = new NookVaultManager()
     state.openManager(manager)
     const unlock = vi.spyOn(manager, 'unlock_device_protection_with_word_pin')
-      .mockResolvedValue(undefined)
+      .mockResolvedValue()
     const request: WordPinRequest = {
       operation: WordPinOperation.Unlock,
       pin: 'test input',
