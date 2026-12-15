@@ -58,6 +58,20 @@ describe('issued invitation', () => {
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
   })
 
+  test('a private handoff shows the sign-in account beside the passphrase before revealing a link', async () => {
+    const { view, props, issued } = receipt('example-invite')
+    const driveAccount = 'recipient@example.test'
+    await view.rerender({ ...props, issued: { ...issued, driveAccount } })
+    expect(view.getByText(enLocale.add_device.drive_continue)).toBeTruthy()
+    expect(view.getByText(driveAccount)).toBeTruthy()
+    expect(view.getByTestId('onboard-passphrase-display').textContent).toBe(
+      issued.passphrase,
+    )
+    expect(view.queryByTestId('invite-row-link')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('issued-other-ways'))
+    expect(view.getByTestId('invite-row-link')).toBeTruthy()
+  })
+
   test('keeps the link as the first step when no recipient is required', async () => {
     const { view, props, issued } = receipt('example-invite')
     await view.rerender({ ...props, issued: { ...issued, accounts: [] } })
