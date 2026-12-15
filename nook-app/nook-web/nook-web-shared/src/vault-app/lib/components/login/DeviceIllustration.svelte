@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { ArrowRight, KeyRound, Link2, LockKeyhole } from '@lucide/svelte'
+  import {
+    AppWindow,
+    ArrowRight,
+    KeyRound,
+    Link2,
+    UserRoundKey,
+  } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import VaultPictogram from './VaultPictogram.svelte'
@@ -22,22 +28,18 @@
 {#if detail === SetupDetail.Device}
   <div class="sequence">
     <span class="step">
-      <span class="masked" aria-hidden="true">
-        {#each [1, 2, 3, 4] as dot (dot)}
-          <i></i>
-        {/each}
-      </span>
-      {vault.t(I18N_KEYS.FirstRunGuideDetailPassword)}
+      <UserRoundKey size={30} aria-hidden="true" />
+      {vault.t(I18N_KEYS.FirstRunDiagramPasskey)}
     </span>
     {@render arrow()}
     <span class="step">
-      <LockKeyhole size={28} aria-hidden="true" />
-      {vault.t(I18N_KEYS.FirstRunGuideDetailEncrypt)}
+      <AppWindow size={28} aria-hidden="true" />
+      {vault.t(I18N_KEYS.FirstRunGuideDetailUnlockApp)}
     </span>
     {@render arrow()}
     <span class="step">
-      <VaultPictogram kind={PictogramKind.Device} />
-      {vault.t(I18N_KEYS.FirstRunGuideDetailVault)}
+      <KeyRound size={28} aria-hidden="true" />
+      {vault.t(I18N_KEYS.FirstRunGuideDetailKeyring)}
     </span>
   </div>
 {:else}
@@ -86,17 +88,10 @@
     align-self: start;
     min-width: 0;
   }
-  .masked,
   .copies {
     display: flex;
     align-items: center;
     gap: 5px;
-  }
-  .masked i {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
   }
   .arrow {
     display: grid;

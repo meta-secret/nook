@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Cloud, LockKeyhole, MonitorSmartphone, X } from '@lucide/svelte'
+  import { Cloud, LockKeyholeOpen, MonitorSmartphone, X } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -27,7 +27,7 @@
     switch (detail) {
       case SetupDetail.Device:
         return {
-          icon: LockKeyhole,
+          icon: LockKeyholeOpen,
           title: I18N_KEYS.FirstRunGuideDetailDevice,
         }
       case SetupDetail.Cloud:

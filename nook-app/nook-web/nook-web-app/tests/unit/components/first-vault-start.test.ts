@@ -122,9 +122,9 @@ test.each([enLocale, ruLocale])(
       cloudDetails,
     )
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
-    expect(diagram.getByText(guide.detail_password)).toBeTruthy()
-    expect(diagram.getByText(guide.detail_encrypt)).toBeTruthy()
-    expect(diagram.getByText(guide.detail_vault)).toBeTruthy()
+    expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_unlock_app)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_keyring)).toBeTruthy()
     const others = diagram.getByRole('button', { name: guide.another_device })
     await fireEvent.click(others)
     expect(device.getAttribute('aria-expanded')).toBe('false')

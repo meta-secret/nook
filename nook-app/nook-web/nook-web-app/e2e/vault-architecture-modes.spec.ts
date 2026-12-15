@@ -1,3 +1,4 @@
+import { checkSetupDiagram } from './helpers/setup-diagram'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
 import { ru as ruLocale } from '../tests/fixtures/locales'
@@ -461,24 +462,7 @@ test.describe('vault architecture modes', () => {
     const title = start.getByRole('heading', { level: 1 })
     await expect(title).toHaveText('Keys, not accounts')
     const diagram = start.getByRole('figure')
-    const devices = diagram.getByRole('img')
-    await expect(devices).toHaveCount(2)
-    await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
-    await expect(devices.last()).toHaveAccessibleName(
-      'Each device can sync its own encrypted vault copy through your cloud.',
-    )
-    const guide = enLocale.first_run.guide
-    const cloud = diagram.getByRole('button', {
-      name: guide.my_own_cloud + ' ' + guide.cloud_examples,
-    })
-    await expect(cloud).toBeVisible()
-    await expect(cloud).toHaveText(guide.my_own_cloud)
-    await cloud.press('Enter')
-    await expect(diagram.getByText(guide.detail_cloud)).toBeVisible()
-    await diagram.getByRole('radio', { name: guide.s3_brand }).check()
-    await expect(diagram.getByRole('status')).toContainText(guide.detail_sync)
-    await diagram.getByRole('button', { name: guide.detail_close }).click()
-    await expect(cloud).toBeFocused()
+    await checkSetupDiagram(diagram)
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
     await expect(
