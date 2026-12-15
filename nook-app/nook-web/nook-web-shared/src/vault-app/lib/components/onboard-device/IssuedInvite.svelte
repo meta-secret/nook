@@ -75,11 +75,12 @@
   const field = new FormControlFocus<HTMLInputElement>()
   let phrase = $state<HTMLSpanElement>()
 
-  let handoff: HTMLDivElement
+  let handoff = $state<HTMLDivElement>()
 
   onMount(() => {
     if (!scrollOnIssue || issued.driveAccount) return
     const frame = requestAnimationFrame(() => {
+      if (!handoff?.isConnected) return
       const target = handoff.querySelector<HTMLElement>('.qr, .link-actions')
       if (!target) return
       const step = handoff.closest('li')
