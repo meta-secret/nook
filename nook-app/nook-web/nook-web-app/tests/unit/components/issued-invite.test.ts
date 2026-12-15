@@ -97,6 +97,40 @@ describe('issued invitation', () => {
     expect(view.getByTestId('invite-row-link')).toBeTruthy()
   })
 
+  test('native copy restores separators only for the entire private word list', async () => {
+    const { view, props, issued } = receipt('example-invite')
+    const passphrase = 'maple-frost-pebble-river-moon'
+    await view.rerender({
+      ...props,
+      issued: { ...issued, driveAccount: 'recipient@example.test', passphrase },
+    })
+    const list = view.getByTestId('onboard-passphrase-display')
+    const first = list.querySelector('li')
+    const selection = window.getSelection()
+    if (!selection || !first)
+      throw new Error('Missing selectable invitation words')
+    const setData = vi.fn()
+    function copy(contents: Element) {
+      const range = document.createRange()
+      range.selectNodeContents(contents)
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      const event = new Event('copy', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', { value: { setData } })
+      contents.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    try {
+      expect(copy(first)).toBe(false)
+      expect(setData).not.toHaveBeenCalled()
+      expect(copy(list)).toBe(true)
+      expect(setData).toHaveBeenCalledTimes(1)
+      expect(setData).toHaveBeenCalledWith('text/plain', passphrase)
+    } finally {
+      selection.removeAllRanges()
+    }
+  })
+
   test('keeps the link as the first step when no recipient is required', async () => {
     const { view, props, issued } = receipt('example-invite')
     await view.rerender({ ...props, issued: { ...issued, accounts: [] } })
