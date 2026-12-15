@@ -331,8 +331,10 @@ app-owned Nook root folder in My Drive, always named `meta-secret-nook`
 (`NOOK_PROVIDER_ROOT_NAME` in `nook-core`). Inside it, each keyring has a
 folder holding its log in `log` and each vault it filed in a `{store_id}`
 subfolder, independently of vault replication or membership. See
-[the keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount). Writes remain limited to app-created files below
-the root.
+[the keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount).
+Replication writes stay within app-created files below the Nook root.
+Only [private Drive invitations](#private-drive-invitations) write files
+outside that folder.
 
 - **Scopes:** Sign-in and silent refresh request only the non-sensitive
   `drive.file` scope. It opens, creates, and shares the Nook root and
@@ -595,10 +597,13 @@ folder permissions. Store `nook-device-invite.txt` directly in My Drive,
 outside the shared Nook root. Use the existing `drive.file` scope.
 No email delivery or Gmail access is involved.
 
-- **Format.** Keep one replaceable text file per account. Set the Drive
-  app property `nookDeviceInvite` to `1`. Replacing this file does not
-  revoke earlier copies of an invitation. The content is the existing
-  encrypted [enrollment code](keyring-vault-architecture.md#issue-keyring-enrollment-codes).
+- **Format.** Set the Drive app property `nookDeviceInvite` to `1`.
+  Store the encrypted [enrollment code](keyring-vault-architecture.md#issue-keyring-enrollment-codes)
+  as text. Limit the file to 1 MiB.
+- **Replacement.** Keep one current invitation per account. Create a file
+  with a new Drive ID. Verify that it is private before trashing the
+  previous file by its original ID. Never reuse a file ID. Replacing the
+  file does not revoke previously copied codes.
 - **Account filter.** Rust sets `entry_id` to the hexadecimal SHA-256
   digest of the RFC 3339 issuance timestamp, a newline and the trimmed,
   ASCII-lowercased email. Anyone can test guesses against this digest.
@@ -606,14 +611,17 @@ No email delivery or Gmail access is involved.
 - **Protection.** Generate ten independent words for the passphrase.
   Keep it off Drive. Never log the passphrase or code.
 - **Discovery.** Only an explicit Google sign-in or connection action
-  starts a lookup. Require one private file owned by this account.
-  Reject duplicate or shared files. Reject future timestamps or invitations
+  starts a lookup. Check only the newest matching file by creation time,
+  including trashed files. A trashed result means no current invitation.
+  Never reopen an older file. Reject shared files or files owned by
+  another account. Reject future timestamps or invitations
   outside the 24-hour window. End the lookup without polling or scheduling
   authentication during ordinary browsing.
 - **Admission.** Verify the signed-in Google account against the decrypted
   grant. Require passkey protection on the receiving device. After a
-  successful join, trash the matching file. The signed keyring log enforces
-  single use even if a copy survives.
+  successful join, read the newest file again. Trash that file by ID
+  only if its code matches the redeemed code. The signed keyring log
+  enforces single use even if a copy survives.
 - **Compatibility.** Existing provider snapshots, keyring logs and vaults
   need no migration. An account without this file has no private invitation
   to discover.
