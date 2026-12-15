@@ -1,5 +1,8 @@
 //! Enrollment-code key-access payload exports.
 
+mod drive;
+pub use drive::{DriveInvite, DriveInvitePassphrase};
+
 pub use nook_auth2::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,
     EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentInviteVault,
