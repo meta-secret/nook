@@ -283,7 +283,10 @@ test('word PIN requests release their message copies on success and refusal', as
   expect(await extensionWasmRuntime.extensionDeviceProtectionStatus()).toBe(
     DeviceProtectionStatus.WordPin,
   )
-  await expect(extensionWasmRuntime.unlockWordPin('wrong')).rejects.toThrow()
+  const rejected = await extensionWasmRuntime
+    .unlockWordPin('wrong')
+    .catch((failure: unknown) => failure)
+  expect(rejected).toBeInstanceOf(Error)
   expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
     type: ExtensionSessionMessageType.UnlockWordPin,
     payload: { pin: '' },
