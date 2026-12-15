@@ -9,6 +9,7 @@
     testId,
     state = InviteRowState.Pending,
     handoff = false,
+    numbered = true,
     focusOnEntry = false,
     children,
   }: {
@@ -17,6 +18,7 @@
     testId: string
     state?: InviteRowState | { complete: string }
     handoff?: boolean
+    numbered?: boolean
     focusOnEntry?: boolean
     children?: Snippet
   } = $props()
@@ -32,17 +34,20 @@
 <li
   class="invite-row"
   class:handoff
+  class:standalone={!numbered}
   data-testid={testId}
   data-state={typeof state === 'string' ? state : 'complete'}
   aria-labelledby={headingId}
   aria-current={state === InviteRowState.Active ? 'step' : 'false'}
 >
-  <span class="marker" aria-hidden="true">
-    {#if typeof state !== 'string'}<Check
-        size={14}
-        strokeWidth={2.25}
-      />{:else}{step}{/if}
-  </span>
+  {#if numbered}
+    <span class="marker" aria-hidden="true">
+      {#if typeof state !== 'string'}<Check
+          size={14}
+          strokeWidth={2.25}
+        />{:else}{step}{/if}
+    </span>
+  {/if}
   <h3
     bind:this={heading}
     id={headingId}
@@ -71,10 +76,22 @@
     overflow-wrap: anywhere;
     padding-inline-start: var(--invite-inset);
   }
+  .standalone {
+    padding-inline-start: 0;
+  }
+  .standalone > h3 {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--quiet);
+  }
+  .standalone > h3:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   .invite-row:not(:last-child) {
     padding-block-end: 1.25rem;
   }
-  .invite-row:not(:last-child, .handoff)::before {
+  .invite-row:not(:last-child, .handoff, .standalone)::before {
     content: '';
     position: absolute;
     inset-inline-start: calc(var(--marker-size) / 2 - 0.5px);
