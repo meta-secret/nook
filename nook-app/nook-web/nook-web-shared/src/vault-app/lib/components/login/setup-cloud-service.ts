@@ -53,13 +53,11 @@ export class SetupCloudService {
   constructor(private readonly kind: ProviderKind) {}
 
   static syncedBrand(mount: StorageProvider): SetupCloudBrand | false {
-    return (
-      mount.syncCheckpoint?.state === "synced" &&
-      (SETUP_CLOUD_SERVICES.find((option) =>
-        new SetupCloudService(option.kind).matches(mount),
-      )?.brand ??
-        false)
+    if (mount.syncCheckpoint?.state !== "synced") return false;
+    const service = SETUP_CLOUD_SERVICES.find((option) =>
+      new SetupCloudService(option.kind).matches(mount),
     );
+    return service ? service.brand : false;
   }
 
   matches(provider: StorageProvider): boolean {

@@ -117,7 +117,9 @@
     {receiving}
     {connected}
     {detail}
-    onDetail={(mode) => (detail = mode)}
+    onDetail={(mode: SetupDetail) => {
+      detail = mode
+    }}
   />
   <div class="setup-divider" aria-hidden="true"></div>
 </figure>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowRightLeft, Check, ChevronDown, X } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
+  import type { MouseEventHandler } from 'svelte/elements'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -36,10 +37,11 @@
   const expanded = $derived(
     detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
-  let trigger: HTMLButtonElement | undefined
+  type LocationClick = Parameters<MouseEventHandler<HTMLButtonElement>>[0]
+  let trigger: HTMLButtonElement | false = false
   function closeDetails(): void {
     onDetail?.(SetupDetail.Closed)
-    trigger?.focus()
+    if (trigger) trigger.focus()
   }
 
   const labels = {
@@ -88,7 +90,7 @@
       aria-expanded={detail === topic}
       aria-controls={panelId}
       aria-label={caption}
-      onclick={(event) => {
+      onclick={(event: LocationClick) => {
         trigger = event.currentTarget
         onDetail?.(detail === topic ? SetupDetail.Closed : topic)
       }}

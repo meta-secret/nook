@@ -4,7 +4,7 @@
   let visible = $state(false)
 
   function observe(track: HTMLElement) {
-    if (typeof IntersectionObserver === 'undefined') return
+    if (typeof IntersectionObserver !== 'function') return
     let inView = false
     function update() {
       visible = inView && !document.hidden
