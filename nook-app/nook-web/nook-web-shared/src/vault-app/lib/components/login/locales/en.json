@@ -469,7 +469,7 @@
       "manage_vaults": "Manage vaults",
       "my_device": "My device",
       "my_own_cloud": "My own cloud",
-      "cloud_examples": "Google Drive or S3",
+      "cloud_examples": "Google Drive or iCloud",
       "cloud_connected": "My {cloud}",
       "hosted_sync": "Some password managers sync through their own cloud.",
       "nook_sync": "Nook works offline. For sync, you use your own cloud.",

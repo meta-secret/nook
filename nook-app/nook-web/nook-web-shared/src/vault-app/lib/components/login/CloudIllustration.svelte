@@ -15,7 +15,7 @@
     {:else}
       <SetupCloudMark brand={SetupCloudBrand.Drive} />
       <span class="divider"></span>
-      <SetupCloudMark brand={SetupCloudBrand.S3} />
+      <SetupCloudMark brand={SetupCloudBrand.ICloud} />
     {/if}
   </span>
 </span>

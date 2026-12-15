@@ -237,6 +237,16 @@ test.each([
   },
 )
 
+test.each([en, ru])(
+  'a synced S3 bucket replaces the example providers',
+  (locale) => {
+    const { view } = show([s3], 1, locale)
+    const guide = locale.first_run.guide
+    const name = guide.cloud_connected.replace('{cloud}', guide.s3_brand)
+    expect(view.getByRole('group', { name })).toBeTruthy()
+  },
+)
+
 test('a saved but unsynced mount resumes by its own ID before an invitation is offered', async () => {
   const pending = ProviderRowFixture.s3(
     ProviderRowFixture.unscoped('unfinished'),

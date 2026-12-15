@@ -469,7 +469,7 @@
       "manage_vaults": "Управление сейфами",
       "my_device": "Моё устройство",
       "my_own_cloud": "Моё облако",
-      "cloud_examples": "Google Диск или S3",
+      "cloud_examples": "Google Диск или iCloud",
       "cloud_connected": "Мой {cloud}",
       "hosted_sync": "Некоторые менеджеры паролей синхронизируют данные через своё облако.",
       "nook_sync": "Nook работает офлайн. Для синхронизации вы используете своё облако.",

@@ -87,6 +87,8 @@ test.each([enLocale, ruLocale])(
     const { view, onCreate, onConnectStorage } = welcome(locale)
     const diagram = within(view.getByRole('figure'))
     const guide = locale.first_run.guide
+    expect(guide.cloud_examples).toContain(locale.provider_picker.icloud)
+    expect(guide.cloud_examples).not.toContain(guide.s3_brand)
     const name = guide.my_own_cloud + ' ' + guide.cloud_examples
     const cloud = diagram.getByRole('group', { name })
     expect(diagram.queryByRole('button', { name })).toBeFalsy()
