@@ -29,6 +29,7 @@ import {
   apply_google_drive_sign_in,
   apply_icloud_sign_in,
   bind_icloud_share,
+  decrypt_drive_enrollment_payload,
   decrypt_enrollment_payload,
   remove_drive_invite,
   draft_storage_args,
@@ -636,21 +637,27 @@ export class PasswordEnrollmentActions {
       if (!current()) return;
       let payload: ReturnType<typeof decrypt_enrollment_payload>;
       try {
-        payload = decrypt_enrollment_payload(code, password);
+        const decrypt = invitation
+          ? decrypt_drive_enrollment_payload
+          : decrypt_enrollment_payload;
+        payload = decrypt(code, password);
       } catch (failure) {
-        fail(OperationFailure.caught(failure));
+        const rejected = OperationFailure.caught(failure);
+        if (!invitation) {
+          fail(rejected);
+          return;
+        }
+        if (failure_ends_invite(rejected.failure)) {
+          state.prefillEnrollmentCode = "";
+          state.errorMsg = state.t(
+            rejected.report(I18N_KEYS.LoginEmailInviteFailed).messageKey,
+          );
+          return;
+        }
+        state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteFailed);
         return;
       }
       try {
-        if (invitation) {
-          try {
-            payload.validate_drive_invite();
-          } catch {
-            state.prefillEnrollmentCode = "";
-            state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteFailed);
-            return;
-          }
-        }
         const enrollmentProviders = payload.providers;
         try {
           const entryId = payload.entryId.trim();

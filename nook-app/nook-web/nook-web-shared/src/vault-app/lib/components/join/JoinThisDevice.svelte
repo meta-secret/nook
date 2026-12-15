@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
-  import { Input } from '$lib/components/ui/input'
+  import { Input, InputOwnership } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { PaintOpportunity } from '$lib/runtime/paint-opportunity'
   import ReceiverConnectionStatus from './ReceiverConnectionStatus.svelte'
@@ -51,6 +51,7 @@
 
   let linkInput = $state('')
   let passphrase = $state('')
+  let hasDriveWords = $state(false)
   let cloudRegion = $state<HTMLElement>()
   let offerProtection = $state(false)
   let alreadyConfigured = $state(untrack(() => vault.deviceProtectionReady))
@@ -72,6 +73,7 @@
         vault.deviceProtectionLockedStatus !== DeviceProtectionStatus.Passkey),
   )
   const incompatibleProtection = $derived(invitation && pinProtected)
+  const phraseEntered = $derived(invitation ? hasDriveWords : Boolean(passphrase.trim()))
   const heading = $derived(
     invitation
       ? I18N_KEYS.LoginEmailInviteTitle
@@ -113,7 +115,23 @@
     })
   })
 
+  // Drive words stay in the masked control until submission. Only Rust
+  // interprets their separators, including those on older invitations.
+  function clearOnDetach(field: HTMLInputElement): () => void {
+    return () => {
+      field.value = ''
+      hasDriveWords = false
+    }
+  }
+
+  function clearDriveWords(): void {
+    const field = phraseInput.ref
+    if (invitation && field) field.value = ''
+    hasDriveWords = false
+  }
+
   function releaseCredentials(): void {
+    clearDriveWords()
     passphrase = ''
     keyEntries = []
   }
@@ -160,7 +178,8 @@
       }
       return
     }
-    if (!vault.deviceProtectionReady || !passphrase.trim()) return
+    if (!vault.deviceProtectionReady || !phraseEntered) return
+    const selectedInvitation = invitation
     const epoch = vault.sessionEpoch
     const revision = vault.enrollmentJoinRevision
     const current = () =>
@@ -168,19 +187,22 @@
       vault.sessionEpoch === epoch &&
       vault.enrollmentJoinRevision === revision &&
       vault.deviceProtectionReady &&
+      invitation === selectedInvitation &&
       joinCode === envelope
     localError = ''
     opening = true
     try {
       await PaintOpportunity.next()
       if (!current()) {
-        passphrase = ''
+        releaseCredentials()
         return
       }
       if (invitation) {
+        const field = phraseInput.ref
+        if (!field || !hasDriveWords) return
         const submission: EnrollmentCodeUnlock = {
           code: envelope,
-          password: passphrase,
+          password: field.value,
           keys: [],
         }
         releaseCredentials()
@@ -253,6 +275,10 @@
     onBack?.()
   }
 </script>
+
+<svelte:document onvisibilitychange={() => {
+  if (document.hidden && invitation) clearDriveWords()
+}} />
 
 {#snippet back()}
   <SetupDockBack
@@ -380,7 +406,11 @@
             {vault.t(heading)}
           </h2>
           {#if direct}
-            <p>{vault.t(invitation ? I18N_KEYS.LoginEmailInviteHint : I18N_KEYS.JoinPassphraseHint)}</p>
+            {#if invitation}
+              <p id="drive-words-hint">{vault.t(I18N_KEYS.LoginEmailInviteHint)}</p>
+            {:else}
+              <p>{vault.t(I18N_KEYS.JoinPassphraseHint)}</p>
+            {/if}
             {#if alreadyConfigured}
               <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
             {/if}
@@ -393,19 +423,39 @@
             <Label variant="plain" for="join-passphrase-input"
               >{vault.t(invitation ? I18N_KEYS.LoginEmailInvitePassphrase : I18N_KEYS.JoinPassphraseLabel)}</Label
             >
-            <Input
-              variant="setup"
-              id="join-passphrase-input"
-              type="password"
-              bind:value={passphrase}
-              {@attach phraseInput.attach}
-              readonly={opening}
-              aria-invalid={Boolean(localError)}
-              {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
-              oninput={() => (localError = '')}
-              autocomplete="one-time-code"
-              data-testid="enrollment-password-input"
-            />
+            {#if invitation}
+              <Input
+                variant="setup"
+                id="join-passphrase-input"
+                type="password"
+                ownership={InputOwnership.DOM}
+                {@attach phraseInput.attach}
+                {@attach clearOnDetach}
+                readonly={opening}
+                aria-describedby="drive-words-hint"
+                oninput={(event) => (hasDriveWords = Boolean(event.currentTarget.value.trim()))}
+                autocomplete="one-time-code"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck={false}
+                enterkeyhint="done"
+                data-testid="enrollment-password-input"
+              />
+            {:else}
+              <Input
+                variant="setup"
+                id="join-passphrase-input"
+                type="password"
+                bind:value={passphrase}
+                {@attach phraseInput.attach}
+                readonly={opening}
+                aria-invalid={Boolean(localError)}
+                {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
+                oninput={() => (localError = '')}
+                autocomplete="one-time-code"
+                data-testid="enrollment-password-input"
+              />
+            {/if}
           {:else}
             <Label variant="plain" for="join-link-input"
               >{vault.t(I18N_KEYS.JoinLinkLabel)}</Label
@@ -434,7 +484,7 @@
             type="submit"
             disabled={busy ||
               !joinCode ||
-              (direct && valid && !passphrase.trim())}
+              (direct && valid && !phraseEntered)}
             data-testid="submit-enrollment-code-btn"
           >
             {vault.t(submitLabel)}
