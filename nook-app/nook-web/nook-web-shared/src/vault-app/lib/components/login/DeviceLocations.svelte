@@ -151,12 +151,6 @@
   </span>
 {/snippet}
 
-{#if welcome}
-  <p class="sync-note">
-    {#if !offline}{vault.t(I18N_KEYS.FirstRunLocalFirstOptionalSync)}{/if}
-  </p>
-{/if}
-
 <div
   class="locations"
   class:welcome
@@ -169,7 +163,7 @@
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
-      {:else if (welcome || detail === SetupDetail.Cloud) && !offline}
+      {:else if detail === SetupDetail.Cloud && !offline}
         <span class="transfer"><LockKeyhole size={14} /></span>
       {/if}
     </span>
@@ -213,19 +207,6 @@
 {/if}
 
 <style>
-  .sync-note {
-    margin-top: clamp(1rem, 3vw, 1.5rem);
-    min-height: 1lh;
-    text-align: center;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    line-height: 1.4;
-    color: var(--setup-quiet);
-  }
-  .locations.welcome {
-    margin-top: 0;
-    padding-block: 6px clamp(1.25rem, 4vw, 1.75rem);
-  }
   .locations.expanded {
     padding-bottom: 14px;
   }
@@ -310,6 +291,13 @@
       var(--recess) 24%,
       transparent
     );
+  }
+  .locations.welcome {
+    --cloud-size: min(72px, calc(24 * var(--dot-pitch)));
+    margin-top: clamp(1.25rem, 4vw, 1.875rem);
+  }
+  .locations.welcome:not(.expanded) {
+    padding-bottom: clamp(1.75rem, 5vw, 2.625rem);
   }
   .locations.receiving {
     grid-template-columns: var(--receiver-columns);
