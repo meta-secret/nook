@@ -10,6 +10,7 @@
     vault,
     stage,
     fromInvite = false,
+    driveInvite = false,
     joinStep = false,
     pending = false,
     navigation,
@@ -19,6 +20,7 @@
     vault: VaultState
     stage: ReceiverStage
     fromInvite?: boolean
+    driveInvite?: boolean
     /** The join's sub-step, shown as a labelled track with the back control. */
     joinStep?: ReceiverJoinStep | false
     pending?: boolean
@@ -38,10 +40,10 @@
     ),
   ])
   const joinLabels = $derived([
-    vault.t(I18N_KEYS.ReceiverStepLink),
+    vault.t(driveInvite ? I18N_KEYS.ReceiverStepCloud : I18N_KEYS.ReceiverStepLink),
     vault.t(I18N_KEYS.ReceiverStepProtect),
     vault.t(I18N_KEYS.ReceiverStepPassphrase),
-    vault.t(I18N_KEYS.ReceiverStepCloud),
+    ...(driveInvite ? [] : [vault.t(I18N_KEYS.ReceiverStepCloud)]),
     vault.t(I18N_KEYS.ReceiverStepSync),
   ])
 </script>

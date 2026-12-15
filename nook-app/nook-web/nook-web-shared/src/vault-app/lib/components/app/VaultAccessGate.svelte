@@ -201,6 +201,7 @@
   }
 
   onDestroy(() => {
+    vault.clearPendingDriveInvite()
     if (vault.isAuthenticated) {
       vault.keyringTransitionPending = false
       vault.keyringPage = WorkspaceSection.Keyrings

@@ -10,6 +10,7 @@ import type { JoinRequest, VaultMember } from "$lib/nook";
 import {
   DeviceProtectionStatus,
   JoinEnrollmentState,
+  type GoogleDriveAccess,
   type NookVaultManager,
   type OAuthFilePreset,
 } from "$app-wasm";
@@ -44,6 +45,11 @@ export type ReceivedVaultAccess = {
   readonly source: ReceiverAccessSource;
   readonly keyringId: string;
   readonly cloud: ProviderKind;
+};
+
+type PendingDriveInvite = {
+  readonly code: string;
+  readonly drive: GoogleDriveAccess;
 };
 
 export class VaultSessionState {
@@ -105,7 +111,23 @@ export class VaultSessionState {
   guidedKeyringInvite = $state.raw<GuidedKeyringInvite | false>(false);
   guidedKeyringJoin = $state.raw<GuidedKeyringJoin | false>(false);
   receivedVaultAccess = $state.raw<ReceivedVaultAccess | false>(false);
-  prefillEnrollmentCode = $state("");
+  /** Only for this envelope, across the invited device's passkey ceremony. */
+  pendingDriveInvite = $state.raw<PendingDriveInvite | false>(false);
+  clearPendingDriveInvite(): void {
+    if (!this.pendingDriveInvite) return;
+    this.pendingDriveInvite = false;
+    this.prefillEnrollmentCode = "";
+    this.enrollmentFromUrlPending = false;
+  }
+  private enrollmentCodeDraft = $state("");
+  get prefillEnrollmentCode(): string {
+    return this.enrollmentCodeDraft;
+  }
+  set prefillEnrollmentCode(code: string) {
+    if (this.pendingDriveInvite && this.pendingDriveInvite.code !== code)
+      this.pendingDriveInvite = false;
+    this.enrollmentCodeDraft = code;
+  }
   enrollmentFromUrlPending = $state(false);
   loginEnrollmentCode = $state("");
 }

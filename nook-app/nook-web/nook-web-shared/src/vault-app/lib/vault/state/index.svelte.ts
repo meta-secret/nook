@@ -127,6 +127,8 @@ const sessionKeys = [
   "guidedKeyringInvite",
   "enrollmentJoinRevision",
   "enrollmentIssueRevision",
+  "pendingDriveInvite",
+  "clearPendingDriveInvite",
   "prefillEnrollmentCode",
   "enrollmentFromUrlPending",
   "loginEnrollmentCode",
@@ -278,6 +280,8 @@ class VaultStateSlicesImplementation {
   declare receivedVaultAccess: VaultSessionState["receivedVaultAccess"];
   declare issuedEnrollment: VaultSessionState["issuedEnrollment"];
   declare readonly enrollmentCode: VaultSessionState["enrollmentCode"];
+  declare clearPendingDriveInvite: VaultSessionState["clearPendingDriveInvite"];
+  declare pendingDriveInvite: VaultSessionState["pendingDriveInvite"];
   declare prefillEnrollmentCode: VaultSessionState["prefillEnrollmentCode"];
   declare enrollmentFromUrlPending: VaultSessionState["enrollmentFromUrlPending"];
   declare loginEnrollmentCode: VaultSessionState["loginEnrollmentCode"];

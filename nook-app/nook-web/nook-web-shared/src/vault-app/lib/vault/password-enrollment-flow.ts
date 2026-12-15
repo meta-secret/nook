@@ -29,6 +29,7 @@ import {
   apply_icloud_sign_in,
   bind_icloud_share,
   decrypt_enrollment_payload,
+  remove_drive_invite,
   draft_storage_args,
   github_draft_with_token,
   provider_storage_mode,
@@ -611,6 +612,10 @@ export class PasswordEnrollmentActions {
       state.sessionEpoch === sessionEpoch &&
       state.enrollmentJoinRevision === revision &&
       state.deviceProtectionReady;
+    const invitation =
+      state.pendingDriveInvite && state.pendingDriveInvite.code === code
+        ? state.pendingDriveInvite
+        : false;
     const attempt = new InviteJoinDiagnostics();
     const fail = (failure: OperationFailure): void => {
       state.errorMsg = state.t(attempt.record(failure));
@@ -628,6 +633,15 @@ export class PasswordEnrollmentActions {
         return;
       }
       try {
+        if (invitation) {
+          try {
+            payload.validate_drive_invite();
+          } catch {
+            state.prefillEnrollmentCode = "";
+            state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteFailed);
+            return;
+          }
+        }
         const enrollmentProviders = payload.providers;
         try {
           const entryId = payload.entryId.trim();
@@ -671,11 +685,12 @@ export class PasswordEnrollmentActions {
             return;
           }
           attempt.step = { kind: "providerGrant" };
+          const grant = invitation ? invitation.drive : drive;
           const accessRequest: InviteAccess = {
             attempt,
             plan,
             current,
-            ...(drive ? { drive } : {}),
+            ...(grant ? { drive: grant } : {}),
           };
           const storageArgs = await this.inviteStorageArgs(accessRequest);
           if (!current()) return;
@@ -782,6 +797,19 @@ export class PasswordEnrollmentActions {
             await state.keyringControl.followInviteJoin(keyringLabel);
           if (current() && followed.isErr()) {
             fail(followed.error);
+          }
+          // Only a confirmed, saved join consumes a discovered invitation.
+          // A cleanup error must never trigger another enrollment.
+          if (invitation && current()) {
+            try {
+              await remove_drive_invite(
+                invitation.drive.authorization.accessToken,
+                code,
+              );
+            } catch {
+              if (current() && followed.isOk())
+                state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteCleanupFailed);
+            }
           }
         } finally {
           for (const enrollmentProvider of enrollmentProviders)
