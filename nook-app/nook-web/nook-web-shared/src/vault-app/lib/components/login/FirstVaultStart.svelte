@@ -79,10 +79,7 @@
       vault.openSection(WorkspaceSection.Setup)
     }
     vault.firstRunExtension = FirstRunExtensionStage.Offered
-    if (
-      vault.deviceProtectionReady &&
-      new GuidedSetupCatalog(vault).provisional
-    ) {
+    if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
       vault.firstRun = FirstRunStage.Storage
       return
     }
@@ -108,11 +105,7 @@
   />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
-    <DeviceSetupArchitecture
-      welcome
-      {vault}
-      {...utilities ? { utilities } : {}}
-    />
+    <DeviceSetupArchitecture {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
       <Button
         variant="plain"
@@ -156,7 +149,7 @@
   .welcome {
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
-    padding-block: clamp(0.5rem, 3vh, 2rem) 1.5rem;
+    padding-bottom: 2rem;
   }
   .paths {
     display: grid;
@@ -164,7 +157,7 @@
     grid-auto-rows: 1fr;
     gap: 0.75rem;
     width: min(100%, var(--setup-max-width));
-    margin-inline: auto;
+    margin: var(--setup-row-gap) auto 0;
   }
   .paths :global(button) {
     display: grid;
@@ -174,19 +167,11 @@
     gap: 0.25rem 0.5rem;
     min-height: 44px;
     padding: 1rem;
-    border: 1px solid color-mix(in srgb, var(--setup-ink) 42%, transparent);
-    background: var(--setup-canvas);
+    border: 1px solid var(--input);
+    background: var(--setup-action);
     color: var(--setup-ink);
     text-align: start;
     line-height: 1.35;
-  }
-  .paths :global(button:first-child) {
-    border-color: var(--setup-signal);
-    background: var(--setup-signal);
-    color: var(--primary-foreground);
-  }
-  :global(.paths button:first-child) span {
-    color: inherit;
   }
   .paths strong {
     font-size: 1rem;
@@ -195,15 +180,13 @@
   .paths span {
     grid-column: 1;
     color: var(--setup-quiet);
-    font-size: 0.875rem;
-    text-wrap: pretty;
+    font-size: 0.8125rem;
   }
   .paths :global(svg) {
     grid-area: 1 / 2 / span 2;
   }
   .paths :global(button:hover) {
     border-color: var(--setup-ink);
-    box-shadow: 0 0 0 1px var(--setup-ink);
   }
   .paths :global(button:focus-visible) {
     outline: 2px solid var(--ring);
@@ -213,14 +196,7 @@
     opacity: 0.55;
   }
   @media (max-width: 540px) {
-    .welcome {
-      padding-block: 0 1rem;
-    }
-    .paths :global(button) {
-      padding: 0.75rem 1rem;
-    }
     .paths {
-      grid-auto-rows: auto;
       grid-template-columns: 1fr;
       gap: 0.5rem;
     }

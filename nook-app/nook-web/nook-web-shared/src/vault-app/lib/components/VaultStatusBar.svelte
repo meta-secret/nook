@@ -205,17 +205,6 @@
   })
 
   const showRefresh = $derived(Boolean(onRefresh && isAuthenticatedVault))
-  const brandOnly = $derived(
-    isQuiet &&
-      label === 'Nook' &&
-      !versionLabel &&
-      !showSyncStatus &&
-      !showStorageIcon &&
-      !showRefresh &&
-      !errorMsg &&
-      !successMsg &&
-      !reserveSuccessRow,
-  )
 </script>
 
 <svelte:document bind:visibilityState />
@@ -223,7 +212,6 @@
 <div
   class="border-t border-border px-1 py-2.5 font-mono"
   class:quiet-vault-status={isQuiet}
-  class:brand-only-status={brandOnly}
   data-testid="vault-status-bar"
 >
   <div class="flex flex-col gap-2">

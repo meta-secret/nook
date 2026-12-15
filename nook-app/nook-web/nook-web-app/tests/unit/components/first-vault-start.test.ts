@@ -44,11 +44,6 @@ test.each([enLocale, ruLocale])(
     const guide = locale.first_run.guide
     const diagram = within(dataPath)
     expect(
-      diagram.getByRole('heading', { name: labels.welcome_title, level: 1 }),
-    ).toBeTruthy()
-    expect(diagram.getByText(labels.welcome_summary)).toBeTruthy()
-    expect(diagram.getByText(labels.optional_sync)).toBeTruthy()
-    expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
     ).toBeTruthy()
     expect(diagram.getByRole('img', { name: guide.device_series })).toBeTruthy()

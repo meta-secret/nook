@@ -1358,8 +1358,6 @@ export const I18N_KEYS = {
   FirstRunLocalFirstOptionalSync: 'first_run.local_first.optional_sync',
   FirstRunLocalFirstStorage: 'first_run.local_first.storage',
   FirstRunLocalFirstVault: 'first_run.local_first.vault',
-  FirstRunLocalFirstWelcomeSummary: 'first_run.local_first.welcome_summary',
-  FirstRunLocalFirstWelcomeTitle: 'first_run.local_first.welcome_title',
   FirstRunLocalNameVisibility: 'first_run.local_name_visibility',
   FirstRunNameBody: 'first_run.name_body',
   FirstRunNameCreate: 'first_run.name_create',
