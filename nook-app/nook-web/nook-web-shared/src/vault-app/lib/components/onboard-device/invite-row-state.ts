@@ -9,3 +9,9 @@ export enum CopiedInviteField {
   Phrase = "phrase",
   None = "none",
 }
+
+export enum DriveInviteMode {
+  Private = "private",
+  Manual = "manual",
+  Share = "share",
+}

@@ -33,7 +33,7 @@
     QrCode,
     RefreshCw,
   } from '@lucide/svelte'
-  import { InviteRowState } from './onboard-device/invite-row-state'
+  import { DriveInviteMode, InviteRowState } from './onboard-device/invite-row-state'
   import DriveInviteOptions from './onboard-device/DriveInviteOptions.svelte'
   import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
@@ -43,6 +43,7 @@
   import {
     localizeProviderLabel,
     localizedProviderStorageDetail,
+    type GoogleDriveProvider,
     type StorageProvider,
   } from '$lib/auth/providers'
   import {
@@ -156,14 +157,16 @@
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
-  const driveMounts = $derived(compatibleMounts.filter(({ provider }) =>
-    provider.type === 'oauth-file' && provider.preset === 'google-drive',
+  type DriveMount = StorageProvider & { provider: GoogleDriveProvider }
+  const driveMounts = $derived(compatibleMounts.filter(
+    (mount): mount is DriveMount =>
+      mount.provider.type === 'oauth-file' && mount.provider.preset === 'google-drive',
   ))
-  let sharing = $state<boolean>()
+  let mode = $state<DriveInviteMode>(DriveInviteMode.Private)
   let passphrase = $state(untrack(() => driveMounts.length ? '' : suggestPassphrase()))
 
-  function chooseLink(share: boolean) {
-    sharing = share
+  function chooseLink(choice: DriveInviteMode) {
+    mode = choice
     passphrase = suggestPassphrase()
     localError = ''
   }
@@ -182,7 +185,7 @@
     }
   }
 
-  const availableMounts = $derived(sharing ? driveMounts : compatibleMounts)
+  const availableMounts = $derived(mode === DriveInviteMode.Share ? driveMounts : compatibleMounts)
   const invitedMounts = $derived(
     availableMounts.filter((provider) => !excludedIds.includes(provider.id)),
   )
@@ -340,7 +343,7 @@
     editingPhrase = false
     generationFailed = false
     if (driveMounts.length) excludedIds = []
-    sharing = undefined
+    mode = DriveInviteMode.Private
     passphrase = driveMounts.length ? '' : suggestPassphrase()
     joiners = {}
     settingsOpen = false
@@ -509,7 +512,7 @@
       onNewInvite={newInvite}
     />
   {:else}
-    {#if driveMounts.length && sharing === undefined}
+    {#if driveMounts.length && mode === DriveInviteMode.Private}
       <DriveInviteOptions
         {vault}
         {driveMounts}
@@ -650,7 +653,7 @@
                     shareTitle={providerLabel(provider)}
                     guided
                     selectable
-                    shareDrive={sharing === true}
+                    shareDrive={mode === DriveInviteMode.Share}
                     bind:selection={
                       () => joinerOf(provider.id),
                       (picked: SharedJoinerSelection) => {

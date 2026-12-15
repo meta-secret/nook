@@ -136,7 +136,7 @@ export class KeyringEnrollmentIssue {
     // keyring log, or wasm-bindgen's borrow detector trips.
     let choices: readonly InviteProviderChoice[] =
       "providers" in request ? request.providers : [];
-    let drive: DriveAccount | undefined;
+    let drive: DriveAccount | false = false;
     const epoch = state.sessionEpoch;
     const scope = state.guidedKeyringInvite;
     const revision = ++state.enrollmentIssueRevision;
@@ -190,7 +190,9 @@ export class KeyringEnrollmentIssue {
           mount.provider.preset !== "google-drive"
         )
           return storageErr(
-            new EnrollmentIssueFailure(EnrollmentIssueRejection.ProviderNotMount),
+            new EnrollmentIssueFailure(
+              EnrollmentIssueRejection.ProviderNotMount,
+            ),
           );
         const access = await authorizedAccountsClient.access(mount.provider);
         if (access.isErr()) return storageErr(access.error);
@@ -199,17 +201,21 @@ export class KeyringEnrollmentIssue {
           !access.value.accountHint
         )
           return storageErr(
-            new EnrollmentIssueFailure(EnrollmentIssueRejection.SharedIdentityRequired),
+            new EnrollmentIssueFailure(
+              EnrollmentIssueRejection.SharedIdentityRequired,
+            ),
           );
         drive = {
           accessToken: access.value.accessToken,
           email: access.value.accountHint,
         };
-        choices = [{
-          kind: InviteProviderChoiceKind.Shared,
-          providerId: mount.id,
-          joiner: SharedJoinerSelections.selected(drive.email),
-        }];
+        choices = [
+          {
+            kind: InviteProviderChoiceKind.Shared,
+            providerId: mount.id,
+            joiner: SharedJoinerSelections.selected(drive.email),
+          },
+        ];
       } else if (!enrollmentPassphraseReady(request.passphrase)) {
         return storageErr(
           new EnrollmentIssueFailure(
@@ -289,7 +295,10 @@ export class KeyringEnrollmentIssue {
       }
       // The code carries a one-time invite and the keyring's vault DEKs,
       // so its holder joins without a member approving it.
-      const target: Omit<Parameters<typeof state.keyringControl.issueInvite>[0], "passphrase"> = {
+      const target: Omit<
+        Parameters<typeof state.keyringControl.issueInvite>[0],
+        "passphrase"
+      > = {
         ...(scope
           ? {
               guided: {
@@ -307,21 +316,29 @@ export class KeyringEnrollmentIssue {
       try {
         if ("passphrase" in request) {
           passphrase = request.passphrase.trim();
-          const invite: Parameters<typeof state.keyringControl.issueInvite>[0] = { ...target, passphrase };
+          const invite: Parameters<typeof state.keyringControl.issueInvite>[0] =
+            { ...target, passphrase };
           const issued = await state.keyringControl.issueInvite(invite);
           if (issued.isErr()) return storageErr(issued.error);
           code = issued.value;
         } else {
           if (!drive) return storageErr(expired());
-          const invite: Parameters<typeof state.keyringControl.issueDriveInvite>[0] = {
+          const invite: Parameters<
+            typeof state.keyringControl.issueDriveInvite
+          >[0] = {
             ...target,
             accessToken: drive.accessToken,
             current: () => {
               const selected = state.keyringControl.snapshot;
-              return current() && selected !== false &&
+              return (
+                current() &&
+                selected !== false &&
                 selected.keyringId === keyring.keyringId &&
                 selected.standing === "member" &&
-                state.keyringControl.mounts.some((mount) => mount.id === request.providerId);
+                state.keyringControl.mounts.some(
+                  (mount) => mount.id === request.providerId,
+                )
+              );
             },
           };
           const issued = await state.keyringControl.issueDriveInvite(invite);

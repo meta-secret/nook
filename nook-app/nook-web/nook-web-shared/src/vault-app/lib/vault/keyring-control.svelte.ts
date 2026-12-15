@@ -551,7 +551,9 @@ export class KeyringControlModel {
       guided,
       issue: async (manager) => {
         if (!current())
-          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+          throw new VaultStorageFailure(
+            VaultStorageFailureKind.GenerationChanged,
+          );
         return manager.issue_drive_invite(input, accessToken);
       },
     };

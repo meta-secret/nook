@@ -74,9 +74,9 @@ device invite; the guided invite can also add the account it is about to invite.
   let busy = $state(false)
   let actionError = $state('')
   let addingAccount = $state(false)
-  let pending = $state<AuthorizedAccount>()
+  let pending = $state<AuthorizedAccount | false>(false)
   let reviewing = $state(false)
-  const reviewEmail = $derived(reviewing ? newEmail.trim() : pending?.email)
+  const reviewEmail = $derived(reviewing ? newEmail.trim() : (pending && pending.email))
   const warning = $derived.by(() => {
     if (!reviewEmail) return ''
     const request: Parameters<typeof vault.t>[0] = {
@@ -111,7 +111,7 @@ device invite; the guided invite can also add the account it is about to invite.
     if (disabled || busy) return
     if (pending) {
       pick(pending)
-      pending = undefined
+      pending = false
     } else if (reviewing && shareDrive && recipient(newEmail) === 'other') {
       reviewing = false
       void addAccount()
@@ -121,7 +121,7 @@ device invite; the guided invite can also add the account it is about to invite.
 
   async function openAdd(): Promise<void> {
     selection = SharedJoinerSelections.NONE
-    pending = undefined
+    pending = false
     addingAccount = true
     await tick()
     emailInput.focus()
@@ -226,7 +226,7 @@ device invite; the guided invite can also add the account it is about to invite.
   }
 
   async function load() {
-    pending = undefined
+    pending = false
     closeAdd()
     const revision = ++loadRevision
     const target = targetKey
@@ -428,7 +428,7 @@ device invite; the guided invite can also add the account it is about to invite.
               <DeviceChoiceRow
                 class={['account-row', { blocked: !allowed }]}
                 name="{fieldId}-account"
-                checked={allowed && (pending?.email === account.email ||
+                checked={allowed && ((pending && pending.email) === account.email ||
                   (selection.kind === SharedJoinerSelectionKind.Selected &&
                     selection.email === account.email))}
                 disabled={!allowed || disabled || busy || addingAccount}
@@ -543,7 +543,7 @@ device invite; the guided invite can also add the account it is about to invite.
               </Button>
               <Button type="button" variant="setup-secondary" disabled={busy || disabled}
                 data-testid="drive-share-cancel" onclick={() => {
-                  pending = undefined
+                  pending = false
                   reviewing = false
                 }}>
                 {vault.t(I18N_KEYS.CommonCancel)}

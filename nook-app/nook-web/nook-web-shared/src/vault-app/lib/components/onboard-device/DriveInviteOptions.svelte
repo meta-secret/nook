@@ -1,7 +1,9 @@
 <script lang="ts">
   import { KeyRound, UserPlus } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import type { StorageProvider } from '$lib/auth/providers'
+  import { GoogleAccountHint } from '$lib/auth/google/oauth'
+  import type { GoogleDriveProvider } from '$lib/auth/providers'
+  import { DriveInviteMode } from './invite-row-state'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -15,12 +17,12 @@
     chooseLink,
   }: {
     vault: VaultState
-    driveMounts: StorageProvider[]
+    driveMounts: { id: string; provider: GoogleDriveProvider }[]
     disabled: boolean
     isGenerating: boolean
     localError: string
     issueDrive: (id: string) => Promise<void>
-    chooseLink: (share: boolean) => void
+    chooseLink: (choice: DriveInviteMode) => void
   } = $props()
 </script>
 
@@ -30,24 +32,23 @@
     {vault.t(I18N_KEYS.AddDeviceDriveReplacement)}
   </p>
   {#each driveMounts as { id, provider } (id)}
-    {#if provider.type === 'oauth-file' && provider.preset === 'google-drive'}
-      {#if provider.account.state === 'email'}
-        <div class="grid gap-2">
-          <strong class="break-all text-sm">{provider.account.email}</strong>
-          <Button
-            type="button"
-            class="device-setup-primary min-h-11"
-            data-testid="drive-add-my-device"
-            {disabled}
-            onclick={() => issueDrive(id)}
-          >
-            <KeyRound size={16} aria-hidden="true" />
-            {vault.t(I18N_KEYS.AddDeviceMyDevice)}
-          </Button>
-        </div>
-      {:else}
-        <p role="status">{vault.t(I18N_KEYS.AuthorizedAccountsSignInRequired)}</p>
-      {/if}
+    {@const email = GoogleAccountHint.of(provider.account)}
+    {#if email}
+      <div class="grid gap-2">
+        <strong class="break-all text-sm">{email}</strong>
+        <Button
+          type="button"
+          class="device-setup-primary min-h-11"
+          data-testid="drive-add-my-device"
+          {disabled}
+          onclick={() => issueDrive(id)}
+        >
+          <KeyRound size={16} aria-hidden="true" />
+          {vault.t(I18N_KEYS.AddDeviceMyDevice)}
+        </Button>
+      </div>
+    {:else}
+      <p role="status">{vault.t(I18N_KEYS.AuthorizedAccountsSignInRequired)}</p>
     {/if}
   {/each}
   {#if isGenerating}
@@ -65,7 +66,7 @@
       class="inline-flex min-h-11 items-center gap-2"
       data-testid="drive-share-person"
       {disabled}
-      onclick={() => chooseLink(true)}
+      onclick={() => chooseLink(DriveInviteMode.Share)}
     >
       <UserPlus size={16} aria-hidden="true" />
       {vault.t(I18N_KEYS.AddDeviceSharePerson)}
@@ -76,7 +77,7 @@
       class="min-h-11"
       data-testid="drive-other-ways"
       {disabled}
-      onclick={() => chooseLink(false)}
+      onclick={() => chooseLink(DriveInviteMode.Manual)}
     >
       {vault.t(I18N_KEYS.AddDeviceOtherWays)}
     </Button>
