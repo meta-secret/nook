@@ -108,7 +108,7 @@ describe('device protection actions', () => {
     const manager = new NookVaultManager()
     state.openManager(manager)
     const unlock = vi.spyOn(manager, 'unlock_device_protection_with_word_pin')
-      .mockResolvedValue(undefined)
+      .mockResolvedValue()
     const request: WordPinRequest = {
       operation: WordPinOperation.Unlock,
       pin: 'test input',

@@ -22,16 +22,16 @@
   } = $props()
 
   const field = $props.id()
-  let setup = $state.raw<NookWordPinSetup | undefined>(undefined)
+  let setup = $state.raw<NookWordPinSetup | false>(false)
   let revealing = $state(true)
   let active = true
-  let input: HTMLInputElement | undefined
+  let input: HTMLInputElement | false = false
   const enrolling = $derived(operation === WordPinOperation.Enroll)
 
   function clear(): void {
     if (input) input.value = ''
-    setup?.free()
-    setup = undefined
+    if (setup) setup.free()
+    setup = false
   }
 
   function cancel(): void {
@@ -78,7 +78,7 @@
     node.focus()
     return () => {
       node.value = ''
-      input = undefined
+      if (input === node) input = false
     }
   }
 
@@ -90,13 +90,13 @@
     if (operation === WordPinOperation.Enroll) {
       if (!setup) return
       const request: WordPinRequest = { operation, setup, pin, initializeSession }
-      setup = undefined
+      setup = false
       await onSubmit(request)
       if (active) onCancel()
     } else {
       const request: WordPinRequest = { operation, pin, initializeSession }
       await onSubmit(request)
-      input?.focus()
+      if (input) input.focus()
     }
   }
 </script>

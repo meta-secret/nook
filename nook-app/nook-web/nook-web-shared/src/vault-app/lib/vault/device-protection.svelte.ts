@@ -460,9 +460,10 @@ export class DeviceProtectionActions {
 
   async authorizeWordPin(request: WordPinRequest): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
-    let pending = request.operation === WordPinOperation.Enroll ? request.setup : undefined;
+    let pending: NookWordPinSetup | false =
+      request.operation === WordPinOperation.Enroll ? request.setup : false;
     if (!state.hasManager || state.isVerifying) {
-      pending?.free();
+      if (pending) pending.free();
       return DeviceProtectionActionOutcome.Incomplete;
     }
     state.isVerifying = true;
@@ -480,7 +481,7 @@ export class DeviceProtectionActions {
         try {
           if (request.operation === WordPinOperation.Enroll) {
             // wasm-bindgen consumes the setup handle, including on mismatch.
-            pending = undefined;
+            pending = false;
             await manager.value.setup_device_protection_with_word_pin(
               request.setup,
               request.pin,
@@ -506,7 +507,7 @@ export class DeviceProtectionActions {
     } catch {
       // Never propagate or serialize native failures from secret entry.
     } finally {
-      pending?.free();
+      if (pending) pending.free();
       state.deviceAuthorizationInProgress = false;
       state.isVerifying = false;
       state.isInitializing = false;

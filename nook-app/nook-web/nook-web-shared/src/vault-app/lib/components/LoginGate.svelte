@@ -324,11 +324,11 @@
   )
 
   type WordPinPrompt = { epoch: number; destination?: UnlockDestination }
-  let wordPinPrompt = $state<WordPinPrompt | undefined>(undefined)
+  let wordPinPrompt = $state.raw<WordPinPrompt | false>(false)
 
   async function finishWordPin(): Promise<void> {
     const prompt = wordPinPrompt
-    wordPinPrompt = undefined
+    wordPinPrompt = false
     if (!prompt || prompt.epoch !== vault.sessionEpoch) return
     await keyringSwitch.loadProvidersOnceUnlocked()
     if (prompt.epoch !== vault.sessionEpoch || vault.errorMsg) return
@@ -660,7 +660,7 @@
   <PasskeyAuthOverlay
     {vault}
     initializeSession={false}
-    onDismiss={() => wordPinPrompt = undefined}
+    onDismiss={() => wordPinPrompt = false}
     onProtectionReady={() => void finishWordPin()}
   />
 {/if}
