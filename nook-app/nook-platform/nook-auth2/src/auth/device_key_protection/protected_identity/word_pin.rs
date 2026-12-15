@@ -1,0 +1,330 @@
+#![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
+#![cfg_attr(
+    dylint_lib = "nook_domain_api",
+    forbid(invalid_unowned_function_suppression)
+)]
+
+//! Local app-key protection. Only the random word sampler and input parser
+//! are shared with recovery. This operation never creates a recovery member.
+use super::{
+    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
+    DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, Payload, ProtectionField,
+    Serialize, URL_SAFE_NO_PAD, WrappedDeviceIdentity, WrappedDeviceIdentityV3, Zeroizing,
+};
+use crate::{AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
+use scrypt::{Params, scrypt};
+use std::str;
+
+const SALT_LEN: usize = 32;
+const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
+
+/// An enrollment challenge can only originate from a fresh random draw.
+pub struct GeneratedWordPin(Zeroizing<String>);
+
+/// The one-time proof that the generated challenge was repeated.
+pub struct ConfirmedWordPin(Zeroizing<String>);
+
+pub struct WordPinUnlock<'a> {
+    pub stored_device_id: &'a str,
+    pub pin: &'a str,
+}
+
+impl GeneratedWordPin {
+    pub fn generate() -> DeviceKeyProtectionResult<Self> {
+        let phrase = RecoveryPhrase::generate(RecoveryStrength::High)
+            .map_err(|_| DeviceKeyProtectionError::RandomBytes("word generation".into()))?;
+        Ok(Self(Zeroizing::new(phrase.words().join(" "))))
+    }
+
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<()> {
+        if Self::canonical(text)?.as_str() != text {
+            return Err(DeviceKeyProtectionError::InvalidField("wordPin"));
+        }
+        Ok(())
+    }
+
+    fn canonical(text: &str) -> DeviceKeyProtectionResult<Zeroizing<String>> {
+        // Bound input before the separator-free word segmentation pass.
+        if text.len() > 256 {
+            return Err(DeviceKeyProtectionError::Decrypt);
+        }
+        let phrase = RecoveryPhrase::parse(
+            &TypedRecoveryWords::from(text.to_owned()),
+            RecoveryStrength::High,
+        )
+        .map_err(|_| DeviceKeyProtectionError::Decrypt)?;
+        Ok(Zeroizing::new(phrase.words().join(" ")))
+    }
+
+    pub fn confirm(self, typed: &str) -> DeviceKeyProtectionResult<ConfirmedWordPin> {
+        if Self::canonical(typed)? != self.0 {
+            return Err(DeviceKeyProtectionError::Decrypt);
+        }
+        Ok(ConfirmedWordPin(self.0))
+    }
+}
+
+/// V3 word-pin has one fixed algorithm suite. No stored cost or algorithm
+/// selectors can alter the work performed on a browser storage read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WordPinEnvelope {
+    salt: String,
+    nonce: String,
+    ciphertext: String,
+}
+
+struct WordPinCipher<'a> {
+    words: &'a str,
+    salt: &'a [u8; SALT_LEN],
+}
+
+impl WordPinCipher<'_> {
+    fn derive(&self) -> DeviceKeyProtectionResult<Aes256Gcm> {
+        let params = Params::new(18, 8, 1).map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        let mut key = Zeroizing::new([0_u8; AES_KEY_LEN]);
+        scrypt(
+            self.words.as_bytes(),
+            self.salt,
+            &params,
+            key.as_mut_slice(),
+        )
+        .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
+    }
+
+    fn aad(app_id: &str) -> Vec<u8> {
+        [PURPOSE, app_id.as_bytes()].concat()
+    }
+}
+
+impl ConfirmedWordPin {
+    pub fn protect(self) -> DeviceKeyProtectionResult<(AppKey, WrappedDeviceIdentity)> {
+        let app =
+            AppKey::generate().map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let wrapped = self.protect_app_key(&app)?;
+        Ok((app, wrapped))
+    }
+
+    pub fn protect_app_key(
+        self,
+        app_key: &AppKey,
+    ) -> DeviceKeyProtectionResult<WrappedDeviceIdentity> {
+        let mut salt = [0_u8; SALT_LEN];
+        let mut nonce = [0_u8; AES_GCM_NONCE_LEN];
+        getrandom::fill(&mut salt)
+            .and_then(|()| getrandom::fill(&mut nonce))
+            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
+        let cipher = WordPinCipher {
+            words: &self.0,
+            salt: &salt,
+        }
+        .derive()?;
+        let ciphertext = cipher
+            .encrypt(
+                &Array(nonce),
+                Payload {
+                    msg: app_key.secret_string().as_str().as_bytes(),
+                    aad: &WordPinCipher::aad(app_key.app_id().as_str()),
+                },
+            )
+            .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
+        Ok(WrappedDeviceIdentity::WordPin(WordPinEnvelope {
+            salt: URL_SAFE_NO_PAD.encode(salt),
+            nonce: URL_SAFE_NO_PAD.encode(nonce),
+            ciphertext: URL_SAFE_NO_PAD.encode(ciphertext),
+        }))
+    }
+}
+
+struct SealedWordPinIdentity {
+    salt: [u8; SALT_LEN],
+    nonce: [u8; AES_GCM_NONCE_LEN],
+    ciphertext: [u8; 77 + 16],
+}
+
+impl WordPinEnvelope {
+    fn decode(&self) -> DeviceKeyProtectionResult<SealedWordPinIdentity> {
+        Ok(SealedWordPinIdentity {
+            salt: ProtectionField {
+                name: "salt",
+                encoded: &self.salt,
+            }
+            .fixed()?,
+            nonce: ProtectionField {
+                name: "nonce",
+                encoded: &self.nonce,
+            }
+            .fixed()?,
+            ciphertext: ProtectionField {
+                name: "ciphertext",
+                encoded: &self.ciphertext,
+            }
+            .fixed()?,
+        })
+    }
+
+    pub(super) fn validate(&self) -> DeviceKeyProtectionResult<()> {
+        self.decode().map(|_| ())
+    }
+}
+
+impl WrappedDeviceIdentityV3 {
+    pub fn unlock_word_pin(
+        &self,
+        input: &WordPinUnlock<'_>,
+    ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+        let Self::WordPin(envelope) = self else {
+            return Err(DeviceKeyProtectionError::InvalidField("protection"));
+        };
+        let sealed = envelope.decode()?;
+        let words = GeneratedWordPin::canonical(input.pin)?;
+        let cipher = WordPinCipher {
+            words: &words,
+            salt: &sealed.salt,
+        }
+        .derive()?;
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(
+                    &Array(sealed.nonce),
+                    Payload {
+                        msg: &sealed.ciphertext,
+                        aad: &WordPinCipher::aad(input.stored_device_id),
+                    },
+                )
+                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
+        );
+        let text = str::from_utf8(&plaintext)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let secret = DeviceIdentitySecret::parse(text)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let app = AppKey::from_secret_str(&secret)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        if app.app_id().as_str() != input.stored_device_id {
+            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
+        }
+        Ok(secret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        KeyringId, LocalKeyStore, LocalKeyStoreEntry, LocalKeyStoreVersions,
+        WrappedDeviceIdentityVersions,
+    };
+    use nook_app_common::VersionFamily;
+
+    #[test]
+    fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
+        let challenge = GeneratedWordPin::generate()?;
+        assert_eq!(challenge.expose().split_whitespace().count(), 5);
+        GeneratedWordPin::validate_display(challenge.expose())?;
+        assert!(challenge.confirm("123456").is_err());
+        let another = GeneratedWordPin::generate()?;
+        let different = GeneratedWordPin::generate()?;
+        assert!(another.confirm(different.expose()).is_err());
+        assert!(GeneratedWordPin::validate_display(&"a".repeat(257)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn sealed_app_and_signer_require_the_correct_words_and_app() -> anyhow::Result<()> {
+        let challenge = GeneratedWordPin::generate()?;
+        let words = Zeroizing::new(challenge.expose().to_owned());
+        let (app, wrapped) = challenge.confirm(&words)?.protect()?;
+        assert!(wrapped.device_mode().is_none());
+        assert!(wrapped.assertion_request().is_err());
+        let id = KeyringId::generate()?;
+        let seed = Zeroizing::new("11".repeat(32));
+        let entry = LocalKeyStoreEntry::protected(id.clone(), &app, wrapped, &seed)?;
+        let store = LocalKeyStore::from_entries(vec![entry])?;
+        let wire = serde_json::to_string(&LocalKeyStoreVersions::from(store))?;
+        assert!(!wire.contains(words.as_str()));
+        assert!(!wire.contains(seed.as_str()));
+        assert!(!wire.contains(app.secret_string().as_str()));
+        let loaded = serde_json::from_str::<LocalKeyStoreVersions>(&wire)?.curr();
+        loaded.validate()?;
+        let entry = loaded.entry(&id).require_protected()?;
+        let mut wrapped = entry.wrapped_app_key();
+        let input = WordPinUnlock {
+            stored_device_id: entry.app_id().as_str(),
+            pin: &words,
+        };
+        let opened = wrapped.unlock_word_pin(&input)?;
+        let unlocked = AppKey::from_secret_str(&opened)?;
+        assert!(entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str());
+        let wrong = GeneratedWordPin::generate()?;
+        assert!(
+            wrapped
+                .unlock_word_pin(&WordPinUnlock {
+                    pin: wrong.expose(),
+                    ..input
+                })
+                .is_err()
+        );
+        assert!(
+            wrapped
+                .unlock_word_pin(&WordPinUnlock {
+                    stored_device_id: "different",
+                    ..input
+                })
+                .is_err()
+        );
+        let WrappedDeviceIdentity::WordPin(record) = &mut wrapped else {
+            anyhow::bail!("expected word PIN protection");
+        };
+        record.ciphertext = URL_SAFE_NO_PAD.encode([0; 93]);
+        assert!(wrapped.unlock_word_pin(&input).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_or_downgraded_records_are_rejected_before_key_derivation() -> anyhow::Result<()> {
+        let envelope = WordPinEnvelope {
+            salt: URL_SAFE_NO_PAD.encode([0; SALT_LEN]),
+            nonce: URL_SAFE_NO_PAD.encode([0; AES_GCM_NONCE_LEN]),
+            ciphertext: URL_SAFE_NO_PAD.encode([0; 93]),
+        };
+        let key = WrappedDeviceIdentity::WordPin(envelope.clone());
+        key.validate_for_storage()?;
+        assert!(WrappedDeviceIdentity::migrate_v3_6_0(&serde_json::to_string(&key)?).is_err());
+        let wire = serde_json::to_string(&WrappedDeviceIdentityVersions::from(key))?;
+        for invalid in [
+            wire.replace("V3", "V2"),
+            wire.replace("word-pin", "pin"),
+            wire.replace(r#""salt":"#, r#""logN":1,"salt":"#),
+        ] {
+            assert!(serde_json::from_str::<WrappedDeviceIdentityVersions>(&invalid).is_err());
+        }
+        for invalid in [
+            WordPinEnvelope {
+                salt: String::new(),
+                ..envelope.clone()
+            },
+            WordPinEnvelope {
+                nonce: String::new(),
+                ..envelope.clone()
+            },
+            WordPinEnvelope {
+                ciphertext: String::new(),
+                ..envelope
+            },
+        ] {
+            assert!(
+                WrappedDeviceIdentity::WordPin(invalid)
+                    .validate_for_storage()
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+}

@@ -975,6 +975,7 @@ dependencies = [
  "nook-i18n",
  "pbkdf2",
  "percent-encoding",
+ "scrypt",
  "secrecy",
  "semver",
  "serde",

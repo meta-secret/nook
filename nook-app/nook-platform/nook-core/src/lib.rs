@@ -145,13 +145,14 @@ pub use credit_card::{CreditCardFields, CreditCardSecret};
 pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPlan};
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
-    AwaitingPasskeyAssertion, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
-    PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyMemberSigner,
-    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
-    PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution, WebAuthnCredentialId,
-    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    AwaitingPasskeyAssertion, ConfirmedWordPin, DeviceIdentityProtection, DeviceKeyProtectionSetup,
+    DeviceKeyProtectionVersion, GeneratedWordPin, PasskeyAssertionRequest,
+    PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
+    PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
+    PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinUnlock,
+    WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload,

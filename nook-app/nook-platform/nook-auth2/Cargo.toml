@@ -10,6 +10,7 @@ repository.workspace = true
 mock-passkey = []
 
 [dependencies]
+scrypt = { version = "0.12.0", default-features = false }
 secrecy.workspace = true
 semver.workspace = true
 tsify = { version = "0.5.8", default-features = false, features = ["js"] }
