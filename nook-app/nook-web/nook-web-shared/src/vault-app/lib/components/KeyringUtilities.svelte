@@ -138,15 +138,16 @@
 
 <style>
   /* Versions and logs: one row of two cells, versions leading and logs
-     as small as its label. Inline, the row joins under the keyring card's action bar. */
+     as small as its label. */
   .utility-row {
     display: flex;
     min-width: 0;
     border: 1px solid var(--border);
     background: var(--background);
   }
-  .inline-utilities > .utility-row {
-    margin-top: -1px;
+  .inline-utilities,
+  .danger-box {
+    margin-top: 0.625rem;
   }
   .versions-cell {
     flex: 2 1 0;
@@ -182,7 +183,6 @@
     color: var(--foreground);
   }
   .danger-box {
-    margin-top: 0.625rem;
     border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--border));
     background: color-mix(in srgb, var(--destructive) 6%, var(--background));
   }
