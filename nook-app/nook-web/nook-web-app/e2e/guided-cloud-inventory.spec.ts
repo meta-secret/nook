@@ -917,9 +917,7 @@ for (const resume of ['retry', 'reload']) {
         await page.unroute(upload)
         await mount.click()
       }
-      await expect(page.getByTestId('drive-add-my-device')).toBeEnabled(
-        timeout,
-      )
+      await expect(page.getByTestId('drive-add-my-device')).toBeEnabled(timeout)
       expect(drive.getKeyringEventFileCount()).toBeGreaterThan(0)
       expect(drive.getEventFileCount()).toBeGreaterThan(0)
       expect(drive.getSharedFolders()).toHaveLength(1)

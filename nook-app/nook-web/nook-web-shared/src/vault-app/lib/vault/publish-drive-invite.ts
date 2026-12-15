@@ -31,7 +31,9 @@ export async function publishDriveInvite({
     const synced = await sync();
     if (synced.isErr()) return err(synced.error);
     if (!current())
-      return err(new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged));
+      return err(
+        new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged),
+      );
     // The consuming WASM method takes ownership even on rejection.
     consumed = true;
     const receipt = await prepared.publish();

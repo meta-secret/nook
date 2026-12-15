@@ -33,5 +33,8 @@ export class EnrollmentIssueFailure {
 
 export type EnrollmentCodeIssueResult = Result<
   string,
-  EnrollmentIssueFailure | AuthorizedAccountsFailure | OAuthFailure | VaultStorageFailure
+  | EnrollmentIssueFailure
+  | AuthorizedAccountsFailure
+  | OAuthFailure
+  | VaultStorageFailure
 >;

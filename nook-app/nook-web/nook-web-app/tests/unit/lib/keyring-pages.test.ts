@@ -372,9 +372,12 @@ describe('naming this browser in its keyring', () => {
   test.each(['sync failure', 'changed scope'])(
     'Drive leaves the previous invitation untouched after %s',
     async (failure) => {
-      const publish = vi.fn<Parameters<typeof publishDriveInvite>[0]['prepared']['publish']>()
+      const publish =
+        vi.fn<Parameters<typeof publishDriveInvite>[0]['prepared']['publish']>()
       const free = vi.fn()
-      const syncError = new VaultStorageFailure(VaultStorageFailureKind.TimedOut)
+      const syncError = new VaultStorageFailure(
+        VaultStorageFailureKind.TimedOut,
+      )
       let current = true
       const request: Parameters<typeof publishDriveInvite>[0] = {
         prepared: { publish, free },

@@ -935,13 +935,14 @@ test.describe('vault architecture modes', () => {
       sharedPermissionStatus: 403,
     })
     await openOnboardDevicePanel(page)
+    await page.getByTestId('drive-share-person').click()
     const accounts = page
       .getByTestId('onboard-device-panel')
       .getByTestId('authorized-accounts')
     await expect(accounts.getByTestId('authorized-accounts-list')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    // The invite only picks; accounts are authorized on the Sync page.
+    // No grant form opens until someone explicitly chooses to add an account.
     await expect(
       accounts.getByTestId('authorized-account-email-input'),
     ).toHaveCount(0)
