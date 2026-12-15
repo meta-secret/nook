@@ -377,7 +377,7 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(83);
+    ).toHaveLength(86);
     const providerKeyringConsumers = [
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/DeviceEvidence.svelte',
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/KeyringDetails.svelte',
