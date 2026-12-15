@@ -22,6 +22,7 @@ import {
 } from "$lib/vault/password-enrollment";
 
 import {
+  DeviceProtectionStatus,
   JoinEnrollmentState,
   OnboardingType,
   failure_ends_invite,
@@ -29,6 +30,7 @@ import {
   apply_icloud_sign_in,
   bind_icloud_share,
   decrypt_enrollment_payload,
+  remove_drive_invite,
   draft_storage_args,
   github_draft_with_token,
   provider_storage_mode,
@@ -607,10 +609,22 @@ export class PasswordEnrollmentActions {
     if (state.isInviteBusy || !state.deviceProtectionReady) return;
     const sessionEpoch = state.sessionEpoch;
     const revision = state.enrollmentJoinRevision;
+    const invitation =
+      state.pendingDriveInvite && state.pendingDriveInvite.code === code
+        ? state.pendingDriveInvite
+        : false;
+    const protectionReady = () =>
+      !invitation ||
+      state.deviceProtectionLockedStatus === DeviceProtectionStatus.Passkey;
+    if (!protectionReady()) {
+      state.errorMsg = state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired);
+      return;
+    }
     const current = (): boolean =>
       state.sessionEpoch === sessionEpoch &&
       state.enrollmentJoinRevision === revision &&
-      state.deviceProtectionReady;
+      state.deviceProtectionReady &&
+      protectionReady();
     const attempt = new InviteJoinDiagnostics();
     const fail = (failure: OperationFailure): void => {
       state.errorMsg = state.t(attempt.record(failure));
@@ -628,6 +642,15 @@ export class PasswordEnrollmentActions {
         return;
       }
       try {
+        if (invitation) {
+          try {
+            payload.validate_drive_invite();
+          } catch {
+            state.prefillEnrollmentCode = "";
+            state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteFailed);
+            return;
+          }
+        }
         const enrollmentProviders = payload.providers;
         try {
           const entryId = payload.entryId.trim();
@@ -671,11 +694,12 @@ export class PasswordEnrollmentActions {
             return;
           }
           attempt.step = { kind: "providerGrant" };
+          const grant = invitation ? invitation.drive : drive;
           const accessRequest: InviteAccess = {
             attempt,
             plan,
             current,
-            ...(drive ? { drive } : {}),
+            ...(grant ? { drive: grant } : {}),
           };
           const storageArgs = await this.inviteStorageArgs(accessRequest);
           if (!current()) return;
@@ -708,10 +732,18 @@ export class PasswordEnrollmentActions {
             if (admittedManager.isErr())
               return storageErr(admittedManager.error);
             try {
-              await admittedManager.value.bind_local_keyring_to_invitation(
-                keyringId,
-                keyringLabel,
-              );
+              const manager = admittedManager.value;
+              if (invitation) {
+                await manager.bind_local_keyring_to_drive_invitation(
+                  keyringId,
+                  keyringLabel,
+                );
+              } else {
+                await manager.bind_local_keyring_to_invitation(
+                  keyringId,
+                  keyringLabel,
+                );
+              }
               if (!current())
                 return storageErr(
                   new VaultStorageFailure(
@@ -719,12 +751,21 @@ export class PasswordEnrollmentActions {
                   ),
                 );
               attempt.beginProviderCall();
-              await admittedManager.value.join_keyring_with_invite(
-                code,
-                password,
-                enrollmentStorageArgs,
-                attempt.grant,
-              );
+              if (invitation) {
+                await manager.join_keyring_with_drive_invite(
+                  code,
+                  password,
+                  enrollmentStorageArgs,
+                  attempt.grant,
+                );
+              } else {
+                await manager.join_keyring_with_invite(
+                  code,
+                  password,
+                  enrollmentStorageArgs,
+                  attempt.grant,
+                );
+              }
               attempt.providerJoined();
               return storageOk(KeyringInviteJoinOutcome.Joined);
             } catch (nativeFailure) {
@@ -782,6 +823,19 @@ export class PasswordEnrollmentActions {
             await state.keyringControl.followInviteJoin(keyringLabel);
           if (current() && followed.isErr()) {
             fail(followed.error);
+          }
+          // Only a confirmed, saved join consumes a discovered invitation.
+          // A cleanup error must never trigger another enrollment.
+          if (invitation && current()) {
+            try {
+              await remove_drive_invite(
+                invitation.drive.authorization.accessToken,
+                code,
+              );
+            } catch {
+              if (current() && followed.isOk())
+                state.errorMsg = state.t(I18N_KEYS.LoginEmailInviteCleanupFailed);
+            }
           }
         } finally {
           for (const enrollmentProvider of enrollmentProviders)

@@ -149,7 +149,7 @@ test.each([enLocale, ruLocale])(
     const { view, props, invite, welcomeButton } = await openReturning(locale)
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
-    expect(view.getByRole('heading', { name: locale.join.title })).toBe(
+    expect(view.getByRole('heading', { name: locale.login.email_invite_title })).toBe(
       document.activeElement,
     )
     expect(props.onUseEnrollmentCode).not.toHaveBeenCalled()
