@@ -76,7 +76,13 @@
   }
 </script>
 
-<div class="locations" class:receiving class:compact class:offline>
+<div
+  class="locations"
+  class:receiving
+  class:compact
+  class:offline
+  class:expanded
+>
   {#snippet connector()}
     <span class="connector" aria-hidden="true"
       >{#if compact}<ArrowRightLeft size={24} strokeWidth={2} />{/if}</span
@@ -145,7 +151,6 @@
 {#if !receiving && !compact && onPreview}
   <div id={panelId} hidden={!expanded} class="preview">
     {#if expanded}
-      <p>{vault.t(I18N_KEYS.FirstRunGuideCloudPreview)}</p>
       <ChoiceChips
         label={vault.t(I18N_KEYS.FirstRunGuideCloudPreview)}
         {choices}
@@ -155,10 +160,15 @@
         onpick={onPreview}
       />
       <p role="status">
-        {#if offline}
-          {vault.t(I18N_KEYS.FirstRunGuideCloudLocal)}
-        {:else}
-          {vault.t(I18N_KEYS.FirstRunGuideCloudOnline)}
+        <span class="cue"
+          >{vault.t(I18N_KEYS.FirstRunGuideCloudPreviewCue)} ·</span
+        >
+        {#if preview === CloudPreview.Drive}
+          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewDrive)}
+        {:else if preview === CloudPreview.S3}
+          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewS3)}
+        {:else if preview === CloudPreview.Offline}
+          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewOffline)}
         {/if}
       </p>
     {/if}
@@ -166,15 +176,37 @@
 {/if}
 
 <style>
+  .locations.expanded {
+    padding-bottom: 4px;
+  }
+  .preview::before {
+    content: '';
+    height: 14px;
+    border-inline-start: 2px dotted var(--setup-dim);
+  }
   .preview:not([hidden]) {
     display: grid;
-    gap: 10px;
+    gap: 6px;
     justify-items: center;
     margin-bottom: 1.25rem;
     color: var(--setup-quiet);
     text-align: center;
     text-wrap: balance;
     font-size: 0.875rem;
+  }
+  .preview p {
+    margin-top: 4px;
+    line-height: 1.4;
+  }
+  .cue {
+    color: var(--setup-quiet);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  @media (max-width: 36rem) {
+    .preview p {
+      min-height: 2lh;
+    }
   }
   .preview :global([role='radiogroup']) {
     justify-content: center;

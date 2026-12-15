@@ -96,17 +96,22 @@ test.each([enLocale, ruLocale])(
       name: locale.provider_picker.google_drive,
     })
     expect(drive.getAttribute('aria-checked')).toBe('true')
+    const status = diagram.getByRole('status')
+    expect(status.textContent).toContain(guide.cloud_preview_cue)
+    expect(status.textContent).toContain(guide.cloud_preview_drive)
+    expect(diagram.queryByText(guide.cloud_preview)).toBeFalsy()
     await fireEvent.keyDown(drive, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(
       examples.getByRole('radio', { name: guide.s3_brand }),
     )
+    expect(status.textContent).toContain(guide.cloud_preview_s3)
     expect(cloud.textContent).toContain(
       guide.cloud_connected.replace('{cloud}', guide.s3_brand),
     )
     await fireEvent.click(
       examples.getByRole('radio', { name: guide.cloud_offline }),
     )
-    expect(diagram.getByRole('status').textContent).toContain(guide.cloud_local)
+    expect(status.textContent).toContain(guide.cloud_preview_offline)
     expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
     ).toBeTruthy()
