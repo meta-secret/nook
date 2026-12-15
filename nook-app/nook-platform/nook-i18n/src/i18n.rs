@@ -394,6 +394,29 @@ mod tests {
     }
 
     #[test]
+    fn word_pin_notice_distinguishes_recovery_and_warns_about_offline_guessing() {
+        for (locale, recovery, risk) in [
+            (
+                "en",
+                "separate from your recovery phrase",
+                "guess the PIN offline",
+            ),
+            (
+                "ru",
+                "отдельно от фразы восстановления",
+                "без подключения к сети",
+            ),
+        ] {
+            let notice = TranslationCatalog::translate(TranslateRequest {
+                locale,
+                key: DeviceProtectionKey::WordPinDescription,
+            });
+            assert!(notice.contains(recovery));
+            assert!(notice.contains(risk));
+        }
+    }
+
+    #[test]
     fn test_catalog_retrieval() {
         let en_catalog = AppLocale::get_translation_catalog("en");
         let ru_catalog = AppLocale::get_translation_catalog("ru");

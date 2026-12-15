@@ -61,7 +61,9 @@ impl NookVaultManager {
         .await
     }
 
-    fn keyring_target(pending: &LocalKeyringCreation) -> (&str, ProtectedKeyringTarget<'_>) {
+    pub(in crate::manager) fn keyring_target(
+        pending: &LocalKeyringCreation,
+    ) -> (&str, ProtectedKeyringTarget<'_>) {
         match pending {
             LocalKeyringCreation::Creating(label) => (
                 label.as_str(),
@@ -105,17 +107,18 @@ impl NookVaultManager {
             record: material.record(),
             label: DEFAULT_KEYRING_LABEL,
             signer: MemberSigner::Installation,
-            target: ProtectedKeyringTarget::New(NewKeyringScope::FirstInvitedDevice),
+            target: ProtectedKeyringTarget::New(NewKeyringScope::FirstDevice),
         })
         .await?;
         Ok(())
     }
 
-    async fn save_and_adopt_member(
+    pub(in crate::manager) async fn save_and_adopt_member(
         &mut self,
         request: KeyringDbSaveProtectedMember<'_>,
     ) -> Result<String, NookError> {
         let app_key = request.app_key;
+        let record = request.record;
         let saved = NookDatabase::save_protected_member(request).await?;
         if !saved.keyring.has_app_id(app_key.app_id()) {
             return Err(NookError::Database(
@@ -125,6 +128,7 @@ impl NookVaultManager {
 
         self.reset_local_keyring_session();
         self.use_unlocked_app_key(app_key, saved.signing_public_key);
+        self.device.authentication = record.into();
         self.device.pending_local_keyring_label = LocalKeyringCreation::ExistingKeyring;
         Ok(self.device.id.clone())
     }
@@ -140,6 +144,7 @@ impl NookVaultManager {
             .await?;
         self.reset_local_keyring_session();
         self.use_unlocked_app_key(&app_key, signing_public_key);
+        self.device.authentication = record.into();
         Ok(())
     }
 
@@ -151,6 +156,7 @@ impl NookVaultManager {
         signing_public_key: nook_core::DeviceSigningPublicKey,
     ) {
         self.device.id = app_key.app_id().to_string();
+        self.device.authentication = super::session::DeviceAuthentication::Unverified;
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.device.identity_private_key = app_key.secret_string().into_inner().into();
         self.event_log.signing_public_key = signing_public_key;

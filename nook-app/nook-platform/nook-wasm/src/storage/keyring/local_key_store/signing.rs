@@ -201,7 +201,7 @@ impl LocalKeyringSigner<'_> {
                 NookError::Database("App key has no protected local keyring entry".to_owned())
             })?;
         if let ProtectedEntryCheck::Unlocked(expected) = check
-            && expected != existing.wrapped_app_key()
+            && expected != &existing.wrapped_app_key()
         {
             return Err(NookError::Database(
                 "Protected keyring changed during unlock".to_owned(),

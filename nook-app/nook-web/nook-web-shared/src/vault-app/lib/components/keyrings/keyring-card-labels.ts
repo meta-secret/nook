@@ -23,6 +23,7 @@ export class KeyringCardLabels {
 
   private static readonly keyKinds = {
     [KeyringKeyKind.Passkey]: I18N_KEYS.WorkspaceKeyKindPasskey,
+    [KeyringKeyKind.WordPin]: I18N_KEYS.DeviceProtectionWordPinTitle,
     [KeyringKeyKind.None]: I18N_KEYS.WorkspaceKeyKindNone,
   } satisfies Record<KeyringKeyKind, I18nKey>;
 

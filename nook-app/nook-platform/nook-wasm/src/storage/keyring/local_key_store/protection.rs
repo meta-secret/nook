@@ -120,7 +120,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
                 ));
             }
         }
-        if matches!(scope, NewKeyringScope::FirstInvitedDevice)
+        if matches!(scope, NewKeyringScope::FirstDevice)
             && (!self.directory.keyrings().is_empty() || !key_store.entries().is_empty())
         {
             return Err(NookError::Refusal(

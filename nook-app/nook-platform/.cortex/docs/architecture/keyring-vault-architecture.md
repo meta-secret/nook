@@ -18,6 +18,8 @@ and vaults. None of these names are interchangeable.
   - **Meaning:** Logical authorization subject. Its members hold grants for the vaults it controls.
 - **Passkey / device key**
   - **Meaning:** A WebAuthn PRF credential protects the local app key.
+- **Word PIN**
+  - **Meaning:** Five generated words unwrap one local app key. They grant no recovery membership.
 - **App key**
   - **Meaning:** Installation-local asymmetric key for Simple, Sentinel, or the web extension. Use `AppKey` in Rust.
 - **`app_id`**
@@ -52,6 +54,8 @@ flowchart TD
         AppKey["Local App Key (app_id)<br/>(Private key in memory)"]
         Person -->|"authenticates with"| Passkey
         Passkey -->|"derives or unwraps"| AppKey
+        Person -->|"enters"| WordPin["Local word PIN"]
+        WordPin -->|"unwraps"| AppKey
     end
 
     subgraph KeyringDomain["Keyring Domain"]
@@ -89,7 +93,7 @@ A person may keep separate keyrings for personal, work, family, or recovery
 contexts.
 
 A keyring must have a protected local app key before it may create
-a vault. Require a passkey to establish, change or unlock protection.
+a vault. See [local protection](../../../../.cortex/docs/spec/devices-and-access.md#keyring-and-access-model).
 The app public key is a member of the keyring.
 
 The [keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md)
@@ -337,7 +341,7 @@ Passwords and other secret items remain vault content.
 
 Unlock path:
 
-1. A passkey derives or unwraps the local app key.
+1. A passkey derives or unwraps the local app key, or a word PIN unwraps it.
 2. The app key opens the keyring's sealed signing seed and the
    keyring-held DEK envelope for that vault.
 3. The DEK decrypts vault secrets.
@@ -629,7 +633,7 @@ The extension is another installation with its own `app_id` and app key.
 It is not itself a keyring.
 It acts through a selected keyring after the matching app key is enrolled.
 The website and the extension are separate apps, each with its own app key
-and passkey. The website only ever uses its own app key; it never adopts the
+and protection method. The website only ever uses its own app key; it never adopts the
 extension's.
 
 ## Invariants
@@ -637,7 +641,7 @@ extension's.
 - A vault cannot exist without at least one authorizing keyring.
 - A vault cannot hold a DEK by itself.
 - Keyring owns per-vault DEKs and member envelopes.
-- Passkey protects app key; app key is a member of keyring.
+- Passkey or local word PIN protects app key; app key is a member of keyring.
 - `app_id` names an installation app key, not a person and not a vault.
 - No provider credential grants keyring membership or vault decryption.
 - Portable keyring, app-key, DEK, and vault policy belongs in Rust.

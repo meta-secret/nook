@@ -65,8 +65,8 @@ Choose **Not now** to wait. Simple keeps the original. Local edits do
 not transfer directly between copies. Both copies can still exchange
 changes through a shared sync provider.
 
-Unlock still requires your passkey with WebAuthn PRF. The upgrade cannot
-recover missing credentials or convert PIN-protected keys. Unknown vault
+Use your original WebAuthn PRF passkey to unlock the upgraded copy.
+The upgrade cannot recover missing credentials or convert a v3.6.0 PIN. Unknown vault
 records [block migration](nook-app/.cortex/docs/spec/simple-vault-migration.md#keyring-and-provider-scope).
 
 GitHub, Google Drive, iCloud, S3-compatible storage, and local-folder sync are
@@ -169,7 +169,7 @@ keys or user handles, Nook stops the entire import before saving any changes.
    quorum safe. Sentinel member devices enter only through an owner-issued
    invitation.
 2. Creating a **Simple** vault on the website protects this browser with a
-   passkey. When creation starts from the unlocked extension, the
+   passkey by default. When creation starts from the unlocked extension, the
    extension's protected device identity creates the vault instead.
    **Sentinel** runs quorum / SLIP-0039 setup: the owner shares an invitation
    URL, each participant connects a protected device and returns a signed
@@ -180,11 +180,23 @@ keys or user handles, Nook stops the entire import before saving any changes.
 4. The browser keeps an encrypted local copy. Sync providers are optional
    **replicas** of the same vault, not separate databases.
 
+### Choosing how to unlock this device
+
+A passkey with WebAuthn PRF is the default. When setting up a new local
+key, you can choose a **word PIN** where offered. Save the five words
+Nook generates, hide them, then type them again in order to confirm.
+Keep them separate from this device and from your keyring recovery words.
+
+Someone who copies the protected key can try guesses offline. The word
+PIN works only with that local key. Losing the browser profile can leave
+you locked out even if you remember the words. Keep another approved
+device or a separate recovery method. You cannot switch an existing
+passkey to a PIN or use a PIN after a failed passkey prompt.
+
 ### When you come back
 
-- Unlock with this browser's passkey-protected device keys. The website and the
-  browser extension are separate apps, each with its own app key and passkey;
-  the website only ever unlocks with its own.
+- After locking, use the same passkey or enter the same five words to unlock.
+  The website and extension each have their own key and unlock separately.
 - To recover from a backup, first choose the keyring that owns your vaults.
 - Decrypted secrets exist only in the active browser session. Reveal and copy
   decrypt one item on demand, then free it when that action ends.

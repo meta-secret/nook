@@ -120,10 +120,11 @@ administer vault items.
 ## First Run And Approval
 
 1. The user clicks the extension toolbar button. The side panel opens on the
-   standard device-protection ceremony, "Connect your passkey", in place.
-2. The person uses an existing passkey or chooses to create one for the
-   separate extension device. Rust/WASM protects its private key with
-   WebAuthn PRF. [Unlock](#device-protection-failures) also requires PRF.
+   standard device setup screen.
+2. Offer a WebAuthn PRF passkey by default. For a new extension key,
+   the user can choose a word PIN. Show the five generated words,
+   hide them and require confirmation. [Unlock](#device-protection-failures)
+   uses the method recorded for that extension key.
 3. When the person unlocks or sets up the extension in the side panel with
    no keyring connected, the panel starts the connect itself, once. Otherwise
    the user starts it with Connect a keyring, Connect another keyring, or
@@ -137,7 +138,7 @@ administer vault items.
      keyring choice.
    - A browser with no keyring shows its first-run screen. There the person
      creates the keyring or joins with Add this device. Creating it runs
-     the website's normal first run with the website's own passkey: the sync
+     the website's normal first run with the website’s own protection method: the sync
      provider's keyrings, or a new keyring named here. The consent then
      approves the extension, which selects that keyring's first vault.
    - A browser that already holds a keyring shows its card with the request
@@ -320,25 +321,25 @@ document. Each open side panel, one per window, therefore sees each page's port.
 ### Current Primary Device-Key And Authentication UX
 
 The Simple Vault website and the extension are two separate apps. Each app
-has its own app key, protected by its own passkey. The website only
+has its own app key, protected locally. The website only
 ever uses its own app key. It never requests, adopts, or holds the
 extension's app key, and the extension never seals its key for the website.
 
 This rule applies to both supported starting points:
 
 - **Extension first:** opening `/extension-connect` on a browser with no
-  keyring runs the website's normal first run with the website's own passkey.
+  keyring runs the website's normal first run with the website’s own protection method.
   The consent then approves the extension.
-- **Existing website vault:** the website, unlocked with its own passkey,
+- **Existing website vault:** the website, unlocked with its own method,
   approves the extension as another app of the keyring. Rust adds a
   vault-key envelope for the extension public key.
 
 Each app unlocks and locks on its own. Refreshing the page, locking and
 reopening the vault, or opening Simple Vault from the extension asks for the
-website's own passkey, never for the extension.
+website’s own unlock method, never for the extension.
 
 The extension and website are different WebAuthn relying-party origins. They
-cannot share one passkey credential, so each app has its own passkey
+cannot share one passkey credential. Each passkey uses its own
 ceremony. Deleting the extension leaves the website's app key and its vaults
 intact.
 
@@ -362,6 +363,7 @@ intact.
     authenticates with an existing passkey. The explicit "No passkey yet?
     Create one" action creates a new passkey instead. A cancelled prompt never
     establishes credential absence.
+  - **Word PIN locked:** Ask for the five words in place.
   - **Passkey locked:** Unlock with passkey, run in place.
   - **Unlocked with a paired vault:** This site leads, with one section for
     each connected keyring and vault. The keyring sync status and Connect
@@ -1504,8 +1506,8 @@ cause and selects the message key. The side panel or authentication tab
 shows the translated guidance. The failure carries no credential or browser
 error text.
 
-Setup, unlock, changes, recovery rewrapping, import and restore require
-passkey protection. Missing WebAuthn or PRF support stops the operation.
+Passkey setup and unlock, changes, recovery rewrapping, import and restore
+require WebAuthn PRF. Missing PRF support stops those operations.
 If the person cancels a passkey lookup during setup, they can choose to
 create a passkey. Creation
 always requires that choice. A failed unlock never changes the device's
@@ -1640,7 +1642,7 @@ phone or computer is.
 - **Projection decryption:** The extension database does not need the website
   private key.
   1. The event log carries a vault-key envelope for the extension public key.
-  2. The extension passkey unlocks its age device key.
+  2. The extension unlocks its age device key.
   3. Rust/WASM opens the envelope and decrypts the local projection.
 - **Extension metadata:** Keep non-secret grant and selected-vault status in
   WASM-managed extension-origin Rexie/IndexedDB.
@@ -1649,10 +1651,10 @@ phone or computer is.
   - Decode each record strictly; approval times are Unix milliseconds.
   - `chrome.storage.local` never holds pairing rows.
 - **Separate app keys:** The website and the extension are separate apps. Each
-  has its own app key and its own passkey.
+  has its own app key and local protection.
   - `/extension-connect` never uses the extension's key. On a browser with no
     keyring, the website's normal first run creates the website's own app key
-    with its own passkey, and the consent then approves the extension.
+    with its own method, and the consent then approves the extension.
   - The extension's private key and event-signing seed never leave the
     extension.
 - **Website-data deletion:** Do not revoke or erase the extension device.
@@ -1660,7 +1662,7 @@ phone or computer is.
   - Switch active vault only after newly validated approval.
   - Invalid approval must not reset the current unlocked session.
 
-Each app unlocks with its own key. The website unlocks with its own passkey
+Each app unlocks with its own key. The website unlocks locally
 and never asks the extension to unlock it. The extension unlocks from the
 side panel or the shared extension authentication tab. The website must not
 attempt an extension-origin WebAuthn ceremony.

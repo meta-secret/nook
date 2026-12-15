@@ -16835,6 +16835,410 @@
             "root": "nook_auth2::auth::device_key_protection::protected_identity::WrappedDeviceIdentityV2"
           },
           "descriptorSha256": "5971fbfbd2930d3a4bb5895473e27a3b5591dcfb596aca3816122e62ac3c49b9"
+        },
+        {
+          "version": "3.0.0",
+          "previousVersion": "2.0.0",
+          "operation": "changed",
+          "summary": "V3 adds local protection with a generated five-word PIN. V2 passkey records upgrade without changing their authenticated fields.",
+          "details": [
+            {
+              "variants": [
+                "WordPin"
+              ],
+              "before": "V2 supported only passkey-derived and passkey-wrapped app keys.",
+              "after": "V3 can also seal a local app key with scrypt (log N 18, r 8, p 1) and AES-256-GCM. The retired PIN format remains unsupported."
+            }
+          ],
+          "rustType": "nook_auth2::auth::device_key_protection::protected_identity::WrappedDeviceIdentityV3",
+          "typeKind": "enum",
+          "formats": [
+            "localIdentityKeyring"
+          ],
+          "wire": {
+            "definitions": {
+              "nook_auth2::auth::device_key_protection::DeviceKeyProtectionVersion": {
+                "attrs": [
+                  "#[serde(try_from = \"u32\")]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "0",
+                      "ty": {
+                        "primitive": "u32"
+                      }
+                    }
+                  ],
+                  "style": "tuple"
+                },
+                "kind": "struct",
+                "name": "DeviceKeyProtectionVersion",
+                "serdeNames": [
+                  {
+                    "read": "0",
+                    "write": "0"
+                  }
+                ]
+              },
+              "nook_auth2::auth::device_key_protection::protected_identity::PasskeyDerivedDeviceIdentity": {
+                "attrs": [
+                  "#[serde(rename_all = \"camelCase\", deny_unknown_fields)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::device_key_protection::DeviceKeyProtectionVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "credential_id",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "user_handle",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "prf_input",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "kdf",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "PasskeyDerivedDeviceIdentity",
+                "serdeNames": [
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "credentialId",
+                    "write": "credentialId"
+                  },
+                  {
+                    "read": "userHandle",
+                    "write": "userHandle"
+                  },
+                  {
+                    "read": "prfInput",
+                    "write": "prfInput"
+                  },
+                  {
+                    "read": "kdf",
+                    "write": "kdf"
+                  }
+                ]
+              },
+              "nook_auth2::auth::device_key_protection::protected_identity::PasskeyWrappedLocalDeviceIdentity": {
+                "attrs": [
+                  "#[serde(rename_all = \"camelCase\", deny_unknown_fields)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "version",
+                      "ty": {
+                        "args": null,
+                        "path": "nook_auth2::auth::device_key_protection::DeviceKeyProtectionVersion"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "device_mode",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "credential_id",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "user_handle",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "prf_input",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "kdf",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "hkdf_salt",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "cipher",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "nonce",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "PasskeyWrappedLocalDeviceIdentity",
+                "serdeNames": [
+                  {
+                    "read": "version",
+                    "write": "version"
+                  },
+                  {
+                    "read": "deviceMode",
+                    "write": "deviceMode"
+                  },
+                  {
+                    "read": "credentialId",
+                    "write": "credentialId"
+                  },
+                  {
+                    "read": "userHandle",
+                    "write": "userHandle"
+                  },
+                  {
+                    "read": "prfInput",
+                    "write": "prfInput"
+                  },
+                  {
+                    "read": "kdf",
+                    "write": "kdf"
+                  },
+                  {
+                    "read": "hkdfSalt",
+                    "write": "hkdfSalt"
+                  },
+                  {
+                    "read": "cipher",
+                    "write": "cipher"
+                  },
+                  {
+                    "read": "nonce",
+                    "write": "nonce"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  }
+                ]
+              },
+              "nook_auth2::auth::device_key_protection::protected_identity::WrappedDeviceIdentityV3": {
+                "attrs": [
+                  "#[serde(tag = \"protection\", rename_all = \"kebab-case\")]"
+                ],
+                "kind": "enum",
+                "name": "WrappedDeviceIdentityV3",
+                "serdeNames": [
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      }
+                    ],
+                    "read": "passkey-wrapped-local",
+                    "write": "passkey-wrapped-local"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      }
+                    ],
+                    "read": "passkey-derived",
+                    "write": "passkey-derived"
+                  },
+                  {
+                    "fields": [
+                      {
+                        "read": "0",
+                        "write": "0"
+                      }
+                    ],
+                    "read": "word-pin",
+                    "write": "word-pin"
+                  }
+                ],
+                "variants": [
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::device_key_protection::protected_identity::PasskeyWrappedLocalDeviceIdentity"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "PasskeyWrappedLocal"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::device_key_protection::protected_identity::PasskeyDerivedDeviceIdentity"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "PasskeyDerived"
+                  },
+                  {
+                    "attrs": [],
+                    "body": {
+                      "fields": [
+                        {
+                          "attrs": [],
+                          "name": "0",
+                          "ty": {
+                            "args": null,
+                            "path": "nook_auth2::auth::device_key_protection::protected_identity::word_pin::WordPinEnvelope"
+                          }
+                        }
+                      ],
+                      "style": "tuple"
+                    },
+                    "discriminant": null,
+                    "name": "WordPin"
+                  }
+                ]
+              },
+              "nook_auth2::auth::device_key_protection::protected_identity::word_pin::WordPinEnvelope": {
+                "attrs": [
+                  "#[serde(deny_unknown_fields)]"
+                ],
+                "body": {
+                  "fields": [
+                    {
+                      "attrs": [],
+                      "name": "salt",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "nonce",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    },
+                    {
+                      "attrs": [],
+                      "name": "ciphertext",
+                      "ty": {
+                        "args": null,
+                        "path": "alloc::string::String"
+                      }
+                    }
+                  ],
+                  "style": "struct"
+                },
+                "kind": "struct",
+                "name": "WordPinEnvelope",
+                "serdeNames": [
+                  {
+                    "read": "salt",
+                    "write": "salt"
+                  },
+                  {
+                    "read": "nonce",
+                    "write": "nonce"
+                  },
+                  {
+                    "read": "ciphertext",
+                    "write": "ciphertext"
+                  }
+                ]
+              }
+            },
+            "root": "nook_auth2::auth::device_key_protection::protected_identity::WrappedDeviceIdentityV3"
+          },
+          "descriptorSha256": "aad67d5e69d4157da706a8f7d019223607131d6c784523c3a275504705e4208c"
         }
       ]
     }

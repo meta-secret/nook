@@ -28,7 +28,7 @@ material are derived projection, interchange, or migration context. See
   - **What it is:** App-key-sealed connection state in IndexedDB
   - **Persists when locked?:** Yes — sealed credentials only
 - **Local app key**
-  - **What it is:** The app's hybrid age key, derived or unwrapped by passkey
+  - **What it is:** The app's hybrid age key, derived by passkey or unwrapped locally
   - **Persists when locked?:** Only derivation metadata or the wrapped key
     remains in `local_identity_keyring_v1`.
 - **Unlocked session**
@@ -137,8 +137,9 @@ It never deletes:
     list and leave the remote event log stale.
 - **Post-lock action:** Keep the app in **`LoginGate`** without opening a passkey
   prompt.
-  - When the user chooses **This device's keys**, start stored-passkey browser
-    authorization directly from that click.
+  - When the user chooses **This device's keys**, use the stored method. Start passkey
+    authorization directly from that click for a passkey record. For a word PIN
+    record, ask for the five words and clear input when the attempt ends.
   - On success, restore identity in WASM memory and continue the same unlock
     action automatically.
   - Keep `DeviceProtectionGate` in `PasskeyAuthOverlay` as the interactive
@@ -147,10 +148,11 @@ It never deletes:
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
   - Explain that vault selection, vault creation, or keyring recovery follows.
-  - Require passkey PRF for setup, unlock and changes to protection.
+  - Default to passkey PRF. Allow word PIN enrollment only for a new wrapped
+    key. Never change methods after failed authorization.
   - Vault creation reuses that persisted choice and does not render another
     selector.
-- **Missing local passkey record:** Show **Authenticate** as the primary action.
+- **Missing local protection record:** Show **Authenticate** as the primary action.
   - Launch discoverable-passkey recovery immediately without a second
     confirmation widget.
   - Keep passkey creation as an explicit secondary choice.
@@ -213,7 +215,7 @@ It never deletes:
 ### Extension device session
 
 - **Session lifetime:** The extension has a separate, revocable device identity.
-  - After passkey authorization, keep it in WASM memory in an offscreen
+  - After local authorization, keep it in WASM memory in an offscreen
     document for 15 minutes.
   - Reopening the side panel or the authentication tab does not repeat the
     ceremony.
@@ -222,10 +224,10 @@ It never deletes:
   - Expiry or browser shutdown zeroizes the manager and requires authorization
     again.
 - **Separate apps:** The website and the extension are separate apps, each
-  with its own app key and passkey.
+  with its own app key and protection method.
   - Each app locks and unlocks on its own. A lock on one never locks the
     other.
-  - The website's **Unlock** asks only for the website's own passkey.
+  - The website's **Unlock** asks only for the website’s own unlock method.
     It never asks the extension for its key or waits on the extension.
 
 ---
@@ -301,7 +303,7 @@ unrelated vaults. See [unified-vault.md](unified-vault.md).
 - Reveal and secret copy decrypt exactly one full record. Hide, action
   completion, page/search replacement, and lock free it.
 - The wrapped device key and encrypted blobs remain after lock. The plaintext
-  device identity is zeroized and requires passkey authorization again
+  device identity is zeroized and requires local authorization again
   depending on the stored wrapper.
 - Sync provider tokens in `nook_auth` remain after lock. They are storage
   credentials, not vault keys.

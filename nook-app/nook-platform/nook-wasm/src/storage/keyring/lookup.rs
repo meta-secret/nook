@@ -99,7 +99,7 @@ impl NookDatabase {
             LocalKeyProtection::Protected(entry) => {
                 ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
-                    wrapped_identity: entry.wrapped_app_key().clone(),
+                    wrapped_identity: entry.wrapped_app_key(),
                 })
             }
             LocalKeyProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,

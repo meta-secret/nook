@@ -25,7 +25,7 @@ export type DeviceKeySheetRequest = {
 
 /**
  * Whether unlocking a locked vault opens the page-level sheet. A card unlocks
- * an existing key itself; setting up a key always uses the sheet.
+ * an existing key itself; setup and word entry use the sheet.
  */
 export function deviceKeySheetShown({
   presentation,
@@ -33,6 +33,7 @@ export function deviceKeySheetShown({
 }: DeviceKeySheetRequest): boolean {
   return (
     presentation === DeviceKeyUnlockPresentation.Sheet ||
+    status === DeviceProtectionStatus.WordPin ||
     deviceKeySetupNeeded(status)
   );
 }

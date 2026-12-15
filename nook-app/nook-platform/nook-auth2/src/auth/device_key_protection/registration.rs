@@ -305,7 +305,7 @@ mod tests {
             assert_eq!(material.record().credential_id()?, credential_id);
             assert_eq!(material.record().user_handle()?, user_handle);
             assert_eq!(material.record().prf_input()?, prf_input);
-            assert_eq!(material.record().device_mode(), mode);
+            assert_eq!(material.record().device_mode(), Some(mode));
             assert_eq!(
                 material.record().unlock_passkey(&PasskeyIdentityUnlock {
                     stored_device_id: material.device_id(),

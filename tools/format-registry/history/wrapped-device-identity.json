@@ -19,5 +19,20 @@
         "after": "V2 rejects PIN protection and requires a passkey."
       }
     ]
+  },
+  {
+    "version": "3.0.0",
+    "previousVersion": "2.0.0",
+    "operation": "changed",
+    "summary": "V3 adds local protection with a generated five-word PIN. V2 passkey records upgrade without changing their authenticated fields.",
+    "details": [
+      {
+        "variants": [
+          "WordPin"
+        ],
+        "before": "V2 supported only passkey-derived and passkey-wrapped app keys.",
+        "after": "V3 can also seal a local app key with scrypt (log N 18, r 8, p 1) and AES-256-GCM. The retired PIN format remains unsupported."
+      }
+    ]
   }
 ]

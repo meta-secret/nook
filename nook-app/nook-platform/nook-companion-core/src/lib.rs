@@ -206,6 +206,7 @@ pub use extension_session_protocol::{
     ExtensionVaultEventLogResponseDecodeRequest, ExtensionVaultEventLogResponseError,
     LoginPickerOpenResponse, LoginPickerOpenResponseDecodeError, LoginPickerOpenResponseWire,
     SessionSecretText, SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
+    WordPinSetupResponse,
 };
 pub use extension_session_status_response::{
     ExtensionSessionDeviceProtectionStatusWire, ExtensionSessionDeviceResponse,

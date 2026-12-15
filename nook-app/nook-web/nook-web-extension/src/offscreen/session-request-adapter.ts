@@ -167,6 +167,7 @@ enum ExtensionSessionSensitiveField {
   OtpauthUri = 'otpauthUri',
   Codes = 'codes',
   Username = 'username',
+  Pin = 'pin',
   Password = 'password',
   RequestJson = 'requestJson',
 }
@@ -236,6 +237,14 @@ const sensitiveSessionFields: Readonly<
   ],
   [ExtensionSessionMessageType.Reset]: [],
   [ExtensionSessionMessageType.Status]: [],
+  [ExtensionSessionMessageType.BeginWordPinSetup]: [],
+  [ExtensionSessionMessageType.CancelWordPinSetup]: [],
+  [ExtensionSessionMessageType.FinishWordPinSetup]: [
+    ExtensionSessionSensitiveField.Pin,
+  ],
+  [ExtensionSessionMessageType.UnlockWordPin]: [
+    ExtensionSessionSensitiveField.Pin,
+  ],
   [ExtensionSessionMessageType.BeginPasskeySetup]: [],
   [ExtensionSessionMessageType.FinishPasskeySetup]: [
     ExtensionSessionSensitiveField.CredentialId,

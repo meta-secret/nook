@@ -20,7 +20,7 @@ import {
   waitForPersistedAppLog,
   openVaultPage,
   openVaultPanelAndUnlock,
-  startFirstRun,
+  openFirstRunProtection,
   unlockVaultOnLogin,
   openVaultRow,
 } from './helpers'
@@ -93,17 +93,6 @@ async function unlockExistingVaultWithPasskey(page: Page) {
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
   await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
-}
-
-async function openFirstRunProtection(page: Page) {
-  await expect(page.getByTestId('first-vault-start')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await startFirstRun(page)
-  await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await expect(page.getByTestId('device-protection-gate')).toBeVisible()
 }
 
 interface RequiredVaultStringInput {
@@ -210,7 +199,7 @@ async function readActiveLocalKeyStoreEntry(
     const entryRecord = requireRecord(entryValue, 'local key store entry')
     const label = 'local key store wrapped app key'
     const wrapped = requireRecord(entryRecord.wrappedAppKey, label)
-    ok(wrapped.version === 'V2', 'Expected wrapped app key V2')
+    ok(wrapped.version === 'V3', 'Expected wrapped app key V3')
     const wrappedRecord = requireRecord(wrapped.data, label)
     const protection = readStringProperty(wrappedRecord, 'protection', label)
     const wrappedAppKey =

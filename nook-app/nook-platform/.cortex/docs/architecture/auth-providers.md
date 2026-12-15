@@ -837,7 +837,8 @@ Shared components live under
 
 - **`DeviceProtectionGate`**
   - **When shown:** Device-key unlock selected while keyring is locked
-  - **Purpose:** Require passkey PRF for setup, changes and unlock.
+  - **Purpose:** Enroll a new key or unlock with its stored method.
+    See [device setup](vault-session-and-lock.md).
 - **`LoginGate`**
   - **When shown:** Vault locked
   - **Purpose:** Get started chooser, unlock local cache, recover a keyring from a sync provider, enrollment

@@ -3,6 +3,7 @@
 mod extension_vault;
 
 use super::NookVaultManager;
+use crate::manager::session::DeviceAuthentication;
 use crate::{TypedInput, TypedOutput};
 use nook_core::CheckedPasskeyAssertion;
 use nook_core::CheckedPasskeyRegistration;
@@ -15,6 +16,20 @@ use js_sys::Object;
 use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
+
+impl DeviceAuthentication {
+    fn website_verification(
+        self,
+        requested: nook_core::PasskeyUserVerification,
+    ) -> Result<nook_core::PasskeyUserVerification, NookError> {
+        match self {
+            Self::Passkey => Ok(requested),
+            Self::WordPin => requested.for_word_pin(),
+            Self::Unverified => Err(nook_core::PasskeyRefusal::CeremonyNotAllowed),
+        }
+        .map_err(|reason| NookError::Refusal(nook_core::Refusal::Passkey(reason)))
+    }
+}
 
 struct DecryptedPasskeys {
     rows: Vec<(nook_core::SecretId, nook_core::PasskeySecret)>,
@@ -51,6 +66,32 @@ mod tests {
         PasskeyAuthenticatorError, SecretId, SecretType, StoredRecordPayload, VaultKeys,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn website_verification_depends_on_the_authenticated_session() {
+        use super::DeviceAuthentication;
+        use nook_core::PasskeyUserVerification::{Discouraged, Preferred, Required};
+
+        for requested in [Required, Preferred, Discouraged] {
+            assert!(
+                DeviceAuthentication::Unverified
+                    .website_verification(requested)
+                    .is_err()
+            );
+            assert!(
+                matches!(DeviceAuthentication::Passkey.website_verification(requested), Ok(actual) if actual == requested)
+            );
+        }
+        assert!(
+            DeviceAuthentication::WordPin
+                .website_verification(Required)
+                .is_err()
+        );
+        assert!(matches!(
+            DeviceAuthentication::WordPin.website_verification(Preferred),
+            Ok(Discouraged)
+        ));
+    }
 
     #[wasm_bindgen_test]
     fn randomness_failure_has_a_distinct_typed_cause() {
@@ -274,10 +315,14 @@ impl NookVaultManager {
         request: &tsify::Ts<nook_core::PasskeyRegistrationRequest>,
         ceremony_active: &js_sys::Function,
     ) -> Result<NookPasskeyRegistration, crate::NookRejection> {
-        let request = request.decode()?;
+        let mut request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.ensure_passkey_extension_capability()?;
+        request.user_verification = self
+            .device
+            .authentication
+            .website_verification(request.user_verification)?;
         self.ensure_vault_crypto_from_cache().await?;
         let existing = self.decrypt_passkeys()?;
         let existing_values = Zeroizing::new(
@@ -310,10 +355,14 @@ impl NookVaultManager {
         request: &tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>,
         ceremony_active: &js_sys::Function,
     ) -> Result<NookPasskeyAssertion, crate::NookRejection> {
-        let request = request.decode()?;
+        let mut request = request.decode()?;
 
         NookVaultManager::ensure_ceremony_active(ceremony_active)?;
         self.ensure_passkey_extension_capability()?;
+        request.user_verification = self
+            .device
+            .authentication
+            .website_verification(request.user_verification)?;
         self.ensure_vault_crypto_from_cache().await?;
         let passkeys = self.decrypt_passkeys()?;
         let values = Zeroizing::new(

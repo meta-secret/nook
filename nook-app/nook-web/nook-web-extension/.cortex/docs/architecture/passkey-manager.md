@@ -55,11 +55,13 @@ Nook card. Conditional mediation is left to the browser.
   - Sign `authenticatorData || SHA-256(clientDataJSON)` with the stored P-256
     private key.
   - Use the user-presence flag for the explicit extension consent action.
-  - Set user verification when the website requires or prefers it. `preferred`
-    is the `WebAuthn` default, and accounts such as Google reject passkey
-    sign-in without it. Only `discouraged` leaves the flag clear. Extension
-    sessions unlock only with a passkey, so an unlocked session vouches
-    for the user. Rust owns this decision.
+  - Rust checks the extension session's protection method before setting
+    user verification (UV). For a passkey session, set UV for `required`
+    and `preferred` (the default). Leave it clear for `discouraged`.
+  - For a word PIN session, reject registration or assertion when the
+    relying party requires UV. Leave UV clear for all other requests,
+    including an omitted preference. Earlier PIN unlock and a consent
+    click do not verify the user during the website ceremony.
   - Expire that session after 15 minutes. A locked session shows the card's
     locked notice; the browser runs only on request.
 - **Commit ordering and provider failure:**

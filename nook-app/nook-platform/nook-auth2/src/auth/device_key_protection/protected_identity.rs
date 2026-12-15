@@ -26,6 +26,31 @@ pub enum WrappedDeviceIdentityV2 {
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
 }
 
+mod word_pin;
+pub use word_pin::{ConfirmedWordPin, GeneratedWordPin, WordPinEnvelope, WordPinUnlock};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "protection", rename_all = "kebab-case")]
+pub enum WrappedDeviceIdentityV3 {
+    PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
+    PasskeyDerived(PasskeyDerivedDeviceIdentity),
+    WordPin(WordPinEnvelope),
+}
+
+impl Versioned for WrappedDeviceIdentityV3 {
+    type Family = WrappedDeviceIdentityVersions;
+    const VERSION: ObjectVersion = ObjectVersion::new(3);
+}
+
+impl From<WrappedDeviceIdentityV2> for WrappedDeviceIdentityV3 {
+    fn from(record: WrappedDeviceIdentityV2) -> Self {
+        match record {
+            WrappedDeviceIdentityV2::PasskeyWrappedLocal(value) => Self::PasskeyWrappedLocal(value),
+            WrappedDeviceIdentityV2::PasskeyDerived(value) => Self::PasskeyDerived(value),
+        }
+    }
+}
+
 pub type WrappedDeviceIdentity = Current<WrappedDeviceIdentityVersions>;
 
 impl Versioned for WrappedDeviceIdentityV2 {
@@ -37,6 +62,7 @@ impl Versioned for WrappedDeviceIdentityV2 {
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum WrappedDeviceIdentityVersions {
     V2(WrappedDeviceIdentityV2),
+    V3(WrappedDeviceIdentityV3),
 }
 
 impl From<WrappedDeviceIdentityV2> for WrappedDeviceIdentityVersions {
@@ -45,19 +71,32 @@ impl From<WrappedDeviceIdentityV2> for WrappedDeviceIdentityVersions {
     }
 }
 
+impl From<WrappedDeviceIdentityV3> for WrappedDeviceIdentityVersions {
+    fn from(value: WrappedDeviceIdentityV3) -> Self {
+        Self::V3(value)
+    }
+}
+
 impl VersionFamily for WrappedDeviceIdentityVersions {
-    type Current = WrappedDeviceIdentityV2;
+    type Current = WrappedDeviceIdentityV3;
     const ID: ObjectId = ObjectId::WrappedDeviceIdentity;
 
     fn version(&self) -> ObjectVersion {
         match self {
             Self::V2(value) => VersionedObject::version_of(value),
+            Self::V3(value) => VersionedObject::version_of(value),
         }
     }
 
+    fn advance(self) -> Self {
+        Self::V3(self.curr())
+    }
+
     fn curr(self) -> Current<Self> {
-        let Self::V2(value) = self;
-        value
+        match self {
+            Self::V2(value) => value.into(),
+            Self::V3(value) => value,
+        }
     }
 }
 
@@ -131,11 +170,12 @@ pub struct PasskeyWrappedLocalDeviceIdentity {
     pub ciphertext: String,
 }
 
-impl WrappedDeviceIdentityV2 {
+impl WrappedDeviceIdentityV3 {
     /// Check the stored protection discriminator before a keyring rewrite.
     /// This does not derive a key, decrypt a record or authenticate its owner.
     fn validate_protection_metadata(&self) -> DeviceKeyProtectionResult<()> {
         match self {
+            Self::WordPin(record) => return record.validate(),
             Self::PasskeyDerived(record) => {
                 if record.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
@@ -147,11 +187,15 @@ impl WrappedDeviceIdentityV2 {
                 }
             }
         }
+        self.credential_id()?;
+        self.user_handle()?;
+        self.prf_input()?;
         Ok(())
     }
 
     pub fn credential_id(&self) -> DeviceKeyProtectionResult<WebAuthnCredentialId> {
         let encoded = match self {
+            Self::WordPin(_) => return Err(DeviceKeyProtectionError::InvalidField("protection")),
             Self::PasskeyDerived(record) => &record.credential_id,
             Self::PasskeyWrappedLocal(record) => &record.credential_id,
         };
@@ -165,6 +209,7 @@ impl WrappedDeviceIdentityV2 {
 
     pub fn user_handle(&self) -> DeviceKeyProtectionResult<WebAuthnUserHandle> {
         let encoded = match self {
+            Self::WordPin(_) => return Err(DeviceKeyProtectionError::InvalidField("protection")),
             Self::PasskeyDerived(record) => &record.user_handle,
             Self::PasskeyWrappedLocal(record) => &record.user_handle,
         };
@@ -178,6 +223,7 @@ impl WrappedDeviceIdentityV2 {
 
     pub fn prf_input(&self) -> DeviceKeyProtectionResult<WebAuthnPrfInput> {
         let encoded = match self {
+            Self::WordPin(_) => return Err(DeviceKeyProtectionError::InvalidField("protection")),
             Self::PasskeyDerived(record) => &record.prf_input,
             Self::PasskeyWrappedLocal(record) => &record.prf_input,
         };
@@ -190,10 +236,11 @@ impl WrappedDeviceIdentityV2 {
     }
 
     #[must_use]
-    pub fn device_mode(&self) -> PasskeyDeviceProtectionMode {
+    pub fn device_mode(&self) -> Option<PasskeyDeviceProtectionMode> {
         match self {
-            Self::PasskeyDerived(_) => PasskeyDeviceProtectionMode::Standard,
-            Self::PasskeyWrappedLocal(_) => PasskeyDeviceProtectionMode::AntiHacker,
+            Self::WordPin(_) => None,
+            Self::PasskeyDerived(_) => Some(PasskeyDeviceProtectionMode::Standard),
+            Self::PasskeyWrappedLocal(_) => Some(PasskeyDeviceProtectionMode::AntiHacker),
         }
     }
 }
@@ -303,7 +350,7 @@ impl<'a> DeviceIdentityProtection<'a> {
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
 }
-impl WrappedDeviceIdentityV2 {
+impl WrappedDeviceIdentityV3 {
     pub fn passkey_derived(input: &PasskeyRecordMetadata<'_>) -> DeviceKeyProtectionResult<Self> {
         let PasskeyRecordMetadata {
             credential_id,
@@ -362,7 +409,8 @@ mod tests {
         ) -> Result<&'a PasskeyDerivedDeviceIdentity, ProtectedRecordMismatch> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyDerived(inner) => Ok(inner),
-                WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
+                WrappedDeviceIdentity::WordPin(_)
+                | WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
                     Err(ProtectedRecordMismatch::ExpectedDerived)
                 }
             }
@@ -372,7 +420,7 @@ mod tests {
         ) -> Result<&'a PasskeyWrappedLocalDeviceIdentity, ProtectedRecordMismatch> {
             match self.record {
                 WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => Ok(inner),
-                WrappedDeviceIdentity::PasskeyDerived(_) => {
+                WrappedDeviceIdentity::WordPin(_) | WrappedDeviceIdentity::PasskeyDerived(_) => {
                     Err(ProtectedRecordMismatch::ExpectedWrappedLocal)
                 }
             }
@@ -417,7 +465,10 @@ mod tests {
         let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
         parsed.validate_for_storage()?;
 
-        assert_eq!(parsed.device_mode(), PasskeyDeviceProtectionMode::Standard);
+        assert_eq!(
+            parsed.device_mode(),
+            Some(PasskeyDeviceProtectionMode::Standard)
+        );
         assert_eq!(parsed.credential_id()?, credential_id);
         assert_eq!(parsed.user_handle()?, user_handle);
         assert_eq!(parsed.prf_input()?, prf_input);
@@ -461,7 +512,7 @@ mod tests {
 
         assert_eq!(
             parsed.device_mode(),
-            PasskeyDeviceProtectionMode::AntiHacker
+            Some(PasskeyDeviceProtectionMode::AntiHacker)
         );
         assert_eq!(
             record.version,

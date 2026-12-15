@@ -277,7 +277,8 @@
                 recoveryAppId={vault.deviceId}
                 onBeforeProtectionAction={() => {
                   alreadyConfigured =
-                    vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey
+                    vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
+                    vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
                 }}
                 onProtectionReady={() => {
                   offerProtection = false

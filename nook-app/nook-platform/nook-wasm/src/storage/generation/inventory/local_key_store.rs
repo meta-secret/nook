@@ -1,4 +1,4 @@
-//! Inspect the version and passkey tags of a size-limited encrypted record.
+//! Inspect the version and protection tags of a size-limited encrypted record.
 //! Only the derived header types are retained. No key material is opened.
 use js_sys::JsString;
 use nook_core::simple_release::compatibility::SimpleKeyringHeader;
@@ -66,21 +66,55 @@ enum EntryHeader {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum ProtectionHeader {
-    Envelope {
+    Passkey {
         #[serde(rename = "version")]
         _version: LocalKeyStoreTag,
         #[serde(rename = "data")]
-        _data: PasskeyHeader,
+        _data: ProtectionData<PasskeyKind>,
     },
+    Current {
+        #[serde(rename = "version")]
+        _version: CurrentProtectionTag,
+        #[serde(rename = "data")]
+        _data: ProtectionData<ProtectionKind>,
+    },
+}
+
+#[derive(Deserialize, strum::EnumString)]
+#[serde(try_from = "String")]
+enum CurrentProtectionTag {
+    V3,
+}
+
+impl TryFrom<String> for CurrentProtectionTag {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum PasskeyHeader {
-    Passkey {
+enum ProtectionData<T> {
+    Protected {
         #[serde(rename = "protection")]
-        _protection: ProtectionKind,
+        _protection: T,
     },
+}
+
+#[derive(Deserialize, strum::EnumString)]
+#[serde(try_from = "String")]
+#[strum(serialize_all = "kebab-case")]
+enum PasskeyKind {
+    PasskeyWrappedLocal,
+    PasskeyDerived,
+}
+
+impl TryFrom<String> for PasskeyKind {
+    type Error = strum::ParseError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
 }
 
 #[derive(Deserialize, strum::EnumString)]
@@ -89,6 +123,7 @@ enum PasskeyHeader {
 enum ProtectionKind {
     PasskeyWrappedLocal,
     PasskeyDerived,
+    WordPin,
 }
 
 impl TryFrom<String> for ProtectionKind {

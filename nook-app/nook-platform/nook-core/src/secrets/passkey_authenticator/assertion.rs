@@ -213,6 +213,31 @@ mod tests {
     }
 
     #[test]
+    fn word_pin_assertion_refuses_required_and_omits_uv() -> anyhow::Result<()> {
+        let mut request = PasskeyAssertionRequest::fixture();
+        assert_eq!(
+            request.user_verification.for_word_pin(),
+            Err(crate::PasskeyRefusal::CeremonyNotAllowed)
+        );
+        let credential = PasskeyRegistrationRequest::fixture()
+            .prepare(&[])?
+            .generate()?
+            .credential;
+        for preference in [
+            PasskeyUserVerification::Preferred,
+            PasskeyUserVerification::Discouraged,
+        ] {
+            request.user_verification = preference
+                .for_word_pin()
+                .map_err(|_| anyhow::anyhow!("optional verification refused"))?;
+            let assertion = request.prepare(slice::from_ref(&credential))?.sign()?;
+            let data = Engine::decode(&URL_SAFE_NO_PAD, assertion.authenticator_data)?;
+            assert_eq!(data.get(32), Some(&0x19));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn admission_preserves_origin_challenge_allow_list_and_lookup_order() -> anyhow::Result<()> {
         let mut request = PasskeyAssertionRequest::fixture();
         request.origin = "https://unrelated.example.net".to_owned();

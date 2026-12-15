@@ -14,6 +14,8 @@
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Passkey:
         return I18N_KEYS.FirstRunGuideProtectPurpose
+      case DeviceProtectionStatus.WordPin:
+        return I18N_KEYS.DeviceProtectionWordPinTitle
       case DeviceProtectionStatus.Error:
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Unlocked:

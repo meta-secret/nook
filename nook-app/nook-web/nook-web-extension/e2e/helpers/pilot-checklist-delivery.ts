@@ -172,6 +172,10 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
         case install.session.ClassifyGrantAuthority:
         case install.session.ExportVaultEventLog:
         case install.session.Reset:
+        case install.session.BeginWordPinSetup:
+        case install.session.CancelWordPinSetup:
+        case install.session.FinishWordPinSetup:
+        case install.session.UnlockWordPin:
         case install.session.BeginPasskeySetup:
         case install.session.FinishPasskeySetup:
         case install.session.RecoverPasskey:

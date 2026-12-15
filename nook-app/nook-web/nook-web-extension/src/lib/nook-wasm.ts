@@ -9,6 +9,7 @@ export { ExtensionSessionRuntimeClosed } from './extension-session-document'
 import { ExtensionSessionMessageType } from './extension-session-message-type'
 import {
   default as initNookWasm,
+  decode_word_pin_setup_response,
   decode_passkey_setup_material_response,
   decode_passkey_unlock_material_response,
   build_passkey_creation_options,
@@ -29,6 +30,7 @@ import {
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
   clearExtensionSessionSensitiveRequest,
+  type ExtensionSessionNonImportRequest,
   type ExtensionSessionQueue,
   MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
 } from '../offscreen/session-request-adapter'
@@ -137,7 +139,14 @@ type ExtensionActivateKeyringRequest = {
   payload: { appId: string; queue: ExtensionSessionQueue }
 }
 
+type WordPinRequest<Type extends ExtensionSessionMessageType> = Extract<
+  ExtensionSessionNonImportRequest,
+  { type: Type }
+>
+
 type DeviceProtectionRequest =
+  | WordPinRequest<typeof ExtensionSessionMessageType.FinishWordPinSetup>
+  | WordPinRequest<typeof ExtensionSessionMessageType.UnlockWordPin>
   | ExtensionFinishPasskeySetupRequest
   | ExtensionRecoverPasskeyRequest
   | ExtensionUnlockPasskeyRequest
@@ -147,6 +156,8 @@ type ExtensionSessionRequest =
   | ExtensionCancelKeyringConnectionRequest
   | ExtensionActivateKeyringRequest
   | ExtensionStatusRequest
+  | WordPinRequest<typeof ExtensionSessionMessageType.BeginWordPinSetup>
+  | WordPinRequest<typeof ExtensionSessionMessageType.CancelWordPinSetup>
   | ExtensionBeginPasskeySetupRequest
   | DeviceProtectionRequest
   | ExtensionUnlockOptionsRequest
@@ -447,6 +458,7 @@ class ExtensionWasmRuntime {
 
     if (
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Missing ||
+      deviceStatus === ExtensionSessionDeviceProtectionStatusWire.WordPin ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Passkey ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Unlocked
     ) {
@@ -529,6 +541,44 @@ class ExtensionWasmRuntime {
     } finally {
       clearExtensionSessionSensitiveRequest(message)
     }
+  }
+
+  async beginWordPinSetup(): Promise<string> {
+    const request: ExtensionSessionResponseRequest<string> = {
+      message: {
+        type: ExtensionSessionMessageType.BeginWordPinSetup,
+        payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
+      },
+      decode: (response) => decode_word_pin_setup_response(response),
+    }
+    return this.sessionResponse(request)
+  }
+
+  async cancelWordPinSetup(): Promise<void> {
+    const request: ExtensionSessionResponseRequest<void> = {
+      message: {
+        type: ExtensionSessionMessageType.CancelWordPinSetup,
+        payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
+      },
+      decode: (response) => this.acknowledged(response),
+    }
+    return this.sessionResponse(request)
+  }
+
+  async finishWordPinSetup(pin: string): Promise<ExtensionSessionDeviceWire> {
+    const message: DeviceProtectionRequest = {
+      type: ExtensionSessionMessageType.FinishWordPinSetup,
+      payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
+    }
+    return this.protectedDevice(message)
+  }
+
+  async unlockWordPin(pin: string): Promise<ExtensionSessionDeviceWire> {
+    const message: DeviceProtectionRequest = {
+      type: ExtensionSessionMessageType.UnlockWordPin,
+      payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
+    }
+    return this.protectedDevice(message)
   }
 
   async createExtensionPasskey(

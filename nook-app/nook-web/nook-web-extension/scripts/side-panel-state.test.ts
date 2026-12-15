@@ -99,6 +99,24 @@ describe('side panel views', () => {
     }
   })
 
+  test('relocking a word PIN key only offers its own ceremony', () => {
+    const request: Parameters<typeof SidePanelViews.locked>[0] = {
+      status: DeviceProtectionStatus.WordPin,
+      reason: SidePanelLockReasonKind.None,
+    }
+    const view = SidePanelViews.locked(request)
+    expect(view.kind).toBe(SidePanelViewKind.WordPinLocked)
+    expect(SidePanelViews.ceremony(view)).toEqual({
+      kind: SidePanelCeremonyKind.Shown,
+      icon: SidePanelGateIcon.WordPinLocked,
+      status: DeviceProtectionStatus.WordPin,
+      reason: SidePanelLockReasonKind.None,
+    })
+    expect(SidePanelViews.sessionControls(view.kind)).toBe(
+      SidePanelSessionControls.Hidden,
+    )
+  })
+
   test('a Fill that found the extension locked says so on the locked view', () => {
     const request: Parameters<typeof SidePanelViews.locked>[0] = {
       status: DeviceProtectionStatus.Passkey,

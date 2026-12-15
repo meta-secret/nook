@@ -55,6 +55,7 @@ export class SessionVaultEventLogExport {
         break
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
+      case DeviceProtectionStatus.WordPin:
       case DeviceProtectionStatus.Passkey:
       case DeviceProtectionStatus.Error: {
         const locked: ExportFailure = { kind: 'Rejected', reason: 'Locked' }

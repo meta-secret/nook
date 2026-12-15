@@ -1,3 +1,4 @@
+import { pendingWordPin } from './extension-word-pin'
 import { LoginSaveSessionOperations } from './session-login-save-operations'
 import { FocusedLoginRevealOperation } from './session-focused-login-reveal'
 import {
@@ -88,6 +89,7 @@ type SessionStatusResponse =
         DeviceProtectionStatus.Unlocked
       >
     }
+type WordPinSetupResponse = { readonly ok: true; readonly words: string }
 type PasskeySetupResponse = {
   readonly ok: true
   readonly setup: PasskeySetup
@@ -212,6 +214,7 @@ export async function handleSessionMessage({
         return ok(await Effect.runPromise(operation.run()))
       }
       case ExtensionSessionMessageType.Reset: {
+        pendingWordPin.cancel()
         pendingLoginSaveOfferStore.clearAll()
         sessionWebsitePasskeys.clearWebsitePasskeyRequests()
         context.resetOperations(
@@ -235,7 +238,43 @@ export async function handleSessionMessage({
             : { ok: true, status }
         return ok(response)
       }
+      case ExtensionSessionMessageType.BeginWordPinSetup: {
+        const words = await pendingWordPin.begin(await getManager())
+        const response: WordPinSetupResponse = {
+          ok: true,
+          words,
+        }
+        return ok(response)
+      }
+      case ExtensionSessionMessageType.CancelWordPinSetup: {
+        pendingWordPin.cancel()
+        const response: SessionAcknowledgement = { ok: true }
+        return ok(response)
+      }
+      case ExtensionSessionMessageType.FinishWordPinSetup:
+      case ExtensionSessionMessageType.UnlockWordPin: {
+        const manager = await getManager()
+        switch (message.type) {
+          case ExtensionSessionMessageType.FinishWordPinSetup:
+            await manager.setup_device_protection_with_word_pin(
+              pendingWordPin.take(),
+              message.payload.pin,
+            )
+            break
+          case ExtensionSessionMessageType.UnlockWordPin:
+            await manager.unlock_device_protection_with_word_pin(
+              message.payload.pin,
+            )
+            break
+        }
+        const response: DeviceActivationResponse = {
+          ok: true,
+          device: await activateSession(),
+        }
+        return ok(response)
+      }
       case ExtensionSessionMessageType.BeginPasskeySetup: {
+        pendingWordPin.cancel()
         const activeManager = await getManager()
         const setup = await activeManager.begin_device_protection()
         const userHandle = setup.userHandle
@@ -278,6 +317,7 @@ export async function handleSessionMessage({
         )
       }
       case ExtensionSessionMessageType.RecoverPasskey: {
+        pendingWordPin.cancel()
         const payload = message.payload
         const activeManager = await getManager()
         const credentialId = PasskeyBrowserBytes.fromWire(payload.credentialId)
@@ -358,14 +398,17 @@ export async function handleSessionMessage({
         return refreshExtensionKeyringVaults(refreshRequest)
       }
       case ExtensionSessionMessageType.BeginKeyringConnection: {
+        pendingWordPin.cancel()
         const beginRequest: Parameters<
           typeof beginExtensionKeyringConnection
         >[0] = { manager: await getManager(), message }
         return beginExtensionKeyringConnection(beginRequest)
       }
       case ExtensionSessionMessageType.CancelKeyringConnection:
+        pendingWordPin.cancel()
         return cancelExtensionKeyringConnection(await getManager())
       case ExtensionSessionMessageType.ActivateKeyring: {
+        pendingWordPin.cancel()
         const activateRequest: Parameters<typeof activateExtensionKeyring>[0] =
           { manager: await getManager(), message }
         const activated = await activateExtensionKeyring(activateRequest)
@@ -708,6 +751,7 @@ export async function handleSessionMessage({
         )
       }
       case ExtensionSessionMessageType.Lock: {
+        pendingWordPin.cancel()
         const response: SessionAcknowledgement = { ok: true }
         return ok(response)
       }

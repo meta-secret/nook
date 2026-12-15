@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import BackButton from '$lib/components/workspace/BackButton.svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -31,7 +32,9 @@
   class="fixed top-16 right-4 z-50 w-[min(100vw-2rem,22rem)] font-sans text-foreground animate-in fade-in slide-in-from-top-2 duration-200"
   data-testid="passkey-auth-overlay"
   role="dialog"
-  aria-label={vault.t(I18N_KEYS.DeviceProtectionTitle)}
+  aria-label={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+    ? I18N_KEYS.DeviceProtectionWordPinTitle
+    : I18N_KEYS.DeviceProtectionTitle)}
   data-passkey-overlay
   {@attach portal}
 >
