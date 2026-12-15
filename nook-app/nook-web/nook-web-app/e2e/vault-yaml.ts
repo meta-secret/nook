@@ -1,6 +1,14 @@
 import { ok } from 'node:assert/strict'
 import { readStringProperty } from './helpers/guards'
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import {
+  isScalar,
+  parseDocument,
+  Scalar,
+  visit,
+  type visitor,
+  parse as parseYaml,
+  stringify as stringifyYaml,
+} from 'yaml'
 
 type ProjectionRow = {
   id: string
@@ -348,7 +356,28 @@ function eventSecretToStored(secret?: EventSecretRecord): EventSecretParse {
 function sortEventYamls(eventYamls: string[]): VaultEventYaml[] {
   return eventYamls
     .map((yaml) => {
-      const parsed: unknown = parseYaml(yaml)
+      const document = parseDocument(yaml)
+      const [error] = document.errors
+      if (error) throw error
+      // A bare hexadecimal AppId can look like a decimal or exponent to YAML.
+      const preserveDeviceIds: visitor = {
+        Pair(_key, { key, value }) {
+          if (
+            isScalar(key) &&
+            key.value === 'device_id' &&
+            isScalar(value) &&
+            value.type === Scalar.PLAIN &&
+            !value.tag &&
+            typeof value.value === 'number' &&
+            typeof value.source === 'string' &&
+            /^[0-9a-f]{16}$/.test(value.source)
+          ) {
+            value.value = value.source
+          }
+        },
+      }
+      visit(document, preserveDeviceIds)
+      const parsed: unknown = document.toJS()
       return vaultYamlDecoder.decodeEvent(parsed)
     })
     .sort((left, right) => left.created_at.localeCompare(right.created_at))
