@@ -125,6 +125,8 @@ readable. Neither a vault listing nor a cached signing public key
 authorizes activation. See the
 [local signer rules](../../../../nook-app/.cortex/docs/spec/devices-and-access.md#persistence-boundary).
 
+#### Session lifetime and persisted state
+
 Persisted IndexedDB state contains encrypted records, wrapped identities,
 public metadata, and replication configuration. Unlock reconstructs an
 in-memory vault session from accepted key material.
