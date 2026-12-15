@@ -280,6 +280,10 @@ impl NookEnrollmentIssueInput {
         })
     }
 
+    pub(crate) fn drive_providers(&self) -> &EnrollmentProviders {
+        &self.providers
+    }
+
     /// The issue input with the invite a member just recorded.
     pub(crate) fn to_core(
         &self,
@@ -332,6 +336,12 @@ pub struct NookDecryptedEnrollmentPayload {
 
 #[wasm_bindgen]
 impl NookDecryptedEnrollmentPayload {
+    /// Restrict a discovered handoff before selecting a credential for joining.
+    #[wasm_bindgen]
+    pub fn validate_drive_invite(&self) -> Result<(), crate::NookRejection> {
+        Ok(nook_core::DriveInvite::check_grant(&self.providers)?)
+    }
+
     pub(crate) fn from_core(payload: nook_core::DecryptedEnrollmentPayload) -> Self {
         Self {
             providers: payload.providers,

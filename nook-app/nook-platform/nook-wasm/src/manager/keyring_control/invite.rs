@@ -5,7 +5,9 @@
 use crate::TypedInput;
 use crate::error::{InviteJoinError, SwitchBack};
 use crate::manager::{PreparedProvider, ProviderPreparation};
+use crate::storage::drive::DriveStorageClient;
 use crate::types::TypedBoundaryError;
+use nook_core::{DriveInvite, DriveInvitePassphrase};
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
 use std::mem;
 
@@ -219,7 +221,47 @@ impl NookVaultManager {
 }
 
 #[wasm_bindgen]
+pub struct NookDriveInvite {
+    code: String,
+    passphrase: DriveInvitePassphrase,
+}
+
+#[wasm_bindgen]
+impl NookDriveInvite {
+    #[wasm_bindgen(getter)]
+    pub fn code(&self) -> String {
+        self.code.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn passphrase(&self) -> String {
+        self.passphrase.as_str().to_owned()
+    }
+}
+
+#[wasm_bindgen]
 impl NookVaultManager {
+    #[wasm_bindgen]
+    pub async fn issue_drive_invite(
+        &mut self,
+        input: &NookEnrollmentIssueInput,
+        access_token: String,
+    ) -> Result<NookDriveInvite, crate::NookRejection> {
+        let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+        let drive = DriveStorageClient::new(&credential);
+        let account = drive.invite_account().await?;
+        DriveInvite::check_recipient(input.drive_providers(), &account)?;
+        let previous = drive.invite_slot().await?;
+        let invite = self.record_keyring_invite().await?;
+        let (code, passphrase) = DriveInvite::issue(
+            input.to_core(invite)?,
+            &account,
+            &Self::keyring_event_time()?,
+        )?;
+        drive.publish_invite(previous, &code).await?;
+        Ok(NookDriveInvite { code, passphrase })
+    }
+
     /// Issue a one-time invite into this keyring: record it in the keyring
     /// log, then seal the invite key and every owned vault's current DEK into
     /// a passphrase-encrypted enrollment code. Fails when this installation
@@ -231,6 +273,17 @@ impl NookVaultManager {
         passphrase: String,
     ) -> Result<String, crate::NookRejection> {
         let passphrase = zeroize::Zeroizing::new(passphrase);
+        let invite = self.record_keyring_invite().await?;
+        Ok(EnrollmentIssuance {
+            input: &input.to_core(invite)?,
+            password: &passphrase,
+            entry_label: "",
+        }
+        .check()
+        .and_then(CheckedEnrollmentIssuance::issue)?)
+    }
+
+    async fn record_keyring_invite(&mut self) -> Result<EnrollmentInvite, NookError> {
         let state = self.current_keyring_state().await?;
         let opened = self.opened_keyring_vault_keys(&state)?;
         let invite_id = KeyringInviteId::generate()?;
@@ -257,18 +310,11 @@ impl NookVaultManager {
             .operation(),
         ])
         .await?;
-        let invite = EnrollmentInvite {
+        Ok(EnrollmentInvite {
             invite_id,
             signing_seed,
             vaults,
-        };
-        Ok(EnrollmentIssuance {
-            input: &input.to_core(invite)?,
-            password: &passphrase,
-            entry_label: "",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?)
+        })
     }
 
     /// The joining installation signs itself into the invited keyring with

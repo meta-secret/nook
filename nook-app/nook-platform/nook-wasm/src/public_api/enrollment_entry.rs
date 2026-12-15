@@ -5,6 +5,46 @@ use crate::NookError;
 use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// One explicit provider connection, bounded to the newest private handoff.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn discover_drive_invite(
+    access_token: String,
+) -> Result<Option<String>, crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    let InviteSlot::Occupied(file) = drive.invite_slot().await? else {
+        return Ok(None);
+    };
+    let account = drive.invite_account().await?;
+    let code = file.read(&drive).await?;
+    let now = nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+    Ok(nook_core::DriveInvite::open(&code, &account, &now)?)
+}
+
+/// Cleanup is separate from join confirmation. A newer handoff stays intact.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn remove_drive_invite(
+    access_token: String,
+    code: String,
+) -> Result<(), crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    if let InviteSlot::Occupied(file) = drive.invite_slot().await? {
+        file.trash_matching(&drive, &code).await?;
+    }
+    Ok(())
+}
+
 /// Generate a suggested passphrase for one new device invitation.
 #[wasm_bindgen]
 #[cfg_attr(
