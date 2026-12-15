@@ -434,16 +434,16 @@
     grid-column: 2;
     margin-inline: 4px;
   }
-  .connector::before,
-  .connector::after {
+  .compact .connector::before,
+  .compact .connector::after {
     content: '';
     flex: 1;
     height: 1px;
     background: var(--setup-rule);
   }
-  /* Progress ruler: the journey runs along the architecture's own links. */
-  .locations:not(.compact) .connector::before,
-  .locations:not(.compact) .connector::after {
+  /* Paint one ruler per link so tick spacing never restarts at the midpoint. */
+  .locations:not(.compact) .connector {
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
     --tick-spacing: 8px;
     height: 14px;
     background:
@@ -459,10 +459,6 @@
           transparent 1px var(--tick-spacing)
         )
         center / 100% 7px no-repeat;
-  }
-  .locations:not(.compact) .connector {
-    gap: 0;
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
     margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
