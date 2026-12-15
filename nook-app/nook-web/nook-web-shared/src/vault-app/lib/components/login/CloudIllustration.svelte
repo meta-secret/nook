@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -70,7 +71,10 @@
       {/if}
     </span>
   </span>
-  <span class="location-label">{caption}</span>
+  <span class="location-label">
+    {caption}
+    <ChevronDown aria-hidden="true" size={14} />
+  </span>
 </Button>
 
 <style>
@@ -90,6 +94,25 @@
   :global(button.cloud-trigger:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
+  }
+  .location-label {
+    position: relative;
+    box-sizing: border-box;
+    padding-inline: 1rem;
+  }
+  .location-label :global(svg) {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    translate: 0 -50%;
+  }
+  :global(.cloud-trigger[aria-expanded='true']) .location-label :global(svg) {
+    rotate: 180deg;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .location-label :global(svg) {
+      transition: rotate 160ms ease;
+    }
   }
   .art {
     position: relative;

@@ -86,9 +86,12 @@ test.each([enLocale, ruLocale])(
     const cloud = diagram.getByRole('button', {
       name: guide.my_own_cloud + ' ' + guide.cloud_examples,
     })
+    const cue = cloud.querySelector('.location-label svg')
+    expect(cue?.getAttribute('aria-hidden')).toBe('true')
     expect(cloud.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(cloud)
     expect(cloud.getAttribute('aria-expanded')).toBe('true')
+    expect(cloud.querySelector('.location-label svg')).toBe(cue)
     const examples = within(
       diagram.getByRole('radiogroup', { name: guide.cloud_preview }),
     )
