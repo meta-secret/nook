@@ -36,6 +36,14 @@ impl NookDatabase {
     async fn device_identity_protection_status()
     -> Result<nook_core::DeviceProtectionStatus, NookError> {
         Ok(match NookDatabase::load_wrapped_device_identity().await? {
+            ProtectedKeyringLookup::Configured(identity)
+                if matches!(
+                    identity.wrapped_identity,
+                    nook_core::WrappedDeviceIdentity::WordPin(_)
+                ) =>
+            {
+                DeviceProtectionStatus::WordPin
+            }
             ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
             ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,
         })
@@ -48,6 +56,7 @@ pub enum DeviceProtectionDeviceModeState {
     Missing = 0,
     Standard = 2,
     AntiHacker = 3,
+    WordPin = 4,
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -63,6 +72,7 @@ impl NookDatabase {
             ..
         } = *identity;
         Ok(match wrapped {
+            WrappedDeviceIdentity::WordPin(_) => DeviceProtectionDeviceModeState::WordPin,
             WrappedDeviceIdentity::PasskeyDerived(_) => DeviceProtectionDeviceModeState::Standard,
             WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
                 DeviceProtectionDeviceModeState::AntiHacker
@@ -79,7 +89,7 @@ impl NookDatabase {
             StoredKeyringProtection::Protected(entry) => {
                 ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
-                    wrapped_identity: entry.wrapped_app_key().clone(),
+                    wrapped_identity: entry.wrapped_app_key(),
                 })
             }
             StoredKeyringProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,
@@ -97,7 +107,7 @@ impl NookDatabase {
             StoredKeyringProtection::Protected(entry) => {
                 ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
-                    wrapped_identity: entry.wrapped_app_key().clone(),
+                    wrapped_identity: entry.wrapped_app_key(),
                 })
             }
             StoredKeyringProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,
@@ -198,7 +208,7 @@ mod tests {
         );
         assert_eq!(
             reloaded.device_mode(),
-            nook_core::PasskeyDeviceProtectionMode::Standard
+            Some(nook_core::PasskeyDeviceProtectionMode::Standard)
         );
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,

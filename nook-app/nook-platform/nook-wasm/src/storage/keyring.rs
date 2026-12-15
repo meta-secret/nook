@@ -92,7 +92,7 @@ pub(crate) enum ProtectedKeyringTarget<'a> {
 pub(crate) enum NewKeyringScope<'a> {
     BesideApplicant(&'a AppId),
     Additional,
-    FirstInvitedDevice,
+    FirstDevice,
 }
 
 /// Named values required by `NookDatabase::save_protected_member`.

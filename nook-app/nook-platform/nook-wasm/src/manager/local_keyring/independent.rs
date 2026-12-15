@@ -72,7 +72,7 @@ impl NookVaultManager {
             return Err(NookError::invariant("No protected applicant.").into());
         };
         let record = entry.wrapped_app_key();
-        let options = NookPasskeyUnlockOptions::from_core(record)?.request_options(rp_id)?;
+        let options = NookPasskeyUnlockOptions::from_core(&record)?.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let material = {
             let prf = BrowserPasskeyClient::require_prf_output(&credential)?;

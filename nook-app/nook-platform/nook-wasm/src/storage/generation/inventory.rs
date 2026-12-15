@@ -829,8 +829,8 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn local_key_store_header_requires_current_outer_and_inner_passkey_tags() -> anyhow::Result<()>
-    {
+    fn local_key_store_header_requires_supported_outer_and_inner_protection_tags()
+    -> anyhow::Result<()> {
         let current = serde_json::to_string(&LocalKeyStoreVersions::from(LocalKeyStore::empty()))?;
         assert_eq!(
             LocalKeyStoreReader::inspect(&JsString::from(current.as_str())),
@@ -848,6 +848,22 @@ mod tests {
             (
                 r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":{"protection":"passkey-derived"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
                 SimpleKeyringHeader::V2,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V3","data":{"protection":"word-pin"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::V2,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V3","data":{"protection":"passkey-derived"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::V2,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V2","data":{"protection":"word-pin"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V3","data":{"protection":"pin"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::Unknown,
             ),
             (
                 r#"{"version":"V2","data":{"entries":[["a","b",{"version":"V2","data":{"protection":"passkey-derived"}},"opaque"]]}}"#,

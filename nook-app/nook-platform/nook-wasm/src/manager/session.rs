@@ -254,7 +254,7 @@ impl VaultSessionState {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(in crate::manager) enum LocalKeyringCreation {
     #[default]
     ExistingKeyring,
@@ -265,8 +265,28 @@ pub(in crate::manager) enum LocalKeyringCreation {
     },
 }
 
+/// Set only after a successful ceremony and signer check, never from a status read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::manager) enum DeviceAuthentication {
+    #[default]
+    Unverified,
+    Passkey,
+    WordPin,
+}
+
+impl From<&nook_core::WrappedDeviceIdentity> for DeviceAuthentication {
+    fn from(record: &nook_core::WrappedDeviceIdentity) -> Self {
+        match record {
+            nook_core::WrappedDeviceIdentity::PasskeyDerived(_)
+            | nook_core::WrappedDeviceIdentity::PasskeyWrappedLocal(_) => Self::Passkey,
+            nook_core::WrappedDeviceIdentity::WordPin(_) => Self::WordPin,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::manager) struct DeviceSessionState {
+    pub(in crate::manager) authentication: DeviceAuthentication,
     /// Scope of the successful browser ceremony for this unlocked key only.
     pub(in crate::manager) ceremony_rp: nook_core::CreationRpId,
     pub(in crate::manager) id: String,

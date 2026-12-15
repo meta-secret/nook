@@ -179,7 +179,7 @@ pub use manager::{
     NookPreparedCompanionPairingActivation, NookPrevalidatedCompanionPairingApproval,
     NookSentinelStoredDeliveriesRequest, NookStoredCompanionPairingActivationCandidate,
     NookVaultManager, NookVaultNameState, NookVaultStatusBatch, NookVaultStatusMessage,
-    NookVaultStatusReceiver,
+    NookVaultStatusReceiver, NookWordPinSetup,
 };
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;

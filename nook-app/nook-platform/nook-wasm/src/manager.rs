@@ -44,6 +44,7 @@ mod authenticator_fill;
 mod companion_pairing;
 mod connect;
 mod device_protection;
+pub use device_protection::word_pin::NookWordPinSetup;
 mod diagnostics;
 mod event_log;
 mod genesis;
@@ -259,6 +260,7 @@ impl NookVaultManager {
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.device.identity_private_key = SecretString::default();
+        self.device.authentication = session::DeviceAuthentication::Unverified;
 
         let mut errors = Vec::new();
         if let Err(error) = LoggerState::clear_logs_db().await {

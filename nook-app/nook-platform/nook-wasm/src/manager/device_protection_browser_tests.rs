@@ -172,3 +172,96 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
     manager.delete_local_browser_data().await?;
     Ok(())
 }
+
+#[wasm_bindgen_test]
+async fn word_pin_setup_is_single_use_and_never_replaces_a_passkey()
+-> Result<(), crate::NookRejection> {
+    let mut manager = NookVaultManager::new();
+    manager.delete_local_browser_data().await?;
+    let setup = manager.begin_word_pin_setup().await?;
+    assert!(
+        manager
+            .setup_device_protection_with_word_pin(setup, String::new())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        manager.device_protection_status().await?,
+        DeviceProtectionStatus::Missing
+    );
+    let setup = manager.begin_word_pin_setup().await?;
+    let words = zeroize::Zeroizing::new(setup.words());
+    manager.protect_passkey_fixture().await?;
+    let app_id = manager.device_id();
+    assert!(manager.begin_word_pin_setup().await.is_err());
+    manager.lock_device_identity();
+    assert!(manager.begin_word_pin_setup().await.is_err());
+    assert!(
+        manager
+            .setup_device_protection_with_word_pin(setup, words.to_string())
+            .await
+            .is_err()
+    );
+    manager.unlock_passkey_fixture().await?;
+    assert_eq!(manager.device_id(), app_id);
+    manager.delete_local_browser_data().await?;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), crate::NookRejection>
+{
+    let mut manager = NookVaultManager::new();
+    manager.delete_local_browser_data().await?;
+    let setup = manager.begin_word_pin_setup().await?;
+    let words = zeroize::Zeroizing::new(setup.words());
+    assert_eq!(words.split_whitespace().count(), 5);
+    manager
+        .setup_device_protection_with_word_pin(setup, words.to_string())
+        .await?;
+    let app_id = manager.device_id();
+    manager.lock_device_identity();
+    assert_eq!(
+        manager.device.authentication,
+        crate::manager::session::DeviceAuthentication::Unverified
+    );
+    let mut reopened = NookVaultManager::new();
+    assert_eq!(
+        reopened.device_protection_status().await?,
+        DeviceProtectionStatus::WordPin
+    );
+    assert_eq!(
+        reopened.device_protection_device_mode().await?,
+        DeviceProtectionDeviceModeState::WordPin
+    );
+    assert!(reopened.begin_device_protection().await.is_err());
+    assert!(reopened.passkey_unlock_options().await.is_err());
+    assert!(
+        reopened
+            .unlock_device_protection_with_word_pin(String::new())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        reopened.device_protection_status().await?,
+        DeviceProtectionStatus::WordPin
+    );
+    reopened
+        .unlock_device_protection_with_word_pin(words.to_string())
+        .await?;
+    assert_eq!(reopened.device_id(), app_id);
+    assert_eq!(
+        reopened.device.authentication,
+        crate::manager::session::DeviceAuthentication::WordPin
+    );
+    assert_eq!(
+        reopened.device_protection_status().await?,
+        DeviceProtectionStatus::Unlocked
+    );
+    reopened.delete_local_browser_data().await?;
+    assert_eq!(
+        reopened.device.authentication,
+        crate::manager::session::DeviceAuthentication::Unverified
+    );
+    Ok(())
+}
