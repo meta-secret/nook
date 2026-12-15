@@ -295,9 +295,9 @@ mod tests {
         // The exact copied code and hyphenated words also work in manual enrollment.
         let payload = checked.decrypt(password.as_str())?;
         let copied = DriveInvitePassphrase::from_input(password.as_str().to_owned());
-        assert!(copied.decrypt(&file)? == payload);
+        assert!(copied.decrypt(&file)?.eq(&payload));
         let spaced = DriveInvitePassphrase::from_input(password.as_str().replace('-', " "));
-        assert!(spaced.decrypt(&file)? == payload);
+        assert!(spaced.decrypt(&file)?.eq(&payload));
         DriveInvite::check_grant(&payload.providers)?;
         assert_eq!(payload.providers.first(), &DriveInvite::grant());
         assert_eq!(payload.keyring.label, "Private keyring");
