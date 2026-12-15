@@ -3,9 +3,10 @@
   import { onMount } from 'svelte'
   import { discover_drive_invite } from '$app-wasm'
   import {
+    GoogleDriveOAuthScope,
     GoogleOAuthPrompt,
     googleOAuthSession,
-    type GoogleSharedDriveAccessRequest,
+    type GoogleAccessTokenRequest,
   } from '$lib/auth/google/oauth'
   import { Button } from '$lib/components/ui/button'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
@@ -33,7 +34,7 @@
   async function prepare(): Promise<void> {
     preparing = true
     error = ''
-    const result = await googleOAuthSession.initGoogleSharedDriveAuth()
+    const result = await googleOAuthSession.prepareGoogleVaultFolderAuth()
     if (!mounted) return
     preparing = false
     if (result.isErr()) error = vault.t(driveSignInError(result.error))
@@ -57,14 +58,16 @@
       mounted && vault.sessionEpoch === epoch && vault.enrollmentJoinRevision === revision
     checking = true
     error = ''
-    const request: GoogleSharedDriveAccessRequest = {
+    const request: GoogleAccessTokenRequest = {
+      scope: GoogleDriveOAuthScope.VaultFolder,
+      includeGrantedScopes: false,
       prompt: GoogleOAuthPrompt.SelectAccount,
       accountHint: '',
     }
     try {
       await Effect.runPromise(Effect.gen(function* () {
         const tokens = yield* Effect.promise(() =>
-          googleOAuthSession.requestGoogleDriveSharedAccess(request),
+          googleOAuthSession.requestGoogleAccessToken(request),
         )
         if (!current()) return
         if (tokens.isErr()) {

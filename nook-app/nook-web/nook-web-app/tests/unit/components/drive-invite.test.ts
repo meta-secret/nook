@@ -4,6 +4,8 @@ import { ok } from 'neverthrow'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
 import {
+  GoogleDriveOAuthScope,
+  GoogleOAuthPrompt,
   GoogleOAuthInitializationOutcome,
   googleOAuthSession,
 } from '$lib/auth/google/oauth'
@@ -29,7 +31,7 @@ async function receiver() {
   vault.translations = JSON.stringify(en)
   vault.isInitializing = false
   vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
-  vi.spyOn(googleOAuthSession, 'initGoogleSharedDriveAuth').mockResolvedValue(
+  vi.spyOn(googleOAuthSession, 'prepareGoogleVaultFolderAuth').mockResolvedValue(
     ok(GoogleOAuthInitializationOutcome.Initialized),
   )
   const tokens = {
@@ -37,7 +39,7 @@ async function receiver() {
     expiresAt: '2099-01-01T00:00:00Z',
   }
   const authorize = vi
-    .spyOn(googleOAuthSession, 'requestGoogleDriveSharedAccess')
+    .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
     .mockResolvedValue(ok(tokens))
   vi.spyOn(EnrollmentPresentation, 'valid').mockReturnValue(true)
   const use = vi.fn()
@@ -61,6 +63,9 @@ test('a single explicit Drive sign-in carries the invitation through protection 
   const protection = render(JoinThisDevice, direct)
   expect(protection.getByTestId('receiver-protect-device')).toBeTruthy()
   expect(protection.queryByTestId('enrollment-password-input')).toBeFalsy()
+  await fireEvent.click(protection.getByTestId('receiver-protect-device'))
+  expect(protection.getByTestId('receiver-add-new-device')).toBeTruthy()
+  expect(protection.queryByTestId('device-protection-word-pin-choice')).toBeFalsy()
   expect(use).not.toHaveBeenCalled()
   protection.unmount()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
@@ -86,8 +91,14 @@ test('a single explicit Drive sign-in carries the invitation through protection 
 })
 
 test('no Drive invitation leaves manual entry available and never enrolls', async () => {
-  const { view, vault, button, use } = await receiver()
+  const { view, vault, button, use, authorize } = await receiver()
   await fireEvent.click(button)
+  expect(authorize).toHaveBeenCalledExactlyOnceWith({
+    prompt: GoogleOAuthPrompt.SelectAccount,
+    scope: GoogleDriveOAuthScope.VaultFolder,
+    includeGrantedScopes: false,
+    accountHint: '',
+  })
   expect(await view.findByText(en.login.email_invite_missing)).toBeTruthy()
   expect(view.getByTestId('enrollment-code-input').matches(':disabled')).toBe(false)
   expect(vault.pendingDriveInvite).toBe(false)
@@ -118,3 +129,20 @@ test('locking drops the pending envelope and authorization', async () => {
   expect(vault.enrollmentFromUrlPending).toBe(false)
   expect(vault.prefillEnrollmentCode).toBe('')
 })
+
+test.each([DeviceProtectionStatus.WordPin, DeviceProtectionStatus.Unlocked])(
+  'a PIN profile shows passkey guidance without starting Drive authorization (%s)',
+  (status) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.WordPin
+    vault.deviceProtectionStatus = status
+    const prepare = vi.spyOn(googleOAuthSession, 'prepareGoogleVaultFolderAuth')
+    const props = { vault, isVerifying: false, onUseEnrollmentCode: vi.fn() }
+    const view = render(JoinThisDevice, props)
+    expect(view.getByText(en.login.email_invite_passkey_required)).toBeTruthy()
+    expect(view.queryByTestId('drive-invite-sign-in')).toBeFalsy()
+    expect(view.getByTestId('enrollment-code-input')).toBeTruthy()
+    expect(prepare).not.toHaveBeenCalled()
+  },
+)

@@ -192,8 +192,8 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
     ok({ deviceId: 'device', devicePublicKey: 'fixture' }),
   )
   const verify = vi.spyOn(EnrollmentGrantAccounts, 'drive').mockResolvedValue(ok(drive))
-  vi.spyOn(manager, 'bind_local_keyring_to_invitation').mockResolvedValue()
-  const join = vi.spyOn(manager, 'join_keyring_with_invite').mockResolvedValue()
+  const bind = vi.spyOn(manager, 'bind_local_keyring_to_drive_invitation').mockResolvedValue()
+  const join = vi.spyOn(manager, 'join_keyring_with_drive_invite').mockResolvedValue()
   vi.spyOn(ProviderPersistenceActions.prototype, 'ensureProviderSaved')
     .mockResolvedValue(ok(ProviderSaveOutcome.Saved))
   vi.spyOn(state.keyringControl, 'followInviteJoin')
@@ -207,6 +207,7 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
       invited: account,
       authorization: drive.authorization,
     })
+    expect(bind).toHaveBeenCalledOnce()
     expect(join).toHaveBeenCalledOnce()
     expect(remove).toHaveBeenCalledWith(drive.authorization.accessToken, 'code')
     expect(state.pendingDriveInvite).toBe(false)
@@ -233,7 +234,7 @@ test('a discovered envelope rejected by Rust cannot select a provider or consume
     free,
   })
   const load = vi.spyOn(state, 'loadProviders')
-  const bind = vi.spyOn(manager, 'bind_local_keyring_to_invitation')
+  const bind = vi.spyOn(manager, 'bind_local_keyring_to_drive_invitation')
   try {
     const request = { code: 'code', password: 'fixture', keys: [] }
     await state.connectWithEnrollmentCode(request)
@@ -243,6 +244,26 @@ test('a discovered envelope rejected by Rust cannot select a provider or consume
     expect(remove).not.toHaveBeenCalled()
     expect(free).toHaveBeenCalledOnce()
     expect(state.pendingDriveInvite).toBe(false)
+  } finally {
+    state.clearManager()
+    manager.free()
+  }
+})
+
+test('a private Drive invitation cannot use a PIN-unlocked device key', async () => {
+  const state = VaultStateTestFixture.create()
+  const manager = new NookVaultManager()
+  state.openManager(manager)
+  state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+  state.deviceProtectionLockedStatus = DeviceProtectionStatus.WordPin
+  state.prefillEnrollmentCode = 'code'
+  state.pendingDriveInvite = { code: 'code', drive }
+  try {
+    const request = { code: 'code', password: 'fixture', keys: [] }
+    await state.connectWithEnrollmentCode(request)
+    expect(state.errorMsg).toBe(state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired))
+    expect(decrypt).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
   } finally {
     state.clearManager()
     manager.free()

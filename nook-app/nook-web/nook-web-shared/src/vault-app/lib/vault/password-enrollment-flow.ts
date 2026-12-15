@@ -22,6 +22,7 @@ import {
 } from "$lib/vault/password-enrollment";
 
 import {
+  DeviceProtectionStatus,
   JoinEnrollmentState,
   OnboardingType,
   failure_ends_invite,
@@ -608,14 +609,22 @@ export class PasswordEnrollmentActions {
     if (state.isInviteBusy || !state.deviceProtectionReady) return;
     const sessionEpoch = state.sessionEpoch;
     const revision = state.enrollmentJoinRevision;
-    const current = (): boolean =>
-      state.sessionEpoch === sessionEpoch &&
-      state.enrollmentJoinRevision === revision &&
-      state.deviceProtectionReady;
     const invitation =
       state.pendingDriveInvite && state.pendingDriveInvite.code === code
         ? state.pendingDriveInvite
         : false;
+    const protectionReady = () =>
+      !invitation ||
+      state.deviceProtectionLockedStatus === DeviceProtectionStatus.Passkey;
+    if (!protectionReady()) {
+      state.errorMsg = state.t(I18N_KEYS.LoginEmailInvitePasskeyRequired);
+      return;
+    }
+    const current = (): boolean =>
+      state.sessionEpoch === sessionEpoch &&
+      state.enrollmentJoinRevision === revision &&
+      state.deviceProtectionReady &&
+      protectionReady();
     const attempt = new InviteJoinDiagnostics();
     const fail = (failure: OperationFailure): void => {
       state.errorMsg = state.t(attempt.record(failure));
@@ -723,10 +732,18 @@ export class PasswordEnrollmentActions {
             if (admittedManager.isErr())
               return storageErr(admittedManager.error);
             try {
-              await admittedManager.value.bind_local_keyring_to_invitation(
-                keyringId,
-                keyringLabel,
-              );
+              const manager = admittedManager.value;
+              if (invitation) {
+                await manager.bind_local_keyring_to_drive_invitation(
+                  keyringId,
+                  keyringLabel,
+                );
+              } else {
+                await manager.bind_local_keyring_to_invitation(
+                  keyringId,
+                  keyringLabel,
+                );
+              }
               if (!current())
                 return storageErr(
                   new VaultStorageFailure(
@@ -734,12 +751,21 @@ export class PasswordEnrollmentActions {
                   ),
                 );
               attempt.beginProviderCall();
-              await admittedManager.value.join_keyring_with_invite(
-                code,
-                password,
-                enrollmentStorageArgs,
-                attempt.grant,
-              );
+              if (invitation) {
+                await manager.join_keyring_with_drive_invite(
+                  code,
+                  password,
+                  enrollmentStorageArgs,
+                  attempt.grant,
+                );
+              } else {
+                await manager.join_keyring_with_invite(
+                  code,
+                  password,
+                  enrollmentStorageArgs,
+                  attempt.grant,
+                );
+              }
               attempt.providerJoined();
               return storageOk(KeyringInviteJoinOutcome.Joined);
             } catch (nativeFailure) {

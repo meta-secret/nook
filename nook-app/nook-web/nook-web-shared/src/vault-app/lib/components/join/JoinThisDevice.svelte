@@ -66,6 +66,12 @@
       : false,
   )
   let checkingDrive = $state(false)
+  const pinProtected = $derived(
+    vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin ||
+      (vault.deviceProtectionReady &&
+        vault.deviceProtectionLockedStatus !== DeviceProtectionStatus.Passkey),
+  )
+  const incompatibleProtection = $derived(invitation && pinProtected)
   const heading = $derived(
     invitation
       ? I18N_KEYS.LoginEmailInviteTitle
@@ -129,7 +135,7 @@
 
   async function unlock(event: SubmitEvent): Promise<void> {
     event.preventDefault()
-    if (busy) return
+    if (busy || incompatibleProtection) return
     attempted = true
     if (!valid) {
       await tick()
@@ -280,7 +286,9 @@
         {@render back()}
       {/if}
     {/snippet}
-    {#if direct && valid && !vault.deviceProtectionReady}
+    {#if incompatibleProtection}
+      <p role="status">{vault.t(I18N_KEYS.LoginEmailInvitePasskeyRequired)}</p>
+    {:else if direct && valid && !vault.deviceProtectionReady}
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
         <div class="setup-dock-context">
           <h2 id="join-route-heading" tabindex="-1">
@@ -302,7 +310,9 @@
             >
               <DeviceProtectionGate
                 {vault}
-                frame={DeviceProtectionGateFrame.Invitation}
+                frame={invitation
+                  ? DeviceProtectionGateFrame.DriveInvitation
+                  : DeviceProtectionGateFrame.Invitation}
                 creationOnly={false}
                 initializeSession={true}
                 recoveryAppId={vault.deviceId}
@@ -353,7 +363,16 @@
       </div>
     {:else if !direct || valid}
       {#if !direct}
-        <DriveInviteSignIn {vault} disabled={busy} bind:checking={checkingDrive} />
+        {#if pinProtected}
+          <div class="setup-dock-row">
+            <div class="setup-dock-context">
+              <h2 id="join-route-heading" tabindex="-1">{vault.t(I18N_KEYS.LoginEmailInviteTitle)}</h2>
+              <p role="status">{vault.t(I18N_KEYS.LoginEmailInvitePasskeyRequired)}</p>
+            </div>
+          </div>
+        {:else}
+          <DriveInviteSignIn {vault} disabled={busy} bind:checking={checkingDrive} />
+        {/if}
       {/if}
       <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
         <div class="setup-dock-context">

@@ -57,13 +57,15 @@
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
   } = $props()
+  const driveInvitation = $derived(frame === DeviceProtectionGateFrame.DriveInvitation)
+  const invitation = $derived(driveInvitation || frame === DeviceProtectionGateFrame.Invitation)
   const onboarding = $derived(
     frame === DeviceProtectionGateFrame.Onboarding ||
-      frame === DeviceProtectionGateFrame.Invitation ||
+      invitation ||
       frame === DeviceProtectionGateFrame.FirstRun,
   )
   const invited = $derived(
-    frame === DeviceProtectionGateFrame.Invitation &&
+    invitation &&
       !creationOnly &&
       deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
@@ -80,7 +82,7 @@
   )
   let choosingWordPin = $state(false)
   const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
-  const wordPinActive = $derived((needsSetup && choosingWordPin) || wordPinUnlock)
+  const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
 
   function submitWordPin(request: deviceProtectionActions.WordPinRequest): Promise<void> {
     return completeProtectionAction(() =>
@@ -590,18 +592,20 @@
               <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
             </details>
           {/if}
-          <Button
-            class="w-full whitespace-normal"
-            variant="ghost"
-            disabled={vault.isVerifying}
-            data-testid="device-protection-word-pin-choice"
-            onclick={() => {
-              vault.dismissError()
-              choosingWordPin = true
-            }}
-          >
-            {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
-          </Button>
+          {#if !driveInvitation}
+            <Button
+              class="w-full whitespace-normal"
+              variant="ghost"
+              disabled={vault.isVerifying}
+              data-testid="device-protection-word-pin-choice"
+              onclick={() => {
+                vault.dismissError()
+                choosingWordPin = true
+              }}
+            >
+              {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+            </Button>
+          {/if}
           {#if !creationOnly && !onboarding}
             <div class="grid justify-items-center gap-2 pt-2">
               <span class="text-xs text-muted-foreground">
