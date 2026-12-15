@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { ChevronDown } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupCloudMark from './SetupCloudMark.svelte'
@@ -22,7 +21,6 @@
     toggle: () => void
   } = $props()
 
-  const labelId = $props.id()
   const labels = {
     [SetupCloudBrand.Drive]: I18N_KEYS.ProviderPickerGoogleDrive,
     [SetupCloudBrand.S3]: I18N_KEYS.FirstRunGuideS3Brand,
@@ -45,12 +43,17 @@
       }
     }
   })
+  const accessibleName = $derived(
+    [caption, !brand && vault.t(I18N_KEYS.FirstRunGuideCloudExamples)]
+      .filter(Boolean)
+      .join(' '),
+  )
 </script>
 
 <Button
   variant="plain"
   class="location cloud cloud-trigger"
-  aria-labelledby="{labelId}-name {labelId}-examples"
+  aria-label={accessibleName}
   aria-controls={controls}
   aria-expanded={expanded}
   onclick={toggle}
@@ -67,13 +70,7 @@
       {/if}
     </span>
   </span>
-  <span class="caption">
-    <span id="{labelId}-name" class="location-label">{caption}</span>
-    <span id="{labelId}-examples" class="examples">
-      {#if !brand}{vault.t(I18N_KEYS.FirstRunGuideCloudExamples)}{/if}
-      <ChevronDown aria-hidden="true" size={14} />
-    </span>
-  </span>
+  <span class="location-label">{caption}</span>
 </Button>
 
 <style>
@@ -143,33 +140,6 @@
   }
   :global(.locations.offline) .art {
     opacity: 0;
-  }
-  .caption {
-    align-self: start;
-    line-height: 1.25;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
-  }
-  .location-label {
-    display: inline-block;
-    color: var(--setup-ink);
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25;
-  }
-  .examples {
-    display: block;
-    margin-top: 3px;
-    font-size: 0.75rem;
-    line-height: 1.35;
-  }
-  .examples :global(svg) {
-    display: inline;
-    vertical-align: middle;
-  }
-  :global(.cloud-trigger[aria-expanded='true']) .examples :global(svg) {
-    transform: rotate(180deg);
   }
   @media (prefers-reduced-motion: reduce) {
     .art {

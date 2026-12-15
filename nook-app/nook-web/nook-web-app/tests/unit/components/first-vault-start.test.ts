@@ -125,7 +125,7 @@ test.each([enLocale, ruLocale])(
     )
     expect(diagram.queryByRole('status')).toBeFalsy()
     await fireEvent.click(help)
-    expect(cloud.textContent).toContain(guide.cloud_examples)
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
   },

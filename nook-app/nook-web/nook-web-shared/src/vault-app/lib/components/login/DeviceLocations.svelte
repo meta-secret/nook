@@ -232,7 +232,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
   }
-  .location-label {
+  .location-label,
+  .locations :global(.cloud-trigger > .location-label) {
     grid-row: 2;
     align-self: start;
     justify-self: center;

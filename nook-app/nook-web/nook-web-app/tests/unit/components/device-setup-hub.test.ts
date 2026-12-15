@@ -242,7 +242,7 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
     ProviderRowFixture.unscoped('unfinished'),
   )
   const { vault, view } = show([pending])
-  expect(view.getByText(en.first_run.guide.cloud_examples)).toBeTruthy()
+  expect(view.getByText(en.first_run.guide.my_own_cloud)).toBeTruthy()
   expect(view.getByTestId('setup-local-status').textContent).toBe(
     en.first_run.guide.local_status,
   )
@@ -285,7 +285,7 @@ test.each([en, ru])(
       locale.provider_picker.google_drive,
     )
     expect(view.getByRole('button', { name: caption })).toBeTruthy()
-    expect(view.queryByText(locale.first_run.guide.cloud_examples)).toBeFalsy()
+    expect(view.queryByText(locale.first_run.guide.my_own_cloud)).toBeFalsy()
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
     const openSection = vi.spyOn(vault, 'openSection')

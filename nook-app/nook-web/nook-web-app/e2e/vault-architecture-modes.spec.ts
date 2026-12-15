@@ -472,6 +472,7 @@ test.describe('vault architecture modes', () => {
       name: guide.my_own_cloud + ' ' + guide.cloud_examples,
     })
     await expect(cloud).toBeVisible()
+    await expect(cloud).toHaveText(guide.my_own_cloud)
     await cloud.press('Enter')
     await diagram.getByRole('radio', { name: guide.cloud_offline }).click()
     await expect(diagram.getByRole('status')).toHaveText(guide.cloud_local)
@@ -502,7 +503,9 @@ test.describe('vault architecture modes', () => {
       start.getByTestId('welcome-returning'),
     ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
     await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
-    await expect(diagram).toContainText(ruLocale.first_run.guide.cloud_examples)
+    await expect(diagram).not.toContainText(
+      ruLocale.first_run.guide.cloud_examples,
+    )
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
