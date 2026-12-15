@@ -20,6 +20,14 @@ pub fn classify_drive_invite_recipient(
     Ok(nook_core::DriveInvite::classify_recipient(signed_in, candidate).encode()?)
 }
 
+/// Only a current, account-bound invitation carries a code across the boundary.
+#[derive(serde::Serialize, serde::Deserialize, tsify::Tsify, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NookDriveInviteDiscovery {
+    Absent,
+    Found { code: String },
+}
+
 /// One explicit provider connection, bounded to the newest private handoff.
 #[wasm_bindgen]
 #[cfg_attr(
@@ -28,17 +36,21 @@ pub fn classify_drive_invite_recipient(
 )]
 pub async fn discover_drive_invite(
     access_token: String,
-) -> Result<Option<String>, crate::NookRejection> {
+) -> Result<tsify::Ts<NookDriveInviteDiscovery>, crate::NookRejection> {
     use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
     let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
     let drive = DriveStorageClient::new(&credential);
     let InviteSlot::Occupied(file) = drive.invite_slot().await? else {
-        return Ok(None);
+        return Ok(NookDriveInviteDiscovery::Absent.encode()?);
     };
     let account = drive.invite_account().await?;
     let code = file.read(&drive).await?;
     let now = nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
-    Ok(nook_core::DriveInvite::open(&code, &account, &now)?)
+    let discovery = match nook_core::DriveInvite::open(&code, &account, &now)? {
+        Some(code) => NookDriveInviteDiscovery::Found { code },
+        None => NookDriveInviteDiscovery::Absent,
+    };
+    Ok(discovery.encode()?)
 }
 
 /// Cleanup is separate from join confirmation. A newer handoff stays intact.
@@ -196,6 +208,22 @@ impl NookEnrollmentEntryLabel {
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
+    fn only_found_discovery_carries_ciphertext() -> Result<(), crate::NookRejection> {
+        use crate::TypedInput;
+        for discovery in [
+            NookDriveInviteDiscovery::Absent,
+            NookDriveInviteDiscovery::Found {
+                code: "sealed-fixture".to_owned(),
+            },
+        ] {
+            let encoded = discovery.encode()?;
+            assert!(encoded.decode()? == discovery);
+        }
+        Ok(())
+    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
