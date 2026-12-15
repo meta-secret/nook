@@ -52,41 +52,41 @@
       border-radius: 50%;
       background: var(--setup-canvas);
       color: var(--setup-ink);
-      animation: transfer 29s linear infinite paused;
+      animation: transfer 19s linear infinite paused;
     }
     .packet.visible {
       animation-play-state: running;
     }
   }
-  /* Each half is 2.1s per link, 0.3s inside the cloud and 10s at rest. */
+  /* Each half is 2.1s per link, 0.3s inside the cloud and 5s at rest. */
   @keyframes transfer {
     0%,
-    65.52%,
+    73.68421%,
     100% {
       left: var(--source);
       opacity: 0;
     }
-    1%,
-    6.24%,
-    9.28%,
-    14.52%,
-    51%,
-    56.24%,
-    59.28%,
-    64.52% {
+    1.52632%,
+    9.52632%,
+    14.15789%,
+    22.15789%,
+    51.52632%,
+    59.52632%,
+    64.15789%,
+    72.15789% {
       opacity: 1;
     }
-    7.24%,
-    58.28% {
+    11.05263%,
+    62.63158% {
       left: var(--before-cloud);
       opacity: 0;
     }
-    8.28%,
-    57.24% {
+    12.63158%,
+    61.05263% {
       left: var(--after-cloud);
       opacity: 0;
     }
-    15.52%,
+    23.68421%,
     50% {
       left: var(--target);
       opacity: 0;
