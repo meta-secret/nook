@@ -396,6 +396,7 @@ impl NookVaultManager {
         )
         .await?;
         self.use_unlocked_app_key(identity, saved.signing_public_key);
+        self.device.authentication = (&record).into();
         Ok(())
     }
 
