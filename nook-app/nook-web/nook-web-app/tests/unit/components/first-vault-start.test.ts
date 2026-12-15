@@ -96,23 +96,41 @@ test.each([enLocale, ruLocale])(
       name: guide.detail_cloud,
     })
     expect(cloudDetails.id).toBe(cloud.getAttribute('aria-controls'))
-    expect(cloudDetails.textContent).toContain(
-      locale.provider_picker.google_drive,
+    const options = within(
+      diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
     )
-    expect(cloudDetails.textContent).toContain(guide.detail_s3)
-    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
-    expect(diagram.queryByRole('status')).toBeFalsy()
+    expect(options.getAllByRole('radio')).toHaveLength(3)
+    expect(options.queryByRole('radio', { checked: true })).toBeFalsy()
+    await fireEvent.click(
+      options.getByRole('radio', { name: locale.provider_picker.google_drive }),
+    )
+    expect(cloud.textContent?.trim()).toBe(locale.provider_picker.google_drive)
+    await fireEvent.click(options.getByRole('radio', { name: guide.s3_brand }))
+    expect(cloud.textContent?.trim()).toBe(guide.s3_brand)
+    expect(diagram.getByRole('status').textContent).toContain(guide.detail_sync)
+    await fireEvent.click(
+      options.getByRole('radio', { name: guide.detail_offline }),
+    )
+    expect(diagram.getByRole('status').textContent).toContain(
+      guide.detail_local,
+    )
+    expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
     const device = diagram.getByRole('button', { name: guide.my_device })
     await fireEvent.click(device)
     expect(cloud.getAttribute('aria-expanded')).toBe('false')
     expect(diagram.getByRole('region', { name: guide.detail_device })).toBe(
       cloudDetails,
     )
-    expect(diagram.getByText(guide.detail_device_body)).toBeTruthy()
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    expect(diagram.getByText(guide.detail_password)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_encrypt)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_vault)).toBeTruthy()
     const others = diagram.getByRole('button', { name: guide.another_device })
     await fireEvent.click(others)
     expect(device.getAttribute('aria-expanded')).toBe('false')
-    expect(diagram.getByText(guide.detail_others_body)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_invite)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_recovery)).toBeTruthy()
+    expect(diagram.getByText(guide.detail_copy)).toBeTruthy()
     await fireEvent.click(
       diagram.getByRole('button', { name: guide.detail_close }),
     )
@@ -120,6 +138,7 @@ test.each([enLocale, ruLocale])(
     expect(others.getAttribute('aria-expanded')).toBe('false')
     expect(diagram.queryByRole('region')).toBeFalsy()
     await fireEvent.click(cloud)
+    expect(diagram.queryByRole('radio', { checked: true })).toBeFalsy()
     const help = diagram.getByRole('button', {
       name: locale.first_run.how_it_works,
     })

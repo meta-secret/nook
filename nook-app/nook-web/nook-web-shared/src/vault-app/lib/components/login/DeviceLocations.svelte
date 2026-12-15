@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRightLeft, ChevronDown } from '@lucide/svelte'
+  import { ArrowRightLeft, ChevronDown, LockKeyhole } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -8,7 +8,7 @@
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
   import LocationDetails from './LocationDetails.svelte'
-  import { SetupDetail, type LocationTopic } from './setup-detail'
+  import { SetupDetail, SyncExample, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
@@ -29,7 +29,42 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
-  const offline = $derived(detail === SetupDetail.HelpOffline)
+  // Overriding the derived example lasts only until the open detail changes.
+  let example: SyncExample | false = $derived.by(() => {
+    switch (detail) {
+      case SetupDetail.Cloud:
+        switch (connected) {
+          case SetupCloudBrand.Drive:
+            return SyncExample.Drive
+          case SetupCloudBrand.S3:
+            return SyncExample.S3
+          case SetupCloudBrand.GitHub:
+          case SetupCloudBrand.ICloud:
+          case false:
+            return false
+        }
+      case SetupDetail.Closed:
+      case SetupDetail.Device:
+      case SetupDetail.Others:
+      case SetupDetail.Help:
+      case SetupDetail.HelpOffline:
+        return false
+    }
+  })
+  const illustratedBrand = $derived.by(() => {
+    switch (example) {
+      case SyncExample.Drive:
+        return SetupCloudBrand.Drive
+      case SyncExample.S3:
+        return SetupCloudBrand.S3
+      case SyncExample.Offline:
+      case false:
+        return connected
+    }
+  })
+  const offline = $derived(
+    detail === SetupDetail.HelpOffline || example === SyncExample.Offline,
+  )
   const expanded = $derived(
     detail === SetupDetail.Device ||
       detail === SetupDetail.Cloud ||
@@ -48,6 +83,16 @@
     [SetupCloudBrand.ICloud]: I18N_KEYS.ProviderPickerIcloud,
   }
   const cloudCaption = $derived.by(() => {
+    switch (example) {
+      case SyncExample.Drive:
+        return vault.t(I18N_KEYS.ProviderPickerGoogleDrive)
+      case SyncExample.S3:
+        return vault.t(I18N_KEYS.FirstRunGuideS3Brand)
+      case SyncExample.Offline:
+        return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
+      case false:
+        break
+    }
     switch (connected) {
       case false:
         return vault.t(I18N_KEYS.FirstRunGuideMyOwnCloud)
@@ -64,7 +109,10 @@
     }
   })
   const cloudName = $derived(
-    [cloudCaption, !connected && vault.t(I18N_KEYS.FirstRunGuideCloudExamples)]
+    [
+      cloudCaption,
+      !example && !connected && vault.t(I18N_KEYS.FirstRunGuideCloudExamples),
+    ]
       .filter(Boolean)
       .join(' '),
   )
@@ -103,7 +151,7 @@
 {/snippet}
 {#snippet cloud()}
   {#if interactive}
-    <CloudIllustration brand={connected} />
+    <CloudIllustration brand={illustratedBrand} />
   {:else}
     <VaultPictogram kind={PictogramKind.Cloud} />
   {/if}
@@ -139,9 +187,13 @@
   class:expanded
 >
   {#snippet connector()}
-    <span class="connector" aria-hidden="true"
-      >{#if compact}<ArrowRightLeft size={24} strokeWidth={2} />{/if}</span
-    >
+    <span class="connector" aria-hidden="true">
+      {#if compact}
+        <ArrowRightLeft size={24} strokeWidth={2} />
+      {:else if detail === SetupDetail.Cloud && !offline}
+        <span class="transfer"><LockKeyhole size={14} /></span>
+      {/if}
+    </span>
   {/snippet}
   <div class="location source">
     {@render location(
@@ -171,7 +223,14 @@
 </div>
 
 {#if interactive}
-  <LocationDetails {vault} {detail} {panelId} onClose={closeDetails} />
+  <LocationDetails
+    {vault}
+    {detail}
+    {panelId}
+    {example}
+    onExample={(choice) => (example = choice)}
+    onClose={closeDetails}
+  />
 {/if}
 
 <style>
@@ -223,7 +282,7 @@
   .locations:not(.receiving, .compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
-  .offline .destination {
+  .offline .destination .symbol {
     opacity: 0.32;
   }
   .connector {
@@ -239,7 +298,7 @@
     .connector {
       transition: transform 320ms ease;
     }
-    .destination {
+    .destination .symbol {
       transition: opacity 280ms ease;
     }
   }
@@ -361,6 +420,16 @@
   .receiving .connector:nth-child(2) {
     grid-column: 2;
     margin-inline: 4px;
+  }
+  .transfer {
+    display: none;
+  }
+  @media (min-width: 32rem) {
+    .transfer {
+      display: flex;
+      padding-inline: 6px;
+      color: var(--setup-ink);
+    }
   }
   .connector::before,
   .connector::after {

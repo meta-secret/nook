@@ -475,6 +475,8 @@ test.describe('vault architecture modes', () => {
     await expect(cloud).toHaveText(guide.my_own_cloud)
     await cloud.press('Enter')
     await expect(diagram.getByText(guide.detail_cloud)).toBeVisible()
+    await diagram.getByRole('radio', { name: guide.s3_brand }).check()
+    await expect(diagram.getByRole('status')).toContainText(guide.detail_sync)
     await diagram.getByRole('button', { name: guide.detail_close }).click()
     await expect(cloud).toBeFocused()
     const progress = start.getByRole('list', { name: 'Setup progress' })

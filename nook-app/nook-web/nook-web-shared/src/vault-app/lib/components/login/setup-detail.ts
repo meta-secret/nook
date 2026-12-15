@@ -12,3 +12,10 @@ export type LocationTopic =
   | SetupDetail.Device
   | SetupDetail.Cloud
   | SetupDetail.Others;
+
+/** Examples in the illustration never alter sync settings. */
+export enum SyncExample {
+  Drive = "drive",
+  S3 = "s3",
+  Offline = "offline",
+}
