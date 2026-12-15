@@ -389,7 +389,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
-        let mut passphrase = zeroize::Zeroizing::new(passphrase);
+        let passphrase = DriveInvitePassphrase::from_input(passphrase);
         self.require_drive_invite_passkey().await?;
         if !matches!(
             grant.decode()?,
@@ -400,7 +400,7 @@ impl NookVaultManager {
         ) {
             return Err(TypedBoundaryError::Input.into());
         }
-        self.join_keyring_with_invite(code, mem::take(&mut *passphrase), connection, grant)
+        self.join_with_phrase(&code, InvitePhrase::Drive(passphrase), connection, grant)
             .await
     }
 
@@ -415,7 +415,25 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
-        let passphrase = zeroize::Zeroizing::new(passphrase);
+        let phrase = InvitePhrase::Manual(zeroize::Zeroizing::new(passphrase));
+        self.join_with_phrase(&code, phrase, connection, grant)
+            .await
+    }
+}
+
+enum InvitePhrase {
+    Manual(zeroize::Zeroizing<String>),
+    Drive(DriveInvitePassphrase),
+}
+
+impl NookVaultManager {
+    async fn join_with_phrase(
+        &mut self,
+        code: &str,
+        phrase: InvitePhrase,
+        connection: &tsify::Ts<crate::NookStorageConnection>,
+        grant: &tsify::Ts<InviteGrant>,
+    ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
         let grant = grant.decode()?;
         match grant {
@@ -423,21 +441,25 @@ impl NookVaultManager {
                 if provider == connection.mode() => {}
             _ => return Err(TypedBoundaryError::Input.into()),
         }
-        let normalized = EnrollmentLinkInput { input: &code }.normalize();
-        let payload = CheckedEnrollmentEnvelope::parse(&normalized)
-            .and_then(|envelope| envelope.decrypt(&passphrase))
-            .map_err(|source| {
-                JoinFailure {
-                    step: InviteJoinStep::PayloadDecryption,
-                    source: source.into(),
-                }
-                .with_grant(JoinContext {
-                    grant,
-                    switch_back: SwitchBack::NotRequired,
-                })
-            })?;
+        let payload = match phrase {
+            InvitePhrase::Drive(words) => words.decrypt(code),
+            InvitePhrase::Manual(password) => {
+                let normalized = EnrollmentLinkInput { input: code }.normalize();
+                CheckedEnrollmentEnvelope::parse(&normalized)
+                    .and_then(|envelope| envelope.decrypt(&password))
+            }
+        }
+        .map_err(|source| {
+            JoinFailure {
+                step: InviteJoinStep::PayloadDecryption,
+                source: source.into(),
+            }
+            .with_grant(JoinContext {
+                grant,
+                switch_back: SwitchBack::NotRequired,
+            })
+        })?;
 
-        drop(passphrase);
         // Validate before changing the active session. A 401 here leaves
         // both the previous provider and the outbox untouched.
         let prepared = PreparedProvider::prepare(ProviderPreparation {

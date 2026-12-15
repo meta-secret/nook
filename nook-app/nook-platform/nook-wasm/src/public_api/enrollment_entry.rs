@@ -139,6 +139,22 @@ impl NookEnrollmentEntryLabel {
         .map(|checked| checked.envelope().issued_at.clone())?)
 }
 
+/// Apply word separators only to invitations discovered on private Drive.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn decrypt_drive_enrollment_payload(
+    code: &str,
+    password: String,
+) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
+    let phrase = nook_core::DriveInvitePassphrase::from_input(password);
+    Ok(NookDecryptedEnrollmentPayload::from_core(
+        phrase.decrypt(code)?,
+    ))
+}
+
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn decrypt_enrollment_payload(
     code: &str,
@@ -272,6 +288,10 @@ mod tests {
             "https://example.test/#enroll=CODE"
         );
         assert!(peek_enrollment_entry_id("not-a-code").is_err());
+        assert!(
+            decrypt_drive_enrollment_payload("not-a-code", "one two three four five".to_owned())
+                .is_err()
+        );
         assert!(peek_enrollment_entry_label("not-a-code").is_err());
         assert!(peek_enrollment_issued_at("not-a-code").is_err());
         assert!(build_sentinel_genesis_request_link("{}", "https://example.test").is_err());

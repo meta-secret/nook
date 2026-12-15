@@ -8,9 +8,10 @@
 )]
 
 use crate::{
-    AuthorizedAccountEmail, CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentError,
-    EnrollmentIssuance, EnrollmentIssueInput, EnrollmentProviderDataRef, EnrollmentProviders,
-    IsoTimestamp, Sha256Hex, SharedEnrollmentProviderData,
+    AuthorizedAccountEmail, CheckedEnrollmentEnvelope, DecryptedEnrollmentPayload,
+    EnrollmentEntryLabel, EnrollmentError, EnrollmentIssuance, EnrollmentIssueInput,
+    EnrollmentProviderDataRef, EnrollmentProviders, IsoTimestamp, Sha256Hex,
+    SharedEnrollmentProviderData,
 };
 use nook_auth2::{EnrollmentResult, RecoveryWord};
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,7 @@ pub enum DriveInviteRecipient {
     Unavailable,
 }
 
-/// Only expose the generated words for encryption and immediate display.
+/// Only expose the words for encryption, decryption and immediate display.
 /// Drop wipes them, including when an upload fails or is cancelled.
 pub struct DriveInvitePassphrase(Zeroizing<String>);
 
@@ -42,15 +43,41 @@ impl DriveInvitePassphrase {
         &self.0
     }
 
-    // Ten independent uniform draws from 17,576 words give about 141 bits.
+    // Five independent uniform draws from 17,576 words give about 70.5 bits.
     fn generate() -> EnrollmentResult<Self> {
-        let mut words = [""; 10];
+        let mut words = [""; 5];
         for word in &mut words {
             *word = RecoveryWord::generate()
                 .map_err(|_| EnrollmentError::RandomBytes("Drive invite".to_owned()))?
                 .text();
         }
         Ok(Self(Zeroizing::new(words.join("-"))))
+    }
+
+    /// Canonicalize separators once. Older ten-word invitations use the same
+    /// hyphenated input to the KDF, so no version detection or retry is needed.
+    #[must_use]
+    pub fn from_input(input: String) -> Self {
+        let input = Zeroizing::new(input);
+        let mut canonical = Zeroizing::new(String::with_capacity(input.len()));
+        for word in input
+            .split(|ch: char| ch == '-' || ch.is_whitespace())
+            .filter(|word| !word.is_empty())
+        {
+            if !canonical.is_empty() {
+                canonical.push('-');
+            }
+            canonical.push_str(word);
+        }
+        Self(canonical)
+    }
+
+    /// Both the provider preview and the final join consume the same kind
+    /// of passphrase and require a credential-free Drive grant.
+    pub fn decrypt(self, code: &str) -> EnrollmentResult<DecryptedEnrollmentPayload> {
+        let payload = CheckedEnrollmentEnvelope::parse_current(code)?.decrypt(self.as_str())?;
+        DriveInvite::check_grant(&payload.providers)?;
+        Ok(payload)
     }
 }
 
@@ -252,7 +279,7 @@ mod tests {
         let other = AuthorizedAccountEmail::parse("different@example.com")?;
         let now = IsoTimestamp::parse(ISSUED)?;
         let (file, password) = DriveInvite::issue(DriveInvite::input()?, &same, &now)?;
-        assert_eq!(password.as_str().split('-').count(), 10);
+        assert_eq!(password.as_str().split('-').count(), 5);
         assert!(!file.contains(password.as_str()));
         let last = IsoTimestamp::parse("2026-11-01T12:59:59.999+01:00")?;
         let Some(code) = DriveInvite::open(&file, &owner, &last)? else {
@@ -265,12 +292,17 @@ mod tests {
             checked.envelope().entry_label,
             EnrollmentEntryLabel::Unlabeled
         ));
+        // The exact copied code and hyphenated words also work in manual enrollment.
         let payload = checked.decrypt(password.as_str())?;
+        let copied = DriveInvitePassphrase::from_input(password.as_str().to_owned());
+        assert!(copied.decrypt(&file)? == payload);
+        let spaced = DriveInvitePassphrase::from_input(password.as_str().replace('-', " "));
+        assert!(spaced.decrypt(&file)? == payload);
         DriveInvite::check_grant(&payload.providers)?;
         assert_eq!(payload.providers.first(), &DriveInvite::grant());
         assert_eq!(payload.keyring.label, "Private keyring");
         assert!(matches!(
-            CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong"),
+            DriveInvitePassphrase::from_input("wrong".to_owned()).decrypt(&code),
             Err(EnrollmentError::WrongPassword)
         ));
         let expires = IsoTimestamp::parse("2026-11-01T12:00:00Z")?;
@@ -280,6 +312,40 @@ mod tests {
         for time in ["2026-10-31T11:59:59Z", "T-invalid"] {
             let clock = IsoTimestamp::parse(time)?;
             assert!(DriveInvite::open(&file, &owner, &clock).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn earlier_ten_word_drive_codes_still_use_one_hyphenated_key() -> anyhow::Result<()> {
+        let mut input = DriveInvite::input()?;
+        input.issued_at = ISSUED.to_owned();
+        let account = AuthorizedAccountEmail::parse(OWNER)?;
+        input.entry_id = DriveInvite::entry_id(&account, ISSUED).into_inner();
+        let original = "one-two-three-four-five-six-seven-eight-nine-ten";
+        let file = EnrollmentIssuance {
+            input: &input,
+            password: original,
+            entry_label: "",
+        }
+        .check()?
+        .issue()?;
+        let Some(code) = DriveInvite::open(&file, &account, &IsoTimestamp::parse(ISSUED)?)? else {
+            anyhow::bail!("older invitation was not discoverable");
+        };
+        // The general manual path continues to require the exact internal separators.
+        assert!(matches!(
+            CheckedEnrollmentEnvelope::parse(&code)?
+                .decrypt("one two three four five six seven eight nine ten"),
+            Err(EnrollmentError::WrongPassword)
+        ));
+        for typed in [
+            original,
+            "  one two-three   four five six seven eight nine ten  ",
+        ] {
+            let phrase = DriveInvitePassphrase::from_input(typed.to_owned());
+            let payload = phrase.decrypt(&code)?;
+            assert_eq!(payload.providers.first(), &DriveInvite::grant());
         }
         Ok(())
     }
