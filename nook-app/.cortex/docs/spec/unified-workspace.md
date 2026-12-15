@@ -155,8 +155,9 @@ the invite and recovery choices at 04. Each path shows its own progress.
    Check the selected keyring before continuing.
    - **Add my device** is the Google Drive default. Show the signed-in
      account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
-     for that account. Show the generated passphrase. Keep the QR code
-     and join link behind **Other ways to connect**.
+     for that account. Show the five words in order in a compact group.
+     **Copy** preserves the exact hyphenated passphrase. Keep the QR
+     code and join link behind **Other ways to connect**.
    - **Share with someone** asks for another Google account. Select a
      writable account or enter an email address. Confirm the
      [scope of access](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
@@ -180,6 +181,7 @@ The receiver heading **First device 01–03 → This device 04–05** also appea
 on direct invitation URLs. For a private invitation, connect Google Drive
 with the account shown on the first device. Nook looks for the invitation during this action.
 Protect this installation with a passkey before redeeming it.
+For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
 **Back** returns to first-time setup and restores focus to its entry link.

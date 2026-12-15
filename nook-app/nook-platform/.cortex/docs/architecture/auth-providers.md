@@ -608,8 +608,15 @@ No email delivery or Gmail access is involved.
   digest of the RFC 3339 issuance timestamp, a newline and the trimmed,
   ASCII-lowercased email. Anyone can test guesses against this digest.
   It filters candidates without proving account ownership.
-- **Protection.** Generate ten independent words for the passphrase.
-  Keep it off Drive. Never log the passphrase or code.
+- **Protection.** For each new private Drive invitation, draw five words
+  independently and uniformly from the 17,576 words in Orchard Street Long.
+  Join them with hyphens. Keep the passphrase off Drive. Never log the
+  passphrase or code.
+- **Offline guessing.** Five words provide about 70.5 bits of entropy,
+  down from about 141 bits for ten words. The enrollment code still uses
+  PBKDF2-HMAC-SHA256 with 210,000 iterations. The 24-hour expiry limits
+  admission to the keyring. Anyone who captures the ciphertext can keep
+  testing guesses offline after expiry.
 - **Discovery.** Only an explicit Google sign-in or connection action
   starts a lookup. Check only the newest matching file by creation time,
   including trashed files. A trashed result means no current invitation.
@@ -622,7 +629,9 @@ No email delivery or Gmail access is involved.
   successful join, read the newest file again. Trash that file by ID
   only if its code matches the redeemed code. The signed keyring log
   enforces single use even if a copy survives.
-- **Compatibility.** Existing provider snapshots, keyring logs and vaults
+- **Compatibility.** Continue accepting ten-word passphrases for earlier
+  private invitations. Manual invitations and recovery phrases keep their
+  existing rules. Existing provider snapshots, keyring logs and vaults
   need no migration. An account without this file has no private invitation
   to discover.
 
