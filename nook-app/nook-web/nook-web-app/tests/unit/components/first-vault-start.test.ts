@@ -44,6 +44,10 @@ test.each([enLocale, ruLocale])(
     const guide = locale.first_run.guide
     const diagram = within(dataPath)
     expect(
+      diagram.getByRole('heading', { name: locale.first_run.title, level: 1 }),
+    ).toBeTruthy()
+    expect(diagram.getByText(labels.optional_sync)).toBeTruthy()
+    expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
     ).toBeTruthy()
     expect(diagram.getByRole('img', { name: guide.device_series })).toBeTruthy()
@@ -110,7 +114,13 @@ test.each([enLocale, ruLocale])(
       guide.detail_local,
     )
     expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
+    expect(
+      diagram.queryByText(locale.first_run.local_first.optional_sync),
+    ).toBeFalsy()
     await fireEvent.click(sync)
+    expect(
+      diagram.getByText(locale.first_run.local_first.optional_sync),
+    ).toBeTruthy()
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     await fireEvent.click(offline)
     const device = diagram.getByRole('button', { name: guide.my_device })

@@ -2,6 +2,14 @@ import { expect, type Locator } from '@playwright/test'
 import { en as enLocale } from '../../tests/fixtures/locales'
 
 export async function checkSetupDiagram(diagram: Locator) {
+  const syncLabel = diagram.getByText(
+    enLocale.first_run.local_first.optional_sync,
+  )
+  const locks = diagram.locator('.connector .transfer svg')
+  await expect(syncLabel).toBeVisible()
+  await expect(locks).toHaveCount(2)
+  await expect(locks.first()).toBeVisible()
+  await expect(locks.last()).toBeVisible()
   const devices = diagram.getByRole('img')
   await expect(devices).toHaveCount(2)
   await expect(devices.first()).toHaveAccessibleName('Encrypted vault copy')
@@ -30,9 +38,14 @@ export async function checkSetupDiagram(diagram: Locator) {
   const offline = diagram.getByRole('radio', { name: guide.detail_offline })
   await expect(diagram.getByRole('radio')).toHaveCount(2)
   await expect(sync).toBeChecked()
+  await expect(locks).toHaveCount(2)
   await offline.check()
+  await expect(locks).toHaveCount(0)
+  await expect(syncLabel).toHaveCount(0)
   await expect(diagram.getByRole('status')).toContainText(guide.detail_local)
   await sync.check()
+  await expect(syncLabel).toBeVisible()
+  await expect(locks).toHaveCount(2)
   await expect(diagram.getByRole('status')).toContainText(guide.detail_sync)
   await diagram.getByRole('button', { name: guide.detail_close }).click()
   await expect(cloud).toBeFocused()

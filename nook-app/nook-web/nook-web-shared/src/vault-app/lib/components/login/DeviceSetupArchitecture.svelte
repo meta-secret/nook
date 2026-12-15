@@ -18,12 +18,14 @@
     utilities,
     vault,
     receiving = false,
+    welcome = false,
     fromInvite = false,
     connected = false,
   }: {
     utilities?: Snippet
     vault: VaultState
     receiving?: boolean
+    welcome?: boolean
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
   } = $props()
@@ -141,6 +143,7 @@
   <DeviceLocations
     {vault}
     {receiving}
+    {welcome}
     {connected}
     {detail}
     onDetail={(mode) => (detail = mode)}

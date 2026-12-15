@@ -15,6 +15,7 @@
     vault,
     receiving = false,
     compact = false,
+    welcome = false,
     connected = false,
     detail = SetupDetail.Closed,
     onDetail,
@@ -22,6 +23,7 @@
     vault: VaultState
     receiving?: boolean
     compact?: boolean
+    welcome?: boolean
     connected?: SetupCloudBrand | false
     detail?: SetupDetail
     onDetail?: (mode: SetupDetail) => void
@@ -149,8 +151,15 @@
   </span>
 {/snippet}
 
+{#if welcome}
+  <p class="sync-note">
+    {#if !offline}{vault.t(I18N_KEYS.FirstRunLocalFirstOptionalSync)}{/if}
+  </p>
+{/if}
+
 <div
   class="locations"
+  class:welcome
   class:receiving
   class:compact
   class:offline
@@ -160,7 +169,7 @@
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
-      {:else if detail === SetupDetail.Cloud && !offline}
+      {:else if (welcome || detail === SetupDetail.Cloud) && !offline}
         <span class="transfer"><LockKeyhole size={14} /></span>
       {/if}
     </span>
@@ -204,6 +213,19 @@
 {/if}
 
 <style>
+  .sync-note {
+    margin-top: clamp(1rem, 3vw, 1.5rem);
+    min-height: 1lh;
+    text-align: center;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--setup-quiet);
+  }
+  .locations.welcome {
+    margin-top: 0;
+    padding-block: 6px clamp(1.25rem, 4vw, 1.75rem);
+  }
   .locations.expanded {
     padding-bottom: 14px;
   }
@@ -401,6 +423,24 @@
       color: var(--setup-ink);
     }
   }
+  @media (width < 32rem) {
+    .welcome .transfer {
+      display: flex;
+      padding-inline: 3px;
+      color: var(--setup-ink);
+    }
+    .locations.welcome {
+      --link-gap: 5px;
+    }
+  }
+  @media (max-width: 360px) {
+    .locations.welcome {
+      --destination-width: 62px;
+    }
+    .welcome .device-series {
+      --dot-pitch: 2px;
+    }
+  }
   .connector::before,
   .connector::after {
     content: '';
@@ -429,13 +469,15 @@
   }
   .locations:not(.compact) .connector {
     gap: 0;
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--link-gap, 14px));
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
+    margin-inline: calc(var(--device-width) + var(--link-gap, 14px))
+      var(--cloud-gap);
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
+    margin-inline: var(--cloud-gap)
+      calc(var(--destination-width) + var(--link-gap, 14px));
   }
   .locations.receiving .connector:nth-child(2) {
     margin-inline: 14px;
