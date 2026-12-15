@@ -90,13 +90,20 @@ test('a single explicit Drive sign-in carries the invitation through protection 
   const input = requireInputElement(
     join.getByTestId('enrollment-password-input'),
   )
-  input.value = 'fixture phrase'
+  expect(input.type).toBe('password')
+  expect(input.getAttribute('autocapitalize')).toBe('none')
+  expect(input.getAttribute('autocorrect')).toBe('off')
+  expect(input.getAttribute('spellcheck')).toBe('false')
+  expect(join.getByText(en.login.email_invite_hint).id).toBe(
+    input.getAttribute('aria-describedby'),
+  )
+  input.value = 'maple fern garden blue glass'
   await fireEvent.input(input)
   await fireEvent.click(join.getByTestId('submit-enrollment-code-btn'))
   await waitFor(() => expect(use).toHaveBeenCalledOnce())
   expect(use).toHaveBeenCalledWith({
     code: 'fixture-envelope',
-    password: 'fixture phrase',
+    password: 'maple fern garden blue glass',
     keys: [],
   })
   expect(input.value).toBe('')
@@ -175,5 +182,45 @@ test.each([DeviceProtectionStatus.WordPin, DeviceProtectionStatus.Unlocked])(
     expect(view.queryByTestId('drive-invite-sign-in')).toBeFalsy()
     expect(view.getByTestId('enrollment-code-input')).toBeTruthy()
     expect(prepare).not.toHaveBeenCalled()
+  },
+)
+
+test.each([
+  'maple-fern-garden-blue-glass',
+  'maple-fern-garden-blue-glass-river-field-mist-hill-ocean',
+  'maple fern garden blue glass river field mist hill ocean',
+])(
+  'private entry forwards the full pasted phrase unchanged and clears it (%#)',
+  async (phrase) => {
+    discover.mockResolvedValue(found)
+    const { vault, view, props, button, use } = await receiver()
+    await fireEvent.click(button)
+    await waitFor(() => expect(vault.enrollmentFromUrlPending).toBe(true))
+    view.unmount()
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+    const direct = {
+      ...props,
+      fromLink: true,
+      code: vault.prefillEnrollmentCode,
+    }
+    const join = render(JoinThisDevice, direct)
+    const field = requireInputElement(
+      join.getByTestId('enrollment-password-input'),
+    )
+    field.value = phrase
+    await fireEvent.input(field, { inputType: 'insertFromPaste' })
+    expect(field.getAttribute('value')).toBeFalsy()
+    await fireEvent.submit(join.getByTestId('join-form'))
+    await waitFor(() => expect(use).toHaveBeenCalledOnce())
+    expect(use).toHaveBeenCalledWith({
+      code: direct.code,
+      password: phrase,
+      keys: [],
+    })
+    expect(field.value).toBe('')
+    field.value = phrase
+    await fireEvent.input(field)
+    join.unmount()
+    expect(field.value).toBe('')
   },
 )
