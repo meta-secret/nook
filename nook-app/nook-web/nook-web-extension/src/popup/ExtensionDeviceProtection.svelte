@@ -1,6 +1,6 @@
 <!--
 The extension's device-protection ceremony, shared by the Nook tab and the
-side panel. Set up the key with an existing or new passkey. Existing keys
+side panel. Offer a generated word PIN only during new key setup. Existing keys
 unlock with their original protection. When the browser's passkey picker
 closes without a passkey, the person can choose to create one or look again.
 The ceremony never starts creating one by itself. It asks through the
@@ -9,8 +9,12 @@ request. Each surface frames this ceremony with its own heading art; the
 controls, messages and Rust/WASM calls live here once.
 -->
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
-  import { Input } from '../../../nook-web-shared/src/vault-app/lib/components/ui/input'
+  import {
+    Input,
+    InputOwnership,
+  } from '../../../nook-web-shared/src/vault-app/lib/components/ui/input'
   import { Label } from '../../../nook-web-shared/src/vault-app/lib/components/ui/label'
   import { Effect } from 'effect'
   import { Fingerprint, KeyRound } from '@lucide/svelte'
@@ -44,6 +48,7 @@ controls, messages and Rust/WASM calls live here once.
     DeviceProtectionPurposeKind,
     DeviceProtectionStage,
     DeviceProtectionStageMap,
+    WordPinStep,
     KeyringKeyCancelOutcome,
     PasskeyNotAllowedMap,
     PasskeyNotAllowedOutcome,
@@ -92,6 +97,124 @@ controls, messages and Rust/WASM calls live here once.
 
   function initialWorkflow(): DeviceProtectionSetupWorkflow {
     return DeviceProtectionStageMap.initialWorkflow(purpose.kind)
+  }
+
+  let wordPinStep = $state(WordPinStep.Inactive)
+  let generatedWords = $state('')
+  let pinInput: HTMLInputElement | undefined
+  let disposed = false
+  let expiry: ReturnType<typeof setTimeout> | undefined
+
+  function attachPinInput(node: HTMLInputElement) {
+    pinInput = node
+    node.focus()
+    return () => {
+      node.value = ''
+      pinInput = undefined
+    }
+  }
+
+  function hideWordPin(): void {
+    if (!document.hidden) return
+    if (pinInput) pinInput.value = ''
+    if (!pending && wordPinStep !== WordPinStep.Inactive) cancelWordPin()
+  }
+
+  function clearWordPin(): void {
+    clearTimeout(expiry)
+    generatedWords = ''
+    if (pinInput) pinInput.value = ''
+    wordPinStep = WordPinStep.Inactive
+  }
+
+  function cancelWordPin(): void {
+    clearWordPin()
+    void Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() => extensionWasmRuntime.cancelWordPinSetup()),
+      ),
+    )
+  }
+
+  onDestroy(() => {
+    disposed = true
+    if (wordPinStep !== WordPinStep.Inactive) cancelWordPin()
+    else clearWordPin()
+  })
+
+  async function beginWordPin(): Promise<void> {
+    if (pending) return
+    clearNotice()
+    activity = DeviceProtectionActivity.Pending
+    const result = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() => extensionWasmRuntime.beginWordPinSetup()),
+      ),
+    )
+    activity = DeviceProtectionActivity.Idle
+    if (disposed || document.hidden || stage !== DeviceProtectionStage.Setup) {
+      cancelWordPin()
+      return
+    }
+    switch (result._tag) {
+      case 'Success':
+        generatedWords = result.success
+        wordPinStep = WordPinStep.Display
+        expiry = setTimeout(() => {
+          cancelWordPin()
+          show(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+        }, 5 * 60_000)
+        return
+      case 'Failure':
+        cancelWordPin()
+        show(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+    }
+  }
+
+  function confirmWordPin(): void {
+    generatedWords = ''
+    wordPinStep = WordPinStep.Confirm
+  }
+
+  async function submitWordPin(): Promise<void> {
+    if (pending || !pinInput) return
+    const pin = pinInput.value
+    pinInput.value = ''
+    const setup = wordPinStep === WordPinStep.Confirm
+    activity = DeviceProtectionActivity.Pending
+    clearNotice()
+    clearTimeout(expiry)
+    const result = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() =>
+          setup
+            ? extensionWasmRuntime.finishWordPinSetup(pin)
+            : extensionWasmRuntime.unlockWordPin(pin),
+        ),
+      ),
+    )
+    clearWordPin()
+    activity = DeviceProtectionActivity.Idle
+    if (disposed) return
+    switch (result._tag) {
+      case 'Failure':
+        if (setup) cancelWordPin()
+        show(
+          setup
+            ? I18N_KEYS.DeviceProtectionWordPinSetupFailed
+            : I18N_KEYS.DeviceProtectionWordPinUnlockFailed,
+        )
+        return
+      case 'Success': {
+        const unlock: DeviceProtectionUnlock = {
+          device: result.success,
+          followUp: setup
+            ? DeviceActionFollowUp.Menu
+            : DeviceActionFollowUp.RefreshKeyring,
+        }
+        onunlocked(unlock)
+      }
+    }
   }
 
   let activity = $state<DeviceProtectionActivity>(DeviceProtectionActivity.Idle)
@@ -296,79 +419,176 @@ controls, messages and Rust/WASM calls live here once.
   }
 </script>
 
-<h1 class="device-protection-title" data-testid="device-protection-title">
-  {translatePlain(DeviceProtectionCopy.title(copyRequest))}
-</h1>
-<p class="description">
-  {translatePlain(DeviceProtectionCopy.description(copyRequest))}
-</p>
+<svelte:document onvisibilitychange={hideWordPin} />
 
-{#if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
-  <Button
-    variant="plain"
-    aria-disabled={pending}
-    aria-busy={pending}
-    data-testid="device-protection-use-existing-choice"
-    onclick={useExistingPasskey}
+{#if wordPinStep !== WordPinStep.Inactive || stage === DeviceProtectionStage.WordPinUnlock}
+  <h1
+    class="device-protection-title word-pin-title"
+    data-testid="device-protection-title"
   >
-    <Fingerprint size={16} aria-hidden="true" />
-    {actionLabel(I18N_KEYS.ExtensionDeviceSetupUsePasskey)}
-  </Button>
-  <Button
-    variant="plain"
-    class="secondary-button"
-    aria-disabled={pending}
-    data-testid="device-protection-create-new-choice"
-    onclick={() => chooseWorkflow(DeviceProtectionSetupWorkflow.Create)}
-  >
-    <KeyRound size={16} aria-hidden="true" />
-    {translatePlain(I18N_KEYS.ExtensionDeviceSetupCreateOne)}
-  </Button>
-{:else if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.NotFound}
-  <!-- No passkey came back: creating one is the way on, so its controls
-       are here at once instead of behind another choice. -->
-  {@render createControls(true)}
-  <p class="alternative-line">
-    {translatePlain(I18N_KEYS.ExtensionDeviceSetupPasskeyElsewhere)}
+    {translatePlain(
+      stage === DeviceProtectionStage.WordPinUnlock
+        ? I18N_KEYS.DeviceProtectionWordPinUnlock
+        : I18N_KEYS.DeviceProtectionWordPinTitle,
+    )}
+  </h1>
+  {#if wordPinStep === WordPinStep.Display}
+    <p class="description">
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinDescription)}
+    </p>
+    <strong data-testid="device-protection-word-pin-generated"
+      >{generatedWords}</strong
+    >
     <Button
       variant="plain"
-      class="link-button"
+      data-testid="device-protection-word-pin-continue"
+      onclick={confirmWordPin}
+    >
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinContinue)}
+    </Button>
+  {:else}
+    {@const confirming = wordPinStep === WordPinStep.Confirm}
+    <div class="field-group">
+      <Label variant="plain" for="device-protection-word-pin">
+        {translatePlain(I18N_KEYS.DeviceProtectionWordPinInput)}
+      </Label>
+      <Input
+        variant="plain"
+        id="device-protection-word-pin"
+        type="password"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck={false}
+        ownership={InputOwnership.DOM}
+        {@attach attachPinInput}
+        readonly={pending}
+        data-testid={confirming
+          ? 'device-protection-word-pin-confirm'
+          : 'device-protection-word-pin-input'}
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault()
+            void submitWordPin()
+          }
+        }}
+      />
+    </div>
+    <Button
+      variant="plain"
+      disabled={pending}
+      aria-busy={pending}
+      data-testid={confirming
+        ? 'device-protection-word-pin-enable'
+        : 'device-protection-word-pin-unlock'}
+      onclick={() => void submitWordPin()}
+    >
+      {translatePlain(
+        pending
+          ? I18N_KEYS.DeviceProtectionWordPinBusy
+          : confirming
+            ? I18N_KEYS.DeviceProtectionWordPinConfirm
+            : I18N_KEYS.DeviceProtectionWordPinUnlock,
+      )}
+    </Button>
+  {/if}
+  {#if wordPinStep !== WordPinStep.Inactive}
+    <Button
+      variant="plain"
+      class="secondary-button"
+      disabled={pending}
+      data-testid="device-protection-word-pin-cancel"
+      onclick={cancelWordPin}
+    >
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinCancel)}
+    </Button>
+  {/if}
+{:else}
+  <h1 class="device-protection-title" data-testid="device-protection-title">
+    {translatePlain(DeviceProtectionCopy.title(copyRequest))}
+  </h1>
+  <p class="description">
+    {translatePlain(DeviceProtectionCopy.description(copyRequest))}
+  </p>
+
+  {#if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
+    <Button
+      variant="plain"
       aria-disabled={pending}
       aria-busy={pending}
       data-testid="device-protection-use-existing-choice"
       onclick={useExistingPasskey}
     >
-      {actionLabel(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
+      <Fingerprint size={16} aria-hidden="true" />
+      {actionLabel(I18N_KEYS.ExtensionDeviceSetupUsePasskey)}
     </Button>
-  </p>
-{:else if stage === DeviceProtectionStage.Setup}
-  {@render createControls(false)}
-  {#if purpose.kind === DeviceProtectionPurposeKind.ExtensionKey}
+    <Button
+      variant="plain"
+      class="secondary-button"
+      aria-disabled={pending}
+      data-testid="device-protection-create-new-choice"
+      onclick={() => chooseWorkflow(DeviceProtectionSetupWorkflow.Create)}
+    >
+      <KeyRound size={16} aria-hidden="true" />
+      {translatePlain(I18N_KEYS.ExtensionDeviceSetupCreateOne)}
+    </Button>
+  {:else if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.NotFound}
+    <!-- No passkey came back: creating one is the way on, so its controls
+       are here at once instead of behind another choice. -->
+    {@render createControls(true)}
     <p class="alternative-line">
-      {translatePlain(I18N_KEYS.ExtensionDeviceSetupHavePasskey)}
+      {translatePlain(I18N_KEYS.ExtensionDeviceSetupPasskeyElsewhere)}
       <Button
         variant="plain"
         class="link-button"
         aria-disabled={pending}
+        aria-busy={pending}
         data-testid="device-protection-use-existing-choice"
         onclick={useExistingPasskey}
       >
-        {translatePlain(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
+        {actionLabel(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
       </Button>
     </p>
+  {:else if stage === DeviceProtectionStage.Setup}
+    {@render createControls(false)}
+    {#if purpose.kind === DeviceProtectionPurposeKind.ExtensionKey}
+      <p class="alternative-line">
+        {translatePlain(I18N_KEYS.ExtensionDeviceSetupHavePasskey)}
+        <Button
+          variant="plain"
+          class="link-button"
+          aria-disabled={pending}
+          data-testid="device-protection-use-existing-choice"
+          onclick={useExistingPasskey}
+        >
+          {translatePlain(I18N_KEYS.ExtensionDeviceSetupUseExisting)}
+        </Button>
+      </p>
+    {/if}
+  {:else}
+    <Button
+      variant="plain"
+      aria-disabled={pending}
+      aria-busy={pending}
+      data-testid="device-protection-unlock-btn"
+      onclick={unlockPasskey}
+      {@attach focus.enter}
+    >
+      <Fingerprint size={16} aria-hidden="true" />
+      {actionLabel(I18N_KEYS.ExtensionDeviceSetupUnlockAction)}
+    </Button>
   {/if}
-{:else}
-  <Button
-    variant="plain"
-    aria-disabled={pending}
-    aria-busy={pending}
-    data-testid="device-protection-unlock-btn"
-    onclick={unlockPasskey}
-    {@attach focus.enter}
-  >
-    <Fingerprint size={16} aria-hidden="true" />
-    {actionLabel(I18N_KEYS.ExtensionDeviceSetupUnlockAction)}
-  </Button>
+
+  {#if stage === DeviceProtectionStage.Setup}
+    <Button
+      variant="plain"
+      class="secondary-button"
+      data-testid="device-protection-word-pin-setup"
+      disabled={pending}
+      onclick={() => void beginWordPin()}
+    >
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinChoice)}
+    </Button>
+  {/if}
 {/if}
 
 {#snippet createControls(focusOnEnter: boolean)}
@@ -437,7 +657,7 @@ controls, messages and Rust/WASM calls live here once.
   </details>
 {/snippet}
 
-{#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey}
+{#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey && wordPinStep === WordPinStep.Inactive}
   <Button
     variant="plain"
     class="secondary-button"
@@ -451,6 +671,12 @@ controls, messages and Rust/WASM calls live here once.
 
 {#if notice.kind === DeviceProtectionNoticeKind.Shown}
   <p class="error-message" role="alert" data-testid="device-protection-error">
-    {translateNotice(notice.key)}
+    {#if notice.key === I18N_KEYS.DeviceProtectionWordPinUnlockFailed || notice.key === I18N_KEYS.DeviceProtectionWordPinSetupFailed}
+      <span data-testid="device-protection-word-pin-error"
+        >{translateNotice(notice.key)}</span
+      >
+    {:else}
+      {translateNotice(notice.key)}
+    {/if}
   </p>
 {/if}

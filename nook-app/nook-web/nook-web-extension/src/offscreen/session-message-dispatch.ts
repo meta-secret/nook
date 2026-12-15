@@ -111,6 +111,10 @@ function sessionMessagePriority(
     case ExtensionSessionMessageType.ListAuthenticators:
     case ExtensionSessionMessageType.RegisterPasskey:
     case ExtensionSessionMessageType.AssertPasskey:
+    case ExtensionSessionMessageType.BeginWordPinSetup:
+    case ExtensionSessionMessageType.CancelWordPinSetup:
+    case ExtensionSessionMessageType.FinishWordPinSetup:
+    case ExtensionSessionMessageType.UnlockWordPin:
     case ExtensionSessionMessageType.BeginPasskeySetup:
     case ExtensionSessionMessageType.UnlockOptions:
     case ExtensionSessionMessageType.UnlockPasskey:

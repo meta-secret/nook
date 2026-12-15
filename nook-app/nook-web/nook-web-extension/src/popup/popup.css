@@ -472,6 +472,12 @@ body {
 
 /* What connects to what: key → this extension → vaults. The lit link is
  * the step at hand; the dashed one waits for step 2. */
+/* The passkey diagram only describes the passkey ceremony. */
+.device-setup:has(.word-pin-title) .connect-chain,
+.side-panel-gate-body:has(.word-pin-title) .connect-chain {
+  display: none;
+}
+
 .connect-chain {
   display: flex;
   align-items: flex-start;
