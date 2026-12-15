@@ -32,6 +32,16 @@ export enum DeviceProtectionStage {
   PasskeyUnlock = 'passkey-unlock',
 }
 
+export enum WordPinPage {
+  Active = 'active',
+  Disposed = 'disposed',
+}
+
+export enum WordPinFieldKind {
+  Detached = 'detached',
+  Mounted = 'mounted',
+}
+
 export enum WordPinStep {
   Inactive = 'inactive',
   Display = 'display',

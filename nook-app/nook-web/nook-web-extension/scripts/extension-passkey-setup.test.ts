@@ -190,7 +190,9 @@ test('only a successful Rust word PIN unlock activates the extension session', a
     'unlock_device_protection_with_word_pin',
   )
     .mockRejectedValueOnce(new Error('Rejected'))
-    .mockResolvedValueOnce(undefined)
+    .mockImplementationOnce(async () => {
+      fixture.events.push('unlocked')
+    })
   const request: HandleSessionMessageArgs = {
     message: {
       type: ExtensionSessionMessageType.UnlockWordPin,
@@ -205,7 +207,7 @@ test('only a successful Rust word PIN unlock activates the extension session', a
     expect((await handleSessionMessage(request)).isErr()).toBe(true)
     expect(fixture.events).toEqual([])
     expect((await handleSessionMessage(request)).isOk()).toBe(true)
-    expect(fixture.events).toEqual(['activated'])
+    expect(fixture.events).toEqual(['unlocked', 'activated'])
   } finally {
     unlock.mockRestore()
     fixture.manager.free()

@@ -48,6 +48,8 @@ controls, messages and Rust/WASM calls live here once.
     DeviceProtectionPurposeKind,
     DeviceProtectionStage,
     DeviceProtectionStageMap,
+    WordPinFieldKind,
+    WordPinPage,
     WordPinStep,
     KeyringKeyCancelOutcome,
     PasskeyNotAllowedMap,
@@ -99,32 +101,83 @@ controls, messages and Rust/WASM calls live here once.
     return DeviceProtectionStageMap.initialWorkflow(purpose.kind)
   }
 
-  let wordPinStep = $state(WordPinStep.Inactive)
-  let generatedWords = $state('')
-  let pinInput: HTMLInputElement | undefined
-  let disposed = false
-  let expiry: ReturnType<typeof setTimeout> | undefined
+  type WordPinSetup =
+    | { readonly kind: WordPinStep.Inactive }
+    | {
+        readonly kind: WordPinStep.Display
+        readonly words: string
+        readonly expiry: ReturnType<typeof setTimeout>
+      }
+    | {
+        readonly kind: WordPinStep.Confirm
+        readonly expiry: ReturnType<typeof setTimeout>
+      }
+
+  type WordPinField =
+    | { readonly kind: WordPinFieldKind.Detached }
+    | {
+        readonly kind: WordPinFieldKind.Mounted
+        readonly node: HTMLInputElement
+      }
+
+  let wordPin = $state.raw<WordPinSetup>({ kind: WordPinStep.Inactive })
+  let pinInput: WordPinField = { kind: WordPinFieldKind.Detached }
+  let page: WordPinPage = WordPinPage.Active
 
   function attachPinInput(node: HTMLInputElement) {
-    pinInput = node
+    pinInput = { kind: WordPinFieldKind.Mounted, node }
     node.focus()
     return () => {
       node.value = ''
-      pinInput = undefined
+      pinInput = { kind: WordPinFieldKind.Detached }
+    }
+  }
+
+  function clearPinField(): void {
+    switch (pinInput.kind) {
+      case WordPinFieldKind.Detached:
+        return
+      case WordPinFieldKind.Mounted:
+        pinInput.node.value = ''
     }
   }
 
   function hideWordPin(): void {
-    if (!document.hidden) return
-    if (pinInput) pinInput.value = ''
-    if (!pending && wordPinStep !== WordPinStep.Inactive) cancelWordPin()
+    switch (document.visibilityState) {
+      case 'visible':
+        return
+      case 'hidden':
+        clearPinField()
+        switch (activity) {
+          case DeviceProtectionActivity.Pending:
+            return
+          case DeviceProtectionActivity.Idle:
+            leaveWordPin()
+        }
+    }
+  }
+
+  function leaveWordPin(): void {
+    switch (wordPin.kind) {
+      case WordPinStep.Inactive:
+        clearPinField()
+        return
+      case WordPinStep.Display:
+      case WordPinStep.Confirm:
+        cancelWordPin()
+    }
   }
 
   function clearWordPin(): void {
-    clearTimeout(expiry)
-    generatedWords = ''
-    if (pinInput) pinInput.value = ''
-    wordPinStep = WordPinStep.Inactive
+    clearPinField()
+    switch (wordPin.kind) {
+      case WordPinStep.Inactive:
+        return
+      case WordPinStep.Display:
+      case WordPinStep.Confirm:
+        clearTimeout(wordPin.expiry)
+        wordPin = { kind: WordPinStep.Inactive }
+    }
   }
 
   function cancelWordPin(): void {
@@ -137,13 +190,17 @@ controls, messages and Rust/WASM calls live here once.
   }
 
   onDestroy(() => {
-    disposed = true
-    if (wordPinStep !== WordPinStep.Inactive) cancelWordPin()
-    else clearWordPin()
+    page = WordPinPage.Disposed
+    leaveWordPin()
   })
 
   async function beginWordPin(): Promise<void> {
-    if (pending) return
+    switch (activity) {
+      case DeviceProtectionActivity.Pending:
+        return
+      case DeviceProtectionActivity.Idle:
+        break
+    }
     clearNotice()
     activity = DeviceProtectionActivity.Pending
     const result = await Effect.runPromise(
@@ -152,19 +209,34 @@ controls, messages and Rust/WASM calls live here once.
       ),
     )
     activity = DeviceProtectionActivity.Idle
-    if (disposed || document.hidden || stage !== DeviceProtectionStage.Setup) {
-      cancelWordPin()
-      return
+    switch (page) {
+      case WordPinPage.Disposed:
+        return cancelWordPin()
+      case WordPinPage.Active:
+        break
+    }
+    switch (document.visibilityState) {
+      case 'hidden':
+        return cancelWordPin()
+      case 'visible':
+        break
+    }
+    switch (stage) {
+      case DeviceProtectionStage.WordPinUnlock:
+      case DeviceProtectionStage.PasskeyUnlock:
+        return cancelWordPin()
+      case DeviceProtectionStage.Setup:
+        break
     }
     switch (result._tag) {
-      case 'Success':
-        generatedWords = result.success
-        wordPinStep = WordPinStep.Display
-        expiry = setTimeout(() => {
+      case 'Success': {
+        const expiry = setTimeout(() => {
           cancelWordPin()
           show(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
         }, 5 * 60_000)
+        wordPin = { kind: WordPinStep.Display, words: result.success, expiry }
         return
+      }
       case 'Failure':
         cancelWordPin()
         show(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
@@ -172,45 +244,98 @@ controls, messages and Rust/WASM calls live here once.
   }
 
   function confirmWordPin(): void {
-    generatedWords = ''
-    wordPinStep = WordPinStep.Confirm
+    switch (wordPin.kind) {
+      case WordPinStep.Inactive:
+      case WordPinStep.Confirm:
+        return
+      case WordPinStep.Display:
+        wordPin = { kind: WordPinStep.Confirm, expiry: wordPin.expiry }
+    }
+  }
+
+  type WordPinAction = {
+    readonly inputId: string
+    readonly submitId: string
+    readonly label: I18nKey
+    readonly followUp: DeviceActionFollowUp
+    readonly submit: (pin: string) => Promise<ExtensionSessionDeviceWire>
+    readonly failure: () => void
+  }
+
+  function wordPinAction(
+    step: WordPinStep.Confirm | WordPinStep.Inactive,
+  ): WordPinAction {
+    switch (step) {
+      case WordPinStep.Confirm:
+        return {
+          inputId: 'device-protection-word-pin-confirm',
+          submitId: 'device-protection-word-pin-enable',
+          label: I18N_KEYS.DeviceProtectionWordPinConfirm,
+          followUp: DeviceActionFollowUp.Menu,
+          submit: (pin) => extensionWasmRuntime.finishWordPinSetup(pin),
+          failure: () => {
+            cancelWordPin()
+            show(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+          },
+        }
+      case WordPinStep.Inactive:
+        return {
+          inputId: 'device-protection-word-pin-input',
+          submitId: 'device-protection-word-pin-unlock',
+          label: I18N_KEYS.DeviceProtectionWordPinUnlock,
+          followUp: DeviceActionFollowUp.RefreshKeyring,
+          submit: (pin) => extensionWasmRuntime.unlockWordPin(pin),
+          failure: () => show(I18N_KEYS.DeviceProtectionWordPinUnlockFailed),
+        }
+    }
   }
 
   async function submitWordPin(): Promise<void> {
-    if (pending || !pinInput) return
-    const pin = pinInput.value
-    pinInput.value = ''
-    const setup = wordPinStep === WordPinStep.Confirm
+    switch (activity) {
+      case DeviceProtectionActivity.Pending:
+        return
+      case DeviceProtectionActivity.Idle:
+        break
+    }
+    switch (pinInput.kind) {
+      case WordPinFieldKind.Detached:
+        return
+      case WordPinFieldKind.Mounted:
+        break
+    }
+    switch (wordPin.kind) {
+      case WordPinStep.Display:
+        return
+      case WordPinStep.Confirm:
+        clearTimeout(wordPin.expiry)
+        break
+      case WordPinStep.Inactive:
+        break
+    }
+    const action = wordPinAction(wordPin.kind)
+    const pin = pinInput.node.value
+    pinInput.node.value = ''
     activity = DeviceProtectionActivity.Pending
     clearNotice()
-    clearTimeout(expiry)
     const result = await Effect.runPromise(
-      Effect.result(
-        Effect.tryPromise(() =>
-          setup
-            ? extensionWasmRuntime.finishWordPinSetup(pin)
-            : extensionWasmRuntime.unlockWordPin(pin),
-        ),
-      ),
+      Effect.result(Effect.tryPromise(() => action.submit(pin))),
     )
     clearWordPin()
     activity = DeviceProtectionActivity.Idle
-    if (disposed) return
+    switch (page) {
+      case WordPinPage.Disposed:
+        return
+      case WordPinPage.Active:
+        break
+    }
     switch (result._tag) {
       case 'Failure':
-        if (setup) cancelWordPin()
-        show(
-          setup
-            ? I18N_KEYS.DeviceProtectionWordPinSetupFailed
-            : I18N_KEYS.DeviceProtectionWordPinUnlockFailed,
-        )
+        action.failure()
         return
       case 'Success': {
         const unlock: DeviceProtectionUnlock = {
           device: result.success,
-          followUp: setup
-            ? DeviceActionFollowUp.Menu
-            : DeviceActionFollowUp.RefreshKeyring,
+          followUp: action.followUp,
         }
         onunlocked(unlock)
       }
@@ -421,23 +546,23 @@ controls, messages and Rust/WASM calls live here once.
 
 <svelte:document onvisibilitychange={hideWordPin} />
 
-{#if wordPinStep !== WordPinStep.Inactive || stage === DeviceProtectionStage.WordPinUnlock}
+{#if wordPin.kind !== WordPinStep.Inactive || stage === DeviceProtectionStage.WordPinUnlock}
   <h1
     class="device-protection-title word-pin-title"
     data-testid="device-protection-title"
   >
-    {translatePlain(
-      stage === DeviceProtectionStage.WordPinUnlock
-        ? I18N_KEYS.DeviceProtectionWordPinUnlock
-        : I18N_KEYS.DeviceProtectionWordPinTitle,
-    )}
+    {#if stage === DeviceProtectionStage.WordPinUnlock}
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinUnlock)}
+    {:else}
+      {translatePlain(I18N_KEYS.DeviceProtectionWordPinTitle)}
+    {/if}
   </h1>
-  {#if wordPinStep === WordPinStep.Display}
+  {#if wordPin.kind === WordPinStep.Display}
     <p class="description">
       {translatePlain(I18N_KEYS.DeviceProtectionWordPinDescription)}
     </p>
     <strong data-testid="device-protection-word-pin-generated"
-      >{generatedWords}</strong
+      >{wordPin.words}</strong
     >
     <Button
       variant="plain"
@@ -447,7 +572,7 @@ controls, messages and Rust/WASM calls live here once.
       {translatePlain(I18N_KEYS.DeviceProtectionWordPinContinue)}
     </Button>
   {:else}
-    {@const confirming = wordPinStep === WordPinStep.Confirm}
+    {@const action = wordPinAction(wordPin.kind)}
     <div class="field-group">
       <Label variant="plain" for="device-protection-word-pin">
         {translatePlain(I18N_KEYS.DeviceProtectionWordPinInput)}
@@ -462,13 +587,17 @@ controls, messages and Rust/WASM calls live here once.
         ownership={InputOwnership.DOM}
         {@attach attachPinInput}
         readonly={pending}
-        data-testid={confirming
-          ? 'device-protection-word-pin-confirm'
-          : 'device-protection-word-pin-input'}
+        data-testid={action.inputId}
         onkeydown={(event) => {
-          if (event.key === 'Enter' && !event.isComposing) {
-            event.preventDefault()
-            void submitWordPin()
+          switch (event.key) {
+            case 'Enter':
+              switch (event.isComposing) {
+                case true:
+                  return
+                case false:
+                  event.preventDefault()
+                  void submitWordPin()
+              }
           }
         }}
       />
@@ -477,21 +606,17 @@ controls, messages and Rust/WASM calls live here once.
       variant="plain"
       disabled={pending}
       aria-busy={pending}
-      data-testid={confirming
-        ? 'device-protection-word-pin-enable'
-        : 'device-protection-word-pin-unlock'}
+      data-testid={action.submitId}
       onclick={() => void submitWordPin()}
     >
-      {translatePlain(
-        pending
-          ? I18N_KEYS.DeviceProtectionWordPinBusy
-          : confirming
-            ? I18N_KEYS.DeviceProtectionWordPinConfirm
-            : I18N_KEYS.DeviceProtectionWordPinUnlock,
-      )}
+      {#if pending}
+        {translatePlain(I18N_KEYS.DeviceProtectionWordPinBusy)}
+      {:else}
+        {translatePlain(action.label)}
+      {/if}
     </Button>
   {/if}
-  {#if wordPinStep !== WordPinStep.Inactive}
+  {#if wordPin.kind !== WordPinStep.Inactive}
     <Button
       variant="plain"
       class="secondary-button"
@@ -657,7 +782,7 @@ controls, messages and Rust/WASM calls live here once.
   </details>
 {/snippet}
 
-{#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey && wordPinStep === WordPinStep.Inactive}
+{#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey && wordPin.kind === WordPinStep.Inactive}
   <Button
     variant="plain"
     class="secondary-button"
