@@ -64,7 +64,10 @@ export type WordPinRequest = {
   readonly initializeSession: boolean;
   readonly pin: string;
 } & (
-  | { readonly operation: WordPinOperation.Enroll; readonly setup: NookWordPinSetup }
+  | {
+      readonly operation: WordPinOperation.Enroll;
+      readonly setup: NookWordPinSetup;
+    }
   | { readonly operation: WordPinOperation.Unlock }
 );
 
@@ -117,7 +120,9 @@ class WordPinSubmission {
     }
   }
 
-  async authorize(manager: NookVaultManager): Promise<DeviceProtectionActionOutcome> {
+  async authorize(
+    manager: NookVaultManager,
+  ): Promise<DeviceProtectionActionOutcome> {
     const previous = this.state;
     this.state = { kind: WordPinSubmissionKind.Consumed };
     switch (previous.kind) {
@@ -151,7 +156,8 @@ interface DeviceProtectionUnlockRequest {
 }
 
 interface InitializationRequest extends DeviceProtectionUnlockRequest {
-  readonly method?: DeviceProtectionStatus.WordPin | DeviceProtectionStatus.Passkey;
+  readonly method?:
+    DeviceProtectionStatus.WordPin | DeviceProtectionStatus.Passkey;
 }
 
 type DeviceProtectionRecoveryManager = Pick<
@@ -523,7 +529,9 @@ export class DeviceProtectionActions {
     return DeviceProtectionActionOutcome.Incomplete;
   }
 
-  async beginWordPin(): Promise<Result<NookWordPinSetup, StorageOperationFailure>> {
+  async beginWordPin(): Promise<
+    Result<NookWordPinSetup, StorageOperationFailure>
+  > {
     const state = this.state;
     return state.enqueueStorage<NookWordPinSetup>(async () => {
       const manager = state.admitManager();
@@ -536,7 +544,9 @@ export class DeviceProtectionActions {
     });
   }
 
-  async authorizeWordPin(request: WordPinRequest): Promise<DeviceProtectionActionOutcome> {
+  async authorizeWordPin(
+    request: WordPinRequest,
+  ): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
     const submission = new WordPinSubmission(request);
     if (!state.hasManager || state.isVerifying) {
@@ -551,18 +561,21 @@ export class DeviceProtectionActions {
       // Yield before the synchronous KDF so the cleared field and busy
       // indication can render. This is a single user-triggered operation.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      const ceremony = await state.enqueueStorage<DeviceProtectionActionOutcome>(async () => {
-        const manager = state.admitManager();
-        if (manager.isErr()) return storageErr(manager.error);
-        if (state.sessionEpoch !== epoch) return storageOk(DeviceProtectionActionOutcome.Incomplete);
-        try {
-          const outcome = await submission.authorize(manager.value);
-          deviceIdentityUnlocked = outcome === DeviceProtectionActionOutcome.Ready;
-          return storageOk(outcome);
-        } catch {
-          return storageOk(DeviceProtectionActionOutcome.Incomplete);
-        }
-      });
+      const ceremony =
+        await state.enqueueStorage<DeviceProtectionActionOutcome>(async () => {
+          const manager = state.admitManager();
+          if (manager.isErr()) return storageErr(manager.error);
+          if (state.sessionEpoch !== epoch)
+            return storageOk(DeviceProtectionActionOutcome.Incomplete);
+          try {
+            const outcome = await submission.authorize(manager.value);
+            deviceIdentityUnlocked =
+              outcome === DeviceProtectionActionOutcome.Ready;
+            return storageOk(outcome);
+          } catch {
+            return storageOk(DeviceProtectionActionOutcome.Incomplete);
+          }
+        });
       if (
         ceremony.isOk() &&
         ceremony.value === DeviceProtectionActionOutcome.Ready &&
@@ -572,7 +585,8 @@ export class DeviceProtectionActions {
           initializeSession: request.initializeSession,
           method: DeviceProtectionStatus.WordPin,
         };
-        const initialized = await this.finishAuthorizedInitialization(initialization);
+        const initialized =
+          await this.finishAuthorizedInitialization(initialization);
         if (initialized.isOk() && state.sessionEpoch === epoch)
           return DeviceProtectionActionOutcome.Ready;
       }
@@ -684,9 +698,10 @@ export class DeviceProtectionRecoveryActions {
   }: PersistedProtectionStatusRequest): void {
     const state = this.state;
     state.deviceProtectionStatus = status;
-    state.deviceProtectionLockedStatus = status === DeviceProtectionStatus.WordPin
-      ? status
-      : DeviceProtectionStatus.Passkey;
+    state.deviceProtectionLockedStatus =
+      status === DeviceProtectionStatus.WordPin
+        ? status
+        : DeviceProtectionStatus.Passkey;
   }
 
   private async refreshPersistedProtectionStatus(): Promise<
