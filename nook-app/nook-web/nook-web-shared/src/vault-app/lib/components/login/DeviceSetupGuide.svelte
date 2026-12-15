@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -6,6 +7,7 @@
 
   let {
     vault,
+    connected = false,
     step,
     localReady = false,
     selectedCloud,
@@ -18,6 +20,7 @@
     children,
   }: {
     vault: VaultState
+    connected?: SetupCloudBrand | false
     step: 1 | 2 | 3
     localReady?: boolean
     selectedCloud?: string
@@ -66,6 +69,7 @@
 </script>
 
 <SetupWorkspace
+  {connected}
   {...navigation ? { navigation } : {}}
   {vault}
   {labels}

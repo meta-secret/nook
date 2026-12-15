@@ -21,6 +21,7 @@ Every place that offers "Add a device" opens this.
   import { enrollmentBrowser } from '$lib/enrollment/code'
   import type { VaultState } from '$lib/vault.svelte'
   import { focusHeadingOnEntry } from '$lib/components/login/focus-after-render'
+  import { SetupCloudService } from '$lib/components/login/setup-cloud-service'
   import { DeviceJoinMounts } from './device-join-mounts'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
   import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
@@ -100,6 +101,14 @@ Every place that offers "Add a device" opens this.
       ? joinMounts.filter((mount) => mount.id === preferredMountId)
       : joinMounts,
   )
+  const connected = $derived.by(() => {
+    const [mount] = invitationMounts
+    return (
+      invitationMounts.length === 1 &&
+      !!mount &&
+      SetupCloudService.syncedBrand(mount)
+    )
+  })
   const driveAccountFirst = $derived(
     guidedMount &&
       invitationMounts.some(
@@ -397,6 +406,7 @@ Every place that offers "Add a device" opens this.
     <DeviceSetupGuide
       {vault}
       {selectedCloud}
+      {connected}
       {deviceCount}
       inviteReady={stage === PairingStage.Issued}
       step={stage === PairingStage.Cloud ? 2 : 3}

@@ -68,3 +68,10 @@
     </g>
   {/if}
 </svg>
+
+<style>
+  /* One SVG unit is one dot pitch. */
+  :global(.welcome .locations) circle {
+    r: 0.24px;
+  }
+</style>

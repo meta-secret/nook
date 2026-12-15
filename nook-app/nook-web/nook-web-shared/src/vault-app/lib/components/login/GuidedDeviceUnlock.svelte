@@ -90,6 +90,7 @@
       {/if}
     </div>
   </header>
+  <div class="setup-divider" aria-hidden="true"></div>
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
       <p role="status" data-testid="login-session-expired">
@@ -164,10 +165,11 @@
   header p {
     margin-top: 0.375rem;
   }
-  .controls {
+  .setup-divider {
     margin-top: 1.5rem;
+  }
+  .controls {
     padding-top: 1.25rem;
-    border-top: 1px solid var(--setup-rule);
     display: grid;
     gap: 0.75rem;
   }

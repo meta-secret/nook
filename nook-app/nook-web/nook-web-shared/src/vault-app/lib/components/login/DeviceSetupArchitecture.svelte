@@ -9,17 +9,42 @@
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
+  import { SetupDetail } from './setup-detail'
+  import type { SetupCloudBrand } from './setup-cloud-service'
   import DeviceLocations from './DeviceLocations.svelte'
   import './device-setup-layout.css'
 
   let {
     utilities,
     vault,
+    welcome = false,
     receiving = false,
     fromInvite = false,
-  }: { utilities?: Snippet; vault: VaultState; receiving?: boolean; fromInvite?: boolean } = $props()
+    connected = false,
+  }: {
+    utilities?: Snippet
+    vault: VaultState
+    welcome?: boolean
+    receiving?: boolean
+    fromInvite?: boolean
+    connected?: SetupCloudBrand | false
+  } = $props()
   const explanationId = $props.id()
-  let expanded = $state(false)
+  let detail = $state<SetupDetail>(SetupDetail.Closed)
+  const expanded = $derived(detail === SetupDetail.Help)
+
+  function toggleHelp(): void {
+    switch (detail) {
+      case SetupDetail.Help:
+        detail = SetupDetail.Closed
+        break
+      case SetupDetail.Closed:
+      case SetupDetail.Device:
+      case SetupDetail.Others:
+        detail = SetupDetail.Help
+        break
+    }
+  }
 </script>
 
 <figure
@@ -49,13 +74,21 @@
         title={vault.t(I18N_KEYS.FirstRunHowItWorks)}
         aria-expanded={expanded}
         aria-controls={explanationId}
-        onclick={() => (expanded = !expanded)}
+        onclick={toggleHelp}
       >
         <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
       </Button>
-      {#if utilities}<div class="heading-utilities">{@render utilities()}</div>{/if}
+      {#if utilities}<div class="heading-utilities">
+          {@render utilities()}
+        </div>{/if}
     </div>
     <div class="explanation" id={explanationId} hidden={!expanded}>
+      {#if !receiving}
+        <div class="comparison">
+          <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
+          <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
+        </div>
+      {/if}
       <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
       <p class="principles">
         <span
@@ -63,11 +96,13 @@
             >{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</span
           ></span
         >
-        <span
-          ><Cloud size={17} aria-hidden="true" /><span
-            >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
-          ></span
-        >
+        {#if receiving}
+          <span
+            ><Cloud size={17} aria-hidden="true" /><span
+              >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
+            ></span
+          >
+        {/if}
         <span
           ><KeyRound size={17} aria-hidden="true" /><span
             >{vault.t(I18N_KEYS.FirstRunGuideFaqAccess)}</span
@@ -76,7 +111,17 @@
       </p>
     </div>
   </figcaption>
-  <DeviceLocations {vault} {receiving} />
+  <DeviceLocations
+    {welcome}
+    {vault}
+    {receiving}
+    {connected}
+    {detail}
+    onDetail={(mode: SetupDetail) => {
+      detail = mode
+    }}
+  />
+  <div class="setup-divider" aria-hidden="true"></div>
 </figure>
 
 <style>
@@ -112,7 +157,10 @@
   }
   .has-utilities .caption-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(90px, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(
+        90px,
+        1fr
+      );
   }
   .has-utilities :global(.help),
   .heading-utilities {
@@ -150,6 +198,22 @@
     margin-top: 16px;
     color: var(--setup-quiet);
   }
+  .comparison {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+    font-size: 0.875rem;
+    text-wrap: pretty;
+  }
+  .comparison p {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px dotted var(--setup-dim);
+  }
+  .comparison p:last-child {
+    color: var(--setup-ink);
+    border-color: var(--setup-signal);
+  }
   .intro {
     color: var(--setup-ink);
     font-size: 1.06rem;
@@ -176,5 +240,4 @@
     margin-top: 2px;
     color: var(--setup-dim);
   }
-
 </style>
