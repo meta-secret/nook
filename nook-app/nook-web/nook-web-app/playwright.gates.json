@@ -3,6 +3,7 @@
     "auth-provider-credential-encryption.spec.ts",
     "connect.spec.ts",
     "device-key-protection.spec.ts",
+    "word-pin.spec.ts",
     "device-identity-recovery.spec.ts",
     "keyring-keys.spec.ts",
     "keyring-extension-app.spec.ts",
