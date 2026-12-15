@@ -7,9 +7,8 @@
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
-  import SyncIllustration from './SyncIllustration.svelte'
   import LocationDetails from './LocationDetails.svelte'
-  import { SetupDetail, SyncExample, type LocationTopic } from './setup-detail'
+  import { SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
@@ -30,8 +29,7 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
-  let example = $state<SyncExample>(SyncExample.Cloud)
-  const offline = $derived(interactive && example === SyncExample.Offline)
+  let offline = $state(false)
   const expanded = $derived(
     detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
@@ -48,12 +46,7 @@
     [SetupCloudBrand.ICloud]: I18N_KEYS.ProviderPickerIcloud,
   }
   const cloudCaption = $derived.by(() => {
-    switch (example) {
-      case SyncExample.Offline:
-        return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
-      case SyncExample.Cloud:
-        break
-    }
+    if (offline) return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
     switch (connected) {
       case false:
         return vault.t(I18N_KEYS.FirstRunGuideMyOwnCloud)
@@ -69,12 +62,15 @@
       }
     }
   })
-  const cloudName = $derived(
+  const cloudDescription = $derived(
     [
       cloudCaption,
-      example !== SyncExample.Offline &&
-        !connected &&
-        vault.t(I18N_KEYS.FirstRunGuideCloudExamples),
+      !offline && !connected && vault.t(I18N_KEYS.FirstRunGuideCloudExamples),
+      vault.t(
+        offline
+          ? I18N_KEYS.FirstRunGuideDetailLocal
+          : I18N_KEYS.FirstRunGuideDetailSync,
+      ),
     ]
       .filter(Boolean)
       .join(' '),
@@ -135,19 +131,11 @@
   </span>
 {/snippet}
 
-{#if interactive}
-  <SyncIllustration
-    {vault}
-    {example}
-    onExample={(choice) => (example = choice)}
-  />
-{/if}
-
 <div
   class="locations"
   class:receiving
   class:compact
-  class:offline
+  class:offline={interactive && offline}
   class:expanded
 >
   {#snippet connector()}
@@ -166,9 +154,22 @@
   </div>
   {@render connector()}
   {#if interactive}
-    <div class="location cloud" role="group" aria-label={cloudName}>
-      <span class="location-label">{cloudCaption}</span>
-      <span class="symbol"><CloudIllustration brand={connected} /></span>
+    <div class="location cloud">
+      <Button
+        variant="plain"
+        class="location-trigger"
+        role="switch"
+        aria-label={vault.t(I18N_KEYS.FirstRunGuideDetailCloud)}
+        aria-checked={!offline}
+        aria-describedby={panelId + '-preview'}
+        onclick={() => (offline = !offline)}
+      >
+        <span class="symbol"><CloudIllustration brand={connected} /></span>
+        <span class="location-label switch-label"
+          >{cloudCaption}<span class="toggle" aria-hidden="true"></span></span
+        >
+      </Button>
+      <span hidden id={panelId + '-preview'}>{cloudDescription}</span>
     </div>
   {:else}
     <div class="location cloud">
@@ -216,6 +217,44 @@
     position: relative;
     box-sizing: border-box;
     padding-inline-end: 1rem;
+  }
+  .location-label.switch-label {
+    padding-inline-end: 1.875rem;
+  }
+  .toggle {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    translate: 0 -50%;
+    display: flex;
+    align-items: center;
+    width: 24px;
+    height: 14px;
+    padding: 2px;
+    border-radius: 1rem;
+    background: var(--setup-ink);
+    color: var(--setup-canvas);
+  }
+  .toggle::after {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: currentColor;
+    translate: 10px 0;
+  }
+  .offline .toggle {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px currentColor;
+    color: var(--setup-quiet);
+  }
+  .offline .toggle::after {
+    translate: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .toggle::after {
+      transition: translate 180ms ease;
+    }
   }
   .location-label :global(svg) {
     position: absolute;

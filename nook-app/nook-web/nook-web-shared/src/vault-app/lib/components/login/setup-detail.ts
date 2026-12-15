@@ -7,9 +7,3 @@ export enum SetupDetail {
 }
 
 export type LocationTopic = SetupDetail.Device | SetupDetail.Others;
-
-/** Examples in the illustration never alter sync settings. */
-export enum SyncExample {
-  Cloud = "cloud",
-  Offline = "offline",
-}

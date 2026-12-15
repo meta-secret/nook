@@ -27,7 +27,7 @@
     width: var(--cloud-size);
     display: grid;
     color: light-dark(var(--foreground), var(--primary));
-    transition: opacity 280ms ease;
+    transition: color 280ms ease;
   }
   .art > :global(svg) {
     width: 100%;
@@ -53,7 +53,21 @@
     border-inline-start: 1px dotted currentColor;
   }
   :global(.locations.offline) .art {
-    opacity: 0;
+    color: var(--setup-quiet);
+  }
+  :global(.locations.offline) .marks {
+    visibility: hidden;
+  }
+  :global(.locations.offline) .art::after {
+    content: '';
+    position: absolute;
+    width: 94%;
+    height: 2px;
+    left: 3%;
+    top: 50%;
+    rotate: 36deg;
+    background: currentColor;
+    box-shadow: 0 0 0 2px var(--setup-canvas);
   }
   @media (prefers-reduced-motion: reduce) {
     .art {

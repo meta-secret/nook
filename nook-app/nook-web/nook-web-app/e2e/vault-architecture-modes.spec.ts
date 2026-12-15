@@ -488,9 +488,11 @@ test.describe('vault architecture modes', () => {
       start.getByTestId('welcome-returning'),
     ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
     await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
-    await expect(diagram).not.toContainText(
-      ruLocale.first_run.guide.cloud_examples,
-    )
+    await expect(
+      diagram.getByText(ruLocale.first_run.guide.cloud_examples, {
+        exact: false,
+      }),
+    ).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),

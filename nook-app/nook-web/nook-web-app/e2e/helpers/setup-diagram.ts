@@ -19,25 +19,17 @@ export async function checkSetupDiagram(diagram: Locator) {
   await expect(detail.getByText(guide.detail_keyring)).toBeVisible()
   await detail.getByRole('button', { name: guide.detail_close }).click()
   await expect(device).toBeFocused()
-  const cloud = diagram.getByRole('group', {
-    name: guide.my_own_cloud + ' ' + guide.cloud_examples,
-  })
-  await expect(cloud).toBeVisible()
+  const cloud = diagram.getByRole('switch', { name: guide.detail_cloud })
+  await expect(cloud).toBeChecked()
   await expect(cloud).toHaveText(guide.my_own_cloud)
-  await expect(
-    diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
-  ).toBeVisible()
-  await expect(diagram.getByText(guide.detail_cloud)).toHaveCount(0)
-  const sync = diagram.getByRole('radio', { name: guide.my_cloud })
-  const offline = diagram.getByRole('radio', { name: guide.detail_offline })
-  await expect(diagram.getByRole('radio')).toHaveCount(2)
-  await expect(sync).toBeChecked()
-  await sync.press('ArrowLeft')
-  await expect(offline).toBeChecked()
-  await expect(
-    diagram.getByRole('group', { name: guide.detail_offline }),
-  ).toBeVisible()
-  await sync.click()
-  await expect(sync).toBeChecked()
-  await expect(cloud).toBeVisible()
+  await expect(cloud).toHaveAccessibleDescription(
+    [guide.my_own_cloud, guide.cloud_examples, guide.detail_sync].join(' '),
+  )
+  await cloud.press('Space')
+  await expect(cloud).not.toBeChecked()
+  await expect(cloud).toHaveText(guide.detail_offline)
+  await expect(cloud).toBeFocused()
+  await cloud.press('Enter')
+  await expect(cloud).toBeChecked()
+  await expect(cloud).toHaveText(guide.my_own_cloud)
 }

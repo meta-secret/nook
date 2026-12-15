@@ -243,7 +243,12 @@ test.each([en, ru])(
     const { view } = show([s3], 1, locale)
     const guide = locale.first_run.guide
     const name = guide.cloud_connected.replace('{cloud}', guide.s3_brand)
-    expect(view.getByRole('group', { name })).toBeTruthy()
+    expect(
+      view.getByRole('switch', {
+        name: guide.detail_cloud,
+        description: name + ' ' + guide.detail_sync,
+      }),
+    ).toBeTruthy()
   },
 )
 
@@ -253,11 +258,13 @@ test('a saved but unsynced mount resumes by its own ID before an invitation is o
   )
   const { vault, view } = show([pending])
   expect(
-    view.getByRole('group', {
-      name:
-        en.first_run.guide.my_own_cloud +
-        ' ' +
+    view.getByRole('switch', {
+      name: en.first_run.guide.detail_cloud,
+      description: [
+        en.first_run.guide.my_own_cloud,
         en.first_run.guide.cloud_examples,
+        en.first_run.guide.detail_sync,
+      ].join(' '),
     }),
   ).toBeTruthy()
   expect(view.getByTestId('setup-local-status').textContent).toBe(
@@ -301,15 +308,13 @@ test.each([en, ru])(
       '{cloud}',
       locale.provider_picker.google_drive,
     )
-    expect(view.getByRole('group', { name: caption })).toBeTruthy()
-    expect(
-      view.queryByRole('group', {
-        name:
-          locale.first_run.guide.my_own_cloud +
-          ' ' +
-          locale.first_run.guide.cloud_examples,
-      }),
-    ).toBeFalsy()
+    const preview = view.getByRole('switch', {
+      name: locale.first_run.guide.detail_cloud,
+      description: caption + ' ' + locale.first_run.guide.detail_sync,
+    })
+    await fireEvent.click(preview)
+    await fireEvent.click(preview)
+    expect(preview.textContent?.trim()).toBe(caption)
     const issue = vi.spyOn(vault, 'issueEnrollmentCode')
     const connect = vi.spyOn(vault, 'connectAndSyncStagedProvider')
     const openSection = vi.spyOn(vault, 'openSection')

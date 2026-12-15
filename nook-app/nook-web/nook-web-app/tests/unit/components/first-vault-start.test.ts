@@ -64,9 +64,7 @@ test.each([enLocale, ruLocale])(
     expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
     expect(view.queryByText(guide.personal_vault)).toBeFalsy()
     expect(
-      diagram.getByRole('group', {
-        name: guide.my_own_cloud + ' ' + guide.cloud_examples,
-      }),
+      diagram.getByRole('switch', { name: guide.detail_cloud, checked: true }),
     ).toBeTruthy()
     expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
@@ -89,34 +87,32 @@ test.each([enLocale, ruLocale])(
     const guide = locale.first_run.guide
     expect(guide.cloud_examples).toContain(locale.provider_picker.icloud)
     expect(guide.cloud_examples).not.toContain(guide.s3_brand)
-    const name = guide.my_own_cloud + ' ' + guide.cloud_examples
-    const cloud = diagram.getByRole('group', { name })
-    expect(diagram.queryByRole('button', { name })).toBeFalsy()
-    expect(cloud.querySelector('.location-label svg')).toBeFalsy()
-    expect(diagram.queryByText(guide.detail_cloud)).toBeFalsy()
-    const options = within(
-      diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
-    )
-    const sync = options.getByRole('radio', { name: guide.my_cloud })
-    const offline = options.getByRole('radio', { name: guide.detail_offline })
-    expect(options.getAllByRole('radio')).toEqual([offline, sync])
-    expect(options.getByRole('radio', { checked: true })).toBe(sync)
-    expect(diagram.getByText(guide.detail_sync)).toBeTruthy()
-    await fireEvent.click(offline)
-    expect(options.getByRole('radio', { checked: true })).toBe(offline)
-    expect(diagram.getByText(guide.detail_local)).toBeTruthy()
-    expect(diagram.getByRole('group', { name: guide.detail_offline })).toBe(
-      cloud,
-    )
+    const cloud = diagram.getByRole('switch', {
+      name: guide.detail_cloud,
+      checked: true,
+      description: [
+        guide.my_own_cloud,
+        guide.cloud_examples,
+        guide.detail_sync,
+      ].join(' '),
+    })
+    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
+    await fireEvent.click(cloud)
+    expect(
+      diagram.getByRole('switch', {
+        name: guide.detail_cloud,
+        checked: false,
+        description: guide.detail_offline + ' ' + guide.detail_local,
+      }),
+    ).toBe(cloud)
     const device = diagram.getByRole('button', { name: guide.my_device })
     await fireEvent.click(device)
     expect(diagram.getByRole('region', { name: guide.detail_device }).id).toBe(
       device.getAttribute('aria-controls'),
     )
     expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
-    await fireEvent.keyDown(offline, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(sync)
-    expect(options.getByRole('radio', { checked: true })).toBe(sync)
+    await fireEvent.click(cloud)
+    expect(cloud.getAttribute('aria-checked')).toBe('true')
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
     expect(diagram.getByText(guide.detail_unlock_app)).toBeTruthy()
@@ -138,7 +134,7 @@ test.each([enLocale, ruLocale])(
     })
     await fireEvent.click(help)
     expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
-    expect(diagram.getAllByRole('radiogroup')).toHaveLength(1)
+    expect(diagram.getAllByRole('switch')).toHaveLength(1)
     await fireEvent.click(help)
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(onCreate).not.toHaveBeenCalled()
