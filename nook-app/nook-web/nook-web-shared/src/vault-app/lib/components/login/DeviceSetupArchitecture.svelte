@@ -116,6 +116,7 @@
     {detail}
     onDetail={(mode) => (detail = mode)}
   />
+  <div class="setup-divider" aria-hidden="true"></div>
 </figure>
 
 <style>

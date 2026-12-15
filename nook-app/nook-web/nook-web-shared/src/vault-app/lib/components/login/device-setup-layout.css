@@ -40,6 +40,18 @@
   --setup-action: var(--secondary);
   color: var(--setup-ink);
 }
+.device-setup-layout .setup-divider {
+  width: min(18rem, 40%);
+  height: 1px;
+  margin-inline: auto;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--setup-dim) 30%,
+    var(--setup-dim) 70%,
+    transparent
+  );
+}
 .device-setup-layout.receiving {
   --receiver-device: max(var(--marker), var(--device-width));
   --receiver-cloud: max(var(--marker), calc(17 * var(--dot-pitch)));

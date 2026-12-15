@@ -214,7 +214,7 @@
     margin-top: 0;
   }
   .setup-panel h2 {
-    margin-block: 0 var(--setup-row-gap);
+    margin-block: var(--setup-row-gap);
     font-size: 1.12rem;
     font-weight: 560;
   }
@@ -340,7 +340,6 @@
     align-items: center;
     gap: 1rem;
     margin-block: var(--setup-row-gap) 0;
-    border-top: 1px solid var(--setup-rule);
     padding: 20px 0 8px;
   }
   .guide:not(.receiving):has(.steps li:first-child[aria-current]) .actions {
@@ -358,28 +357,9 @@
   .actions > :global(:only-child) {
     width: 100%;
   }
-  /* A centred hairline that fades out separates the map from the step
-     without ruling across the page. */
   .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
     margin-top: 0;
     padding-top: 1.25rem;
-    border-top: 0;
-  }
-  .actions:has(> :global(:is(.local-progress, .local-progress-row)))::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: min(18rem, 40%);
-    height: 1px;
-    transform: translateX(-50%);
-    background: linear-gradient(
-      90deg,
-      transparent,
-      var(--setup-dim) 30%,
-      var(--setup-dim) 70%,
-      transparent
-    );
   }
   .guide :global(.locations) {
     padding-bottom: 14px;
