@@ -64,7 +64,7 @@ impl LocalKeyStoreEntryV2 {
     }
 
     fn validate_for_storage(&self) -> MultiDeviceResult<()> {
-        Self::validate_protection(self.wrapped_app_key())?;
+        Self::validate_protection(&self.wrapped_app_key())?;
         if !AgeArmoredCiphertext::is_recipient_envelope(self.signing_seed_envelope.as_str()) {
             return Err(MultiDeviceError::Validation(
                 crate::ValidationError::AgeArmoredInvalid,
@@ -113,10 +113,8 @@ impl LocalKeyStoreEntryV2 {
     }
 
     #[must_use]
-    pub fn wrapped_app_key(&self) -> &WrappedDeviceIdentity {
-        match &self.wrapped_app_key {
-            WrappedDeviceIdentityVersions::V2(value) => value,
-        }
+    pub fn wrapped_app_key(&self) -> WrappedDeviceIdentity {
+        self.wrapped_app_key.clone().curr()
     }
 
     pub fn open_signing_seed(&self, app_key: &AppKey) -> MultiDeviceResult<SigningSeedHex> {
@@ -540,7 +538,7 @@ mod tests {
             ProtectedEntryFixture::expect_invalid_seed(LocalKeyStoreEntryV2::protected(
                 entry.keyring_id().clone(),
                 &app_key,
-                entry.wrapped_app_key().clone(),
+                entry.wrapped_app_key(),
                 &seed,
             ))?;
         }
@@ -577,7 +575,7 @@ mod tests {
         let shared_app_key = LocalKeyStoreEntryV2::protected(
             KeyringId::generate()?,
             &app_key,
-            first.wrapped_app_key().clone(),
+            first.wrapped_app_key(),
             &"22".repeat(32),
         )?;
         assert!(LocalKeyStore::from_entries(vec![first, shared_app_key]).is_err());
@@ -668,7 +666,7 @@ mod tests {
     fn key_store_rejects_inconsistent_passkey_metadata() -> anyhow::Result<()> {
         let fixture = ProtectedEntryFixture::new()?;
         let mut entry = fixture.entry.clone();
-        let WrappedDeviceIdentityVersions::V2(WrappedDeviceIdentity::PasskeyWrappedLocal(record)) =
+        let WrappedDeviceIdentityVersions::V3(WrappedDeviceIdentity::PasskeyWrappedLocal(record)) =
             &mut entry.wrapped_app_key
         else {
             anyhow::bail!("expected a wrapped identity")
@@ -713,8 +711,13 @@ mod tests {
         let expected = serde_json::to_string(&LocalKeyStoreVersions::from(
             LocalKeyStore::empty().insert(fixture.entry.clone())?,
         ))?;
-        let current = r#""wrappedAppKey":{"version":"V2","data":{"#;
+        let current = r#""wrappedAppKey":{"version":"V3","data":{"#;
         assert!(expected.contains(current));
+        let previous = expected.replace(current, r#""wrappedAppKey":{"version":"V2","data":{"#);
+        let upgraded = serde_json::from_str::<LocalKeyStoreVersions>(&previous)?.curr();
+        upgraded.validate()?;
+        let upgraded_wire = serde_json::to_string(&LocalKeyStoreVersions::from(upgraded))?;
+        assert_eq!(upgraded_wire.cmp(&expected), Ordering::Equal);
         let retired = expected.replace(current, r#""wrappedAppKey":{"version":"V1","data":{"#);
         assert!(serde_json::from_str::<LocalKeyStoreVersions>(&retired).is_err());
         let reordered: DataFirst<Payload> = serde_json::from_str(&expected)?;
@@ -808,7 +811,7 @@ mod tests {
             wrapped_app_key: replacement.clone(),
         })?;
 
-        assert_eq!(entry.wrapped_app_key(), &replacement);
+        assert_eq!(entry.wrapped_app_key(), replacement);
         assert_eq!(entry.signing_public_key(&app_key)?, signing_public_key);
         assert!(
             entry

@@ -107,6 +107,7 @@ pub enum DeviceAccessProtectionKind {
     CompanionSession,
     PasskeyStandard,
     PasskeyAntiHacker,
+    WordPin,
 }
 
 #[wasm_bindgen]
@@ -115,6 +116,7 @@ pub enum DeviceAccessCredentialKind {
     Unavailable,
     CompanionSession,
     Passkey,
+    WordPin,
 }
 
 impl DeviceAccessProtectionKind {
@@ -123,6 +125,7 @@ impl DeviceAccessProtectionKind {
         match self {
             Self::Missing => DeviceAccessCredentialKind::Unavailable,
             Self::CompanionSession => DeviceAccessCredentialKind::CompanionSession,
+            Self::WordPin => DeviceAccessCredentialKind::WordPin,
             Self::PasskeyStandard | Self::PasskeyAntiHacker => DeviceAccessCredentialKind::Passkey,
         }
     }
@@ -530,7 +533,7 @@ mod tests {
         )?;
         assert_eq!(
             anti_hacker.device_mode(),
-            PasskeyDeviceProtectionMode::AntiHacker
+            Some(PasskeyDeviceProtectionMode::AntiHacker)
         );
 
         assert_eq!(
