@@ -199,7 +199,7 @@ async function readActiveLocalKeyStoreEntry(
     const entryRecord = requireRecord(entryValue, 'local key store entry')
     const label = 'local key store wrapped app key'
     const wrapped = requireRecord(entryRecord.wrappedAppKey, label)
-    ok(wrapped.version === 'V2', 'Expected wrapped app key V2')
+    ok(wrapped.version === 'V3', 'Expected wrapped app key V3')
     const wrappedRecord = requireRecord(wrapped.data, label)
     const protection = readStringProperty(wrappedRecord, 'protection', label)
     const wrappedAppKey =
