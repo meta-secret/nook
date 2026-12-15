@@ -6,11 +6,19 @@ import {
 
 type SetupManager<Handle> = { begin_word_pin_setup(): Promise<Handle> }
 
-type PendingSetup<Handle> = {
-  readonly handle: Handle
-  readonly deadline: number
-  readonly expiry: ReturnType<typeof setTimeout>
+enum SetupState {
+  Idle = 'idle',
+  AwaitingConfirmation = 'awaiting-confirmation',
 }
+
+type PendingSetup<Handle> =
+  | { readonly kind: SetupState.Idle }
+  | {
+      readonly kind: SetupState.AwaitingConfirmation
+      readonly handle: Handle
+      readonly deadline: number
+      readonly expiry: ReturnType<typeof setTimeout>
+    }
 
 /** The offscreen queue serializes device operations. Only confirmation
  * transfers the pending Rust handle. Expire it even if its page disappears
@@ -18,12 +26,13 @@ type PendingSetup<Handle> = {
 export class ExtensionWordPin<
   Handle extends Pick<NookWordPinSetup, 'words' | 'free'>,
 > {
-  private pending: PendingSetup<Handle> | undefined
+  private pending: PendingSetup<Handle> = { kind: SetupState.Idle }
 
   async begin(manager: SetupManager<Handle>): Promise<string> {
     this.cancel()
     const handle = await manager.begin_word_pin_setup()
     this.pending = {
+      kind: SetupState.AwaitingConfirmation,
       handle,
       deadline: Date.now() + 5 * 60_000,
       expiry: setTimeout(() => this.cancel(), 5 * 60_000),
@@ -38,19 +47,19 @@ export class ExtensionWordPin<
 
   take(): Handle {
     const pending = this.pending
-    if (!pending || Date.now() >= pending.deadline) {
+    if (pending.kind === SetupState.Idle || Date.now() >= pending.deadline) {
       this.cancel()
       throw new SessionOperationFailure(SessionOperationFailureKind.Expired)
     }
-    this.pending = undefined
+    this.pending = { kind: SetupState.Idle }
     clearTimeout(pending.expiry)
     return pending.handle
   }
 
   cancel(): void {
     const pending = this.pending
-    if (!pending) return
-    this.pending = undefined
+    if (pending.kind === SetupState.Idle) return
+    this.pending = { kind: SetupState.Idle }
     clearTimeout(pending.expiry)
     pending.handle.free()
   }
