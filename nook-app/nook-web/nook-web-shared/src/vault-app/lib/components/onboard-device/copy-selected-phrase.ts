@@ -3,23 +3,23 @@ export function copySelectedPhrase(
   event: ClipboardEvent,
   phrase: string,
 ): void {
-  const list = event.currentTarget
+  const list = event.currentTarget;
   if (
     !(list instanceof HTMLOListElement) ||
     !event.clipboardData ||
     event.defaultPrevented
   )
-    return
+    return;
 
-  const selection = list.ownerDocument.getSelection()
-  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return
-  const range = selection.getRangeAt(0)
+  const selection = list.ownerDocument.getSelection();
+  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
   if (
     !list.contains(range.commonAncestorContainer) ||
     range.toString() !== list.textContent
   )
-    return
+    return;
 
-  event.clipboardData.setData('text/plain', phrase)
-  event.preventDefault()
+  event.clipboardData.setData("text/plain", phrase);
+  event.preventDefault();
 }
