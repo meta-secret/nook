@@ -68,6 +68,84 @@ export type WordPinRequest = {
   | { readonly operation: WordPinOperation.Unlock }
 );
 
+enum WordPinSubmissionKind {
+  Pending,
+  Unlock,
+  Consumed,
+}
+
+type WordPinSubmissionState =
+  | {
+      readonly kind: WordPinSubmissionKind.Pending;
+      readonly setup: NookWordPinSetup;
+      readonly pin: string;
+    }
+  | { readonly kind: WordPinSubmissionKind.Unlock; readonly pin: string }
+  | { readonly kind: WordPinSubmissionKind.Consumed };
+
+/** Transfer the handle to WASM once or release it if storage admission fails. */
+class WordPinSubmission {
+  private state: WordPinSubmissionState;
+
+  constructor(request: WordPinRequest) {
+    this.state = WordPinSubmission.start(request);
+  }
+
+  private static start(request: WordPinRequest): WordPinSubmissionState {
+    switch (request.operation) {
+      case WordPinOperation.Enroll:
+        return {
+          kind: WordPinSubmissionKind.Pending,
+          setup: request.setup,
+          pin: request.pin,
+        };
+      case WordPinOperation.Unlock:
+        return { kind: WordPinSubmissionKind.Unlock, pin: request.pin };
+    }
+  }
+
+  release(): void {
+    const previous = this.state;
+    this.state = { kind: WordPinSubmissionKind.Consumed };
+    switch (previous.kind) {
+      case WordPinSubmissionKind.Pending:
+        previous.setup.free();
+        return;
+      case WordPinSubmissionKind.Unlock:
+      case WordPinSubmissionKind.Consumed:
+        return;
+    }
+  }
+
+  async authorize(manager: NookVaultManager): Promise<DeviceProtectionActionOutcome> {
+    const previous = this.state;
+    this.state = { kind: WordPinSubmissionKind.Consumed };
+    switch (previous.kind) {
+      case WordPinSubmissionKind.Pending:
+        // wasm-bindgen consumes the setup even if confirmation fails.
+        await manager.setup_device_protection_with_word_pin(
+          previous.setup,
+          previous.pin,
+        );
+        return DeviceProtectionActionOutcome.Ready;
+      case WordPinSubmissionKind.Unlock:
+        await manager.unlock_device_protection_with_word_pin(previous.pin);
+        return DeviceProtectionActionOutcome.Ready;
+      case WordPinSubmissionKind.Consumed:
+        return DeviceProtectionActionOutcome.Incomplete;
+    }
+  }
+}
+
+function wordPinFailure(operation: WordPinOperation) {
+  switch (operation) {
+    case WordPinOperation.Enroll:
+      return I18N_KEYS.DeviceProtectionWordPinSetupFailed;
+    case WordPinOperation.Unlock:
+      return I18N_KEYS.DeviceProtectionWordPinUnlockFailed;
+  }
+}
+
 interface DeviceProtectionUnlockRequest {
   readonly initializeSession: boolean;
 }
@@ -460,10 +538,9 @@ export class DeviceProtectionActions {
 
   async authorizeWordPin(request: WordPinRequest): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
-    let pending: NookWordPinSetup | false =
-      request.operation === WordPinOperation.Enroll ? request.setup : false;
+    const submission = new WordPinSubmission(request);
     if (!state.hasManager || state.isVerifying) {
-      if (pending) pending.free();
+      submission.release();
       return DeviceProtectionActionOutcome.Incomplete;
     }
     state.isVerifying = true;
@@ -479,23 +556,18 @@ export class DeviceProtectionActions {
         if (manager.isErr()) return storageErr(manager.error);
         if (state.sessionEpoch !== epoch) return storageOk(DeviceProtectionActionOutcome.Incomplete);
         try {
-          if (request.operation === WordPinOperation.Enroll) {
-            // wasm-bindgen consumes the setup handle, including on mismatch.
-            pending = false;
-            await manager.value.setup_device_protection_with_word_pin(
-              request.setup,
-              request.pin,
-            );
-          } else {
-            await manager.value.unlock_device_protection_with_word_pin(request.pin);
-          }
+          const outcome = await submission.authorize(manager.value);
+          deviceIdentityUnlocked = outcome === DeviceProtectionActionOutcome.Ready;
+          return storageOk(outcome);
         } catch {
           return storageOk(DeviceProtectionActionOutcome.Incomplete);
         }
-        deviceIdentityUnlocked = true;
-        return storageOk(DeviceProtectionActionOutcome.Ready);
       });
-      if (ceremony.isOk() && ceremony.value === DeviceProtectionActionOutcome.Ready && state.sessionEpoch === epoch) {
+      if (
+        ceremony.isOk() &&
+        ceremony.value === DeviceProtectionActionOutcome.Ready &&
+        state.sessionEpoch === epoch
+      ) {
         const initialization: InitializationRequest = {
           initializeSession: request.initializeSession,
           method: DeviceProtectionStatus.WordPin,
@@ -507,7 +579,7 @@ export class DeviceProtectionActions {
     } catch {
       // Never propagate or serialize native failures from secret entry.
     } finally {
-      if (pending) pending.free();
+      submission.release();
       state.deviceAuthorizationInProgress = false;
       state.isVerifying = false;
       state.isInitializing = false;
@@ -519,11 +591,7 @@ export class DeviceProtectionActions {
         return DeviceProtectionActionOutcome.Incomplete;
       }
     }
-    state.errorMsg = state.t(
-      request.operation === WordPinOperation.Enroll
-        ? I18N_KEYS.DeviceProtectionWordPinSetupFailed
-        : I18N_KEYS.DeviceProtectionWordPinUnlockFailed,
-    );
+    state.errorMsg = state.t(wordPinFailure(request.operation));
     return DeviceProtectionActionOutcome.Incomplete;
   }
 

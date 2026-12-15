@@ -30,6 +30,7 @@
   import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
   import { LocalSetupStep } from '$lib/components/login/local-setup-step'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
+  import { WordPinPromptKind, type WordPinPrompt } from './word-pin-state'
   import PasskeyAuthOverlay from './PasskeyAuthOverlay.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
@@ -323,17 +324,30 @@
     deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
 
-  type WordPinPrompt = { epoch: number; destination?: UnlockDestination }
-  let wordPinPrompt = $state.raw<WordPinPrompt | false>(false)
+  let wordPinPrompt = $state.raw<WordPinPrompt>({ kind: WordPinPromptKind.Closed })
+
+  function closeWordPin(): void {
+    wordPinPrompt = { kind: WordPinPromptKind.Closed }
+  }
 
   async function finishWordPin(): Promise<void> {
     const prompt = wordPinPrompt
-    wordPinPrompt = false
-    if (!prompt || prompt.epoch !== vault.sessionEpoch) return
-    await keyringSwitch.loadProvidersOnceUnlocked()
-    if (prompt.epoch !== vault.sessionEpoch || vault.errorMsg) return
-    if (prompt.destination) await openSelectedVault(prompt.destination)
-    else if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
+    closeWordPin()
+    switch (prompt.kind) {
+      case WordPinPromptKind.Closed:
+        return
+      case WordPinPromptKind.Keyring:
+      case WordPinPromptKind.Vault:
+        if (prompt.epoch !== vault.sessionEpoch) return
+        await keyringSwitch.loadProvidersOnceUnlocked()
+        if (prompt.epoch !== vault.sessionEpoch || vault.errorMsg) return
+    }
+    switch (prompt.kind) {
+      case WordPinPromptKind.Vault:
+        return openSelectedVault(prompt.destination)
+      case WordPinPromptKind.Keyring:
+        if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
+    }
   }
 
   /** Unlock on a locked card unlocks the keyring, and no vault is opened:
@@ -341,7 +355,7 @@
   async function unlockKeyring(): Promise<void> {
     if (vault.deviceProtectionReady || isVerifying) return
     if (vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
-      wordPinPrompt = { epoch: vault.sessionEpoch }
+      wordPinPrompt = { kind: WordPinPromptKind.Keyring, epoch: vault.sessionEpoch }
       return
     }
     const keyringOnly: Parameters<
@@ -423,7 +437,7 @@
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (destination.storeId !== selectedCardStoreId) {
         if (vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
-          wordPinPrompt = { epoch: vault.sessionEpoch, destination }
+          wordPinPrompt = { kind: WordPinPromptKind.Vault, epoch: vault.sessionEpoch, destination }
           return
         }
         await unlockKeyring()
@@ -656,11 +670,11 @@
   })
 </script>
 
-{#if wordPinPrompt && wordPinPrompt.epoch === vault.sessionEpoch && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin}
+{#if wordPinPrompt.kind !== WordPinPromptKind.Closed && wordPinPrompt.epoch === vault.sessionEpoch && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin}
   <PasskeyAuthOverlay
     {vault}
     initializeSession={false}
-    onDismiss={() => wordPinPrompt = false}
+    onDismiss={closeWordPin}
     onProtectionReady={() => void finishWordPin()}
   />
 {/if}
