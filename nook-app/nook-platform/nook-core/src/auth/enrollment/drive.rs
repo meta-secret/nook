@@ -113,7 +113,7 @@ impl DriveInvite {
     ) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
         Self::check_recipient(&input.providers, account)?;
         Self::instant(now.as_str())?;
-        input.issued_at = now.as_str().to_owned();
+        now.as_str().clone_into(&mut input.issued_at);
         input.entry_id = Self::entry_id(account, now.as_str()).into_inner();
         let password = DriveInvitePassphrase::generate()?;
         let code = EnrollmentIssuance {
