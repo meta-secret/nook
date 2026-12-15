@@ -12,6 +12,7 @@
     Check,
     Copy,
     Monitor,
+    QrCode,
     RefreshCw,
     Smartphone,
   } from '@lucide/svelte'
@@ -66,7 +67,7 @@
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
   const field = new FormControlFocus<HTMLInputElement>()
-  let phrase = $state<HTMLSpanElement>()
+  let phrase = $state<HTMLElement>()
 
   let handoff = $state<HTMLDivElement>()
 
@@ -153,6 +154,30 @@
   }
 </script>
 
+{#snippet copyControl()}
+  <Button
+    variant="plain"
+    class="phrase-copy"
+    data-testid="onboard-copy-passphrase-btn"
+    aria-label={vault.t(
+      copied === CopiedInviteField.Phrase
+        ? I18N_KEYS.AddDeviceCopied
+        : I18N_KEYS.AddDeviceCopyPassphrase,
+    )}
+    onclick={copyPhrase}
+  >
+    {#if copied === CopiedInviteField.Phrase}<Check
+        size={15}
+        aria-hidden="true"
+      />{:else}<Copy size={15} aria-hidden="true" />{/if}
+    {vault.t(
+      copied === CopiedInviteField.Phrase
+        ? I18N_KEYS.AddDeviceCopied
+        : I18N_KEYS.AddDeviceCopy,
+    )}
+  </Button>
+{/snippet}
+
 {#snippet issuedPhrase()}
   <div class="phrase-field">
     <div class="min-w-0">
@@ -162,27 +187,7 @@
         data-testid="onboard-passphrase-display">{issued.passphrase}</span
       >
     </div>
-    <Button
-      variant="plain"
-      class="phrase-copy"
-      data-testid="onboard-copy-passphrase-btn"
-      aria-label={vault.t(
-        copied === CopiedInviteField.Phrase
-          ? I18N_KEYS.AddDeviceCopied
-          : I18N_KEYS.AddDeviceCopyPassphrase,
-      )}
-      onclick={copyPhrase}
-    >
-      {#if copied === CopiedInviteField.Phrase}<Check
-          size={15}
-          aria-hidden="true"
-        />{:else}<Copy size={15} aria-hidden="true" />{/if}
-      {vault.t(
-        copied === CopiedInviteField.Phrase
-          ? I18N_KEYS.AddDeviceCopied
-          : I18N_KEYS.AddDeviceCopy,
-      )}
-    </Button>
+    {@render copyControl()}
   </div>
 {/snippet}
 
@@ -212,6 +217,7 @@
     {/if}
     <InviteRow
       step={linkStep}
+      numbered={!issued.driveAccount}
       label={vault.t(I18N_KEYS.AddDeviceOpenTitle)}
       testId="invite-row-link"
       state={InviteRowState.Active}
@@ -256,7 +262,7 @@
           <Button
             type="button"
             variant="outline"
-            class="device-setup-primary"
+            class={issued.driveAccount ? 'min-h-11' : 'device-setup-primary'}
             data-testid="copy-onboard-link-btn"
             onclick={copyLink}
           >
@@ -307,51 +313,78 @@
     </InviteRow>
   {/if}
   <InviteRow
-    step={showHandoff ? linkStep + 1 : 1}
-    label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+    step={linkStep + 1}
+    numbered={!issued.driveAccount}
+    label={vault.t(
+      issued.driveAccount
+        ? I18N_KEYS.AddDeviceDriveContinue
+        : I18N_KEYS.AddDevicePassphraseLabel,
+    )}
     testId="invite-row-passphrase"
     state={showHandoff ? InviteRowState.Ready : InviteRowState.Active}
     focusOnEntry={!showHandoff}
   >
     {#if issued.driveAccount}
-      <div class="grid min-w-0 gap-2" data-testid="onboard-passphrase-guidance">
-        <span class="text-sm text-muted-foreground"
-          >{vault.t(I18N_KEYS.AddDeviceDriveContinue)}</span
-        >
-        <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <DriveInviteIdentity email={issued.driveAccount} />
+      <div
+        class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
+        data-testid="onboard-passphrase-guidance"
+      >
+        <DriveInviteIdentity email={issued.driveAccount} />
+      </div>
+      <div class="drive-phrase">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-base font-semibold">
+            {vault.t(I18N_KEYS.AddDeviceDriveWords)}
+          </h4>
+          {@render copyControl()}
         </div>
+        <ol
+          bind:this={phrase}
+          class="nk-words drive-words"
+          aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
+          data-testid="onboard-passphrase-display"
+        >
+          {#each issued.passphrase.split('-') as word, index (index)}
+            <li><b>{word}</b></li>
+          {/each}
+        </ol>
       </div>
     {:else}
       <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
         {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
       </p>
+      {@render issuedPhrase()}
     {/if}
-    {@render issuedPhrase()}
     {#if issued.cleanupWarning}
       <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
         {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
       </p>
     {/if}
-    {#if issued.driveAccount}
-      <Button
-        type="button"
-        variant="setup-secondary"
-        class="min-h-11"
-        aria-expanded={showOtherWays}
-        data-testid="issued-other-ways"
-        onclick={() => (showOtherWays = !showOtherWays)}
-      >
-        {vault.t(I18N_KEYS.AddDeviceOtherWays)}
-      </Button>
-    {/if}
-    <div class="invite-finish">
+    <div
+      class:drive-actions={!!issued.driveAccount}
+      class:invite-finish={!issued.driveAccount}
+    >
       {@render done()}
+      {#if issued.driveAccount}
+        <Button
+          type="button"
+          variant="outline"
+          class="h-auto min-h-11 whitespace-normal"
+          aria-expanded={showOtherWays}
+          data-testid="issued-other-ways"
+          onclick={() => (showOtherWays = !showOtherWays)}
+        >
+          <QrCode size={16} aria-hidden="true" />
+          {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
+        </Button>
+      {/if}
       <Button
         type="button"
-        variant="ghost"
+        variant={issued.driveAccount ? 'outline' : 'ghost'}
         data-testid="onboard-clear-code-btn"
-        class="new-invite"
+        class={issued.driveAccount
+          ? 'h-auto min-h-11 whitespace-normal'
+          : 'new-invite'}
         onclick={onNewInvite}
       >
         <RefreshCw size={16} aria-hidden="true" />{vault.t(
@@ -381,7 +414,66 @@
     font-size: 1rem;
     letter-spacing: 0.01em;
   }
-  .phrase-field :global(.phrase-copy) {
+  .drive-phrase {
+    container-type: inline-size;
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .drive-words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    font-size: 0.9375rem;
+    counter-reset: word;
+  }
+  .drive-words li {
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding: 0.5rem 0.625rem 0.625rem;
+    border-bottom: 2px solid var(--primary);
+    background: var(--accent);
+    color: var(--accent-foreground);
+    counter-increment: word;
+    overflow-wrap: anywhere;
+  }
+  .drive-words li::before {
+    content: counter(word, decimal-leading-zero) / '';
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    user-select: none;
+  }
+  .drive-words b {
+    font-weight: 600;
+  }
+  @container (width < 28rem) {
+    .drive-words li {
+      flex-basis: 100%;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 0.875rem;
+      border: none;
+      border-inline-start: 2px solid var(--primary);
+      padding: 0.375rem 0.75rem;
+    }
+  }
+  .drive-actions {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(9rem, 40%)), 1fr)
+    );
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+  }
+  .drive-actions > :global(button:first-child) {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy) {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -395,11 +487,11 @@
       border-color 120ms,
       color 120ms;
   }
-  .phrase-field :global(.phrase-copy:hover) {
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:hover) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  .phrase-field :global(.phrase-copy:focus-visible) {
+  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
