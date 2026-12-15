@@ -38,11 +38,12 @@ export async function publishDriveInvite({
     consumed = true;
     const receipt = await prepared.publish();
     try {
-      return ok({
+      const issued: DriveReceipt = {
         code: receipt.code,
         passphrase: receipt.passphrase,
         cleanupWarning: receipt.cleanupWarning,
-      });
+      };
+      return ok(issued);
     } finally {
       receipt.free();
     }

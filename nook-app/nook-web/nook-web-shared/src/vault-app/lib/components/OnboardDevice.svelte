@@ -43,7 +43,6 @@
   import {
     localizeProviderLabel,
     localizedProviderStorageDetail,
-    type GoogleDriveProvider,
     type StorageProvider,
   } from '$lib/auth/providers'
   import {
@@ -157,11 +156,14 @@
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
-  type DriveMount = StorageProvider & { provider: GoogleDriveProvider }
-  const driveMounts = $derived(compatibleMounts.filter(
-    (mount): mount is DriveMount =>
-      mount.provider.type === 'oauth-file' && mount.provider.preset === 'google-drive',
-  ))
+  const driveMounts = $derived(
+    compatibleMounts.flatMap((mount) => {
+      const provider = mount.provider
+      if (provider.type !== 'oauth-file' || provider.preset !== 'google-drive')
+        return []
+      return [{ ...mount, provider }]
+    }),
+  )
   let mode = $state<DriveInviteMode>(DriveInviteMode.Private)
   let passphrase = $state(untrack(() => driveMounts.length ? '' : suggestPassphrase()))
 
