@@ -78,7 +78,7 @@ test.each([enLocale, ruLocale])(
 )
 
 test.each([enLocale, ruLocale])(
-  'previews cloud sync and offline use without configuring the vault',
+  'explains each location without configuring the vault',
   async (locale) => {
     const { view, onCreate, onConnectStorage } = welcome(locale)
     const diagram = within(view.getByRole('figure'))
@@ -92,37 +92,39 @@ test.each([enLocale, ruLocale])(
     await fireEvent.click(cloud)
     expect(cloud.getAttribute('aria-expanded')).toBe('true')
     expect(cloud.querySelector('.location-label svg')).toBe(cue)
-    const examples = within(
-      diagram.getByRole('radiogroup', { name: guide.cloud_preview }),
-    )
-    const drive = examples.getByRole('radio', {
-      name: locale.provider_picker.google_drive,
+    const cloudDetails = diagram.getByRole('region', {
+      name: guide.detail_cloud,
     })
-    expect(drive.getAttribute('aria-checked')).toBe('true')
-    const status = diagram.getByRole('status')
-    expect(status.textContent).toContain(guide.cloud_preview_cue)
-    expect(status.textContent).toContain(guide.cloud_preview_drive)
-    expect(diagram.queryByText(guide.cloud_preview)).toBeFalsy()
-    await fireEvent.keyDown(drive, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(
-      examples.getByRole('radio', { name: guide.s3_brand }),
+    expect(cloudDetails.id).toBe(cloud.getAttribute('aria-controls'))
+    expect(cloudDetails.textContent).toContain(
+      locale.provider_picker.google_drive,
     )
-    expect(status.textContent).toContain(guide.cloud_preview_s3)
-    expect(cloud.textContent).toContain(
-      guide.cloud_connected.replace('{cloud}', guide.s3_brand),
+    expect(cloudDetails.textContent).toContain(guide.detail_s3)
+    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
+    expect(diagram.queryByRole('status')).toBeFalsy()
+    const device = diagram.getByRole('button', { name: guide.my_device })
+    await fireEvent.click(device)
+    expect(cloud.getAttribute('aria-expanded')).toBe('false')
+    expect(diagram.getByRole('region', { name: guide.detail_device })).toBe(
+      cloudDetails,
     )
+    expect(diagram.getByText(guide.detail_device_body)).toBeTruthy()
+    const others = diagram.getByRole('button', { name: guide.another_device })
+    await fireEvent.click(others)
+    expect(device.getAttribute('aria-expanded')).toBe('false')
+    expect(diagram.getByText(guide.detail_others_body)).toBeTruthy()
     await fireEvent.click(
-      examples.getByRole('radio', { name: guide.cloud_offline }),
+      diagram.getByRole('button', { name: guide.detail_close }),
     )
-    expect(status.textContent).toContain(guide.cloud_preview_offline)
-    expect(
-      diagram.getByRole('img', { name: guide.encrypted_copy }),
-    ).toBeTruthy()
+    expect(document.activeElement).toBe(others)
+    expect(others.getAttribute('aria-expanded')).toBe('false')
+    expect(diagram.queryByRole('region')).toBeFalsy()
+    await fireEvent.click(cloud)
     const help = diagram.getByRole('button', {
       name: locale.first_run.how_it_works,
     })
     await fireEvent.click(help)
-    expect(diagram.queryByRole('radiogroup')).toBeFalsy()
+    expect(cloud.getAttribute('aria-expanded')).toBe('false')
     expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
     await fireEvent.click(
       diagram.getByRole('button', { name: guide.cloud_example }),

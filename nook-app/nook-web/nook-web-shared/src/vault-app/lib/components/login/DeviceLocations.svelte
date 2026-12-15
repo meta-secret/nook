@@ -1,80 +1,135 @@
 <script lang="ts">
-  import { ArrowRightLeft } from '@lucide/svelte'
+  import { ArrowRightLeft, ChevronDown } from '@lucide/svelte'
+  import type { Snippet } from 'svelte'
+  import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
-  import { CloudPreview } from './cloud-preview'
+  import LocationDetails from './LocationDetails.svelte'
+  import { SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
-  import { ChoiceChips, type ChoiceChip } from '$lib/components/ui/choice-chips'
 
   let {
     vault,
     receiving = false,
     compact = false,
     connected = false,
-    preview = CloudPreview.Closed,
-    onPreview,
+    detail = SetupDetail.Closed,
+    onDetail,
   }: {
     vault: VaultState
     receiving?: boolean
     compact?: boolean
     connected?: SetupCloudBrand | false
-    preview?: CloudPreview
-    onPreview?: (mode: CloudPreview) => void
+    detail?: SetupDetail
+    onDetail?: (mode: SetupDetail) => void
   } = $props()
 
   const panelId = $props.id()
-  const offline = $derived(
-    preview === CloudPreview.Offline || preview === CloudPreview.HelpOffline,
-  )
+  const interactive = $derived(!receiving && !compact && !!onDetail)
+  const offline = $derived(detail === SetupDetail.HelpOffline)
   const expanded = $derived(
-    preview === CloudPreview.Drive ||
-      preview === CloudPreview.S3 ||
-      preview === CloudPreview.Offline,
+    detail === SetupDetail.Device ||
+      detail === SetupDetail.Cloud ||
+      detail === SetupDetail.Others,
   )
-  const brand: SetupCloudBrand | false = $derived.by(() => {
-    switch (preview) {
-      case CloudPreview.Drive:
-        return SetupCloudBrand.Drive
-      case CloudPreview.S3:
-        return SetupCloudBrand.S3
-      case CloudPreview.Offline:
-        return false
-      case CloudPreview.Closed:
-      case CloudPreview.Help:
-      case CloudPreview.HelpOffline:
-        return connected
+  let trigger: HTMLButtonElement | undefined
+  function closeDetails(): void {
+    onDetail?.(SetupDetail.Closed)
+    trigger?.focus()
+  }
+
+  const labels = {
+    [SetupCloudBrand.Drive]: I18N_KEYS.ProviderPickerGoogleDrive,
+    [SetupCloudBrand.S3]: I18N_KEYS.FirstRunGuideS3Brand,
+    [SetupCloudBrand.GitHub]: I18N_KEYS.ProviderPickerGithub,
+    [SetupCloudBrand.ICloud]: I18N_KEYS.ProviderPickerIcloud,
+  }
+  const cloudCaption = $derived.by(() => {
+    switch (connected) {
+      case false:
+        return vault.t(I18N_KEYS.FirstRunGuideMyOwnCloud)
+      case SetupCloudBrand.Drive:
+      case SetupCloudBrand.GitHub:
+      case SetupCloudBrand.ICloud:
+      case SetupCloudBrand.S3: {
+        const request: Parameters<typeof vault.t>[0] = {
+          key: I18N_KEYS.FirstRunGuideCloudConnected,
+          replacements: { cloud: vault.t(labels[connected]) },
+        }
+        return vault.t(request)
+      }
     }
   })
-  const choices: ChoiceChip<CloudPreview>[] = $derived([
-    {
-      value: CloudPreview.Drive,
-      label: vault.t(I18N_KEYS.ProviderPickerGoogleDrive),
-    },
-    { value: CloudPreview.S3, label: vault.t(I18N_KEYS.FirstRunGuideS3Brand) },
-    {
-      value: CloudPreview.Offline,
-      label: vault.t(I18N_KEYS.FirstRunGuideCloudOffline),
-    },
-  ])
-
-  function togglePreview(): void {
-    switch (preview) {
-      case CloudPreview.Drive:
-      case CloudPreview.S3:
-      case CloudPreview.Offline:
-        onPreview?.(CloudPreview.Closed)
-        break
-      case CloudPreview.Closed:
-      case CloudPreview.Help:
-      case CloudPreview.HelpOffline:
-        onPreview?.(CloudPreview.Drive)
-        break
-    }
-  }
+  const cloudName = $derived(
+    [cloudCaption, !connected && vault.t(I18N_KEYS.FirstRunGuideCloudExamples)]
+      .filter(Boolean)
+      .join(' '),
+  )
 </script>
+
+{#snippet location(topic: LocationTopic, caption: string, art: Snippet)}
+  {#if interactive}
+    <Button
+      variant="plain"
+      class="location-trigger"
+      aria-expanded={detail === topic}
+      aria-controls={panelId}
+      aria-label={topic === SetupDetail.Cloud ? cloudName : caption}
+      onclick={(event) => {
+        trigger = event.currentTarget
+        onDetail?.(detail === topic ? SetupDetail.Closed : topic)
+      }}
+    >
+      <span class="symbol">{@render art()}</span>
+      <span class="location-label">
+        {caption}
+        <ChevronDown aria-hidden="true" size={14} />
+      </span>
+    </Button>
+  {:else}
+    <span class="location-label">{caption}</span>
+    <span class="symbol">{@render art()}</span>
+  {/if}
+{/snippet}
+
+{#snippet device()}
+  <VaultPictogram
+    kind={PictogramKind.Device}
+    label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
+  />
+{/snippet}
+{#snippet cloud()}
+  {#if interactive}
+    <CloudIllustration brand={connected} />
+  {:else}
+    <VaultPictogram kind={PictogramKind.Cloud} />
+  {/if}
+{/snippet}
+{#snippet others()}
+  <span
+    class="device-series"
+    role="img"
+    aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
+  >
+    <VaultPictogram kind={PictogramKind.Device} />
+    <svg
+      class="continuation"
+      viewBox="0 0 15 3"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <circle cx="1.5" cy="1.5" r="1.3" />
+      <circle cx="7.5" cy="1.5" r="1.3" />
+      <circle cx="13.5" cy="1.5" r="1.3" />
+    </svg>
+    <span class="additional"
+      ><VaultPictogram kind={PictogramKind.Device} /></span
+    >
+  </span>
+{/snippet}
 
 <div
   class="locations"
@@ -89,130 +144,81 @@
     >
   {/snippet}
   <div class="location source">
-    <span class="location-label">
-      {vault.t(I18N_KEYS.FirstRunGuideMyDevice)}
-    </span>
-    <div class="symbol">
-      <VaultPictogram
-        kind={PictogramKind.Device}
-        label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
-      />
-    </div>
+    {@render location(
+      SetupDetail.Device,
+      vault.t(I18N_KEYS.FirstRunGuideMyDevice),
+      device,
+    )}
   </div>
   {@render connector()}
-  {#if receiving || compact || !onPreview}
-    <div class="location cloud">
-      <span class="location-label"
-        >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
-      >
-      <div class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></div>
-    </div>
-  {:else}
-    <CloudIllustration
-      {vault}
-      {brand}
-      {expanded}
-      controls={panelId}
-      toggle={togglePreview}
-    />
-  {/if}
+  <div class="location cloud">
+    {@render location(
+      SetupDetail.Cloud,
+      interactive ? cloudCaption : vault.t(I18N_KEYS.FirstRunGuideMyCloud),
+      cloud,
+    )}
+  </div>
   {#if !receiving}
     {@render connector()}
     <div class="location destination">
-      <span class="location-label">
-        {vault.t(I18N_KEYS.FirstRunGuideAnotherDevice)}
-      </span>
-      <div class="symbol">
-        <span
-          class="device-series"
-          role="img"
-          aria-label={vault.t(I18N_KEYS.FirstRunGuideDeviceSeries)}
-        >
-          <VaultPictogram kind={PictogramKind.Device} />
-          <svg
-            class="continuation"
-            viewBox="0 0 15 3"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <circle cx="1.5" cy="1.5" r="1.3" />
-            <circle cx="7.5" cy="1.5" r="1.3" />
-            <circle cx="13.5" cy="1.5" r="1.3" />
-          </svg>
-          <span class="additional"
-            ><VaultPictogram kind={PictogramKind.Device} /></span
-          >
-        </span>
-      </div>
+      {@render location(
+        SetupDetail.Others,
+        vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
+        others,
+      )}
     </div>
   {/if}
 </div>
 
-{#if !receiving && !compact && onPreview}
-  <div id={panelId} hidden={!expanded} class="preview">
-    {#if expanded}
-      <ChoiceChips
-        label={vault.t(I18N_KEYS.FirstRunGuideCloudPreview)}
-        {choices}
-        value={preview}
-        disabled={false}
-        testid="cloud-preview"
-        onpick={onPreview}
-      />
-      <p role="status">
-        <span class="cue"
-          >{vault.t(I18N_KEYS.FirstRunGuideCloudPreviewCue)} ·</span
-        >
-        {#if preview === CloudPreview.Drive}
-          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewDrive)}
-        {:else if preview === CloudPreview.S3}
-          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewS3)}
-        {:else if preview === CloudPreview.Offline}
-          {vault.t(I18N_KEYS.FirstRunGuideCloudPreviewOffline)}
-        {/if}
-      </p>
-    {/if}
-  </div>
+{#if interactive}
+  <LocationDetails {vault} {detail} {panelId} onClose={closeDetails} />
 {/if}
 
 <style>
   .locations.expanded {
-    padding-bottom: 4px;
+    padding-bottom: 14px;
   }
-  .preview::before {
-    content: '';
-    height: 14px;
-    border-inline-start: 2px dotted var(--setup-dim);
-  }
-  .preview:not([hidden]) {
+  .location :global(.location-trigger) {
+    grid-row: 1 / span 2;
     display: grid;
-    gap: 6px;
-    justify-items: center;
-    margin-bottom: 1.25rem;
-    color: var(--setup-quiet);
-    text-align: center;
-    text-wrap: balance;
-    font-size: 0.875rem;
-  }
-  .preview p {
-    margin-top: 4px;
-    line-height: 1.4;
-  }
-  .cue {
-    color: var(--setup-quiet);
-    font-size: 0.75rem;
-    white-space: nowrap;
-  }
-  @media (max-width: 36rem) {
-    .preview p {
-      min-height: 2lh;
-    }
-  }
-  .preview :global([role='radiogroup']) {
-    justify-content: center;
-  }
-  .preview :global(button) {
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     min-height: 44px;
+    cursor: pointer;
+    text-align: center;
+  }
+  .location :global(.location-trigger:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  :global(.location-trigger) .location-label {
+    position: relative;
+    box-sizing: border-box;
+    padding-inline-end: 1rem;
+  }
+  :global(.cloud .location-trigger) .location-label {
+    padding-inline-start: 1rem;
+  }
+  .location-label :global(svg) {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    translate: 0 -50%;
+  }
+  :global(.location-trigger[aria-expanded='true'])
+    .location-label
+    :global(svg) {
+    rotate: 180deg;
+  }
+  :global(.location-trigger:is(:hover, :focus-visible, [aria-expanded='true']))
+    .location-label {
+    color: var(--setup-ink);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .location-label :global(svg) {
+      transition: rotate 160ms ease;
+    }
   }
   .locations:not(.receiving, .compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
@@ -264,8 +270,7 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
   }
-  .location-label,
-  .locations :global(.cloud-trigger > .location-label) {
+  .location-label {
     grid-row: 2;
     align-self: start;
     justify-self: center;
@@ -336,6 +341,7 @@
     display: flex;
   }
   .connector {
+    pointer-events: none;
     grid-row: 1;
     align-self: center;
     display: flex;

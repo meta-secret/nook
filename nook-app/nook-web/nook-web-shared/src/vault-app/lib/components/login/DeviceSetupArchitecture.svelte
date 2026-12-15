@@ -9,7 +9,7 @@
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { CloudPreview } from './cloud-preview'
+  import { SetupDetail } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import DeviceLocations from './DeviceLocations.svelte'
   import './device-setup-layout.css'
@@ -28,38 +28,38 @@
     connected?: SetupCloudBrand | false
   } = $props()
   const explanationId = $props.id()
-  let preview = $state<CloudPreview>(CloudPreview.Closed)
+  let detail = $state<SetupDetail>(SetupDetail.Closed)
   const expanded = $derived(
-    preview === CloudPreview.Help || preview === CloudPreview.HelpOffline,
+    detail === SetupDetail.Help || detail === SetupDetail.HelpOffline,
   )
 
   function toggleOffline(): void {
-    switch (preview) {
-      case CloudPreview.HelpOffline:
-        preview = CloudPreview.Help
+    switch (detail) {
+      case SetupDetail.HelpOffline:
+        detail = SetupDetail.Help
         break
-      case CloudPreview.Help:
-        preview = CloudPreview.HelpOffline
+      case SetupDetail.Help:
+        detail = SetupDetail.HelpOffline
         break
-      case CloudPreview.Drive:
-      case CloudPreview.S3:
-      case CloudPreview.Offline:
-      case CloudPreview.Closed:
+      case SetupDetail.Device:
+      case SetupDetail.Cloud:
+      case SetupDetail.Others:
+      case SetupDetail.Closed:
         break
     }
   }
 
   function toggleHelp(): void {
-    switch (preview) {
-      case CloudPreview.Help:
-      case CloudPreview.HelpOffline:
-        preview = CloudPreview.Closed
+    switch (detail) {
+      case SetupDetail.Help:
+      case SetupDetail.HelpOffline:
+        detail = SetupDetail.Closed
         break
-      case CloudPreview.Closed:
-      case CloudPreview.Drive:
-      case CloudPreview.S3:
-      case CloudPreview.Offline:
-        preview = CloudPreview.Help
+      case SetupDetail.Closed:
+      case SetupDetail.Device:
+      case SetupDetail.Cloud:
+      case SetupDetail.Others:
+        detail = SetupDetail.Help
         break
     }
   }
@@ -129,7 +129,7 @@
       </p>
       {#if !receiving}
         <Button variant="text-action" onclick={toggleOffline}>
-          {#if preview === CloudPreview.HelpOffline}
+          {#if detail === SetupDetail.HelpOffline}
             {vault.t(I18N_KEYS.FirstRunGuideCloudDemo)}
           {:else}
             {vault.t(I18N_KEYS.FirstRunGuideCloudExample)}
@@ -142,10 +142,10 @@
     {vault}
     {receiving}
     {connected}
-    {preview}
-    onPreview={(mode) => (preview = mode)}
+    {detail}
+    onDetail={(mode) => (detail = mode)}
   />
-  {#if preview === CloudPreview.HelpOffline}
+  {#if detail === SetupDetail.HelpOffline}
     <p class="text-muted-foreground text-center text-sm" role="status">
       {vault.t(I18N_KEYS.FirstRunGuideCloudLocal)}
     </p>
