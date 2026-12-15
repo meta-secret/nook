@@ -16,6 +16,7 @@ import {
 
 export enum KeyringAccessKeyKind {
   Passkey = "passkey",
+  WordPin = "word-pin",
   CompanionSession = "companion-session",
   AppKey = "app-key",
 }
@@ -73,6 +74,17 @@ export class KeyringAccessPresentation {
         },
       };
       cards.push(passkeyCard);
+    } else if (view.protection === DeviceAccessProtectionKind.WordPin) {
+      const wordPinCard: KeyringAccessCard = {
+        key: "word-pin",
+        kind: KeyringAccessKeyKind.WordPin,
+        stage: AccessChainStage.Unlock,
+        title: vault.t(I18N_KEYS.DeviceProtectionWordPinTitle),
+        typeLabel: vault.t(I18N_KEYS.DevicesAccessStageUnlock),
+        lastUsedLabel: lastUsed,
+        passkeySummary: PASSKEY_CARD_SUMMARY_ABSENT,
+      };
+      cards.push(wordPinCard);
     } else if (
       view.protection === DeviceAccessProtectionKind.CompanionSession
     ) {

@@ -161,8 +161,9 @@ export class VaultInitializationActions {
         ) {
           state.draftDeviceMode = DeviceMode.AntiHacker;
         }
-        if (state.deviceProtectionStatus === DeviceProtectionStatus.Passkey) {
-          state.deviceProtectionLockedStatus = DeviceProtectionStatus.Passkey;
+        if (state.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
+            state.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
+          state.deviceProtectionLockedStatus = state.deviceProtectionStatus;
         }
 
         const autoAuthorizeE2ePolicy: E2eAutoAuthorizationPolicy = {

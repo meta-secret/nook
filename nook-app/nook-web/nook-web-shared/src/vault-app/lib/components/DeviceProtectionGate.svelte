@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WordPinForm from './WordPinForm.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
@@ -74,6 +75,19 @@
   const existingChoice = new FormControlFocus<HTMLButtonElement>()
   const addDeviceChoice = new FormControlFocus<HTMLButtonElement>()
   const chooseCreation = new FormControlFocus<HTMLButtonElement>()
+  const needsSetup = $derived(
+    creationOnly || deviceKeySetupNeeded(vault.deviceProtectionStatus),
+  )
+  let choosingWordPin = $state(false)
+  const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
+  const wordPinActive = $derived((needsSetup && choosingWordPin) || wordPinUnlock)
+
+  function submitWordPin(request: deviceProtectionActions.WordPinRequest): Promise<void> {
+    return completeProtectionAction(() =>
+      new deviceProtectionActions.DeviceProtectionActions(vault).authorizeWordPin(request),
+    )
+  }
+
   let enrollmentForm = $state<HTMLFormElement>()
   const enrollmentId = $props.id()
   let enrolling = $state(false)
@@ -84,10 +98,6 @@
         ? DeviceProtectionSetupWorkflow.Create
         : DeviceProtectionSetupWorkflow.Authenticate,
     ),
-  )
-
-  const needsSetup = $derived(
-    creationOnly || deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
 
   type ProtectionAction =
@@ -185,7 +195,7 @@
   data-frame={frame}
   data-testid="device-protection-gate"
 >
-  {#if !onboarding && frame !== DeviceProtectionGateFrame.Embedded}
+  {#if !wordPinActive && !onboarding && frame !== DeviceProtectionGateFrame.Embedded}
     <CardHeader class="gap-2 text-center">
       <!-- The step counter belongs to the two-step vault setup flow; a host that
          already frames this gate in its own narrative shows no step. -->
@@ -225,7 +235,19 @@
       ? 'px-0'
       : ''}"
   >
-    {#if needsSetup}
+    {#if wordPinActive}
+      {#key vault.sessionEpoch}
+        <WordPinForm
+          {vault}
+          operation={wordPinUnlock
+            ? deviceProtectionActions.WordPinOperation.Unlock
+            : deviceProtectionActions.WordPinOperation.Enroll}
+          initializeSession={initializeSession && !creationOnly}
+          onSubmit={submitWordPin}
+          onCancel={() => choosingWordPin = false}
+        />
+      {/key}
+    {:else if needsSetup}
       {#if setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
         <div
           class="space-y-4"
@@ -568,6 +590,18 @@
               <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
             </details>
           {/if}
+          <Button
+            class="w-full whitespace-normal"
+            variant="ghost"
+            disabled={vault.isVerifying}
+            data-testid="device-protection-word-pin-choice"
+            onclick={() => {
+              vault.dismissError()
+              choosingWordPin = true
+            }}
+          >
+            {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+          </Button>
           {#if !creationOnly && !onboarding}
             <div class="grid justify-items-center gap-2 pt-2">
               <span class="text-xs text-muted-foreground">
