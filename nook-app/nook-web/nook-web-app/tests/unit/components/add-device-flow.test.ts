@@ -578,6 +578,12 @@ describe('add a device', () => {
     expect(view.queryByTestId('authorized-account-email-input')).toBeFalsy()
     await fireEvent.click(view.getByTestId('authorized-accounts-add-open'))
     await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
+      target: { value: 'OWNER@example.test' },
+    })
+    await fireEvent.click(view.getByTestId('authorized-account-add-btn'))
+    expect(view.queryByTestId('drive-share-review')).toBeFalsy()
+    expect(add).not.toHaveBeenCalled()
+    await fireEvent.input(view.getByTestId('authorized-account-email-input'), {
       target: { value: partner },
     })
     await fireEvent.keyDown(
@@ -731,6 +737,32 @@ describe('add a device', () => {
     expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
     expect(document.activeElement).toBe(heading)
   })
+
+  test.each(['drive-other-ways', 'drive-share-person'])(
+    '%s cannot select a writer when the signed-in identity is missing',
+    async (mode) => {
+      const mount = ProviderRowFixture.googleDrive(ProviderRowFixture.unscoped('drive'))
+      vi.spyOn(authorizedAccountsClient, 'access').mockResolvedValue(
+        ok({
+          source: AuthorizedAccountsSource.GoogleDrive,
+          folderId: 'folder',
+          accessToken: 'test-token',
+          accountHint: '',
+        }),
+      )
+      const email = 'person@example.test'
+      vi.spyOn(authorizedAccountsClient, 'list').mockResolvedValue(
+        ok({ accounts: [{ accessId: '1', email, role: 'writer', status: 'active' }] }),
+      )
+      const { view } = renderFlow('member', true, mount)
+      await fireEvent.click(view.getByTestId(mode))
+      expect((await view.findByRole('radio', { name: email })).matches(':disabled')).toBe(true)
+      expect(view.queryByTestId('onboard-device-submit')).toBeFalsy()
+      expect(view.getByTestId('drive-identity-required')).toBeTruthy()
+      expect(view.queryByTestId('authorized-accounts-add-open')).toBeFalsy()
+      expect(view.queryByTestId('drive-share-confirm')).toBeFalsy()
+    },
+  )
 
   test('a list without an eligible account explains the required access without an account detour in setup', async () => {
     const reader = 'reader@example.test'
