@@ -134,21 +134,16 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
   const status = page.getByTestId('vault-status-bar')
   await expect(more).toHaveAccessibleName('More options')
   await expect(more).toHaveText('')
-  const headline = welcome.getByRole('heading', {
-    name: 'Keys, not accounts',
-    level: 1,
-  })
-  await expect(headline).toBeVisible()
-  await expect(status).toBeAttached()
-  const brandOnly = (await status.textContent())?.trim() === 'Nook'
-  expect(await status.isVisible()).toBe(!brandOnly)
+  await expect(status).toBeVisible()
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
     const [panel, trigger, title, help, footer] = await Promise.all([
       bounds(welcome),
       bounds(more),
-      bounds(headline),
+      bounds(
+        welcome.getByRole('heading', { name: 'Keys, not accounts', level: 1 }),
+      ),
       bounds(welcome.getByRole('button', { name: 'How Nook works' })),
       bounds(status),
     ])
@@ -187,7 +182,7 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
     await expect(popover).toBeHidden()
     await expect(more).toBeFocused()
     await more.click()
-    await headline.click()
+    await status.click()
     await expect(popover).toBeHidden()
   }
   await openReturningVaultRoutes(page)

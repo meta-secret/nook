@@ -105,7 +105,7 @@
   />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
-    <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
+    <DeviceSetupArchitecture {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
       <Button
         variant="plain"
@@ -157,7 +157,7 @@
     grid-auto-rows: 1fr;
     gap: 0.75rem;
     width: min(100%, var(--setup-max-width));
-    margin-inline: auto;
+    margin: var(--setup-row-gap) auto 0;
   }
   .paths :global(button) {
     display: grid;
@@ -196,14 +196,7 @@
     opacity: 0.55;
   }
   @media (max-width: 540px) {
-    .welcome {
-      padding-bottom: 1rem;
-    }
-    .paths :global(button) {
-      padding: 0.75rem 1rem;
-    }
     .paths {
-      grid-auto-rows: auto;
       grid-template-columns: 1fr;
       gap: 0.5rem;
     }

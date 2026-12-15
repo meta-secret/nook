@@ -15,7 +15,6 @@
     vault,
     receiving = false,
     compact = false,
-    welcome = false,
     connected = false,
     detail = SetupDetail.Closed,
     onDetail,
@@ -23,7 +22,6 @@
     vault: VaultState
     receiving?: boolean
     compact?: boolean
-    welcome?: boolean
     connected?: SetupCloudBrand | false
     detail?: SetupDetail
     onDetail?: (mode: SetupDetail) => void
@@ -153,7 +151,6 @@
 
 <div
   class="locations"
-  class:welcome
   class:receiving
   class:compact
   class:offline
@@ -292,13 +289,6 @@
       transparent
     );
   }
-  .locations.welcome {
-    --cloud-size: min(72px, calc(24 * var(--dot-pitch)));
-    margin-top: clamp(1.25rem, 4vw, 1.875rem);
-  }
-  .locations.welcome:not(.expanded) {
-    padding-bottom: clamp(1.75rem, 5vw, 2.625rem);
-  }
   .locations.receiving {
     grid-template-columns: var(--receiver-columns);
   }
@@ -411,24 +401,6 @@
       color: var(--setup-ink);
     }
   }
-  @media (width < 32rem) {
-    .welcome .transfer {
-      display: flex;
-      padding-inline: 3px;
-      color: var(--setup-ink);
-    }
-    .locations.welcome {
-      --link-gap: 5px;
-    }
-  }
-  @media (max-width: 360px) {
-    .locations.welcome {
-      --destination-width: 62px;
-    }
-    .welcome .device-series {
-      --dot-pitch: 2px;
-    }
-  }
   .connector::before,
   .connector::after {
     content: '';
@@ -457,15 +429,13 @@
   }
   .locations:not(.compact) .connector {
     gap: 0;
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--link-gap, 14px));
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + var(--link-gap, 14px))
-      var(--cloud-gap);
+    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap)
-      calc(var(--destination-width) + var(--link-gap, 14px));
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
   }
   .locations.receiving .connector:nth-child(2) {
     margin-inline: 14px;
