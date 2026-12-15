@@ -313,7 +313,17 @@ export class KeyringEnrollmentIssue {
           code = issued.value;
         } else {
           if (!drive) return storageErr(expired());
-          const invite: Parameters<typeof state.keyringControl.issueDriveInvite>[0] = { ...target, current, accessToken: drive.accessToken };
+          const invite: Parameters<typeof state.keyringControl.issueDriveInvite>[0] = {
+            ...target,
+            accessToken: drive.accessToken,
+            current: () => {
+              const selected = state.keyringControl.snapshot;
+              return current() && selected !== false &&
+                selected.keyringId === keyring.keyringId &&
+                selected.standing === "member" &&
+                state.keyringControl.mounts.some((mount) => mount.id === request.providerId);
+            },
+          };
           const issued = await state.keyringControl.issueDriveInvite(invite);
           if (issued.isErr()) return storageErr(issued.error);
           code = issued.value.code;
