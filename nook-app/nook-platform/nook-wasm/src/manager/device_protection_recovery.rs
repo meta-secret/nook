@@ -3,6 +3,7 @@
 use super::NookVaultManager;
 use crate::AuthProviderDatabase;
 use crate::manager::PreparedProvider;
+use crate::manager::session::DeviceAuthentication;
 use crate::storage::keyring::MemberSigner;
 use crate::storage::keyring::{LocalKeyringRecoveryRequest, ProtectedKeyringLookup};
 use crate::storage::keyring::{RecoveryTarget, RetiredInstallation};
@@ -29,6 +30,7 @@ impl NookVaultManager {
     pub fn quiesce_for_local_recovery(&mut self) {
         self.reset_vault_session();
         self.device.identity_private_key = SecretString::default();
+        self.device.authentication = DeviceAuthentication::Unverified;
         self.device.id.clear();
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         // Dropping the prepared provider wipes its credential.
@@ -84,6 +86,14 @@ impl NookVaultManager {
         &self,
     ) -> Result<nook_core::DeviceProtectionStatus, NookError> {
         Ok(match self.load_protected_local_keyring().await? {
+            ProtectedKeyringLookup::Configured(identity)
+                if matches!(
+                    identity.wrapped_identity,
+                    nook_core::WrappedDeviceIdentity::WordPin(_)
+                ) =>
+            {
+                DeviceProtectionStatus::WordPin
+            }
             ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
             ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,
         })

@@ -1,4 +1,4 @@
-//! Admit tagged passkey key stores at the browser storage boundary.
+//! Admit tagged protected key stores at the browser storage boundary.
 use super::{VaultGenerationMigrationError, VaultGenerationValueV1};
 use nook_app_common::VersionFamily;
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
@@ -173,7 +173,7 @@ mod tests {
         let [entry] = fixture.key_store.entries() else {
             anyhow::bail!("fixture must contain one protected entry");
         };
-        let protected = serde_json::to_string(entry.wrapped_app_key())?;
+        let protected = serde_json::to_string(&entry.wrapped_app_key())?;
         let wire = fixture.encoded()?;
         VaultGenerationValueV1::Text(wire.clone()).read_key_store()?;
         let encoded = serde_json::to_string(entry)?;
@@ -208,20 +208,20 @@ mod tests {
             anyhow::bail!("fixture must contain one protected entry");
         };
         let key = entry.wrapped_app_key();
-        let payload = serde_json::to_string(key)?;
-        let child = serde_json::to_string(&WrappedDeviceIdentityVersions::from(key.clone()))?;
+        let payload = serde_json::to_string(&key)?;
+        let child = serde_json::to_string(&WrappedDeviceIdentityVersions::from(key))?;
         let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(current))?;
         for invalid in [
             payload.clone(),
-            child.replacen(r#""V2""#, "0", 1),
-            child.replacen(r#""V2""#, "1", 1),
-            child.replacen(r#""V2""#, r#""1""#, 1),
-            child.replacen(r#""V2""#, r#""V1""#, 1),
-            child.replacen(r#""V2""#, r#"{"V2":null}"#, 1),
+            child.replacen(r#""V3""#, "0", 1),
+            child.replacen(r#""V3""#, "1", 1),
+            child.replacen(r#""V3""#, r#""1""#, 1),
+            child.replacen(r#""V3""#, r#""V1""#, 1),
+            child.replacen(r#""V3""#, r#"{"V3":null}"#, 1),
             child.replacen(r#""data":"#, r#""extra":0,"data":"#, 1),
-            child.replacen(r#""version":"V2","#, "", 1),
-            r#"{"version":"V2"}"#.to_owned(),
-            format!(r#"["V2",{payload}]"#),
+            child.replacen(r#""version":"V3","#, "", 1),
+            r#"{"version":"V3"}"#.to_owned(),
+            format!(r#"["V3",{payload}]"#),
             format!("[0,{payload}]"),
             format!("[1,{payload}]"),
         ] {

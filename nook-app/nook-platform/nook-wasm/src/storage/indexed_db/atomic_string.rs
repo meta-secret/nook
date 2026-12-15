@@ -38,7 +38,7 @@ impl NookDatabase {
             StringUpdateGuard::WrappedCredentialFingerprint(expected) => {
                 match NookDatabase::selected_local_key_entry_for_store(store).await? {
                     StoredKeyringProtection::Protected(entry) => {
-                        (entry.wrapped_app_key().clone(), expected)
+                        (entry.wrapped_app_key(), expected)
                     }
                     StoredKeyringProtection::Unprotected => {
                         return Ok(StringUpdateResult::GuardRejected);
@@ -57,7 +57,7 @@ impl NookDatabase {
                 .await?
                 {
                     StoredKeyringProtection::Protected(entry) => {
-                        (entry.wrapped_app_key().clone(), expected)
+                        (entry.wrapped_app_key(), expected)
                     }
                     StoredKeyringProtection::Unprotected => {
                         return Ok(StringUpdateResult::GuardRejected);

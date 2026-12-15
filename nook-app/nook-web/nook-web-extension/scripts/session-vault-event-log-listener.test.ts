@@ -129,6 +129,10 @@ class InstalledVaultEventLogListenerFixture {
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
       case ExtensionSessionMessageType.Status:
+      case ExtensionSessionMessageType.BeginWordPinSetup:
+      case ExtensionSessionMessageType.CancelWordPinSetup:
+      case ExtensionSessionMessageType.FinishWordPinSetup:
+      case ExtensionSessionMessageType.UnlockWordPin:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
       case ExtensionSessionMessageType.RecoverPasskey:
@@ -195,6 +199,10 @@ class InstalledVaultEventLogListenerFixture {
       }
       case ExtensionSessionMessageType.ClassifyGrantAuthority:
       case ExtensionSessionMessageType.Reset:
+      case ExtensionSessionMessageType.BeginWordPinSetup:
+      case ExtensionSessionMessageType.CancelWordPinSetup:
+      case ExtensionSessionMessageType.FinishWordPinSetup:
+      case ExtensionSessionMessageType.UnlockWordPin:
       case ExtensionSessionMessageType.BeginPasskeySetup:
       case ExtensionSessionMessageType.FinishPasskeySetup:
       case ExtensionSessionMessageType.RecoverPasskey:

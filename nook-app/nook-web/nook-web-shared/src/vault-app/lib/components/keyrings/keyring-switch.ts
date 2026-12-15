@@ -94,7 +94,10 @@ export class KeyringSwitch {
     }
     vault.deviceProtectionStatus = protection.value;
     // A live session status must never become the fallback on a later lock.
-    if (protection.value === DeviceProtectionStatus.Passkey)
+    if (
+      protection.value === DeviceProtectionStatus.Passkey ||
+      protection.value === DeviceProtectionStatus.WordPin
+    )
       vault.deviceProtectionLockedStatus = protection.value;
     else vault.deviceProtectionLockedStatus = DeviceProtectionStatus.Error;
     return KeyringSwitchOutcome.Locked;

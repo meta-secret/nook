@@ -117,7 +117,7 @@ flowchart TD
   - Each local keyring owns one independently protected app private key
     (`app_id`).
   - A browser application may retain multiple wrapped app keys.
-  - Protect and unlock app keys only with a WebAuthn PRF passkey.
+  - Follow the [local app-key protection rules](../spec/devices-and-access.md#keyring-and-access-model).
   - The browser extension is a separate application with its own app key.
   - The keyring log replicates members' public keys.
   - Passkey credential records and private app keys remain local.

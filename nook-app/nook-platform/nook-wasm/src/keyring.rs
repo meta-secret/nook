@@ -74,7 +74,7 @@ impl LocalAppProtection {
             .map(|entry| LocalAppProtection {
                 app_id: entry.app_id().clone(),
                 protection: nook_core::DeviceAccessProtectionKind::classify(
-                    entry.wrapped_app_key(),
+                    &entry.wrapped_app_key(),
                 ),
             })
             .collect()

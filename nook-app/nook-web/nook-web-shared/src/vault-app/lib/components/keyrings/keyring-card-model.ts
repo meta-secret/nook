@@ -21,6 +21,7 @@ export enum KeyringCardStatus {
 export enum KeyringKeyKind {
   None = "none",
   Passkey = "passkey",
+  WordPin = "word-pin",
 }
 
 export enum KeyringVaultRowState {
@@ -133,6 +134,8 @@ export class KeyringCardProjection {
         case DeviceAccessProtectionKind.PasskeyStandard:
         case DeviceAccessProtectionKind.PasskeyAntiHacker:
           return KeyringKeyKind.Passkey;
+        case DeviceAccessProtectionKind.WordPin:
+          return KeyringKeyKind.WordPin;
         case DeviceAccessProtectionKind.Missing:
         case DeviceAccessProtectionKind.CompanionSession:
           break;

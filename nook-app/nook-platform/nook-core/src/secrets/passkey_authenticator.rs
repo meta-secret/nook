@@ -130,9 +130,18 @@ pub enum PasskeyUserVerification {
 }
 
 impl PasskeyUserVerification {
-    /// Whether Nook reports the user as verified. Extension sessions open only
-    /// with a passkey and expire after 15 minutes, so Nook verifies the
-    /// user whenever a site asks for it, whether required or preferred.
+    /// A local word PIN unlocks the vault without verifying the website ceremony.
+    ///
+    /// # Errors
+    /// Refuses ceremonies that cannot proceed without user verification.
+    pub const fn for_word_pin(self) -> Result<Self, crate::PasskeyRefusal> {
+        match self {
+            Self::Required => Err(crate::PasskeyRefusal::CeremonyNotAllowed),
+            Self::Preferred | Self::Discouraged => Ok(Self::Discouraged),
+        }
+    }
+
+    /// Whether the session-adjusted policy reports a verified user.
     #[must_use]
     pub const fn verifies_user(self) -> bool {
         !matches!(self, Self::Discouraged)

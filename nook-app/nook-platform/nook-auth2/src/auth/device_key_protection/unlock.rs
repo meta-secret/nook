@@ -11,7 +11,7 @@ use super::{
     DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
     PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV3,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
@@ -83,7 +83,7 @@ impl WebAuthnUserHandle {
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
-impl WrappedDeviceIdentityV2 {
+impl WrappedDeviceIdentityV3 {
     pub fn assertion_request(&self) -> DeviceKeyProtectionResult<PasskeyAssertionRequest> {
         let record = self;
 
@@ -103,6 +103,9 @@ impl WrappedDeviceIdentityV2 {
         } = *input;
 
         let secret = match record {
+            WrappedDeviceIdentity::WordPin(_) => {
+                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+            }
             WrappedDeviceIdentity::PasskeyDerived(inner) => {
                 if inner.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(inner.version));

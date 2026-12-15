@@ -52,21 +52,13 @@ a manifest is not evidence that every feature uses that crate.
 ## Wrapped device identity tags
 
 The [protection record](../../../src/auth/device_key_protection/protected_identity.rs)
-uses the existing `protection` tag to select one payload. This excerpt
-uses the module's record types and Serde imports.
+uses the existing `protection` tag to select one payload. Read V2 passkey records
+into V3 without changing the passkey payload or its authenticated data.
+Write V3 for new wrapped identities. Reject the retired `pin` tag.
 
-```rust
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "protection", rename_all = "kebab-case")]
-pub enum WrappedDeviceIdentityV2 {
-    PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity),
-    PasskeyDerived(PasskeyDerivedDeviceIdentity),
-}
-```
+### Passkey records
 
-The variant supplies `protection` exactly once. Each record type admits
-only its own fields and algorithms. Require `WrappedDeviceIdentityVersions::V2`
-and check the inner numeric record version separately.
+Validate the inner numeric version independently of the outer tag.
 
 - **`passkey-wrapped-local`**
   - Use record version `4`.
@@ -85,9 +77,24 @@ Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
 Check the version and decoded lengths. Decoding alone cannot
 authenticate a record.
 
+### Word PIN
+
+Generate five independent uniform Orchard Street words in Rust, separate
+from recovery material. This gives about 70.5 bits of entropy. Confirm
+the generated sequence before wrapping. Never enroll user-chosen words.
+
+For `word-pin`, derive the wrapping key with scrypt using a fresh
+32-byte salt, log₂ N = 18, r = 8 and p = 1. Budget 256 MiB for the
+scrypt work area. Never lower the cost on failure. Use AES-256-GCM with
+a fresh 12-byte nonce and authenticate the versioned protection context,
+KDF profile and app ID. Encode salt, nonce and 93-byte ciphertext as unpadded
+base64url. Never persist the words or derived key. After unwrapping,
+check the app identity against the selected keyring and validate the
+sealed signer before activating the session.
+
 ### Authenticated wrapping metadata
 
-Preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
+For passkey wrapping, preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
 byte for byte. Write the context without a prefix. Prefix every subsequent
 field with its byte length. Lengths and versions are
 four-byte big-endian integers. Call `.as_bytes()` directly on typed mode,
@@ -155,7 +162,7 @@ parameters are not the production defaults.
   - Symmetric vault key for protected membership catalog entries.
 - Hybrid age app identity
   - Opens app-addressed vault-key envelopes.
-  - Require passkey PRF to protect and unlock the app key.
+  - Use passkey PRF or the [word PIN](#word-pin) profile for local protection.
 - App Ed25519 signing identity
   - Signs canonical event bodies.
   - Must remain distinct from the age encryption identity.

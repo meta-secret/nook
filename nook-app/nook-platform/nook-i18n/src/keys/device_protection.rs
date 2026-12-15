@@ -53,6 +53,18 @@ pub enum DeviceProtectionKey {
     UnlockAction,
     UnlockDescription,
     UseExisting,
+    WordPinBusy,
+    WordPinCancel,
+    WordPinChoice,
+    WordPinConfirm,
+    WordPinContinue,
+    WordPinDescription,
+    WordPinFailure,
+    WordPinInput,
+    WordPinSetupFailed,
+    WordPinTitle,
+    WordPinUnlock,
+    WordPinUnlockFailed,
 }
 
 impl DeviceProtectionKey {
@@ -110,6 +122,18 @@ impl DeviceProtectionKey {
             Self::UnlockAction => "device_protection.unlock_action",
             Self::UnlockDescription => "device_protection.unlock_description",
             Self::UseExisting => "device_protection.use_existing",
+            Self::WordPinBusy => "device_protection.word_pin_busy",
+            Self::WordPinCancel => "device_protection.word_pin_cancel",
+            Self::WordPinChoice => "device_protection.word_pin_choice",
+            Self::WordPinConfirm => "device_protection.word_pin_confirm",
+            Self::WordPinContinue => "device_protection.word_pin_continue",
+            Self::WordPinDescription => "device_protection.word_pin_description",
+            Self::WordPinFailure => "device_protection.word_pin_failure",
+            Self::WordPinInput => "device_protection.word_pin_input",
+            Self::WordPinSetupFailed => "device_protection.word_pin_setup_failed",
+            Self::WordPinTitle => "device_protection.word_pin_title",
+            Self::WordPinUnlock => "device_protection.word_pin_unlock",
+            Self::WordPinUnlockFailed => "device_protection.word_pin_unlock_failed",
         }
     }
 }

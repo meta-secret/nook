@@ -18,6 +18,7 @@ pub enum ExtensionSessionDeviceProtectionStatusWire {
     Error = 7,
     #[default]
     Unknown = 8,
+    WordPin = 9,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -40,6 +41,7 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
             3 => Ok(Self::Passkey),
             6 => Ok(Self::Unlocked),
             7 => Ok(Self::Error),
+            9 => Ok(Self::WordPin),
             _ => Err(InvalidSessionDeviceProtectionStatus),
         }
     }
@@ -105,7 +107,8 @@ impl ExtensionSessionStatusAvailability {
         }
         match response.status {
             ExtensionSessionDeviceProtectionStatusWire::Missing
-            | ExtensionSessionDeviceProtectionStatusWire::Passkey => {
+            | ExtensionSessionDeviceProtectionStatusWire::Passkey
+            | ExtensionSessionDeviceProtectionStatusWire::WordPin => {
                 ExtensionSessionStatusAvailability::Locked
             }
             ExtensionSessionDeviceProtectionStatusWire::Unlocked
@@ -336,7 +339,7 @@ mod tests {
                 ExtensionSessionStatusAvailability::Unavailable
             );
         }
-        for locked in [1, 3] {
+        for locked in [1, 3, 9] {
             let json = format!(r#"{{"ok":true,"status":{locked}}}"#);
             assert_eq!(decode(&json)?, ExtensionSessionStatusAvailability::Locked);
         }

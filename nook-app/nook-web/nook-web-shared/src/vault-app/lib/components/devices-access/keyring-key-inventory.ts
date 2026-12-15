@@ -61,6 +61,8 @@ export class KeyringKeyInventory {
       case DeviceAccessProtectionKind.PasskeyStandard:
       case DeviceAccessProtectionKind.PasskeyAntiHacker:
         return vault.t(I18N_KEYS.DevicesAccessKeyTypePasskey);
+      case DeviceAccessProtectionKind.WordPin:
+        return vault.t(I18N_KEYS.DeviceProtectionWordPinTitle);
       case DeviceAccessProtectionKind.CompanionSession:
         return vault.t(I18N_KEYS.DevicesAccessKeyTypeCompanion);
     }

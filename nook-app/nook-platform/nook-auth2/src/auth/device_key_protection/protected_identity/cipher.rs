@@ -9,7 +9,7 @@ use super::{
     DeviceKeyProtectionError, DeviceKeyProtectionResult, Hrp, KeyInit, PASSKEY_WRAPPED_AAD_CONTEXT,
     PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPING_SALT_LEN,
     PasskeyKeyInput, PasskeyWrappedLocalDeviceIdentity, Payload, WebAuthnPrfOutput,
-    WrappedDeviceIdentityV2, Zeroize, Zeroizing,
+    WrappedDeviceIdentityV3, Zeroize, Zeroizing,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::str;
@@ -60,17 +60,14 @@ impl PreparedIdentityDecryption {
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
     }
 }
-impl WrappedDeviceIdentityV2 {
+impl WrappedDeviceIdentityV3 {
     /// Validate framing before storage. Authentication still requires the owning credential.
     pub fn validate_for_storage(&self) -> DeviceKeyProtectionResult<()> {
         // The writer seals the 77-byte Bech32 age PQ identity and appends a 16-byte GCM tag.
         const SEALED_IDENTITY_LEN: usize = 77 + 16;
         self.validate_protection_metadata()?;
-        self.credential_id()?;
-        self.user_handle()?;
-        self.prf_input()?;
         let record = match self {
-            Self::PasskeyDerived(_) => return Ok(()),
+            Self::PasskeyDerived(_) | Self::WordPin(_) => return Ok(()),
             Self::PasskeyWrappedLocal(record) => record,
         };
         ProtectionField {

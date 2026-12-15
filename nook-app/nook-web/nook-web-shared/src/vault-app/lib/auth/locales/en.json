@@ -54,6 +54,18 @@
     "s3_remove_key": "Remove key {id}"
   },
   "device_protection": {
+    "word_pin_choice": "Set up a word PIN",
+    "word_pin_title": "Word PIN",
+    "word_pin_description": "This optional PIN unlocks Nook only in this browser. Keep all five generated words secret and separate from your recovery phrase. Anyone who copies your browser data can try to guess the PIN offline.",
+    "word_pin_input": "Five-word PIN",
+    "word_pin_continue": "Hide words and continue",
+    "word_pin_confirm": "Enable word PIN",
+    "word_pin_unlock": "Unlock with word PIN",
+    "word_pin_cancel": "Cancel",
+    "word_pin_failure": "Couldn’t verify the word PIN. Try again.",
+    "word_pin_setup_failed": "Couldn’t enable the word PIN. Start setup again.",
+    "word_pin_unlock_failed": "Couldn’t unlock Nook. Check the five words and their order.",
+    "word_pin_busy": "Checking the word PIN…",
     "step_label": "Device setup · Step 1 of 2",
     "title": "Prepare this browser",
     "setup_description": "First, authenticate with a saved Nook passkey. If none is available, create a new passkey for this device.",

@@ -3,11 +3,12 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Passkey PRF protection for browser age PQ device identities.
+//! Passkey PRF and generated word PIN protection for browser age PQ device identities.
 //!
 //! Browser `navigator.credentials` calls stay in the presentation layer. This
 //! module accepts the 32-byte PRF output and derives a deterministic age
 //! identity from the passkey or decrypts a passkey-wrapped local identity.
+//! A separate local-only operation seals fresh app keys under generated words.
 
 use aes_gcm::{
     Aes256Gcm,

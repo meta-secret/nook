@@ -88,12 +88,23 @@ export function openVaultRow(page: Page): Locator {
   return page.locator(VaultWorkspace.current.openRow)
 }
 
-/** First run's first screen: create the keyring. Its passkey comes next;
+/** First run's first screen: create the keyring. Device protection comes next;
  * no vault exists until the keyring is settled. */
 export async function startFirstRun(page: Page): Promise<void> {
   const create = page.locator(VaultWorkspace.current.selectors.firstRun)
   await expect(create).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+}
+
+export async function openFirstRunProtection(page: Page) {
+  await expect(page.getByTestId('first-vault-start')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await startFirstRun(page)
+  await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await expect(page.getByTestId('device-protection-gate')).toBeVisible()
 }
 
 /** Expose the enrollment fields in either the guided form or a standalone gate. */

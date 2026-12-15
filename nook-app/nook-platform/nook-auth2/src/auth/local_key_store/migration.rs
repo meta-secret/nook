@@ -78,7 +78,7 @@ impl TryFrom<EntryV1> for LocalKeyStoreEntryV2 {
             Ordering::Equal => Ok(Self {
                 keyring_id,
                 app_id: entry.app_id,
-                wrapped_app_key: entry.wrapped_app_key.into(),
+                wrapped_app_key: WrappedDeviceIdentity::from(entry.wrapped_app_key).into(),
                 signing_seed_envelope: entry.signing_seed_envelope,
             }),
             Ordering::Less | Ordering::Greater => Err(MultiDeviceError::Validation(
@@ -107,12 +107,13 @@ impl LocalKeyStoreV2 {
     }
 }
 
-impl WrappedDeviceIdentityV2 {
+impl crate::WrappedDeviceIdentityV3 {
     /// Read a standalone 3.6.0 passkey record without accepting PIN protection.
     pub fn migrate_v3_6_0(raw: &str) -> MultiDeviceResult<Self> {
-        let key: WrappedDeviceIdentity = serde_json::from_str(raw).map_err(|_| {
+        let key: WrappedDeviceIdentityV2 = serde_json::from_str(raw).map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity("invalid passkey record".to_owned())
         })?;
+        let key = Self::from(key);
         LocalKeyStoreEntryV2::validate_protection(&key)?;
         Ok(key)
     }
@@ -142,7 +143,7 @@ mod tests {
             "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR",
         )?;
         let app = AppKey::from_secret_str(&secret)?;
-        let wrapped = WrappedDeviceIdentity::PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity {
+        let wrapped = WrappedDeviceIdentityV2::PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity {
             version: DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL,
             device_mode: WrappedDeviceMode::AntiHacker,
             credential_id: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH".into(),
@@ -171,7 +172,7 @@ mod tests {
         let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(migrated))?;
         let store = serde_json::from_str::<LocalKeyStoreVersions>(&encoded)?.curr();
         let entry = store.entry(&identity_id).require_protected()?;
-        assert_eq!(entry.wrapped_app_key(), &standalone);
+        assert_eq!(entry.wrapped_app_key(), standalone);
         assert_eq!(entry.signing_seed_envelope, envelope);
         let unlock = |output: &WebAuthnPrfOutput| {
             entry

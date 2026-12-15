@@ -265,6 +265,41 @@ test.each([2, 4, 5])(
   },
 )
 
+test('word PIN requests release their message copies on success and refusal', async () => {
+  const device = {
+    deviceId: 'device',
+    devicePublicKey: 'public',
+    deviceSigningPublicKey: 'signing',
+  }
+  const replies: StatusReply[] = [
+    [{ ok: true }],
+    [{ ok: true, status: DeviceProtectionStatus.WordPin }],
+    [{ ok: true }],
+    [{ ok: false, error: SessionOperationFailureKind.Failed }],
+    [{ ok: true }],
+    [{ ok: true, device }],
+  ]
+  const runtime = observeStatusHost(replies, [])
+  expect(await extensionWasmRuntime.extensionDeviceProtectionStatus()).toBe(
+    DeviceProtectionStatus.WordPin,
+  )
+  const rejected = await extensionWasmRuntime
+    .unlockWordPin('wrong')
+    .catch((failure: unknown) => failure)
+  expect(rejected).toBeInstanceOf(Error)
+  expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+    type: ExtensionSessionMessageType.UnlockWordPin,
+    payload: { pin: '' },
+  })
+  expect(await extensionWasmRuntime.finishWordPinSetup('fixture')).toEqual(
+    device,
+  )
+  expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+    type: ExtensionSessionMessageType.FinishWordPinSetup,
+    payload: { pin: '' },
+  })
+})
+
 test('passkey success and refusal release the browser and message copies of the PRF', async () => {
   const output = new Uint8Array(32).fill(19)
   let first: ArrayBuffer | ArrayBufferView = output.buffer

@@ -48,6 +48,8 @@ import {
   DeviceProtectionActions,
   DeviceProtectionActionOutcome,
   DeviceProtectionLockOutcome,
+  WordPinOperation,
+  type WordPinRequest,
 } from '$lib/vault/device-protection.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import type { DeviceIdentityInitializationSnapshot } from '$lib/vault/action-contexts'
@@ -98,6 +100,99 @@ describe('device protection actions', () => {
     createPasskeyProtection.mockReturnValue(
       ok(PasskeyDeviceProtectionSuccess.Configured),
     )
+  })
+
+  test('busy setup releases the generated handle before WASM submission', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Enroll,
+      setup,
+      pin: 'invalid confirmation',
+      initializeSession: true,
+    }
+    state.isVerifying = true
+    expect(await actions.authorizeWordPin(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
+    expect(free).toHaveBeenCalledOnce()
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+  })
+
+  test('mismatched confirmation consumes the setup once inside WASM', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    const setup = (await actions.beginWordPin())._unsafeUnwrap()
+    const free = vi.spyOn(setup, 'free')
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Enroll,
+      setup,
+      pin: 'invalid confirmation',
+      initializeSession: true,
+    }
+    expect(await actions.authorizeWordPin(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
+    expect(free).not.toHaveBeenCalled()
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(warnWithContext).not.toHaveBeenCalled()
+  })
+
+  test('unlocking with words keeps that method for the next lock', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.WordPin
+    const manager = new NookVaultManager()
+    state.openManager(manager)
+    const unlock = vi
+      .spyOn(manager, 'unlock_device_protection_with_word_pin')
+      .mockResolvedValue()
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Unlock,
+      pin: 'test input',
+      initializeSession: true,
+    }
+    const result = await new DeviceProtectionActions(state).authorizeWordPin(
+      request,
+    )
+    expect(result).toBe(DeviceProtectionActionOutcome.Ready)
+    expect(unlock).toHaveBeenCalledOnce()
+    expect(state.deviceProtectionLockedStatus).toBe(
+      DeviceProtectionStatus.WordPin,
+    )
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
+    expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
+    expect(authorizePasskeyProtection).not.toHaveBeenCalled()
+  })
+
+  test('rejected words stay locked without diagnostics or another ceremony', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.WordPin
+    const manager = new NookVaultManager()
+    state.openManager(manager)
+    vi.spyOn(
+      manager,
+      'unlock_device_protection_with_word_pin',
+    ).mockRejectedValue(new Error('sensitive failure'))
+    const request: WordPinRequest = {
+      operation: WordPinOperation.Unlock,
+      pin: 'invalid',
+      initializeSession: true,
+    }
+    const result = await new DeviceProtectionActions(state).authorizeWordPin(
+      request,
+    )
+    expect(result).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.WordPin)
+    expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionWordPinUnlockFailed)
+    expect(state.isVerifying).toBe(false)
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+    expect(authorizePasskeyProtection).not.toHaveBeenCalled()
+    expect(warnWithContext).not.toHaveBeenCalled()
   })
 
   test('an invite can protect a new browser key with an existing passkey', async () => {

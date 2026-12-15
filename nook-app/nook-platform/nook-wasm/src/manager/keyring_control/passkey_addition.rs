@@ -5,6 +5,7 @@
 //! passkey-protected keyring entry are written in one transaction.
 
 use crate::NookError;
+use crate::manager::session::DeviceAuthentication;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AddedKeyringSelection, KeyringId, ProviderKeyringLogEvents};
 use serde::{Deserialize, Serialize};
@@ -96,6 +97,7 @@ impl NookVaultManager {
             let signing =
                 nook_core::SigningIdentity::from_seed_hex_stored(passkey.signer.as_str())?;
             self.use_unlocked_app_key(&passkey.app_key, signing.public_key());
+            self.device.authentication = DeviceAuthentication::Passkey;
             self.device.ceremony_rp = passkey.ceremony_rp;
         }
         Ok(NookKeyringAdded {

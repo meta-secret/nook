@@ -1,4 +1,5 @@
 import './session-message-dispatch-test-support'
+import { ExtensionWordPin } from '../src/offscreen/extension-word-pin'
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 import {
   configure_vault_application,
@@ -150,5 +151,65 @@ test('generated recorder rejects an unprotected manager with a JavaScript error'
     ).rejects.toBeInstanceOf(Error)
   } finally {
     manager.free()
+  }
+})
+
+test('word PIN setup expires even when its timer has not fired', async () => {
+  const released: string[] = []
+  const handle = {
+    words: () => 'fixture',
+    free: () => released.push('released'),
+  }
+  const manager = { begin_word_pin_setup: async () => handle }
+  const pending = new ExtensionWordPin<typeof handle>()
+  let now = 1_000
+  const clock = spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    expect(await pending.begin(manager)).toBe('fixture')
+    now += 5 * 60_000
+    expect(() => pending.take()).toThrow()
+    expect(released).toEqual(['released'])
+    await pending.begin(manager)
+    pending.cancel()
+    expect(() => pending.take()).toThrow()
+    expect(released).toEqual(['released', 'released'])
+    await pending.begin(manager)
+    expect(pending.take()).toBe(handle)
+    expect(() => pending.take()).toThrow()
+    expect(released).toEqual(['released', 'released'])
+  } finally {
+    pending.cancel()
+    clock.mockRestore()
+  }
+})
+
+test('only a successful Rust word PIN unlock activates the extension session', async () => {
+  const fixture = new ExtensionPasskeySetupFixture()
+  const unlock = spyOn(
+    fixture.manager,
+    'unlock_device_protection_with_word_pin',
+  )
+    .mockRejectedValueOnce(new Error('Rejected'))
+    .mockImplementationOnce(async () => {
+      fixture.events.push('unlocked')
+    })
+  const request: HandleSessionMessageArgs = {
+    message: {
+      type: ExtensionSessionMessageType.UnlockWordPin,
+      payload: {
+        pin: 'fixture',
+        queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
+      },
+    },
+    context: fixture.context(),
+  }
+  try {
+    expect((await handleSessionMessage(request)).isErr()).toBe(true)
+    expect(fixture.events).toEqual([])
+    expect((await handleSessionMessage(request)).isOk()).toBe(true)
+    expect(fixture.events).toEqual(['unlocked', 'activated'])
+  } finally {
+    unlock.mockRestore()
+    fixture.manager.free()
   }
 })
