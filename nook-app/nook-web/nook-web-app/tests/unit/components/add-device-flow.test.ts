@@ -425,6 +425,7 @@ describe('add a device', () => {
           code: 'private-example',
           passphrase: 'example generated phrase',
           driveAccount: 'owner@example.test',
+          cleanupWarning: true,
           accounts: [{ service: 'google-drive', email: 'owner@example.test' }],
           providerIds: [mount.id],
         }
@@ -441,7 +442,12 @@ describe('add a device', () => {
     expect(view.queryByTestId('onboard-enrollment-result')).toBeFalsy()
     await fireEvent.click(submit)
     expect(issue).toHaveBeenCalledWith(mount.id)
-    expect(await view.findByTestId('onboard-passphrase-display')).toBeTruthy()
+    expect((await view.findByTestId('onboard-passphrase-display')).textContent).toBe(
+      'example generated phrase',
+    )
+    expect(view.getByTestId('drive-cleanup-warning').textContent).toContain(
+      vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning),
+    )
     expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
     expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
     expect(view.queryByTestId('copy-onboard-link-btn')).toBeFalsy()

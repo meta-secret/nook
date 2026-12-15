@@ -222,6 +222,7 @@
     "device_name": "Device {id}"
   },
   "add_device": {
+    "drive_cleanup_warning": "The new invitation is ready. Nook couldn’t remove the previous invitation from Drive. Use the new passphrase shown here.",
     "drive_replacement": "Only one invitation can be pending per Drive account. This replaces any pending invitation, even for another keyring. Previously copied codes stay valid until used or expired.",
     "my_device": "Add my device",
     "share_person": "Share with someone",

@@ -57,6 +57,7 @@ export const I18N_KEYS = {
   AddDeviceCopyPassphrase: 'add_device.copy_passphrase',
   AddDeviceCustomizePassphrase: 'add_device.customize_passphrase',
   AddDeviceDone: 'add_device.done',
+  AddDeviceDriveCleanupWarning: 'add_device.drive_cleanup_warning',
   AddDeviceDriveContinue: 'add_device.drive_continue',
   AddDeviceDrivePrivate: 'add_device.drive_private',
   AddDeviceDriveReplacement: 'add_device.drive_replacement',

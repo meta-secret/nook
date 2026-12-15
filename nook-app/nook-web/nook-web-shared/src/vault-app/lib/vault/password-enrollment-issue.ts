@@ -303,6 +303,7 @@ export class KeyringEnrollmentIssue {
       };
       let code: string;
       let passphrase: string;
+      let cleanupWarning = false;
       try {
         if ("passphrase" in request) {
           passphrase = request.passphrase.trim();
@@ -317,6 +318,7 @@ export class KeyringEnrollmentIssue {
           if (issued.isErr()) return storageErr(issued.error);
           code = issued.value.code;
           passphrase = issued.value.passphrase;
+          cleanupWarning = issued.value.cleanupWarning;
         }
       } finally {
         payload.free();
@@ -339,7 +341,7 @@ export class KeyringEnrollmentIssue {
       state.issuedEnrollment = {
         code,
         passphrase,
-        ...(drive ? { driveAccount: drive.email } : {}),
+        ...(drive ? { driveAccount: drive.email, cleanupWarning } : {}),
         accounts,
         providerIds: choices.map((choice) => choice.providerId),
       };

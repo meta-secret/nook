@@ -121,7 +121,11 @@ type DriveIssue = InviteTarget & {
   readonly accessToken: string;
   readonly current: () => boolean;
 };
-type DriveReceipt = { readonly code: string; readonly passphrase: string };
+type DriveReceipt = {
+  readonly code: string;
+  readonly passphrase: string;
+  readonly cleanupWarning: boolean;
+};
 type InviteOperation<T> = {
   readonly guided: InviteTarget["guided"];
   readonly issue: (manager: NookVaultManager) => Promise<T>;
@@ -544,7 +548,11 @@ export class KeyringControlModel {
           throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
         const receipt = await manager.issue_drive_invite(input, accessToken);
         try {
-          return { code: receipt.code, passphrase: receipt.passphrase };
+          return {
+            code: receipt.code,
+            passphrase: receipt.passphrase,
+            cleanupWarning: receipt.cleanupWarning,
+          };
         } finally {
           receipt.free();
         }

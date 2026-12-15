@@ -323,6 +323,11 @@
       {driveInstruction || vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
     </p>
     {@render issuedPhrase()}
+    {#if issued.cleanupWarning}
+      <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
+        {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
+      </p>
+    {/if}
     {#if issued.driveAccount}
       <Button
         type="button"
