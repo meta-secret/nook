@@ -199,6 +199,33 @@ mod tests {
     }
 
     #[test]
+    fn word_pin_registration_refuses_required_and_omits_uv() -> anyhow::Result<()> {
+        let mut request = PasskeyRegistrationRequest::fixture();
+        assert_eq!(
+            request.user_verification.for_word_pin(),
+            Err(crate::PasskeyRefusal::CeremonyNotAllowed)
+        );
+        request.user_verification = PasskeyUserVerification::default()
+            .for_word_pin()
+            .map_err(|_| anyhow::anyhow!("preferred registration refused"))?;
+        let result = request.prepare(&[])?.generate()?;
+        let attestation = Engine::decode(&URL_SAFE_NO_PAD, result.attestation_object)?;
+        let value: Value = de::from_reader(attestation.as_slice())?;
+        let Value::Map(entries) = value else {
+            anyhow::bail!("expected attestation map")
+        };
+        let data = entries
+            .iter()
+            .find_map(|(key, value)| match (key, value) {
+                (Value::Text(name), Value::Bytes(bytes)) if name == "authData" => Some(bytes),
+                _ => None,
+            })
+            .ok_or_else(|| anyhow::anyhow!("missing authData"))?;
+        assert_eq!(data.get(32), Some(&0x59));
+        Ok(())
+    }
+
+    #[test]
     fn admission_preserves_origin_algorithm_user_challenge_order() -> anyhow::Result<()> {
         let mut request = PasskeyRegistrationRequest::fixture();
         request.origin = "https://unrelated.example.net".to_owned();
