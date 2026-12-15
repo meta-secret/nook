@@ -259,5 +259,9 @@ async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), cr
         DeviceProtectionStatus::Unlocked
     );
     reopened.delete_local_browser_data().await?;
+    assert_eq!(
+        reopened.device.authentication,
+        crate::manager::session::DeviceAuthentication::Unverified
+    );
     Ok(())
 }
