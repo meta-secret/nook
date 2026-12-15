@@ -13,12 +13,24 @@ use crate::{
     IsoTimestamp, Sha256Hex, SharedEnrollmentProviderData,
 };
 use nook_auth2::{EnrollmentResult, RecoveryWord};
+use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
+use tsify::Tsify;
 use zeroize::Zeroizing;
 
 /// An encrypted enrollment code discoverable in the issuer's own Drive.
 pub struct DriveInvite;
+
+/// Relationship to the signed-in account. A different account still
+/// requires explicit selection and a writable grant from Drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub enum DriveInviteRecipient {
+    Same,
+    Other,
+    Unavailable,
+}
 
 /// Only expose the generated words for encryption and immediate display.
 /// Drop wipes them, including when an upload fails or is cancelled.
@@ -43,6 +55,22 @@ impl DriveInvitePassphrase {
 }
 
 impl DriveInvite {
+    /// Neither a missing identity nor an invalid address may offer sharing.
+    #[must_use]
+    pub fn classify_recipient(signed_in: &str, candidate: &str) -> DriveInviteRecipient {
+        let (Ok(account), Ok(recipient)) = (
+            AuthorizedAccountEmail::parse(signed_in),
+            AuthorizedAccountEmail::parse(candidate),
+        ) else {
+            return DriveInviteRecipient::Unavailable;
+        };
+        if account.matches(recipient.as_str()) {
+            DriveInviteRecipient::Same
+        } else {
+            DriveInviteRecipient::Other
+        }
+    }
+
     /// Called before publishing the signed invitation and again before sealing it.
     /// Additional mounts could carry credentials intended for a different channel.
     pub fn check_recipient(
@@ -161,6 +189,26 @@ mod tests {
                 entry_id: OWNER.to_owned(),
                 issued_at: "untrusted".to_owned(),
             })
+        }
+    }
+
+    #[test]
+    fn sharing_requires_two_known_distinct_accounts() {
+        assert_eq!(
+            DriveInvite::classify_recipient(OWNER, " Owner@EXAMPLE.com "),
+            DriveInviteRecipient::Same
+        );
+        assert_eq!(
+            DriveInvite::classify_recipient(OWNER, "another@example.com"),
+            DriveInviteRecipient::Other
+        );
+        for invalid in ["", "   ", "missing-domain", "name@.com", "a b@example.com"] {
+            for (signed_in, candidate) in [(OWNER, invalid), (invalid, OWNER), (invalid, invalid)] {
+                assert_eq!(
+                    DriveInvite::classify_recipient(signed_in, candidate),
+                    DriveInviteRecipient::Unavailable
+                );
+            }
         }
     }
 
