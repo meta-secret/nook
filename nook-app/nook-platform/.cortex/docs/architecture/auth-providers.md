@@ -331,8 +331,10 @@ app-owned Nook root folder in My Drive, always named `meta-secret-nook`
 (`NOOK_PROVIDER_ROOT_NAME` in `nook-core`). Inside it, each keyring has a
 folder holding its log in `log` and each vault it filed in a `{store_id}`
 subfolder, independently of vault replication or membership. See
-[the keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount). Writes remain limited to app-created files below
-the root.
+[the keyring control log](../../../nook-event-log/.cortex/docs/architecture/keyring-control-log.md#store-the-log-once-per-provider-mount).
+Replication writes stay within app-created files below the Nook root.
+Only [private Drive invitations](#private-drive-invitations) write files
+outside that folder.
 
 - **Scopes:** Sign-in and silent refresh request only the non-sensitive
   `drive.file` scope. It opens, creates, and shares the Nook root and
@@ -572,14 +574,57 @@ Each provider manages its list through its own sharing API:
 - **Presentation:** The setup wizard has no storage-mode toggle. After step 2
   creates or connects the target, it shows the Authorized accounts panel.
   **Keyring → Sync** shows an Authorized accounts toggle for each Drive and
-  iCloud provider. **Add device** picks one account with write access from the
-  same panel.
+  iCloud provider.
 
-**Prohibited:** grant Drive access to an email typed into the device-invite
-form while issuing the code.
+**Share with someone** can also authorize another Google account.
+Before changing permissions or issuing a code, confirm both consequences
+for the chosen email address.
 
-**Required:** authorize the account in the Authorized accounts panel first.
-The invite then names that account from the provider's list.
+- The account can write to the entire `meta-secret-nook` root. This
+  includes encrypted files for other keyrings.
+- Redeeming the code joins the selected keyring. The recipient gains
+  access to all its Simple vaults. Sentinel retains its separate ceremony.
+
+For a new account, grant writer access first. Require a writable account
+on the refreshed list before issuing the code. An existing writer needs
+no duplicate grant. A typed address alone never proves access.
+The Drive permission persists independently of invitation expiry.
+
+### Private Drive invitations
+
+**Add my device** uses the signed-in Google account without changing
+folder permissions. Store `nook-device-invite.txt` directly in My Drive,
+outside the shared Nook root. Use the existing `drive.file` scope.
+No email delivery or Gmail access is involved.
+
+- **Format.** Set the Drive app property `nookDeviceInvite` to `1`.
+  Store the encrypted [enrollment code](keyring-vault-architecture.md#issue-keyring-enrollment-codes)
+  as text. Limit the file to 1 MiB.
+- **Replacement.** Keep one current invitation per account. Create a file
+  with a new Drive ID. Verify that it is private before trashing the
+  previous file by its original ID. Never reuse a file ID. Replacing the
+  file does not revoke previously copied codes.
+- **Account filter.** Rust sets `entry_id` to the hexadecimal SHA-256
+  digest of the RFC 3339 issuance timestamp, a newline and the trimmed,
+  ASCII-lowercased email. Anyone can test guesses against this digest.
+  It filters candidates without proving account ownership.
+- **Protection.** Generate ten independent words for the passphrase.
+  Keep it off Drive. Never log the passphrase or code.
+- **Discovery.** Only an explicit Google sign-in or connection action
+  starts a lookup. Check only the newest matching file by creation time,
+  including trashed files. A trashed result means no current invitation.
+  Never reopen an older file. Reject shared files or files owned by
+  another account. Reject future timestamps or invitations
+  outside the 24-hour window. End the lookup without polling or scheduling
+  authentication during ordinary browsing.
+- **Admission.** Verify the signed-in Google account against the decrypted
+  grant. Require passkey protection on the receiving device. After a
+  successful join, read the newest file again. Trash that file by ID
+  only if its code matches the redeemed code. The signed keyring log
+  enforces single use even if a copy survives.
+- **Compatibility.** Existing provider snapshots, keyring logs and vaults
+  need no migration. An account without this file has no private invitation
+  to discover.
 
 ### Shared-provider onboarding
 

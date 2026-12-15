@@ -232,10 +232,24 @@ browser. You can manage a keyring even before it has any vaults. See
 
 ### When you add another device
 
-You can join a Simple keyring with a one-time invite from an enrolled
-device. The invite lets you join without a separate approval. If this
-browser’s passkey already protects another keyring, Nook keeps that
-keyring intact. Use another browser profile to join with the invite.
+1. On an enrolled device, choose **Add my device** for Google Drive.
+   Nook saves an encrypted invitation in the top level of your My Drive,
+   outside the shared Nook folder. Keep the one-time passphrase handy.
+   To show a QR code or join link, choose **Other ways to connect**.
+
+2. On the new device, choose **Connect another device** and sign in to
+   the same Google account. Protect the device with a passkey and enter
+   the passphrase within 24 hours. The invitation works once, without
+   another approval.
+
+To invite another Google account, choose **Share with someone**.
+Check the email address before confirming. The account gets write
+access to the entire Nook folder, including other keyrings’ encrypted
+files. Redeeming the invitation grants access to every Simple vault
+in the selected keyring. Send the passphrase separately from the link.
+
+If this browser’s passkey already protects another keyring, Nook keeps
+that keyring intact. Use another browser profile to join with the invite.
 
 If you find the keyring through a sync provider, you can also request to
 join. An enrolled device must approve that request.

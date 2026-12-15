@@ -152,12 +152,20 @@ the invite and recovery choices at 04. Each path shows its own progress.
    **Skip and open vault** returns to the open vault. After adopting a
    keyring, **Skip and go to dashboard** opens the keyring dashboard.
    Both actions finish setup without issuing an invitation.
-   To invite a device, check the vault or keyring named on the form.
-   For shared storage, choose a writable account for the other device, even
-   when only one qualifies. Other storage skips the recipient row. Cloud and
-   credential settings remain editable until the invitation is issued.
-   In **QR code or join link**, Nook defaults to four random words joined by
-   hyphens. Optionally, open **Customize passphrase** to regenerate the words
+   Check the selected keyring before continuing.
+   - **Add my device** is the Google Drive default. Show the signed-in
+     account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
+     for that account. Show the generated passphrase. Keep the QR code
+     and join link behind **Other ways to connect**.
+   - **Share with someone** asks for another Google account. Select a
+     writable account or enter an email address. Confirm the
+     [scope of access](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
+     before granting access or generating the QR code and link.
+   - For iCloud, select a writable participant. Other providers skip the
+     account choice.
+
+   For manual invitations on other providers, Nook suggests four random
+   words. **Customize passphrase** lets the sender regenerate the words
    or enter a custom phrase. Choose **Generate invite link**.
    Step three then reads **Link ready**. In the same panel, **Continue on
    your other device** shows a full-width QR code with a four-module white
@@ -169,8 +177,11 @@ the invite and recovery choices at 04. Each path shows its own progress.
    joins. The completed setup offers **Open vault**.
 
 The receiver heading **First device 01–03 → This device 04–05** also appears
-on direct invitation URLs. The chooser offers **Use invite link** and **Use cloud or backup folder**.
-Both routes share one action area below stages 04 and 05. Step 04 aligns with **My device**, the receiver. Step 05 aligns with **My cloud**, the source for syncing an authorized vault to this device.
+on direct invitation URLs. For a private invitation, connect Google Drive
+with the account shown on the first device. Nook looks for the invitation during this action.
+Protect this installation with a passkey before redeeming it.
+The link and backup choices remain available. Step 04 connects this device.
+Step 05 syncs an authorized vault from the chosen storage location.
 **Back** returns to first-time setup and restores focus to its entry link.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
@@ -206,7 +217,7 @@ two milestones.
   Backup discovery, passkey or recovery-word verification, and pending access
   requests also belong to 04. Admission comes from the signed keyring log.
   Users can retry a wrong passphrase or cloud authorization. Rust checks expiry and
-  prior use during admission. An unusable invitation needs a new link.
+  prior use during admission. An expired or redeemed invitation requires a new one.
 - **05 · Sync vault.** A signed grant for a vault on this installation
   lets the user sync that vault to this device. When several vaults are available the user
   chooses one. The guide shows progress while it saves an edited device name
