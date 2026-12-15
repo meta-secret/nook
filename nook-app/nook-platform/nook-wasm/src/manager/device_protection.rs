@@ -1,6 +1,7 @@
 //! Passkey-PRF setup, unlock, and recovery orchestration.
 
 mod association;
+pub(super) mod word_pin;
 use nook_core::PasskeyAccessProfile;
 
 use super::NookVaultManager;
@@ -134,6 +135,7 @@ impl NookVaultManager {
         self.vault.encrypted_search_catalog_hint =
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;
         self.device.identity_private_key = SecretString::default();
+        self.device.authentication = crate::manager::session::DeviceAuthentication::Unverified;
         self.device.ceremony_rp = nook_core::CreationRpId::Unrecorded;
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
     }
@@ -192,8 +194,13 @@ impl NookVaultManager {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
         Ok(match identity.wrapped_identity.device_mode() {
-            PasskeyDeviceProtectionMode::Standard => DeviceProtectionDeviceModeState::Standard,
-            PasskeyDeviceProtectionMode::AntiHacker => DeviceProtectionDeviceModeState::AntiHacker,
+            None => DeviceProtectionDeviceModeState::WordPin,
+            Some(PasskeyDeviceProtectionMode::Standard) => {
+                DeviceProtectionDeviceModeState::Standard
+            }
+            Some(PasskeyDeviceProtectionMode::AntiHacker) => {
+                DeviceProtectionDeviceModeState::AntiHacker
+            }
         })
     }
 
@@ -213,7 +220,7 @@ impl NookVaultManager {
     ) -> Result<NookPasskeySetup, NookError> {
         if !self.is_creating_local_keyring()
             && !self.device.has_private_key()
-            && self.persisted_device_protection_status().await? == DeviceProtectionStatus::Passkey
+            && self.persisted_device_protection_status().await? != DeviceProtectionStatus::Missing
         {
             return Err(NookError::Refusal(
                 nook_core::Refusal::DeviceProtectionAuthorizationRequired,

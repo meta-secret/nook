@@ -205,3 +205,25 @@ mod tests {
         );
     }
 }
+
+/// Only a successful, well-formed session response may supply display words.
+#[derive(Deserialize, Tsify)]
+#[serde(transparent)]
+#[tsify(type = "unknown")]
+pub struct WordPinSetupAdmission(nook_companion_core::WordPinSetupResponse);
+
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn decode_word_pin_setup_response(
+    value: &tsify::Ts<WordPinSetupAdmission>,
+) -> Result<String, crate::NookRejection> {
+    let WordPinSetupAdmission(response) = value.decode()?;
+    let words = response
+        .into_words()
+        .ok_or_else(|| NookError::invariant("Extension session rejected word PIN setup."))?;
+    nook_core::GeneratedWordPin::validate_display(words.as_str())?;
+    Ok(words.as_str().to_owned())
+}
