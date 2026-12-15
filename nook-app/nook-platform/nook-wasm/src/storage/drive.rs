@@ -1,4 +1,5 @@
 //! Google Drive account verification for event-log sync.
+pub(crate) mod invite;
 pub(crate) mod wire;
 
 use crate::storage::provider_request::ProviderRequestExt;

@@ -2,8 +2,63 @@
 
 use crate::NookDecryptedEnrollmentPayload;
 use crate::NookError;
+use crate::TypedOutput;
 use nook_core::{CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentLinkInput};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Present the core eligibility decision. Sending still checks the actual
+/// credential against Drive before recording a keyring invitation.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn classify_drive_invite_recipient(
+    signed_in: &str,
+    candidate: &str,
+) -> Result<tsify::Ts<nook_core::DriveInviteRecipient>, crate::NookRejection> {
+    Ok(nook_core::DriveInvite::classify_recipient(signed_in, candidate).encode()?)
+}
+
+/// One explicit provider connection, bounded to the newest private handoff.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn discover_drive_invite(
+    access_token: String,
+) -> Result<Option<String>, crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    let InviteSlot::Occupied(file) = drive.invite_slot().await? else {
+        return Ok(None);
+    };
+    let account = drive.invite_account().await?;
+    let code = file.read(&drive).await?;
+    let now = nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+    Ok(nook_core::DriveInvite::open(&code, &account, &now)?)
+}
+
+/// Cleanup is separate from join confirmation. A newer handoff stays intact.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub async fn remove_drive_invite(
+    access_token: String,
+    code: String,
+) -> Result<(), crate::NookRejection> {
+    use crate::storage::drive::{DriveStorageClient, invite::InviteSlot};
+    let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
+    let drive = DriveStorageClient::new(&credential);
+    if let InviteSlot::Occupied(file) = drive.invite_slot().await? {
+        file.trash_matching(&drive, &code).await?;
+    }
+    Ok(())
+}
 
 /// Generate a suggested passphrase for one new device invitation.
 #[wasm_bindgen]
@@ -141,6 +196,22 @@ impl NookEnrollmentEntryLabel {
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
+    fn recipient_states_cross_the_typed_boundary() -> Result<(), crate::NookRejection> {
+        use crate::TypedInput;
+        use nook_core::DriveInviteRecipient;
+        for (candidate, expected) in [
+            ("Owner@example.test", DriveInviteRecipient::Same),
+            ("other@example.test", DriveInviteRecipient::Other),
+            ("", DriveInviteRecipient::Unavailable),
+        ] {
+            let state = classify_drive_invite_recipient("owner@example.test", candidate)?;
+            assert_eq!(state.decode()?, expected);
+        }
+        Ok(())
+    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
