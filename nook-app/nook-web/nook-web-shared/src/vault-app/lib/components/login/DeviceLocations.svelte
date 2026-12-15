@@ -15,6 +15,7 @@
     vault,
     receiving = false,
     compact = false,
+    welcome = false,
     connected = false,
     detail = SetupDetail.Closed,
     onDetail,
@@ -22,6 +23,7 @@
     vault: VaultState
     receiving?: boolean
     compact?: boolean
+    welcome?: boolean
     connected?: SetupCloudBrand | false
     detail?: SetupDetail
     onDetail?: (mode: SetupDetail) => void
@@ -149,8 +151,15 @@
   </span>
 {/snippet}
 
+{#if welcome}
+  <p class="sync-note" class:offline>
+    {vault.t(I18N_KEYS.FirstRunLocalFirstOptionalSync)}
+  </p>
+{/if}
+
 <div
   class="locations"
+  class:welcome
   class:receiving
   class:compact
   class:offline
@@ -204,6 +213,28 @@
 {/if}
 
 <style>
+  .sync-note {
+    margin-top: clamp(1.5rem, 4vw, 2rem);
+    text-align: center;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    font-weight: 500;
+    color: var(--setup-quiet);
+  }
+  .sync-note.offline {
+    visibility: hidden;
+  }
+  .locations.welcome {
+    margin-top: 0;
+    padding-block: 0.5rem 1.25rem;
+  }
+  .welcome .source .location-label {
+    font-weight: 600;
+    color: var(--setup-ink);
+  }
+  .welcome .source .symbol {
+    color: var(--setup-signal);
+  }
   .locations.expanded {
     padding-bottom: 14px;
   }

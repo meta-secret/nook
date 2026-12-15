@@ -18,12 +18,14 @@
     utilities,
     vault,
     receiving = false,
+    welcome = false,
     fromInvite = false,
     connected = false,
   }: {
     utilities?: Snippet
     vault: VaultState
     receiving?: boolean
+    welcome?: boolean
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
   } = $props()
@@ -76,12 +78,14 @@
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
-  <figcaption class:has-utilities={!!utilities}>
+  <figcaption class:welcome class:has-utilities={!!utilities}>
     <div class="caption-header">
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
+      {:else if welcome}
+        <h1>{vault.t(I18N_KEYS.FirstRunLocalFirstWelcomeTitle)}</h1>
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
       {/if}
@@ -100,6 +104,11 @@
           {@render utilities()}
         </div>{/if}
     </div>
+    {#if welcome}
+      <p class="summary">
+        {vault.t(I18N_KEYS.FirstRunLocalFirstWelcomeSummary)}
+      </p>
+    {/if}
     <div class="explanation" id={explanationId} hidden={!expanded}>
       {#if !receiving}
         <div class="comparison">
@@ -141,6 +150,7 @@
   <DeviceLocations
     {vault}
     {receiving}
+    {welcome}
     {connected}
     {detail}
     onDetail={(mode) => (detail = mode)}
@@ -219,6 +229,48 @@
   .caption-header > :global(.help:focus-visible),
   .caption-header > :global(.help[aria-expanded='true']) {
     color: var(--setup-ink);
+  }
+  figcaption.welcome {
+    width: 100%;
+  }
+  .welcome h1 {
+    font-size: clamp(1.625rem, 6.5vw, 2.5rem);
+    line-height: 1.1;
+    font-weight: 550;
+    letter-spacing: -0.04em;
+  }
+  .welcome.has-utilities .caption-header {
+    grid-template-columns: 88px minmax(0, 1fr) 44px 44px;
+    gap: 0;
+  }
+  .welcome.has-utilities .heading-utilities {
+    grid-column: 4;
+  }
+  .summary {
+    margin-top: 8px;
+    text-align: center;
+    color: var(--setup-quiet);
+    font-size: clamp(0.9375rem, 2.5vw, 1rem);
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+  @media (max-width: 540px) {
+    .welcome.has-utilities .caption-header {
+      grid-template-columns: minmax(0, 1fr) 44px 44px;
+    }
+    .welcome.has-utilities .caption-header::before {
+      display: none;
+    }
+    .welcome.has-utilities .caption-header > :global(.help) {
+      grid-column: 2;
+    }
+    .welcome.has-utilities .heading-utilities {
+      grid-column: 3;
+    }
+    .welcome.has-utilities h1,
+    .welcome.has-utilities .summary {
+      text-align: start;
+    }
   }
   .explanation {
     width: min(41ch, 100%);

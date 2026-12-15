@@ -336,6 +336,8 @@
     "title": "Keys, not accounts",
     "intro": "Encrypted on this device",
     "local_first": {
+      "welcome_title": "Your passwords, on your device",
+      "welcome_summary": "Unlock offline with a passkey. No Nook account needed.",
       "diagram_description": "Your vault lives in this browser. If you connect your cloud, the devices you add can send and receive encrypted changes through it.",
       "browser": "This browser",
       "vault": "Your vault",

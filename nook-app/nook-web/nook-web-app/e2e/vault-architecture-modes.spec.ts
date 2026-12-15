@@ -460,8 +460,14 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('keyrings-hero')).toHaveCount(0)
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     const title = start.getByRole('heading', { level: 1 })
-    await expect(title).toHaveText('Keys, not accounts')
+    await expect(title).toHaveText(enLocale.first_run.local_first.welcome_title)
     const diagram = start.getByRole('figure')
+    await expect(
+      diagram.getByText(enLocale.first_run.local_first.welcome_summary),
+    ).toBeVisible()
+    await expect(
+      diagram.getByText(enLocale.first_run.local_first.optional_sync),
+    ).toBeVisible()
     await checkSetupDiagram(diagram)
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
@@ -480,13 +486,19 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
-    await expect(title).toHaveText('Ключи вместо аккаунтов')
+    await expect(title).toHaveText(ruLocale.first_run.local_first.welcome_title)
     await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
       ruLocale.first_run.already_use_nook,
     )
     await expect(
       start.getByTestId('welcome-returning'),
     ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
+    await expect(diagram).toContainText(
+      ruLocale.first_run.local_first.welcome_summary,
+    )
+    await expect(diagram).toContainText(
+      ruLocale.first_run.local_first.optional_sync,
+    )
     await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
     await expect(diagram).not.toContainText(
       ruLocale.first_run.guide.cloud_examples,
