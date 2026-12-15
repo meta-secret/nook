@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
+import type { GoogleDriveProvider } from '$lib/auth/providers'
 import { googleOAuthSession } from '$lib/auth/google/oauth'
 import DriveInviteOptions from '$lib/components/onboard-device/DriveInviteOptions.svelte'
 import { DriveInviteMode } from '$lib/components/onboard-device/invite-row-state'
@@ -13,7 +14,7 @@ import {
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 type Options = ComponentProps<typeof DriveInviteOptions>
-type Mount = Options['driveMounts'][number]
+type Mount = { id: string; provider: GoogleDriveProvider }
 
 function mount(id: string): Mount {
   const row = ProviderRowFixture.googleDrive(ProviderRowFixture.unscoped(id))
@@ -28,8 +29,10 @@ function mount(id: string): Mount {
 function show(locale: typeof en) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
-  const issueDrive = vi.fn<Options['issueDrive']>().mockResolvedValue()
-  const chooseLink = vi.fn<Options['chooseLink']>()
+  const issueDrive = vi.fn<(id: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  )
+  const chooseLink = vi.fn<(choice: DriveInviteMode) => void>()
   const props = {
     vault,
     driveMounts: [mount('personal')],
