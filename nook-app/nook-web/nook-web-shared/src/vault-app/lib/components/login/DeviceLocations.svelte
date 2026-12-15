@@ -7,12 +7,14 @@
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
+  import SyncLock from './SyncLock.svelte'
   import LocationDetails from './LocationDetails.svelte'
   import { SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
     vault,
+    welcome = false,
     receiving = false,
     compact = false,
     connected = false,
@@ -20,6 +22,7 @@
     onDetail,
   }: {
     vault: VaultState
+    welcome?: boolean
     receiving?: boolean
     compact?: boolean
     connected?: SetupCloudBrand | false
@@ -193,6 +196,9 @@
         others,
       )}
     </div>
+  {/if}
+  {#if welcome && interactive && !offline}
+    <SyncLock />
   {/if}
 </div>
 

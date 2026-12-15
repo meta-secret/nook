@@ -17,12 +17,14 @@
   let {
     utilities,
     vault,
+    welcome = false,
     receiving = false,
     fromInvite = false,
     connected = false,
   }: {
     utilities?: Snippet
     vault: VaultState
+    welcome?: boolean
     receiving?: boolean
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
@@ -110,6 +112,7 @@
     </div>
   </figcaption>
   <DeviceLocations
+    {welcome}
     {vault}
     {receiving}
     {connected}

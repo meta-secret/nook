@@ -1,5 +1,6 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
+import { tick } from 'svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
@@ -141,6 +142,54 @@ test.each([enLocale, ruLocale])(
     expect(onConnectStorage).not.toHaveBeenCalled()
   },
 )
+
+test('only animates a visible welcome diagram with cloud enabled', async () => {
+  const disconnect = vi.fn()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  let intersect: (inView: boolean) => void = () => {}
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = (isIntersecting) => notify([{ isIntersecting }])
+      }
+      observe = vi.fn()
+      disconnect = disconnect
+    },
+  )
+  try {
+    const { view } = welcome(enLocale)
+    const cloud = view.getByRole('switch', {
+      name: enLocale.first_run.guide.detail_cloud,
+    })
+    const packet = () => view.container.querySelector('.sync-track .packet')
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    intersect(true)
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(true)
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(true)
+    intersect(false)
+    await tick()
+    expect(packet()?.classList.contains('visible')).toBe(false)
+    await fireEvent.click(cloud)
+    expect(packet()).toBeFalsy()
+    expect(disconnect).toHaveBeenCalledOnce()
+    await fireEvent.click(cloud)
+    expect(packet()).toBeTruthy()
+    view.unmount()
+    expect(disconnect).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+    hidden.mockRestore()
+  }
+})
 
 // Each route starts at the welcome screen. Keep role queries scoped to the
 // rendered panel, and read fresh elements only after a navigation replaces it.
