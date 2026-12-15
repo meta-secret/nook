@@ -107,6 +107,13 @@
     flex: 1;
     min-width: 0;
   }
+  /* Leave room for the longest receiver caption before sharing a row with Back. */
+  :global(.receiving) .local-progress-row {
+    flex-wrap: wrap;
+  }
+  :global(.receiving) .local-progress-row .local-progress {
+    flex-basis: calc(var(--steps) * 5.5rem);
+  }
   .local-progress {
     container: sub-progress / inline-size;
   }
@@ -201,6 +208,10 @@
   /* Too narrow for every label: steps still ahead keep only their numbers;
      finished steps and the current one keep their names and wrap. */
   @container sub-progress (width < 30rem) {
+    :global(.receiving) .caption-text {
+      flex-basis: 100%;
+      overflow-wrap: anywhere;
+    }
     li:not([aria-current='step']):not(.complete) .caption-text {
       position: absolute;
       width: 1px;
@@ -208,6 +219,12 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+  }
+  @container sub-progress (width < 22rem) {
+    :global(.receiving) .caption-text {
+      font-size: 0.75rem;
+      letter-spacing: -0.025em;
     }
   }
   .caption :global(.caption-icon) {

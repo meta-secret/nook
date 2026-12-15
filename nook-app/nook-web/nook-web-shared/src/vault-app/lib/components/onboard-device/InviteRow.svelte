@@ -84,10 +84,6 @@
     font-weight: 500;
     color: var(--quiet);
   }
-  .standalone > h3:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   .invite-row:not(:last-child) {
     padding-block-end: 1.25rem;
   }
