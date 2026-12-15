@@ -115,7 +115,9 @@ describe('device protection actions', () => {
       initializeSession: true,
     }
     state.isVerifying = true
-    expect(await actions.authorizeWordPin(request)).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(await actions.authorizeWordPin(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
     expect(free).toHaveBeenCalledOnce()
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })
@@ -132,7 +134,9 @@ describe('device protection actions', () => {
       pin: 'invalid confirmation',
       initializeSession: true,
     }
-    expect(await actions.authorizeWordPin(request)).toBe(DeviceProtectionActionOutcome.Incomplete)
+    expect(await actions.authorizeWordPin(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
     expect(free).not.toHaveBeenCalled()
     expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
@@ -144,17 +148,22 @@ describe('device protection actions', () => {
     state.deviceProtectionStatus = DeviceProtectionStatus.WordPin
     const manager = new NookVaultManager()
     state.openManager(manager)
-    const unlock = vi.spyOn(manager, 'unlock_device_protection_with_word_pin')
+    const unlock = vi
+      .spyOn(manager, 'unlock_device_protection_with_word_pin')
       .mockResolvedValue()
     const request: WordPinRequest = {
       operation: WordPinOperation.Unlock,
       pin: 'test input',
       initializeSession: true,
     }
-    const result = await new DeviceProtectionActions(state).authorizeWordPin(request)
+    const result = await new DeviceProtectionActions(state).authorizeWordPin(
+      request,
+    )
     expect(result).toBe(DeviceProtectionActionOutcome.Ready)
     expect(unlock).toHaveBeenCalledOnce()
-    expect(state.deviceProtectionLockedStatus).toBe(DeviceProtectionStatus.WordPin)
+    expect(state.deviceProtectionLockedStatus).toBe(
+      DeviceProtectionStatus.WordPin,
+    )
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
     expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
     expect(authorizePasskeyProtection).not.toHaveBeenCalled()
@@ -165,14 +174,18 @@ describe('device protection actions', () => {
     state.deviceProtectionStatus = DeviceProtectionStatus.WordPin
     const manager = new NookVaultManager()
     state.openManager(manager)
-    vi.spyOn(manager, 'unlock_device_protection_with_word_pin')
-      .mockRejectedValue(new Error('sensitive failure'))
+    vi.spyOn(
+      manager,
+      'unlock_device_protection_with_word_pin',
+    ).mockRejectedValue(new Error('sensitive failure'))
     const request: WordPinRequest = {
       operation: WordPinOperation.Unlock,
       pin: 'invalid',
       initializeSession: true,
     }
-    const result = await new DeviceProtectionActions(state).authorizeWordPin(request)
+    const result = await new DeviceProtectionActions(state).authorizeWordPin(
+      request,
+    )
     expect(result).toBe(DeviceProtectionActionOutcome.Incomplete)
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.WordPin)
     expect(state.errorMsg).toBe(I18N_KEYS.DeviceProtectionWordPinUnlockFailed)

@@ -161,8 +161,10 @@ export class VaultInitializationActions {
         ) {
           state.draftDeviceMode = DeviceMode.AntiHacker;
         }
-        if (state.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
-            state.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
+        if (
+          state.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
+          state.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+        ) {
           state.deviceProtectionLockedStatus = state.deviceProtectionStatus;
         }
 

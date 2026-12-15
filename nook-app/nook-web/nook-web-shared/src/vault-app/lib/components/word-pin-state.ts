@@ -40,4 +40,7 @@ export enum WordPinFieldKind {
 
 export type WordPinField =
   | { readonly kind: WordPinFieldKind.Detached }
-  | { readonly kind: WordPinFieldKind.Mounted; readonly node: HTMLInputElement };
+  | {
+      readonly kind: WordPinFieldKind.Mounted;
+      readonly node: HTMLInputElement;
+    };
