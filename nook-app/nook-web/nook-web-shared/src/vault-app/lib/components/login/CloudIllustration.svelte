@@ -124,11 +124,6 @@
     height: 65%;
     border-inline-start: 1px dotted currentColor;
   }
-  :global(.cloud-trigger:not(:hover, :focus-visible, [aria-expanded='true']))
-    .marks
-    :global(path[fill]) {
-    fill: currentColor;
-  }
   :global(.cloud-trigger:is(:hover, :focus-visible, [aria-expanded='true']))
     .art {
     transform: scale(1.06);
