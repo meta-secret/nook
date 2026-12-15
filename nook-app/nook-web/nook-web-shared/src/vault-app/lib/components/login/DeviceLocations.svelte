@@ -30,38 +30,9 @@
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
   // Overriding the derived example lasts only until the open detail changes.
-  let example: SyncExample | false = $derived.by(() => {
-    switch (detail) {
-      case SetupDetail.Cloud:
-        switch (connected) {
-          case SetupCloudBrand.Drive:
-            return SyncExample.Drive
-          case SetupCloudBrand.S3:
-            return SyncExample.S3
-          case SetupCloudBrand.GitHub:
-          case SetupCloudBrand.ICloud:
-          case false:
-            return false
-        }
-      case SetupDetail.Closed:
-      case SetupDetail.Device:
-      case SetupDetail.Others:
-      case SetupDetail.Help:
-      case SetupDetail.HelpOffline:
-        return false
-    }
-  })
-  const illustratedBrand = $derived.by(() => {
-    switch (example) {
-      case SyncExample.Drive:
-        return SetupCloudBrand.Drive
-      case SyncExample.S3:
-        return SetupCloudBrand.S3
-      case SyncExample.Offline:
-      case false:
-        return connected
-    }
-  })
+  let example: SyncExample | false = $derived(
+    detail === SetupDetail.Cloud && SyncExample.Cloud,
+  )
   const offline = $derived(
     detail === SetupDetail.HelpOffline || example === SyncExample.Offline,
   )
@@ -84,12 +55,9 @@
   }
   const cloudCaption = $derived.by(() => {
     switch (example) {
-      case SyncExample.Drive:
-        return vault.t(I18N_KEYS.ProviderPickerGoogleDrive)
-      case SyncExample.S3:
-        return vault.t(I18N_KEYS.FirstRunGuideS3Brand)
       case SyncExample.Offline:
         return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
+      case SyncExample.Cloud:
       case false:
         break
     }
@@ -111,7 +79,9 @@
   const cloudName = $derived(
     [
       cloudCaption,
-      !example && !connected && vault.t(I18N_KEYS.FirstRunGuideCloudExamples),
+      example !== SyncExample.Offline &&
+        !connected &&
+        vault.t(I18N_KEYS.FirstRunGuideCloudExamples),
     ]
       .filter(Boolean)
       .join(' '),
@@ -151,7 +121,7 @@
 {/snippet}
 {#snippet cloud()}
   {#if interactive}
-    <CloudIllustration brand={illustratedBrand} />
+    <CloudIllustration brand={connected} />
   {:else}
     <VaultPictogram kind={PictogramKind.Cloud} />
   {/if}

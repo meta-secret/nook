@@ -18,14 +18,13 @@
 
   const group = $props.id()
   const options = [
-    { value: SyncExample.Drive, label: I18N_KEYS.ProviderPickerGoogleDrive },
-    { value: SyncExample.S3, label: I18N_KEYS.FirstRunGuideS3Brand },
+    { value: SyncExample.Cloud, label: I18N_KEYS.FirstRunGuideMyCloud },
     { value: SyncExample.Offline, label: I18N_KEYS.FirstRunGuideDetailOffline },
   ]
 </script>
 
 <div
-  class="segments"
+  class="choices"
   role="radiogroup"
   aria-label={vault.t(I18N_KEYS.FirstRunGuideDetailCloud)}
 >
@@ -38,10 +37,11 @@
         checked={example === choice.value}
         onchange={() => onExample(choice.value)}
       />
-      {#if choice.value === SyncExample.Drive}
-        <SetupCloudMark brand={SetupCloudBrand.Drive} />
-      {:else if choice.value === SyncExample.S3}
-        <SetupCloudMark brand={SetupCloudBrand.S3} />
+      {#if choice.value === SyncExample.Cloud}
+        <span class="marks" aria-hidden="true">
+          <SetupCloudMark brand={SetupCloudBrand.Drive} />
+          <SetupCloudMark brand={SetupCloudBrand.S3} />
+        </span>
       {:else}
         <CloudOff aria-hidden="true" />
       {/if}
@@ -65,13 +65,10 @@
 </p>
 
 <style>
-  .segments {
+  .choices {
     display: grid;
-    grid-template-columns: 1.5fr 1fr 1.1fr;
-    padding: 3px;
-    background: color-mix(in srgb, var(--setup-ink) 6%, transparent);
-    border-radius: 0.375rem;
-    gap: 3px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
   }
   label {
     position: relative;
@@ -81,7 +78,11 @@
     gap: 0.375rem;
     min-width: 0;
     min-height: 44px;
-    padding: 8px 18px;
+    padding: 12px 22px;
+    border: 1px solid color-mix(in srgb, var(--setup-ink) 45%, transparent);
+    background: var(--setup-canvas);
+    font-size: 1rem;
+    font-weight: 500;
     border-radius: 0.25rem;
     cursor: pointer;
     overflow-wrap: anywhere;
@@ -97,6 +98,12 @@
     opacity: 0;
     cursor: pointer;
   }
+  .marks {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .marks :global(svg),
   label > :global(svg) {
     flex: none;
     width: 22px;
@@ -105,14 +112,15 @@
   label:hover,
   label:has(:checked) {
     color: var(--setup-ink);
+    border-color: currentColor;
+    background: color-mix(in srgb, var(--setup-ink) 8%, var(--setup-canvas));
   }
   label:has(:checked) {
-    background: var(--setup-canvas);
-    box-shadow: inset 0 0 0 1px var(--setup-rule);
+    box-shadow: inset 0 0 0 1px currentColor;
   }
   label:has(:focus-visible) {
     outline: 2px solid var(--ring);
-    outline-offset: 1px;
+    outline-offset: 3px;
   }
   .check {
     position: absolute;
@@ -132,7 +140,7 @@
   p :global(svg) {
     flex: none;
   }
-  @media (max-width: 30rem) {
+  @media (max-width: 32rem) {
     label {
       flex-direction: column;
       padding-inline: 4px;

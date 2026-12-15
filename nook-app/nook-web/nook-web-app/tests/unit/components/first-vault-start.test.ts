@@ -99,22 +99,20 @@ test.each([enLocale, ruLocale])(
     const options = within(
       diagram.getByRole('radiogroup', { name: guide.detail_cloud }),
     )
-    expect(options.getAllByRole('radio')).toHaveLength(3)
-    expect(options.queryByRole('radio', { checked: true })).toBeFalsy()
-    await fireEvent.click(
-      options.getByRole('radio', { name: locale.provider_picker.google_drive }),
-    )
-    expect(cloud.textContent?.trim()).toBe(locale.provider_picker.google_drive)
-    await fireEvent.click(options.getByRole('radio', { name: guide.s3_brand }))
-    expect(cloud.textContent?.trim()).toBe(guide.s3_brand)
+    const sync = options.getByRole('radio', { name: guide.my_cloud })
+    const offline = options.getByRole('radio', { name: guide.detail_offline })
+    expect(options.getAllByRole('radio')).toEqual([sync, offline])
+    expect(options.getByRole('radio', { checked: true })).toBe(sync)
     expect(diagram.getByRole('status').textContent).toContain(guide.detail_sync)
-    await fireEvent.click(
-      options.getByRole('radio', { name: guide.detail_offline }),
-    )
+    await fireEvent.click(offline)
+    expect(options.getByRole('radio', { checked: true })).toBe(offline)
     expect(diagram.getByRole('status').textContent).toContain(
       guide.detail_local,
     )
     expect(cloud.textContent?.trim()).toBe(guide.detail_offline)
+    await fireEvent.click(sync)
+    expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
+    await fireEvent.click(offline)
     const device = diagram.getByRole('button', { name: guide.my_device })
     await fireEvent.click(device)
     expect(cloud.getAttribute('aria-expanded')).toBe('false')
@@ -138,7 +136,9 @@ test.each([enLocale, ruLocale])(
     expect(others.getAttribute('aria-expanded')).toBe('false')
     expect(diagram.queryByRole('region')).toBeFalsy()
     await fireEvent.click(cloud)
-    expect(diagram.queryByRole('radio', { checked: true })).toBeFalsy()
+    expect(
+      diagram.getByRole('radio', { name: guide.my_cloud, checked: true }),
+    ).toBeTruthy()
     const help = diagram.getByRole('button', {
       name: locale.first_run.how_it_works,
     })

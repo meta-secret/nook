@@ -15,7 +15,6 @@ export type LocationTopic =
 
 /** Examples in the illustration never alter sync settings. */
 export enum SyncExample {
-  Drive = "drive",
-  S3 = "s3",
+  Cloud = "cloud",
   Offline = "offline",
 }
