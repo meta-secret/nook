@@ -4,11 +4,13 @@
 
 use crate::TypedInput;
 use crate::error::{InviteJoinError, SwitchBack};
+use crate::manager::session::DeviceAuthentication;
 use crate::manager::{PreparedProvider, ProviderPreparation};
 use crate::storage::drive::DriveStorageClient;
 use crate::storage::drive::invite::InviteCleanup;
+use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::types::TypedBoundaryError;
-use nook_core::{DriveInvite, DriveInvitePassphrase};
+use nook_core::{DriveInvite, DriveInvitePassphrase, ProviderSecretText};
 use nook_core::{InviteGrant, InviteJoinStep, ProviderJoinStep};
 use std::mem;
 
@@ -116,6 +118,24 @@ impl InviteJoinOperation<'_> {
 }
 
 impl NookVaultManager {
+    /// Bind and join both recheck the unlocked app and its stored protection.
+    /// A session reporting "unlocked" alone can also be a word PIN session.
+    pub(in crate::manager) async fn require_drive_invite_passkey(&self) -> Result<(), NookError> {
+        let app = self.unlocked_app_key()?;
+        if self.device.authentication == DeviceAuthentication::Passkey
+            && let ProtectedKeyringLookup::Configured(identity) =
+                self.load_protected_local_keyring().await?
+            && &identity.app_id == app.app_id()
+            && DeviceAuthentication::from(&identity.wrapped_identity)
+                == DeviceAuthentication::Passkey
+        {
+            return Ok(());
+        }
+        Err(NookError::Refusal(
+            nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+        ))
+    }
+
     fn invite_expiry() -> Result<IsoTimestamp, NookError> {
         let expires = Date::new_0();
         expires.set_time(Date::now() + INVITE_LIFETIME_MILLISECONDS);
@@ -221,6 +241,30 @@ impl NookVaultManager {
     }
 }
 
+/// The sender consumes this handle only after the signed keyring event has
+/// synced. Dropping it before publication wipes the credential and phrase.
+#[wasm_bindgen]
+pub struct NookPreparedDriveInvite {
+    code: String,
+    passphrase: DriveInvitePassphrase,
+    credential: ProviderSecretText,
+}
+
+#[wasm_bindgen]
+impl NookPreparedDriveInvite {
+    #[wasm_bindgen]
+    pub async fn publish(self) -> Result<NookDriveInvite, crate::NookRejection> {
+        let drive = DriveStorageClient::new(&self.credential);
+        let previous = drive.invite_slot().await?;
+        let cleanup = drive.publish_invite(previous, &self.code).await?;
+        Ok(NookDriveInvite {
+            code: self.code,
+            passphrase: self.passphrase,
+            cleanup,
+        })
+    }
+}
+
 #[wasm_bindgen]
 pub struct NookDriveInvite {
     code: String,
@@ -253,23 +297,21 @@ impl NookVaultManager {
         &mut self,
         input: &NookEnrollmentIssueInput,
         access_token: String,
-    ) -> Result<NookDriveInvite, crate::NookRejection> {
+    ) -> Result<NookPreparedDriveInvite, crate::NookRejection> {
         let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
         let drive = DriveStorageClient::new(&credential);
         let account = drive.invite_account().await?;
         DriveInvite::check_recipient(input.drive_providers(), &account)?;
-        let previous = drive.invite_slot().await?;
         let invite = self.record_keyring_invite().await?;
         let (code, passphrase) = DriveInvite::issue(
             input.to_core(invite)?,
             &account,
             &Self::keyring_event_time()?,
         )?;
-        let cleanup = drive.publish_invite(previous, &code).await?;
-        Ok(NookDriveInvite {
+        Ok(NookPreparedDriveInvite {
             code,
             passphrase,
-            cleanup,
+            credential,
         })
     }
 
@@ -326,6 +368,40 @@ impl NookVaultManager {
             signing_seed,
             vaults,
         })
+    }
+
+    #[wasm_bindgen]
+    pub async fn bind_local_keyring_to_drive_invitation(
+        &mut self,
+        keyring_id: String,
+        keyring_label: String,
+    ) -> Result<(), crate::NookRejection> {
+        self.require_drive_invite_passkey().await?;
+        self.bind_local_keyring_to_invitation(keyring_id, keyring_label)
+            .await
+    }
+
+    #[wasm_bindgen]
+    pub async fn join_keyring_with_drive_invite(
+        &mut self,
+        code: String,
+        passphrase: String,
+        connection: &tsify::Ts<crate::NookStorageConnection>,
+        grant: &tsify::Ts<InviteGrant>,
+    ) -> Result<(), crate::NookRejection> {
+        let mut passphrase = zeroize::Zeroizing::new(passphrase);
+        self.require_drive_invite_passkey().await?;
+        if !matches!(
+            grant.decode()?,
+            InviteGrant::SharedSignIn {
+                provider: StorageMode::GoogleDrive,
+                ..
+            }
+        ) {
+            return Err(TypedBoundaryError::Input.into());
+        }
+        self.join_keyring_with_invite(code, mem::take(&mut *passphrase), connection, grant)
+            .await
     }
 
     /// The joining installation signs itself into the invited keyring with

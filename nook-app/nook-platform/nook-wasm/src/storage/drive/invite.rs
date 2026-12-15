@@ -366,6 +366,63 @@ mod tests {
         use wasm_bindgen_test::wasm_bindgen_test;
 
         #[wasm_bindgen_test]
+        async fn abandoning_a_prepared_invitation_never_replaces_the_previous_file()
+        -> anyhow::Result<()> {
+            use crate::{
+                NookEnrollmentIssueInput, NookEnrollmentProvider, NookVaultManager, TypedInput,
+                TypedOutput,
+            };
+            use nook_core::StorageConnection;
+            let mut manager = NookVaultManager::new();
+            WasmFixture::js(manager.delete_local_browser_data().await)?;
+            WasmFixture::js(manager.protect_passkey_fixture().await)?;
+            WasmFixture::js(
+                manager
+                    .connect_fresh(&StorageConnection::Local.encode()?)
+                    .await,
+            )?;
+            let _created = WasmFixture::js(manager.ensure_keyring_control_log().await)?;
+            WasmFixture::js(manager.reconcile_open_vault_with_keyring_log().await)?;
+            let owner = "owner@example.test";
+            let about = About {
+                user: Account {
+                    email_address: owner.to_owned(),
+                },
+            };
+            let stub = FetchStub::install(vec![FetchRoute::ok(
+                "GET",
+                "/about?fields=user",
+                &serde_json::to_string(&about)?,
+            )])?;
+            let providers = nook_core::AuthProvidersSnapshot {
+                providers: vec![],
+                active_vault_store_id: nook_core::ActiveVaultScope::Unselected,
+            }
+            .encode()?;
+            let snapshot =
+                WasmFixture::js(manager.keyring_control_snapshot(&providers).await)?.decode()?;
+            let input = WasmFixture::js(NookEnrollmentIssueInput::for_keyring(
+                vec![NookEnrollmentProvider::shared_provider_grant(
+                    owner.to_owned(),
+                    "private-folder".to_owned(),
+                )],
+                snapshot.keyring_id,
+                "Work".to_owned(),
+                "entry-1".to_owned(),
+                "2026-10-13T00:00:00Z".to_owned(),
+            ))?;
+            let prepared = WasmFixture::js(
+                manager
+                    .issue_drive_invite(&input, "fixture".to_owned())
+                    .await,
+            )?;
+            drop(prepared);
+            assert_eq!(stub.calls().len(), 1);
+            WasmFixture::js(manager.delete_local_browser_data().await)?;
+            Ok(())
+        }
+
+        #[wasm_bindgen_test]
         async fn publish_creates_a_new_id_before_retiring_the_old_one() -> anyhow::Result<()> {
             let about = About {
                 user: Account {
