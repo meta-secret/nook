@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRightLeft, ChevronDown, LockKeyhole } from '@lucide/svelte'
+  import { ArrowRightLeft, ChevronDown } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -7,6 +7,7 @@
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
+  import SyncIllustration from './SyncIllustration.svelte'
   import LocationDetails from './LocationDetails.svelte'
   import { SetupDetail, SyncExample, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
@@ -29,17 +30,10 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
-  // Overriding the derived example lasts only until the open detail changes.
-  let example: SyncExample | false = $derived(
-    detail === SetupDetail.Cloud && SyncExample.Cloud,
-  )
-  const offline = $derived(
-    detail === SetupDetail.HelpOffline || example === SyncExample.Offline,
-  )
+  let example = $state<SyncExample>(SyncExample.Cloud)
+  const offline = $derived(interactive && example === SyncExample.Offline)
   const expanded = $derived(
-    detail === SetupDetail.Device ||
-      detail === SetupDetail.Cloud ||
-      detail === SetupDetail.Others,
+    detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
   let trigger: HTMLButtonElement | undefined
   function closeDetails(): void {
@@ -58,7 +52,6 @@
       case SyncExample.Offline:
         return vault.t(I18N_KEYS.FirstRunGuideDetailOffline)
       case SyncExample.Cloud:
-      case false:
         break
     }
     switch (connected) {
@@ -95,7 +88,7 @@
       class="location-trigger"
       aria-expanded={detail === topic}
       aria-controls={panelId}
-      aria-label={topic === SetupDetail.Cloud ? cloudName : caption}
+      aria-label={caption}
       onclick={(event) => {
         trigger = event.currentTarget
         onDetail?.(detail === topic ? SetupDetail.Closed : topic)
@@ -118,13 +111,6 @@
     kind={PictogramKind.Device}
     label={vault.t(I18N_KEYS.FirstRunGuideEncryptedCopy)}
   />
-{/snippet}
-{#snippet cloud()}
-  {#if interactive}
-    <CloudIllustration brand={connected} />
-  {:else}
-    <VaultPictogram kind={PictogramKind.Cloud} />
-  {/if}
 {/snippet}
 {#snippet others()}
   <span
@@ -149,6 +135,14 @@
   </span>
 {/snippet}
 
+{#if interactive}
+  <SyncIllustration
+    {vault}
+    {example}
+    onExample={(choice) => (example = choice)}
+  />
+{/if}
+
 <div
   class="locations"
   class:receiving
@@ -160,8 +154,6 @@
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
-      {:else if detail === SetupDetail.Cloud && !offline}
-        <span class="transfer"><LockKeyhole size={14} /></span>
       {/if}
     </span>
   {/snippet}
@@ -173,13 +165,19 @@
     )}
   </div>
   {@render connector()}
-  <div class="location cloud">
-    {@render location(
-      SetupDetail.Cloud,
-      interactive ? cloudCaption : vault.t(I18N_KEYS.FirstRunGuideMyCloud),
-      cloud,
-    )}
-  </div>
+  {#if interactive}
+    <div class="location cloud" role="group" aria-label={cloudName}>
+      <span class="location-label">{cloudCaption}</span>
+      <span class="symbol"><CloudIllustration brand={connected} /></span>
+    </div>
+  {:else}
+    <div class="location cloud">
+      <span class="location-label"
+        >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
+      >
+      <span class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></span>
+    </div>
+  {/if}
   {#if !receiving}
     {@render connector()}
     <div class="location destination">
@@ -193,14 +191,7 @@
 </div>
 
 {#if interactive}
-  <LocationDetails
-    {vault}
-    {detail}
-    {panelId}
-    {example}
-    onExample={(choice) => (example = choice)}
-    onClose={closeDetails}
-  />
+  <LocationDetails {vault} {detail} {panelId} onClose={closeDetails} />
 {/if}
 
 <style>
@@ -225,9 +216,6 @@
     position: relative;
     box-sizing: border-box;
     padding-inline-end: 1rem;
-  }
-  :global(.cloud .location-trigger) .location-label {
-    padding-inline-start: 1rem;
   }
   .location-label :global(svg) {
     position: absolute;
@@ -390,16 +378,6 @@
   .receiving .connector:nth-child(2) {
     grid-column: 2;
     margin-inline: 4px;
-  }
-  .transfer {
-    display: none;
-  }
-  @media (min-width: 32rem) {
-    .transfer {
-      display: flex;
-      padding-inline: 6px;
-      color: var(--setup-ink);
-    }
   }
   .connector::before,
   .connector::after {

@@ -29,35 +29,15 @@
   } = $props()
   const explanationId = $props.id()
   let detail = $state<SetupDetail>(SetupDetail.Closed)
-  const expanded = $derived(
-    detail === SetupDetail.Help || detail === SetupDetail.HelpOffline,
-  )
-
-  function toggleOffline(): void {
-    switch (detail) {
-      case SetupDetail.HelpOffline:
-        detail = SetupDetail.Help
-        break
-      case SetupDetail.Help:
-        detail = SetupDetail.HelpOffline
-        break
-      case SetupDetail.Device:
-      case SetupDetail.Cloud:
-      case SetupDetail.Others:
-      case SetupDetail.Closed:
-        break
-    }
-  }
+  const expanded = $derived(detail === SetupDetail.Help)
 
   function toggleHelp(): void {
     switch (detail) {
       case SetupDetail.Help:
-      case SetupDetail.HelpOffline:
         detail = SetupDetail.Closed
         break
       case SetupDetail.Closed:
       case SetupDetail.Device:
-      case SetupDetail.Cloud:
       case SetupDetail.Others:
         detail = SetupDetail.Help
         break
@@ -127,15 +107,6 @@
           ></span
         >
       </p>
-      {#if !receiving}
-        <Button variant="text-action" onclick={toggleOffline}>
-          {#if detail === SetupDetail.HelpOffline}
-            {vault.t(I18N_KEYS.FirstRunGuideCloudDemo)}
-          {:else}
-            {vault.t(I18N_KEYS.FirstRunGuideCloudExample)}
-          {/if}
-        </Button>
-      {/if}
     </div>
   </figcaption>
   <DeviceLocations
@@ -145,11 +116,6 @@
     {detail}
     onDetail={(mode) => (detail = mode)}
   />
-  {#if detail === SetupDetail.HelpOffline}
-    <p class="text-muted-foreground text-center text-sm" role="status">
-      {vault.t(I18N_KEYS.FirstRunGuideCloudLocal)}
-    </p>
-  {/if}
 </figure>
 
 <style>

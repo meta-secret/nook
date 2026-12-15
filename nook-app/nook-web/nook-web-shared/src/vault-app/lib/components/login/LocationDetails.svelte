@@ -1,25 +1,20 @@
 <script lang="ts">
-  import { Cloud, LockKeyholeOpen, MonitorSmartphone, X } from '@lucide/svelte'
+  import { LockKeyholeOpen, MonitorSmartphone, X } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import SyncIllustration from './SyncIllustration.svelte'
   import DeviceIllustration from './DeviceIllustration.svelte'
-  import { SetupDetail, type SyncExample } from './setup-detail'
+  import { SetupDetail } from './setup-detail'
 
   let {
     vault,
     detail,
     panelId,
-    example,
-    onExample,
     onClose,
   }: {
     vault: VaultState
     detail: SetupDetail
     panelId: string
-    example: SyncExample | false
-    onExample: (choice: SyncExample) => void
     onClose: () => void
   } = $props()
 
@@ -30,11 +25,6 @@
           icon: LockKeyholeOpen,
           title: I18N_KEYS.FirstRunGuideDetailDevice,
         }
-      case SetupDetail.Cloud:
-        return {
-          icon: Cloud,
-          title: I18N_KEYS.FirstRunGuideDetailCloud,
-        }
       case SetupDetail.Others:
         return {
           icon: MonitorSmartphone,
@@ -42,7 +32,6 @@
         }
       case SetupDetail.Closed:
       case SetupDetail.Help:
-      case SetupDetail.HelpOffline:
         return false
     }
   })
@@ -63,9 +52,7 @@
       <X size={18} aria-hidden="true" />
     </Button>
     <div class="illustration">
-      {#if detail === SetupDetail.Cloud}
-        <SyncIllustration {vault} {example} {onExample} />
-      {:else if detail === SetupDetail.Device || detail === SetupDetail.Others}
+      {#if detail === SetupDetail.Device || detail === SetupDetail.Others}
         <DeviceIllustration {vault} {detail} />
       {/if}
     </div>

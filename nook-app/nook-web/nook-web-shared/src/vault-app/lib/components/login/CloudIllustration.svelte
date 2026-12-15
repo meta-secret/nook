@@ -27,9 +27,7 @@
     width: var(--cloud-size);
     display: grid;
     color: light-dark(var(--foreground), var(--primary));
-    transition:
-      transform 180ms ease,
-      opacity 280ms ease;
+    transition: opacity 280ms ease;
   }
   .art > :global(svg) {
     width: 100%;
@@ -53,15 +51,6 @@
   .divider {
     height: 65%;
     border-inline-start: 1px dotted currentColor;
-  }
-  :global(.location-trigger:is(:hover, :focus-visible, [aria-expanded='true']))
-    .art {
-    transform: scale(1.06);
-  }
-  :global(.location-trigger:is(:hover, :focus-visible, [aria-expanded='true']))
-    .marks
-    :global(.lucide-database) {
-    color: var(--setup-emphasis, #fc6701);
   }
   :global(.locations.offline) .art {
     opacity: 0;

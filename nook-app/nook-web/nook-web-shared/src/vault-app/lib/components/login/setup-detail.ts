@@ -2,16 +2,11 @@
 export enum SetupDetail {
   Closed = "closed",
   Help = "help",
-  HelpOffline = "help-offline",
   Device = "device",
-  Cloud = "cloud",
   Others = "others",
 }
 
-export type LocationTopic =
-  | SetupDetail.Device
-  | SetupDetail.Cloud
-  | SetupDetail.Others;
+export type LocationTopic = SetupDetail.Device | SetupDetail.Others;
 
 /** Examples in the illustration never alter sync settings. */
 export enum SyncExample {
