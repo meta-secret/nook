@@ -107,14 +107,24 @@ type KeyringMountSync = {
 };
 
 /** Named values required by `KeyringControlModel.issueInvite`. */
-export type KeyringInviteIssue = {
+type InviteTarget = {
   readonly guided?: {
     keyringId: string;
     mountId: string;
     current: () => boolean;
   };
   readonly input: NookEnrollmentIssueInput;
-  readonly passphrase: string;
+};
+
+export type KeyringInviteIssue = InviteTarget & { readonly passphrase: string };
+type DriveIssue = InviteTarget & {
+  readonly accessToken: string;
+  readonly current: () => boolean;
+};
+type DriveReceipt = { readonly code: string; readonly passphrase: string };
+type InviteOperation<T> = {
+  readonly guided: InviteTarget["guided"];
+  readonly issue: (manager: NookVaultManager) => Promise<T>;
 };
 
 export type KeyringMemberRename = {
@@ -514,25 +524,53 @@ export class KeyringControlModel {
    * first, so the code carries its DEK; the invite then reaches every mount
    * before the joiner looks for it there.
    */
-  async issueInvite({
+  issueInvite({
     input,
     passphrase,
     guided,
   }: KeyringInviteIssue): Promise<Result<string, VaultStorageFailure>> {
+    const operation: InviteOperation<string> = {
+      guided,
+      issue: (manager) => manager.issue_keyring_invite_code(input, passphrase),
+    };
+    return this.publishInvite(operation);
+  }
+
+  issueDriveInvite({ input, accessToken, current, guided }: DriveIssue) {
+    const operation: InviteOperation<DriveReceipt> = {
+      guided,
+      issue: async (manager) => {
+        if (!current())
+          throw new VaultStorageFailure(VaultStorageFailureKind.GenerationChanged);
+        const receipt = await manager.issue_drive_invite(input, accessToken);
+        try {
+          return { code: receipt.code, passphrase: receipt.passphrase };
+        } finally {
+          receipt.free();
+        }
+      },
+    };
+    return this.publishInvite(operation);
+  }
+
+  private async publishInvite<T>({
+    guided,
+    issue,
+  }: InviteOperation<T>): Promise<Result<T, VaultStorageFailure>> {
     if (!guided) {
       const ensured = await this.refresh();
       if (ensured.isErr()) return err(ensured.error);
       const reconciled = await this.reconcileOpenVault();
       if (reconciled.isErr()) return err(reconciled.error);
     }
-    const request: ScopedKeyringOperation<string> = {
+    const request: ScopedKeyringOperation<T> = {
       expectedKeyringId: guided ? guided.keyringId : false,
       operation: async (manager) => {
         if (guided && !guided.current())
           throw new VaultStorageFailure(
             VaultStorageFailureKind.GenerationChanged,
           );
-        return manager.issue_keyring_invite_code(input, passphrase);
+        return issue(manager);
       },
     };
     const issued = await this.withManager(request);

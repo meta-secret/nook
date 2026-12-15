@@ -44,8 +44,19 @@
     onNewInvite: () => void
   } = $props()
 
+  let showOtherWays = $state(false)
+  const showHandoff = $derived(!issued.driveAccount || showOtherWays)
+  const driveInstruction = $derived.by(() => {
+    if (!issued.driveAccount) return ''
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.AddDeviceDriveContinue,
+      replacements: { account: issued.driveAccount },
+    }
+    return vault.t(request)
+  })
   const linkStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
+    if (!showHandoff) return ''
     const request: Parameters<typeof enrollmentBrowser.buildEnrollmentLink>[0] =
       {
         code: issued.code,
@@ -54,7 +65,7 @@
     return enrollmentBrowser.buildEnrollmentLink(request)
   })
   const symbol = $derived(
-    EnrollmentQrPresentation.fits(enrollmentLink)
+    showHandoff && EnrollmentQrPresentation.fits(enrollmentLink)
       ? EnrollmentQrPresentation.inviteSymbol(enrollmentLink)
       : false,
   )
@@ -67,7 +78,7 @@
   let handoff: HTMLDivElement
 
   onMount(() => {
-    if (!scrollOnIssue) return
+    if (!scrollOnIssue || issued.driveAccount) return
     const frame = requestAnimationFrame(() => {
       const target = handoff.querySelector<HTMLElement>('.qr, .link-actions')
       if (!target) return
@@ -186,6 +197,7 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
+  {#if showHandoff}
   {#if issued.accounts.length}
     <InviteRow
       label={vault.t(I18N_KEYS.AddDeviceRecipient)}
@@ -299,16 +311,30 @@
       </div>
     </div>
   </InviteRow>
+  {/if}
   <InviteRow
-    step={linkStep + 1}
+    step={showHandoff ? linkStep + 1 : 1}
     label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
     testId="invite-row-passphrase"
-    state={InviteRowState.Ready}
+    state={showHandoff ? InviteRowState.Ready : InviteRowState.Active}
+    focusOnEntry={!showHandoff}
   >
     <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
-      {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
+      {driveInstruction || vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
     </p>
     {@render issuedPhrase()}
+    {#if issued.driveAccount}
+      <Button
+        type="button"
+        variant="setup-secondary"
+        class="min-h-11"
+        aria-expanded={showOtherWays}
+        data-testid="issued-other-ways"
+        onclick={() => (showOtherWays = !showOtherWays)}
+      >
+        {vault.t(I18N_KEYS.AddDeviceOtherWays)}
+      </Button>
+    {/if}
     <div class="invite-finish">
       {@render done()}
       <Button

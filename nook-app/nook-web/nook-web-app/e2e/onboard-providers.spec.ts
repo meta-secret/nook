@@ -75,6 +75,7 @@ test.describe('keyring onboarding provider picker', () => {
   }) => {
     await seedOauthFileSyncProvidersWhileUnlocked(page)
     await openOnboardDevicePanel(page)
+    await page.getByTestId('drive-other-ways').click()
     await expect(page.getByTestId('invite-row-recipient')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
@@ -147,6 +148,7 @@ test.describe('keyring onboarding provider picker', () => {
     await waitForLoadedSyncProviders(page, 2)
 
     await openOnboardDevicePanel(page)
+    await page.getByTestId('drive-other-ways').click()
     const settings = page.getByTestId('invite-provider-settings')
     await expect(settings).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,

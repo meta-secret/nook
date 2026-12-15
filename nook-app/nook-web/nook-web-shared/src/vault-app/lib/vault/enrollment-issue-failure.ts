@@ -1,5 +1,6 @@
 import type { Result } from "neverthrow";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
+import type { AuthorizedAccountsFailure } from "./authorized-accounts";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import type { VaultStorageFailure } from "$lib/runtime/storage-failure";
 
@@ -32,5 +33,5 @@ export class EnrollmentIssueFailure {
 
 export type EnrollmentCodeIssueResult = Result<
   string,
-  EnrollmentIssueFailure | OAuthFailure | VaultStorageFailure
+  EnrollmentIssueFailure | AuthorizedAccountsFailure | OAuthFailure | VaultStorageFailure
 >;

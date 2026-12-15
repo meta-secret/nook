@@ -48,6 +48,7 @@ device invite; the guided invite can also add the account it is about to invite.
     shareTitle,
     selectable = false,
     guided = false,
+    shareDrive = false,
     selection = $bindable(SharedJoinerSelections.NONE),
     disabled = false,
   }: {
@@ -59,6 +60,7 @@ device invite; the guided invite can also add the account it is about to invite.
     /** Pick one account with write access for a device invite. */
     selectable?: boolean
     guided?: boolean
+    shareDrive?: boolean
     /** The account a device invite names; a manage list picks none. */
     selection: SharedJoinerSelection
     disabled?: boolean
@@ -69,9 +71,54 @@ device invite; the guided invite can also add the account it is about to invite.
   let busy = $state(false)
   let actionError = $state('')
   let addingAccount = $state(false)
+  let pending = $state<AuthorizedAccount>()
+  let reviewing = $state(false)
+  const reviewEmail = $derived(reviewing ? newEmail.trim() : pending?.email)
+  const warning = $derived.by(() => {
+    if (!reviewEmail) return ''
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.AddDeviceDriveWarning,
+      replacements: { account: reviewEmail },
+    }
+    return vault.t(request)
+  })
+
+  function reviewAccount() {
+    if (!newEmail.trim() || disabled || busy || panel.kind !== PanelStateKind.Ready) return
+    if (panel.access.source !== AuthorizedAccountsSource.GoogleDrive) return
+    if (!panel.access.accountHint || panel.access.accountHint.toLowerCase() === newEmail.trim().toLowerCase()) {
+      actionError = vault.t(I18N_KEYS.AddDeviceShareHintDrive)
+      return
+    }
+    actionError = ''
+    reviewing = true
+  }
+
+  function reviewPick(account: AuthorizedAccount) {
+    if (isICloud || !shareDrive) {
+      pick(account)
+      return
+    }
+    selection = SharedJoinerSelections.NONE
+    actionError = ''
+    pending = account
+  }
+
+  function confirmShare() {
+    if (disabled || busy) return
+    if (pending) {
+      pick(pending)
+      pending = undefined
+    } else if (reviewing) {
+      reviewing = false
+      void addAccount()
+    }
+  }
   const emailInput = new FormControlFocus<HTMLInputElement>()
 
   async function openAdd(): Promise<void> {
+    selection = SharedJoinerSelections.NONE
+    pending = undefined
     addingAccount = true
     await tick()
     emailInput.focus()
@@ -79,6 +126,7 @@ device invite; the guided invite can also add the account it is about to invite.
 
   function closeAdd(): void {
     addingAccount = false
+    reviewing = false
     newEmail = ''
   }
 
@@ -88,9 +136,10 @@ device invite; the guided invite can also add the account it is about to invite.
       event.stopPropagation()
       closeAdd()
     } else if (event.key === 'Enter') {
-      // The invite form encloses this field; Enter adds the account here.
+      // The enclosing invite form must never bypass the sharing review.
       event.preventDefault()
-      if (newEmail.trim()) void addAccount()
+      if (guided) reviewAccount()
+      else if (newEmail.trim()) void addAccount()
     }
   }
   const fieldId = $props.id()
@@ -163,6 +212,8 @@ device invite; the guided invite can also add the account it is about to invite.
   }
 
   async function load() {
+    pending = undefined
+    closeAdd()
     const revision = ++loadRevision
     const target = targetKey
     const previous =
@@ -347,24 +398,26 @@ device invite; the guided invite can also add the account it is about to invite.
           {vault.t(
             isICloud
               ? I18N_KEYS.AddDeviceShareHintIcloud
-              : I18N_KEYS.AddDeviceShareHintDrive,
+              : shareDrive
+                ? I18N_KEYS.AddDeviceShareHintDrive
+                : I18N_KEYS.AddDeviceDrivePrivate,
           )}
         </p>
         {#if accounts.length}
           <div class="account-list" data-testid="authorized-accounts-list">
             {#each accounts as account (account.accessId)}
-              {@const allowed = invitable(account)}
+              {@const allowed = invitable(account) && (isICloud || shareDrive !== isSelf(account))}
               <DeviceChoiceRow
                 class={['account-row', { blocked: !allowed }]}
                 name="{fieldId}-account"
-                checked={allowed &&
-                  selection.kind === SharedJoinerSelectionKind.Selected &&
-                  selection.email === account.email}
-                disabled={!allowed || disabled}
+                checked={allowed && (pending?.email === account.email ||
+                  (selection.kind === SharedJoinerSelectionKind.Selected &&
+                    selection.email === account.email))}
+                disabled={!allowed || disabled || busy || addingAccount}
                 aria-labelledby="{fieldId}-{account.accessId}-email"
                 aria-describedby="{fieldId}-{account.accessId}-role"
                 data-testid="authorized-account-pick-{account.email}"
-                onchange={() => pick(account)}
+                onchange={() => reviewPick(account)}
               >
                 <span class="account-initial" aria-hidden="true"
                   >{account.email.charAt(0).toUpperCase()}</span
@@ -395,7 +448,7 @@ device invite; the guided invite can also add the account it is about to invite.
             <UserPlus size={16} aria-hidden="true" />
             {vault.t(I18N_KEYS.AuthorizedAccountsManageIcloud)}
           </Button>
-        {:else if !addingAccount}
+        {:else if shareDrive && !addingAccount}
           <Button
             variant="plain"
             class="add-person"
@@ -407,7 +460,7 @@ device invite; the guided invite can also add the account it is about to invite.
             {vault.t(I18N_KEYS.AddDeviceAddAccount)}
           </Button>
         {/if}
-        {#if addingAccount && !isICloud}
+        {#if addingAccount && !isICloud && !reviewing}
           <div
             class="add-account"
             role="group"
@@ -434,7 +487,7 @@ device invite; the guided invite can also add the account it is about to invite.
                 class="add-submit"
                 disabled={busy || disabled || !newEmail.trim()}
                 data-testid="authorized-account-add-btn"
-                onclick={() => void addAccount()}
+                onclick={reviewAccount}
               >
                 {#if busy}
                   <RefreshCw
@@ -461,6 +514,24 @@ device invite; the guided invite can also add the account it is about to invite.
             >
           </div>
         {/if}
+      {/if}
+      {#if reviewEmail}
+          <div class="grid gap-2 border border-border p-3" data-testid="drive-share-review">
+            <p class="break-words text-sm">{warning}</p>
+            <div class="flex flex-wrap gap-3">
+              <Button type="button" variant="setup" disabled={busy || disabled}
+                data-testid="drive-share-confirm" onclick={confirmShare}>
+                {vault.t(I18N_KEYS.AddDeviceConfirmShare)}
+              </Button>
+              <Button type="button" variant="setup-secondary" disabled={busy || disabled}
+                data-testid="drive-share-cancel" onclick={() => {
+                  pending = undefined
+                  reviewing = false
+                }}>
+                {vault.t(I18N_KEYS.CommonCancel)}
+              </Button>
+            </div>
+          </div>
       {/if}
     </fieldset>
   {:else}

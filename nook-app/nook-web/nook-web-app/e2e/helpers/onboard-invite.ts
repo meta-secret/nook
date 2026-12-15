@@ -24,6 +24,8 @@ export async function pickOnboardInviteAccount(
   page: Page,
   options?: OnboardEnrollmentOptions,
 ) {
+  const manual = page.getByTestId('drive-other-ways')
+  if (await manual.isVisible()) await manual.click()
   const panels = page
     .getByTestId('onboard-device-panel')
     .getByTestId('authorized-accounts')
@@ -55,6 +57,8 @@ async function pickAccountIn(
     : panel.locator('[data-testid^="authorized-account-pick-"]:enabled').first()
   await expect(picker).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await picker.click()
+  const confirm = panel.getByTestId('drive-share-confirm')
+  if (await confirm.isVisible()) await confirm.click()
   await expect(picker).toBeChecked()
 }
 

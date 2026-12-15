@@ -6,6 +6,7 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import type { EnrollmentCodeIssueResult } from '$lib/vault/enrollment-issue-failure'
   import {
+    KeyringEnrollmentIssue,
     enrollmentPassphraseReady,
     type EnrollmentCodeIssueRequest,
   } from '$lib/vault/password-enrollment-issue'
@@ -33,6 +34,7 @@
     RefreshCw,
   } from '@lucide/svelte'
   import { InviteRowState } from './onboard-device/invite-row-state'
+  import DriveInviteOptions from './onboard-device/DriveInviteOptions.svelte'
   import InviteRow from './onboard-device/InviteRow.svelte'
   import IssuedInvite from '$lib/components/onboard-device/IssuedInvite.svelte'
   import SentinelOnboardingGuidance from '$lib/components/onboard-device/SentinelOnboardingGuidance.svelte'
@@ -109,7 +111,7 @@
       return previous
     }
   }
-  let passphrase = $state(untrack(suggestPassphrase))
+
   const phraseEditor = new FormControlFocus<HTMLTextAreaElement>()
   let draftCopied = $state(false)
   let draftRevision = 0
@@ -154,8 +156,35 @@
     }
     return new DeviceJoinMounts(mountRequest).compatible
   })
+  const driveMounts = $derived(compatibleMounts.filter(({ provider }) =>
+    provider.type === 'oauth-file' && provider.preset === 'google-drive',
+  ))
+  let sharing = $state<boolean>()
+  let passphrase = $state(untrack(() => driveMounts.length ? '' : suggestPassphrase()))
+
+  function chooseLink(share: boolean) {
+    sharing = share
+    passphrase = suggestPassphrase()
+    localError = ''
+  }
+
+  async function issueDrive(providerId: string) {
+    if (isGenerating || isBusy) return
+    onClearCode()
+    localError = ''
+    isGenerating = true
+    requestedHere = true
+    try {
+      const result = await new KeyringEnrollmentIssue(vault).issueDriveInvite(providerId)
+      if (result.isErr()) localError = vault.t(result.error.translationKey)
+    } finally {
+      isGenerating = false
+    }
+  }
+
+  const availableMounts = $derived(sharing ? driveMounts : compatibleMounts)
   const invitedMounts = $derived(
-    compatibleMounts.filter((provider) => !excludedIds.includes(provider.id)),
+    availableMounts.filter((provider) => !excludedIds.includes(provider.id)),
   )
   const isSentinelVault = $derived(
     vault.vaultArchitecture.vault_type === VaultType.Sentinel,
@@ -309,7 +338,10 @@
     requestedHere = false
     resetCopy()
     editingPhrase = false
-    passphrase = suggestPassphrase()
+    generationFailed = false
+    if (driveMounts.length) excludedIds = []
+    sharing = undefined
+    passphrase = driveMounts.length ? '' : suggestPassphrase()
     joiners = {}
     settingsOpen = false
     localError = ''
@@ -477,6 +509,22 @@
       onNewInvite={newInvite}
     />
   {:else}
+    {#if driveMounts.length && sharing === undefined}
+      <DriveInviteOptions
+        {vault}
+        {driveMounts}
+        {chooseLink}
+        {issueDrive}
+        {localError}
+        disabled={isBusy || isGenerating}
+        {isGenerating}
+      />
+    {:else}
+    {#if driveMounts.length}
+      <Button variant="setup-secondary" disabled={isBusy || isGenerating} onclick={newInvite}>
+        {vault.t(I18N_KEYS.CommonCancel)}
+      </Button>
+    {/if}
     <form
       class="grid grid-cols-[minmax(0,1fr)]"
       onsubmit={(event) => {
@@ -520,7 +568,7 @@
               class="grid grid-cols-[minmax(0,1fr)] gap-1.5"
               data-testid="onboard-provider-list"
             >
-              {#each compatibleMounts as provider (provider.id)}
+              {#each availableMounts as provider (provider.id)}
                 {@const ticked = !excludedIds.includes(provider.id)}
                 {@const shape = InviteProviderChoices.shapeOf(provider)}
                 <li
@@ -602,6 +650,7 @@
                     shareTitle={providerLabel(provider)}
                     guided
                     selectable
+                    shareDrive={sharing === true}
                     bind:selection={
                       () => joinerOf(provider.id),
                       (picked: SharedJoinerSelection) => {
@@ -790,6 +839,7 @@
         />
       </ol>
     </form>
+    {/if}
   {/each}
 
   {#if isSentinelVault}
