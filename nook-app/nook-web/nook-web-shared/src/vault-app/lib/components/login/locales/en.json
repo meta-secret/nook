@@ -21,7 +21,8 @@
     "another_provider": "Another provider that keeps this keyring and its vaults."
   },
   "login": {
-    "email_invite_sign_in_hint": "Sign in to Google Drive with the account that received the invitation.",
+    "email_invite_sign_in_hint": "Sign in to Google Drive with the same account you use on your other device.",
+    "email_invite_passkey_required": "This invitation requires a passkey. Open Nook in a new browser profile to set one up.",
     "email_invite_missing": "No pending invitation for this Google account.",
     "email_invite_lookup_failed": "Couldn’t check for invitations. Try again.",
     "email_invite_cleanup_failed": "Device joined. The invitation could not be removed from Drive.",

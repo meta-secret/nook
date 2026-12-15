@@ -1869,6 +1869,7 @@ export const I18N_KEYS = {
   LoginEmailInviteHint: 'login.email_invite_hint',
   LoginEmailInviteLookupFailed: 'login.email_invite_lookup_failed',
   LoginEmailInviteMissing: 'login.email_invite_missing',
+  LoginEmailInvitePasskeyRequired: 'login.email_invite_passkey_required',
   LoginEmailInvitePassphrase: 'login.email_invite_passphrase',
   LoginEmailInviteSignInHint: 'login.email_invite_sign_in_hint',
   LoginEmailInviteSubmit: 'login.email_invite_submit',
