@@ -336,12 +336,6 @@ pub struct NookDecryptedEnrollmentPayload {
 
 #[wasm_bindgen]
 impl NookDecryptedEnrollmentPayload {
-    /// Restrict a discovered handoff before selecting a credential for joining.
-    #[wasm_bindgen]
-    pub fn validate_drive_invite(&self) -> Result<(), crate::NookRejection> {
-        Ok(nook_core::DriveInvite::check_grant(&self.providers)?)
-    }
-
     pub(crate) fn from_core(payload: nook_core::DecryptedEnrollmentPayload) -> Self {
         Self {
             providers: payload.providers,

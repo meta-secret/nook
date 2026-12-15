@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn earlier_ten_word_drive_codes_still_use_one_hyphenated_key() -> anyhow::Result<()> {
         let mut input = DriveInvite::input()?;
-        input.issued_at = ISSUED.to_owned();
+        ISSUED.clone_into(&mut input.issued_at);
         let account = AuthorizedAccountEmail::parse(OWNER)?;
         input.entry_id = DriveInvite::entry_id(&account, ISSUED).into_inner();
         let original = "one-two-three-four-five-six-seven-eight-nine-ten";
