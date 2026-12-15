@@ -124,6 +124,13 @@
     }
   }
 
+  function updateDriveWordsPresence(event: Event): void {
+    const field = event.currentTarget
+    if (field instanceof HTMLInputElement) {
+      hasDriveWords = Boolean(field.value.trim())
+    }
+  }
+
   function clearDriveWords(): void {
     const field = phraseInput.ref
     if (invitation && field) field.value = ''
@@ -433,7 +440,7 @@
                 {@attach clearOnDetach}
                 readonly={opening}
                 aria-describedby="drive-words-hint"
-                oninput={(event) => (hasDriveWords = Boolean(event.currentTarget.value.trim()))}
+                oninput={updateDriveWordsPresence}
                 autocomplete="one-time-code"
                 autocapitalize="none"
                 autocorrect="off"

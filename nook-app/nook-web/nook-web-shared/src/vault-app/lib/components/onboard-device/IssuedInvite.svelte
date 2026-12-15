@@ -342,7 +342,7 @@
         <ol
           bind:this={phrase}
           class="nk-words drive-words"
-          oncopy={(event) => copySelectedPhrase(event, issued.passphrase)}
+          oncopy={copySelectedPhrase(issued.passphrase)}
           aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
           data-testid="onboard-passphrase-display"
         >
