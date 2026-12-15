@@ -5,6 +5,7 @@
   import { onMount, tick, type Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
+  import { copySelectedPhrase } from './copy-selected-phrase'
   import DriveInviteIdentity from './DriveInviteIdentity.svelte'
   import InviteRow from './InviteRow.svelte'
   import {
@@ -341,6 +342,7 @@
         <ol
           bind:this={phrase}
           class="nk-words drive-words"
+          oncopy={(event) => copySelectedPhrase(event, issued.passphrase)}
           aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
           data-testid="onboard-passphrase-display"
         >
