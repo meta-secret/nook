@@ -217,6 +217,25 @@ test('only animates a visible welcome diagram with cloud enabled', async () => {
   }
 })
 
+test('a registration completed in another session cannot start setup', async () => {
+  const { vault, view, onCreate } = welcome(enLocale)
+  const create = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
+    .mockImplementation(async () => {
+      await tick()
+      vault.sessionEpoch += 1
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      return DeviceProtectionActionOutcome.Ready
+    })
+  await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
+  await waitFor(() =>
+    expect(create).toHaveResolvedWith(DeviceProtectionActionOutcome.Ready),
+  )
+  expect(vault.deviceProtectionReady).toBe(true)
+  expect(vault.firstRun).toBe(FirstRunStage.Off)
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
 test('cancelling registration stays on welcome until another explicit action', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
