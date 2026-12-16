@@ -4,7 +4,7 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  openFirstRunProtection,
+  openWelcomeOptions,
   openStoreId,
   openVaultPage,
   openVaultPanelAndUnlock,
@@ -22,7 +22,7 @@ test.describe('local word PIN', () => {
     await Effect.runPromise(
       Effect.tryPromise(async () => {
         await page.goto('/app/')
-        await openFirstRunProtection(page)
+        await openWelcomeOptions(page)
         const words = page.getByTestId('device-protection-word-pin-words')
         await expect(words).toHaveCount(0)
         await page.getByTestId('device-protection-word-pin-choice').click()
@@ -34,9 +34,7 @@ test.describe('local word PIN', () => {
         const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
         await measureWordPin(page, WordPinAction.WebSetup, async () => {
           await page.getByTestId('device-protection-word-pin-confirm').click()
-          await expect(page.getByTestId('first-run-protect-step')).toBeHidden(
-            wait,
-          )
+          await expect(page.getByTestId('first-vault-start')).toBeHidden(wait)
         })
         await expectFirstVaultOpen(page)
         const originalStoreId = await openStoreId(page)

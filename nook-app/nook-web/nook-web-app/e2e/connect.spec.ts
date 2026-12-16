@@ -103,9 +103,12 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('get-started-path-join')).toHaveCount(0)
     await expect(page.getByTestId('replication-mode-select')).toHaveCount(0)
 
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeEnabled()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     const previous = page.getByTestId('welcome-returning')
+    await expect(previous).toBeHidden()
+    await page.getByTestId('welcome-more-options').press('Enter')
+    await expect(previous).toBeVisible()
     await previous.focus()
     await previous.press('Enter')
     const returning = page.getByTestId('returning-vault-routes')
@@ -122,9 +125,7 @@ test.describe('vault connect flow', () => {
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription('')
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toHaveCount(
-      0,
-    )
+    await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
     const progress = page.getByTestId('receiver-steps')
     await expect(progress).toHaveAttribute('start', '4')
     await expect(progress.getByRole('listitem')).toHaveCount(2)
@@ -189,7 +190,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
     await openReturningVaultRoutes(page)
     await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
     await expect
