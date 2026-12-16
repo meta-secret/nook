@@ -976,7 +976,13 @@ test.describe('vault architecture modes', () => {
       page,
     }) => {
       await continueToPathChooser(page)
-      await expect(page.getByTestId('first-vault-start')).toBeVisible()
+      const start = page.getByTestId('first-vault-start')
+      const copy = enLocale.first_run
+      await expect(start.getByText(copy.first_device_path)).toBeVisible()
+      await expect(start.getByText(copy.second_device_prompt)).toBeVisible()
+      expect(
+        await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true)
       await expect(page.getByTestId('mode-group-vault')).toHaveCount(0)
       await expect(page.getByTestId('mode-group-onboarding')).toHaveCount(0)
       await expect(

@@ -108,7 +108,7 @@
     <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
     <div class="paths" data-testid="setup-actions">
       <Button
-        variant="plain"
+        variant="setup"
         id="first-run-create-keyring-btn"
         data-testid="first-run-create-keyring-btn"
         aria-labelledby="create-vault-label"
@@ -116,16 +116,16 @@
         disabled={isBusy}
         onclick={() => void create()}
       >
-        <strong id="create-vault-label"
-          >{vault.t(I18N_KEYS.FirstRunCreate)}</strong
-        >
+        <strong id="create-vault-label">
+          {vault.t(I18N_KEYS.FirstRunCreate)}
+          <ArrowRight size={18} aria-hidden="true" />
+        </strong>
         <span id="create-vault-hint"
           >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
         >
-        <ArrowRight size={18} aria-hidden="true" />
       </Button>
       <Button
-        variant="plain"
+        variant="setup-secondary"
         id="welcome-returning"
         data-testid="welcome-returning"
         aria-labelledby="open-vault-label"
@@ -139,7 +139,6 @@
         <span id="open-vault-hint"
           >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
         >
-        <ArrowRight size={18} aria-hidden="true" />
       </Button>
     </div>
   </section>
@@ -153,52 +152,36 @@
   }
   .paths {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
-    width: min(100%, var(--setup-max-width));
-    margin: var(--setup-row-gap) auto 0;
+    margin-top: var(--setup-row-gap);
   }
   .paths :global(button) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-content: center;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 0.25rem 0.5rem;
-    min-height: 44px;
-    padding: 1rem;
-    border: 1px solid var(--input);
-    background: var(--setup-action);
-    color: var(--setup-ink);
-    text-align: start;
-    line-height: 1.35;
+    gap: 0.25rem;
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
   }
-  .paths strong {
+  #create-vault-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     font-size: 1rem;
     font-weight: 600;
   }
+  #open-vault-label {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    font-weight: 500;
+  }
   .paths span {
-    grid-column: 1;
-    color: var(--setup-quiet);
     font-size: 0.8125rem;
-  }
-  .paths :global(svg) {
-    grid-area: 1 / 2 / span 2;
-  }
-  .paths :global(button:hover) {
-    border-color: var(--setup-ink);
-  }
-  .paths :global(button:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+    font-weight: 400;
   }
   .paths :global(button:disabled) {
     opacity: 0.55;
-  }
-  @media (max-width: 540px) {
-    .paths {
-      grid-template-columns: 1fr;
-      gap: 0.5rem;
-    }
   }
 </style>
