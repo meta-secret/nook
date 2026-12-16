@@ -10,7 +10,7 @@ import {
   addSecret,
   beginAddSyncProvider,
   expectKeyringMembers,
-  expectWelcomeButtonFits,
+  expectButtonFits,
   attachNookLogsForTest,
   assertVaultReady,
   openVaultAfterKeyringJoin,
@@ -980,11 +980,12 @@ test.describe('vault architecture modes', () => {
       const copy = enLocale.first_run
       await expect(start.getByText(copy.first_device_path)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
-      const labels = [copy.create_passkey, enLocale.settings.more_options]
-      for (const name of labels) {
-        const button = form.getByRole('button', { name, exact: true })
-        await expectWelcomeButtonFits(button, name)
-      }
+      const create = form.getByTestId('device-protection-setup-btn')
+      const toggle = form.getByTestId('device-protection-options-toggle')
+      const more = form.getByTestId('welcome-more-options')
+      await expectButtonFits(create, copy.create_passkey)
+      await expectButtonFits(toggle, enLocale.device_protection.options, '')
+      await expectButtonFits(more, enLocale.settings.more_options)
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

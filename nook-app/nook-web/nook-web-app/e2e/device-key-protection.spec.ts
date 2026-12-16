@@ -278,24 +278,28 @@ test.describe('passkey device-key protection', () => {
     await expect(existing).toBeHidden()
     await create.focus()
     await page.keyboard.press('Tab')
+    await expect(options).toBeFocused()
+    await expect(options).toHaveAccessibleName(
+      enLocale.device_protection.options,
+    )
+    await page.keyboard.press('Tab')
     await expect(more).toBeFocused()
     await more.press('Enter')
     for (const control of [
       dock.getByTestId('welcome-returning'),
       existing,
       dock.getByTestId('device-protection-word-pin-choice'),
-      options,
     ]) {
       await page.keyboard.press('Tab')
       await expect(control).toBeFocused()
     }
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await options.press('Enter')
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
     await expect(dock.getByRole('radio', { checked: true })).toBeVisible()
     await options.press('Enter')
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
-    await more.press('Enter')
-    await expect(more).toBeFocused()
+    await expect(options).toBeFocused()
     await expect(existing).toBeHidden()
     await expect(create).toBeEnabled()
     await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
@@ -633,7 +637,7 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
 
-    await openWelcomeOptions(page)
+    await openFirstRunProtection(page)
     await page.getByTestId('device-protection-options-toggle').click()
     await page.getByTestId('device-protection-label-input').fill('Work laptop')
     await page.getByTestId('device-protection-setup-btn').click()
@@ -667,7 +671,7 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
 
-    await openWelcomeOptions(page)
+    await openFirstRunProtection(page)
     await page.getByTestId('device-protection-options-toggle').click()
     const highSecurity = page.getByRole('radio', { name: /^High security\b/ })
     await highSecurity.check()

@@ -95,14 +95,16 @@ columns. The pointer and action-divider highlight sit at the center of the curre
 The welcome screen includes device protection even when setup opens from
 the extension. Keep the diagram and utilities visible. Below the diagram,
 explain that a passkey unlocks the vault in this browser. The compact
-**Create a passkey** button has a fingerprint icon. Only activating it starts
-browser registration, without an intermediate screen. Opening the screen
-never prompts for a passkey. Cancellation leaves the choices available
-without assuming a passkey is missing or starting another prompt.
+primary control is a split button. Only the **Create a passkey** segment
+with the fingerprint icon starts browser registration directly. The attached
+**Passkey options** chevron at the trailing edge opens settings without
+starting registration. Opening the welcome screen never prompts for a
+passkey. Cancellation leaves the choices available without assuming a
+passkey is missing or starting another prompt.
 
-- One bordered **More options** panel expands below the button. It offers
-  **Already use Nook?**, authentication with an existing passkey, word PIN
-  setup and passkey settings where supported.
+- **More options** expands a bordered panel below the buttons. It offers
+  **Already use Nook?**, authentication with an existing passkey and word
+  PIN setup where supported.
 - **Already use Nook?** opens the invitation and recovery choices at 04.
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
