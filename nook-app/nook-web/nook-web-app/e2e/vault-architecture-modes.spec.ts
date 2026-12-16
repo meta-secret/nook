@@ -10,6 +10,7 @@ import {
   addSecret,
   beginAddSyncProvider,
   expectKeyringMembers,
+  expectWelcomeButtonFits,
   attachNookLogsForTest,
   assertVaultReady,
   openVaultAfterKeyringJoin,
@@ -979,7 +980,10 @@ test.describe('vault architecture modes', () => {
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
       await expect(start.getByText(copy.first_device_path)).toBeVisible()
-      await expect(start.getByText(copy.second_device_prompt)).toBeVisible()
+      for (const name of [copy.create, copy.already_use_nook]) {
+        const button = start.getByRole('button', { name, exact: true })
+        await expectWelcomeButtonFits(button, name)
+      }
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

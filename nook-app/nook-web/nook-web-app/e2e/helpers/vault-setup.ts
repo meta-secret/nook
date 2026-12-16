@@ -498,3 +498,20 @@ export async function syncMockPasskey(
   }, handle)
   await receiver.reload()
 }
+
+export async function expectWelcomeButtonFits(button: Locator, name: string) {
+  await expect(button).toBeVisible()
+  const bounds = await button.boundingBox()
+  if (!bounds) throw new Error(`Missing button bounds for ${name}`)
+  // The cut corner extends outside the border. Measure just the label and icon.
+  const label = button.getByText(name, { exact: true })
+  for (const part of [label, button.locator('svg')]) {
+    await expect(part).toBeVisible()
+    const box = await part.boundingBox()
+    if (!box) throw new Error(`Missing content bounds for ${name}`)
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+    expect(box.y).toBeGreaterThanOrEqual(bounds.y)
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height)
+  }
+}
