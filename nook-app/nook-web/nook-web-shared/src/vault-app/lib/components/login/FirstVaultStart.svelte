@@ -5,7 +5,7 @@
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowRight } from '@lucide/svelte'
+  import { ArrowRight, ChevronRight } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -106,9 +106,13 @@
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
     <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
-    <div class="paths" data-testid="setup-actions">
+    <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
+      {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
+    </p>
+    <span hidden id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
+    <div class="mt-3 flex flex-wrap justify-center gap-3" data-testid="setup-actions">
       <Button
-        variant="setup"
+        class="h-auto min-h-11 max-w-full whitespace-normal"
         id="first-run-create-keyring-btn"
         data-testid="first-run-create-keyring-btn"
         aria-labelledby="create-vault-label"
@@ -116,16 +120,12 @@
         disabled={isBusy}
         onclick={() => void create()}
       >
-        <strong id="create-vault-label">
-          {vault.t(I18N_KEYS.FirstRunCreate)}
-          <ArrowRight size={18} aria-hidden="true" />
-        </strong>
-        <span id="create-vault-hint"
-          >{vault.t(I18N_KEYS.FirstRunFirstDevicePath)}</span
-        >
+        <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
+        <ArrowRight aria-hidden="true" />
       </Button>
       <Button
-        variant="setup-secondary"
+        variant="outline"
+        class="h-auto min-h-11 max-w-full whitespace-normal"
         id="welcome-returning"
         data-testid="welcome-returning"
         aria-labelledby="open-vault-label"
@@ -133,12 +133,8 @@
         disabled={isBusy}
         onclick={showReturning}
       >
-        <strong id="open-vault-label"
-          >{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</strong
-        >
-        <span id="open-vault-hint"
-          >{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span
-        >
+        <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</span>
+        <ChevronRight aria-hidden="true" />
       </Button>
     </div>
   </section>
@@ -149,39 +145,5 @@
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-bottom: 2rem;
-  }
-  .paths {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
-    margin-top: var(--setup-row-gap);
-  }
-  .paths :global(button) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
-    text-align: center;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-  }
-  #create-vault-label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  #open-vault-label {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-    font-weight: 500;
-  }
-  .paths span {
-    font-size: 0.8125rem;
-    font-weight: 400;
-  }
-  .paths :global(button:disabled) {
-    opacity: 0.55;
   }
 </style>
