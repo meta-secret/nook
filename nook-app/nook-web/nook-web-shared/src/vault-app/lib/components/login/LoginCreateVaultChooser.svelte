@@ -47,6 +47,8 @@
     isVerifying,
     isInitializing,
     returning = $bindable(false),
+    welcomeExpanded = $bindable(false),
+    onLockScreen,
     onCreateDeviceVault,
     onConnectStorage,
     onUseEnrollmentCode,
@@ -116,7 +118,7 @@
   });
 
   const isBusy = $derived(isVerifying || isInitializing);
-  /** Simple and unified apps start with one name field; Sentinel keeps its ceremony. */
+  /** Simple and unified apps start on the welcome screen; Sentinel keeps its ceremony. */
   const quickStart = $derived(
     appKind !== VaultApplication.Sentinel &&
       !sentinelInvitationRequest.trim() &&
@@ -426,6 +428,8 @@
       <FirstVaultStart
         {...utilities ? { utilities } : {}}
         bind:returning
+        bind:expanded={welcomeExpanded}
+        {...onLockScreen ? { onLockScreen } : {}}
         {vault}
         {isBusy}
         {isVerifying}

@@ -2,6 +2,9 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
+  import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
+  import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
+  import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -28,7 +31,9 @@
     isBusy,
     isVerifying,
     returning = $bindable(false),
+    expanded = $bindable(false),
     onCreate,
+    onLockScreen,
     onConnectStorage,
     onUseEnrollmentCode,
   }: {
@@ -37,6 +42,8 @@
     isBusy: boolean
     isVerifying: boolean
     returning?: boolean
+    expanded?: boolean
+    onLockScreen?: (visible: boolean) => void
     onCreate: (label: string) => void | Promise<void>
     onConnectStorage: () => void
     /** Present when this app can join a keyring with an enrollment code. */
@@ -46,12 +53,19 @@
   /** Joining a keyring this person already has replaces the screen. */
   let joining = $state(false)
 
+  // The gate owns the inline alert while these controls are mounted.
+  function showProtection(): () => void {
+    onLockScreen?.(true)
+    return () => onLockScreen?.(false)
+  }
+
   async function showReturning(): Promise<void> {
     returning = true
     await focusAfterRender('returning-user-heading')
   }
 
   async function returnToWelcome(): Promise<void> {
+    expanded = true
     returning = false
     await focusAfterRender('welcome-returning')
   }
@@ -66,10 +80,7 @@
     await focusAfterRender('welcome-invite-route')
   }
 
-  /** The passkey comes next; the keyring's name is asked only when setup
-   * creates a new one. */
-  async function create(): Promise<void> {
-    if (isBusy) return
+  function enterSetup(): void {
     const entry = new WorkspacePath(window.location.pathname).route
     if (
       entry.kind === WorkspaceRouteLookupKind.Workspace &&
@@ -79,6 +90,26 @@
       vault.openSection(WorkspaceSection.Setup)
     }
     vault.firstRunExtension = FirstRunExtensionStage.Offered
+  }
+
+  // Stay on welcome until a user-initiated ceremony succeeds. A dismissed
+  // picker leaves no queued creation for a later unlock to complete.
+  let protectionEpoch: number
+  function finishProtection(): void {
+    if (
+      vault.sessionEpoch !== protectionEpoch ||
+      !vault.deviceProtectionReady ||
+      vault.enrollmentFromUrlPending ||
+      vault.firstRun !== FirstRunStage.Off
+    ) return
+    enterSetup()
+    vault.firstRun = FirstRunStage.Protect
+    void onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
+  }
+
+  async function resume(): Promise<void> {
+    if (isBusy) return
+    enterSetup()
     if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
       vault.firstRun = FirstRunStage.Storage
       return
@@ -106,37 +137,53 @@
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start">
     <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
-    <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
-      {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
-    </p>
-    <span hidden id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
-    <div class="mt-3 flex flex-wrap justify-center gap-3" data-testid="setup-actions">
-      <Button
-        class="h-auto min-h-11 max-w-full whitespace-normal"
-        id="first-run-create-keyring-btn"
-        data-testid="first-run-create-keyring-btn"
-        aria-labelledby="create-vault-label"
-        aria-describedby="create-vault-hint"
-        disabled={isBusy}
-        onclick={() => void create()}
-      >
-        <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
-        <ArrowRight aria-hidden="true" />
-      </Button>
-      <Button
-        variant="outline"
-        class="h-auto min-h-11 max-w-full whitespace-normal"
-        id="welcome-returning"
-        data-testid="welcome-returning"
-        aria-labelledby="open-vault-label"
-        aria-describedby="open-vault-hint"
-        disabled={isBusy}
-        onclick={showReturning}
-      >
-        <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</span>
-        <ChevronRight aria-hidden="true" />
-      </Button>
-    </div>
+    {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
+      <div data-testid="setup-actions" {@attach showProtection}>
+        <DeviceProtectionGate
+          {vault}
+          frame={DeviceProtectionGateFrame.FirstRun}
+          creationOnly={false}
+          initializeSession={true}
+          recoveryAppId={vault.deviceId}
+          onBeforeProtectionAction={() => { protectionEpoch = vault.sessionEpoch }}
+          onProtectionReady={finishProtection}
+          onWelcomeReturning={showReturning}
+          bind:expanded
+        />
+      </div>
+    {:else}
+      <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
+        {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
+      </p>
+      <span hidden id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
+      <div class="mt-3 flex flex-wrap justify-center gap-3" data-testid="setup-actions">
+        <Button
+          class="h-auto min-h-11 max-w-full whitespace-normal"
+          id="first-run-create-keyring-btn"
+          data-testid="first-run-create-keyring-btn"
+          aria-labelledby="create-vault-label"
+          aria-describedby="create-vault-hint"
+          disabled={isBusy}
+          onclick={() => void resume()}
+        >
+          <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
+          <ArrowRight aria-hidden="true" />
+        </Button>
+        <Button
+          variant="outline"
+          class="h-auto min-h-11 max-w-full whitespace-normal"
+          id="welcome-returning"
+          data-testid="welcome-returning"
+          aria-labelledby="open-vault-label"
+          aria-describedby="open-vault-hint"
+          disabled={isBusy}
+          onclick={showReturning}
+        >
+          <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</span>
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+    {/if}
   </section>
 {/if}
 
