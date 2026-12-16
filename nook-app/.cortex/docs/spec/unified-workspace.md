@@ -91,9 +91,13 @@ and the destination **My other devices**. Locked portrait pictograms represent
 encrypted copies. Three dots lead from the first destination device to a muted
 additional device to show that more devices can join. The three sender pictograms, captions and numbered steps share three equal
 columns. The pointer and action-divider highlight sit at the center of the current column.
-The welcome screen shows the shared device diagram above two equally prominent
-actions. **Set up Nook** starts at 01. **Connect another device** opens
-the invite and recovery choices at 04. Each path shows its own progress.
+
+Below the diagram, **Set up Nook** is the only primary action. Its hint
+explains that a passkey unlocks the vault in this browser. Setup starts at
+01. If device protection is ready for a provisional keyring, setup resumes
+at **Choose storage**. The secondary action **Already use Nook?** stays
+visible with a hint about invitations and recovery. It opens those choices
+directly at 04. Each path shows its own progress.
 
 1. **Set up my device.** Authenticate with an existing Nook passkey or
    create one. The progress indicator moves from **Protect device** to
