@@ -92,18 +92,24 @@ encrypted copies. Three dots lead from the first destination device to a muted
 additional device to show that more devices can join. The three sender pictograms, captions and numbered steps share three equal
 columns. The pointer and action-divider highlight sit at the center of the current column.
 
-Below the diagram, a short explanation tells users that a passkey unlocks
-the vault in this browser. Two compact buttons sit centered beneath it,
-side by side when they fit and stacked otherwise. The filled **Set up Nook**
-button starts setup at 01. If device protection is ready for a provisional
-keyring, setup resumes at **Choose storage**. The outlined **Already use
-Nook?** button opens the invitation and recovery choices directly at 04.
-Only its accessible description includes the invitation and recovery hint.
-Each path shows its own progress.
+The welcome screen includes device protection even when setup opens from
+the extension. Keep the diagram and utilities visible. Below the diagram,
+explain that a passkey unlocks the vault in this browser. The compact
+**Create a passkey** button has a fingerprint icon. Only activating it starts
+browser registration, without an intermediate screen. Opening the screen
+never prompts for a passkey. Cancellation leaves the choices available
+without assuming a passkey is missing or starting another prompt.
 
-1. **Set up my device.** Authenticate with an existing Nook passkey or
-   create one. The progress indicator moves from **Protect device** to
-   **Choose storage**. The device key is ready. No vault or keyring has
+- One bordered **More options** panel expands below the button. It offers
+  **Already use Nook?**, authentication with an existing passkey, word PIN
+  setup and passkey settings where supported.
+- **Already use Nook?** opens the invitation and recovery choices at 04.
+- Keep any selected provider or cloud context. If device protection is
+  ready for a provisional keyring, resume at **Choose storage**.
+
+1. **Set up my device.** After device protection succeeds, the progress
+   indicator moves from **Protect device** to **Choose storage**.
+   The device key is ready. No vault or keyring has
    been created yet.
    - **Set up cloud sync** continues to 02 without asking for a vault name.
    - **Use this device only** asks for a vault name. Keep **citadel** or
@@ -190,7 +196,8 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-**Back** returns to first-time setup and restores focus to its entry link.
+**Back** from these choices returns to the expanded **More options** panel
+and restores focus to **Already use Nook?**.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
@@ -253,12 +260,8 @@ Passkey step: a short title, one line that each keyring has its own
 passkey, the diagram Your passkey → *keyring* → Your vaults, and Create
 new passkey.
 
-On a fresh device, **Protect your vault** shows **Authenticate** first for people
-who already have a Nook passkey. The full-width **Create passkey** disclosure below it opens the device
-protection mode and credential name. **Authenticate** stays available while the
-form is open. Submitting the outlined creation action starts browser registration.
-Closing the disclosure returns focus to its label. The receiving device opens
-its own enrollment form and can cancel back to its passkey choices.
+The receiving device opens its own enrollment form. Cancelling returns
+to its passkey choices.
 
 ## Vault page
 

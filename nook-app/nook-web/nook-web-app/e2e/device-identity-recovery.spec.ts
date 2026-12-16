@@ -4,7 +4,8 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  startFirstRun,
+  openFirstRunProtection,
+  openWelcomeOptions,
   waitForVaultAppMount,
 } from './helpers'
 
@@ -34,9 +35,7 @@ async function createProtectedVault(page: Page): Promise<void> {
       `Protected vault setup failed: ${await vaultError.innerText()}`,
     )
   }
-  await startFirstRun(page)
-  const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) await createChoice.click()
+  await openFirstRunProtection(page)
   await page.getByTestId('device-protection-setup-btn').click()
   await expectFirstVaultOpen(page, 'Recovery test vault')
 }
@@ -348,8 +347,8 @@ nativeTest.describe('native device passkey ceremonies', () => {
 
   async function openProtection(page: Page, url: URL) {
     await page.goto(url.href)
-    await startFirstRun(page)
-    await expect(page.getByTestId('first-run-protect-step')).toBeVisible()
+    await openFirstRunProtection(page)
+    await openWelcomeOptions(page)
   }
 
   nativeTest(

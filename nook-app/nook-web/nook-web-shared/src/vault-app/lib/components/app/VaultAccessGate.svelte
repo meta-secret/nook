@@ -175,7 +175,11 @@
     vault.dismissError()
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
-    void focusAfterRender('first-run-create-keyring-btn')
+    void focusAfterRender(
+      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing
+        ? 'device-protection-setup-btn'
+        : 'first-run-create-keyring-btn',
+    )
   }
 
   /** The first vault stays here until its name and local catalog are saved,
