@@ -50,7 +50,9 @@ test.each([enLocale, ruLocale])(
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const form = within(view.getByTestId('device-protection-enrollment-form'))
-    const more = form.getByRole('button', { name: locale.settings.more_options })
+    const more = form.getByRole('button', {
+      name: locale.settings.more_options,
+    })
     expect(more.getAttribute('aria-expanded')).toBe('false')
     expect(form.getAllByRole('button')).toEqual([register, more])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
@@ -247,7 +249,9 @@ test('cancelling registration stays on welcome until another explicit action', a
   expect(vault.firstRun).toBe(FirstRunStage.Off)
   await fireEvent.click(view.getByTestId('welcome-more-options'))
   expect(
-    view.getByRole('button', { name: enLocale.device_protection.word_pin_choice }),
+    view.getByRole('button', {
+      name: enLocale.device_protection.word_pin_choice,
+    }),
   ).toBeTruthy()
   const settings = view.getByTestId('device-protection-options-toggle')
   expect(settings.getAttribute('aria-expanded')).toBe('false')
@@ -284,7 +288,10 @@ test('an interrupted existing passkey request never starts registration', async 
     'setupDeviceProtection',
   )
   const use = vi
-    .spyOn(DeviceProtectionActions.prototype, 'recoverDeviceProtectionWithPasskey')
+    .spyOn(
+      DeviceProtectionActions.prototype,
+      'recoverDeviceProtectionWithPasskey',
+    )
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const { view, onCreate } = welcome(enLocale)
   await fireEvent.click(view.getByTestId('welcome-more-options'))
