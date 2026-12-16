@@ -27,8 +27,8 @@
       },
       "create": {
         "title": "Set up your first vault",
-        "intro": "In Simple Vault, choose Set up Nook. If you received an invitation, open its link instead.",
-        "step1": "Use an existing Nook passkey or choose Create passkey. Then select Set up cloud sync.",
+        "intro": "In Simple Vault, choose Create a passkey. If you received an invitation, open its link instead.",
+        "step1": "If you already have a Nook passkey, choose More options → Use existing passkey. Once your device is ready, select Set up cloud sync.",
         "step2": "Choose Google Drive, iCloud, GitHub or S3. Check the keyrings Nook finds. If yours is listed and accessible, select Use this keyring.",
         "step3": "To start fresh, select Create new keyring, name the vault and choose Create vault & sync. You can skip the invitation at step 03.",
         "tip": "For local use, choose Use this device only and name the vault. Clearing browser data can erase your only copy."
