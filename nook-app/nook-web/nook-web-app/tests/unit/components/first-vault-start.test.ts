@@ -50,11 +50,15 @@ test.each([enLocale, ruLocale])(
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const form = within(view.getByTestId('device-protection-enrollment-form'))
+    const settings = form.getByRole('button', {
+      name: locale.device_protection.options,
+    })
+    expect(settings.getAttribute('aria-expanded')).toBe('false')
     const more = form.getByRole('button', {
       name: locale.settings.more_options,
     })
     expect(more.getAttribute('aria-expanded')).toBe('false')
-    expect(form.getAllByRole('button')).toEqual([register, more])
+    expect(form.getAllByRole('button')).toEqual([register, settings, more])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
@@ -238,6 +242,41 @@ test('a registration completed in another session cannot start setup', async () 
   expect(onCreate).not.toHaveBeenCalled()
 })
 
+test('passkey settings and other routes alternate without losing the draft or enrolling', async () => {
+  const create = vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'setupDeviceProtection',
+  )
+  const { view } = welcome(enLocale)
+  const options = view.getByTestId('device-protection-options-toggle')
+  const panel = view.getByTestId('device-protection-options')
+  const more = view.getByTestId('welcome-more-options')
+  expect(options.getAttribute('aria-controls')).toBe(panel.id)
+  await fireEvent.click(options)
+  expect(panel.hidden).toBe(false)
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.input(view.getByTestId('device-protection-label-input'), {
+    target: { value: 'Travel laptop' },
+  })
+  await fireEvent.click(more)
+  expect(options.getAttribute('aria-expanded')).toBe('false')
+  expect(panel.hidden).toBe(true)
+  expect(more.getAttribute('aria-expanded')).toBe('true')
+  const routes = within(view.getByTestId('device-protection-enrollment-form'))
+  expect(routes.getAllByRole('button')).toHaveLength(6)
+  expect(
+    routes.getByRole('button', {
+      name: enLocale.device_protection.word_pin_choice,
+    }),
+  ).toBeTruthy()
+  await fireEvent.click(options)
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  expect(
+    view.getByDisplayValue('Travel laptop').closest('[hidden]'),
+  ).toBeFalsy()
+  expect(create).not.toHaveBeenCalled()
+})
+
 test('cancelling registration stays on welcome until another explicit action', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
@@ -247,12 +286,6 @@ test('cancelling registration stays on welcome until another explicit action', a
   await fireEvent.click(register)
   await waitFor(() => expect(document.activeElement).toBe(register))
   expect(vault.firstRun).toBe(FirstRunStage.Off)
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
-  expect(
-    view.getByRole('button', {
-      name: enLocale.device_protection.word_pin_choice,
-    }),
-  ).toBeTruthy()
   const settings = view.getByTestId('device-protection-options-toggle')
   expect(settings.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.click(settings)
