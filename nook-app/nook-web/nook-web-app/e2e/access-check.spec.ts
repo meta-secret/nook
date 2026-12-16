@@ -6,7 +6,6 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   openKeyringsPage,
-  startFirstRun,
   waitForVaultAppMount,
 } from './helpers'
 
@@ -29,9 +28,6 @@ test.describe('check access', () => {
     await expect(page.getByTestId('first-vault-start')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await startFirstRun(page)
-    const createChoice = page.getByTestId('device-protection-create-new-choice')
-    if (await createChoice.isVisible()) await createChoice.click()
     const setup = page.getByTestId('device-protection-setup-btn')
     await expect(setup).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await setup.click()

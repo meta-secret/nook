@@ -123,7 +123,7 @@ async function advanceCreateVaultWizardToFinalStep(page) {
   await chooser.waitFor({ state: 'visible', timeout: TIMEOUT_MS })
 
   // First run protects the website keyring before local vault creation.
-  if (await page.getByTestId('first-run-create-keyring-btn').isVisible()) return
+  if (await page.getByTestId('first-vault-start').isVisible()) return
 
   const finalStep = page.getByTestId('create-vault-wizard-create')
   if (await finalStep.isVisible()) return
@@ -195,16 +195,19 @@ async function createAndApproveVault(context, popupPage) {
     return simplePage
   }
 
-  const createKeyring = simplePage.getByTestId('first-run-create-keyring-btn')
+  const welcome = simplePage.getByTestId('first-vault-start')
   if (!(await consent.isVisible().catch(() => false))) {
     await advanceCreateVaultWizardToFinalStep(simplePage)
   }
   if (
     !(await consent.isVisible().catch(() => false)) &&
-    (await createKeyring.isVisible().catch(() => false))
+    (await welcome.isVisible())
   ) {
-    await createKeyring.click()
-    await simplePage.getByTestId('device-protection-setup-btn').click()
+    // Fresh devices enroll here. Protected provisional devices resume directly.
+    await welcome
+      .getByTestId('device-protection-setup-btn')
+      .or(welcome.getByTestId('first-run-create-keyring-btn'))
+      .click({ timeout: TIMEOUT_MS })
     await simplePage
       .getByTestId('setup-extension-continue')
       .click({ timeout: TIMEOUT_MS })

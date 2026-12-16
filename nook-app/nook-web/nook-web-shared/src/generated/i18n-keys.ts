@@ -1270,6 +1270,7 @@ export const I18N_KEYS = {
   FirstRunConnectTitle: 'first_run.connect_title',
   FirstRunConnectTitleS3: 'first_run.connect_title_s3',
   FirstRunCreate: 'first_run.create',
+  FirstRunCreatePasskey: 'first_run.create_passkey',
   FirstRunDiagramIdentity: 'first_run.diagram_identity',
   FirstRunDiagramLabel: 'first_run.diagram_label',
   FirstRunDiagramOpens: 'first_run.diagram_opens',

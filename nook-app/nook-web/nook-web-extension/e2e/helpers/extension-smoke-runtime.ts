@@ -112,9 +112,8 @@ export async function advanceCreateVaultWizardToFinalStep(page: Page) {
   const chooser = page.getByTestId('login-create-vault-chooser')
   await expect(chooser).toBeVisible({ timeout: EXTENSION_UNLOCK_TIMEOUT_MS })
 
-  // First run starts by creating the keyring; its name is asked once setup
-  // keeps it on this browser.
-  await expect(page.getByTestId('first-run-create-keyring-btn')).toBeEnabled({
+  const welcome = chooser.getByTestId('first-vault-start')
+  await expect(welcome.getByTestId('device-protection-setup-btn')).toBeEnabled({
     timeout: EXTENSION_UNLOCK_TIMEOUT_MS,
   })
 }

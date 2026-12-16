@@ -30,7 +30,7 @@ test.describe('persistent workspace routing', () => {
       await page.goto('/setup?' + query)
       await expect(page).toHaveURL(/\/setup$/)
       await expect(
-        page.getByTestId('first-run-create-keyring-btn'),
+        page.getByTestId('device-protection-setup-btn'),
       ).toBeEnabled()
     })
   }

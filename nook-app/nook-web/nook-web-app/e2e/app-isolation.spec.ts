@@ -56,10 +56,10 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
     await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
-    await expect(page.getByTestId('welcome-returning')).toBeVisible()
+    await expect(page.getByTestId('welcome-more-options')).toBeVisible()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
   } else {
     await expect(page.getByTestId('get-started-path-chooser')).toBeVisible()
     await expect(page.getByTestId('get-started-path-simple')).toHaveCount(0)
