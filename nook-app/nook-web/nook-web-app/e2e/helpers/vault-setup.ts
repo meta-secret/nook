@@ -22,7 +22,8 @@ export async function openReturningVaultRoutes(page: Page): Promise<void> {
   const entry = page.getByTestId('welcome-returning')
   await expect(entry).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await entry.click()
+  if ((await entry.getAttribute('aria-pressed')) !== 'true') await entry.click()
+  await expect(entry).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('returning-vault-routes')).toBeVisible()
 }
 

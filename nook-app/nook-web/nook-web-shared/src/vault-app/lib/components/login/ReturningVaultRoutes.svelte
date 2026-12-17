@@ -1,9 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { Cloud, Link } from '@lucide/svelte'
-  import ReceiverSetupGuide from '../join/ReceiverSetupGuide.svelte'
-  import { ReceiverStage } from '../join/receiver-stage'
-  import SetupDockBack from './SetupDockBack.svelte'
+  import { ChevronRight, Cloud, Link } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -12,94 +9,62 @@
     isBusy,
     onInvite,
     onRecover,
-    onBack,
   }: {
     vault: VaultState
     isBusy: boolean
     onInvite?: () => void
     onRecover: () => void
-    onBack: () => void
   } = $props()
-  let region: HTMLElement
-
-  function escape(event: KeyboardEvent): void {
-    if (
-      event.key === 'Escape' &&
-      !event.defaultPrevented &&
-      event.target instanceof Node &&
-      region.contains(event.target)
-    ) {
-      event.preventDefault()
-      onBack()
-    }
-  }
 </script>
 
-<svelte:window onkeydown={escape} />
-
 <section
-  bind:this={region}
   class="returning"
   data-testid="returning-vault-routes"
-  aria-labelledby="returning-user-heading"
+  aria-label={vault.t(I18N_KEYS.FirstRunExistingVault)}
 >
-  <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect}>
-    {#snippet navigation()}
-      <SetupDockBack
-        testId="returning-back"
-        label={vault.t(I18N_KEYS.FirstRunBack)}
-        {onBack}
-      />
-    {/snippet}
-
-    <div class="journey" data-testid="login-paths">
-      {#if onInvite}
-        <Button
-          variant="plain"
-          id="welcome-invite-route"
-          class="route"
-          disabled={isBusy}
-          data-testid="login-join-keyring-btn"
-          onclick={onInvite}
-        >
-          <Link class="size-5" aria-hidden="true" />
-          <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
-        </Button>
-      {/if}
+  <div class="journey" data-testid="login-paths">
+    {#if onInvite}
       <Button
         variant="plain"
+        id="welcome-invite-route"
         class="route"
-        id="welcome-backup-route"
         disabled={isBusy}
-        data-testid="login-connect-storage-btn"
-        onclick={onRecover}
+        data-testid="login-join-keyring-btn"
+        onclick={onInvite}
       >
-        <Cloud class="size-5" aria-hidden="true" />
-        <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
+        <Link class="size-5" aria-hidden="true" />
+        <span>{vault.t(I18N_KEYS.FirstRunPathAddDevice)}</span>
+        <ChevronRight class="ms-auto size-4" aria-hidden="true" />
       </Button>
-    </div>
-  </ReceiverSetupGuide>
+    {/if}
+    <Button
+      variant="plain"
+      class="route"
+      id="welcome-backup-route"
+      disabled={isBusy}
+      data-testid="login-connect-storage-btn"
+      onclick={onRecover}
+    >
+      <Cloud class="size-5" aria-hidden="true" />
+      <span>{vault.t(I18N_KEYS.FirstRunPathRecover)}</span>
+      <ChevronRight class="ms-auto size-4" aria-hidden="true" />
+    </Button>
+  </div>
 </section>
 
 <style>
-  .returning {
-    width: min(100%, 44rem);
-    margin-inline: auto;
-    padding-bottom: 2rem;
-  }
   .journey {
-    width: 100%;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-    gap: 0.25rem 1rem;
+    gap: 0.625rem;
   }
   .journey > :global(.route) {
     display: flex;
     align-items: center;
     gap: 0.65rem;
     min-width: 0;
-    min-height: 44px;
-    padding: 0.55rem 0.65rem;
+    min-height: 3.375rem;
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.5rem;
     border: 1px solid var(--input);
     text-align: start;
     color: var(--setup-ink);

@@ -965,7 +965,10 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
-  {:else if returning && !vault.keyringRecoveryOpen && !showSetup}
+  <!-- Keep the hub and focused intent selector mounted on a normal first visit.
+       A returning invitation can also originate outside the setup chooser. -->
+  {:else if returning && !vault.keyringRecoveryOpen && !showSetup &&
+    (!showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
     {@render vaultSetupPanel()}
   {:else if choosingStorage}
     <FirstRunStorageStep {vault} />

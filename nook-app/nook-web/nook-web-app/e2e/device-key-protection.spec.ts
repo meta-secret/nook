@@ -278,16 +278,10 @@ test.describe('passkey device-key protection', () => {
     await page.keyboard.press('Tab')
     await expect(options).toBeFocused()
     await expect(options).toHaveAccessibleName(
-      enLocale.device_protection.options,
+      enLocale.first_run.other_setup_options,
     )
-    for (const control of [
-      dock.getByTestId('welcome-returning'),
-      dock.getByTestId('device-protection-word-pin-choice'),
-    ]) {
-      await page.keyboard.press('Tab')
-      await expect(control).toBeFocused()
-    }
-    await expect(existing).toBeHidden()
+    const pin = dock.getByTestId('device-protection-word-pin-choice')
+    await expect(pin).toBeHidden()
     await options.press('Enter')
     const settings = dock.getByTestId('device-protection-settings-toggle')
     await expect(settings).toHaveAccessibleName(
@@ -296,6 +290,8 @@ test.describe('passkey device-key protection', () => {
     await expect(existing).toBeVisible()
     await page.keyboard.press('Tab')
     await expect(existing).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(pin).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(settings).toBeFocused()
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()

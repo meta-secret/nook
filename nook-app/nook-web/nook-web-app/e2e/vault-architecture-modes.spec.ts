@@ -473,9 +473,11 @@ test.describe('vault architecture modes', () => {
     const hint = (copy: typeof en) =>
       [copy.no_password, copy.passkey_explanation].join(' ')
     await expect(primary).toHaveAccessibleDescription(hint(en))
-    await expect(
-      start.getByRole('button', { name: en.join_or_recover }),
-    ).toHaveAccessibleDescription(en.second_device_prompt)
+    const existing = start.getByTestId('welcome-returning')
+    await expect(existing).toHaveAccessibleName(en.existing_vault)
+    await expect(existing).toHaveAccessibleDescription(en.second_device_prompt)
+    const fresh = start.getByTestId('welcome-new')
+    await expect(fresh).toHaveAccessibleName(en.new_vault)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     const help = start.getByRole('button', { name: en.how_it_works })
@@ -486,9 +488,9 @@ test.describe('vault architecture modes', () => {
 
     await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    const existing = start.getByTestId('welcome-returning')
-    await expect(existing).toHaveAccessibleName(ru.join_or_recover)
+    await expect(existing).toHaveAccessibleName(ru.existing_vault)
     await expect(existing).toHaveAccessibleDescription(ru.second_device_prompt)
+    await expect(fresh).toHaveAccessibleName(ru.new_vault)
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
@@ -498,8 +500,7 @@ test.describe('vault architecture modes', () => {
     await expect(primary).toHaveAccessibleDescription(hint(ru))
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
-    const heading = returning.getByRole('heading', { level: 1 })
-    await expect(heading).toHaveText(ru.returning)
+    await expect(title).toBeVisible()
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
       returning.getByTestId('login-join-keyring-btn'),
@@ -579,8 +580,8 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
     await expect(page.getByTestId('login-join-keyring-btn')).toBeFocused()
-    await page.getByTestId('returning-back').click()
-    await expect(page.getByTestId('welcome-returning')).toBeFocused()
+    await page.getByTestId('welcome-new').press('Enter')
+    await expect(page.getByTestId('welcome-new')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the keyring is settled.
@@ -970,20 +971,17 @@ test.describe('vault architecture modes', () => {
       await continueToPathChooser(page)
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
-      const lead = start.getByText(copy.no_password)
-      await expect(lead).toBeVisible()
-      await expect(lead).toHaveCSS('display', 'block')
-      await expect(lead).toHaveCSS('font-weight', '700')
+      await expect(start.getByText(copy.no_password)).toBeVisible()
       await expect(start.getByText(copy.passkey_explanation)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
       const pin = form.getByTestId('device-protection-word-pin-choice')
       await expectButtonFits(create, copy.continue_with_passkey)
-      await expectButtonFits(toggle, enLocale.device_protection.options, '')
+      await expectButtonFits(toggle, copy.other_setup_options)
+      await toggle.click()
       await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
-      const returning = form.getByTestId('welcome-returning')
-      await expectButtonFits(returning, copy.join_or_recover)
+      await toggle.click()
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

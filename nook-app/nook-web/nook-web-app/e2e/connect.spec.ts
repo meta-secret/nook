@@ -110,11 +110,9 @@ test.describe('vault connect flow', () => {
     await previous.focus()
     await previous.press('Enter')
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(
-      returning.getByRole('heading', {
-        name: enLocale.first_run.returning,
-      }),
-    ).toBeFocused()
+    await expect(previous).toBeFocused()
+    await expect(previous).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('returning-back')).toHaveCount(0)
     await expect(
       returning.getByRole('button', {
         name: enLocale.first_run.path_add_device,
@@ -124,12 +122,7 @@ test.describe('vault connect flow', () => {
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription('')
     await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
-    const progress = page.getByTestId('receiver-steps')
-    await expect(progress).toHaveAttribute('start', '4')
-    await expect(progress.getByRole('listitem')).toHaveCount(2)
-    await expect(progress.locator('[aria-current="step"]')).toContainText(
-      'Connect this device',
-    )
+    await expect(page.getByTestId('receiver-steps')).toHaveCount(0)
     await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await page.getByTestId('login-connect-storage-btn').click()
@@ -142,8 +135,11 @@ test.describe('vault connect flow', () => {
     )
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
-    await page.getByTestId('returning-back').click()
-    await expect(previous).toBeFocused()
+    await expect(previous).toHaveAttribute('aria-pressed', 'true')
+    const fresh = page.getByTestId('welcome-new')
+    await fresh.press('Space')
+    await expect(fresh).toBeFocused()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
   })
 
   test('the connect route owns create and join and reports its steps to the extension', async ({
