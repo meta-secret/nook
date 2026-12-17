@@ -42,7 +42,7 @@
       {vault.t(I18N_KEYS.VaultMigrationCleanupUnavailable)}
     </p>
   {:else if available.success && state !== CleanupState.Completed}
-    <section class="grid gap-3 py-6" aria-labelledby="cleanup-title">
+    <section class="grid grid-cols-1 gap-3 py-6" aria-labelledby="cleanup-title">
       <h2 id="cleanup-title" class="text-base font-semibold">
         {vault.t(I18N_KEYS.VaultMigrationCleanupTitle)}
       </h2>
@@ -52,24 +52,26 @@
       {#if state === CleanupState.Available}
         <Button
           variant="outline"
-          class="justify-self-start"
+          class="h-auto min-h-11 max-w-full justify-self-start whitespace-normal"
           onclick={() => (state = CleanupState.Confirming)}
           >{vault.t(I18N_KEYS.VaultMigrationCleanupAction)}</Button
         >
       {:else}
-        <div class="nk-banner grid gap-3 border-l-destructive p-4">
+        <div class="nk-banner grid grid-cols-1 gap-3 border-l-destructive p-4">
           <p class="text-sm">
             {vault.t(I18N_KEYS.VaultMigrationCleanupConfirm)}
           </p>
           <div class="flex flex-wrap gap-2">
             <Button
               variant="destructive"
+              class="h-auto min-h-11 max-w-full whitespace-normal"
               disabled={state === CleanupState.Removing}
               onclick={clean}
               >{vault.t(I18N_KEYS.VaultMigrationCleanupAction)}</Button
             >
             <Button
               variant="outline"
+              class="h-auto min-h-11 max-w-full whitespace-normal"
               disabled={state === CleanupState.Removing}
               onclick={() => (state = CleanupState.Available)}
               >{vault.t(I18N_KEYS.CommonCancel)}</Button
