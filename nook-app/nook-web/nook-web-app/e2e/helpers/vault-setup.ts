@@ -112,6 +112,26 @@ export async function openFirstRunProtection(page: Page) {
   })
 }
 
+/** Recover a legacy Standard identity on a fresh /app/ page. New High
+ * enrollments never recreate a member key from the same credential. */
+export async function seedStandardDevice(page: Page): Promise<void> {
+  await openFirstRunProtection(page)
+  await page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Vault runtime is not exposed')
+    const recovered = await vault.enqueueStorage(async () => {
+      const manager = vault.admitManager()
+      if (manager.isOk()) {
+        await manager.value.recover_device_protection_with_passkey(
+          location.hostname,
+        )
+      }
+      return manager
+    })
+    if (recovered.isErr()) throw new Error(recovered.error.translationKey)
+  })
+}
+
 /** Open the explicit creation confirmation in a standalone gate. */
 export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
