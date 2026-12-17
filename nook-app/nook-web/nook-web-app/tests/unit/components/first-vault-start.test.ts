@@ -525,13 +525,13 @@ async function openReturning(locale: typeof enLocale) {
       name: locale.first_run.path_recover,
       description: locale.first_run.backup_hint,
     })
-  return { view, props, routes, invite, backup }
+  return { view, props, invite, backup }
 }
 
 test.each([enLocale, ruLocale])(
   'shows invitation and recovery in place of the initial welcome actions',
   async (locale) => {
-    const { view, props, routes, invite, backup } = await openReturning(locale)
+    const { view, props, invite, backup } = await openReturning(locale)
     const panel = view.getByRole('region', {
       name: locale.first_run.open_your_vault,
     })
