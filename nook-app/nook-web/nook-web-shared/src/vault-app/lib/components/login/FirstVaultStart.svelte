@@ -120,7 +120,8 @@
     {vault}
     id="welcome-existing-routes"
     launcher="welcome-returning"
-    title={vault.t(I18N_KEYS.FirstRunAlreadyHaveVault)}
+    label={vault.t(I18N_KEYS.FirstRunOpenVault)}
+    title={vault.t(I18N_KEYS.FirstRunOpenYourVault)}
     bind:open={returning}
     disabled={intentLocked}
     initialFocus={onUseEnrollmentCode ? 'welcome-invite-route' : 'welcome-backup-route'}
@@ -184,7 +185,7 @@
             <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
             <ArrowRight aria-hidden="true" />
           </Button>
-          <div class="w-full border border-border">{@render openExistingVault()}</div>
+          <div class="w-full">{@render openExistingVault()}</div>
         </div>
       {/if}
     </div>

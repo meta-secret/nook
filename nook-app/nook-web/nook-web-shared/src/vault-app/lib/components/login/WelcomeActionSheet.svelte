@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, X } from '@lucide/svelte'
+  import { X } from '@lucide/svelte'
   import { Dialog } from 'bits-ui'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
@@ -10,6 +10,7 @@
     vault,
     id,
     launcher,
+    label,
     title,
     open = $bindable(false),
     disabled,
@@ -20,6 +21,7 @@
     vault: VaultState
     id: string
     launcher: string
+    label: string
     title: string
     open: boolean
     disabled: boolean
@@ -49,31 +51,30 @@
     id={launcher}
     data-testid={launcher}
     aria-haspopup="dialog"
-    class="flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-start text-base font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+    class="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-lg bg-card px-2 py-3 text-center text-base font-medium leading-tight text-balance hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
     {disabled}
     onclick={() => {
       if (!disabled) open = true
     }}
   >
-    {@render icon()}
-    <span>{title}</span>
-    <ChevronRight class="ms-auto size-4 shrink-0" aria-hidden="true" />
+    <span class="text-[var(--success)]">{@render icon()}</span>
+    <span>{label}</span>
   </Button>
   <Dialog.Portal>
-    <Dialog.Overlay class="fixed inset-0 z-50 bg-black/60" data-testid={id + '-backdrop'} />
+    <Dialog.Overlay class="welcome-action-backdrop fixed inset-0 z-50 bg-black/45 backdrop-blur-sm" data-testid={id + '-backdrop'} />
     <Dialog.Content
       {id}
       data-testid={id}
-      class="welcome-action-sheet fixed inset-x-0 bottom-0 z-50 mx-auto w-full overflow-y-auto overscroll-contain border-t border-border bg-background text-foreground shadow-xl sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-w-[26rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:border"
+      class="welcome-action-sheet fixed inset-x-0 bottom-0 z-50 mx-auto w-full overflow-y-auto overscroll-contain rounded-t-[10px] bg-card text-foreground shadow-2xl sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-w-[26rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl"
       onOpenAutoFocus={focusChoice}
       onCloseAutoFocus={restoreLauncher}
     >
-      <div class="flex min-h-14 items-center justify-between gap-2 ps-4 pe-1">
-        <Dialog.Title class="text-lg font-semibold">{title}</Dialog.Title>
+      <div class="mb-3 flex min-h-11 items-center justify-between gap-2">
+        <Dialog.Title class="text-xl font-semibold">{title}</Dialog.Title>
         <Dialog.Close
           aria-label={vault.t(I18N_KEYS.LoginNewVaultClose)}
           data-testid={id + '-close'}
-          class="grid size-11 shrink-0 place-items-center hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          class="-me-2 grid size-11 shrink-0 place-items-center hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           <X size={20} aria-hidden="true" />
         </Dialog.Close>
@@ -86,7 +87,22 @@
 <style>
   :global(.welcome-action-sheet) {
     max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
-    padding-bottom: env(safe-area-inset-bottom);
-    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding: 1rem calc(1.25rem + env(safe-area-inset-right))
+      calc(1.5rem + env(safe-area-inset-bottom)) calc(1.25rem + env(safe-area-inset-left));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.welcome-action-sheet),
+    :global(.welcome-action-backdrop) {
+      transition: opacity 160ms ease-out, transform 180ms ease-out;
+    }
+    @starting-style {
+      :global(.welcome-action-sheet),
+      :global(.welcome-action-backdrop) {
+        opacity: 0;
+      }
+      :global(.welcome-action-sheet) {
+        transform: translateY(10px);
+      }
+    }
   }
 </style>

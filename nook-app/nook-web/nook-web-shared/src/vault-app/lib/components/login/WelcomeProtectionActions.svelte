@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { ChevronRight, Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
+  import { Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
   import { untrack, type Snippet } from 'svelte'
+  import WelcomeActionCard from './WelcomeActionCard.svelte'
   import WelcomeActionSheet from './WelcomeActionSheet.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -29,31 +30,21 @@
   } = $props()
 
   let optionsOpen = $state(untrack(() => restoreWordPinFocus))
-  const row = 'h-auto min-h-14 w-full justify-start text-base gap-3 whitespace-normal rounded-none px-3 text-start focus-visible:ring-inset focus-visible:ring-offset-0'
 </script>
 
 {#snippet savedPasskey()}
-  <Button
-    variant="ghost"
-    class={row}
+  <WelcomeActionCard
     id="device-protection-use-existing-choice"
-    data-testid="device-protection-use-existing-choice"
-    aria-labelledby="existing-passkey-label"
-    aria-describedby="existing-passkey-hint"
+    title={vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+    hint={vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
     {disabled}
     onclick={() => {
       optionsOpen = false
       onExisting()
     }}
   >
-    <KeyRound aria-hidden="true" />
-    <span>
-      <span id="existing-passkey-label">{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</span>
-      <span id="existing-passkey-hint" class="block text-sm font-normal text-muted-foreground">
-        {vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
-      </span>
-    </span>
-  </Button>
+    <KeyRound size={22} />
+  </WelcomeActionCard>
 {/snippet}
 
 <form
@@ -69,7 +60,7 @@
   {/if}
   <Button
     variant="plain"
-    class="mb-3 flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+    class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
     id="device-protection-setup-btn"
     data-testid="device-protection-setup-btn"
     aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint'}
@@ -81,32 +72,31 @@
     <Fingerprint size={20} aria-hidden="true" />
     {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
   </Button>
-  <div class="divide-y divide-border border border-border" data-testid="welcome-accordion">
+  <div class="divider" data-testid="welcome-divider">{vault.t(I18N_KEYS.FirstRunOr)}</div>
+  <div class="grid grid-cols-2 gap-3" data-testid="welcome-tiles">
     {@render openExistingVault?.()}
     <WelcomeActionSheet
       {vault}
       id="device-protection-options"
       launcher="device-protection-options-toggle"
-      title={vault.t(I18N_KEYS.FirstRunOtherSetupOptions)}
+      label={vault.t(I18N_KEYS.FirstRunMoreSetupOptions)}
+      title={vault.t(I18N_KEYS.FirstRunSetUpNewVault)}
       bind:open={optionsOpen}
       {disabled}
       initialFocus={restoreWordPinFocus ? 'device-protection-word-pin-choice' : 'device-protection-use-existing-choice'}
     >
       {#snippet icon()}<SlidersHorizontal class="size-5 shrink-0" aria-hidden="true" />{/snippet}
-      <div class="divide-y divide-border border-t border-border">
+      <div class="grid gap-3">
         {@render savedPasskey()}
-        <Button
-          variant="ghost"
-          class={row}
+        <WelcomeActionCard
           id="device-protection-word-pin-choice"
-          data-testid="device-protection-word-pin-choice"
+          title={vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+          hint={vault.t(I18N_KEYS.FirstRunWordPinHint)}
           {disabled}
           onclick={onWordPin}
         >
-          <TextCursorInput class="text-muted-foreground" aria-hidden="true" />
-          {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
-          <ChevronRight class="ms-auto text-muted-foreground" aria-hidden="true" />
-        </Button>
+          <TextCursorInput size={22} />
+        </WelcomeActionCard>
       </div>
     </WelcomeActionSheet>
   </div>
@@ -114,3 +104,24 @@
     {@render savedPasskey()}
   {/if}
 </form>
+
+<style>
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    margin-block: 0.375rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+  }
+  .divider::before,
+  .divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--border));
+  }
+  .divider::after {
+    transform: scaleX(-1);
+  }
+</style>

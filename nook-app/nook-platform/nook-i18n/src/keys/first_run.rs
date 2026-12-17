@@ -4,9 +4,9 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(strum::VariantArray))]
 pub enum FirstRunKey {
-    AlreadyHaveVault,
     AlreadyUseNook,
     Back,
+    BackupHint,
     ChooseSync,
     CloudActionDescription,
     ConnectRetry,
@@ -117,6 +117,7 @@ pub enum FirstRunKey {
     IdentityJoin,
     IdentityNotMember,
     Intro,
+    InvitationHint,
     JoinBody,
     JoinCheck,
     JoinCompare,
@@ -132,6 +133,7 @@ pub enum FirstRunKey {
     LocalFirstStorage,
     LocalFirstVault,
     LocalNameVisibility,
+    MoreSetupOptions,
     NameBody,
     NameCreate,
     NameFailed,
@@ -143,8 +145,9 @@ pub enum FirstRunKey {
     NameTitle,
     NewVault,
     NoPassword,
+    OpenVault,
+    OpenYourVault,
     Or,
-    OtherSetupOptions,
     PasskeyExplanation,
     PasskeyIncomplete,
     PasskeyReady,
@@ -166,6 +169,7 @@ pub enum FirstRunKey {
     RestoreVaultItem,
     RetryPasskey,
     Returning,
+    SetUpNewVault,
     ShowBackupDetails,
     StorageTitle,
     SyncChooseBody,
@@ -190,6 +194,7 @@ pub enum FirstRunKey {
     VaultReady,
     VaultSkip,
     VaultTitle,
+    WordPinHint,
 }
 
 impl FirstRunKey {
@@ -197,9 +202,9 @@ impl FirstRunKey {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::AlreadyHaveVault => "first_run.already_have_vault",
             Self::AlreadyUseNook => "first_run.already_use_nook",
             Self::Back => "first_run.back",
+            Self::BackupHint => "first_run.backup_hint",
             Self::ChooseSync => "first_run.choose_sync",
             Self::CloudActionDescription => "first_run.cloud_action_description",
             Self::ConnectRetry => "first_run.connect_retry",
@@ -310,6 +315,7 @@ impl FirstRunKey {
             Self::IdentityJoin => "first_run.identity_join",
             Self::IdentityNotMember => "first_run.identity_not_member",
             Self::Intro => "first_run.intro",
+            Self::InvitationHint => "first_run.invitation_hint",
             Self::JoinBody => "first_run.join_body",
             Self::JoinCheck => "first_run.join_check",
             Self::JoinCompare => "first_run.join_compare",
@@ -325,6 +331,7 @@ impl FirstRunKey {
             Self::LocalFirstStorage => "first_run.local_first.storage",
             Self::LocalFirstVault => "first_run.local_first.vault",
             Self::LocalNameVisibility => "first_run.local_name_visibility",
+            Self::MoreSetupOptions => "first_run.more_setup_options",
             Self::NameBody => "first_run.name_body",
             Self::NameCreate => "first_run.name_create",
             Self::NameFailed => "first_run.name_failed",
@@ -336,8 +343,9 @@ impl FirstRunKey {
             Self::NameTitle => "first_run.name_title",
             Self::NewVault => "first_run.new_vault",
             Self::NoPassword => "first_run.no_password",
+            Self::OpenVault => "first_run.open_vault",
+            Self::OpenYourVault => "first_run.open_your_vault",
             Self::Or => "first_run.or",
-            Self::OtherSetupOptions => "first_run.other_setup_options",
             Self::PasskeyExplanation => "first_run.passkey_explanation",
             Self::PasskeyIncomplete => "first_run.passkey_incomplete",
             Self::PasskeyReady => "first_run.passkey_ready",
@@ -359,6 +367,7 @@ impl FirstRunKey {
             Self::RestoreVaultItem => "first_run.restore_vault_item",
             Self::RetryPasskey => "first_run.retry_passkey",
             Self::Returning => "first_run.returning",
+            Self::SetUpNewVault => "first_run.set_up_new_vault",
             Self::ShowBackupDetails => "first_run.show_backup_details",
             Self::StorageTitle => "first_run.storage_title",
             Self::SyncChooseBody => "first_run.sync_choose_body",
@@ -383,6 +392,7 @@ impl FirstRunKey {
             Self::VaultReady => "first_run.vault_ready",
             Self::VaultSkip => "first_run.vault_skip",
             Self::VaultTitle => "first_run.vault_title",
+            Self::WordPinHint => "first_run.word_pin_hint",
         }
     }
 }
