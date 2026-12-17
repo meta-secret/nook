@@ -25,6 +25,7 @@ export async function openReturningVaultRoutes(page: Page): Promise<void> {
   await expect(entry).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await entry.click()
+  await expect(entry).toHaveAttribute('aria-expanded', 'true')
   await expect(routes).toBeVisible()
 }
 

@@ -75,9 +75,10 @@ test.each([enLocale, ruLocale])(
     })
     expect(settings.getAttribute('aria-expanded')).toBe('false')
     const open = form.getByRole('button', {
-      name: locale.first_run.open_existing_vault,
+      name: locale.first_run.already_have_vault,
     })
-    expect(open.hasAttribute('aria-pressed')).toBe(false)
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    expect(open.getAttribute('aria-controls')).toBe('welcome-existing-routes')
     expect(form.getAllByRole('button')).toEqual([register, open, settings])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
@@ -346,6 +347,7 @@ test.each([enLocale, ruLocale])(
     expect(options.getAttribute('aria-expanded')).toBe('false')
     const existing = view.getByRole('button', {
       name: locale.device_protection.existing_passkey_alternative_action,
+      description: locale.first_run.existing_passkey_hint,
     })
     await fireEvent.click(options)
     expect(
@@ -357,7 +359,7 @@ test.each([enLocale, ruLocale])(
       }),
     ).toBeTruthy()
     expect(
-      view.getByRole('button', { name: locale.first_run.open_existing_vault }),
+      view.getByRole('button', { name: locale.first_run.already_have_vault }),
     ).toBeTruthy()
     expect(view.getByTestId('passkey-incomplete')).toBeTruthy()
     expect(create).toHaveBeenCalledOnce()
@@ -387,14 +389,16 @@ test('interrupted authentication restores focus to the existing passkey action i
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('returning from recovery clears the incomplete registration notice', async () => {
+test('checking existing vault routes hides and restores retry without another prompt', async () => {
   const { view, create, use } = await incompleteRegistration(enLocale)
-  await fireEvent.click(view.getByTestId('welcome-returning'))
-  await fireEvent.click(view.getByTestId('welcome-returning-back'))
-  await waitFor(() =>
-    expect(document.activeElement).toBe(view.getByTestId('welcome-returning')),
-  )
+  const open = view.getByTestId('welcome-returning')
+  const saved = view.getByTestId('device-protection-use-existing-choice')
+  await fireEvent.click(open)
   expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(saved.closest('[hidden]')).toBeTruthy()
+  await fireEvent.click(open)
+  expect(view.getByTestId('passkey-incomplete')).toBeTruthy()
+  expect(saved.closest('[hidden]')).toBeFalsy()
   expect(create).toHaveBeenCalledOnce()
   expect(use).not.toHaveBeenCalled()
 })
@@ -459,7 +463,7 @@ async function openReturning(locale: typeof enLocale) {
   }
   const view = render(FirstVaultStart, props)
   const existing = () =>
-    view.getByRole('button', { name: locale.first_run.open_existing_vault })
+    view.getByRole('button', { name: locale.first_run.already_have_vault })
   await fireEvent.click(existing())
   const routes = () =>
     within(view.getByRole('region', { name: locale.first_run.existing_vault }))
@@ -471,46 +475,39 @@ async function openReturning(locale: typeof enLocale) {
 }
 
 test.each([enLocale, ruLocale])(
-  'opens both existing vault routes and returns focus without starting setup',
+  'keeps creation available and opens only one set of choices at a time',
   async (locale) => {
     const { view, props, routes, existing, invite, backup } =
       await openReturning(locale)
-    const heading = view.getByRole('heading', {
-      level: 2,
-      name: locale.first_run.open_existing_vault,
-    })
-    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(existing().getAttribute('aria-expanded')).toBe('true')
     expect(routes().getAllByRole('button')).toEqual([invite(), backup()])
     expect(
-      view.getByText(locale.first_run.second_device_prompt).closest('[hidden]'),
+      view.queryByRole('heading', {
+        name: locale.first_run.already_have_vault,
+      }),
     ).toBeFalsy()
+    expect(view.queryByTestId('welcome-returning-back')).toBeFalsy()
     expect(view.queryByTestId('receiver-steps')).toBeFalsy()
     expect(view.queryByTestId('setup-guide')).toBeFalsy()
     expect(view.queryByTestId('login-access-check-link')).toBeFalsy()
-    expect(
-      view.queryByRole('button', {
-        name: locale.first_run.create_my_vault,
-      }),
-    ).toBeFalsy()
-    const diagram = view.getByRole('figure')
-    const shared = within(diagram).getByRole('heading', {
-      level: 2,
-      name: locale.first_run.passwordless_login,
+    const create = view.getByRole('button', {
+      name: locale.first_run.create_my_vault,
     })
-    await fireEvent.click(view.getByTestId('welcome-returning-back'))
-    await waitFor(() => expect(document.activeElement).toBe(existing()))
-    expect(view.getByRole('figure')).toBe(diagram)
-    expect(
-      view.getByRole('heading', {
-        level: 2,
-        name: locale.first_run.passwordless_login,
-      }),
-    ).toBe(shared)
+    const other = view.getByTestId('device-protection-options-toggle')
+    await fireEvent.click(other)
+    expect(existing().getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByTestId('returning-vault-routes')).toBeFalsy()
+    expect(other.getAttribute('aria-expanded')).toBe('true')
     expect(
       view.getByRole('button', {
-        name: locale.first_run.create_my_vault,
+        name: locale.device_protection.existing_passkey_alternative_action,
+        description: locale.first_run.existing_passkey_hint,
       }),
     ).toBeTruthy()
+    await fireEvent.click(existing())
+    expect(other.getAttribute('aria-expanded')).toBe('false')
+    expect(routes().getAllByRole('button')).toEqual([invite(), backup()])
+    expect(view.getByTestId('device-protection-setup-btn')).toBe(create)
     expect(props.onCreate).not.toHaveBeenCalled()
     expect(props.onConnectStorage).not.toHaveBeenCalled()
   },
@@ -528,7 +525,9 @@ test.each([enLocale, ruLocale])(
     expect(props.onUseEnrollmentCode).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('join-back'))
     expect(invite()).toBe(document.activeElement)
-    expect(view.getByTestId('welcome-returning-back')).toBeTruthy()
+    expect(
+      view.getByTestId('welcome-returning').getAttribute('aria-expanded'),
+    ).toBe('true')
   },
 )
 
@@ -541,9 +540,9 @@ test.each([enLocale, ruLocale])(
     expect(props.onCreate).not.toHaveBeenCalled()
     await view.rerender({ ...props, isBusy: true })
     expect(invite().matches(':disabled')).toBe(true)
-    expect(
-      view.getByTestId('welcome-returning-back').matches(':disabled'),
-    ).toBe(true)
+    expect(view.getByTestId('welcome-returning').matches(':disabled')).toBe(
+      true,
+    )
     expect(backup().matches(':disabled')).toBe(true)
   },
 )
@@ -562,7 +561,7 @@ test('offers backup on returning when this client cannot redeem invitations', as
     onConnectStorage,
   })
   await fireEvent.click(
-    view.getByRole('button', { name: enLocale.first_run.open_existing_vault }),
+    view.getByRole('button', { name: enLocale.first_run.already_have_vault }),
   )
   expect(view.queryAllByTestId('login-join-keyring-btn')).toHaveLength(0)
   await fireEvent.click(

@@ -474,7 +474,7 @@ test.describe('vault architecture modes', () => {
       [en.no_password, en.passkey_explanation].join(' '),
     )
     const existing = start.getByTestId('welcome-returning')
-    await expect(existing).toHaveAccessibleName(en.open_existing_vault)
+    await expect(existing).toHaveAccessibleName(en.already_have_vault)
     await expect(existing).toHaveAccessibleDescription('')
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -486,7 +486,7 @@ test.describe('vault architecture modes', () => {
 
     await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    await expect(existing).toHaveAccessibleName(ru.open_existing_vault)
+    await expect(existing).toHaveAccessibleName(ru.already_have_vault)
     await expect(existing).toHaveAccessibleDescription('')
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
@@ -579,7 +579,7 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
     await expect(page.getByTestId('login-join-keyring-btn')).toBeFocused()
-    await page.getByTestId('welcome-returning-back').press('Enter')
+    await page.getByTestId('welcome-returning').press('Enter')
     await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
@@ -977,7 +977,7 @@ test.describe('vault architecture modes', () => {
       const pin = form.getByTestId('device-protection-word-pin-choice')
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
-      await expectButtonFits(open, copy.open_existing_vault)
+      await expectButtonFits(open, copy.already_have_vault)
       await expectButtonFits(toggle, copy.other_setup_options)
       await toggle.click()
       await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
