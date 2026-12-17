@@ -79,6 +79,21 @@ and address items.
 - A locked keyring never opens the old Keys page; the URL is kept and
   unlocking resumes it.
 
+### Returning device unlock
+
+- At the top of the unlock screen, match the welcome diagram’s width.
+  Highlight **My device** in mint and dim the generic cloud and other
+  devices. Keep the diagram static and read-only at every width. Omit
+  controls, provider details, device metadata and animation. Rendering
+  the diagram requires no additional data reads.
+- On phones, group the heading and **Unlock** action near the bottom
+  safe area. Let short screens scroll and adapt the group to the available
+  desktop space. Omit the extra device pictogram beside the heading.
+- Give **Unlock** one inset focus indicator. Show the fingerprint icon
+  only for passkey unlock. Preserve word PIN entry, discovery, retry,
+  idle and busy states. Opening the screen or focusing the button never
+  starts authentication. Prevent repeated submissions while busy.
+
 ### First run
 
 Simple and unified open with **Keys, not accounts**. Each device opens its encrypted vault
