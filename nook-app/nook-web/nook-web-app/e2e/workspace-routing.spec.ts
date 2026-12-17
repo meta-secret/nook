@@ -157,13 +157,17 @@ test.describe('persistent workspace routing', () => {
     const lockedMenu = locked.getByTestId('keyring-more-options')
     await lockedMenu.press('Tab')
     await expect(unlock).toBeFocused()
-    const mint = await diagram
-      .locator('.source .symbol')
-      .evaluate((el) => getComputedStyle(el).color)
-    await expect(unlock).toHaveCSS('background-color', mint)
-    await expect(unlock).toHaveCSS('outline-style', 'none')
-    await expect(unlock).toHaveCSS('border-top-width', '0px')
-    await expect(unlock).toHaveCSS('box-shadow', 'none')
+    const mint = 'rgb(146, 213, 191)'
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      const app = page.getByRole('main')
+      if (colorScheme === 'dark') await expect(app).toHaveClass(/dark/)
+      else await expect(app).not.toHaveClass(/dark/)
+      await expect(unlock).toHaveCSS('background-color', mint)
+      await expect(unlock).toHaveCSS('outline-style', 'none')
+      await expect(unlock).toHaveCSS('border-top-width', '0px')
+      await expect(unlock).toHaveCSS('box-shadow', 'none')
+    }
     await page.emulateMedia({ forcedColors: 'active' })
     await expect(unlock).toHaveCSS('outline-style', 'solid')
     await expect(unlock).toHaveCSS('outline-width', '2px')
