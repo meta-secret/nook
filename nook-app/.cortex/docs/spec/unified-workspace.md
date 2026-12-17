@@ -145,11 +145,15 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   Activating the button starts passkey registration directly. Leave 10–12
   CSS pixels between the two vault buttons.
-- **Open an existing vault** is an outlined button with a vault icon and
-  trailing chevron. It opens the invitation and recovery choices at 04.
-  Offer invitations where supported and recovery from cloud or backup folder.
-- The quiet **Other ways to set up** disclosure offers **Use existing passkey**
-  and word PIN setup where supported. Expanding it never starts a prompt.
+- **Already have a vault?** expands in place below **Create my vault**.
+  Join the square-cornered rows to the button. Give each row an icon and
+  left-aligned text. Offer invitation access where supported, then recovery
+  from a cloud or backup folder. Each opens its flow at 04. Omit a separate
+  chooser screen, repeated heading and extra Back button.
+- The quiet **Other ways to set up** disclosure lists **Use existing passkey**
+  first. A short subtitle explains that the saved passkey protects a new
+  vault. Offer word PIN setup below it where supported. Opening either
+  disclosure closes the other without starting a passkey prompt.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the disclosure
@@ -250,9 +254,9 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-**Back** from a chosen flow restores focus to its invitation or recovery
-choice. **Back** from the choices returns to the welcome screen and
-restores focus to **Open an existing vault**.
+**Back** from an invitation or recovery flow started here returns to the
+expanded **Already have a vault?** panel. Restore focus to the row that
+opened the flow.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
