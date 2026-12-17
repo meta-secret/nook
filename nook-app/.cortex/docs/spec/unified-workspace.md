@@ -186,7 +186,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   primary button. Give each action an independent hit area at least 48 CSS
   pixels tall. Center a short, thin vertical divider between the actions.
   Omit other borders, boxes and the “or” separator.
-- Place a mint 17–18 pixel icon inline to the left of each medium-weight
+- Place a muted neutral 17–18 pixel icon inline to the left of each medium-weight
   14–15 pixel label. Size columns to their content. Balance wrapped labels
   on narrow screens, including in Russian. Keep hover feedback subtle and
   keyboard focus easy to see.
@@ -195,12 +195,13 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **More options** opens **Set up a new vault**. Explain that using
   an existing passkey protects a new vault. Offer word PIN setup below it
   where supported. Neither action starts a passkey prompt.
-- On phones and desktops, choosing an action in the bar replaces only the bottom action
-  area with the selected group. Keep the diagram and explanations in place.
+- On phones and desktops, keep the diagram and hide the welcome benefits
+  while either action group or word PIN setup is open.
   Render the group inline, without a dialog, overlay or portal. Let the page
   scroll naturally so the choices stay reachable above the phone safe area.
-- Place a left-arrow **Back** button beside the localized heading. Below it,
-  separate two borderless action cards with space. Give each a short title
+- Place the shared [Back button](#setup-after-welcome) above the localized
+  heading. Below it, separate two borderless action cards with space.
+  Give each a short title
   and a helpful description. Omit table lines and the close button.
 - Move focus into the group. Keep the normal page tab order without trapping
   focus. Show keyboard focus clearly. **Back** restores the primary button
@@ -233,30 +234,29 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   review returns to **Keyrings**.
 - On phones, reuse the compact Nook header with the **More options**
   ellipsis and footer links in its menu. Omit the separate footer.
-- Keep the full-width device diagram and stage title at the top.
-  Leave the welcome benefits on the initial screen.
-- Place **Back** and progress in a compact row directly above the content.
-  For short steps such as extension setup, group this row
-  with the question and choices near the bottom safe area. Leave extra
-  space above the group so progress stays close to the question.
+- Keep the full-width device diagram at the top. Wherever a nested setup
+  step offers **Back**, show a left arrow and the visible localized label
+  in one target at least 44 CSS pixels tall. Align it with the left edge
+  of the content below the diagram. Give the task heading its own line
+  beneath it. Keep this order as the layout adapts to desktop widths.
+- Expose stage and step progress to screen readers without repeating
+  titles, counts or check marks above the task. Keep meaningful status,
+  busy indicators and choices such as retry and skip visible. Keep account
+  and provider switching separate from **Back**.
+- Use flat monochrome setup controls and cards with 4px corners. Preserve
+  provider logo colors. Omit **or** dividers, table lines and dashed boxes.
   Let long forms and short screens scroll naturally so the last action
   clears the safe area.
-- Present choices as separate flat cards with mint icons. Omit **or**
-  dividers, table lines and dashed boxes. On desktop, use the available
-  width while keeping each question close to its choices.
 
 1. **Set up my device.** After device protection succeeds, the progress
    indicator moves from **Protect device** to **Vault sync**.
    The device key is ready. No vault or keyring has been created yet.
-   On phones, only for this decision, omit the **Set up my device** title
-   and the **Vault sync** progress row, including counts and check marks.
    Place **Back** just below the diagram. Follow it with the prominent,
    left-aligned heading **Keep your vault in sync** and the explanation
    “Choose your cloud provider next. Nook encrypts your vault before it
    leaves this device.” Group the actions above the bottom safe area.
-   On desktop, retain the stage title and progress and keep the same
-   explanation and actions together. Omit chevrons, **or** dividers,
-   popups and table lines.
+   On desktop, keep the explanation and actions together. Omit chevrons,
+   **or** dividers, popups and table lines.
    - **Set up cloud sync** is the flat, full-width primary button. It continues
      to 02 without asking for a vault name.
    - **Use this device only** is a borderless secondary action below it
@@ -342,8 +342,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    separately from the link. The device count increases when the other device
    joins. The completed setup offers **Open vault**.
 
-The receiver heading **First device 01–03 → This device 04–05** also appears
-on direct invitation URLs. For a private invitation, connect Google Drive
+Expose **First device 01–03 → This device 04–05** to screen readers only,
+including on direct invitation URLs. For a private invitation, connect Google Drive
 with the account shown on the first device. Nook looks for the invitation during this action.
 Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
@@ -533,8 +533,7 @@ to its passkey choices.
   Filters and method choices are monospace chips; the vault's type filter is
   one outlined track.
 - Status uses monospace tags with a dot or icon, never coloured pills.
-- The first-run guide keeps its three steps below the device diagram. The
-  new-keyring flow keeps its step bar and labelled Back link.
+- The separate new-keyring flow keeps its step bar and labelled Back link.
 - Live ciphertext is decorative, `aria-hidden`, and stops for reduced motion
   and hidden tabs.
 
