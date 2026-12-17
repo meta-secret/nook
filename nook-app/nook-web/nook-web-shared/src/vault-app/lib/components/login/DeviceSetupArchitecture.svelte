@@ -3,7 +3,6 @@
   import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import {
-    ChevronDown,
     CircleQuestionMark,
     Cloud,
     KeyRound,
@@ -63,60 +62,63 @@
       {:else}
         <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
       {/if}
-      <Button
-        class="help"
-        variant="plain"
-        aria-label={vault.t(I18N_KEYS.FirstRunHowItWorks)}
-        title={vault.t(I18N_KEYS.FirstRunHowItWorks)}
-        aria-expanded={expanded}
-        aria-controls={explanationId}
-        {...welcome ? { 'data-testid': 'welcome-how-it-works' } : {}}
-        onclick={toggleHelp}
-      >
-        {#if compact}
-          {vault.t(I18N_KEYS.FirstRunHowItWorks)}
-          <ChevronDown size={18} aria-hidden="true" />
-        {:else}
+      {#if !compact}
+        <Button
+          class="help"
+          variant="plain"
+          aria-label={vault.t(I18N_KEYS.FirstRunHowItWorks)}
+          title={vault.t(I18N_KEYS.FirstRunHowItWorks)}
+          aria-expanded={expanded}
+          aria-controls={explanationId}
+          {...welcome ? { 'data-testid': 'welcome-how-it-works' } : {}}
+          onclick={toggleHelp}
+        >
           <CircleQuestionMark size={18} strokeWidth={1.6} aria-hidden="true" />
-        {/if}
-      </Button>
+        </Button>
+      {/if}
       {#if utilities}<div class="heading-utilities">
           {@render utilities()}
         </div>{/if}
     </div>
-    <div
-      class="explanation"
-      id={explanationId}
-      hidden={!expanded}
-      {...welcome ? { 'data-testid': 'welcome-explanation' } : {}}
-    >
-      {#if !receiving}
-        <div class="comparison">
-          <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
-          <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
-        </div>
-      {/if}
-      <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
-      <p class="principles">
-        <span
-          ><LockKeyhole size={17} aria-hidden="true" /><span
-            >{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</span
-          ></span
-        >
-        {#if receiving}
+    {#if compact}
+      <p class="sync-caption" data-testid="welcome-sync-caption">
+        {vault.t(I18N_KEYS.FirstRunGuideNookSync)}
+      </p>
+    {:else}
+      <div
+        class="explanation"
+        id={explanationId}
+        hidden={!expanded}
+        {...welcome ? { 'data-testid': 'welcome-explanation' } : {}}
+      >
+        {#if !receiving}
+          <div class="comparison">
+            <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
+            <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
+          </div>
+        {/if}
+        <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
+        <p class="principles">
           <span
-            ><Cloud size={17} aria-hidden="true" /><span
-              >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
+            ><LockKeyhole size={17} aria-hidden="true" /><span
+              >{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</span
             ></span
           >
-        {/if}
-        <span
-          ><KeyRound size={17} aria-hidden="true" /><span
-            >{vault.t(I18N_KEYS.FirstRunGuideFaqAccess)}</span
-          ></span
-        >
-      </p>
-    </div>
+          {#if receiving}
+            <span
+              ><Cloud size={17} aria-hidden="true" /><span
+                >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
+              ></span
+            >
+          {/if}
+          <span
+            ><KeyRound size={17} aria-hidden="true" /><span
+              >{vault.t(I18N_KEYS.FirstRunGuideFaqAccess)}</span
+            ></span
+          >
+        </p>
+      </div>
+    {/if}
   </figcaption>
   <div
     class="architecture"
@@ -291,23 +293,13 @@
     font-weight: 700;
     line-height: 1.03;
   }
-  .compact .caption-header > :global(.help) {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    width: auto;
-    padding-inline: 0.75rem;
-    font-size: 1rem;
+  .sync-caption {
+    max-width: 36ch;
+    margin: 0.75rem auto 0;
     color: var(--setup-quiet);
-  }
-  .compact :global(.help[aria-expanded='true'] svg) {
-    rotate: 180deg;
-  }
-  .compact .explanation {
-    margin: 0 auto 1.25rem;
-  }
-  .compact .comparison,
-  .compact .principles {
     font-size: 1rem;
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: balance;
   }
 </style>
