@@ -64,7 +64,7 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
     await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
     await expect(page.getByTestId('welcome-returning')).toHaveAccessibleName(
-      enLocale.first_run.open_existing_vault,
+      enLocale.first_run.already_have_vault,
     )
     await expect(
       page.getByTestId('device-protection-word-pin-choice'),
@@ -214,7 +214,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
-  const back = welcome.getByTestId('welcome-returning-back')
+  const routes = welcome.getByTestId('returning-vault-routes')
   const returning = welcome.getByTestId('welcome-returning')
   const pin = welcome.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
@@ -318,9 +318,19 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const panel = welcome.getByTestId('device-protection-options')
   await expect(panel).toBeVisible()
   await expect(pin).toBeVisible()
+  const saved = panel.getByTestId('device-protection-use-existing-choice')
+  await expect(saved).toHaveAccessibleName(
+    enLocale.device_protection.existing_passkey_alternative_action,
+  )
+  await expect(saved).toHaveAccessibleDescription(
+    enLocale.first_run.existing_passkey_hint,
+  )
   await expect(
-    panel.getByTestId('device-protection-use-existing-choice'),
+    saved.getByText(enLocale.first_run.existing_passkey_hint),
   ).toBeVisible()
+  expect((await bounds(saved)).bottom).toBeLessThanOrEqual(
+    (await bounds(pin)).top,
+  )
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
   ).toHaveCount(0)
@@ -336,22 +346,40 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const header = page.locator('.app-header:visible')
   const headerTop = (await bounds(header)).top
   await returning.press('Space')
-  await expect(
-    welcome.getByRole('heading', {
-      level: 2,
-      name: enLocale.first_run.open_existing_vault,
-    }),
-  ).toBeFocused()
-  await expect(returning).toBeHidden()
-  await expect(create).toBeHidden()
+  await expect(returning).toBeFocused()
+  await expect(returning).toHaveAttribute('aria-expanded', 'true')
+  await expect(routes).toBeVisible()
+  await expect(create).toBeVisible()
   await checkWelcomePrinciples(welcome, enLocale.first_run)
   expect((await bounds(passwordless)).top).toBe(shared.top)
-  await expect(welcome.getByTestId('login-join-keyring-btn')).toBeVisible()
-  await expect(welcome.getByTestId('login-connect-storage-btn')).toBeVisible()
+  const invite = routes.getByTestId('login-join-keyring-btn')
+  const recover = routes.getByTestId('login-connect-storage-btn')
+  let above = await bounds(returning)
+  for (const row of [invite, recover]) {
+    await page.keyboard.press('Tab')
+    await expect(row).toBeFocused()
+    await expect(row).toHaveCSS('border-radius', '0px')
+    const box = await bounds(row)
+    expect(Math.abs(box.left - above.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.right - above.right)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.top - above.bottom)).toBeLessThanOrEqual(1)
+    above = box
+  }
+  await page.keyboard.press('Tab')
+  await expect(toggle).toBeFocused()
+  await toggle.press('Enter')
+  await expect(panel).toBeVisible()
+  await expect(returning).toHaveAttribute('aria-expanded', 'false')
+  await expect(routes).toBeHidden()
+  await returning.press('Enter')
+  await expect(panel).toBeHidden()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(routes).toBeVisible()
+  await returning.press('Enter')
+  await expect(routes).toBeHidden()
   expect((await bounds(header)).top).toBe(headerTop)
   expect((await bounds(cloud)).top).toBe(sync.top)
   expect((await bounds(title)).top).toBe(heading.top)
-  await back.press('Enter')
   await expect(returning).toBeFocused()
   await expect(create).toBeVisible()
   expect((await bounds(create)).top).toBe(primary.top)
@@ -364,7 +392,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(cloud).toBeFocused()
   await returning.press('Enter')
   await checkPasswordlessHeading(welcome, enLocale.first_run)
-  await back.press('Enter')
+  await returning.press('Enter')
   await expect(returning).toBeFocused()
   await expect(create).toBeVisible()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
