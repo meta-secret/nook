@@ -246,8 +246,15 @@
     font-weight: 650;
   }
   @media (width < 40rem) {
+    :global(.receiving) .local-progress-row .local-progress {
+      flex-basis: 13rem;
+    }
     .local-progress-row {
-      gap: 0.75rem;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .step-navigation {
+      max-width: 100%;
     }
     .step-navigation :global(.setup-dock-back) {
       border: none;

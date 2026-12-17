@@ -237,6 +237,11 @@
     letter-spacing: -0.02em;
     text-wrap: pretty;
   }
+  .setup-page.device-setup-layout .setup-dock-context h2[tabindex="-1"]:focus-visible {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+    margin-inline-start: 0;
+  }
   .setup-page.device-setup-layout .setup-dock-context p {
     font-size: 1rem;
     text-wrap: pretty;
