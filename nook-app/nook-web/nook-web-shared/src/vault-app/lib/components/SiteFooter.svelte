@@ -1,43 +1,57 @@
 <script lang="ts">
   import { ApplicationRoutePresentation } from '$lib/content/legal'
 
+  let { menu = false }: { menu?: boolean } = $props()
+  const linkClass = $derived(menu
+    ? 'flex min-h-11 items-center justify-center rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
+    : 'underline-offset-4 hover:text-foreground hover:underline')
 </script>
 
-<footer
-  class="mx-auto flex max-w-5xl sm:mt-6 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 pb-6 text-xs text-muted-foreground sm:px-6"
-  data-testid="site-footer"
->
+{#snippet links()}
   <a
     href={new ApplicationRoutePresentation('/').appPath()}
-    class="underline-offset-4 hover:text-foreground hover:underline"
+    class={linkClass}
     data-testid="footer-about-link"
   >
     About
   </a>
-  <span aria-hidden="true">·</span>
+  {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a
     href={new ApplicationRoutePresentation('/privacy.html').appPath()}
-    class="underline-offset-4 hover:text-foreground hover:underline"
+    class={linkClass}
     data-testid="footer-privacy-link"
   >
     Privacy
   </a>
-  <span aria-hidden="true">·</span>
+  {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a
     href={new ApplicationRoutePresentation('/terms.html').appPath()}
-    class="underline-offset-4 hover:text-foreground hover:underline"
+    class={linkClass}
     data-testid="footer-terms-link"
   >
     Terms
   </a>
-  <span aria-hidden="true">·</span>
+  {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a
     href="https://github.com/meta-secret/nook"
     target="_blank"
     rel="noreferrer"
-    class="underline-offset-4 hover:text-foreground hover:underline"
+    class={linkClass}
     data-testid="footer-github-link"
   >
     GitHub
   </a>
-</footer>
+{/snippet}
+
+{#if menu}
+  <div class="mt-3 grid grid-cols-2 gap-1 border-t border-border pt-2">
+    {@render links()}
+  </div>
+{:else}
+  <footer
+    class="mx-auto flex max-w-5xl sm:mt-6 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 pb-6 text-xs text-muted-foreground sm:px-6"
+    data-testid="site-footer"
+  >
+    {@render links()}
+  </footer>
+{/if}

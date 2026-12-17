@@ -4,7 +4,8 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  startFirstRun,
+  openFirstRunProtection,
+  openPasskeyOptions,
   waitForVaultAppMount,
 } from './helpers'
 
@@ -34,9 +35,7 @@ async function createProtectedVault(page: Page): Promise<void> {
       `Protected vault setup failed: ${await vaultError.innerText()}`,
     )
   }
-  await startFirstRun(page)
-  const createChoice = page.getByTestId('device-protection-create-new-choice')
-  if (await createChoice.isVisible()) await createChoice.click()
+  await openFirstRunProtection(page)
   await page.getByTestId('device-protection-setup-btn').click()
   await expectFirstVaultOpen(page, 'Recovery test vault')
 }
@@ -348,17 +347,17 @@ nativeTest.describe('native device passkey ceremonies', () => {
 
   async function openProtection(page: Page, url: URL) {
     await page.goto(url.href)
-    await startFirstRun(page)
-    await expect(page.getByTestId('first-run-protect-step')).toBeVisible()
+    await openFirstRunProtection(page)
   }
 
   nativeTest(
-    'recovers the same device on localhost with its original discoverable passkey',
+    'protects an independent browser key with the same discoverable passkey on a fresh install',
     async ({ page, baseURL }) => {
       const url = new URL('/app/', baseURL)
       url.hostname = 'localhost'
       const authenticator = await createAuthenticator(page)
       await openProtection(page, url)
+      await openPasskeyOptions(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
       await expect(page.getByRole('alert')).toHaveText(
         "Your passkey wasn't used",
@@ -379,11 +378,12 @@ nativeTest.describe('native device passkey ceremonies', () => {
         storageTypes: 'all',
       })
       await openProtection(page, url)
+      await openPasskeyOptions(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
       await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      expect((await readNativeDeviceId(page)) === originalDevice).toBe(true)
+      expect((await readNativeDeviceId(page)) === originalDevice).toBe(false)
       expect(authenticator.registrations()).toBe(1)
       await expect(page.getByRole('alert')).toHaveCount(0)
     },
@@ -400,6 +400,8 @@ nativeTest.describe('native device passkey ceremonies', () => {
         'device-protection-setup-btn',
       ]) {
         await openProtection(page, url)
+        if (action === 'device-protection-use-existing-choice')
+          await openPasskeyOptions(page)
         await expect(page.getByRole('alert')).toHaveCount(0)
         await page.getByTestId(action).click()
         await expect(page.getByRole('alert')).toHaveText(

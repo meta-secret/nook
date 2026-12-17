@@ -1,11 +1,22 @@
+import { DiagramLocation } from '../tests/fixtures/diagram-location'
+import { checkSetupBack } from './helpers/setup-back'
+import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
+import { checkSetupIcon, checkSetupPrimary } from './helpers/setup-primary'
+import {
+  checkCloudPreview,
+  checkCurrentLocation,
+  checkStaticDevices,
+} from './helpers/setup-diagram'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
 import {
   beginAddSyncProvider,
   openOpenVaultPanel,
   authorizeDeviceProtection,
   createLocalVaultOnLogin,
+  openFirstRunProtection,
+  createFirstRunKey,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectAppLogMilestones,
   flushNookLogPersistQueue,
@@ -25,7 +36,288 @@ import {
   E2E_UNKNOWN_ACCOUNT,
 } from './helpers'
 
+function setupBounds(locator: Locator) {
+  return locator.evaluate((element) => {
+    const { top, bottom, left, width, height } = element.getBoundingClientRect()
+    return { top, bottom, left, width, height }
+  })
+}
+
+async function expectCompactSetup(page: Page) {
+  const trigger = page.getByTestId('header-mobile-tools-btn')
+  await expect(trigger).toBeInViewport()
+  await expect(page.getByTestId('site-footer')).toBeHidden()
+  await expect(page.getByTestId('welcome-passwordless')).toBeHidden()
+  await expect(page.getByTestId('keyring-more-options')).toBeHidden()
+  await trigger.press('Enter')
+  const tools = page.getByTestId('header-mobile-tools')
+  for (const id of [
+    'footer-about-link',
+    'footer-privacy-link',
+    'footer-terms-link',
+    'footer-github-link',
+  ]) {
+    await expect(page.getByTestId(id)).toHaveCount(1)
+    await expect(tools.getByTestId(id)).toBeVisible()
+  }
+  await tools.getByTestId('footer-github-link').press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(tools).toBeHidden()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0)
+}
+
 test.describe('vault connect flow', () => {
+  test('phone sync setup groups Back and the decision above the actions and scrolls to the name form', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/app/')
+    await openFirstRunProtection(page)
+    await page.getByTestId('device-protection-setup-btn').click()
+    await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expectCompactSetup(page)
+    const guide = page.getByTestId('setup-guide')
+    const storage = guide.getByTestId('first-run-storage-step')
+    const diagram = guide.getByTestId('setup-diagram')
+    await expect(diagram).toBeVisible()
+    const stage = guide.getByRole('heading', { level: 1 })
+    await expect(stage).toHaveText(enLocale.first_run.guide.local_access)
+    const back = guide.getByTestId('setup-local-back')
+    const progress = guide.getByTestId('local-setup-progress')
+    // Retain stage and current step for screen readers without showing duplicate titles.
+    await expect(progress.locator('[aria-current="step"]')).toContainText(
+      enLocale.first_run.guide.choose_storage,
+    )
+    for (const context of [stage, progress]) {
+      await expect(context).toHaveCSS('width', '1px')
+      await expect(context).toHaveCSS('height', '1px')
+    }
+    const benefit = storage.getByText(enLocale.first_run.guide.discover_benefit)
+    await expect(benefit).toBeVisible()
+    const heading = storage.getByRole('heading', {
+      name: enLocale.first_run.storage_title,
+    })
+    await checkSetupBack(back, heading)
+    const cloud = storage.getByTestId('setup-start-cloud')
+    const local = storage.getByTestId('setup-open-vault')
+    await checkSetupPrimary(cloud)
+    await checkSetupIcon(cloud)
+    await expect(local).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(storage.getByRole('table')).toHaveCount(0)
+    await expect(local).toHaveCSS('border-top-width', '0px')
+    await expect(cloud.locator('svg:visible')).toHaveCount(1)
+    await expect(local.locator('svg:visible')).toHaveCount(1)
+    const caption = local.getByText(enLocale.first_run.guide.create_offline)
+    await expect(caption).toBeVisible()
+    await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
+    await expect(local).toHaveAccessibleDescription(
+      enLocale.first_run.guide.create_offline,
+    )
+    await expect(
+      storage.getByText(enLocale.first_run.or, { exact: true }),
+    ).toHaveCount(0)
+    const [architecture, navigation, title, explanation, first, last, section] =
+      await Promise.all([
+        setupBounds(diagram),
+        setupBounds(back),
+        setupBounds(heading),
+        setupBounds(benefit),
+        setupBounds(cloud),
+        setupBounds(local),
+        setupBounds(storage),
+      ])
+    expect(architecture.width).toBeGreaterThanOrEqual(first.width - 1)
+    expect(navigation.top).toBeGreaterThanOrEqual(architecture.bottom)
+    expect(navigation.top - architecture.bottom).toBeLessThan(48)
+    await expect(benefit).toHaveCSS('text-align', /^(left|start)$/)
+    expect(title.left).toBeCloseTo(section.left, 0)
+    expect(explanation.left).toBeCloseTo(title.left, 0)
+    expect(explanation.top).toBeGreaterThanOrEqual(title.bottom)
+    expect(explanation.bottom).toBeLessThanOrEqual(first.top)
+    expect(explanation.top - title.bottom).toBeLessThan(24)
+    expect(last.bottom).toBeGreaterThan(844 * 0.8)
+    expect(first.width).toBeCloseTo(section.width, 0)
+    expect(last.height).toBeGreaterThanOrEqual(48)
+    expect(last.top).toBeGreaterThan(first.bottom)
+    expect(first.width).toBeCloseTo(last.width, 0)
+    await expect(
+      guide.getByRole('button', { name: enLocale.first_run.how_it_works }),
+    ).toHaveCount(0)
+    await expect(
+      guide.getByText(enLocale.first_run.guide.faq_intro),
+    ).toHaveCount(0)
+    await checkStaticDevices(diagram, enLocale.first_run.guide)
+    await checkCloudPreview(diagram)
+    await checkCurrentLocation(diagram, DiagramLocation.Cloud)
+    await back.click()
+    const resume = page.getByTestId('first-run-create-keyring-btn')
+    await expect(resume).toBeFocused()
+    await expect(resume).toHaveAccessibleName(
+      enLocale.first_run.create_my_vault,
+    )
+    await expect(resume).toHaveAccessibleDescription('')
+    await checkSetupPrimary(resume)
+    await expect(resume.locator('svg.lucide-plus')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
+    await expect(
+      page.getByTestId('device-protection-options-toggle'),
+    ).toHaveCount(0)
+    await expect(page.getByTestId('setup-local-review-title')).toHaveCount(0)
+    await openReturningVaultRoutes(page)
+    await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('login-connect-storage-btn')).toBeVisible()
+    await page.getByTestId('welcome-existing-routes-back').press('Enter')
+    await expect(page.getByTestId('welcome-returning')).toBeFocused()
+    await resume.press('Enter')
+    await expect(heading).toBeFocused()
+    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
+    await caption.click()
+    await page.setViewportSize({ width: 320, height: 480 })
+    const name = page.getByTestId('login-vault-name-input')
+    await name.fill('Travel')
+    const submit = page.getByTestId('login-create-device-vault-btn')
+    await checkSetupPrimary(submit)
+    await submit.scrollIntoViewIfNeeded()
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    await expect(name).toHaveValue('Travel')
+  })
+
+  test('narrowing setup closes device details and keeps the active sync decision', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createFirstRunKey(page)
+    const guide = page.getByTestId('setup-guide')
+    const diagram = guide.getByTestId('setup-diagram')
+    const labels = enLocale.first_run.guide
+    const device = diagram.getByRole('button', { name: labels.my_device })
+    const close = diagram.getByRole('button', { name: labels.detail_close })
+    const cloud = diagram.getByRole('switch', { name: labels.detail_cloud })
+    await device.press('Enter')
+    await expect(close).toBeVisible()
+    await close.focus()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(cloud).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await expect(device).toHaveCount(0)
+    await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(device).toHaveAttribute('aria-expanded', 'false')
+    const progress = guide.getByTestId('local-setup-progress')
+    await expect(progress).toContainText(labels.choose_storage)
+    await expect(progress).toHaveCSS('width', '1px')
+    const stage = guide.getByRole('heading', { level: 1 })
+    await expect(stage).toHaveCSS('width', '1px')
+    await checkSetupBack(
+      guide.getByTestId('setup-local-back'),
+      guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
+    )
+    await expect(cloud).toBeFocused()
+    await guide
+      .getByRole('button', { name: enLocale.first_run.how_it_works })
+      .press('Enter')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(
+      guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
+    ).toBeFocused()
+  })
+
+  test('compact join and backup setup keep navigation and return focus to the selected route', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/app/')
+    await openReturningVaultRoutes(page)
+    const invite = page.getByTestId('login-join-keyring-btn')
+    await invite.press('Enter')
+    const link = page.getByTestId('enrollment-code-input')
+    await expect(link).toBeVisible()
+    const joinBack = page.getByTestId('join-back')
+    const joinTitle = page.locator('#join-route-heading')
+    await expect(joinTitle).toBeFocused()
+    await checkSetupBack(joinBack, joinTitle)
+    const google = page.getByTestId('drive-invite-sign-in')
+    const manual = page.getByTestId('submit-enrollment-code-btn')
+    await expect(google).toHaveAccessibleName(
+      enLocale.provider_setup.sign_in_with_google,
+    )
+    await checkSetupPrimary(google)
+    await expect(manual).toHaveAccessibleName(enLocale.receiver.open_link)
+    await expect(manual).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(manual).toHaveCSS('border-top-width', '1px')
+    await expect(manual).toHaveCSS('font-weight', '500')
+    await page.keyboard.press('Shift+Tab')
+    await expect(joinBack).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(google).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await expectCompactSetup(page)
+    const guide = page.getByTestId('receiver-setup-guide')
+    const diagram = guide.getByTestId('setup-diagram')
+    const figure = guide.getByRole('figure')
+    const help = figure.getByRole('button', {
+      name: enLocale.first_run.how_it_works,
+    })
+    const explanation = figure.getByText(enLocale.first_run.guide.faq_intro)
+    const current = guide
+      .getByTestId('receiver-steps')
+      .locator('[aria-current="step"]')
+    await expect(guide.getByTestId('receiver-steps')).toHaveCSS('width', '1px')
+    await expect(current).toBeAttached()
+    const step = await current.innerText()
+    await checkStaticDevices(diagram, enLocale.first_run.guide)
+    await checkCurrentLocation(diagram, DiagramLocation.Others)
+    await expect(diagram.getByRole('switch')).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await help.press('Enter')
+    await expect(explanation).toBeVisible()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(figure.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(help).toHaveCount(0)
+    await expect(explanation).toHaveCount(0)
+    await expect(current).toHaveText(step, { useInnerText: true })
+    await checkCurrentLocation(diagram, DiagramLocation.Others)
+    await joinBack.press('Enter')
+    await expect(invite).toBeFocused()
+    const backup = page.getByTestId('login-connect-storage-btn')
+    await backup.press('Enter')
+    const recovery = page.locator('#login-access-heading')
+    await expect(recovery).toBeFocused()
+    const recoveryBack = page.getByTestId('login-back-to-get-started')
+    await checkSetupBack(recoveryBack, recovery)
+    await page.keyboard.press('Shift+Tab')
+    await expect(recoveryBack).toBeFocused()
+    await expect(page.getByTestId('login-provider-setup')).toBeVisible()
+    await expectCompactSetup(page)
+    await checkCurrentLocation(
+      page.getByTestId('setup-diagram'),
+      DiagramLocation.Cloud,
+    )
+    await recoveryBack.press('Enter')
+    await expect(backup).toBeFocused()
+    await checkCurrentLocation(
+      page.getByTestId('welcome-diagram'),
+      DiagramLocation.Others,
+    )
+    await backup.click()
+    await page.getByTestId('provider-option-github').click()
+    await expect(page.getByTestId('github-setup-connection-step')).toBeVisible()
+    await checkCurrentLocation(
+      page.getByTestId('setup-diagram'),
+      DiagramLocation.Cloud,
+    )
+    await expect(page.getByTestId('github-setup-sync-step')).toBeVisible()
+    await expect(page.getByTestId('connect-provider-btn')).toBeHidden()
+  })
+
   test('creates local vault with device keys and opens vault', async ({
     page,
   }) => {
@@ -103,34 +395,32 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('get-started-path-join')).toHaveCount(0)
     await expect(page.getByTestId('replication-mode-select')).toHaveCount(0)
 
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeEnabled()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
+    const welcomeDiagram = page.getByTestId('welcome-diagram')
+    await checkCurrentLocation(welcomeDiagram, DiagramLocation.Device)
     const previous = page.getByTestId('welcome-returning')
+    await expect(previous).toBeVisible()
     await previous.focus()
     await previous.press('Enter')
     const returning = page.getByTestId('returning-vault-routes')
     await expect(
-      returning.getByRole('heading', {
-        name: enLocale.first_run.returning,
+      page.getByRole('heading', {
+        level: 2,
+        name: enLocale.first_run.open_your_vault,
       }),
     ).toBeFocused()
+    await expect(page.getByTestId('welcome-returning-back')).toHaveCount(0)
     await expect(
       returning.getByRole('button', {
         name: enLocale.first_run.path_add_device,
       }),
-    ).toHaveAccessibleDescription('')
+    ).toHaveAccessibleDescription(enLocale.first_run.invitation_hint)
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
-    ).toHaveAccessibleDescription('')
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toHaveCount(
-      0,
-    )
-    const progress = page.getByTestId('receiver-steps')
-    await expect(progress).toHaveAttribute('start', '4')
-    await expect(progress.getByRole('listitem')).toHaveCount(2)
-    await expect(progress.locator('[aria-current="step"]')).toContainText(
-      'Connect this device',
-    )
+    ).toHaveAccessibleDescription(enLocale.first_run.backup_hint)
+    await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
+    await expect(page.getByTestId('receiver-steps')).toHaveCount(0)
     await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await page.getByTestId('login-connect-storage-btn').click()
@@ -141,10 +431,18 @@ test.describe('vault connect flow', () => {
       'href',
       'https://github.com/meta-secret/nook',
     )
+    await checkSetupBack(
+      page.getByTestId('login-back-to-get-started'),
+      page.locator('#login-access-heading'),
+    )
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
-    await page.getByTestId('returning-back').click()
+    await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
+    await page.getByTestId('welcome-existing-routes-back').press('Enter')
+    await expect(returning).toBeHidden()
+    await checkCurrentLocation(welcomeDiagram, DiagramLocation.Device)
     await expect(previous).toBeFocused()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
   })
 
   test('the connect route owns create and join and reports its steps to the extension', async ({
@@ -184,12 +482,20 @@ test.describe('vault connect flow', () => {
       connect_id: 'side-panel-connect',
       scopes: 'vault-access,password-filling',
     })
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`/extension-connect?${connect}`)
     await waitForVaultInitialized(page)
     await expect(page.getByTestId('first-vault-start')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('legal-header-back')).toBeInViewport()
+    await page.getByTestId('header-mobile-tools-btn').click()
+    const tools = page.getByTestId('header-mobile-tools')
+    await expect(tools.getByTestId('github-source-link')).toBeVisible()
+    await expect(tools.getByTestId(/^footer-/)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(tools).toBeHidden()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
     await openReturningVaultRoutes(page)
     await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
     await expect
@@ -252,6 +558,9 @@ test.describe('vault connect flow', () => {
       enLocale.help.articles.how_it_works.title,
     )
     await expect(visual.getByTestId('help-device-diagram')).toBeVisible()
+    await expect(visual.locator('.location[aria-current="step"]')).toHaveCount(
+      0,
+    )
     await expect(articles).toHaveCount(1)
     await navigation.getByTestId('help-navigation-sync').press('Enter')
     await expect(help.getByTestId('help-section-sync')).toBeVisible()

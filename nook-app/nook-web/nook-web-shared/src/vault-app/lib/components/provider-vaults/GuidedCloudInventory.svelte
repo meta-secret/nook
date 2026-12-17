@@ -356,9 +356,7 @@
 {#snippet createAction()}
   <Button
     variant="plain"
-    class={listed.length
-      ? 'create-card slot nk-frame-keytag nk-frame-interactive'
-      : 'create-card lead nk-frame-keytag nk-frame-interactive'}
+    class="create-card"
     data-testid="guided-inventory-backup"
     {...creatingKeyring
       ? {
@@ -580,8 +578,8 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 2rem;
-    min-height: 2rem;
+    width: 2.75rem;
+    min-height: 2.75rem;
     border-radius: var(--radius);
     color: var(--setup-quiet);
     transition: color 120ms;
@@ -596,31 +594,25 @@
   .guided-cloud-inventory :global(.inventory-refresh:disabled) {
     opacity: 0.5;
   }
-  /* The cloud as a key rack: one keyring tag per row, new keyring as the empty slot. */
   .keyrings {
     display: grid;
     gap: 0.5rem;
     container: keyrings / inline-size;
   }
-  /* Both create states are key tags: the frame fill is the edge, ::before the face. */
   .guided-cloud-inventory :global(.create-card) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.875rem;
     width: 100%;
-    padding: 1rem 1.75rem 1rem 1rem;
-    border: 0;
+    padding: 1rem;
+    border-radius: var(--button-radius-compact);
     color: var(--foreground);
     text-align: start;
-    background: var(--nk-edge);
+    background: var(--card);
   }
-  .guided-cloud-inventory :global(.create-card.lead) {
-    --nk-edge: color-mix(in oklab, var(--primary) 55%, var(--border));
-  }
-  .guided-cloud-inventory :global(.create-card.lead:hover:enabled) {
-    --nk-edge: var(--primary);
-    --nk-face: var(--card);
+  .guided-cloud-inventory :global(.create-card:hover:enabled) {
+    background: var(--accent);
   }
   .guided-cloud-inventory :global(.create-card:focus-visible) {
     outline: 2px solid var(--ring);
@@ -632,18 +624,14 @@
   .create-icon {
     display: grid;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: var(--radius);
-    background: var(--muted);
     color: var(--foreground);
   }
   .create-text {
     display: grid;
-    gap: 0.2rem;
+    gap: 0.25rem;
     min-width: 0;
     color: var(--muted-foreground);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -651,41 +639,6 @@
     color: var(--foreground);
     font-size: 1rem;
     font-weight: 600;
-  }
-  .guided-cloud-inventory :global(.create-card.slot) {
-    --nk-edge: color-mix(in oklab, var(--border) 70%, transparent);
-    --nk-face: var(--background);
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0.875rem;
-    padding: 0.75rem 1.5rem 0.75rem 0.75rem;
-    border: 0;
-    background: var(--nk-edge);
-  }
-  .guided-cloud-inventory :global(.create-card.slot:hover:enabled) {
-    --nk-edge: var(--muted-foreground);
-    --nk-face: var(--background);
-    background: var(--nk-edge);
-  }
-  :global(.create-card.slot) .create-icon {
-    border: 1px dashed var(--muted-foreground);
-    background: transparent;
-    color: var(--muted-foreground);
-  }
-  :global(.create-card.slot:hover:enabled) .create-icon {
-    border-style: solid;
-    color: var(--foreground);
-  }
-  :global(.create-card.slot) .create-text strong {
-    font-size: 0.9375rem;
-    font-weight: 500;
-  }
-  :global(.create-card.slot) .create-text {
-    font-size: 0.75rem;
-  }
-  :global(.create-card.slot) .create-icon {
-    width: 2.75rem;
-    height: 2.75rem;
   }
   .guided-cloud-inventory :global(.create-card .create-chevron) {
     color: var(--muted-foreground);

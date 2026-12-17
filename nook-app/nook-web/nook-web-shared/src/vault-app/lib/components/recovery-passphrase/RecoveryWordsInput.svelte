@@ -64,7 +64,7 @@ shows under the field, naming the words it refused.
   <Input
     variant="plain"
     {id}
-    class="h-10 w-full border bg-card px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 {refused
+    class="h-12 w-full min-w-0 border bg-card px-3 font-mono text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 {refused
       ? 'border-destructive'
       : 'border-border'}"
     type="text"
@@ -89,7 +89,7 @@ shows under the field, naming the words it refused.
         <Button
           variant="plain"
           type="button"
-          class="inline-flex h-8 items-center border border-dashed border-border px-2.5 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          class="inline-flex min-h-11 max-w-full items-center rounded-md bg-[var(--recess)] px-3 font-mono text-sm text-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
           data-testid="{testId}-suggestion"
           data-word={word}
           {disabled}

@@ -72,6 +72,7 @@
       (vault.deviceProtectionReady &&
         vault.deviceProtectionLockedStatus !== DeviceProtectionStatus.Passkey),
   )
+  const manualWithGoogle = $derived(!direct && !pinProtected)
   const incompatibleProtection = $derived(invitation && pinProtected)
   const phraseEntered = $derived(invitation ? hasDriveWords : Boolean(passphrase.trim()))
   const heading = $derived(
@@ -89,7 +90,6 @@
   const phraseInput = new FormControlFocus<HTMLInputElement>()
   const linkField = new FormControlFocus<HTMLInputElement>()
   const busy = $derived(checkingDrive || opening || isVerifying || vault.isInviteBusy)
-  const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
     direct ? code : normalize_enrollment_code(linkInput.trim()),
   )
@@ -289,9 +289,7 @@
 
 {#snippet back()}
   <SetupDockBack
-    label={vault.t(
-      exitsToVaults ? I18N_KEYS.ReceiverBackVaults : I18N_KEYS.FirstRunBack,
-    )}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="join-back"
     disabled={busy && !checkingDrive}
     onBack={leave}
@@ -310,7 +308,7 @@
     {#snippet navigation()}
       {#if direct && valid && !vault.deviceProtectionReady && offerProtection}
         <SetupDockBack
-          label={vault.t(I18N_KEYS.FirstRunBack)}
+          label={vault.t(I18N_KEYS.CommonBack)}
           testId="receiver-cancel-protection"
           disabled={busy}
           onBack={dismissProtection}
@@ -324,7 +322,7 @@
     {:else if direct && valid && !vault.deviceProtectionReady}
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
         <div class="setup-dock-context">
-          <h2 id="join-route-heading" tabindex="-1">
+          <h2 class="setup-title" id="join-route-heading" tabindex="-1">
             {vault.t(
               offerProtection
                 ? I18N_KEYS.ReceiverSetupDevice
@@ -399,7 +397,7 @@
         {#if pinProtected}
           <div class="setup-dock-row">
             <div class="setup-dock-context">
-              <h2 id="join-route-heading" tabindex="-1">{vault.t(I18N_KEYS.LoginEmailInviteTitle)}</h2>
+              <h2 class="setup-title" id="join-route-heading" tabindex="-1">{vault.t(I18N_KEYS.LoginEmailInviteTitle)}</h2>
               <p role="status">{vault.t(I18N_KEYS.LoginEmailInvitePasskeyRequired)}</p>
             </div>
           </div>
@@ -409,7 +407,7 @@
       {/if}
       <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
         <div class="setup-dock-context">
-          <h2 id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
+          <h2 class:setup-title={direct} id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
             {vault.t(heading)}
           </h2>
           {#if direct}
@@ -486,8 +484,10 @@
             />
           {/if}
           <Button
-            variant="setup"
-            class="join-submit"
+            variant={manualWithGoogle ? 'plain' : 'setup'}
+            class={manualWithGoogle
+              ? 'join-submit min-h-12 rounded-[var(--button-radius-compact)] border border-input bg-transparent font-medium text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50'
+              : 'join-submit'}
             type="submit"
             disabled={busy ||
               !joinCode ||
@@ -520,14 +520,14 @@
      strong field with a titanium edge, then the step's action at its side. */
   .join-step :global(label) {
     color: var(--setup-quiet);
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
   }
   .join-step :global(.device-setup-input) {
     min-height: 3.25rem;
     padding-inline: 1rem;
     border-inline-start: 2px solid var(--primary);
     background: var(--card);
-    font: 0.9375rem var(--font-mono);
+    font: 1rem var(--font-mono);
   }
   .join-step :global(.device-setup-input::placeholder) {
     color: var(--setup-quiet);
@@ -538,6 +538,14 @@
     min-width: 12rem;
     margin-top: 0.25rem;
     padding-inline: 1.5rem;
+  }
+  @media (width < 40rem) {
+    .join-step :global(.join-submit) {
+      width: 100%;
+      min-width: 0;
+      min-height: 3.25rem;
+      white-space: normal;
+    }
   }
   .join-step [role='alert'] {
     color: var(--destructive);

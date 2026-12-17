@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { onDestroy } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -37,6 +38,7 @@
   }
 
   onDestroy(dismiss)
+  const header = WelcomeHeader.current()
 </script>
 
 <svelte:window onpopstate={dismiss} />
@@ -61,7 +63,8 @@
   />
 {:else}
   <section
-    class="mx-auto grid w-full max-w-md gap-5 py-6 sm:py-10"
+    {@attach header?.attach}
+    class="setup-page mx-auto grid w-full max-w-md gap-5 pt-4 sm:py-10"
     data-testid="guided-keyring-continuation"
   >
     <FirstRunBackLink
@@ -72,7 +75,7 @@
         step.phase === GuidedKeyringJoinPhase.Saving ||
         step.phase === GuidedKeyringJoinPhase.Sending}
     />
-    <h1 class="text-2xl font-semibold">{step.join.label}</h1>
+    <h1 class="text-2xl font-semibold [overflow-wrap:anywhere]">{step.join.label}</h1>
     {#if step.phase === GuidedKeyringJoinPhase.Sending}
       <p role="status">{vault.t(I18N_KEYS.CommonConnecting)}</p>
     {:else if step.phase === GuidedKeyringJoinPhase.Admitted || step.phase === GuidedKeyringJoinPhase.Saving}
@@ -81,6 +84,7 @@
     {#if step.phase === GuidedKeyringJoinPhase.Admitted || step.phase === GuidedKeyringJoinPhase.Request}
       <Button
         type="button"
+        class="min-h-12 w-full max-sm:mt-auto"
         disabled={working}
         onclick={() => void retry()}
         data-testid="guided-keyring-retry"

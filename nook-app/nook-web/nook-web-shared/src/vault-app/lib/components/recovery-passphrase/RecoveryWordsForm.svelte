@@ -185,7 +185,7 @@ sync provider its own way.
     {vault.t(I18N_KEYS.RecoveryPassphraseRecoverNone)}
   </p>
 {:else}
-  <form class="grid gap-5" onsubmit={(event) => void submit(event)}>
+  <form class="grid min-w-0 gap-4" onsubmit={(event) => void submit(event)}>
     {#if passphrases.length > 1}
       <div class="grid gap-2">
         <p class="nk-label">
@@ -225,6 +225,7 @@ sync provider its own way.
     <div class="flex flex-wrap items-center gap-2">
       <Button
         type="submit"
+        class="h-auto min-h-12 w-full whitespace-normal py-2 sm:w-auto"
         data-testid="first-run-recover-submit"
         disabled={busy}
       >
@@ -240,6 +241,7 @@ sync provider its own way.
         <Button
           type="button"
           variant="ghost"
+          class="h-auto min-h-11 whitespace-normal"
           data-testid="recover-words-leave"
           disabled={busy}
           onclick={onLeave}

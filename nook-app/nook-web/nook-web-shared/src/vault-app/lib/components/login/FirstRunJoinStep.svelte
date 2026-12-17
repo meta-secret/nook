@@ -5,6 +5,7 @@ Devices page, where it sees this browser's device id; the same id shows
 here to compare. There is no polling: Check again reads the answer.
 -->
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { DeviceIdLabel } from "$lib/components/settings/device-id-label";
   import { Lock, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -46,23 +47,20 @@ here to compare. There is no polling: Check again reads the answer.
       checking = false
     }
   }
+  const header = WelcomeHeader.current()
 </script>
 
 <section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+  {@attach header?.attach}
+  class="setup-page mx-auto grid w-full max-w-md gap-6 pt-4 sm:py-10"
   data-testid="first-run-join-step"
 >
-  <div class="grid gap-4">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-join-back"
-      disabled={checking || vault.isVerifying}
-      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
-    />
-    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
-      <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
-    {/if}
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-join-back"
+    disabled={checking || vault.isVerifying}
+    onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
+  />
 
   <div class="space-y-2">
     <h1
@@ -70,23 +68,26 @@ here to compare. There is no polling: Check again reads the answer.
     >
       {vault.t(I18N_KEYS.FirstRunJoinTitle)}
     </h1>
-    <p class="text-sm text-pretty text-muted-foreground">
+    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
+      <FirstRunMilestone visible label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
+    {/if}
+    <p class="text-base text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.FirstRunJoinBody)}
     </p>
   </div>
 
-  <div class="nk-frame space-y-3 px-4 py-3">
+  <div class="space-y-4 rounded-[var(--button-radius-compact)] bg-card p-4">
     <div class="flex items-center gap-3">
-      <span class="nk-tile nk-tile-sm" aria-hidden="true">
-        <Lock class="size-4" />
+      <span class="shrink-0 text-muted-foreground" aria-hidden="true">
+        <Lock class="size-5" />
       </span>
       <p
-        class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
+        class="min-w-0 flex-1 [overflow-wrap:anywhere] text-base font-semibold text-foreground"
         data-testid="first-run-join-keyring"
       >
         {keyring}
       </p>
-      <span class="nk-tag"
+      <span class="max-w-[45%] text-sm text-muted-foreground [overflow-wrap:anywhere]"
         >{vault.t(I18N_KEYS.AccessCheckIdentityRequested)}</span
       >
     </div>
@@ -101,15 +102,16 @@ here to compare. There is no polling: Check again reads the answer.
     </div>
   </div>
 
-  <div>
+  <div class="max-sm:mt-auto">
     <Button
+      class="min-h-12 w-full"
       type="button"
       data-testid="first-run-join-check"
       disabled={checking || vault.isVerifying}
       onclick={() => void check()}
     >
       {#if checking}
-        <RefreshCw class="size-4 animate-spin" />
+        <RefreshCw class="size-4 motion-safe:animate-spin" />
       {/if}
       {vault.t(I18N_KEYS.FirstRunJoinCheck)}
     </Button>

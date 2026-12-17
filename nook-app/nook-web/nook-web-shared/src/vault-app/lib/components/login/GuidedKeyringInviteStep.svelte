@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SetupDiagramTarget } from './setup-detail'
   import { Button } from '$lib/components/ui/button'
   import { LoaderCircle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -44,6 +45,20 @@
     return localizeProviderLabel(request)
   })
 
+  const target = $derived.by(() => {
+    switch (step.phase) {
+      case GuidedKeyringInvitePhase.Unlock:
+      case GuidedKeyringInvitePhase.VerifyingPasskey:
+        return SetupDiagramTarget.Device
+      case GuidedKeyringInvitePhase.Connecting:
+      case GuidedKeyringInvitePhase.Opening:
+        return SetupDiagramTarget.Cloud
+      case GuidedKeyringInvitePhase.Preparing:
+      case GuidedKeyringInvitePhase.Ready:
+      case GuidedKeyringInvitePhase.Failed:
+        return SetupDiagramTarget.Others
+    }
+  })
   const progress = $derived.by(() => {
     switch (step.phase) {
       case GuidedKeyringInvitePhase.Opening:
@@ -84,10 +99,10 @@
     />
   {/key}
 {:else}
-  <DeviceSetupGuide {vault} step={2}>
+  <DeviceSetupGuide {vault} {target} step={2}>
     {#snippet navigation()}
       <SetupDockBack
-        label={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
+        label={vault.t(I18N_KEYS.CommonBack)}
         disabled={Boolean(progress) || vault.isVerifying}
         onBack={() => actions.leave()}
         testId="guided-keyring-invite-back"

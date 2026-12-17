@@ -11,9 +11,8 @@ class ButtonStyles {
       destructive:
         "bg-destructive text-destructive-foreground hover:bg-destructive/90",
       outline:
-        "nk-cut-foot border-input bg-background hover:bg-accent hover:text-accent-foreground border",
-      secondary:
-        "nk-cut-foot bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        "border-input bg-background hover:bg-accent hover:text-accent-foreground border",
+      secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
       ghost: "hover:bg-accent hover:text-accent-foreground",
       link: "text-primary underline-offset-4 hover:underline",
     };
@@ -22,9 +21,9 @@ class ButtonStyles {
     const actionButtons = {
       plain: "",
       "header-tool":
-        "size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        "size-11 items-center justify-center rounded-[var(--button-radius-compact)] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
       "menu-action":
-        "flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
+        "flex min-h-11 w-full items-center gap-2.5 rounded-[var(--button-radius)] px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
       "text-action":
         "min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring",
       "icon-action": "nk-icon-btn",
@@ -36,8 +35,9 @@ class ButtonStyles {
       choice:
         "nk-frame-nick nk-frame-interactive nk-choice-tile flex min-h-14 items-center gap-2.5 px-3 py-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
       chip: "nk-chip",
-      terminal: "border px-4 py-2 text-xs",
-      tile: "group rounded-xl border border-border bg-background p-4 text-left transition hover:shadow-md disabled:opacity-60",
+      terminal:
+        "rounded-[var(--button-radius-compact)] border px-4 py-2 text-xs",
+      tile: "group rounded-[var(--button-radius)] border border-border bg-background p-4 text-left transition hover:shadow-md disabled:opacity-60",
       "card-row":
         "grid w-full grid-cols-[auto_1fr_auto] items-center gap-5 border border-l-2 px-5 py-5 text-left transition",
       "choice-path":
@@ -53,14 +53,20 @@ class ButtonStyles {
       "ghost",
       "link",
     ];
+    const sizes = {
+      default: "",
+      sm: "h-9 px-3",
+      lg: "h-11 px-8",
+      icon: "size-10",
+    };
     type ButtonVariantConfig = {
       variants: {
         variant: typeof standardButtons & typeof actionButtons;
-        size: { default: string; sm: string; lg: string; icon: string };
+        size: typeof sizes;
       };
       compoundVariants: {
         variant: StandardVariant[];
-        size?: "default";
+        size?: keyof typeof sizes;
         class: string;
       }[];
       defaultVariants: { variant: "default"; size: "default" };
@@ -68,20 +74,34 @@ class ButtonStyles {
     const buttonVariantConfig: ButtonVariantConfig = {
       variants: {
         variant: { ...standardButtons, ...actionButtons },
-        size: {
-          default: "",
-          sm: "h-9 rounded-md px-3",
-          lg: "h-11 rounded-md px-8",
-          icon: "size-10",
-        },
+        size: sizes,
       },
       compoundVariants: [
         {
           variant: standard,
           class:
-            "ring-offset-background focus-visible:ring-ring inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+            "ring-offset-background focus-visible:ring-ring inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         },
-        { variant: standard, size: "default", class: "h-10 px-4 py-2" },
+        {
+          variant: standard,
+          size: "default",
+          class: "h-10 rounded-[var(--button-radius)] px-4 py-2",
+        },
+        {
+          variant: standard,
+          size: "lg",
+          class: "rounded-[var(--button-radius)]",
+        },
+        {
+          variant: standard,
+          size: "sm",
+          class: "rounded-[var(--button-radius-compact)]",
+        },
+        {
+          variant: standard,
+          size: "icon",
+          class: "rounded-[var(--button-radius-compact)]",
+        },
       ],
       defaultVariants: { variant: "default", size: "default" },
     };

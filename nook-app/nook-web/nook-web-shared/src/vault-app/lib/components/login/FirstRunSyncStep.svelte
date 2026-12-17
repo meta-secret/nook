@@ -22,7 +22,7 @@
   } from '$lib/auth/oauth-origin'
   import SetupKeyringList from '$lib/components/provider-vaults/SetupKeyringList.svelte'
   import NewKeyringOption from '$lib/components/provider-vaults/NewKeyringOption.svelte'
-  import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import {
     SetupRecoveryKind,
     type SetupRecovery,
@@ -54,6 +54,7 @@
     FirstRunSyncSource,
   } from '$lib/vault/state/ui.svelte'
 
+  const header = WelcomeHeader.current()
   let { vault }: { vault: VaultState } = $props()
 
   const actions = $derived(new FirstRunActions(vault))
@@ -164,6 +165,7 @@
       switch (vault.firstRun) {
         case FirstRunStage.Sync:
           break
+        case FirstRunStage.Welcome:
         case FirstRunStage.Off:
         case FirstRunStage.Protect:
         case FirstRunStage.Storage:
@@ -247,20 +249,18 @@
 {/snippet}
 
 <section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+  class="setup-page mx-auto flex w-full max-w-md flex-col gap-5 py-4 sm:py-10"
+  {@attach header?.attach}
   data-testid="first-run-sync-step"
 >
-  <div class="grid gap-4">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-sync-back"
-      disabled={busy}
-      onBack={leave}
-    />
-    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunSyncSelected)} />
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-sync-back"
+    disabled={busy}
+    onBack={leave}
+  />
 
-  <div class="space-y-2 text-center">
+  <div class="space-y-2 text-start">
     <h1
       class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
     >
@@ -270,7 +270,8 @@
           : I18N_KEYS.FirstRunSyncTitle,
       )}
     </h1>
-    <p class="text-sm text-pretty text-muted-foreground">
+    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunSyncSelected)} />
+    <p class="text-base text-pretty text-muted-foreground">
       {#if connected}
         {vault.t(I18N_KEYS.FirstRunKeyringExplanation)}
         {vault.t(I18N_KEYS.FirstRunSyncChooseBody)}
@@ -292,7 +293,7 @@
         >
         <Button
           variant="muted-link"
-          class="ml-auto"
+          class="ml-auto min-h-11 whitespace-normal"
           data-testid="cancel-provider-setup"
           disabled={s3Connecting}
           onclick={() => void changeProvider()}
@@ -303,7 +304,6 @@
       <S3ConnectionPanel
         {vault}
         idPrefix="first-run"
-        framed
         submitLabel={vault.t(I18N_KEYS.CommonConnect)}
         submitTestId="first-run-s3-connect"
         busy={s3Connecting}
@@ -314,11 +314,11 @@
     </div>
   {:else if !connected}
     <div
-      class="nk-frame divide-y divide-border"
+      class="grid min-w-0 gap-3 max-sm:mt-auto"
       data-testid="first-run-providers"
     >
-      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <span class="nk-tile nk-tile-sm" aria-hidden="true">
+      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[var(--button-radius-compact)] bg-card px-4 py-4 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <span class="text-muted-foreground" aria-hidden="true">
           <GoogleDriveMark class="size-4" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-semibold text-foreground">
@@ -327,13 +327,13 @@
         <Button
           type="button"
           size="sm"
-          class="col-start-2 justify-self-start min-[390px]:col-auto"
+          class="col-span-full min-h-11 whitespace-normal min-[390px]:col-span-1"
           data-testid="first-run-google-sign-in"
           disabled={vault.googleOAuthBusy || !originSupport.supported}
           onclick={() => void new VaultOAuthActions(vault).signInWithGoogle()}
         >
           {#if vault.googleOAuthBusy}
-            <RefreshCw class="size-4 animate-spin" />
+            <RefreshCw class="size-4 animate-spin motion-reduce:animate-none" />
             {vault.t(I18N_KEYS.ProviderSetupGoogleSigningIn)}
           {:else}
             {vault.t(I18N_KEYS.ProviderSetupSignInWithGoogle)}
@@ -341,21 +341,21 @@
         </Button>
       </div>
       <Button
-        variant="vault-row"
+        variant="plain"
         id="first-run-s3-option"
-        class="px-4 py-3 disabled:opacity-60"
+        class="flex min-h-14 items-center gap-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
         data-testid="first-run-s3-option"
         disabled={vault.googleOAuthBusy}
         onclick={() => actions.beginS3()}
       >
-        <span class="nk-tile nk-tile-sm" aria-hidden="true">
+        <span class="text-muted-foreground" aria-hidden="true">
           <Archive class="size-4" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-medium text-foreground">
           {vault.t(I18N_KEYS.ProviderPickerS3)}
         </span>
         <ArrowRight
-          class="nk-action-arrow size-4"
+          class="size-4 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
       </Button>
@@ -387,7 +387,7 @@
         role="status"
         data-testid="first-run-keyrings-loading"
       >
-        <RefreshCw class="size-3.5 animate-spin" aria-hidden="true" />
+        <RefreshCw class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         {vault.t(
           onS3
             ? I18N_KEYS.ProviderVaultsLoadingS3
@@ -412,7 +412,6 @@
             onCheck={act(FirstRunKeyringAction.CheckJoin)}
             {recovery}
           />
-          <OptionDivider {vault} />
         {:else}
           <p
             class="text-sm text-muted-foreground"
@@ -427,7 +426,7 @@
           <!-- An empty location: creating the keyring is the one thing to do. -->
           <Button
             type="button"
-            class="justify-self-start"
+            class="min-h-11 justify-self-start whitespace-normal"
             data-testid="first-run-create-new-keyring"
             disabled={busy}
             onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}

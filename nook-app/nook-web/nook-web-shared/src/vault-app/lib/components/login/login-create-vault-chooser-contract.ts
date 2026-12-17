@@ -32,6 +32,7 @@ export type LoginCreateVaultChooserProps = {
   isInitializing: boolean;
   onCreateDeviceVault: (label: string) => void | Promise<void>;
   returning?: boolean;
+  onLockScreen?: (visible: boolean) => void;
   onConnectStorage: () => void;
   /** Redeems a keyring enrollment code so this app can join the keyring. */
   onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>;

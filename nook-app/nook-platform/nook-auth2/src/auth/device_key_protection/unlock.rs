@@ -28,6 +28,35 @@ pub struct PasskeyRecoveryInput<'a> {
     pub prf_output: &'a WebAuthnPrfOutput,
 }
 impl PasskeyRecoveryInput<'_> {
+    /// One discoverable assertion can unlock multiple independent installation
+    /// keys. Never open a signer or treat a failed unwrap as a missing key.
+    pub fn local_access_keys(
+        &self,
+        store: &crate::LocalKeyStore,
+    ) -> DeviceKeyProtectionResult<Vec<AppKey>> {
+        let mut keys = Vec::new();
+        let prf_input = WebAuthnPrfInput::deterministic();
+        for entry in store.entries() {
+            let record = entry.wrapped_app_key();
+            if record.device_mode() != Some(PasskeyDeviceProtectionMode::AntiHacker)
+                || &record.credential_id()? != self.credential_id
+                || &record.user_handle()? != self.user_handle
+                || record.prf_input()? != prf_input
+            {
+                continue;
+            }
+            let secret = record.unlock_passkey(&PasskeyIdentityUnlock {
+                stored_device_id: entry.app_id().as_str(),
+                prf_output: self.prf_output,
+            })?;
+            keys.push(
+                AppKey::from_secret_str(&secret)
+                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?,
+            );
+        }
+        Ok(keys)
+    }
+
     /// Reuse the authenticator, but give an invited installation its own
     /// random member key. Only its local wrapper can reopen this identity.
     pub fn protect_invited_device(

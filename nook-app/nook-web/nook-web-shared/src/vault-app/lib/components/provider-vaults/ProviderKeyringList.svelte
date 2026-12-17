@@ -130,7 +130,7 @@ it. Each available action has a button, in the order Rust supplies.
   {#each choices as choice (choice.keyring.keyringId)}
     {@const standing = choice.standing}
     <section
-      class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
+      class={guided ? 'receiver-keyring' : 'space-y-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-3'}
       data-testid="provider-keyring"
       data-keyring-id={choice.keyring.keyringId}
       data-store-ids={choice.vaults.map((summary) => summary.storeId).join(' ')}
@@ -139,7 +139,7 @@ it. Each available action has a button, in the order Rust supplies.
       <KeyringCardHeader {vault} {choice} {receiverNames} compact={!!compact} />
       {#if choice.decisions.length > 0}
         <div
-          class="flex flex-wrap items-center gap-2"
+          class={guided ? "grid min-w-0 gap-2" : "flex flex-wrap items-center gap-2"}
           role="group"
           aria-label={decisionsLabel(choice)}
           data-testid="provider-keyring-decisions"
@@ -152,11 +152,11 @@ it. Each available action has a button, in the order Rust supplies.
             {@const entry: PlannedDecision = { choice, decision }}
             <Button
               type="button"
-              size={compact ? 'default' : 'sm'}
-              variant={index === 0 && !guided ? 'default' : 'outline'}
-              class={compact
-                ? 'h-auto min-h-10 flex-auto whitespace-normal'
-                : ''}
+              size={guided || compact ? 'default' : 'sm'}
+              variant={guided ? 'plain' : index === 0 ? 'default' : 'outline'}
+              class={guided
+                ? 'flex min-h-11 w-full items-center gap-3 rounded-[var(--button-radius-compact)] bg-[var(--recess)] px-3 py-3 text-start font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&_svg]:shrink-0 [&_svg]:text-foreground'
+                : compact ? 'h-auto min-h-10 flex-auto whitespace-normal' : ''}
               title={text.detail(entry)}
               data-testid="provider-keyring-decision"
               data-decision={decision}

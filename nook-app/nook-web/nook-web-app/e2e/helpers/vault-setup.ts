@@ -9,12 +9,28 @@ import {
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
 
-/** Fresh Simple devices reach their invite and backup from the returning chooser. */
+/** Open the setup panel without invoking a credential ceremony. */
+export async function openPasskeyOptions(page: Page): Promise<void> {
+  const form = page.getByTestId('device-protection-enrollment-form')
+  const options = form.getByTestId('device-protection-options-toggle')
+  await expect(options).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await options.click()
+  await expect(
+    page.getByTestId('setup-actions').getByTestId('device-protection-options'),
+  ).toBeVisible()
+}
+
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
+  const routes = page.getByTestId('returning-vault-routes')
+  if (await routes.isVisible()) return
   const entry = page.getByTestId('welcome-returning')
+  await expect(entry).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await entry.click()
-  await expect(page.getByTestId('returning-vault-routes')).toBeVisible()
+  await expect(
+    page.getByTestId('setup-actions').getByTestId('welcome-existing-routes'),
+  ).toBeVisible()
+  await expect(routes).toBeVisible()
 }
 
 export async function openLoginProviderSetup(page: Page) {
@@ -88,26 +104,35 @@ export function openVaultRow(page: Page): Locator {
   return page.locator(VaultWorkspace.current.openRow)
 }
 
-/** First run's first screen: create the keyring. Device protection comes next;
- * no vault exists until the keyring is settled. */
-export async function startFirstRun(page: Page): Promise<void> {
-  const create = page.locator(VaultWorkspace.current.selectors.firstRun)
-  await expect(create).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await create.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-}
-
+/** Fresh browsers show the enrollment action without an intermediate step. */
 export async function openFirstRunProtection(page: Page) {
-  await expect(page.getByTestId('first-vault-start')).toBeVisible({
+  const start = page.getByTestId('first-vault-start')
+  await expect(start.getByTestId('device-protection-setup-btn')).toBeEnabled({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await startFirstRun(page)
-  await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await expect(page.getByTestId('device-protection-gate')).toBeVisible()
 }
 
-/** Expose the enrollment fields in either the guided form or a standalone gate. */
+/** Recover a legacy Standard identity on a fresh /app/ page. New High
+ * enrollments never recreate a member key from the same credential. */
+export async function seedStandardDevice(page: Page): Promise<void> {
+  await openFirstRunProtection(page)
+  await page.evaluate(async () => {
+    const vault = window.__nookVault
+    if (!vault) throw new Error('Vault runtime is not exposed')
+    const recovered = await vault.enqueueStorage(async () => {
+      const manager = vault.admitManager()
+      if (manager.isOk()) {
+        await manager.value.recover_device_protection_with_passkey(
+          location.hostname,
+        )
+      }
+      return manager
+    })
+    if (recovered.isErr()) throw new Error(recovered.error.translationKey)
+  })
+}
+
+/** Open the explicit creation confirmation in a standalone gate. */
 export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
   if (
@@ -119,11 +144,6 @@ export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   await expect(
     page.getByTestId('device-protection-create-workflow'),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const options = page.getByTestId('device-protection-options-toggle')
-  const label = page.getByTestId('device-protection-label-input')
-  if ((await options.isVisible()) && !(await label.isVisible())) {
-    await options.click()
-  }
 }
 
 /** Answer the passkey prompt on screen: a browser without a key makes one
@@ -161,11 +181,8 @@ export async function passExtensionStep(page: Page): Promise<void> {
 /** Protect a fresh browser and pass the extension step. Storage and vault
  * creation remain undecided. */
 export async function createFirstRunKey(page: Page): Promise<void> {
-  await startFirstRun(page)
-  await expect(page.getByTestId('first-run-protect-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await answerPasskeyPrompt(page)
+  await openFirstRunProtection(page)
+  await page.getByTestId('device-protection-setup-btn').click()
   await passExtensionStep(page)
 }
 
@@ -217,6 +234,11 @@ export async function createFirstCloudVault(
 export async function keepKeyringWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
+  return establishVaultlessKeyring(page)
+}
+
+/** Commit the unlocked keyring and reopen it from its card. */
+export async function establishVaultlessKeyring(page: Page): Promise<Locator> {
   await page.evaluate(async () => {
     const vault = window.__nookVault
     if (!vault) throw new Error('Vault runtime is not exposed')
@@ -305,13 +327,16 @@ export async function createLocalVaultOnLogin(
 
   // Fresh setup protects the device before naming its offline vault.
   // A browser that already has a keyring names its next vault immediately.
-  const createKeyring = page.locator(VaultWorkspace.current.selectors.firstRun)
+  const enroll = chooser.getByTestId('device-protection-setup-btn')
+  const resume = page.locator(VaultWorkspace.current.selectors.firstRun)
   const nameInput = page.getByTestId('login-vault-name-input')
-  await expect(createKeyring.or(nameInput).first()).toBeVisible({
+  await expect(enroll.or(resume).or(nameInput).first()).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await createKeyring.isVisible()) {
-    await startFirstRun(page)
+  if (await enroll.isVisible()) {
+    await enroll.click()
+  } else if (await resume.isVisible()) {
+    await resume.click()
   } else {
     await expect(nameInput).toBeEnabled({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -324,9 +349,7 @@ export async function createLocalVaultOnLogin(
     await createButton.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   }
 
-  // Deferred passkey: the first-run protect step (or, elsewhere, the
-  // top-right overlay) asks for it before anything is created. Tests that
-  // need a sync provider add it themselves.
+  // A resumed setup or another vault may still require an unlock.
   const passkeyOverlay = page
     .getByTestId('passkey-auth-overlay')
     .or(page.getByTestId('first-run-protect-step'))
@@ -499,19 +522,42 @@ export async function syncMockPasskey(
   await receiver.reload()
 }
 
-export async function expectWelcomeButtonFits(button: Locator, name: string) {
+export async function expectButtonFits(
+  button: Locator,
+  name: string,
+  text = name,
+) {
   await expect(button).toBeVisible()
   const bounds = await button.boundingBox()
   if (!bounds) throw new Error(`Missing button bounds for ${name}`)
   // The cut corner extends outside the border. Measure just the label and icon.
-  const label = button.getByText(name, { exact: true })
-  for (const part of [label, button.locator('svg')]) {
-    await expect(part).toBeVisible()
-    const box = await part.boundingBox()
-    if (!box) throw new Error(`Missing content bounds for ${name}`)
-    expect(box.x).toBeGreaterThanOrEqual(bounds.x)
-    expect(box.y).toBeGreaterThanOrEqual(bounds.y)
-    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
-    expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height)
-  }
+  await expect(button).toHaveAccessibleName(name)
+  await expect(button).toHaveText(text, { useInnerText: true })
+  const icons = button.locator('svg')
+  await expect(icons.first()).toBeVisible()
+  await expect(icons.last()).toBeVisible()
+  const content = await button.evaluate((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const { left, top, right, bottom } = range.getBoundingClientRect()
+    return { left, top, right, bottom }
+  })
+  expect(content.left).toBeGreaterThanOrEqual(bounds.x)
+  expect(content.top).toBeGreaterThanOrEqual(bounds.y)
+  expect(content.right).toBeLessThanOrEqual(bounds.x + bounds.width)
+  expect(content.bottom).toBeLessThanOrEqual(bounds.y + bounds.height)
+}
+
+/** After Standard recovery, the unlocked keyring opens the additional-vault
+ * dialog directly, outside first-run setup. */
+export async function createStandardVaultFromKeyring(
+  page: Page,
+  vaultName = 'Test vault',
+): Promise<void> {
+  const card = await establishVaultlessKeyring(page)
+  await card.getByTestId('keyring-new-vault').click()
+  await page.getByTestId('login-vault-name-input').fill(vaultName)
+  await page.getByTestId('login-create-additional-vault-btn').click()
+  await expectFirstVaultOpen(page, vaultName)
+  await waitForStorageChainIdle(page)
 }

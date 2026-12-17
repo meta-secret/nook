@@ -1,11 +1,7 @@
-<!--
-"Back" for the first-run steps: the app's square Back button on its own
-line before the step content, aligned with the content below it.
--->
 <script lang="ts">
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import type { VaultState } from "$lib/vault.svelte";
-  import BackButton from "$lib/components/workspace/BackButton.svelte";
+  import SetupDockBack from "./SetupDockBack.svelte";
 
   let {
     vault,
@@ -20,8 +16,8 @@ line before the step content, aligned with the content below it.
   } = $props();
 </script>
 
-<BackButton
-  label={vault.t(I18N_KEYS.FirstRunBack)}
+<SetupDockBack
+  label={vault.t(I18N_KEYS.CommonBack)}
   {testId}
   {disabled}
   {onBack}

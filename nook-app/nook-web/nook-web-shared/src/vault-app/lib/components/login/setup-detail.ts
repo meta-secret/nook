@@ -7,3 +7,10 @@ export enum SetupDetail {
 }
 
 export type LocationTopic = SetupDetail.Device | SetupDetail.Others;
+
+/** The part of the diagram that the visible setup task concerns. */
+export enum SetupDiagramTarget {
+  Device = "device",
+  Cloud = "cloud",
+  Others = "others",
+}

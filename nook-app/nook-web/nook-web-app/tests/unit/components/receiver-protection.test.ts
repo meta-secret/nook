@@ -91,6 +91,11 @@ test.each([en, ru])(
       name: locale.receiver.restore_device,
       description: locale.receiver.restore_device_hint,
     })
+    expect(view.queryByText(locale.first_run.or)).toBeFalsy()
+    expect(
+      primary.compareDocumentPosition(alternative) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     await fireEvent.click(primary)
     await waitFor(() => expect(document.activeElement).toBe(primary))
     expect(add).toHaveBeenCalledOnce()

@@ -188,10 +188,10 @@ nothing.
   }
 </script>
 
-<section class="grid gap-3" data-testid="remote-vault-choice">
+<section class="grid min-w-0 gap-4" data-testid="remote-vault-choice">
   <KeyringJoinKeyGate {vault} onRequested={onApplied} />
   <div class="space-y-1">
-    <p class="text-sm font-medium text-foreground">
+    <p class="text-lg font-semibold leading-tight text-foreground">
       {vault.t(backupRestore ? I18N_KEYS.ExistingBackupFound : I18N_KEYS.FirstRunRestoreChooseVault)}
     </p>
     <p class="text-sm text-pretty text-muted-foreground">

@@ -102,6 +102,7 @@
     display: grid;
     place-items: center;
     flex: none;
+    color: var(--foreground);
     width: 2.75rem;
     aspect-ratio: 1;
   }

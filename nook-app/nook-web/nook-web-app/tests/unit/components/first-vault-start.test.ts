@@ -1,13 +1,24 @@
-import { fireEvent, render, within } from '@testing-library/svelte'
-import { expect, test, vi } from 'vitest'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import { afterEach, expect, test, vi } from 'vitest'
+import { DeviceProtectionStatus } from '$app-wasm'
+import {
+  DeviceProtectionActions,
+  DeviceProtectionActionOutcome,
+} from '$lib/vault/device-protection.svelte'
 import { tick } from 'svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 function welcome(locale: typeof enLocale) {
   const vault = VaultStateTestFixture.create()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+  vault.isInitializing = false
   vault.translations = JSON.stringify(locale)
   const onCreate = vi.fn()
   const onConnectStorage = vi.fn()
@@ -22,20 +33,56 @@ function welcome(locale: typeof enLocale) {
 }
 
 test.each([enLocale, ruLocale])(
-  'offers both vault paths before showing either branch’s progress',
+  'offers creation before the two inline setup choices',
   async (locale) => {
+    const create = vi.spyOn(
+      DeviceProtectionActions.prototype,
+      'setupDeviceProtection',
+    )
     const { vault, view, onCreate, onConnectStorage } = welcome(locale)
-    const dock = within(view.getByTestId('setup-actions'))
-    expect(dock.getAllByRole('button')).toEqual([
-      dock.getByRole('button', {
-        name: locale.first_run.create,
-        description: locale.first_run.first_device_path,
+    create.mockImplementation(async () => {
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      return DeviceProtectionActionOutcome.Ready
+    })
+    const register = view.getByRole('button', {
+      name: locale.first_run.create_my_vault,
+      description: [
+        locale.first_run.no_password,
+        locale.first_run.passkey_explanation,
+      ].join(' '),
+    })
+    expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
+    const enrollment = view.getByRole('form', {
+      name: locale.first_run.new_vault,
+    })
+    const form = within(enrollment)
+    const shared = within(view.getByTestId('welcome-passwordless'))
+    expect(
+      shared.getByRole('heading', {
+        level: 2,
+        name: locale.first_run.passwordless_login,
       }),
-      dock.getByRole('button', {
-        name: locale.first_run.already_use_nook,
-        description: locale.first_run.second_device_prompt,
-      }),
-    ])
+    ).toBeTruthy()
+    expect(register.getAttribute('aria-describedby')).toBe(
+      'passwordless-login-hint',
+    )
+    expect(shared.getByText(locale.first_run.no_password).tagName).toBe(
+      'STRONG',
+    )
+    expect(shared.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
+    const settings = form.getByRole('button', {
+      name: locale.first_run.more_setup_options,
+    })
+    expect(settings.hasAttribute('aria-haspopup')).toBe(false)
+    const open = form.getByRole('button', {
+      name: locale.first_run.open_vault,
+    })
+    expect(open.hasAttribute('aria-haspopup')).toBe(false)
+    expect(view.queryByRole('dialog')).toBeFalsy()
+    expect(form.getAllByRole('button')).toEqual([register, open, settings])
+    expect(form.queryByText(locale.first_run.or, { exact: true })).toBeFalsy()
+    const bar = within(form.getByTestId('welcome-action-bar'))
+    expect(bar.getAllByRole('button')).toEqual([open, settings])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
@@ -72,10 +119,21 @@ test.each([enLocale, ruLocale])(
     expect(view.getAllByRole('figure')).toEqual([dataPath])
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
-    await fireEvent.click(
-      view.getByRole('button', { name: locale.first_run.create }),
+    const submit = new Event('submit', { bubbles: true, cancelable: true })
+    await fireEvent(enrollment, submit)
+    expect(submit.defaultPrevented).toBe(true)
+    register.focus()
+    expect(create).not.toHaveBeenCalled()
+    await fireEvent.click(register)
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      initializeSession: true,
+      welcomeRegistration: true,
+    })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith(
+        locale.first_run.name_placeholder,
+      ),
     )
-    expect(onCreate).toHaveBeenCalledWith(locale.first_run.name_placeholder)
     expect(vault.firstRun).toBe(FirstRunStage.Protect)
   },
 )
@@ -191,10 +249,256 @@ test('only animates a visible welcome diagram with cloud enabled', async () => {
   }
 })
 
+test('locks vault selection until a pending passkey request settles', async () => {
+  const { view, onCreate } = welcome(enLocale)
+  let settle: (result: DeviceProtectionActionOutcome) => void = () => {}
+  const request = new Promise<DeviceProtectionActionOutcome>((resolve) => {
+    settle = resolve
+  })
+  vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'setupDeviceProtection',
+  ).mockReturnValueOnce(request)
+  const existing = view.getByTestId('welcome-returning')
+  await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
+  expect(existing.matches(':disabled')).toBe(true)
+  await fireEvent.click(existing)
+  expect(view.queryByTestId('returning-vault-routes')).toBeFalsy()
+  settle(DeviceProtectionActionOutcome.RegistrationIncomplete)
+  await waitFor(() => expect(existing.matches(':disabled')).toBe(false))
+  await fireEvent.click(existing)
+  expect(await view.findByTestId('returning-vault-routes')).toBeTruthy()
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
+test('a registration completed in another session cannot start setup', async () => {
+  const { vault, view, onCreate } = welcome(enLocale)
+  const create = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
+    .mockImplementation(async () => {
+      await tick()
+      vault.sessionEpoch += 1
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      return DeviceProtectionActionOutcome.Ready
+    })
+  await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
+  await waitFor(() =>
+    expect(create).toHaveResolvedWith(DeviceProtectionActionOutcome.Ready),
+  )
+  expect(vault.deviceProtectionReady).toBe(true)
+  expect(vault.firstRun).toBe(FirstRunStage.Off)
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
+test('setup alternatives offer only existing passkey and word PIN', async () => {
+  const create = vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'setupDeviceProtection',
+  )
+  const { view } = welcome(enLocale)
+  const options = view.getByTestId('device-protection-options-toggle')
+  await fireEvent.click(options)
+  const panel = await view.findByRole('region', {
+    name: enLocale.first_run.set_up_new_vault,
+  })
+  const back = within(panel).getByRole('button', { name: enLocale.common.back })
+  expect(
+    within(panel)
+      .getAllByRole('button')
+      .filter((button) => button !== back),
+  ).toEqual([
+    view.getByTestId('device-protection-use-existing-choice'),
+    view.getByTestId('device-protection-word-pin-choice'),
+  ])
+  expect(view.queryByTestId('device-protection-settings-toggle')).toBeFalsy()
+  expect(view.queryByTestId('device-protection-label-input')).toBeFalsy()
+  expect(view.queryByTestId('mode-group-device')).toBeFalsy()
+  await fireEvent.click(back)
+  await waitFor(() =>
+    expect(view.getByTestId('device-protection-options-toggle')).toBe(
+      document.activeElement,
+    ),
+  )
+  expect(create).not.toHaveBeenCalled()
+})
+
+async function incompleteRegistration(locale: typeof enLocale) {
+  const create = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.RegistrationIncomplete)
+    .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
+  const use = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
+    .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
+  const result = welcome(locale)
+  const { view, vault } = result
+  const register = view.getByTestId('device-protection-setup-btn')
+  await fireEvent.click(register)
+  const status = await view.findByTestId('passkey-incomplete')
+  expect(status.getAttribute('role')).toBe('status')
+  expect(status.textContent?.trim()).toBe(locale.first_run.passkey_incomplete)
+  expect(
+    view.getByRole('button', {
+      name: locale.first_run.retry_passkey,
+      description: locale.first_run.passkey_incomplete,
+    }),
+  ).toBe(register)
+  await waitFor(() => expect(document.activeElement).toBe(register))
+  expect(vault.firstRun).toBe(FirstRunStage.Off)
+  expect(create).toHaveBeenCalledOnce()
+  expect(use).not.toHaveBeenCalled()
+  return { ...result, create, use }
+}
+
+test.each([enLocale, ruLocale])(
+  'keeps the registration choice until an explicit retry',
+  async (locale) => {
+    const { view, create, use, onCreate } = await incompleteRegistration(locale)
+    const options = view.getByTestId('device-protection-options-toggle')
+    expect(options.hasAttribute('aria-haspopup')).toBe(false)
+    const savedChoice = {
+      name: locale.device_protection.existing_passkey_alternative_action,
+      description: locale.first_run.existing_passkey_hint,
+    }
+    expect(view.getByRole('button', savedChoice)).toBeTruthy()
+    await fireEvent.click(options)
+    const panel = await view.findByRole('region', {
+      name: locale.first_run.set_up_new_vault,
+    })
+    expect(
+      view.getAllByTestId('device-protection-use-existing-choice'),
+    ).toEqual([within(panel).getByRole('button', savedChoice)])
+    expect(
+      view.getByRole('button', {
+        name: locale.device_protection.word_pin_choice,
+        description: locale.first_run.word_pin_hint,
+      }),
+    ).toBeTruthy()
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: locale.common.back }),
+    )
+    await waitFor(() =>
+      expect(view.getByTestId('device-protection-options-toggle')).toBe(
+        document.activeElement,
+      ),
+    )
+    expect(
+      view.getByRole('button', { name: locale.first_run.open_vault }),
+    ).toBeTruthy()
+    expect(view.getByTestId('passkey-incomplete')).toBeTruthy()
+    expect(create).toHaveBeenCalledOnce()
+    const register = view.getByRole('button', {
+      name: locale.first_run.retry_passkey,
+      description: locale.first_run.passkey_incomplete,
+    })
+    await fireEvent.click(register)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(use).not.toHaveBeenCalled()
+    expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+    expect(
+      view.getByRole('button', {
+        name: locale.first_run.create_my_vault,
+      }),
+    ).toBe(register)
+    expect(onCreate).not.toHaveBeenCalled()
+  },
+)
+
+test('interrupted retry authentication returns focus to the setup launcher', async () => {
+  const { view, create, use, onCreate } = await incompleteRegistration(enLocale)
+  await fireEvent.click(
+    view.getByTestId('device-protection-use-existing-choice'),
+  )
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('device-protection-options-toggle'),
+    ),
+  )
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(use).toHaveBeenCalledOnce()
+  expect(create).toHaveBeenCalledOnce()
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
+test('checking existing vault routes hides and restores retry without another prompt', async () => {
+  const { view, create, use } = await incompleteRegistration(enLocale)
+  const open = view.getByTestId('welcome-returning')
+  await fireEvent.click(open)
+  const panel = await view.findByRole('region', {
+    name: enLocale.first_run.open_your_vault,
+  })
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(
+    within(panel).queryByTestId('device-protection-use-existing-choice'),
+  ).toBeFalsy()
+  await fireEvent.click(
+    within(panel).getByRole('button', {
+      name: enLocale.common.back,
+    }),
+  )
+  expect(await view.findByTestId('passkey-incomplete')).toBeTruthy()
+  expect(view.getByTestId('device-protection-use-existing-choice')).toBeTruthy()
+  expect(create).toHaveBeenCalledOnce()
+  expect(use).not.toHaveBeenCalled()
+})
+
+test('cancelling pending word generation restores focus to its choice', async () => {
+  const generate = vi
+    .spyOn(DeviceProtectionActions.prototype, 'beginWordPin')
+    .mockImplementation(() => new Promise<never>(() => {}))
+  const { view, onCreate } = await incompleteRegistration(enLocale)
+  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
+  expect(generate).not.toHaveBeenCalled()
+  await fireEvent.click(
+    await view.findByTestId('device-protection-word-pin-choice'),
+  )
+  expect(generate).toHaveBeenCalledOnce()
+  await waitFor(() =>
+    expect(view.queryByTestId('welcome-returning')).toBeFalsy(),
+  )
+  const back = await view.findByTestId('device-protection-word-pin-cancel')
+  expect(view.getByRole('button', { name: enLocale.common.back })).toBe(back)
+  await fireEvent.click(back)
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('device-protection-word-pin-choice'),
+    ),
+  )
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
+test('an interrupted existing passkey request never starts registration', async () => {
+  const create = vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'setupDeviceProtection',
+  )
+  const use = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
+    .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
+  const { view, onCreate } = welcome(enLocale)
+  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
+  const existing = await view.findByTestId(
+    'device-protection-use-existing-choice',
+  )
+  expect(use).not.toHaveBeenCalled()
+  await fireEvent.click(existing)
+  expect(use).toHaveBeenCalledOnce()
+  expect(create).not.toHaveBeenCalled()
+  expect(onCreate).not.toHaveBeenCalled()
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('device-protection-options-toggle'),
+    ),
+  )
+})
+
 // Each route starts at the welcome screen. Keep role queries scoped to the
 // rendered panel, and read fresh elements only after a navigation replaces it.
 async function openReturning(locale: typeof enLocale) {
   const vault = VaultStateTestFixture.create()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+  vault.isInitializing = false
   vault.translations = JSON.stringify(locale)
   const props = {
     vault,
@@ -205,78 +509,79 @@ async function openReturning(locale: typeof enLocale) {
     onConnectStorage: vi.fn(),
   }
   const view = render(FirstVaultStart, props)
-  const welcomeButton = () =>
-    within(view.getByTestId('setup-actions')).getByRole('button', {
-      name: locale.first_run.already_use_nook,
-    })
-  expect(
-    view.queryAllByRole('heading', { name: locale.first_run.returning }),
-  ).toHaveLength(0)
-  await fireEvent.click(welcomeButton())
-  const routes = within(
-    view.getByRole('region', { name: locale.first_run.returning }),
+  await fireEvent.click(
+    view.getByRole('button', { name: locale.first_run.open_vault }),
   )
+  await view.findByRole('region', { name: locale.first_run.open_your_vault })
+  const routes = () =>
+    within(view.getByRole('region', { name: locale.first_run.existing_vault }))
   const invite = () =>
-    within(view.getByTestId('receiver-actions')).getByRole('button', {
+    routes().getByRole('button', {
       name: locale.first_run.path_add_device,
-      description: '',
+      description: locale.first_run.invitation_hint,
     })
   const backup = () =>
-    within(view.getByTestId('receiver-actions')).getByRole('button', {
+    routes().getByRole('button', {
       name: locale.first_run.path_recover,
-      description: '',
+      description: locale.first_run.backup_hint,
     })
-  return { view, props, routes, welcomeButton, invite, backup }
+  return { view, props, invite, backup }
 }
 
 test.each([enLocale, ruLocale])(
-  'shows device steps and restores welcome focus on Back',
+  'shows invitation and recovery in place of the initial welcome actions',
   async (locale) => {
-    const { view, routes, welcomeButton, invite, backup } =
-      await openReturning(locale)
+    const { view, props, invite, backup } = await openReturning(locale)
+    const panel = view.getByRole('region', {
+      name: locale.first_run.open_your_vault,
+    })
+    expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
+    expect(within(panel).getAllByRole('button')).toEqual([
+      within(panel).getByRole('button', { name: locale.common.back }),
+      invite(),
+      backup(),
+    ])
     expect(
-      routes.getByRole('heading', {
-        level: 1,
-        name: locale.first_run.returning,
+      within(panel).getByRole('heading', {
+        name: locale.first_run.open_your_vault,
       }),
-    ).toBe(document.activeElement)
-    expect(
-      view.queryAllByRole('button', { name: locale.first_run.create }),
-    ).toHaveLength(0)
-    expect(view.queryAllByTestId('setup-guide')).toHaveLength(0)
-    expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
-    const back = routes.getByRole('button', { name: locale.first_run.back })
-    const receiver = within(view.getByTestId('receiver-steps'))
-    const [connect, save] = receiver.getAllByRole('listitem')
-    expect(connect?.textContent).toContain(locale.receiver.connect_device)
-    expect(connect?.getAttribute('aria-current')).toBe('step')
-    expect(save?.textContent).toContain(locale.receiver.save_offline)
-    expect(
-      within(view.getByTestId('receiver-actions')).getAllByRole('button'),
-    ).toEqual([invite(), backup()])
-    expect(
-      within(view.getByTestId('setup-navigation')).getByRole('button'),
-    ).toBe(back)
-    await fireEvent.click(back)
-    expect(welcomeButton()).toBe(document.activeElement)
+    ).toBeTruthy()
+    expect(view.queryByTestId('welcome-returning-back')).toBeFalsy()
+    expect(view.queryByTestId('login-access-check-link')).toBeFalsy()
+    expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
+    expect(view.queryByTestId('welcome-action-bar')).toBeFalsy()
+    expect(view.queryByRole('dialog')).toBeFalsy()
+    await fireEvent.click(
+      within(panel).getByRole('button', { name: locale.common.back }),
+    )
+    await waitFor(() =>
+      expect(view.getByTestId('welcome-returning')).toBe(
+        document.activeElement,
+      ),
+    )
+    expect(view.getByTestId('device-protection-setup-btn')).toBeTruthy()
+    expect(props.onCreate).not.toHaveBeenCalled()
+    expect(props.onConnectStorage).not.toHaveBeenCalled()
   },
 )
 
 test.each([enLocale, ruLocale])(
-  'restores focus after leaving an invite and escaping the route chooser',
+  'restores focus to the invitation action after Back',
   async (locale) => {
-    const { view, props, invite, welcomeButton } = await openReturning(locale)
+    const { view, props, invite } = await openReturning(locale)
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
-    expect(
-      view.getByRole('heading', { name: locale.login.email_invite_title }),
-    ).toBe(document.activeElement)
+    await waitFor(() =>
+      expect(
+        view.getByRole('heading', { name: locale.login.email_invite_title }),
+      ).toBe(document.activeElement),
+    )
     expect(props.onUseEnrollmentCode).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('join-back'))
-    const restoredInvite = invite()
-    expect(restoredInvite).toBe(document.activeElement)
-    await fireEvent.keyDown(restoredInvite, { key: 'Escape' })
-    expect(welcomeButton()).toBe(document.activeElement)
+    await waitFor(() => expect(invite()).toBe(document.activeElement))
+    expect(
+      view.getByRole('region', { name: locale.first_run.open_your_vault }),
+    ).toBeTruthy()
   },
 )
 
@@ -289,12 +594,17 @@ test.each([enLocale, ruLocale])(
     expect(props.onCreate).not.toHaveBeenCalled()
     await view.rerender({ ...props, isBusy: true })
     expect(invite().matches(':disabled')).toBe(true)
+    expect(
+      view.getByTestId('welcome-existing-routes-back').matches(':disabled'),
+    ).toBe(true)
     expect(backup().matches(':disabled')).toBe(true)
   },
 )
 
 test('offers backup on returning when this client cannot redeem invitations', async () => {
   const vault = VaultStateTestFixture.create()
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+  vault.isInitializing = false
   vault.translations = JSON.stringify(enLocale)
   const onConnectStorage = vi.fn()
   const view = render(FirstVaultStart, {
@@ -305,11 +615,11 @@ test('offers backup on returning when this client cannot redeem invitations', as
     onConnectStorage,
   })
   await fireEvent.click(
-    view.getByRole('button', { name: enLocale.first_run.already_use_nook }),
+    view.getByRole('button', { name: enLocale.first_run.open_vault }),
   )
   expect(view.queryAllByTestId('login-join-keyring-btn')).toHaveLength(0)
   await fireEvent.click(
-    view.getByRole('button', { name: enLocale.first_run.path_recover }),
+    await view.findByRole('button', { name: enLocale.first_run.path_recover }),
   )
   expect(onConnectStorage).toHaveBeenCalledOnce()
 })

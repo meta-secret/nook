@@ -249,6 +249,7 @@ export class FirstRunActions {
       case FirstRunStage.Connect:
         await vault.createLocalVaultWithDeviceKeys(label);
         return;
+      case FirstRunStage.Welcome:
       case FirstRunStage.Discover:
       case FirstRunStage.LocalVault:
       case FirstRunStage.Storage:

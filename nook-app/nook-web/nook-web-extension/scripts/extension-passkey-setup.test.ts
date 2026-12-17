@@ -74,7 +74,7 @@ class ExtensionPasskeySetupFixture {
   }
 }
 
-test('records the extension-created passkey before reporting setup success', async () => {
+test('protects even a legacy Standard request with high security before activation', async () => {
   const fixture = new ExtensionPasskeySetupFixture()
   const finish = spyOn(
     fixture.manager,
@@ -96,10 +96,44 @@ test('records the extension-created passkey before reporting setup success', asy
       'Extension passkey',
       'activated',
     ])
+    expect(finish.mock.calls[0]?.[4]).toBe(DeviceMode.AntiHacker)
     expect(record).toHaveBeenCalledTimes(1)
   } finally {
     finish.mockRestore()
     record.mockRestore()
+    fixture.manager.free()
+  }
+})
+
+test('an existing passkey protects a new local key before activating the extension', async () => {
+  const fixture = new ExtensionPasskeySetupFixture()
+  const setup = spyOn(
+    fixture.manager,
+    'setup_invited_device_with_passkey_material',
+  )
+    .mockRejectedValueOnce(new Error('Rejected'))
+    .mockImplementationOnce(async () => {
+      fixture.events.push('protected')
+    })
+  const request: HandleSessionMessageArgs = {
+    message: {
+      type: ExtensionSessionMessageType.RecoverPasskey,
+      payload: {
+        credentialId: [1],
+        userHandle: [2],
+        prfOutput: [3],
+        queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
+      },
+    },
+    context: fixture.context(),
+  }
+  try {
+    expect((await handleSessionMessage(request)).isErr()).toBe(true)
+    expect(fixture.events).toEqual([])
+    expect((await handleSessionMessage(request)).isOk()).toBe(true)
+    expect(fixture.events).toEqual(['protected', 'activated'])
+  } finally {
+    setup.mockRestore()
     fixture.manager.free()
   }
 })

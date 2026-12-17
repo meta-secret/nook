@@ -35,10 +35,10 @@ the person signs in with it, then joins again.
 </script>
 
 <div
-  class="space-y-2 border border-border bg-card p-3"
+  class="min-w-0 space-y-3 rounded-[var(--button-radius-compact)] bg-card p-4"
   data-testid="enrollment-icloud-auth"
 >
-  <p class="text-xs text-pretty text-muted-foreground">
+  <p class="text-sm text-pretty text-muted-foreground">
     {vault.t(I18N_KEYS.LoginIcloudSharedEnrollmentHint)}
   </p>
   <div id="apple-sign-in-button"></div>
@@ -47,7 +47,7 @@ the person signs in with it, then joins again.
     <p class="text-xs text-destructive">{prepareError}</p>
     <Button
       variant="plain"
-      class="text-xs font-medium text-foreground underline underline-offset-4"
+      class="min-h-11 text-sm font-medium text-foreground underline underline-offset-4"
       data-testid="enrollment-icloud-auth-retry"
       onclick={() => (attempt += 1)}
     >

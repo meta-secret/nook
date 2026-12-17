@@ -9,8 +9,7 @@ import {
   reconnectSyncVault,
   createFirstCloudVault,
   keepVaultIdleLockDisabled,
-  syncMockPasskey,
-  startFirstRun,
+  seedStandardDevice,
   expectSetupLocked,
   disableLoginAutoUnlock,
   addRecoveryPassphrase,
@@ -430,6 +429,23 @@ function watchDriveWrites(reader: Page) {
   return writes
 }
 
+// Both browsers recover the same existing Standard member with the default
+// mock credential. A new High enrollment would instead require an invitation.
+async function resumeStandardSetup(page: Page): Promise<void> {
+  await page.goto('/app/')
+  await seedStandardDevice(page)
+  await disableLoginAutoUnlock(page)
+  await page.goto('/setup')
+  await (await expectSetupLocked(page)).click()
+  await passExtensionStep(page)
+  // Only the setup unlock is manual. Restore normal E2E reload behavior
+  // without clearing an actual lock set by the app.
+  await page.evaluate(() => {
+    const key = 'nook_vault_session_locked'
+    if (sessionStorage.getItem(key) === '1') sessionStorage.removeItem(key)
+  })
+}
+
 test('skips the device invite after creating or adopting a cloud keyring', async ({
   page,
   browser,
@@ -454,8 +470,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   }
 
   await target.stub.install(page, { accessToken: target.pat })
-  await page.goto('/app/')
-  await createFirstRunKey(page)
+  await resumeStandardSetup(page)
   await page.getByTestId('setup-start-cloud').click()
   await page.getByTestId('provider-option-oauth-file').click()
   await expect(
@@ -482,11 +497,8 @@ test('skips the device invite after creating or adopting a cloud keyring', async
   try {
     const reader = await context.newPage()
     await target.stub.install(reader, { accessToken: target.pat })
-    await syncMockPasskey(page, reader)
     await page.goto('about:blank')
-    await startFirstRun(reader)
-    await reader.getByTestId('device-protection-use-existing-choice').click()
-    await passExtensionStep(reader)
+    await resumeStandardSetup(reader)
     await reader
       .getByTestId('setup-start-cloud')
       .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
@@ -535,8 +547,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     E2eSyncProviderId.File,
   )
   await target.stub.install(page, { accessToken: target.pat })
-  await page.goto('/app/')
-  await createFirstRunKey(page)
+  await resumeStandardSetup(page)
   await keepVaultIdleLockDisabled(page)
   await page.getByTestId('setup-start-cloud').click()
   await page.getByTestId('provider-option-oauth-file').click()
@@ -563,11 +574,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
   try {
     const reader = await context.newPage()
     await target.stub.install(reader, { accessToken: target.pat })
-    await syncMockPasskey(page, reader)
     await page.goto('about:blank')
-    await startFirstRun(reader)
-    await reader.getByTestId('device-protection-use-existing-choice').click()
-    await passExtensionStep(reader)
+    await resumeStandardSetup(reader)
     const storage = reader.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible(timeout)
     const writes = watchDriveWrites(reader)

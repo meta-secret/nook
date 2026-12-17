@@ -216,10 +216,9 @@ mod browser_tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         WasmFixture::js(
             manager
-                .finish_device_protection(
+                .recover_device_protection_with_passkey_material(
                     CREDENTIAL_ID.to_vec(),
                     setup.user_handle().as_ref().to_vec(),
-                    setup.prf_input().as_ref().to_vec(),
                     PRF_OUTPUT.to_vec(),
                 )
                 .await,

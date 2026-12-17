@@ -33,13 +33,13 @@
     <h2 id="protect-device-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
       {vault.t(I18N_KEYS.FirstRunProtectTitle)}
     </h2>
-    <SetupProtectionPurpose {vault} showPasskeyDiagram />
+    <SetupProtectionPurpose {vault} />
   </div>
 {/snippet}
 
 {#snippet back()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.FirstRunBack)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="first-run-back"
     disabled={vault.isVerifying}
     {onBack}

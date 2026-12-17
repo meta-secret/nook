@@ -53,7 +53,7 @@
   }
 </script>
 
-<div class="space-y-5">
+<div class="space-y-3 pb-[env(safe-area-inset-bottom)] sm:space-y-5">
   <div class="space-y-1">
     <h3 class="text-base font-semibold text-foreground">
       {vault.t(I18N_KEYS.AddSecretWhatSaving)}
@@ -63,7 +63,7 @@
     </p>
   </div>
   <div
-    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
+    class="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2"
     data-testid="item-type-picker"
   >
     {#each entries as entry (entry.type)}
@@ -71,12 +71,12 @@
       <Button
         variant="plain"
         type="button"
-        class="nk-frame-nick nk-frame-interactive flex min-h-20 items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
+        class="nk-frame-nick nk-frame-interactive flex min-h-16 items-center gap-2.5 px-3 py-2 text-start focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:min-h-20 sm:gap-3 sm:px-4 sm:py-3"
         data-testid={`item-type-${entry.testId}`}
         onclick={() => onSelect(entry.type)}
       >
         <div
-          class="flex size-10 shrink-0 items-center justify-center border border-border text-foreground"
+          class="flex size-9 shrink-0 items-center justify-center border border-border text-foreground sm:size-10"
         >
           <Icon class="size-5" />
         </div>

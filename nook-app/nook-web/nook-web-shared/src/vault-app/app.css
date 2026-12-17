@@ -16,6 +16,8 @@
  * surfaces. Keep selection and action colors separate from status colors. */
 :root {
   --radius: 0;
+  --button-radius: 6px;
+  --button-radius-compact: 4px;
   color-scheme: light;
   --background: #edf1f5;
   --foreground: #1f2c36;
@@ -277,21 +279,28 @@
     @apply text-[0.6875rem] font-medium tracking-[0.14em] uppercase;
   }
 
+  .nk-stage {
+    --app-header-height: calc(3.5rem + 1px + env(safe-area-inset-top));
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   .app-header {
+    padding-top: env(safe-area-inset-top);
     position: sticky;
     top: 0;
     z-index: 40;
   }
 
-  /* Phones: the shell fills the screen under the sticky header (a 2.5rem
-   * control, 0.5rem padding on each side and its border). */
+  /* The 44px toolbar and its padding leave one shared offset for sticky content. */
   .authenticated-shell {
-    --app-header-height: calc(3.5rem + 1px);
     min-height: calc(100svh - var(--app-header-height));
   }
 
   .authenticated-shell.authenticated-shell-editor {
-    height: calc(100dvh - var(--app-header-height));
+    height: calc(
+      100dvh - var(--app-header-height) - env(safe-area-inset-bottom)
+    );
     min-height: 0;
   }
 
@@ -379,4 +388,84 @@ main .markdown-body {
 
 main .markdown-body a {
   text-decoration: underline;
+}
+
+/* Setup pages can grow beyond the phone viewport without a nested scroll area. */
+.nk-stage.phone-welcome:not([hidden]) {
+  --app-header-height: calc(3.25rem + 1px + env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.phone-welcome .app-header-inner {
+  padding-block: 0.25rem;
+}
+
+.phone-welcome .app-header .nook-logo {
+  width: 2rem;
+  height: 2rem;
+}
+
+.nk-stage.phone-welcome > .app-shell-content:has(.welcome, .setup-page) {
+  width: 100%;
+  padding-block: 0;
+}
+
+.phone-welcome .app-shell-content:has(.welcome, .setup-page),
+.phone-welcome .app-shell-content :is(div, section):has(.welcome, .setup-page) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-width: 0;
+  margin-block: 0;
+}
+
+.phone-welcome
+  .quiet-vault-status:not(
+    :has(.nk-banner:not([inert]), > div > :first-child button)
+  ),
+.phone-welcome .quiet-vault-status .nk-banner[inert],
+.phone-welcome .quiet-vault-status > div > :first-child:not(:has(button)) {
+  display: none;
+}
+
+.phone-welcome .setup-page {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: min(100%, 26rem);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 1.5rem;
+  scroll-margin-top: var(--app-header-height);
+}
+
+.phone-welcome .setup-name > section {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding-block: 0.75rem 0;
+}
+
+.phone-welcome .setup-name > section > :first-child {
+  margin-bottom: auto;
+}
+
+.phone-welcome .quiet-vault-status > div > :first-child button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+.phone-welcome .setup-page :is(button, input, textarea, select, [tabindex]) {
+  scroll-margin-block: calc(var(--app-header-height) + 0.5rem) 1rem;
+}
+
+.phone-welcome .app-header-tools .utility-row {
+  flex-direction: column;
+}
+
+.phone-welcome .app-header-tools .versions-cell + .logs-cell {
+  border-inline-start: 0;
+  border-top: 1px solid var(--border);
 }

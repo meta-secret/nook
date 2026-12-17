@@ -64,15 +64,13 @@ test.each([en, ru])(
       benefitList.compareDocumentPosition(install) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(install.classList.contains('lead')).toBe(true)
     const skip = view.getByRole('button', {
       name: labels.guide.extension_skip,
       description: labels.guide.extension_later,
     })
-    expect(skip.classList.contains('alt')).toBe(true)
-    expect(
-      install.compareDocumentPosition(skip) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    const section = within(view.getByTestId('first-run-extension-step'))
+    expect(section.getAllByRole('button')).toEqual([install, skip])
+    expect(section.queryByText(labels.or)).toBeFalsy()
     const progress = progressCaptions(view.getByTestId('local-setup-progress'))
     expect(progress.all).toHaveLength(3)
     expect(progress.all[1]).toContain(labels.guide.extension)
@@ -95,6 +93,9 @@ test('skipping the extension goes to storage, and Back returns to the extension 
   await fireEvent.click(view.getByTestId('setup-local-back'))
   expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Offered)
   expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
+  expect(document.activeElement).toBe(
+    view.getByTestId('setup-extension-continue'),
+  )
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
 })
 
@@ -173,17 +174,28 @@ test.each([en, ru])(
     const beginProvider = vi.spyOn(vault, 'beginProviderSetup')
     const view = render(FirstRunStorageStep, { vault })
     const labels = locale.first_run
+    const section = within(view.getByTestId('first-run-storage-step'))
+    const question = section.getByRole('heading', {
+      name: labels.storage_title,
+    })
+    const benefit = section.getByText(labels.guide.discover_benefit)
     expect(
-      view.getByRole('heading', { name: labels.storage_title }),
+      question.compareDocumentPosition(benefit) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
       name: labels.guide.connect_cloud,
       description: labels.guide.discover_benefit,
     })
-    const local = view.getByRole('button', { name: labels.guide.use_local })
+    const local = view.getByRole('button', {
+      name: labels.guide.use_local,
+      description: labels.guide.create_offline,
+    })
     expect(
-      cloud.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING,
+      benefit.compareDocumentPosition(cloud) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+    expect(section.getAllByRole('button')).toEqual([cloud, local])
+    expect(section.queryByText(labels.or)).toBeFalsy()
     expect(view.queryAllByTestId('first-run-providers')).toHaveLength(0)
     expect(vault.firstRun).toBe(FirstRunStage.Storage)
     expect(vault.providerDraft.type).toBe('local')
@@ -229,7 +241,9 @@ test('recovery sync Back clears the staged provider', async () => {
   expect(provider.getByTestId('first-run-google-sign-in')).toBeTruthy()
   await fireEvent.click(provider.getByTestId('first-run-s3-option'))
   expect(provider.getByTestId('first-run-s3-setup')).toBeTruthy()
-  await fireEvent.click(provider.getByTestId('first-run-sync-back'))
+  const back = provider.getByTestId('first-run-sync-back')
+  expect(back.textContent?.trim()).toBe(en.common.back)
+  await fireEvent.click(back)
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
   expect(vault.providerDraft.type).toBe('local')
 })

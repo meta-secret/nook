@@ -27,13 +27,14 @@ html:has(.side-panel-body) {
 }
 
 .side-panel {
-  --side-panel-gutter: 16px;
+  --side-panel-gutter: clamp(10px, 8vw - 16px, 16px);
   --side-panel-control-border: color-mix(
     in oklab,
     var(--muted-foreground) 60%,
     transparent
   );
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   width: 100%;
   min-width: 0;
@@ -61,7 +62,7 @@ html:has(.side-panel-body) {
   align-items: center;
   gap: 8px 12px;
   min-height: 56px;
-  padding: 10px var(--side-panel-gutter);
+  padding: 6px var(--side-panel-gutter);
   border-bottom: 1px solid var(--border);
   background: var(--card);
 }
@@ -150,8 +151,6 @@ html:has(.side-panel-body) {
 }
 
 .side-panel :is(.side-panel-text-button, .side-panel-icon-button) {
-  position: relative;
-  min-height: 36px;
   border-radius: var(--radius);
   background: transparent;
   color: var(--muted-foreground);
@@ -180,9 +179,9 @@ html:has(.side-panel-body) {
 }
 
 .side-panel .side-panel-icon-button {
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--border);
 }
@@ -196,14 +195,10 @@ html:has(.side-panel-body) {
 @media (max-width: 379.98px) {
   .side-panel .side-panel-open-vault {
     justify-content: center;
-    width: 36px;
-    min-width: 36px;
+    width: 44px;
+    min-width: 44px;
     padding: 0;
     border: 1px solid var(--border);
-  }
-
-  .side-panel .side-panel-actions .side-panel-open-vault::after {
-    inset: -4px;
   }
 
   .side-panel-open-vault-icon {
@@ -223,19 +218,6 @@ html:has(.side-panel-body) {
   .side-panel-open-vault-arrow {
     display: none;
   }
-}
-
-/* 36px controls keep a 44px hit area. */
-.side-panel-text-button::after,
-.side-panel-icon-button::after,
-.side-panel-fill::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-}
-
-.side-panel .side-panel-text-button::after {
-  inset: -4px 0;
 }
 
 .side-panel button:active:not(:disabled, [aria-disabled='true']) {
@@ -290,8 +272,9 @@ html:has(.side-panel-body) {
 
 .side-panel-gate-body {
   justify-items: center;
-  gap: 16px;
-  padding: 24px 18px 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 20px clamp(12px, 4vw, 18px) 16px;
   text-align: center;
 }
 
@@ -351,7 +334,7 @@ html:has(.side-panel-body) {
 
 .side-panel-gate-actions > button {
   width: 100%;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .side-panel-status-line {
@@ -367,6 +350,7 @@ html:has(.side-panel-body) {
  * the column's width. The Nook tab frames the same ceremony its own way. */
 .side-panel-ceremony {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 16px;
   width: 100%;
@@ -390,7 +374,6 @@ html:has(.side-panel-body) {
 }
 
 .side-panel-ceremony > button,
-.side-panel-ceremony .setup-options,
 .side-panel-ceremony .error-message {
   width: 100%;
   text-align: left;
@@ -398,7 +381,7 @@ html:has(.side-panel-body) {
 
 .side-panel-ceremony > button {
   justify-content: center;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .side-panel-ceremony .alternative-line {
@@ -653,9 +636,7 @@ html:has(.side-panel-body) {
 }
 
 .side-panel .side-panel-fill {
-  position: relative;
   min-width: 64px;
-  min-height: 36px;
   padding: 6px 14px;
   font-size: 13px;
   font-weight: 600;

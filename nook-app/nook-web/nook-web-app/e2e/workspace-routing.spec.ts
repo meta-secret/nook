@@ -1,4 +1,10 @@
+import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
+import {
+  checkSetupPrimary,
+  checkSetupIcon,
+  checkSetupFocus,
+} from './helpers/setup-primary'
 import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
@@ -30,7 +36,7 @@ test.describe('persistent workspace routing', () => {
       await page.goto('/setup?' + query)
       await expect(page).toHaveURL(/\/setup$/)
       await expect(
-        page.getByTestId('first-run-create-keyring-btn'),
+        page.getByTestId('device-protection-setup-btn'),
       ).toBeEnabled()
     })
   }
@@ -52,11 +58,24 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
     await expect(guide.getByTestId('login-vault-name-input')).toHaveCount(0)
-    await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
+    const labels = enLocale.first_run
+    const storage = guide.getByTestId('first-run-storage-step')
+    await expect(
+      storage.getByRole('heading', { name: labels.storage_title }),
+    ).toBeVisible()
+    await expect(storage.getByText(labels.guide.discover_benefit)).toBeVisible()
+    await expect(
+      guide
+        .getByTestId('local-setup-progress')
+        .locator('[aria-current="step"]'),
+    ).toContainText(labels.guide.choose_storage)
+    await checkSetupPrimary(startCloud)
+    await checkSetupIcon(startCloud)
+    await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      /Find your keyrings or create a new one/,
+      labels.guide.discover_benefit,
     )
-    await expect(open).toHaveAccessibleName('Use this device only')
+    await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
     await expect(page.getByTestId('header-lock-vault-btn')).toHaveCount(0)
     await expect(
@@ -128,12 +147,131 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByRole('main')).not.toContainText(name)
     await expect(page.getByRole('main')).not.toContainText(storeId)
     const locked = page.getByTestId('setup-locked-device')
-    // The menu clears this browser in one click; only its offer is checked.
+    const diagram = locked.getByTestId('setup-unlock-diagram')
+    const copy = enLocale.first_run.guide
+    await expect(diagram.locator('.location-label')).toHaveText([
+      copy.my_device,
+      copy.my_cloud,
+      copy.another_device,
+    ])
+    await expect(
+      diagram.locator(
+        'button, a, [role="switch"], [tabindex], .location-label svg',
+      ),
+    ).toHaveCount(0)
+    await expect(locked.locator('header svg')).toHaveCount(0)
+    await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
     const lockedMenu = locked.getByTestId('keyring-more-options')
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      const app = page.getByRole('main')
+      if (colorScheme === 'dark') await expect(app).toHaveClass(/dark/)
+      else await expect(app).not.toHaveClass(/dark/)
+      const colors = await locked.evaluate((root) => {
+        // Resolve theme tokens and the hover mix in the browser's color space.
+        const sample = document.createElement('span')
+        sample.hidden = true
+        root.append(sample)
+        try {
+          const color = (value: string) => {
+            sample.style.color = value
+            return getComputedStyle(sample).color
+          }
+          return {
+            ink: color('var(--foreground)'),
+            paper: color('var(--background)'),
+            dim: color('var(--setup-dim)'),
+            hover: color(
+              'color-mix(in srgb, var(--foreground) 92%, var(--background))',
+            ),
+          }
+        } finally {
+          sample.remove()
+        }
+      })
+      await expect(diagram.locator('.source .symbol')).toHaveCSS(
+        'color',
+        colors.ink,
+      )
+      await expect(diagram.locator('.source .location-label')).toHaveCSS(
+        'color',
+        colors.ink,
+      )
+      for (const side of ['cloud', 'destination']) {
+        await expect(diagram.locator('.' + side + ' .symbol')).toHaveCSS(
+          'color',
+          colors.dim,
+        )
+      }
+      await lockedMenu.focus()
+      await diagram.hover()
+      await checkSetupPrimary(unlock)
+      await checkSetupIcon(unlock)
+      await expect(unlock).toHaveCSS('text-decoration-line', 'none')
+      await expect(unlock).toHaveCSS('background-color', colors.ink)
+      await expect(unlock).toHaveCSS('color', colors.paper)
+      await unlock.hover()
+      await expect(unlock).toHaveCSS('background-color', colors.hover)
+      await expect(unlock).toHaveCSS('box-shadow', 'none')
+      await expect(unlock).toHaveCSS('background-image', 'none')
+      await lockedMenu.press('Tab')
+      await checkSetupFocus(unlock)
+      await expect(unlock).toHaveCSS('background-color', colors.ink)
+    }
+    await page.emulateMedia({ forcedColors: 'active' })
+    await expect(unlock).toHaveCSS('text-decoration-line', 'none')
+    await expect(unlock).toHaveCSS('box-shadow', 'none')
+    await expect(unlock).toHaveCSS('outline-style', 'solid')
+    await expect(unlock).toHaveCSS('outline-width', '2px')
+    await expect(unlock).toHaveCSS('outline-offset', '2px')
+    await page.emulateMedia({ forcedColors: 'none' })
+    await checkSetupFocus(unlock)
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      if (width < 640) await expect(lockedMenu).toHaveCount(0)
+      await expect(diagram).toBeInViewport()
+      await expect(unlock).toBeInViewport({ ratio: 1 })
+      await checkSetupPrimary(unlock)
+      const art = await diagram.boundingBox()
+      const action = await unlock.boundingBox()
+      if (!art || !action) throw new Error('Missing setup unlock controls')
+      expect(art.width).toBeCloseTo(action.width, 0)
+      expect(art.y + art.height).toBeLessThan(action.y)
+      if (width < 640) {
+        expect(action.y + action.height).toBeGreaterThan(844 * 0.8)
+      }
+      expect(
+        await diagram.evaluate(
+          (el) => el.getAnimations({ subtree: true }).length,
+        ),
+      ).toBe(0)
+      const colors = await diagram
+        .locator('.location .symbol')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => getComputedStyle(node).color),
+        )
+      expect(colors).toHaveLength(3)
+      const [device, cloud, others] = colors
+      expect(device).not.toBe(cloud)
+      expect(cloud).toBe(others)
+    }
+    await page.setViewportSize({ width: 1280, height: 844 })
+    // The menu clears this browser in one click; only its offer is checked.
     await lockedMenu.click()
     await expect(locked.getByTestId('delete-local-vault-confirm')).toBeVisible()
     await lockedMenu.click()
-    await unlock.click()
+    await unlock.hover()
+    const hoverFill = await unlock.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    )
+    await page.mouse.down()
+    try {
+      await expect(unlock).toHaveCSS('box-shadow', 'none')
+      await expect(unlock).toHaveCSS('background-image', 'none')
+      await expect(unlock).not.toHaveCSS('background-color', hoverFill)
+    } finally {
+      await page.mouse.up()
+    }
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
     await expect(guide).toContainText(name)
@@ -203,7 +341,9 @@ test.describe('persistent workspace routing', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       if (row === 'overview-open-sync') {
-        await page.getByTestId('add-provider-btn').click()
+        const addProvider = page.getByTestId('add-provider-btn')
+        await expect(addProvider).toHaveCSS('border-radius', '4px')
+        await addProvider.click()
         await expect(
           page.getByTestId('provider-option-local-folder'),
         ).toBeVisible()
@@ -530,7 +670,9 @@ test.describe('persistent workspace routing', () => {
     page,
   }) => {
     await connectLocalVault(page)
-    await page.getByTestId('add-secret-btn').click()
+    const addSecret = page.getByTestId('add-secret-btn')
+    await expect(addSecret).toHaveCSS('border-radius', '6px')
+    await addSecret.click()
     // The add form has no back of its own: the vault header's Back leaves it.
     await expect(page.getByTestId('add-secret-back-btn')).toHaveCount(0)
     const back = page.getByTestId('page-bar-back')

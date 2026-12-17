@@ -1,6 +1,20 @@
+import { checkSetupBack } from './helpers/setup-back'
 import type { Locator } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
+import {
+  checkSetupFocus,
+  checkSetupIcon,
+  checkSetupPrimary,
+} from './helpers/setup-primary'
+import { en as enLocale } from '../tests/fixtures/locales'
+import {
+  checkDiagramCaptions,
+  checkCloudPreview,
+  checkPasswordlessHeading,
+  checkWelcomePrinciples,
+  checkWelcomeActionBar,
+} from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
   openReturningVaultRoutes,
@@ -56,10 +70,15 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
     await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
-    await expect(page.getByTestId('welcome-returning')).toBeVisible()
+    await expect(page.getByTestId('welcome-returning')).toHaveAccessibleName(
+      enLocale.first_run.open_vault,
+    )
+    await expect(
+      page.getByTestId('device-protection-word-pin-choice'),
+    ).toBeHidden()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
   } else {
     await expect(page.getByTestId('get-started-path-chooser')).toBeVisible()
     await expect(page.getByTestId('get-started-path-simple')).toHaveCount(0)
@@ -111,20 +130,21 @@ test('exposes only the project capability and rejects the opposite vault type', 
   expect(error).toEqual({ name: 'NookFailure', cause })
 })
 
-test('opens and dismisses the onboarding options popover on desktop and phone', async ({
+const bounds = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    return {
+      left,
+      right,
+      top: top + window.scrollY,
+      bottom: bottom + window.scrollY,
+    }
+  })
+
+test('opens and dismisses the onboarding options popover on desktop', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
-  const bounds = (locator: Locator) =>
-    locator.evaluate((element) => {
-      const { left, right, top, bottom } = element.getBoundingClientRect()
-      return {
-        left,
-        right,
-        top: top + window.scrollY,
-        bottom: bottom + window.scrollY,
-      }
-    })
   const welcome = page.getByTestId('first-vault-start')
   const hub = page.getByTestId('keyrings-hub')
   const more = hub.getByTestId('keyring-more-options')
@@ -132,10 +152,10 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
   const versions = popover.getByTestId('dashboard-nook-versions')
   const cleanup = popover.getByTestId('delete-local-vault-confirm')
   const status = page.getByTestId('vault-status-bar')
-  await expect(more).toHaveAccessibleName('More options')
+  await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
   await expect(status).toBeVisible()
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
     const [panel, trigger, title, help, footer] = await Promise.all([
@@ -185,6 +205,383 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
     await status.click()
     await expect(popover).toBeHidden()
   }
+  await openReturningVaultRoutes(page)
+})
+
+async function checkWelcomePanel(panel: Locator, name: string) {
+  await expect(panel).toHaveRole('region')
+  await expect(panel).toHaveAccessibleName(name)
+  const heading = panel.getByRole('heading', { name, level: 2 })
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAttribute('tabindex', '-1')
+  await expect(panel.page().getByRole('dialog')).toHaveCount(0)
+  await expect(
+    panel
+      .page()
+      .getByTestId(
+        /^(welcome-existing-routes|device-protection-options)-(backdrop|close)$/,
+      ),
+  ).toHaveCount(0)
+  await expect(
+    panel.page().getByTestId('device-protection-setup-btn'),
+  ).toHaveCount(0)
+  await expect(panel.page().getByTestId('welcome-action-bar')).toHaveCount(0)
+  const back = panel.getByRole('button', {
+    name: enLocale.common.back,
+    exact: true,
+  })
+  await checkSetupBack(back, heading)
+  await expect(panel.page().getByTestId('welcome-passwordless')).toBeHidden()
+  await expect(panel.getByRole('button')).toHaveCount(3)
+  return back
+}
+
+async function checkKeyboardFocus(button: Locator) {
+  await expect(button).toBeFocused()
+  await expect(button).toHaveCSS('outline-style', 'solid')
+  await expect(button).toHaveCSS('outline-width', '2px')
+}
+
+async function checkCards(
+  first: Locator,
+  second: Locator,
+  descriptions: [string, string],
+) {
+  for (const [card, hint] of [
+    [first, descriptions[0]],
+    [second, descriptions[1]],
+  ] as const) {
+    await expect(card).toHaveCSS('border-width', '0px')
+    await expect(card).toHaveAccessibleDescription(hint)
+    await expect(card.getByText(hint, { exact: true })).toBeVisible()
+  }
+  expect((await bounds(first)).bottom).toBeLessThan((await bounds(second)).top)
+}
+
+test('shows the phone diagram above the title, primary action and action bar', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  await page.setViewportSize({ width: 440, height: 956 })
+  const welcome = page.getByTestId('first-vault-start')
+  const diagram = welcome.getByTestId('welcome-diagram')
+  const caption = welcome.getByTestId('welcome-principles')
+  const explanation = welcome.getByTestId('welcome-explanation')
+  const title = welcome.getByRole('heading', { level: 1 })
+  const help = welcome.getByTestId('welcome-how-it-works')
+  const create = welcome.getByTestId('device-protection-setup-btn')
+  const toggle = welcome.getByTestId('device-protection-options-toggle')
+  const launchers = welcome.getByTestId('welcome-action-bar')
+  const routes = welcome
+    .getByTestId('setup-actions')
+    .getByTestId('welcome-existing-routes')
+  const returning = welcome.getByTestId('welcome-returning')
+  const pin = page.getByTestId('device-protection-word-pin-choice')
+  const guide = enLocale.first_run.guide
+  const device = diagram.locator('.location.source')
+  const cloud = diagram.getByRole('switch')
+  const others = diagram.locator('.location.destination')
+  await expect(
+    page.locator('.app-header:visible').getByTestId('nook-logo'),
+  ).toBeVisible()
+  await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
+  await checkWelcomePrinciples(welcome, enLocale.first_run)
+  await expect(create).toHaveAccessibleDescription(
+    enLocale.first_run.passwordless_description,
+  )
+  await expect(help).toHaveCount(0)
+  await expect(explanation).toHaveCount(0)
+  await checkDiagramCaptions(diagram, guide)
+  const [source, sync, destination, heading, captionBox, primary, frame] =
+    await Promise.all([
+      bounds(device),
+      bounds(cloud),
+      bounds(others),
+      bounds(title),
+      bounds(caption),
+      bounds(create),
+      bounds(launchers),
+    ])
+  const art = await bounds(diagram)
+  const gap =
+    source.top - (await bounds(page.locator('.app-header:visible'))).bottom
+  expect(gap).toBeGreaterThanOrEqual(24)
+  expect(gap).toBeLessThanOrEqual(32)
+  const actions = welcome.getByTestId('setup-actions')
+  const actionBox = await bounds(actions)
+  expect(art.left).toBeCloseTo(actionBox.left, 0)
+  expect(art.right).toBeCloseTo(actionBox.right, 0)
+  const series = await bounds(others.getByRole('img'))
+  expect(series.right - series.left).toBeGreaterThan(110)
+  expect(series.right).toBeCloseTo(art.right, 0)
+  for (const box of [art, captionBox, primary, frame]) {
+    expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
+  }
+  expect(source.right).toBeLessThanOrEqual(sync.left)
+  expect(sync.right).toBeLessThanOrEqual(destination.left)
+  for (const control of [source, sync, destination]) {
+    expect(control.bottom).toBeLessThanOrEqual(heading.top)
+    expect(control.right - control.left).toBeGreaterThanOrEqual(44)
+  }
+  expect(heading.bottom).toBeLessThanOrEqual(captionBox.top)
+  const passwordless = welcome.getByTestId('welcome-passwordless')
+  const shared = await bounds(passwordless)
+  expect(heading.left).toBeCloseTo(captionBox.left, 0)
+  await expect(title).toHaveCSS('text-align', /^(left|start)$/)
+  expect(captionBox.bottom).toBeLessThan(primary.top)
+  expect(primary.bottom - primary.top).toBe(56)
+  expect(frame.left).toBe(primary.left)
+  expect(frame.right).toBe(primary.right)
+  await expect(create).toHaveText(enLocale.first_run.create_my_vault)
+  const lines = await create.evaluate((button) => {
+    const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const tops = new Set<number>()
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent?.trim()) continue
+      range.selectNodeContents(walker.currentNode)
+      for (const rect of range.getClientRects()) tops.add(rect.top)
+    }
+    return tops.size
+  })
+  expect(lines).toBe(1)
+  await expect(create.locator('svg')).toHaveCount(1)
+  await checkSetupPrimary(create)
+  await checkSetupIcon(create)
+  await expect(returning).toHaveCSS('border-radius', '4px')
+  await expect(toggle).toHaveCSS('border-radius', '4px')
+  const switchTrack = cloud.locator('.toggle')
+  const rounded = await switchTrack.evaluate((track) => {
+    const radius = Number.parseFloat(
+      getComputedStyle(track).borderTopLeftRadius,
+    )
+    return radius >= track.getBoundingClientRect().height / 2
+  })
+  expect(rounded).toBe(true)
+  await checkWelcomeActionBar(welcome, enLocale.first_run)
+  await expect(page.getByTestId('site-footer')).toHaveCount(0)
+  const bottomGap = 956 - frame.bottom
+  expect(bottomGap).toBeGreaterThanOrEqual(0)
+  expect(bottomGap).toBeLessThanOrEqual(32)
+  expect(primary.right - primary.left).toBeGreaterThan(440 * 0.8)
+
+  await expect(pin).toBeHidden()
+  await toggle.press('Enter')
+  const panel = actions.getByTestId('device-protection-options')
+  const setupBack = await checkWelcomePanel(
+    panel,
+    enLocale.first_run.set_up_new_vault,
+  )
+  await expect(pin).toBeVisible()
+  await expect(diagram).toBeVisible()
+  await expect(title).toHaveCSS('width', '1px')
+  const saved = panel.getByTestId('device-protection-use-existing-choice')
+  await expect(saved).toHaveAccessibleName(
+    enLocale.device_protection.existing_passkey_alternative_action,
+  )
+  await checkCards(saved, pin, [
+    enLocale.first_run.existing_passkey_hint,
+    enLocale.first_run.word_pin_hint,
+  ])
+  await expect(
+    panel.getByTestId('device-protection-settings-toggle'),
+  ).toHaveCount(0)
+  await page.keyboard.press('Shift+Tab')
+  await expect(setupBack).toBeFocused()
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(saved)
+  await expect(pin).toBeInViewport({ ratio: 1 })
+  await setupBack.press('Enter')
+  await expect(panel).toBeHidden()
+  await expect(toggle).toBeFocused()
+
+  await checkCloudPreview(diagram)
+  await cloud.press('Tab')
+  await checkSetupFocus(create)
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(returning)
+  const header = page.locator('.app-header:visible')
+  const headerTop = (await bounds(header)).top
+  await returning.press('Space')
+  const routesBack = await checkWelcomePanel(
+    routes,
+    enLocale.first_run.open_your_vault,
+  )
+  await expect(diagram).toBeVisible()
+  await expect(title).toHaveCSS('width', '1px')
+  const invite = routes.getByTestId('login-join-keyring-btn')
+  const recover = routes.getByTestId('login-connect-storage-btn')
+  await checkCards(invite, recover, [
+    enLocale.first_run.invitation_hint,
+    enLocale.first_run.backup_hint,
+  ])
+  await page.keyboard.press('Shift+Tab')
+  await expect(routesBack).toBeFocused()
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(invite)
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(recover)
+  await expect(recover).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(routesBack).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(cloud).toBeFocused()
+  await page.keyboard.press('Tab')
+  await routesBack.press('Enter')
+  await expect(routes).toBeHidden()
+  await expect(returning).toBeFocused()
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(toggle)
+  await page.keyboard.press('Shift+Tab')
+  await checkWelcomePrinciples(welcome, enLocale.first_run)
+  expect((await bounds(passwordless)).top).toBe(shared.top)
+  expect((await bounds(header)).top).toBe(headerTop)
+  expect((await bounds(cloud)).top).toBe(sync.top)
+  expect((await bounds(title)).top).toBe(heading.top)
+  await expect(returning).toBeFocused()
+  await expect(create).toBeVisible()
+  expect((await bounds(create)).top).toBe(primary.top)
+  await cloud.focus()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
+  await expect(caption).toHaveCount(0)
+  await checkSetupPrimary(create)
+  await checkSetupIcon(create)
+  await expect(page.getByTestId('site-footer')).toBeVisible()
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  await expect(cloud).toBeFocused()
+  await checkWelcomeActionBar(welcome, enLocale.first_run)
+  for (const [launcher, panelLocator, name] of [
+    [returning, routes, enLocale.first_run.open_your_vault],
+    [toggle, panel, enLocale.first_run.set_up_new_vault],
+  ] as const) {
+    await launcher.press('Enter')
+    const back = await checkWelcomePanel(panelLocator, name)
+    await expect(title).toHaveCSS('width', '1px')
+    await expect(cloud).toBeVisible()
+    await back.click()
+    await expect(launcher).toBeFocused()
+  }
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  await expect(create).toBeVisible()
+  expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
+    (await bounds(title)).bottom,
+  )
+  await expect(help).toHaveAttribute('aria-expanded', 'false')
+  await help.press('Enter')
+  await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(explanation).toBeVisible()
+  await expect(cloud).toBeVisible()
+  await help.press('Space')
+  await expect(help).toBeFocused()
+  await expect(explanation).toBeHidden()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(help).toHaveCount(0)
+  await expect(title).toBeVisible()
+  await expect(title).toBeFocused()
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(help).toBeVisible()
+  for (const name of [guide.my_device, guide.another_device]) {
+    const trigger = diagram.getByRole('button', { name })
+    await trigger.press('Enter')
+    const close = diagram.getByRole('button', { name: guide.detail_close })
+    await expect(close).toBeVisible()
+    if (name === guide.my_device) await close.focus()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(cloud).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  }
+  await cloud.focus()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(caption).toBeVisible()
+  await expect(help).toHaveCount(0)
+  await expect(cloud).toBeFocused()
+  expect((await bounds(diagram)).left).toBeCloseTo(
+    (await bounds(actions)).left,
+    0,
+  )
+  for (const width of [320, 390, 440, 500, 639]) {
+    await page.setViewportSize({ width, height: 844 })
+    const edges = await bounds(launchers)
+    const leftDevice = await bounds(device.getByRole('img'))
+    const rightDevice = await bounds(others.locator('.additional svg'))
+    expect(leftDevice.left).toBeCloseTo(edges.left, 0)
+    expect(rightDevice.right).toBeCloseTo(edges.right, 0)
+    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(
+      edges.left,
+      0,
+    )
+    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(
+      edges.right,
+      0,
+    )
+    const center = await bounds(cloud)
+    expect((center.left + center.right) / 2).toBeCloseTo(width / 2, 0)
+    const links = diagram.locator('.connector')
+    await expect(links).toHaveCount(2)
+    for (const link of await links.all()) {
+      const { left, right } = await bounds(link)
+      expect(right - left).toBeGreaterThan(16)
+    }
+  }
+})
+
+test('groups phone onboarding links and settings in one dismissible menu', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const header = page.locator('.app-header:visible')
+  const trigger = header.getByRole('button', {
+    name: enLocale.settings.more_options,
+    exact: true,
+  })
+  const menu = header.getByTestId('header-mobile-tools')
+  const setup = page.getByTestId('welcome-action-bar').getByRole('button', {
+    name: enLocale.first_run.more_setup_options,
+    exact: true,
+  })
+  const panel = page.getByTestId('device-protection-options')
+  await expect(trigger).toHaveAttribute('aria-controls', 'header-mobile-tools')
+  await expect(page.getByTestId('keyring-more-options')).toBeHidden()
+  await trigger.press('Enter')
+  await expect(panel).toBeHidden()
+  for (const id of [
+    'header-language-select',
+    'header-mobile-theme-toggle-btn',
+    'header-mobile-help-open-btn',
+    'dashboard-nook-versions',
+    'keyring-app-logs',
+    'delete-local-vault-confirm',
+  ]) {
+    await expect(menu.getByTestId(id)).toBeInViewport({ ratio: 1 })
+  }
+  for (const [id, href] of Object.entries({
+    about: '/',
+    privacy: '/privacy.html',
+    terms: '/terms.html',
+    github: 'https://github.com/meta-secret/nook',
+  })) {
+    const link = menu.getByTestId('footer-' + id + '-link')
+    await expect(link).toHaveAttribute('href', href)
+    await link.scrollIntoViewIfNeeded()
+    await expect(link).toBeInViewport({ ratio: 1 })
+  }
+  await menu.getByTestId('footer-github-link').press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await header.click({ position: { x: 4, y: 4 } })
+  await expect(menu).toBeHidden()
+  await setup.press('Enter')
+  await expect(panel).toHaveAccessibleName(enLocale.first_run.set_up_new_vault)
+  await expect(menu).toBeHidden()
+  await panel.getByRole('button', { name: enLocale.common.back }).click()
+  await expect(setup).toBeFocused()
   await openReturningVaultRoutes(page)
 })
 

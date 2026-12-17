@@ -1,0 +1,122 @@
+<script lang="ts">
+  import { Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
+  import { onMount, type Snippet } from 'svelte'
+  import { focusAfterRender } from './focus-after-render'
+  import WelcomeActionCard from './WelcomeActionCard.svelte'
+  import WelcomeActionPanel from './WelcomeActionPanel.svelte'
+  import { Button } from '$lib/components/ui/button'
+  import type { VaultState } from '$lib/vault.svelte'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+
+  let {
+    vault,
+    disabled,
+    registrationIncomplete,
+    openExistingVault,
+    returning = false,
+    optionsOpen = $bindable(false),
+    onCreate,
+    onExisting,
+    onWordPin,
+    restoreWordPinFocus = false,
+  }: {
+    vault: VaultState
+    disabled: boolean
+    registrationIncomplete: boolean
+    openExistingVault?: Snippet
+    returning?: boolean
+    optionsOpen?: boolean
+    onCreate: () => void
+    onExisting: () => void
+    onWordPin: () => void
+    restoreWordPinFocus?: boolean
+  } = $props()
+
+  onMount(() => {
+    if (restoreWordPinFocus) void focusAfterRender('device-protection-word-pin-choice')
+  })
+</script>
+
+{#snippet savedPasskey()}
+  <WelcomeActionCard
+    id="device-protection-use-existing-choice"
+    title={vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+    hint={vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
+    {disabled}
+    onclick={() => {
+      optionsOpen = false
+      onExisting()
+    }}
+  >
+    <KeyRound size={22} />
+  </WelcomeActionCard>
+{/snippet}
+
+{#snippet setupOptions()}
+  <WelcomeActionPanel
+    {vault}
+    id="device-protection-options"
+    launcher="device-protection-options-toggle"
+    label={vault.t(I18N_KEYS.FirstRunMoreSetupOptions)}
+    title={vault.t(I18N_KEYS.FirstRunSetUpNewVault)}
+    bind:open={optionsOpen}
+    {disabled}
+  >
+    {#snippet icon()}<SlidersHorizontal size={18} aria-hidden="true" />{/snippet}
+    <div class="grid gap-3">
+      {@render savedPasskey()}
+      <WelcomeActionCard
+        id="device-protection-word-pin-choice"
+        title={vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+        hint={vault.t(I18N_KEYS.FirstRunWordPinHint)}
+        {disabled}
+        onclick={onWordPin}
+      >
+        <TextCursorInput size={22} />
+      </WelcomeActionCard>
+    </div>
+  </WelcomeActionPanel>
+{/snippet}
+
+{#if returning}
+  {@render openExistingVault?.()}
+{:else if optionsOpen}
+  {@render setupOptions()}
+{:else}
+  <form
+    class="mx-auto grid w-full max-w-sm grid-cols-1 gap-1 max-sm:max-w-[26rem]"
+    aria-label={vault.t(I18N_KEYS.FirstRunNewVault)}
+    data-testid="device-protection-enrollment-form"
+    onsubmit={(event) => event.preventDefault()}
+  >
+    {#if registrationIncomplete}
+      <p id="passkey-incomplete" data-testid="passkey-incomplete" role="status" class="mb-1 text-center text-sm">
+        {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
+      </p>
+    {/if}
+    <Button
+      variant="setup"
+      class="setup-primary-lead flex w-full items-center justify-center gap-2.5 disabled:opacity-50"
+      id="device-protection-setup-btn"
+      data-testid="device-protection-setup-btn"
+      aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint'}
+      {disabled}
+      onclick={() => {
+        if (!disabled) onCreate()
+      }}
+    >
+      <Fingerprint size={22} aria-hidden="true" />
+      {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
+    </Button>
+    <div class="mt-2 flex items-center" data-testid="welcome-action-bar">
+      {#if openExistingVault}
+        {@render openExistingVault()}
+        <span class="h-5 w-px shrink-0 bg-border" aria-hidden="true"></span>
+      {/if}
+      {@render setupOptions()}
+    </div>
+    {#if registrationIncomplete}
+      {@render savedPasskey()}
+    {/if}
+  </form>
+{/if}

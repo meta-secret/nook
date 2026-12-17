@@ -50,9 +50,12 @@ flowchart TD
    - Passkey recovery and failed/cancelled attempts use the device-protection gate.
    - After device authorization, the vault may auto-unlock when device keys work.
    - See [auth-providers.md](../../../nook-platform/.cortex/docs/architecture/auth-providers.md) §3.
-5. **Authenticated navigation:** see [unified-workspace.md](unified-workspace.md). The **Vault** page lists saved items. **Devices & onboarding** holds the enrolled-device roster, join approvals, and one-time invite codes. **Sync** lists storage providers and reconnect; **Import** holds the password-manager imports.
-   - On desktop, the fixed authenticated shell owns vertical content scrolling.
-     On mobile, the min-height shell may use document scrolling.
+5. **Authenticated navigation.** Follow the [workspace routes](unified-workspace.md#pages-and-routes).
+   The [vault page](unified-workspace.md#vault-page) lists saved items and
+   opens **Import**. **Devices** holds the roster, join approvals and
+   invitations. **Sync** lists providers and offers reconnection.
+   - Compact layouts may use document scrolling. In an expanded layout,
+     the fixed authenticated shell owns vertical content scrolling.
    - Expanded security guidance keeps its full content height.
    - Every recommendation and action remains reachable while the page bar and the management navigation stay visible.
 6. **Encryption keys (auto-managed):**
@@ -67,7 +70,8 @@ flowchart TD
 
 1. **Secrets List:** Plaintext secrets are listed alphabetically by key (service name).
 2. **Search / Filter:** A search bar filters secrets in real-time. Filtering runs in `nook-core` (`filter_secrets`) via WASM — labels only, case-insensitive substring match.
-3. **Secret Visibility Toggle:** Secret values are masked as dots by default. Users can toggle reveal per row.
+3. **Secret visibility.** Keep values masked until the user chooses Reveal
+   in the selected item's details. Reflow never reveals a masked value.
 4. **Copy to Clipboard:** Browser clipboard API (UI-only).
 5. **Adding Secrets:**
    - The user enters a key (label) and value.

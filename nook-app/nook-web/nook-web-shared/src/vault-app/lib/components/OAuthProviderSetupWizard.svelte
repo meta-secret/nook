@@ -368,14 +368,14 @@
       <GuidedCloudInventory {vault} vaultName={cloudVaultName} bind:inventoryBusy {draft} busy={isVerifying || isInitializing || preparingTarget || oauthBusy} onBackup={connectWithVaultTarget} />
     {/if}
     {#if existingFolderNotice}
-      <p class="text-xs text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
+      <p class="text-sm text-muted-foreground" data-testid="google-folder-existing">{existingFolderNotice}</p>
     {/if}
   </GuidedDriveSetup>
 {:else if cloudSetup && isICloud}
-  <div class="grid min-w-0 gap-2" data-testid="icloud-oauth-setup">
+  <div class="grid min-w-0 gap-3" data-testid="icloud-oauth-setup">
     {#if oauthSignedIn}
       <p
-        class="break-words text-sm text-muted-foreground"
+        class="rounded-[var(--button-radius-compact)] bg-card p-4 text-sm font-medium [overflow-wrap:anywhere]"
         data-testid="icloud-account-status"
       >
         {icloudAccountText}

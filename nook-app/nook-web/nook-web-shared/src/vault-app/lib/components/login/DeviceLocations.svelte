@@ -2,6 +2,7 @@
   import { ArrowRightLeft, Check, ChevronDown, X } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -10,12 +11,14 @@
   import CloudIllustration from './CloudIllustration.svelte'
   import SyncLock from './SyncLock.svelte'
   import LocationDetails from './LocationDetails.svelte'
-  import { SetupDetail, type LocationTopic } from './setup-detail'
+  import { SetupDiagramTarget, SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
     vault,
+    target,
     welcome = false,
+    staticDevices = false,
     receiving = false,
     compact = false,
     connected = false,
@@ -23,7 +26,9 @@
     onDetail,
   }: {
     vault: VaultState
+    target?: SetupDiagramTarget
     welcome?: boolean
+    staticDevices?: boolean
     receiving?: boolean
     compact?: boolean
     connected?: SetupCloudBrand | false
@@ -33,12 +38,25 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
+  const cloudSwitch = new FormControlFocus<HTMLButtonElement>()
+  let locations = $state<HTMLDivElement>()
   let offline = $state(false)
   const expanded = $derived(
     detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
   type LocationClick = Parameters<MouseEventHandler<HTMLButtonElement>>[0]
   let trigger: HTMLButtonElement | false = false
+  $effect.pre(() => {
+    if (!staticDevices) return
+    const active = document.activeElement
+    if (
+      active && active !== cloudSwitch.ref &&
+      (locations?.contains(active) || document.getElementById(panelId)?.contains(active))
+    ) cloudSwitch.focus()
+    if (expanded) onDetail?.(SetupDetail.Closed)
+    trigger = false
+  })
+
   function closeDetails(): void {
     onDetail?.(SetupDetail.Closed)
     if (trigger) trigger.focus()
@@ -83,7 +101,7 @@
 </script>
 
 {#snippet location(topic: LocationTopic, caption: string, art: Snippet)}
-  {#if interactive}
+  {#if interactive && !staticDevices}
     <Button
       variant="plain"
       class="location-trigger"
@@ -137,8 +155,10 @@
 {/snippet}
 
 <div
+  bind:this={locations}
   class="locations"
-  class:receiving
+  class:welcome-locations={welcome}
+  class:targeted={Boolean(target)}
   class:compact
   class:offline={interactive && offline}
   class:expanded
@@ -150,7 +170,7 @@
       {/if}
     </span>
   {/snippet}
-  <div class="location source">
+  <div class="location source" {...target === SetupDiagramTarget.Device ? { 'aria-current': 'step' } : {}}>
     {@render location(
       SetupDetail.Device,
       vault.t(I18N_KEYS.FirstRunGuideMyDevice),
@@ -159,10 +179,11 @@
   </div>
   {@render connector()}
   {#if interactive}
-    <div class="location cloud">
+    <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <Button
         variant="plain"
         class="location-trigger"
+        {@attach cloudSwitch.attach}
         role="switch"
         aria-label={vault.t(I18N_KEYS.FirstRunGuideDetailCloud)}
         aria-checked={!offline}
@@ -182,29 +203,27 @@
       <span hidden id={panelId + '-preview'}>{cloudDescription}</span>
     </div>
   {:else}
-    <div class="location cloud">
+    <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
       <span class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></span>
     </div>
   {/if}
-  {#if !receiving}
-    {@render connector()}
-    <div class="location destination">
-      {@render location(
-        SetupDetail.Others,
-        vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
-        others,
-      )}
-    </div>
-  {/if}
+  {@render connector()}
+  <div class="location destination" {...target === SetupDiagramTarget.Others ? { 'aria-current': 'step' } : {}}>
+    {@render location(
+      SetupDetail.Others,
+      vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
+      others,
+    )}
+  </div>
   {#if welcome && interactive && !offline}
     <SyncLock />
   {/if}
 </div>
 
-{#if interactive}
+{#if interactive && !staticDevices}
   <LocationDetails {vault} {detail} {panelId} onClose={closeDetails} />
 {/if}
 
@@ -247,7 +266,6 @@
     border-radius: 1rem;
     background: var(--setup-canvas);
     box-shadow: inset 0 0 0 1px var(--setup-quiet);
-    color: light-dark(#11723d, #5fe39b);
   }
   .switch-label .toggle :global(svg) {
     inset-inline-end: 13px;
@@ -262,9 +280,6 @@
     border-radius: 50%;
     background: var(--setup-ink);
     translate: 11px 0;
-  }
-  .offline .toggle {
-    color: light-dark(#be2424, #ff8282);
   }
   .offline .toggle::after {
     translate: 0;
@@ -294,7 +309,26 @@
       transition: rotate 160ms ease;
     }
   }
-  .locations:not(.receiving, .compact) {
+  .locations:not(.compact) {
+    container: diagram / inline-size;
+  }
+  @container diagram (width < 22rem) {
+    .location .location-label {
+      font-size: 0.8125rem;
+      padding-inline-end: 0;
+    }
+    .location-label > :global(svg),
+    .location-label > .toggle {
+      position: relative;
+      top: auto;
+      translate: none;
+      margin: 0.25rem auto 0;
+    }
+    .location-label > :global(svg) {
+      display: block;
+    }
+  }
+  .locations:not(.compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
   .offline .destination .symbol {
@@ -318,6 +352,7 @@
     }
   }
   .locations {
+    --connector-inset: 14px;
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
     grid-template-columns: var(--sender-columns);
@@ -333,9 +368,6 @@
       var(--recess) 24%,
       transparent
     );
-  }
-  .locations.receiving {
-    grid-template-columns: var(--receiver-columns);
   }
   .location {
     min-width: 0;
@@ -364,22 +396,33 @@
     place-items: center;
     color: light-dark(var(--foreground), var(--primary));
   }
+  .targeted .location {
+    --node-ink: var(--muted-foreground);
+  }
+  .targeted .location[aria-current='step'] {
+    --node-ink: var(--foreground);
+  }
+  .targeted .location-label {
+    font-weight: 400;
+  }
+  .targeted .location[aria-current='step'] .location-label {
+    font-weight: 600;
+  }
+  .targeted .location-label,
+  .targeted .symbol,
+  .targeted .additional,
+  .targeted .continuation,
+  .targeted .cloud :global(.art) {
+    color: var(--node-ink);
+  }
   .source {
     grid-column: 1;
   }
   .cloud {
     grid-column: 2;
   }
-  .destination,
-  .receiving .cloud {
+  .destination {
     grid-column: 3;
-  }
-  .receiving .cloud .location-label {
-    justify-self: end;
-    text-align: end;
-  }
-  .receiving .location-label {
-    max-width: min(26vw, 9.5rem);
   }
   .source .location-label {
     justify-self: start;
@@ -394,9 +437,6 @@
   }
   .destination .symbol {
     justify-items: end;
-  }
-  .receiving .source .symbol {
-    justify-items: center;
   }
   .additional {
     color: var(--setup-dim);
@@ -432,10 +472,6 @@
     margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
     grid-column: 2 / span 2;
   }
-  .receiving .connector:nth-child(2) {
-    grid-column: 2;
-    margin-inline: 4px;
-  }
   .compact .connector::before,
   .compact .connector::after {
     content: '';
@@ -445,7 +481,7 @@
   }
   /* Paint one ruler per link so tick spacing never restarts at the midpoint. */
   .locations:not(.compact) .connector {
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--connector-inset));
     --tick-spacing: 8px;
     height: 14px;
     background:
@@ -462,20 +498,34 @@
         )
         center / 100% 7px no-repeat;
   }
-  .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
-  }
-  .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
-  }
-  .locations.receiving .connector:nth-child(2) {
-    margin-inline: 14px;
+  .locations:not(.compact) .connector:nth-child(2) {
+    margin-inline: calc(var(--device-width) + var(--connector-inset)) var(--cloud-gap);
   }
   .locations:not(.compact) .connector:nth-child(4) {
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
+  @media (width < 40rem) {
+    .locations:not(.compact) {
+      --connector-inset: clamp(3px, 5vw - 13px, 7px);
+    }
+    .welcome-locations .location-label {
+      padding-inline-end: 0;
+      font-size: clamp(0.8125rem, 3.6vw, 0.9375rem);
+    }
+    .welcome-locations .location-label > :global(svg),
+    .welcome-locations .location-label > .toggle {
+      position: relative;
+      top: auto;
+      translate: none;
+      margin: 0.25rem auto 0;
+    }
+    .welcome-locations .location-label > :global(svg) {
+      display: block;
+    }
+  }
   @media (max-width: 380px) {
-    .locations:not(.receiving) .connector :global(svg) {
+    .locations .connector :global(svg) {
       width: 14px;
     }
   }

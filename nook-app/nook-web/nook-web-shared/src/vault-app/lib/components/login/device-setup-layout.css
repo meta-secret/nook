@@ -74,15 +74,41 @@
   white-space: normal;
   line-height: 1.3;
   clip-path: none;
-  background: var(--setup-signal);
-  color: var(--primary-foreground);
+  border: 0;
+  border-radius: 4px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  outline: none;
   box-shadow: none;
-  font-weight: 600;
 }
-.device-setup-layout button.device-setup-primary:hover,
+.device-setup-layout button.device-setup-primary > svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  stroke-width: 2.5;
+}
+.device-setup-layout button.device-setup-primary:hover {
+  filter: none;
+}
+.device-setup-layout
+  button.device-setup-primary:enabled:hover:where(:not(:focus-visible)) {
+  background: color-mix(in srgb, var(--foreground) 92%, var(--background));
+}
+.device-setup-layout button.device-setup-primary:enabled:active {
+  background: color-mix(in srgb, var(--foreground) 82%, var(--background));
+}
 .device-setup-layout button.device-setup-primary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  text-decoration: underline 3px;
+  text-underline-offset: 4px;
+}
+@media (forced-colors: active) {
+  .device-setup-layout button.device-setup-primary:focus-visible {
+    text-decoration: none;
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @media (max-width: 540px) {
@@ -95,9 +121,9 @@
   width: 100%;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   align-items: start;
-  gap: 0.25rem clamp(1rem, 4vw, 2.5rem);
+  gap: 0.75rem 1.5rem;
 }
 /* Joining a device reads top to bottom like the sender's cloud step: the
    question and its explanation, then the field and action. */
@@ -112,7 +138,18 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.device-setup-layout .setup-dock-context h2 {
+.device-setup-layout .setup-title {
+  margin: 0;
+  color: var(--setup-ink);
+  font-size: clamp(1.625rem, 7vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-align: start;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.device-setup-layout .setup-dock-context h2:not(.setup-title) {
   margin: 0;
   color: var(--setup-ink);
   font-size: clamp(1.1rem, 3vw, 1.35rem);
@@ -132,7 +169,6 @@
   min-width: 0;
   gap: 0.5rem;
 }
-.device-setup-layout .setup-dock-back,
 .device-setup-layout .device-setup-secondary {
   display: inline-flex;
   align-items: center;
@@ -142,20 +178,16 @@
   min-width: 44px;
   max-width: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
   line-height: 1.3;
   color: var(--setup-quiet);
   font-size: 0.875rem;
   font-weight: 500;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--button-radius-compact);
   box-shadow: none;
   clip-path: none;
-}
-.device-setup-layout .setup-dock-back {
-  justify-self: start;
-}
-.device-setup-layout .device-setup-secondary {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -178,34 +210,24 @@
 .device-setup-layout details[open] > summary.device-setup-secondary::after {
   transform: translateY(1px) rotate(225deg);
 }
-.device-setup-layout :is(.setup-dock-back, .device-setup-secondary):hover {
+.device-setup-layout .device-setup-secondary:hover {
   color: var(--setup-ink);
 }
 .device-setup-layout
-  :is(
-    .setup-dock-back,
-    .device-setup-secondary,
-    .device-setup-input
-  ):focus-visible {
+  :is(.device-setup-secondary, .device-setup-input):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .device-setup-layout .device-setup-input {
+  font-size: max(1rem, 16px);
   min-width: 0;
   width: 100%;
   min-height: 44px;
   border: 1px solid var(--input);
   background: var(--setup-canvas);
   color: var(--setup-ink);
-  border-radius: 0;
+  border-radius: var(--button-radius-compact);
   padding-inline: 0.75rem;
-}
-
-@media (max-width: 640px) {
-  .device-setup-layout .setup-dock-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.75rem;
-  }
 }
 
 .device-setup-layout .setup-dock-context h2:focus-visible {
@@ -219,12 +241,52 @@
   display: grid;
   min-width: 0;
   gap: 0.5rem;
-  padding-block: 0.75rem;
-  border-top: 1px solid var(--setup-rule);
+  padding: 1rem;
+  background: var(--card);
+  border-radius: var(--button-radius-compact);
 }
 .device-setup-layout .receiver-keyring button {
   min-height: 2.75rem;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+@media (width < 40rem) {
+  .setup-page.device-setup-layout button.device-setup-primary {
+    min-height: 3.25rem;
+    width: 100%;
+  }
+  .setup-page.device-setup-layout .setup-dock-context h2:not(.setup-title) {
+    font-size: 1.375rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    text-wrap: pretty;
+  }
+  .setup-page.device-setup-layout
+    .setup-dock-context
+    h2[tabindex="-1"]:focus-visible {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+    margin-inline-start: 0;
+  }
+  .setup-page.device-setup-layout .setup-dock-context p {
+    font-size: 1rem;
+    text-wrap: pretty;
+  }
+  .setup-page.device-setup-layout .setup-dock-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .setup-page.device-setup-layout .setup-dock-controls {
+    gap: 0.75rem;
+  }
+  .setup-page.device-setup-layout .device-setup-input {
+    min-height: 3rem;
+  }
+}
+
+.device-setup-layout button.device-setup-primary.setup-primary-lead {
+  min-height: 3.5rem;
+  padding: 0.75rem;
 }

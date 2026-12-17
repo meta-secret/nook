@@ -1,3 +1,5 @@
+import { DiagramLocation } from '../tests/fixtures/diagram-location'
+import { checkCurrentLocation } from './helpers/setup-diagram'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
@@ -8,6 +10,8 @@ import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   saveApiKeyInVault,
   syncMockPasskey,
+  seedStandardDevice,
+  createStandardVaultFromKeyring,
   connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
@@ -180,6 +184,8 @@ test('hands the same invitation to a second device and counts it only after join
   await openCloudSetupFromKeyring(sender)
   await expect(steps.nth(0)).toContainText('My device is ready')
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
+  const diagram = guide.getByTestId('setup-diagram')
+  await checkCurrentLocation(diagram, DiagramLocation.Cloud)
   await expect(guide.getByTestId('setup-local-status')).toHaveText(
     'Vault saved on this device.',
   )
@@ -210,6 +216,7 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(guide.getByTestId('onboard-passphrase-input')).toHaveCount(0)
   await expect(steps.nth(1)).toContainText('Google Drive')
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
+  await checkCurrentLocation(diagram, DiagramLocation.Others)
   await pickOnboardInviteAccount(sender)
   await expect(generate).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(
@@ -450,7 +457,10 @@ test('hands the same invitation to a second device and counts it only after join
     })
     await expect(steps).toHaveCount(3)
     await expect(steps.nth(2)).toContainText(/joined/i)
-    await expect(guide.locator('[aria-current="step"]')).toHaveCount(0)
+    await expect(steps.and(guide.locator('[aria-current="step"]'))).toHaveCount(
+      0,
+    )
+    await checkCurrentLocation(diagram, DiagramLocation.Others)
     await expectWorkspaceDevices(sender, linkedDevices)
     await sender.reload()
     await reconnectSyncVault(sender)
@@ -480,10 +490,16 @@ test('hands the same invitation to a second device and counts it only after join
   })
 })
 
+enum SenderMode {
+  High = 'high',
+  Standard = 'standard',
+}
+
 async function joinWithSyncedPasskey(
   sender: Page,
   receiver: Page,
   choice: Locator,
+  senderMode: SenderMode,
 ): Promise<void> {
   const drive = {
     fileName: 'same-passkey.yaml',
@@ -493,11 +509,21 @@ async function joinWithSyncedPasskey(
   await shared.install(sender, drive)
   await sender.goto('/app/')
   await waitForVaultInitialized(sender)
-  await createFirstRunKey(sender)
-  await disableVaultIdleLock(sender)
-  await sender.getByTestId('setup-start-cloud').click()
-  await sender.getByTestId('provider-option-oauth-file').click()
-  await createFirstCloudVault(sender, 'Travel vault')
+  if (senderMode === SenderMode.Standard) {
+    // Only a pre-existing Standard member can be restored from its passkey.
+    await seedStandardDevice(sender)
+    await createStandardVaultFromKeyring(sender, 'Travel vault')
+    await disableVaultIdleLock(sender)
+    await openCloudSetupFromKeyring(sender)
+    await sender.getByTestId('provider-option-oauth-file').click()
+    await sender.getByTestId('guided-inventory-backup').click()
+  } else {
+    await createFirstRunKey(sender)
+    await disableVaultIdleLock(sender)
+    await sender.getByTestId('setup-start-cloud').click()
+    await sender.getByTestId('provider-option-oauth-file').click()
+    await createFirstCloudVault(sender, 'Travel vault')
+  }
   await expect(sender.getByTestId('drive-invite-options')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -508,10 +534,10 @@ async function joinWithSyncedPasskey(
     .getByTestId('onboard-passphrase-display')
     .innerText()
 
-  // Only the synthetic WebAuthn handle is shared. A reload initializes the
-  // mock with it even when the invite only changes the URL fragment.
   await shared.install(receiver, drive)
-  await syncMockPasskey(sender, receiver)
+  // Both isolated contexts already have the same original mock credential.
+  // Only a fresh registration generates a new handle to sync.
+  if (senderMode === SenderMode.High) await syncMockPasskey(sender, receiver)
   await receiver.goto(localizeAppLinkForE2e(sender, invitation))
   await receiver.getByTestId('receiver-protect-device').click()
   await choice.click()
@@ -549,6 +575,7 @@ test('a synced passkey can protect a new device without restoring the first devi
     sender,
     receiver,
     receiver.getByTestId('receiver-add-new-device'),
+    SenderMode.High,
   )
   await expectDevicesAcrossReload(receiver, linkedDevices)
   await sender.bringToFront()
@@ -568,6 +595,7 @@ test('restoring the same device with a synced passkey preserves one membership',
     sender,
     receiver,
     receiver.getByTestId('device-protection-use-existing-choice'),
+    SenderMode.Standard,
   )
   await expectDevicesAcrossReload(receiver, restoredDevice)
   await sender.bringToFront()
@@ -590,7 +618,11 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   ).toBeVisible()
   await expect(page.getByTestId('receiver-connect-cloud')).toHaveCount(0)
   await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
-  await page.getByTestId('header-language-select').click()
+  await page.getByTestId('header-mobile-tools-btn').click()
+  await page
+    .getByTestId('header-mobile-tools')
+    .getByTestId('header-language-select')
+    .click()
   await page.getByTestId('header-language-option-ru').click()
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Подключить устройство',

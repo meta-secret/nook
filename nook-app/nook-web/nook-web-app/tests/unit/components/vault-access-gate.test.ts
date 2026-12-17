@@ -1,3 +1,4 @@
+import { DiagramLocation } from '../../fixtures/diagram-location'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
@@ -28,6 +29,7 @@ import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import {
   FirstRunExtensionStage,
   FirstRunStage,
+  WorkspaceSection,
 } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'
@@ -78,20 +80,38 @@ describe('vault access gate', () => {
       vault.isInitializing = false
       const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
       const view = gate(vault, true)
+      function expectCurrent(target: DiagramLocation) {
+        const diagram = view.getByTestId('setup-diagram')
+        const current = diagram.querySelectorAll(
+          '.location[aria-current="step"]',
+        )
+        expect(current).toHaveLength(1)
+        expect(current[0]).toBe(diagram.querySelector('.location.' + target))
+      }
+      expectCurrent(DiagramLocation.Device)
       expect(
         view.getByRole('heading', { name: locale.first_run.extension_title }),
       ).toBeTruthy()
       await fireEvent.click(view.getByTestId('setup-extension-continue'))
+      expectCurrent(DiagramLocation.Cloud)
       expect(
         view.getByText(locale.first_run.guide.discover_benefit),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
       await fireEvent.click(view.getByTestId('setup-open-vault'))
       expect(view.getByDisplayValue('citadel')).toBeTruthy()
+      expectCurrent(DiagramLocation.Device)
       await fireEvent.click(view.getByTestId('setup-local-back'))
+      expect(document.activeElement).toBe(view.getByTestId('setup-open-vault'))
+      expectCurrent(DiagramLocation.Cloud)
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
       expect(vault.firstRun).toBe(FirstRunStage.Discover)
       expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
+      expectCurrent(DiagramLocation.Cloud)
+      await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+      expect(vault.firstRun).toBe(FirstRunStage.Storage)
+      expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+      expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
       expect(create).not.toHaveBeenCalled()
     },
   )
@@ -125,6 +145,29 @@ describe('vault access gate', () => {
     await local()
     expect(view.getByDisplayValue(expected)).toBeTruthy()
   })
+
+  test.each(['session', 'workspace', 'route', 'lock'] as const)(
+    'drops protected welcome after a %s change',
+    async (change) => {
+      const vault = VaultStateTestFixture.create()
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vault.isInitializing = false
+      vault.workspaceSection = WorkspaceSection.Setup
+      vault.firstRun = FirstRunStage.Storage
+      const view = gate(vault, true)
+      await fireEvent.click(view.getByTestId('setup-local-back'))
+      expect(vault.firstRun).toBe(FirstRunStage.Welcome)
+      if (change === 'session') vault.sessionEpoch += 1
+      if (change === 'route') await view.rerender({ setupRoute: true })
+      if (change === 'workspace')
+        vault.workspaceSection = WorkspaceSection.Keyrings
+      if (change === 'lock')
+        vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+      await tick()
+      expect(vault.firstRun).toBe(FirstRunStage.Off)
+      expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
+    },
+  )
 
   test('keeps the first vault form while an unlocked manager is still saving it', () => {
     const vault = VaultStateTestFixture.create()
@@ -164,16 +207,17 @@ describe('vault access gate', () => {
         view.getByRole('region', { name: locale.first_run.protect_title }),
       )
       expect(step.getByTestId('device-protection-gate')).toBeTruthy()
-      const diagram = within(
-        step.getByRole('img', {
-          name: locale.first_run.guide.protect_purpose,
-        }),
-      )
-      expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
-      expect(diagram.getByText(locale.first_run.local_first.vault)).toBeTruthy()
+      expect(
+        view
+          .getByTestId('setup-diagram')
+          .querySelector('.location.source[aria-current="step"]'),
+      ).toBeTruthy()
+      const purpose = locale.first_run.guide.protect_purpose
+      expect(step.getByText(purpose)).toBeTruthy()
+      expect(step.queryByRole('img', { name: purpose })).toBeFalsy()
       await fireEvent.click(
         within(view.getByTestId('setup-navigation')).getByRole('button', {
-          name: locale.first_run.back,
+          name: locale.common.back,
         }),
       )
       expect(vault.firstRun).toBe(FirstRunStage.Off)
@@ -235,7 +279,7 @@ describe('vault access gate', () => {
       try {
         const view = gate(vault, true)
         await fireEvent.click(await view.findByTestId('welcome-returning'))
-        await fireEvent.click(view.getByTestId('login-join-keyring-btn'))
+        await fireEvent.click(await view.findByTestId('login-join-keyring-btn'))
         const field = view.getByTestId('enrollment-code-input')
         await fireEvent.input(field, { target: { value: 'unrecognized' } })
         await fireEvent.click(view.getByTestId('submit-enrollment-code-btn'))
@@ -323,6 +367,17 @@ describe('vault access gate', () => {
     )
     expect(view.getByTestId('returning-vault-routes')).toBeTruthy()
     expect(vault.prefillEnrollmentCode).toBe('')
+    const invite = view.getByTestId('login-join-keyring-btn')
+    vault.keyringDirectory = {
+      kind: KeyringDirectoryLoadKind.Ready,
+      view: {
+        selection: { kind: KeyringDirectorySelectionKind.Empty },
+        keyrings: [],
+      },
+    }
+    await tick()
+    expect(document.activeElement).toBe(invite)
+    expect(view.getByTestId('login-join-keyring-btn')).toBe(invite)
   })
 
   test('a protected direct arrival with an unread directory keeps the ordinary workspace exit', () => {
@@ -334,7 +389,7 @@ describe('vault access gate', () => {
     vault.prefillEnrollmentCode = 'invalid'
     const view = gate(vault, true)
     expect(view.getByTestId('join-back').textContent).toContain(
-      enLocale.receiver.back_vaults,
+      enLocale.common.back,
     )
   })
 

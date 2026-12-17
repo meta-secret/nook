@@ -105,7 +105,7 @@
     data-testid="header-language-select"
     class={[
       'inline-flex text-xs font-bold',
-      !quiet && 'nk-cut-foot size-10 rounded-lg border border-border/40 bg-background/60 sm:bg-background/70',
+      !quiet && 'size-10 rounded-[var(--button-radius-compact)] border border-border/40 bg-background/60 sm:bg-background/70',
     ]}
     onclick={() => {
       if (open) dismiss()
@@ -136,7 +136,7 @@
             onkeydown={navigateOptions}
             aria-selected={locale === option.value}
             data-testid="header-language-option-{option.value}"
-            class="flex w-full items-center rounded-md px-3 py-1.5 text-left text-xs font-medium transition-colors {locale ===
+            class="flex w-full items-center rounded-[var(--button-radius-compact)] px-3 py-1.5 text-left text-xs font-medium transition-colors {locale ===
             option.value
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'}"

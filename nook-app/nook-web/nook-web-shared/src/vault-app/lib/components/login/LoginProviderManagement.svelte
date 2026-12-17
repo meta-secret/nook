@@ -1,7 +1,7 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import ProviderPicker from '$lib/components/ProviderPicker.svelte'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
   import FirstRunDiagram from '$lib/components/login/FirstRunDiagram.svelte'
   import { firstRunRecoveryDiagram } from '$lib/components/login/first-run-diagram'
   import type { ProviderKind } from '$lib/auth/providers'
@@ -34,15 +34,15 @@
 
 <div class="space-y-4" data-testid="login-provider-setup">
   {#if addingProvider && onCancelAddProvider}
-    <BackButton
-      label={vault.t(I18N_KEYS.LoginWizardBackToUnlock)}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
       testId="cancel-add-provider-btn"
       onBack={() => onCancelAddProvider()}
     />
   {/if}
 
   <div class="space-y-1">
-    <h2 id={guidedBackup ? "login-access-heading" : ""} tabindex="-1" class="text-sm font-semibold text-foreground">
+    <h2 id={guidedBackup || addingProvider ? "login-access-heading" : ""} tabindex="-1" class={guidedBackup ? "setup-title" : "text-sm font-semibold text-foreground"}>
       {#if addingProvider}
         {vault.t(I18N_KEYS.OnboardingAddProvider)}
       {:else if guidedBackup}
@@ -51,9 +51,9 @@
         {vault.t(I18N_KEYS.FirstRunRestorePick)}
       {/if}
     </h2>
-    <p class="text-xs text-muted-foreground text-pretty">
+    <p class="text-sm text-muted-foreground text-pretty">
       {#if addingProvider}
-        {vault.t(I18N_KEYS.LoginWizardAddProviderDesc)}
+        {vault.t(I18N_KEYS.OnboardingAnotherProvider)}
       {:else if guidedBackup}
         {vault.t(I18N_KEYS.ExistingBackupPickHint)}
       {:else}

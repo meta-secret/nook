@@ -49,9 +49,9 @@ The steps say what they are for with it instead of a paragraph.
 {#snippet node(box: FirstRunDiagramNode)}
   <div class="flex w-11 flex-col items-center gap-2">
     <span
-      class="grid size-11 shrink-0 place-items-center border {box.current
-        ? 'border-foreground bg-foreground text-background'
-        : 'border-border text-muted-foreground'}"
+      class="grid size-11 shrink-0 place-items-center rounded-[var(--button-radius-compact)] {box.current
+        ? 'bg-foreground text-background'
+        : 'bg-card text-muted-foreground'}"
       data-testid={box.testId}
       {...box.current ? { 'aria-current': 'step' } : {}}
     >

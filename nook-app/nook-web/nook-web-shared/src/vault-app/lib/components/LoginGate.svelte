@@ -8,14 +8,15 @@
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import {
     SetupDraftForm,
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
+  import LoginProviderSetup from '$lib/components/login/LoginProviderSetup.svelte'
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
+  import SetupDockBack from './login/SetupDockBack.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import {
     GuidedBackupStep,
@@ -35,6 +36,8 @@
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
   import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
+  import KeyringUtilities from './KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
   import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
   import ExtensionRequestPanel from '$lib/components/keyrings/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -55,11 +58,6 @@
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { KeyringPages } from '$lib/vault/keyring-pages'
-  import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
-  import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
-  import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
-  import LocalFolderProviderSetupWizard from '$lib/components/LocalFolderProviderSetupWizard.svelte'
-  import S3ProviderSetupWizard from '$lib/components/S3ProviderSetupWizard.svelte'
   import {
     GuidedSetupCatalog,
     LoginVaultEntryKind,
@@ -200,6 +198,9 @@
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
   })
 
+  // Direct invitation Back mounts this gate with the chooser already open.
+  // Keep that route independent of the hub while its directory is loading.
+  const returningOnEntry = untrack(() => returning)
   let newVaultOpen = $state(false)
   let backupStep = $state.raw<GuidedBackup>({ kind: GuidedBackupStep.Inactive })
   const guidedBackup = $derived(backupStep.kind !== GuidedBackupStep.Inactive)
@@ -528,13 +529,18 @@
     }
     void unlockTo(destination)
   }
-  const standaloneSetup = $derived(
+  const setupAvailable = $derived(
     appKind !== VaultApplication.Sentinel &&
-      (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
       !showQrOnboarding && !storageOpen &&
       !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
       !sentinelOnboardingPackage && vault.keyringPage === WorkspaceSection.Keyrings &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
+  )
+  const standaloneSetup = $derived(
+    setupAvailable && (setupRoute || vault.workspaceSection === WorkspaceSection.Setup),
+  )
+  const protectedWelcome = $derived(
+    setupAvailable && vault.firstRun === FirstRunStage.Welcome && setupCatalog.canReturnToWelcome,
   )
   const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
@@ -658,11 +664,6 @@
     return guidedBackup ? new ProviderConnectionActions(vault).listKeyringsForRecovery(I18N_KEYS.ExistingBackupEmpty) : onUnlock()
   }
 
-  function handleFirstConnectSubmit(e: Event) {
-    e.preventDefault()
-    void scanRecoveryProvider()
-  }
-
   $effect(() => {
     if (
       vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares &&
@@ -699,6 +700,7 @@
   <LoginCreateVaultChooser
     {...utilities ? { utilities } : {}}
     bind:returning
+    {...onLockScreen ? { onLockScreen } : {}}
     {vault}
     {appKind}
     {isVerifying}
@@ -754,14 +756,30 @@
 {#snippet accessSheet(framed: boolean)}
   <section
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
+    class:login-provider-access={access.kind === LoginAccessKind.Setup}
     data-testid="login-access-sheet"
   >
-    {#if !guidedBackup && access.kind !== LoginAccessKind.Closed}
-      <LoginAccessHeading {vault} {framed} {access} onBack={leaveRecovery} />
+    {#if !guidedBackup && access.kind !== LoginAccessKind.Closed && access.kind !== LoginAccessKind.AddProvider}
+      <div class="grid min-w-0 gap-4 {framed ? 'px-5 pt-5 sm:px-6' : ''}">
+        {#if access.kind === LoginAccessKind.Setup && !vault.remoteVaultChoices.keyrings.length}
+          <SetupDockBack
+            label={vault.t(I18N_KEYS.CommonBack)}
+            testId={setupView.kind === SetupDraftForm.LocalFolder
+              ? 'login-local-folder-change-provider'
+              : 'cancel-provider-setup'}
+            disabled={setupView.kind === SetupDraftForm.S3 && (isInitializing || isVerifying || backupConnecting)}
+            onBack={onCancelSetup}
+          />
+        {/if}
+        <LoginAccessHeading {vault} {access} onBack={leaveRecovery} />
+      </div>
     {:else if access.kind === LoginAccessKind.Setup}
-      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{access.name}</h2>
+      <h2 id="backup-service-heading" tabindex="-1" class="setup-title">{access.name}</h2>
     {/if}
-    <div class="pt-4 {framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}">
+    <div
+      class:pt-4={!guidedBackup || access.kind !== LoginAccessKind.Recovery}
+      class={framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}
+    >
       {#if access.kind === LoginAccessKind.Ceremony}
         <SentinelCeremonyPanel
           {vault}
@@ -779,75 +797,19 @@
               onApplied={scanRecoveryProvider}
             />
           {/key}
-        {:else if setupView.kind === SetupDraftForm.OAuth}
-          <OAuthProviderSetupWizard
+        {:else}
+          <LoginProviderSetup
             {vault}
-            draft={setupView.draft}
-            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
-            {backupRestore}
+            {setupView}
             {isVerifying}
             {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
+            {backupRestore}
+            bind:backupConnecting
+            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
             onConnect={scanRecoveryProvider}
             onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
               ? createFromEmptyDrive : false}
           />
-        {:else if setupView.kind === SetupDraftForm.Github}
-          <GitHubProviderSetupWizard
-            {vault}
-            draft={setupView.draft}
-            {isVerifying}
-            {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else if setupView.kind === SetupDraftForm.S3}
-          <S3ProviderSetupWizard
-            bind:connecting={backupConnecting}
-            {vault}
-            idPrefix="login"
-            {isVerifying}
-            {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else if setupView.kind === SetupDraftForm.LocalFolder}
-          <LocalFolderProviderSetupWizard
-            bind:folderBusy={backupConnecting}
-            {vault}
-            folder={setupView.draft}
-            idPrefix="login"
-            {isVerifying}
-            {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else}
-          <form
-            novalidate
-            onsubmit={handleFirstConnectSubmit}
-            class="space-y-4"
-          >
-            <ProviderSetupFields {vault} {onCancelSetup} />
-            <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                type="submit"
-                class="sm:min-w-[180px]"
-                data-testid="connect-provider-btn"
-              >
-                {#if isInitializing}
-                  <RefreshCw class="size-4 animate-spin" />
-                  {vault.t(I18N_KEYS.OnboardingLoadingEngine)}
-                {:else if isVerifying}
-                  <RefreshCw class="size-4 animate-spin" />
-                  {vault.t(I18N_KEYS.CommonConnecting)}
-                {:else}
-                  <ShieldCheck class="size-4" />
-                  {vault.t(I18N_KEYS.CommonConnect)}
-                {/if}
-              </Button>
-            </div>
-          </form>
         {/if}
       {:else if access.kind === LoginAccessKind.AddProvider || access.kind === LoginAccessKind.Recovery}
         <LoginProviderManagement
@@ -964,7 +926,15 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
-  {:else if returning && !vault.keyringRecoveryOpen && !showSetup}
+  {:else if protectedWelcome}
+    {#snippet utilities()}
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
+    {/snippet}
+    {@render vaultSetupPanel(utilities)}
+  <!-- Keep the welcome hub mounted while showing existing vault routes.
+       A returning invitation can also originate outside the setup chooser. -->
+  {:else if returning && !vault.keyringRecoveryOpen && !showSetup &&
+    (returningOnEntry || !showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
     {@render vaultSetupPanel()}
   {:else if choosingStorage}
     <FirstRunStorageStep {vault} />

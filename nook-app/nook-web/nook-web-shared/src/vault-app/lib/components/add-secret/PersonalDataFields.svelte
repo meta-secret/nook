@@ -28,7 +28,7 @@
   } = $props()
 </script>
 
-<div class="grid gap-4 sm:grid-cols-2" data-testid="personal-data-fields">
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="personal-data-fields">
   {#if selectedType === SecretType.Person}
     {#each PERSON_FIELDS as field (field.key)}
       <PersonalTextField {vault} {field} bind:value={state.person[field.key]} />

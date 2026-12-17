@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WelcomeHeader } from './welcome-header.svelte'
   import type { SentinelActionResult } from '$lib/vault/sentinel-genesis'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
@@ -175,8 +176,32 @@
     vault.dismissError()
     new FirstRunActions(vault).leaveProtection()
     onDismissPasskey()
-    void focusAfterRender('first-run-create-keyring-btn')
+    void focusAfterRender(
+      vault.deviceProtectionStatus === DeviceProtectionStatus.Missing
+        ? 'device-protection-setup-btn'
+        : 'first-run-create-keyring-btn',
+    )
   }
+
+  // Back is a presentation choice for this route and unlocked session only.
+  let welcomeOrigin: { epoch: number; section: WorkspaceSection; setup: boolean } | false = false
+  $effect.pre(() => {
+    if (vault.firstRun !== FirstRunStage.Welcome) {
+      welcomeOrigin = false
+      return
+    }
+    const epoch = vault.sessionEpoch
+    const section = vault.workspaceSection
+    if (!welcomeOrigin) welcomeOrigin = { epoch, section, setup: setupRoute }
+    if (
+      !vault.deviceProtectionReady || vault.isAuthenticated ||
+      welcomeOrigin.epoch !== epoch || welcomeOrigin.section !== section ||
+      welcomeOrigin.setup !== setupRoute ||
+      extensionConnectRequest.kind !== ExtensionConnectIntentKind.Absent
+    ) vault.firstRun = FirstRunStage.Off
+  })
+
+  const header = WelcomeHeader.current()
 
   /** The first vault stays here until its name and local catalog are saved,
    * including the interval after its manager has unlocked. */
@@ -201,6 +226,7 @@
   }
 
   onDestroy(() => {
+    if (vault.firstRun === FirstRunStage.Welcome) vault.firstRun = FirstRunStage.Off
     vault.clearPendingDriveInvite()
     if (vault.isAuthenticated) {
       vault.keyringTransitionPending = false
@@ -239,14 +265,19 @@
           freshDiscovery
           vaultName=""
           keyringName=""
-          onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
+          onBackToStorage={() => {
+            vault.firstRun = FirstRunStage.Storage
+            void focusAfterRender('setup-start-cloud')
+          }}
           onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
         />
       {:else if vault.firstRun === FirstRunStage.Sync}
         <FirstRunSyncStep {vault} />
       {:else if vault.firstRun === FirstRunStage.Name}
-        <FirstRunNameStep {vault} />
+        <div class="setup-page setup-name contents" {@attach header?.attach}>
+          <FirstRunNameStep {vault} />
+        </div>
       {:else if vault.firstRun === FirstRunStage.Vault}
         <FirstRunVaultStep {vault} />
       {:else if vault.firstRunJoin.kind === FirstRunJoinKind.Recovering}

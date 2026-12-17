@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import SetupDockBack from './login/SetupDockBack.svelte'
+  import { focusHeadingOnEntry } from './login/focus-after-render'
   import type { NookWordPinSetup } from '$app-wasm'
   import {
     WordPinStage,
@@ -19,7 +21,8 @@
     type WordPinRequest,
   } from '$lib/vault/device-protection.svelte'
 
-  let { vault, operation, initializeSession, onSubmit, onCancel }: {
+  let { vault, operation, initializeSession, onSubmit, onCancel, welcome = false }: {
+    welcome?: boolean
     vault: VaultState
     operation: WordPinOperation
     initializeSession: boolean
@@ -227,8 +230,20 @@
 
 <svelte:document onvisibilitychange={hide} />
 
-<div class="grid min-w-0 gap-3">
-  <h2 class="text-center text-lg font-semibold">
+<div class="grid min-w-0 gap-4 text-start">
+  {#if welcome && enrolling}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId="device-protection-word-pin-cancel"
+      disabled={vault.isVerifying}
+      onBack={cancel}
+    />
+  {/if}
+  <h2
+    class={welcome ? 'setup-title' : 'text-xl font-semibold leading-tight'}
+    {...welcome ? { tabindex: -1 } : {}}
+    {@attach welcome ? focusHeadingOnEntry : () => {}}
+  >
     {vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}
   </h2>
   {#if enrolling}
@@ -246,12 +261,13 @@
     </p>
   {:else if stage.kind === WordPinStage.Revealing}
     <p
-      class="rounded-md border bg-muted p-4 text-lg leading-relaxed font-medium break-words"
+      class="rounded-lg bg-[var(--recess)] p-4 text-lg leading-relaxed font-medium break-words"
       data-testid="device-protection-word-pin-words"
       translate="no"
       dir="ltr"
     >{stage.setup.words()}</p>
     <Button
+      class="h-auto min-h-12 whitespace-normal py-2"
       data-testid="device-protection-word-pin-continue"
       onclick={confirmWords}
     >{vault.t(I18N_KEYS.DeviceProtectionWordPinContinue)}</Button>
@@ -260,6 +276,7 @@
       <Label for={field}>{vault.t(I18N_KEYS.DeviceProtectionWordPinInput)}</Label>
       <Input
         id={field}
+        class="min-h-12 text-base"
         type="password"
         ownership={InputOwnership.DOM}
         {@attach attachInput}
@@ -270,6 +287,7 @@
         data-testid="device-protection-word-pin-input"
       />
       <Button
+        class="h-auto min-h-12 whitespace-normal py-2"
         type="submit"
         disabled={vault.isVerifying}
         data-testid={submitButton.id}
@@ -282,8 +300,8 @@
       </Button>
     </form>
   {/if}
-  {#if enrolling}
-    <Button variant="ghost" disabled={vault.isVerifying} onclick={cancel}
+  {#if enrolling && !welcome}
+    <Button class="min-h-12" variant="ghost" disabled={vault.isVerifying} onclick={cancel}
       data-testid="device-protection-word-pin-cancel">
       {vault.t(I18N_KEYS.DeviceProtectionWordPinCancel)}
     </Button>

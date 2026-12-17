@@ -66,6 +66,7 @@
         type="button"
         variant="destructive"
         size="sm"
+        class="h-auto min-h-11 max-w-full py-2 whitespace-normal"
         disabled={vault.isSaving || vault.isInitializing}
         data-testid="delete-local-vault-confirm"
         onclick={confirmDeletion}
@@ -79,6 +80,7 @@
         type="button"
         variant="outline"
         size="sm"
+        class="h-auto min-h-11 max-w-full py-2 whitespace-normal"
         disabled={vault.isSaving}
         id={cancelId}
         data-testid="delete-local-vault-cancel"
@@ -93,7 +95,7 @@
     type="button"
     variant="outline"
     size="sm"
-    class="min-h-11 max-w-full justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive w-fit border-destructive/40"
+    class="h-auto min-h-11 max-w-full py-2 whitespace-normal justify-self-start text-destructive hover:bg-destructive/10 hover:text-destructive w-fit border-destructive/40"
     disabled={vault.isInitializing || vault.isSaving}
     id={triggerId}
     data-testid="delete-local-vault-button"

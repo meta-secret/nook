@@ -29,7 +29,7 @@
 </script>
 
 <SetupDockBack
-  label={vault.t(I18N_KEYS.FirstRunBack)}
+  label={vault.t(I18N_KEYS.CommonBack)}
   testId={!showSetup ? 'login-back-to-get-started' : localFolder && !listed ? 'login-local-folder-change-provider' : 'cancel-provider-setup'}
   disabled={showSetup && (busy || vault.keyringControl.busy)}
   onBack={back}

@@ -79,7 +79,7 @@ export class ExtensionPasskeySetup {
           userHandle,
           prfInput,
           prfOutput,
-          payload.deviceMode as DeviceMode,
+          DeviceMode.AntiHacker,
         ),
       catch: DeviceProtectionSessionFailure.capture(
         ExtensionPasskeySetupFailureKind.ProtectionFailed,

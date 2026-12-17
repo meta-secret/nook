@@ -327,7 +327,7 @@
 
 {#snippet backControl()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.ReceiverBackVaults)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     disabled={working || vault.isInviteBusy}
     onBack={back}
     testId="receiver-back-vaults"
@@ -340,10 +340,11 @@
     {stage}
     {fromInvite}
     joinStep={ReceiverJoinStep.Sync}
+    syncing={transfer && transfer.phase === ReceiverTransferPhase.Sync}
     pending={receiving || working}
     navigation={backControl}
   >
-    <h2 class="sr-only" tabindex="-1" bind:this={heading}>
+    <h2 class="text-xl font-semibold text-balance" tabindex="-1" bind:this={heading}>
       {vault.t(
         stage === ReceiverStage.Saved
           ? I18N_KEYS.ReceiverSaved
@@ -491,14 +492,12 @@
 </section>
 
 <style>
-  /* One vault to copy here: the same single-choice list as the sender's
-     "Who joins", with the picked row on the titanium edge. */
   .vault-choice {
     display: grid;
     width: 100%;
     max-width: 36rem;
     min-width: 0;
-    gap: 0;
+    gap: 0.75rem;
   }
   .vault-choice legend {
     margin-bottom: 0.5rem;
@@ -508,21 +507,16 @@
   }
   .vault-choice :global(.vault-option) {
     min-height: 3.25rem;
-    margin-top: -1px;
-    border: 1px solid var(--setup-dim);
-    border-inline-start: 2px solid var(--setup-dim);
-    background: var(--setup-canvas);
+    border-radius: 0.25rem;
+    background: var(--card);
     color: var(--setup-ink);
     cursor: pointer;
-  }
-  .vault-choice legend + :global(.vault-option) {
-    margin-top: 0;
   }
   .vault-choice :global(.vault-option:hover) {
     background: var(--setup-action);
   }
   .vault-choice :global(.vault-option:has(input:checked)) {
-    border-inline-start-color: var(--primary);
+    box-shadow: inset 3px 0 var(--foreground);
     background: var(--setup-action);
   }
   .vault-mark {
@@ -530,7 +524,7 @@
     place-items: center;
     width: 2.25rem;
     height: 2.25rem;
-    background: var(--setup-action);
+    color: var(--foreground);
   }
   .vault-name {
     min-width: 0;

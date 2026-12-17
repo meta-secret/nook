@@ -8,6 +8,7 @@ import {
   KeyringDirectoryLoadKind,
   KeyringDirectorySelectionKind,
 } from "$lib/components/devices-access/keyring-directory-view";
+import { FirstRunStage } from "$lib/vault/state/ui.svelte";
 import type { VaultState } from "$lib/vault.svelte";
 
 export enum LoginVaultEntryKind {
@@ -97,6 +98,22 @@ export class GuidedSetupCatalog {
     return (
       selected?.localAccess === NookKeyringLocalAccessKind.CurrentBrowser &&
       selected.setupState === NookKeyringSetupState.Provisional
+    );
+  }
+
+  /** A newly protected device can reach Storage before its first directory read. */
+  get canReturnToWelcome(): boolean {
+    const vault = this.vault;
+    if (!vault.deviceProtectionReady || vault.isAuthenticated) return false;
+    if (this.provisional) return true;
+    const directory = vault.keyringDirectory;
+    return (
+      (vault.firstRun === FirstRunStage.Storage ||
+        vault.firstRun === FirstRunStage.Welcome) &&
+      !vault.localVaultPresent &&
+      !vault.localVaults.length &&
+      (directory.kind !== KeyringDirectoryLoadKind.Ready ||
+        directory.view.keyrings.length === 0)
     );
   }
 
