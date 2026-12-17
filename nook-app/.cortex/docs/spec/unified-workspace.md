@@ -92,17 +92,18 @@ encrypted changes through storage the user chooses.
 - On phones, center the diagram 24–32 CSS pixels below the header. Leave
   clear side margins at widths of 390 and 440 CSS pixels. At 320 CSS pixels,
   narrow the margins as needed to keep every connector visible and each
-  label legible. Keep the vault selector steady when switching paths. Let
-  extra vertical space fall between the actions and the footer.
+  label legible.
 - Only on the phone welcome screen, replace **How Nook works** with two
   left-aligned rows directly below **Keys, not accounts**. Place a mint
   line icon in a subtly tinted disc beside each localized message. Connect
   the discs with a dotted line.
   - A device icon accompanies “Nook keeps your passwords and secrets on your devices. No login required. Your device holds the key.”
   - A lock icon accompanies “Your vault is encrypted before it leaves your browser.”
-- On phones, keep the wide passkey button within easy thumb reach.
-  Place legal links below the actions, clear of the bottom safe area. On
-  short screens or when a panel expands, let the page scroll naturally
+- On phones, group the vault selector and its actions just above the legal
+  footer within easy thumb reach. Leave any extra vertical space above the
+  whole group. Keep the selector at the same height when switching between
+  the two unexpanded panels. Keep legal links clear of the bottom safe area.
+  On short screens or when a panel expands, let the page scroll naturally
   so every control stays reachable.
 - On desktop, keep **How Nook works** beside the heading. It toggles only
   the extra explanation. Keep the disclosure keyboard accessible and expose
