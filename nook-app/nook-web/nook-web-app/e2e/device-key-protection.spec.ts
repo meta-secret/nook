@@ -809,7 +809,7 @@ test.describe('passkey device-key protection', () => {
     })
   }
 
-  test('keeps setup recoverable after passkey cancellation', async ({
+  test('offers explicit sign-in after passkey registration is interrupted', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -820,11 +820,19 @@ test.describe('passkey device-key protection', () => {
     await openFirstRunProtection(page)
     await page.getByTestId('device-protection-setup-btn').click()
 
-    await expect(page.getByTestId('device-protection-error')).toContainText(
-      'This browser did not finish creating the passkey',
-    )
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
+    const status = page.getByTestId('passkey-incomplete')
+    await expect(status).toHaveText(enLocale.first_run.passkey_incomplete)
+    await expect(page.getByTestId('device-protection-error')).toBeHidden()
+    const retry = page.getByTestId('device-protection-setup-btn')
+    await expect(retry).toHaveAccessibleName(enLocale.first_run.retry_passkey)
+    await expect(retry).toBeFocused()
     await expect(page.locator('input[type="password"]')).toHaveCount(0)
+    const existing = page.getByTestId('device-protection-use-existing-choice')
+    await expect(existing).toBeVisible()
+    await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
+    await existing.click()
+    await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
+    await expect(status).toBeHidden()
   })
 
   test('authenticates a fresh device with an existing passkey', async ({

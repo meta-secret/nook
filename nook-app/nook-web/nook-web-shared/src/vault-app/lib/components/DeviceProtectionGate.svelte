@@ -18,7 +18,7 @@
     ShieldCheck,
     TriangleAlert,
   } from '@lucide/svelte'
-  import { tick, untrack, type Snippet } from 'svelte'
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import * as deviceProtectionActions from '$lib/vault/device-protection.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -90,7 +90,17 @@
   const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
   const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
 
+  // Retry belongs to a single welcome screen and session. Moving into
+  // settings is harmless, but a new protection action supersedes it.
+  let incompleteEpoch = $state<number>()
+  const registrationIncomplete = $derived(
+    incompleteEpoch !== undefined && incompleteEpoch === vault.sessionEpoch && !vault.errorMsg,
+  )
+  let mounted = true
+  onDestroy(() => { mounted = false })
+
   function chooseWordPin(): void {
+    incompleteEpoch = undefined
     vault.dismissError()
     choosingWordPin = true
   }
@@ -132,12 +142,19 @@
       typeof attempt === 'function'
         ? { action: attempt, retryChoice: existingChoice }
         : attempt
+    const epoch = vault.sessionEpoch
+    incompleteEpoch = undefined
     onBeforeProtectionAction()
     try {
       const outcome = await action()
       switch (outcome) {
         case deviceProtectionActions.DeviceProtectionActionOutcome.Ready:
           onProtectionReady()
+          break
+        case deviceProtectionActions.DeviceProtectionActionOutcome.RegistrationIncomplete:
+          if (mounted && onWelcomeReturning && firstRunChoices && epoch === vault.sessionEpoch) {
+            incompleteEpoch = epoch
+          }
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome.Incomplete:
           break
@@ -176,14 +193,19 @@
 
   async function welcomePasskey(action: () => Promise<void>, control: string): Promise<void> {
     if (vault.isVerifying || vault.isInitializing) return
+    const epoch = vault.sessionEpoch
     await action()
-    if (!vault.deviceProtectionReady) await focusAfterRender(control)
+    await tick()
+    if (mounted && epoch === vault.sessionEpoch && firstRunChoices && !vault.isVerifying) {
+      document.getElementById(control)?.focus()
+    }
   }
 
   function createPasskey(): Promise<void> {
     return completeProtectionAction(() => {
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
       const request: Parameters<typeof actions.setupDeviceProtection>[0] = {
+        ...(firstRunChoices && onWelcomeReturning ? { welcomeRegistration: true } : {}),
         passkeyLabel,
         deviceMode: vault.draftDeviceMode,
         initializeSession: initializeSession && !creationOnly,
@@ -432,6 +454,7 @@
               <WelcomeProtectionActions
                 {vault}
                 bind:expanded
+                {registrationIncomplete}
                 disabled={vault.isVerifying || vault.isInitializing}
                 onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}
                 onExisting={() => void welcomePasskey(useExisting, 'device-protection-use-existing-choice')}

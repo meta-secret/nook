@@ -50,6 +50,8 @@ class DeviceProtectionDiagnostics {
 }
 
 interface VaultDeviceProtectionSetupRequest {
+  /** Welcome can present an explicit retry instead of a global error. */
+  readonly welcomeRegistration?: true;
   readonly passkeyLabel: string;
   readonly deviceMode: DeviceMode;
   readonly initializeSession: boolean;
@@ -204,6 +206,7 @@ type PersistedProtectionStatusRequest = {
 export enum DeviceProtectionActionOutcome {
   Ready = "ready",
   Incomplete = "incomplete",
+  RegistrationIncomplete = "registration-incomplete",
   /** Looking for an existing passkey ended without one: the browser closed
    * its prompt or had nothing to offer. WebAuthn never proves that no
    * passkey exists, so the host decides what follows. */
@@ -348,6 +351,7 @@ export class DeviceProtectionActions {
   }
 
   async setupDeviceProtection({
+    welcomeRegistration,
     passkeyLabel,
     deviceMode,
     initializeSession,
@@ -384,7 +388,16 @@ export class DeviceProtectionActions {
         },
       );
       if (ceremony.isErr()) {
-        this.presentCeremonyFailure(ceremony.error);
+        const failure = ceremony.error;
+        if (
+          welcomeRegistration &&
+          failure.sourceType === "passkey" &&
+          failure.diagnostic.action === "create" &&
+          failure.disposition === "notAllowed"
+        ) {
+          return DeviceProtectionActionOutcome.RegistrationIncomplete;
+        }
+        this.presentCeremonyFailure(failure);
         return DeviceProtectionActionOutcome.Incomplete;
       }
       deviceIdentityUnlocked = true;
