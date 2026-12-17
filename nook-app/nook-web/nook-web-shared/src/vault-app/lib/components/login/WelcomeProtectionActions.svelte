@@ -33,10 +33,13 @@
 
 <form
   class="mx-auto mt-4 grid w-full max-w-sm grid-cols-1 gap-2"
-  aria-label={vault.t(I18N_KEYS.FirstRunContinueWithPasskey)}
+  aria-labelledby="passwordless-login-heading"
   data-testid="device-protection-enrollment-form"
   onsubmit={(event) => event.preventDefault()}
 >
+  <h2 id="passwordless-login-heading" class="text-center text-lg font-semibold leading-tight">
+    {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
+  </h2>
   <p id="create-vault-hint" class="mb-1 text-center text-sm text-balance text-muted-foreground">
     <strong class="block font-bold">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
     {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}

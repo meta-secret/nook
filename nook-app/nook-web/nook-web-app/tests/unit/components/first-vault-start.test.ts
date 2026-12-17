@@ -53,10 +53,14 @@ test.each([enLocale, ruLocale])(
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const enrollment = view.getByRole('form', {
-      name: locale.first_run.continue_with_passkey,
+      name: locale.first_run.passwordless_login,
     })
     const form = within(enrollment)
-    expect(form.queryByRole('heading')).toBeFalsy()
+    const heading = form.getByRole('heading', {
+      name: locale.first_run.passwordless_login,
+      level: 2,
+    })
+    expect(enrollment.getAttribute('aria-labelledby')).toBe(heading.id)
     expect(form.getByText(locale.first_run.no_password).tagName).toBe('STRONG')
     expect(form.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
