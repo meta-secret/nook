@@ -223,12 +223,12 @@
     padding: 3px;
     border: 1px solid var(--setup-rule);
     background: var(--recess);
-    border-radius: 0.75rem;
+    border-radius: 0;
   }
   .selector :global(.segment) {
     min-height: 2.75rem;
     padding: 0.375rem 0.5rem;
-    border-radius: 0.5rem;
+    border-radius: 0;
     color: var(--setup-quiet);
     font-size: 0.9375rem;
     font-weight: 550;
