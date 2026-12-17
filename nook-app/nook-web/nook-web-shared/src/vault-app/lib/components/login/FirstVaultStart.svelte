@@ -11,7 +11,7 @@
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { Fingerprint, Vault } from '@lucide/svelte'
+  import { Plus, Vault } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -184,7 +184,7 @@
           disabled={isBusy}
           onclick={() => void resume()}
         >
-          <Fingerprint size={22} aria-hidden="true" />
+          <Plus size={22} aria-hidden="true" />
           {vault.t(I18N_KEYS.FirstRunCreateMyVault)}
         </Button>
         <div class="mt-3 flex w-full" data-testid="welcome-action-bar">
