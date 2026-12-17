@@ -185,11 +185,13 @@ test.describe('vault connect flow', () => {
       connect_id: 'side-panel-connect',
       scopes: 'vault-access,password-filling',
     })
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`/extension-connect?${connect}`)
     await waitForVaultInitialized(page)
     await expect(page.getByTestId('first-vault-start')).toBeVisible({
       timeout: UI_TIMEOUT_MS,
     })
+    await expect(page.getByTestId('legal-header-back')).toBeInViewport()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
     await openReturningVaultRoutes(page)
     await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
