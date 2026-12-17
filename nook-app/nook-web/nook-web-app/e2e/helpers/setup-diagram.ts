@@ -192,18 +192,34 @@ export async function checkRussianDiagram(diagram: Locator) {
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)
 }
 
+export async function checkStaticDevices(
+  diagram: Locator,
+  guide: typeof enLocale.first_run.guide,
+  sides: readonly ('source' | 'destination')[] = ['source', 'destination'],
+) {
+  for (const side of sides) {
+    const device = diagram.locator('.location.' + side)
+    await expect(device.getByRole('img')).toBeVisible()
+    await expect(
+      device.locator(
+        'button, [role="button"], [tabindex], .location-label svg',
+      ),
+    ).toHaveCount(0)
+    await device.locator('.location-label').click()
+    await expect(
+      diagram.getByRole('region', { name: guide.detail_device }),
+    ).toHaveCount(0)
+    await expect(
+      diagram.getByRole('region', { name: guide.detail_others }),
+    ).toHaveCount(0)
+  }
+}
+
 export async function checkDiagramCaptions(
   diagram: Locator,
   guide: typeof enLocale.first_run.guide,
 ) {
-  for (const side of ['source', 'destination']) {
-    const device = diagram.locator('.location.' + side)
-    await expect(device.getByRole('img')).toBeVisible()
-    await expect(device.locator('button, [role="button"], [tabindex], .location-label svg')).toHaveCount(0)
-    await device.locator('.location-label').click()
-    await expect(diagram.getByRole('region', { name: guide.detail_device })).toHaveCount(0)
-    await expect(diagram.getByRole('region', { name: guide.detail_others })).toHaveCount(0)
-  }
+  await checkStaticDevices(diagram, guide)
   const connectors = diagram.locator('.connector')
   await expect(connectors).toHaveCount(2)
   for (const connector of [connectors.first(), connectors.last()]) {
