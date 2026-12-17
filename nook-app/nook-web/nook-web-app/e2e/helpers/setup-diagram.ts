@@ -109,9 +109,9 @@ export async function checkPasswordlessHeading(
   await expect(heading).toBeVisible()
   await expect(lead).toBeVisible()
   const end = await guide.evaluate((el) => el.getBoundingClientRect().bottom)
-  const selector = welcome.getByTestId('welcome-new')
+  const actions = welcome.getByTestId('setup-actions')
   expect(
-    await selector.evaluate((el) => el.getBoundingClientRect().top),
+    await actions.evaluate((el) => el.getBoundingClientRect().top),
   ).toBeGreaterThanOrEqual(end)
   const bottom = await heading.evaluate(
     (el) => el.getBoundingClientRect().bottom,

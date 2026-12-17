@@ -274,6 +274,8 @@ test.describe('passkey device-key protection', () => {
     await expect(existing).toBeHidden()
     await create.focus()
     await page.keyboard.press('Tab')
+    await expect(dock.getByTestId('welcome-returning')).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(options).toBeFocused()
     await expect(options).toHaveAccessibleName(
       enLocale.first_run.other_setup_options,
@@ -288,7 +290,7 @@ test.describe('passkey device-key protection', () => {
       0,
     )
     await expect(
-      dock.getByText(enLocale.first_run.device_key_loss),
+      dock.getByText(enLocale.first_run.protected_with_passkey),
     ).toBeVisible()
     await expect(existing).toBeVisible()
     await page.keyboard.press('Tab')
