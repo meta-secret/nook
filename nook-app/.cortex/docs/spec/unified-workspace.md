@@ -102,7 +102,7 @@ encrypted changes through storage the user chooses.
   mint icons in one column without
   a dotted line. Give each row a bold title with muted text beneath it.
   - Fingerprint — **Passwordless authentication**
-    “Use your fingerprint, face, or device PIN. No password to remember.”
+    “Use a passkey with your fingerprint, face, or device PIN. No password to remember.”
   - Device — **Your devices hold the keys**
     “Your passwords and secrets live on your devices. No login required.”
   - Lock — **Encrypted before sync**
@@ -137,11 +137,14 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - On desktop, place the localized level-two heading
   **Passwordless authentication** in the **Keys, not accounts** panel below
   the device and encryption explanations. Show “No password to remember.”
-  on the first line below it. On the next line, show “Use your fingerprint,
-  face, or device PIN instead.” Keep this guidance above the actions.
+  on the first line below it. On the next line, show
+  “Use a passkey with your fingerprint, face, or device PIN.” Keep this
+  guidance above the actions.
 - **Create my vault** is the solid primary button with a fingerprint icon.
-  It starts passkey registration directly. Place the quiet caption
-  “Protected with a passkey” immediately beneath it.
+  Keep its label on one line without a subtitle. In the initial state, use
+  `aria-describedby="passwordless-login-hint"` to reference the explanation.
+  Activating the button starts passkey registration directly. Leave 10–12
+  CSS pixels between the two vault buttons.
 - **Open an existing vault** is an outlined button with a vault icon and
   trailing chevron. It opens the invitation and recovery choices at 04.
   Offer invitations where supported and recovery from cloud or backup folder.
