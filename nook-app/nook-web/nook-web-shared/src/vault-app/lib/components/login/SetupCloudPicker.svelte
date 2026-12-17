@@ -233,23 +233,24 @@
 <style>
   .services {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    align-items: stretch;
-    gap: clamp(0.4rem, 1.5vw, 0.75rem);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 0.75rem;
   }
   .services > :global(.service) {
-    display: grid;
-    grid-template-rows: auto 1fr;
-    justify-items: stretch;
-    align-items: start;
-    gap: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
     min-width: 0;
-    padding-block: 0.25rem;
+    min-height: 6rem;
+    padding: 0.875rem 0.5rem;
+    border-radius: 0.5rem;
+    background: var(--card);
     text-align: center;
-    font-size: 0.78rem;
+    font-size: 0.9375rem;
     font-weight: 550;
-    line-height: 1.2;
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
   .services > :global(.service[aria-busy='true']) {
@@ -258,40 +259,40 @@
   .accounts {
     display: grid;
     min-width: 0;
-    margin-top: 0.5rem;
-    border-top: 1px solid var(--setup-rule);
+    margin-top: 0.75rem;
+    gap: 0.5rem;
   }
   .accounts :global(button) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 44px;
+    min-height: 3rem;
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--card);
     text-align: start;
     overflow-wrap: anywhere;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     color: var(--setup-ink);
   }
   .mark {
     display: grid;
     place-items: center;
     position: relative;
-    width: 100%;
-    height: 4rem;
-    border: 1px solid var(--input);
-    background: var(--setup-canvas);
+    width: 2rem;
+    height: 2rem;
+    color: var(--success);
   }
-  .services > :global(.service:enabled:not([aria-disabled='true']):is(:hover, :focus-visible)) :global(.mark),
-  .services > :global(.service[aria-current]) :global(.mark),
-  .services > :global(.service[aria-expanded='true']) :global(.mark) {
-    border-color: var(--setup-quiet);
+  .accounts :global(button:enabled:hover),
+  .services > :global(.service:enabled:not([aria-disabled='true']):hover),
+  .services > :global(.service[aria-current]),
+  .services > :global(.service[aria-expanded='true']) {
     background: var(--setup-action);
   }
+  .accounts :global(button:focus-visible),
   .services > :global(.service:focus-visible) {
-    outline: 0;
-  }
-  .services > :global(.service:focus-visible) :global(.mark) {
-    outline: 1px dashed var(--setup-ink);
-    outline-offset: 3px;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   .checked {
     position: absolute;

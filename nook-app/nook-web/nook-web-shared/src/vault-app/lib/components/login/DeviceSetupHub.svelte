@@ -7,7 +7,6 @@
   import { DeviceJoinMounts } from '$lib/components/add-device/device-join-mounts'
   import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
   import AuthStorage from '$lib/components/AuthStorage.svelte'
-  import OptionDivider from '$lib/components/provider-vaults/OptionDivider.svelte'
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
@@ -552,7 +551,7 @@
   onkeydown={handleKey}
 />
 
-<section bind:this={section}>
+<section class="flex min-w-0 flex-1 flex-col" bind:this={section}>
   {#if complete && !configuring && !revisiting && !cloudIntent}
     <DeviceSetupGuide
       {vault}
@@ -591,7 +590,6 @@
           <p class="cloud-benefit" id="setup-cloud-benefit">
             {vault.t(I18N_KEYS.FirstRunGuideCloudBenefit)}
           </p>
-          <OptionDivider {vault} />
           <Button
             variant="setup-secondary"
             class="open-local"
@@ -736,11 +734,12 @@
   .setup-dock-controls > :global(.device-setup-secondary.open-local) {
     width: 100%;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--setup-dim);
+    min-height: 3rem;
+    background: var(--card);
     text-decoration: none;
   }
   .setup-dock-controls > :global(.open-local:hover) {
-    border-color: var(--setup-ink);
+    background: var(--setup-action);
   }
   .cloud-benefit,
   .local-status {
@@ -757,8 +756,8 @@
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
-    margin-top: 0.75rem;
+    gap: 1rem;
+    margin-top: auto;
   }
   .cloud-purpose {
     margin-top: 0.35rem;
