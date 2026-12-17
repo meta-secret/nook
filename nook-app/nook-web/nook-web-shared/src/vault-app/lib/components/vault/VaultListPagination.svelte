@@ -36,7 +36,7 @@
 </script>
 
 <div
-  class="nk-vault-pagination flex items-center justify-between gap-2"
+  class="nk-vault-pagination flex-wrap items-center justify-between gap-2"
   data-testid="secret-pagination"
 >
   <Button

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { ArrowLeft } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { I18N_KEYS } from "../../../generated/i18n-keys";
+  import { FormControlFocus } from "./ui/form-control-focus.svelte";
   import { Button } from "$lib/components/ui/button";
   import type { SecretOperationResult } from "$lib/vault/secret-operation-failure";
   import type { SecretMutationOutcome } from "$lib/vault/secrets";
@@ -74,6 +78,19 @@
     return new SecretItemView(subject);
   });
   const TypeIcon = $derived(view.icon);
+  const trigger = new FormControlFocus<HTMLButtonElement>();
+
+  function focusBack(button: HTMLButtonElement) {
+    if (button.getClientRects().length === 0) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "start" });
+  }
+
+  async function returnToList() {
+    onToggleExpand(item.id);
+    await tick();
+    trigger.focus();
+  }
 </script>
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
@@ -81,6 +98,7 @@
     <Button
       variant="plain"
       type="button"
+      {@attach trigger.attach}
       class="nk-vault-item"
       style="grid-row: {row}"
       data-edge={first ? "first" : "inner"}
@@ -123,6 +141,17 @@
       </span>
     </Button>
     {#if expanded}
+      <Button
+        type="button"
+        variant="ghost"
+        class="min-h-11 scroll-mt-20 self-start min-[56rem]:hidden"
+        data-testid="secret-detail-back"
+        {@attach focusBack}
+        onclick={() => void returnToList()}
+      >
+        <ArrowLeft aria-hidden="true" />
+        {vault.t(I18N_KEYS.CommonBack)}
+      </Button>
       <SecretDetail
         {item}
         {pageInteraction}

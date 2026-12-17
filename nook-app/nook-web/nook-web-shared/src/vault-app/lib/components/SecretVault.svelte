@@ -204,6 +204,7 @@
 
   const filteredItems = $derived(secrets)
 
+  const detailOpen = $derived(filteredItems.some((item) => isSelected(item.id)))
   const visibleItemCount = $derived(secrets.length)
   const sectionDefinition = $derived(
     VaultSections.definition(vault.secretSection),
@@ -330,6 +331,7 @@
   function openAddSecret(): void {
     if (editsBlocked) return
     editLoadSequence += 1
+    resetTransientSecretViews()
     releaseEditingItem()
     formSelectedType = { kind: SecretTypeSelectionKind.ChoosingType }
     addSecretOpen = true
@@ -363,6 +365,7 @@
       record.free()
       return
     }
+    resetTransientSecretViews()
     releaseEditingItem()
     editingItem = { kind: SecretEditorKind.Editing, record }
     formSelectedType = {
@@ -531,15 +534,18 @@
       id,
       load: (secretId) => vault.decryptSecret(secretId),
     }
-    const toggled = await secretExposure.toggle(toggleSecretExposureArgs)
+    const exposure = secretExposure
+    const toggled = await exposure.toggle(toggleSecretExposureArgs)
     if (toggled.isErr()) {
       vault.errorMsg = vault.t(toggled.error.translationKey)
       return
     }
-    if (toggled.value instanceof VaultOperationStale) return
+    if (
+      exposure !== secretExposure ||
+      toggled.value instanceof VaultOperationStale
+    ) return
     decryptedSecrets = toggled.value
     if (revealing) {
-      selection = { kind: SecretSelectionKind.Selected, id }
       if (
         filteredItems.find((item) => item.id === id)?.type ===
         SecretType.Authenticator
@@ -596,7 +602,9 @@
 
   /** Select an item for the detail sheet; selecting it again closes it. */
   function toggleExpand(id: string) {
-    const previous = selection
+    // Leaving a detail also invalidates any unfinished reveal or edit.
+    editLoadSequence += 1
+    resetTransientSecretViews()
     selection = isSelected(id)
       ? { kind: SecretSelectionKind.None }
       : { kind: SecretSelectionKind.Selected, id }
@@ -607,12 +615,6 @@
       passkeySelection.select(id)
     } else {
       passkeySelection.clear()
-    }
-    if (
-      previous.kind === SecretSelectionKind.Selected &&
-      previous.id in decryptedSecrets
-    ) {
-      void toggleReveal(previous.id)
     }
   }
 
@@ -657,18 +659,16 @@
 </script>
 
 <div
-  class="animate-in fade-in duration-200 {addSecretOpen && isSecureNoteEditor
+  class="animate-in fade-in duration-200 {!addSecretOpen || isSecureNoteEditor
     ? 'flex min-h-0 flex-1 flex-col'
-    : !addSecretOpen
-      ? 'flex min-h-0 flex-1 flex-col'
-      : ''}"
+    : 'max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col'}"
   data-testid="vault-panel"
 >
   {#if addSecretOpen}
     <div
       class="animate-in min-w-0 max-w-full fade-in slide-in-from-right-2 duration-200 {isSecureNoteEditor
         ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-        : ''}"
+        : 'max-sm:flex max-sm:min-h-0 max-sm:flex-1 max-sm:flex-col max-sm:overflow-y-auto'}"
       data-testid="add-secret-panel"
       {@attach showPickerStart}
     >
@@ -687,7 +687,7 @@
       />
     </div>
   {:else}
-    <div class="flex min-h-0 flex-1 flex-col gap-4">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4" class:nk-detail-open={detailOpen}>
       <VaultListToolbar
         {vault}
         definition={sectionDefinition}
@@ -736,6 +736,7 @@
             <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
+                class="max-sm:min-h-11"
                 data-testid="add-secret-btn"
                 disabled={editsBlocked}
                 onclick={openAddSecret}
@@ -748,6 +749,7 @@
                   type="button"
                   size="sm"
                   variant="outline"
+                  class="max-sm:min-h-11"
                   data-testid="vault-empty-import"
                   onclick={onImport}
                 >
@@ -803,7 +805,7 @@
               {/each}
             </div>
           {/each}
-          {#if !filteredItems.some((item) => isSelected(item.id))}
+          {#if !detailOpen}
             <div
               class="nk-frame-sheet nk-secret-detail-pane nk-secret-detail-idle nk-empty"
               data-testid="secret-detail-idle"

@@ -218,7 +218,7 @@
         {vault.t(view.typeLabelKey).toLowerCase()}
       </span>
     </div>
-    <div class="flex shrink-0 items-center gap-1">
+    <div class="flex shrink-0 items-center gap-1 max-sm:basis-full">
       {#if !readOnly}
         <Button
           size="sm"
