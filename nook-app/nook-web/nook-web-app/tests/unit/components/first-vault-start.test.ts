@@ -56,6 +56,12 @@ test.each([enLocale, ruLocale])(
       name: locale.first_run.new_vault,
     })
     const form = within(enrollment)
+    expect(
+      form.getByRole('heading', {
+        level: 2,
+        name: locale.first_run.passwordless_login,
+      }),
+    ).toBeTruthy()
     expect(form.getByText(locale.first_run.no_password).tagName).toBe('STRONG')
     expect(form.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
