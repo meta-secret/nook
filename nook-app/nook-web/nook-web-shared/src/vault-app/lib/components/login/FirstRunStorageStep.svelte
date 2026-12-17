@@ -169,7 +169,7 @@ install it, then choose where the keyring is kept. -->
 {:else}
   <LocalSetupStage {vault} {step} focusOnReturn="setup-start-cloud">
     <section
-      class="w-full"
+      class="sync-decision w-full text-start"
       aria-labelledby="choose-storage-heading"
       data-testid="first-run-storage-step"
     >
@@ -183,7 +183,7 @@ install it, then choose where the keyring is kept. -->
         </h2>
         <p id="setup-cloud-benefit">{vault.t(I18N_KEYS.FirstRunGuideDiscoverBenefit)}</p>
       </div>
-      <div class="mt-5 grid w-full">
+      <div class="sync-actions grid w-full pt-5">
         <Button
           variant="setup"
           id="setup-start-cloud"
@@ -198,24 +198,49 @@ install it, then choose where the keyring is kept. -->
         </Button>
         <Button
           variant="plain"
-          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--button-radius)] px-2 py-2 font-medium hover:bg-accent disabled:opacity-50"
+          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] px-2 py-2 text-start hover:bg-accent disabled:opacity-50"
           data-testid="setup-open-vault"
+          aria-labelledby="setup-local-title"
           aria-describedby="setup-local-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.LocalVault)}
         >
-          <Smartphone class="text-success" size={20} aria-hidden="true" />
-          <span id="setup-local-title">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</span>
+          <Smartphone class="shrink-0 text-muted-foreground" size={20} aria-hidden="true" />
+          <span class="grid min-w-0 gap-0.5 text-pretty">
+            <span id="setup-local-title" class="font-medium">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</span>
+            <span id="setup-local-benefit" class="text-sm leading-5 text-muted-foreground">
+              {vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
+            </span>
+          </span>
         </Button>
-        <p id="setup-local-benefit" class="text-center text-sm text-muted-foreground">
-          {vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
-        </p>
       </div>
     </section>
   </LocalSetupStage>
 {/if}
 
 <style>
+  #choose-storage-heading {
+    font-size: clamp(1.625rem, 7vw, 2rem);
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  #setup-cloud-benefit {
+    margin-top: 0.625rem;
+    max-width: 46ch;
+    font-size: 1rem;
+    text-wrap: pretty;
+  }
+  @media (width < 40rem) {
+    .sync-decision {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+    }
+    .sync-actions {
+      margin-top: auto;
+    }
+  }
+
   .extension-benefits {
     display: grid;
     gap: 0.5rem;
