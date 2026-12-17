@@ -501,13 +501,13 @@ to its passkey choices.
 ## Visual language
 
 - **Unlock** and primary setup buttons, including **Create my vault**
-  and **Set up cloud sync**, use 3px corners and bold labels (700 weight,
+  and **Set up cloud sync**, use 4px corners and bold labels (700 weight,
   1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
   Use the theme’s neutral foreground for the fill and its background for
-  text and icons. Pressing the button dims the fill and reduces the subtle
-  3px inset bottom edge. For visible keyboard focus, thicken that edge
-  to a single 5px stripe without a double frame. In forced colors mode,
-  use a 2px solid `Highlight` outline.
+  text and icons. Keep every state flat, without shadows or edge stripes.
+  Use distinct solid fills for hover and press. For `:focus-visible`,
+  underline the label with a 3px line offset by 4px. Only forced colors
+  mode uses a 2px solid `Highlight` outline.
 - Other standard buttons use a 6px corner radius.
   Compact buttons use 4px. Preserve the shapes of switches, icon buttons
   and joined controls.
