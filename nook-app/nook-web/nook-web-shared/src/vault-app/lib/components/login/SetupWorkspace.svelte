@@ -2,7 +2,6 @@
   import type { SetupDiagramTarget } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
-  import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { WelcomeHeader } from '../app/welcome-header.svelte'
@@ -51,7 +50,6 @@
 <div
   class="guide setup-page device-setup-layout"
   {@attach header?.attach}
-  class:sync-choice={choosingSync}
   class:receiving
   data-target={target}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
@@ -72,9 +70,8 @@
     class="setup-panel"
     {...navigation ? { 'aria-labelledby': `${guideId}-step-${step}` } : {}}
   >
-    {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
     <ol
-      class="steps"
+      class="steps sr-only"
       start={first}
       aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
       {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
@@ -85,9 +82,7 @@
         {@const done =
           complete || number < step || (number === 1 && localReady)}
         <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          <span class="step-label" id="{guideId}-step-{number}"
-            >{#if done}<Check size={14} class="badge" aria-hidden="true" />{/if}{label}</span
-          >
+          <span class="step-label" id="{guideId}-step-{number}">{label}</span>
           {#if done}<span class="sr-only"
               >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
             >{/if}
@@ -99,11 +94,11 @@
         {@render navigation()}
       </div>
     {/if}
+    {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
   </svelte:element>
   {#if children || membership || vaultActions}
     <div
       class="actions"
-      class:anchored={!complete}
       data-testid={receiving ? 'receiver-actions' : 'setup-actions'}
     >
       {@render children?.()}
@@ -136,137 +131,32 @@
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     background: var(--setup-canvas);
+    display: flex;
+    flex-direction: column;
   }
   .setup-panel {
-    margin-top: 0;
-  }
-  /* Keep stage progress accessible independently of the diagram target. */
-  .steps {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .step-navigation,
-  .setup-panel h2,
-  .actions {
-    width: min(100%, var(--setup-max-width));
-    margin-inline: auto;
+    padding-top: 0.25rem;
   }
   .step-navigation {
     display: flex;
     align-items: center;
-    margin-block: 1.75rem 0.75rem;
-  }
-  .step-navigation:has(:global(.setup-skip:not(:only-child))) {
     gap: 0.5rem;
+    margin-bottom: 1rem;
   }
   .step-navigation :global(.setup-skip) {
     margin-inline-start: auto;
-    padding-inline: 0.875rem;
-    border: 1px solid var(--setup-dim);
+    padding-inline: 0.5rem;
+    border: 0;
     text-decoration: none;
-  }
-  .step-navigation :global(.setup-skip:enabled:hover) {
-    background: var(--setup-action);
-    border-color: var(--setup-ink);
-    color: var(--setup-ink);
   }
   .step-navigation :global(.setup-skip:disabled) {
     opacity: 0.55;
   }
-  .step-navigation :global(.setup-dock-back) {
-    border: 1px dashed var(--setup-dim);
-    padding-inline: 0.875rem;
-  }
-  .step-navigation :global(.setup-dock-back:enabled:hover) {
-    background: var(--setup-action);
-    border-color: var(--setup-ink);
-  }
-  .step-navigation :global(.setup-dock-back:disabled) {
-    opacity: 0.55;
-  }
-  @container setup (width < 32rem) {
-    .step-navigation:has(:global(.setup-skip:not(:only-child))) {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      align-items: stretch;
-    }
-    .step-navigation:has(:global(.setup-skip:not(:only-child))) :global(button) {
-      width: 100%;
-      padding: 0.375rem;
-      overflow-wrap: anywhere;
-    }
-    .step-navigation:has(:global(.setup-skip:not(:only-child))) :global(svg) {
-      flex-shrink: 0;
-    }
-  }
-  .setup-panel:has(.step-navigation) + .actions {
-    margin-top: 0;
-  }
   .setup-panel h2 {
-    margin-block: var(--setup-row-gap);
-    font-size: 1.12rem;
-    font-weight: 560;
-  }
-  .steps {
-    position: relative;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-    display: grid;
-    grid-template-columns: var(--sender-columns);
-  }
-  .receiving .steps {
-    grid-template-columns: var(--receiver-columns);
-  }
-  .receiving .steps li:last-child {
-    grid-column: 3;
-  }
-  .step-label {
-    width: max-content;
-    max-width: calc(100% - 0.25rem);
-    text-wrap: balance;
-  }
-  .receiving .step-label {
-    max-width: min(42vw, 20ch);
-  }
-  .steps li:first-child .step-label {
-    align-self: start;
-    text-align: start;
-  }
-  .steps li:last-child .step-label {
-    align-self: end;
-    text-align: end;
-  }
-  .step-label :global(.badge) {
-    display: inline;
-    margin-inline-end: 0.3rem;
-    vertical-align: -2px;
-    color: var(--setup-ink);
-  }
-  .steps li {
-    position: relative;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 9px;
-    text-align: center;
-    color: var(--setup-quiet);
-    font-size: 0.86rem;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-  }
-  .steps [aria-current] {
-    color: var(--setup-ink);
-    font-weight: 560;
-  }
-  .steps [aria-current='step'] .step-label {
-    padding-bottom: 0.3rem;
-    border-bottom: 2px solid var(--setup-emphasis, #fc6701);
+    margin-bottom: 1rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.2;
   }
   .vault-footer {
     display: grid;
@@ -326,109 +216,34 @@
     text-underline-offset: 0.2em;
   }
   .actions {
-    --anchor: 50%;
-    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
+    flex-direction: column;
     gap: 1rem;
-    margin-block: var(--setup-row-gap) 0;
-    padding: 20px 0 8px;
-  }
-  .guide[data-target='device'] .actions {
-    --anchor: var(--source-axis);
-  }
-  .guide[data-target='others'] .actions {
-    --anchor: calc(100% - var(--destination-inset));
-  }
-  .actions > :global(:only-child) {
-    width: 100%;
-  }
-  .actions:has(> :global(:is(.local-progress, .local-progress-row))) {
-    margin-top: 0;
-    padding-top: 1.25rem;
+    flex: 1 0 auto;
   }
   .guide :global(.locations) {
-    padding-bottom: 14px;
-  }
-  .actions.anchored:not(:has(> :global(:is(.local-progress, .local-progress-row))))::before {
-    content: '';
-    position: absolute;
-    --underline-width: min(40px, var(--marker));
-    left: clamp(
-      var(--underline-width) / 2,
-      var(--anchor),
-      100% - var(--underline-width) / 2
-    );
-    top: -1px;
-    transform: translateX(-50%);
-    width: var(--underline-width);
-    height: 2px;
-    background: var(--setup-signal);
+    padding-bottom: 0.5rem;
   }
   @container setup (width < 32rem) {
     .vault-actions :global(.setup-vault-action) {
       padding-inline: 0.375rem;
     }
-    .receiving .actions > :global(form) {
-      flex-basis: auto;
-    }
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-      padding-block: 16px 4px;
-    }
   }
   @media (width < 40rem) {
     .guide {
-      --setup-emphasis: var(--success);
-      display: flex;
-      flex-direction: column;
       width: min(100%, 26rem);
     }
     .guide :global(.locations) {
       margin-top: 0.75rem;
-      padding-bottom: 0.5rem;
     }
-    .guide .step-navigation {
-      margin-block: 0.5rem 0;
-    }
-    .guide .step-navigation :global(.setup-dock-back),
-    .guide .step-navigation :global(.setup-skip) {
-      border: 0;
-      padding-inline: 0.5rem;
-    }
-    .guide .setup-panel {
-      margin-top: auto;
-    }
-    .guide .actions {
+    .actions > :global(.setup-dock-row:last-child) {
+      display: flex;
       flex-direction: column;
       align-items: stretch;
-      justify-content: flex-start;
-      flex: 0 0 auto;
-      margin-top: 0;
-      padding: 0.75rem 0 0;
-    }
-    .guide.sync-choice .setup-panel {
-      margin-top: 0;
-    }
-    .guide.sync-choice .actions {
       flex: 1 0 auto;
-      flex-wrap: nowrap;
-      padding-top: 0.25rem;
-      gap: 1rem;
     }
-    .guide.sync-choice :global(.local-progress) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    .guide .actions.anchored::before {
-      display: none;
+    .actions > :global(.setup-dock-row:last-child > .setup-dock-controls:last-child) {
+      margin-top: auto;
     }
   }
 </style>

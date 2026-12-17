@@ -157,7 +157,6 @@
   min-width: 0;
   gap: 0.5rem;
 }
-.device-setup-layout .setup-dock-back,
 .device-setup-layout .device-setup-secondary {
   display: inline-flex;
   align-items: center;
@@ -177,12 +176,6 @@
   border-radius: var(--button-radius);
   box-shadow: none;
   clip-path: none;
-}
-.device-setup-layout .setup-dock-back {
-  justify-self: start;
-  border-radius: var(--button-radius-compact);
-}
-.device-setup-layout .device-setup-secondary {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -205,12 +198,11 @@
 .device-setup-layout details[open] > summary.device-setup-secondary::after {
   transform: translateY(1px) rotate(225deg);
 }
-.device-setup-layout :is(.setup-dock-back, .device-setup-secondary):hover {
+.device-setup-layout .device-setup-secondary:hover {
   color: var(--setup-ink);
 }
 .device-setup-layout
   :is(
-    .setup-dock-back,
     .device-setup-secondary,
     .device-setup-input
   ):focus-visible {

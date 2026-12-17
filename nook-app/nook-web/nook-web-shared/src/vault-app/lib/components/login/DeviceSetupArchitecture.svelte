@@ -25,6 +25,7 @@
     target,
     vault,
     welcome = false,
+    nested = false,
     receiving = false,
     fromInvite = false,
     connected = false,
@@ -35,14 +36,16 @@
     target: SetupDiagramTarget
     vault: VaultState
     welcome?: boolean
+    nested?: boolean
     receiving?: boolean
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
   } = $props()
   const explanationId = $props.id()
   const phone = new MediaQuery('(width < 40rem)')
-  const setup = $derived(!welcome && phone.current)
-  const compact = $derived(welcome && phone.current)
+  const guided = $derived(!welcome || nested)
+  const setup = $derived(guided && phone.current)
+  const compact = $derived(welcome && !nested && phone.current)
   let detail = $state<SetupDetail>(SetupDetail.Closed)
   const expanded = $derived(detail === SetupDetail.Help)
 
@@ -68,6 +71,7 @@
   class="device-setup-layout"
   class:compact
   class:setup
+  class:guided
   class:receiving
   aria-label={vault.t(
     receiving
@@ -84,8 +88,8 @@
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
-        <h1 bind:this={title} class:sr-only={phone.current && !!mobileHeadingId} tabindex="-1">
-          {setup ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
+        <h1 bind:this={title} tabindex="-1">
+          {!welcome && stageTitle ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
         </h1>
       {/if}
       {#if !phone.current}
@@ -166,7 +170,7 @@
         </p>
       </div>
     {/if}
-    {#if welcome && !compact}
+    {#if welcome && !nested && !compact}
       <div class="mx-auto mt-5 max-w-sm" data-testid="welcome-passwordless">
         <h2
           id="passwordless-login-heading"
@@ -385,6 +389,24 @@
     line-height: 1.4;
     text-wrap: pretty;
   }
+  .guided h1:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .guided .caption-header {
+    display: flex;
+    justify-content: space-between;
+  }
+  .guided .caption-header::before {
+    content: none;
+  }
+  .guided .heading-utilities {
+    margin-inline-start: auto;
+  }
   .setup {
     --dot-pitch: clamp(2.6px, 0.8vw, 3.25px);
     display: flex;
@@ -396,13 +418,6 @@
   }
   .setup figcaption {
     width: 100%;
-    margin-top: 0.375rem;
-  }
-  .setup .caption-header {
-    justify-content: space-between;
-  }
-  .setup .caption-header::before {
-    content: none;
   }
   .setup h1 {
     font-size: 1.125rem;
