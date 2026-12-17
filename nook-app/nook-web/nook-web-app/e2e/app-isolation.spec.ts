@@ -373,8 +373,17 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
   expect((await bounds(diagram)).left).toBeCloseTo((await bounds(actions)).left, 0)
-  for (const width of [320, 500, 639]) {
+  for (const width of [320, 390, 440, 500, 639]) {
     await page.setViewportSize({ width, height: 844 })
+    const edges = await bounds(actions.locator('.selector'))
+    const leftDevice = await bounds(device.getByRole('img'))
+    const rightDevice = await bounds(others.locator('.additional svg'))
+    expect(leftDevice.left).toBeCloseTo(edges.left, 0)
+    expect(rightDevice.right).toBeCloseTo(edges.right, 0)
+    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(edges.left, 0)
+    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(edges.right, 0)
+    const center = await bounds(cloud)
+    expect((center.left + center.right) / 2).toBeCloseTo(width / 2, 0)
     const links = diagram.locator('.connector')
     await expect(links).toHaveCount(2)
     for (const link of await links.all()) {
