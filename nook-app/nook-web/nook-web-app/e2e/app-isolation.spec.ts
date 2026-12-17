@@ -280,17 +280,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(newVault.right).toBeLessThanOrEqual(existingVault.left)
   expect(newVault.bottom).toBeLessThan(primary.top)
   expect(primary.bottom).toBeLessThanOrEqual(options.top)
-  const footerGap = (await bounds(page.getByTestId('site-footer'))).top - options.bottom
-  expect(footerGap).toBeGreaterThanOrEqual(0)
-  expect(footerGap).toBeLessThanOrEqual(32)
+  await expect(page.getByTestId('site-footer')).toHaveCount(0)
+  const bottomGap = 956 - options.bottom
+  expect(bottomGap).toBeGreaterThanOrEqual(0)
+  expect(bottomGap).toBeLessThanOrEqual(32)
   expect(primary.right - primary.left).toBeGreaterThan(440 * 0.8)
   for (const button of [newVault, existingVault, primary, options]) {
     expect(button.bottom - button.top).toBeGreaterThanOrEqual(44)
-  }
-  for (const id of ['about', 'privacy', 'terms', 'github']) {
-    await expect(page.getByTestId('footer-' + id + '-link')).toBeInViewport({
-      ratio: 1,
-    })
   }
 
   await expect(pin).toBeHidden()
@@ -333,6 +329,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
   await expect(caption).toHaveCount(0)
+  await expect(page.getByTestId('site-footer')).toBeVisible()
   await expect(cloud).toBeFocused()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
     (await bounds(title)).bottom,
@@ -381,14 +378,14 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   }
 })
 
-test('groups phone onboarding settings in one dismissible menu', async ({
+test('groups phone onboarding links and settings in one dismissible menu', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   await page.setViewportSize({ width: 390, height: 844 })
   const trigger = page.getByTestId('header-mobile-tools-btn')
   const menu = page.getByTestId('header-mobile-tools')
-  await expect(trigger).toBeVisible()
+  await expect(trigger).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(page.getByTestId('keyring-more-options')).toBeHidden()
   await trigger.press('Enter')
   for (const id of [
@@ -401,11 +398,22 @@ test('groups phone onboarding settings in one dismissible menu', async ({
   ]) {
     await expect(menu.getByTestId(id)).toBeInViewport({ ratio: 1 })
   }
-  await menu.getByTestId('dashboard-nook-versions').press('Escape')
+  for (const [id, href] of Object.entries({
+    about: '/',
+    privacy: '/privacy.html',
+    terms: '/terms.html',
+    github: 'https://github.com/meta-secret/nook',
+  })) {
+    const link = menu.getByTestId('footer-' + id + '-link')
+    await expect(link).toHaveAttribute('href', href)
+    await link.scrollIntoViewIfNeeded()
+    await expect(link).toBeInViewport({ ratio: 1 })
+  }
+  await menu.getByTestId('footer-github-link').press('Escape')
   await expect(menu).toBeHidden()
   await expect(trigger).toBeFocused()
   await trigger.click()
-  await page.getByTestId('site-footer').click({ position: { x: 4, y: 4 } })
+  await page.locator('.app-header:visible').click({ position: { x: 4, y: 4 } })
   await expect(menu).toBeHidden()
   await openReturningVaultRoutes(page)
 })

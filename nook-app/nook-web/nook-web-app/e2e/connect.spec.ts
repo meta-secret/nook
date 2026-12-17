@@ -186,6 +186,12 @@ test.describe('vault connect flow', () => {
       timeout: UI_TIMEOUT_MS,
     })
     await expect(page.getByTestId('legal-header-back')).toBeInViewport()
+    await page.getByTestId('header-mobile-tools-btn').click()
+    const tools = page.getByTestId('header-mobile-tools')
+    await expect(tools.getByTestId('github-source-link')).toBeVisible()
+    await expect(tools.getByTestId(/^footer-/)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(tools).toBeHidden()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
     await openReturningVaultRoutes(page)
     await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
