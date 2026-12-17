@@ -506,7 +506,7 @@
       "detail_close": "Close details",
       "my_cloud": "My cloud",
       "encrypted_copy": "Encrypted vault copy",
-      "faq_intro": "Nook keeps your passwords and secrets on your devices. You can unlock your vault offline without signing in to a service.",
+      "faq_intro": "Nook keeps your passwords and secrets on your devices. No login required. Your device holds the key.",
       "faq_encryption": "Your vault is encrypted before it leaves your browser.",
       "faq_storage": "Copies stay in sync through the storage you choose.",
       "faq_access": "Only devices you authorize can open your vault.",
