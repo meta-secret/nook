@@ -89,10 +89,10 @@ encrypted changes through storage the user chooses.
   Keep the Nook emblem in the header. Above **Keys, not accounts**, show
   the interactive architecture diagram in place of the large logo. It shows
   how Nook connects devices through storage the user controls.
-- On phones, center the diagram 24–32 CSS pixels below the header. Leave
-  clear side margins at widths of 390 and 440 CSS pixels. At 320 CSS pixels,
-  narrow the margins as needed to keep every connector visible and each
-  label legible.
+- On phones, center the diagram 24 CSS pixels below the header. Match its
+  width to the vault selector. Use that space for larger device and cloud
+  icons with generous spacing around each caption. Keep every connector
+  visible and every caption legible down to 320 CSS pixels.
 - Only on the phone welcome screen, replace **How Nook works** with two
   left-aligned rows directly below **Keys, not accounts**. Place a mint
   line icon in a subtly tinted disc beside each localized message. Connect
