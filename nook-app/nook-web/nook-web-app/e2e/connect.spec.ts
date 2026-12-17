@@ -110,7 +110,12 @@ test.describe('vault connect flow', () => {
     await previous.focus()
     await previous.press('Enter')
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(returning.getByTestId('login-join-keyring-btn')).toBeFocused()
+    await expect(
+      page.getByRole('heading', {
+        level: 2,
+        name: enLocale.first_run.open_your_vault,
+      }),
+    ).toBeFocused()
     await expect(page.getByTestId('welcome-returning-back')).toHaveCount(0)
     await expect(
       returning.getByRole('button', {
@@ -120,7 +125,7 @@ test.describe('vault connect flow', () => {
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
     ).toHaveAccessibleDescription(enLocale.first_run.backup_hint)
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
     await expect(page.getByTestId('receiver-steps')).toHaveCount(0)
     await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -135,7 +140,7 @@ test.describe('vault connect flow', () => {
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
     await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
-    await page.keyboard.press('Escape')
+    await page.getByTestId('welcome-existing-routes-back').press('Enter')
     await expect(returning).toBeHidden()
     await expect(previous).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
