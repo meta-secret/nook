@@ -2,14 +2,14 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
   import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
-  import type { Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowLeft, ArrowRight, ChevronRight, Vault } from '@lucide/svelte'
+  import { ArrowRight, ChevronDown, Vault } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -64,12 +64,6 @@
   let protecting = $state(false)
   const intentLocked = $derived(isBusy || isVerifying || protecting || choosingWordPin)
 
-  async function showExistingVault(existing: boolean): Promise<void> {
-    if (intentLocked) return
-    returning = existing
-    await focusAfterRender(existing ? 'welcome-returning-heading' : 'welcome-returning')
-  }
-
   async function showInvite(): Promise<void> {
     joining = true
     await focusAfterRender('join-route-heading')
@@ -109,6 +103,7 @@
 
   async function resume(): Promise<void> {
     if (isBusy) return
+    returning = false
     enterSetup()
     if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
       vault.firstRun = FirstRunStage.Storage
@@ -119,19 +114,40 @@
   }
 </script>
 
-{#snippet openExistingVault()}
-  <Button
-    variant="plain"
-    id="welcome-returning"
-    data-testid="welcome-returning"
-    class="grid min-h-14 w-full grid-cols-[1.25rem_1fr_1.25rem] items-center gap-2 border border-input px-3 py-2 font-medium hover:bg-accent disabled:opacity-50"
-    disabled={intentLocked}
-    onclick={() => void showExistingVault(true)}
-  >
-    <Vault size={20} aria-hidden="true" />
-    <span>{vault.t(I18N_KEYS.FirstRunOpenExistingVault)}</span>
-    <ChevronRight size={18} aria-hidden="true" />
-  </Button>
+{#snippet openExistingVault(closeOptions?: () => void)}
+  <div class="w-full">
+    <Button
+      variant="plain"
+      id="welcome-returning"
+      data-testid="welcome-returning"
+      class="group flex min-h-14 w-full items-center gap-3 border border-input px-3 py-2 text-start font-medium hover:bg-accent disabled:opacity-50"
+      aria-expanded={returning}
+      aria-controls="welcome-existing-routes"
+      disabled={intentLocked}
+      onclick={async (event) => {
+        if (intentLocked) return
+        const group = event.currentTarget.parentElement
+        closeOptions?.()
+        returning = !returning
+        await tick()
+        if (returning) group?.scrollIntoView?.({ block: 'nearest' })
+      }}
+    >
+      <Vault class="size-5 shrink-0" aria-hidden="true" />
+      <span>{vault.t(I18N_KEYS.FirstRunAlreadyHaveVault)}</span>
+      <ChevronDown class="ms-auto size-4 shrink-0 group-aria-expanded:rotate-180" aria-hidden="true" />
+    </Button>
+    <div id="welcome-existing-routes" hidden={!returning}>
+      {#if returning}
+        <ReturningVaultRoutes
+          {vault}
+          isBusy={intentLocked}
+          {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
+          onRecover={onConnectStorage}
+        />
+      {/if}
+    </div>
+  </div>
 {/snippet}
 
 {#if joining && onUseEnrollmentCode}
@@ -145,32 +161,7 @@
   <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
     <DeviceSetupArchitecture welcome {vault} {...utilities && !header?.compact ? { utilities } : {}} />
     <div class="intent" data-testid="setup-actions">
-      {#if returning}
-        <h2 id="welcome-returning-heading" tabindex="-1" class="mb-2 text-center text-xl font-semibold">
-          {vault.t(I18N_KEYS.FirstRunOpenExistingVault)}
-        </h2>
-        {#if onUseEnrollmentCode}
-          <p class="mb-3 text-center text-sm text-balance text-muted-foreground">
-            {vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}
-          </p>
-        {/if}
-        <ReturningVaultRoutes
-          {vault}
-          {isBusy}
-          {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
-          onRecover={onConnectStorage}
-        />
-        <Button
-          variant="ghost"
-          class="mt-2 min-h-11 w-full"
-          data-testid="welcome-returning-back"
-          disabled={intentLocked}
-          onclick={() => void showExistingVault(false)}
-        >
-          <ArrowLeft aria-hidden="true" />
-          {vault.t(I18N_KEYS.CommonBack)}
-        </Button>
-      {:else if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
+      {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
         <div {@attach showProtection}>
           <DeviceProtectionGate
             {vault}
@@ -180,8 +171,10 @@
             recoveryAppId={vault.deviceId}
             welcome
             {openExistingVault}
+            bind:returning
             bind:choosingWordPin
             onBeforeProtectionAction={() => {
+              returning = false
               protectionEpoch = vault.sessionEpoch
               protecting = true
             }}

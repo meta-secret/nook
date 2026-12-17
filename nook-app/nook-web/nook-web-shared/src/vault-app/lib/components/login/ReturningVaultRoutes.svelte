@@ -55,7 +55,7 @@
 <style>
   .journey {
     display: grid;
-    gap: 0.625rem;
+    border-inline: 1px solid var(--input);
   }
   .journey > :global(.route) {
     display: flex;
@@ -64,11 +64,10 @@
     min-width: 0;
     min-height: 3.375rem;
     padding: 0.625rem 0.875rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--input);
+    border-bottom: 1px solid var(--input);
     text-align: start;
     color: var(--setup-ink);
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 560;
     line-height: 1.35;
   }

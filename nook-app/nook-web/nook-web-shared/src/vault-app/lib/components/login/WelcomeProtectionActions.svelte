@@ -11,6 +11,7 @@
     disabled,
     registrationIncomplete,
     openExistingVault,
+    returning = $bindable(false),
     onCreate,
     onExisting,
     onWordPin,
@@ -19,7 +20,8 @@
     vault: VaultState
     disabled: boolean
     registrationIncomplete: boolean
-    openExistingVault?: Snippet
+    openExistingVault?: Snippet<[closeOptions?: () => void]>
+    returning?: boolean
     onCreate: () => void
     onExisting: () => void
     onWordPin: () => void
@@ -59,7 +61,7 @@
     <Fingerprint size={20} aria-hidden="true" />
     {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
   </Button>
-  {@render openExistingVault?.()}
+  {@render openExistingVault?.(() => { optionsOpen = false })}
   <Button
     variant="ghost"
     class="group h-auto min-h-11 justify-self-center whitespace-normal px-3 text-muted-foreground"
@@ -67,7 +69,10 @@
     aria-expanded={optionsOpen}
     aria-controls={registrationIncomplete ? 'other-setup-choices' : 'device-protection-options'}
     {disabled}
-    onclick={() => (optionsOpen = !optionsOpen)}
+    onclick={() => {
+      returning = false
+      optionsOpen = !optionsOpen
+    }}
   >
     {vault.t(I18N_KEYS.FirstRunOtherSetupOptions)}
     <ChevronDown class="group-aria-expanded:rotate-180" aria-hidden="true" />
@@ -83,6 +88,8 @@
       class={row}
       id="device-protection-use-existing-choice"
       data-testid="device-protection-use-existing-choice"
+      aria-labelledby="existing-passkey-label"
+      aria-describedby="existing-passkey-hint"
       {disabled}
       onclick={() => {
         // Keep the focus target visible when the gate clears the retry status.
@@ -91,7 +98,12 @@
       }}
     >
       <KeyRound aria-hidden="true" />
-      {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+      <span>
+        <span id="existing-passkey-label">{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</span>
+        <span id="existing-passkey-hint" class="block text-sm font-normal text-muted-foreground">
+          {vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
+        </span>
+      </span>
     </Button>
     <div id="other-setup-choices" class="border-t border-border" hidden={!optionsOpen}>
       <Button

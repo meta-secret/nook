@@ -4,6 +4,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(strum::VariantArray))]
 pub enum FirstRunKey {
+    AlreadyHaveVault,
     AlreadyUseNook,
     Back,
     ChooseSync,
@@ -24,6 +25,7 @@ pub enum FirstRunKey {
     DiagramVaults,
     DriveSignInChanged,
     EncryptedSyncTitle,
+    ExistingPasskeyHint,
     ExistingVault,
     ExtensionInstalled,
     ExtensionTitle,
@@ -141,7 +143,6 @@ pub enum FirstRunKey {
     NameTitle,
     NewVault,
     NoPassword,
-    OpenExistingVault,
     Or,
     OtherSetupOptions,
     PasskeyExplanation,
@@ -165,7 +166,6 @@ pub enum FirstRunKey {
     RestoreVaultItem,
     RetryPasskey,
     Returning,
-    SecondDevicePrompt,
     ShowBackupDetails,
     StorageTitle,
     SyncChooseBody,
@@ -197,6 +197,7 @@ impl FirstRunKey {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::AlreadyHaveVault => "first_run.already_have_vault",
             Self::AlreadyUseNook => "first_run.already_use_nook",
             Self::Back => "first_run.back",
             Self::ChooseSync => "first_run.choose_sync",
@@ -217,6 +218,7 @@ impl FirstRunKey {
             Self::DiagramVaults => "first_run.diagram_vaults",
             Self::DriveSignInChanged => "first_run.drive_sign_in_changed",
             Self::EncryptedSyncTitle => "first_run.encrypted_sync_title",
+            Self::ExistingPasskeyHint => "first_run.existing_passkey_hint",
             Self::ExistingVault => "first_run.existing_vault",
             Self::ExtensionInstalled => "first_run.extension_installed",
             Self::ExtensionTitle => "first_run.extension_title",
@@ -334,7 +336,6 @@ impl FirstRunKey {
             Self::NameTitle => "first_run.name_title",
             Self::NewVault => "first_run.new_vault",
             Self::NoPassword => "first_run.no_password",
-            Self::OpenExistingVault => "first_run.open_existing_vault",
             Self::Or => "first_run.or",
             Self::OtherSetupOptions => "first_run.other_setup_options",
             Self::PasskeyExplanation => "first_run.passkey_explanation",
@@ -358,7 +359,6 @@ impl FirstRunKey {
             Self::RestoreVaultItem => "first_run.restore_vault_item",
             Self::RetryPasskey => "first_run.retry_passkey",
             Self::Returning => "first_run.returning",
-            Self::SecondDevicePrompt => "first_run.second_device_prompt",
             Self::ShowBackupDetails => "first_run.show_backup_details",
             Self::StorageTitle => "first_run.storage_title",
             Self::SyncChooseBody => "first_run.sync_choose_body",
