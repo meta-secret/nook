@@ -1,3 +1,4 @@
+import { checkSetupBack } from './helpers/setup-back'
 import type { Locator } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
@@ -229,10 +230,8 @@ async function checkWelcomePanel(panel: Locator, name: string) {
     name: enLocale.common.back,
     exact: true,
   })
-  await expect(back.locator('svg')).toBeVisible()
-  expect((await bounds(back)).right).toBeLessThanOrEqual(
-    (await bounds(heading)).left,
-  )
+  await checkSetupBack(back, heading)
+  await expect(panel.page().getByTestId('welcome-passwordless')).toBeHidden()
   await expect(panel.getByRole('button')).toHaveCount(3)
   return back
 }
@@ -373,7 +372,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   )
   await expect(pin).toBeVisible()
   await expect(diagram).toBeVisible()
-  await expect(title).toBeVisible()
+  await expect(title).toHaveCSS('width', '1px')
   const saved = panel.getByTestId('device-protection-use-existing-choice')
   await expect(saved).toHaveAccessibleName(
     enLocale.device_protection.existing_passkey_alternative_action,
@@ -385,7 +384,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
   ).toHaveCount(0)
-  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
   await expect(setupBack).toBeFocused()
   await page.keyboard.press('Tab')
   await checkKeyboardFocus(saved)
@@ -407,14 +406,14 @@ test('shows the phone diagram above the title, primary action and action bar', a
     enLocale.first_run.open_your_vault,
   )
   await expect(diagram).toBeVisible()
-  await expect(title).toBeVisible()
+  await expect(title).toHaveCSS('width', '1px')
   const invite = routes.getByTestId('login-join-keyring-btn')
   const recover = routes.getByTestId('login-connect-storage-btn')
   await checkCards(invite, recover, [
     enLocale.first_run.invitation_hint,
     enLocale.first_run.backup_hint,
   ])
-  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
   await expect(routesBack).toBeFocused()
   await page.keyboard.press('Tab')
   await checkKeyboardFocus(invite)
@@ -457,7 +456,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   ] as const) {
     await launcher.press('Enter')
     const back = await checkWelcomePanel(panelLocator, name)
-    await checkPasswordlessHeading(welcome, enLocale.first_run)
+    await expect(title).toHaveCSS('width', '1px')
     await expect(cloud).toBeVisible()
     await back.click()
     await expect(launcher).toBeFocused()

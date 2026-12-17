@@ -216,7 +216,7 @@ describe('vault access gate', () => {
       expect(step.queryByRole('img', { name: purpose })).toBeFalsy()
       await fireEvent.click(
         within(view.getByTestId('setup-navigation')).getByRole('button', {
-          name: locale.first_run.back,
+          name: locale.common.back,
         }),
       )
       expect(vault.firstRun).toBe(FirstRunStage.Off)
@@ -377,7 +377,7 @@ describe('vault access gate', () => {
     vault.prefillEnrollmentCode = 'invalid'
     const view = gate(vault, true)
     expect(view.getByTestId('join-back').textContent).toContain(
-      enLocale.receiver.back_vaults,
+      enLocale.common.back,
     )
   })
 

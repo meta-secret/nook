@@ -456,9 +456,9 @@ test('cancelling pending word generation restores focus to its choice', async ()
   await waitFor(() =>
     expect(view.queryByTestId('welcome-returning')).toBeFalsy(),
   )
-  await fireEvent.click(
-    await view.findByTestId('device-protection-word-pin-cancel'),
-  )
+  const back = await view.findByTestId('device-protection-word-pin-cancel')
+  expect(view.getByRole('button', { name: enLocale.common.back })).toBe(back)
+  await fireEvent.click(back)
   await waitFor(() =>
     expect(document.activeElement).toBe(
       view.getByTestId('device-protection-word-pin-choice'),
@@ -525,17 +525,22 @@ async function openReturning(locale: typeof enLocale) {
       name: locale.first_run.path_recover,
       description: locale.first_run.backup_hint,
     })
-  return { view, props, routes, invite, backup }
+  return { view, props, invite, backup }
 }
 
 test.each([enLocale, ruLocale])(
   'shows invitation and recovery in place of the initial welcome actions',
   async (locale) => {
-    const { view, props, routes, invite, backup } = await openReturning(locale)
+    const { view, props, invite, backup } = await openReturning(locale)
     const panel = view.getByRole('region', {
       name: locale.first_run.open_your_vault,
     })
-    expect(routes().getAllByRole('button')).toEqual([invite(), backup()])
+    expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
+    expect(within(panel).getAllByRole('button')).toEqual([
+      within(panel).getByRole('button', { name: locale.common.back }),
+      invite(),
+      backup(),
+    ])
     expect(
       within(panel).getByRole('heading', {
         name: locale.first_run.open_your_vault,
