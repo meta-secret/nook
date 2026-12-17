@@ -438,6 +438,12 @@ async function resumeStandardSetup(page: Page): Promise<void> {
   await page.goto('/setup')
   await (await expectSetupLocked(page)).click()
   await passExtensionStep(page)
+  // Only the setup unlock is manual. Restore normal E2E reload behavior
+  // without clearing an actual lock set by the app.
+  await page.evaluate(() => {
+    const key = 'nook_vault_session_locked'
+    if (sessionStorage.getItem(key) === '1') sessionStorage.removeItem(key)
+  })
 }
 
 test('skips the device invite after creating or adopting a cloud keyring', async ({
