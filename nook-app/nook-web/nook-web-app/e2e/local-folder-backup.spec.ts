@@ -5,12 +5,15 @@ import {
   assertVaultReady,
   clearBrowserVault,
   connectLocalVault,
+  createLocalVaultOnLogin,
+  establishVaultlessKeyring,
   expandSettingsSection,
   expectEmptyLocalFolderRejected,
   openStorageSettings,
   openGrantedBackup,
   openStoreId,
   readSecretOfVault,
+  seedStandardDevice,
   listLocalVaultEntries,
   uniqueSecretKey,
   waitForVaultOperationsIdle,
@@ -28,7 +31,16 @@ import {
   backUpTwoVaultsToOneFolder,
   connectLocalFolderProviderFromSettings,
   filedVaults,
+  waitForFilingKeyringLogs,
 } from './local-folder-vaults'
+
+// Only a Standard device can recover its key from a passkey after local deletion.
+async function createStandardFolderSource(page: Page): Promise<void> {
+  await page.goto('/app/')
+  await seedStandardDevice(page)
+  await establishVaultlessKeyring(page)
+  await createLocalVaultOnLogin(page)
+}
 
 async function installInterceptedLocalFolderPickerMock(page: Page) {
   await page.addInitScript(() => {
@@ -81,7 +93,7 @@ test.describe('local folder backup provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await installLocalFolderPickerMock(page)
-    await connectLocalVault(page)
+    await createStandardFolderSource(page)
     await connectLocalFolderProviderFromSettings(page)
     await openVaultPage(page)
     await assertVaultReady(page)
@@ -92,6 +104,7 @@ test.describe('local folder backup provider', () => {
     }
     await addSecret(page, kept.key, kept.value)
     await waitForLocalFolderEventRecords(page)
+    await waitForFilingKeyringLogs(page)
 
     await clearBrowserVault(page)
     await page.reload()
@@ -235,7 +248,7 @@ test.describe('local folder backup provider', () => {
     })
     await installLocalFolderPickerMock(page)
     const { sharedFolder, latestStoreId } =
-      await backUpTwoVaultsToOneFolder(page)
+      await backUpTwoVaultsToOneFolder(page, createStandardFolderSource)
 
     await clearBrowserVault(page)
     await page.reload()

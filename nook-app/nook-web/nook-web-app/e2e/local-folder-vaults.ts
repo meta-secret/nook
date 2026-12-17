@@ -61,7 +61,7 @@ function unloggedFilingKeyrings(records: LocalFolderRecord[]): string[] {
 
 /** The keyring log reaches the folder after the vault's events. Wiping the
  * browser before it lands would leave the keyring unrecoverable there. */
-async function waitForFilingKeyringLogs(page: Page): Promise<void> {
+export async function waitForFilingKeyringLogs(page: Page): Promise<void> {
   await expect
     .poll(async () => unloggedFilingKeyrings(await localFolderSnapshot(page)), {
       timeout: 30_000,
@@ -93,6 +93,7 @@ export async function connectLocalFolderProviderFromSettings(page: Page) {
  * keyring that browser created. */
 export async function backUpTwoVaultsToOneFolder(
   page: Page,
+  createSecondVault = connectLocalVault,
 ): Promise<{ sharedFolder: LocalFolderRecord[]; latestStoreId: string }> {
   await connectLocalVault(page)
   await connectLocalFolderProviderFromSettings(page)
@@ -107,7 +108,7 @@ export async function backUpTwoVaultsToOneFolder(
   await waitForFilingKeyringLogs(page)
 
   await clearBrowserVault(page)
-  await connectLocalVault(page)
+  await createSecondVault(page)
   await connectLocalFolderProviderFromSettings(page)
   await openVaultPage(page)
   await assertVaultReady(page)
