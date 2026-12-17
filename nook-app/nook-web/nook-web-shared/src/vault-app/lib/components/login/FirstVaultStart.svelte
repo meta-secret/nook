@@ -11,7 +11,7 @@
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowRight, Vault } from '@lucide/svelte'
+  import { Fingerprint, Vault } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -176,23 +176,19 @@
       {:else if returning}
         {@render openExistingVault()}
       {:else}
-        <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
-          {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
-        </p>
-        <div class="mt-3 flex flex-wrap justify-center gap-3">
-          <Button
-            class="h-auto min-h-11 max-w-full whitespace-normal"
-            id="first-run-create-keyring-btn"
-            data-testid="first-run-create-keyring-btn"
-            aria-labelledby="create-vault-label"
-            aria-describedby="create-vault-hint"
-            disabled={isBusy}
-            onclick={() => void resume()}
-          >
-            <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
-            <ArrowRight aria-hidden="true" />
-          </Button>
-          <div class="flex w-full">{@render openExistingVault()}</div>
+        <Button
+          variant="setup"
+          class="setup-primary-lead flex w-full items-center justify-center gap-2.5 disabled:opacity-50"
+          id="first-run-create-keyring-btn"
+          data-testid="first-run-create-keyring-btn"
+          disabled={isBusy}
+          onclick={() => void resume()}
+        >
+          <Fingerprint size={22} aria-hidden="true" />
+          {vault.t(I18N_KEYS.FirstRunCreateMyVault)}
+        </Button>
+        <div class="mt-3 flex w-full" data-testid="welcome-action-bar">
+          {@render openExistingVault()}
         </div>
       {/if}
     </div>
