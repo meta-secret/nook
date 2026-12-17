@@ -75,7 +75,7 @@
     "first_run_create_hint": "Выберите, где сохранить новый passkey для Nook.",
     "first_run_existing_hint": "Используйте ранее сохранённый passkey для Nook.",
     "existing_passkey_alternative": "Уже есть passkey Nook?",
-    "existing_passkey_alternative_action": "Использовать существующий passkey",
+    "existing_passkey_alternative_action": "Использовать существующий ключ доступа",
     "new_passkey_alternative": "Нужен новый passkey Nook?",
     "new_passkey_alternative_action": "Создать ключ доступа",
     "existing_passkey_action": "Войти с passkey",
