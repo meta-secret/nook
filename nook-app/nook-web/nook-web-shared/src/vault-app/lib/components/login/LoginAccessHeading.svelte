@@ -6,22 +6,16 @@
 
   let {
     vault,
-    framed,
     access,
     onBack,
   }: {
     vault: VaultState
-    framed: boolean
     access: LoginAccessSheet
     onBack: () => void
   } = $props()
 </script>
 
-<header
-  class="grid min-w-0 gap-3 {framed
-    ? 'px-5 pt-5 sm:px-6'
-    : ''}"
->
+<header class="grid min-w-0 gap-4">
   {#if access.kind === LoginAccessKind.Recovery}
     <SetupDockBack
       label={vault.t(I18N_KEYS.CommonBack)}

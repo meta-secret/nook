@@ -437,14 +437,13 @@
     border: 1px solid currentColor;
   }
   .tag-status[data-status='ready'] {
-    color: var(--success);
+    color: var(--foreground);
   }
-  .tag-status[data-status='ready']::before,
-  .tag-status[data-status='requested']::before {
+  .tag-status[data-status='ready']::before {
     background: currentColor;
   }
-  .tag-status[data-status='requested'] {
-    color: var(--setup-emphasis, #fc6701);
+  .tag-status[data-status='requested']::before {
+    transform: rotate(45deg);
   }
   .keyring {
     display: grid;
@@ -531,12 +530,12 @@
   }
   .key-tag :global(button.tag-action.lead) {
     border-color: transparent;
-    background: var(--primary);
-    color: var(--primary-foreground);
+    background: var(--foreground);
+    color: var(--background);
     font-weight: 600;
   }
   .key-tag :global(.tag-action.lead:enabled:hover) {
-    background: color-mix(in oklab, var(--primary), var(--foreground) 12%);
+    background: color-mix(in oklab, var(--foreground), var(--background) 12%);
   }
   @container keyrings (max-width: 34rem) {
     .membership-actions {
