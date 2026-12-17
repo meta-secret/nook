@@ -125,7 +125,7 @@
     bind:open={returning}
     disabled={intentLocked}
   >
-    {#snippet icon()}<Vault class="size-5 shrink-0" aria-hidden="true" />{/snippet}
+    {#snippet icon()}<Vault size={18} aria-hidden="true" />{/snippet}
     <ReturningVaultRoutes
       {vault}
       isBusy={intentLocked}
@@ -186,7 +186,7 @@
             <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
             <ArrowRight aria-hidden="true" />
           </Button>
-          <div class="w-full">{@render openExistingVault()}</div>
+          <div class="flex w-full">{@render openExistingVault()}</div>
         </div>
       {/if}
     </div>

@@ -70,13 +70,13 @@
     variant="plain"
     id={launcher}
     data-testid={launcher}
-    class="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-lg bg-card px-2 py-3 text-center text-base font-medium leading-tight text-balance hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+    class="flex min-h-12 min-w-0 flex-auto items-center justify-center gap-1.5 px-1.5 py-2 text-start text-[clamp(0.875rem,3.7vw,0.9375rem)] font-medium leading-tight text-balance hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
     {disabled}
     onclick={() => {
       if (!disabled) open = true
     }}
   >
-    <span class="text-[var(--success)]">{@render icon()}</span>
-    <span>{label}</span>
+    <span class="shrink-0 text-[var(--success)]">{@render icon()}</span>
+    <span class="min-w-0 [overflow-wrap:anywhere]">{label}</span>
   </Button>
 {/if}

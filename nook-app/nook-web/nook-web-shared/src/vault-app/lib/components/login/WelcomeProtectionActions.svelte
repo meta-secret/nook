@@ -62,7 +62,7 @@
     bind:open={optionsOpen}
     {disabled}
   >
-    {#snippet icon()}<SlidersHorizontal class="size-5 shrink-0" aria-hidden="true" />{/snippet}
+    {#snippet icon()}<SlidersHorizontal size={18} aria-hidden="true" />{/snippet}
     <div class="grid gap-3">
       {@render savedPasskey()}
       <WelcomeActionCard
@@ -108,9 +108,11 @@
       <Fingerprint size={20} aria-hidden="true" />
       {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
     </Button>
-    <div class="divider" data-testid="welcome-divider">{vault.t(I18N_KEYS.FirstRunOr)}</div>
-    <div class="grid grid-cols-2 gap-3" data-testid="welcome-tiles">
-      {@render openExistingVault?.()}
+    <div class="mt-2 flex items-center" data-testid="welcome-action-bar">
+      {#if openExistingVault}
+        {@render openExistingVault()}
+        <span class="h-5 w-px shrink-0 bg-border" aria-hidden="true"></span>
+      {/if}
       {@render setupOptions()}
     </div>
     {#if registrationIncomplete}
@@ -118,24 +120,3 @@
     {/if}
   </form>
 {/if}
-
-<style>
-  .divider {
-    display: flex;
-    align-items: center;
-    gap: 0.875rem;
-    margin-block: 0.375rem;
-    color: var(--muted-foreground);
-    font-size: 0.875rem;
-  }
-  .divider::before,
-  .divider::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: linear-gradient(to right, transparent, var(--border));
-  }
-  .divider::after {
-    transform: scaleX(-1);
-  }
-</style>
