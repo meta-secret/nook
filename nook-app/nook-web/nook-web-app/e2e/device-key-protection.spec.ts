@@ -844,7 +844,7 @@ test.describe('passkey device-key protection', () => {
     await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
   })
 
-  test('a cancelled authentication leaves enrollment available on the same screen', async ({
+  test('after cancelled authentication only Enter on the primary button registers a passkey', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -877,12 +877,17 @@ test.describe('passkey device-key protection', () => {
     ).toBe(false)
     await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
     await page.getByTestId('device-protection-settings-toggle').click()
+    const label = page.getByTestId('device-protection-label-input')
+    await label.fill('Travel laptop')
+    await label.press('Enter')
+    await expect(label).toBeFocused()
+    await expect(label).toHaveValue('Travel laptop')
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
       ),
     ).toBe(false)
-    await page.getByTestId('device-protection-setup-btn').click()
+    await page.getByTestId('device-protection-setup-btn').press('Enter')
     await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
     expect(
       await page.evaluate(

@@ -55,7 +55,8 @@ test.each([enLocale, ruLocale])(
       description: locale.first_run.passkey_explanation,
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
-    const form = within(view.getByTestId('device-protection-enrollment-form'))
+    const enrollment = view.getByTestId('device-protection-enrollment-form')
+    const form = within(enrollment)
     const settings = form.getByRole('button', {
       name: locale.device_protection.options,
     })
@@ -101,6 +102,9 @@ test.each([enLocale, ruLocale])(
     expect(view.getAllByRole('figure')).toEqual([dataPath])
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
+    const submit = new Event('submit', { bubbles: true, cancelable: true })
+    await fireEvent(enrollment, submit)
+    expect(submit.defaultPrevented).toBe(true)
     register.focus()
     expect(create).not.toHaveBeenCalled()
     await fireEvent.click(register)
