@@ -89,12 +89,12 @@
     min-width: 0;
   }
   .unavailable h2 {
-    font-size: 1.06rem;
+    font-size: 1.25rem;
     font-weight: 560;
   }
   .unavailable p {
     color: var(--setup-quiet);
-    font-size: 0.85rem;
+    font-size: 1rem;
     line-height: 1.5;
   }
 </style>

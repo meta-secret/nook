@@ -7,6 +7,7 @@ out the new device joins by itself: nothing here waits for it.
 Every place that offers "Add a device" opens this.
 -->
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { ArrowRight, Cloud, CloudOff, KeyRound, ShieldCheck } from '@lucide/svelte'
   import { onMount, tick, type ComponentProps } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -74,6 +75,7 @@ Every place that offers "Add a device" opens this.
   let preparing = $state(false)
   let surface: HTMLElement
   const guideLabel = $derived(keyringId ? keyringName : vaultName)
+  const header = WelcomeHeader.current()
   const guided = $derived(typeof guideLabel === 'string')
   const returnLabel = $derived(
     backLabel || vault.t(
@@ -296,7 +298,7 @@ Every place that offers "Add a device" opens this.
           <div
             class="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
           >
-            <span class="nk-pair-node" data-state="missing">
+            <span class={guided ? 'text-[var(--success)]' : 'nk-pair-node'} data-state="missing">
               <CloudOff class="size-6" aria-hidden="true" />
             </span>
             <div class="grid gap-2">
@@ -310,7 +312,7 @@ Every place that offers "Add a device" opens this.
           </div>
           <Button
             type="button"
-            class="nk-go h-11 justify-self-start px-5"
+            class={guided ? 'min-h-12 w-full whitespace-normal' : 'nk-go h-11 justify-self-start px-5'}
             data-testid="onboard-open-sync-btn"
             onclick={onOpenSync}
           >
@@ -323,7 +325,7 @@ Every place that offers "Add a device" opens this.
           <div
             class="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
           >
-            <span class="nk-pair-node" data-state="missing">
+            <span class={guided ? 'text-[var(--success)]' : 'nk-pair-node'} data-state="missing">
               <KeyRound class="size-6" aria-hidden="true" />
             </span>
             <div class="grid gap-2">
@@ -379,7 +381,9 @@ Every place that offers "Add a device" opens this.
 
 <section
   bind:this={surface}
-  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {guidedMount
+  class:setup-page={guided && snapshot === false}
+  {@attach guided && snapshot === false ? header?.attach : undefined}
+  class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {guided || guidedMount
     ? ''
     : 'py-4 sm:py-8'}"
   data-testid="add-device-page"

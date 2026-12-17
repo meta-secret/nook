@@ -520,14 +520,14 @@
      strong field with a titanium edge, then the step's action at its side. */
   .join-step :global(label) {
     color: var(--setup-quiet);
-    font-size: 0.8125rem;
+    font-size: 0.9375rem;
   }
   .join-step :global(.device-setup-input) {
     min-height: 3.25rem;
     padding-inline: 1rem;
     border-inline-start: 2px solid var(--primary);
     background: var(--card);
-    font: 0.9375rem var(--font-mono);
+    font: 1rem var(--font-mono);
   }
   .join-step :global(.device-setup-input::placeholder) {
     color: var(--setup-quiet);
@@ -538,6 +538,14 @@
     min-width: 12rem;
     margin-top: 0.25rem;
     padding-inline: 1.5rem;
+  }
+  @media (width < 40rem) {
+    .join-step :global(.join-submit) {
+      width: 100%;
+      min-width: 0;
+      min-height: 3.25rem;
+      white-space: normal;
+    }
   }
   .join-step [role='alert'] {
     color: var(--destructive);
