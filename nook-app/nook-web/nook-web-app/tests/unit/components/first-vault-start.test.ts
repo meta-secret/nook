@@ -44,19 +44,17 @@ test.each([enLocale, ruLocale])(
       vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
       return DeviceProtectionActionOutcome.Ready
     })
-    expect(
-      view.getByRole('heading', {
-        level: 2,
-        name: locale.first_run.passwordless_setup,
-      }),
-    ).toBeTruthy()
     const register = view.getByRole('button', {
       name: locale.first_run.continue_with_passkey,
       description: locale.first_run.passkey_explanation,
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
-    const enrollment = view.getByTestId('device-protection-enrollment-form')
+    const enrollment = view.getByRole('form', {
+      name: locale.first_run.continue_with_passkey,
+    })
     const form = within(enrollment)
+    expect(form.queryByRole('heading')).toBeFalsy()
+    expect(form.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
       name: locale.device_protection.options,
     })
