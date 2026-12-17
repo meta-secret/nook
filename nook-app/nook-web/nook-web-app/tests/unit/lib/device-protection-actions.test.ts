@@ -32,7 +32,7 @@ vi.mock('$lib/runtime/log', () => ({
   },
 }))
 
-import { DeviceMode, DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
+import { DeviceProtectionStatus, NookVaultManager } from '$app-wasm'
 import {
   PasskeyCeremonyFailure,
   PasskeyDeviceProtectionSuccess,
@@ -195,23 +195,29 @@ describe('device protection actions', () => {
     expect(warnWithContext).not.toHaveBeenCalled()
   })
 
-  test('an invite can protect a new browser key with an existing passkey', async () => {
-    const state = DeviceProtectionTestState.create()
-    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
-    protectInvitedDevice.mockResolvedValue(
-      ok(PasskeyDeviceProtectionSuccess.Configured),
-    )
-    const outcome = await new DeviceProtectionActions(
-      state,
-    ).setupInvitedDeviceWithPasskey()
-    expect(outcome).toBe(DeviceProtectionActionOutcome.Ready)
-    expect(protectInvitedDevice).toHaveBeenCalledOnce()
-    expect(recoverPasskeyProtection).not.toHaveBeenCalled()
-    expect(createPasskeyProtection).not.toHaveBeenCalled()
-    expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
-    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
-    expect(state.isVerifying).toBe(false)
-  })
+  test.each([
+    'setupInvitedDeviceWithPasskey',
+    'setupLocalDeviceWithPasskey',
+  ] as const)(
+    '%s protects an independent browser key without recovering a member',
+    async (action) => {
+      const state = DeviceProtectionTestState.create()
+      state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+      protectInvitedDevice.mockResolvedValue(
+        ok(PasskeyDeviceProtectionSuccess.Configured),
+      )
+      const outcome = await new DeviceProtectionActions(state)[action]()
+      expect(outcome).toBe(DeviceProtectionActionOutcome.Ready)
+      expect(protectInvitedDevice).toHaveBeenCalledOnce()
+      expect(recoverPasskeyProtection).not.toHaveBeenCalled()
+      expect(createPasskeyProtection).not.toHaveBeenCalled()
+      expect(
+        state.continueInitializationAfterDeviceUnlock,
+      ).toHaveBeenCalledOnce()
+      expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
+      expect(state.isVerifying).toBe(false)
+    },
+  )
 
   test.each([
     DeviceProtectionStatus.Passkey,
@@ -239,11 +245,12 @@ describe('device protection actions', () => {
     const state = DeviceProtectionTestState.create()
 
     await new DeviceProtectionActions(state).setupDeviceProtection({
-      passkeyLabel: 'Primary passkey',
-      deviceMode: DeviceMode.Standard,
       initializeSession: true,
     })
 
+    expect(createPasskeyProtection).toHaveBeenCalledExactlyOnceWith({
+      passkeyLabel: I18N_KEYS.DeviceProtectionPasskeyDefaultLabel,
+    })
     expect(state.continueInitializationAfterDeviceUnlock).toHaveBeenCalledOnce()
     expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
     expect(state.lockDeviceProtection).not.toHaveBeenCalled()
@@ -255,8 +262,6 @@ describe('device protection actions', () => {
     )
 
     await new DeviceProtectionActions(state).setupDeviceProtection({
-      passkeyLabel: 'Primary passkey',
-      deviceMode: DeviceMode.Standard,
       initializeSession: true,
     })
     await Promise.resolve()
@@ -283,8 +288,6 @@ describe('device protection actions', () => {
       ),
     )
     const request = {
-      passkeyLabel: '',
-      deviceMode: DeviceMode.Standard,
       initializeSession: true,
     }
     expect(
@@ -322,8 +325,6 @@ describe('device protection actions', () => {
     const request: Parameters<
       DeviceProtectionActions['setupDeviceProtection']
     >[0] = {
-      passkeyLabel: 'Primary passkey',
-      deviceMode: DeviceMode.Standard,
       initializeSession: true,
     }
     const outcome = await new DeviceProtectionActions(
@@ -335,7 +336,7 @@ describe('device protection actions', () => {
       I18N_KEYS.DeviceProtectionPasskeyUnlockUnavailable,
     )
     expect(JSON.stringify(warnWithContext.mock.calls)).not.toContain(
-      request.passkeyLabel,
+      I18N_KEYS.DeviceProtectionPasskeyDefaultLabel,
     )
     expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
   })

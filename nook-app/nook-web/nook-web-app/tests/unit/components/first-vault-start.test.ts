@@ -49,6 +49,7 @@ test.each([enLocale, ruLocale])(
       description: [
         locale.first_run.no_password,
         locale.first_run.passkey_explanation,
+        locale.first_run.device_key_loss,
       ].join(' '),
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
@@ -56,14 +57,20 @@ test.each([enLocale, ruLocale])(
       name: locale.first_run.new_vault,
     })
     const form = within(enrollment)
+    const shared = within(view.getByTestId('welcome-passwordless'))
     expect(
-      form.getByRole('heading', {
+      shared.getByRole('heading', {
         level: 2,
         name: locale.first_run.passwordless_login,
       }),
     ).toBeTruthy()
-    expect(form.getByText(locale.first_run.no_password).tagName).toBe('STRONG')
-    expect(form.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
+    expect(
+      form.getByText(locale.first_run.device_key_loss).closest('[hidden]'),
+    ).toBeFalsy()
+    expect(shared.getByText(locale.first_run.no_password).tagName).toBe(
+      'STRONG',
+    )
+    expect(shared.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
       name: locale.first_run.other_setup_options,
     })
@@ -124,8 +131,6 @@ test.each([enLocale, ruLocale])(
     expect(create).not.toHaveBeenCalled()
     await fireEvent.click(register)
     expect(create).toHaveBeenCalledExactlyOnceWith({
-      passkeyLabel: '',
-      deviceMode: vault.draftDeviceMode,
       initializeSession: true,
       welcomeRegistration: true,
     })
@@ -290,7 +295,7 @@ test('a registration completed in another session cannot start setup', async () 
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('closing setup options preserves the passkey settings draft', async () => {
+test('setup alternatives offer only existing passkey and word PIN', async () => {
   const create = vi.spyOn(
     DeviceProtectionActions.prototype,
     'setupDeviceProtection',
@@ -301,36 +306,15 @@ test('closing setup options preserves the passkey settings draft', async () => {
   expect(options.getAttribute('aria-controls')).toBe(panel.id)
   await fireEvent.click(options)
   expect(panel.hidden).toBe(false)
-  const settings = within(panel).getByRole('button', {
-    name: enLocale.first_run.passkey_settings,
-  })
   expect(within(panel).getAllByRole('button')).toEqual([
     view.getByTestId('device-protection-use-existing-choice'),
     view.getByTestId('device-protection-word-pin-choice'),
-    settings,
   ])
-  expect(settings.getAttribute('aria-expanded')).toBe('false')
-  await fireEvent.click(settings)
-  expect(settings.getAttribute('aria-expanded')).toBe('true')
-  await fireEvent.input(view.getByTestId('device-protection-label-input'), {
-    target: { value: 'Travel laptop' },
-  })
+  expect(view.queryByTestId('device-protection-settings-toggle')).toBeFalsy()
+  expect(view.queryByTestId('device-protection-label-input')).toBeFalsy()
+  expect(view.queryByTestId('mode-group-device')).toBeFalsy()
   await fireEvent.click(options)
-  expect(options.getAttribute('aria-expanded')).toBe('false')
   expect(panel.hidden).toBe(true)
-  expect(
-    view.queryByRole('button', { name: enLocale.first_run.passkey_settings }),
-  ).toBeFalsy()
-  expect(
-    view.queryByRole('button', {
-      name: enLocale.device_protection.word_pin_choice,
-    }),
-  ).toBeFalsy()
-  await fireEvent.click(options)
-  expect(settings.getAttribute('aria-expanded')).toBe('true')
-  expect(
-    view.getByDisplayValue('Travel laptop').closest('[hidden]'),
-  ).toBeFalsy()
   expect(create).not.toHaveBeenCalled()
 })
 
@@ -340,10 +324,7 @@ async function incompleteRegistration(locale: typeof enLocale) {
     .mockResolvedValueOnce(DeviceProtectionActionOutcome.RegistrationIncomplete)
     .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
   const use = vi
-    .spyOn(
-      DeviceProtectionActions.prototype,
-      'recoverDeviceProtectionWithPasskey',
-    )
+    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const result = welcome(locale)
   const { view, vault } = result
@@ -380,7 +361,9 @@ test.each([enLocale, ruLocale])(
       view.getAllByTestId('device-protection-use-existing-choice'),
     ).toEqual([existing])
     expect(
-      view.getByRole('button', { name: locale.first_run.passkey_settings }),
+      view.getByRole('button', {
+        name: locale.device_protection.word_pin_choice,
+      }),
     ).toBeTruthy()
     expect(
       view.getByRole('button', { name: locale.first_run.existing_vault }),
@@ -457,10 +440,7 @@ test('an interrupted existing passkey request never starts registration', async 
     'setupDeviceProtection',
   )
   const use = vi
-    .spyOn(
-      DeviceProtectionActions.prototype,
-      'recoverDeviceProtectionWithPasskey',
-    )
+    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const { view, onCreate } = welcome(enLocale)
   await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
@@ -520,10 +500,21 @@ test.each([enLocale, ruLocale])(
       }),
     ).toBeFalsy()
     const diagram = view.getByRole('figure')
+    const shared = within(diagram).getByRole('heading', {
+      level: 2,
+      name: locale.first_run.passwordless_login,
+    })
+    expect(view.queryByText(locale.first_run.device_key_loss)).toBeFalsy()
     await fireEvent.click(
       view.getByRole('button', { name: locale.first_run.new_vault }),
     )
     expect(view.getByRole('figure')).toBe(diagram)
+    expect(
+      view.getByRole('heading', {
+        level: 2,
+        name: locale.first_run.passwordless_login,
+      }),
+    ).toBe(shared)
     expect(
       view.getByRole('button', {
         name: locale.first_run.continue_with_passkey,

@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
-import { DeviceMode, DeviceProtectionStatus } from '$app-wasm'
+import { DeviceProtectionStatus } from '$app-wasm'
 import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
 import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
 import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
@@ -186,7 +186,10 @@ test.each([en, ru])(
     expect(view.queryByTestId('device-protection-step')).toBeFalsy()
     const register = view.getByRole('button', {
       name: locale.device_protection.setup_action,
-      description: locale.device_protection.first_run_create_hint,
+      description: [
+        locale.device_protection.first_run_create_hint,
+        locale.receiver.add_new_device_hint,
+      ].join(' '),
     })
     const existing = view.getByRole('button', {
       name: locale.device_protection.existing_passkey_alternative_action,
@@ -254,6 +257,11 @@ test('the receiving device offers creation first and keeps reuse immediately ava
   expect(view.queryByTestId('device-protection-options')).toBeFalsy()
   await fireEvent.click(create)
   expect(view.getByTestId('device-protection-enrollment-form')).toBeTruthy()
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('device-protection-setup-btn'),
+    ),
+  )
   await fireEvent.click(view.getByRole('button', { name: en.common.cancel }))
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -262,7 +270,7 @@ test('the receiving device offers creation first and keeps reuse immediately ava
   )
 })
 
-test('changing passkey options invokes neither ceremony until the create action submits the mode and label', async () => {
+test('creating a device key needs explicit confirmation without mode or label fields', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
@@ -275,29 +283,12 @@ test('changing passkey options invokes neither ceremony until the create action 
     en,
     DeviceProtectionGateFrame.FirstRun,
   )
-  const options = view.getByRole('button', {
-    name: en.device_protection.options,
-  })
-  expect(options.getAttribute('aria-expanded')).toBe('false')
-  await fireEvent.click(options)
-  expect(options.getAttribute('aria-expanded')).toBe('true')
-  expect(options.getAttribute('aria-controls')).toBe(
-    view.getByTestId('device-protection-options').id,
-  )
-  await fireEvent.click(
-    view.getByRole('radio', {
-      name: new RegExp(en.device_protection.mode_anti_hacker_title),
-    }),
-  )
-  await fireEvent.input(view.getByTestId('device-protection-label-input'), {
-    target: { value: 'Travel laptop' },
-  })
+  expect(view.queryByTestId('device-protection-label-input')).toBeFalsy()
+  expect(view.queryByTestId('mode-group-device')).toBeFalsy()
   expect(create).not.toHaveBeenCalled()
   expect(authenticate).not.toHaveBeenCalled()
   await fireEvent.click(view.getByTestId('device-protection-setup-btn'))
   expect(create).toHaveBeenCalledExactlyOnceWith({
-    passkeyLabel: 'Travel laptop',
-    deviceMode: DeviceMode.AntiHacker,
     initializeSession: true,
   })
   expect(authenticate).not.toHaveBeenCalled()

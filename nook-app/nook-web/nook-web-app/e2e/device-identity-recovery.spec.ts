@@ -352,7 +352,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
   }
 
   nativeTest(
-    'recovers the same device on localhost with its original discoverable passkey',
+    'protects an independent browser key with the same discoverable passkey on a fresh install',
     async ({ page, baseURL }) => {
       const url = new URL('/app/', baseURL)
       url.hostname = 'localhost'
@@ -382,7 +382,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      expect((await readNativeDeviceId(page)) === originalDevice).toBe(true)
+      expect((await readNativeDeviceId(page)) === originalDevice).toBe(false)
       expect(authenticator.registrations()).toBe(1)
       await expect(page.getByRole('alert')).toHaveCount(0)
     },

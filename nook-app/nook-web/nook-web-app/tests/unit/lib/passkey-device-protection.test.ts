@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DeviceMode, NookVaultManager, type NookFailure } from '$app-wasm'
+import { NookVaultManager, type NookFailure } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
   PasskeyCeremonyFailure,
@@ -19,11 +19,10 @@ describe('passkey failure presentation', () => {
       }
       vi.spyOn(
         manager,
-        'setup_device_protection_with_passkey_mode',
+        'setup_device_protection_with_passkey',
       ).mockRejectedValue(new NookFailureFixture(failure))
       const setup: DeviceProtectionSetup = {
         passkeyLabel: 'secret-label',
-        deviceMode: DeviceMode.Standard,
       }
       const result = await new PasskeyDeviceProtection(manager).setup(setup)
       const rejection = result._unsafeUnwrapErr()
