@@ -94,7 +94,7 @@ columns. The pointer and action-divider highlight sit at the center of the curre
 
 The welcome screen includes device protection even when setup opens from
 the extension. Keep the diagram and utilities visible. Below the diagram,
-show the heading **Passwordless login**. Put **No password to remember.**
+show the heading **Passwordless authentication**. Put **No password to remember.**
 in bold on its own line beneath the heading. On the next line, show
 “Use your fingerprint, face, or device PIN instead.” in regular weight.
 Opening the welcome screen never prompts for a passkey. Cancellation leaves
