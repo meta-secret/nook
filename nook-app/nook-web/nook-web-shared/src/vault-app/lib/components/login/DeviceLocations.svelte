@@ -138,7 +138,7 @@
 
 <div
   class="locations"
-  class:welcome
+  class:welcome-locations={welcome}
   class:receiving
   class:compact
   class:offline={interactive && offline}
@@ -299,7 +299,7 @@
     container: diagram / inline-size;
   }
   @container diagram (width < 22rem) {
-    .welcome .connector {
+    .welcome-locations .connector {
       --connector-inset: 6px;
     }
     .location .location-label {
