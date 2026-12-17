@@ -35,10 +35,7 @@
   class="mx-auto mt-4 grid w-full max-w-sm grid-cols-1 gap-2"
   aria-labelledby="passwordless-setup-heading"
   data-testid="device-protection-enrollment-form"
-  onsubmit={(event) => {
-    event.preventDefault()
-    if (!disabled) onCreate()
-  }}
+  onsubmit={(event) => event.preventDefault()}
 >
   <h2 id="passwordless-setup-heading" class="text-center text-lg font-semibold leading-tight">
     {vault.t(I18N_KEYS.FirstRunPasswordlessSetup)}
@@ -50,12 +47,15 @@
     <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-[0.8125rem] font-medium text-primary-foreground">
       <Button
         variant="plain"
-        type="submit"
+        type="button"
         class="{segment} grow gap-1.5 px-2 py-2"
         id="device-protection-setup-btn"
         data-testid="device-protection-setup-btn"
         aria-describedby="create-vault-hint"
         {disabled}
+        onclick={() => {
+          if (!disabled) onCreate()
+        }}
       >
         <Fingerprint class="size-4 shrink-0" aria-hidden="true" />
         {vault.t(I18N_KEYS.FirstRunContinueWithPasskey)}
