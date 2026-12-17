@@ -404,11 +404,16 @@ band, the scrolling page and the status line.
 
   let managementPage = $state<HTMLDivElement>()
 
+  let hubPage = $state<HTMLDivElement>()
+
   async function navigateKeyring(next: WorkspaceSection): Promise<void> {
     openSection(next)
     await tick()
     managementPage?.scrollIntoView({ block: 'start' })
-    managementPage?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+    const destination = next === WorkspaceSection.Overview
+      ? hubPage
+      : managementPage?.querySelector<HTMLElement>('h1')
+    destination?.focus({ preventScroll: true })
   }
 
   async function syncAll(): Promise<void> {
@@ -705,6 +710,10 @@ band, the scrolling page and the status line.
         <div
           class="grid min-w-0 grid-cols-1 gap-4"
           data-testid="keyrings-workspace"
+          bind:this={hubPage}
+          role={navigation ? 'region' : undefined}
+          aria-label={navigation ? vault.t(I18N_KEYS.WorkspaceSectionOverview) : undefined}
+          tabindex={navigation ? -1 : undefined}
         >
           {@render hub()}
           {@render quietStatus()}
