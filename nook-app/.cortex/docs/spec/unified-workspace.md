@@ -98,7 +98,7 @@ encrypted changes through storage the user chooses.
   left-aligned rows directly below **Keys, not accounts**. Place a mint
   line icon in a subtly tinted disc beside each localized message. Connect
   the discs with a dotted line.
-  - A device icon accompanies “Nook keeps your passwords and secrets on your devices. You can unlock your vault offline without signing in to a service.”
+  - A device icon accompanies “Nook keeps your passwords and secrets on your devices. No login required. Your device holds the key.”
   - A lock icon accompanies “Your vault is encrypted before it leaves your browser.”
 - On phones, keep the wide passkey button within easy thumb reach.
   Place legal links below the actions, clear of the bottom safe area. On
