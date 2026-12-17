@@ -55,7 +55,7 @@
 <style>
   .journey {
     display: grid;
-    border-inline: 1px solid var(--input);
+    background: color-mix(in srgb, var(--muted) 30%, transparent);
   }
   .journey > :global(.route) {
     display: flex;
@@ -64,7 +64,7 @@
     min-width: 0;
     min-height: 3.375rem;
     padding: 0.625rem 0.875rem;
-    border-bottom: 1px solid var(--input);
+    border-top: 1px solid var(--border);
     text-align: start;
     color: var(--setup-ink);
     font-size: 1rem;
@@ -80,7 +80,7 @@
   }
   .journey > :global(.route:focus-visible) {
     outline: 2px solid var(--setup-signal);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   .journey > :global(.route:disabled) {
     opacity: 0.55;

@@ -120,7 +120,7 @@
       variant="plain"
       id="welcome-returning"
       data-testid="welcome-returning"
-      class="group flex min-h-14 w-full items-center gap-3 border border-input px-3 py-2 text-start font-medium hover:bg-accent disabled:opacity-50"
+      class="group flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-start text-base font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
       aria-expanded={returning}
       aria-controls="welcome-existing-routes"
       disabled={intentLocked}
@@ -199,7 +199,7 @@
             <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
             <ArrowRight aria-hidden="true" />
           </Button>
-          {@render openExistingVault()}
+          <div class="w-full border border-border">{@render openExistingVault()}</div>
         </div>
       {/if}
     </div>
