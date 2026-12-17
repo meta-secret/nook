@@ -164,13 +164,9 @@ describe('vault access gate', () => {
         view.getByRole('region', { name: locale.first_run.protect_title }),
       )
       expect(step.getByTestId('device-protection-gate')).toBeTruthy()
-      const diagram = within(
-        step.getByRole('img', {
-          name: locale.first_run.guide.protect_purpose,
-        }),
-      )
-      expect(diagram.getByText(locale.first_run.diagram_passkey)).toBeTruthy()
-      expect(diagram.getByText(locale.first_run.local_first.vault)).toBeTruthy()
+      const purpose = locale.first_run.guide.protect_purpose
+      expect(step.getByText(purpose)).toBeTruthy()
+      expect(step.queryByRole('img', { name: purpose })).toBeFalsy()
       await fireEvent.click(
         within(view.getByTestId('setup-navigation')).getByRole('button', {
           name: locale.first_run.back,
