@@ -4,7 +4,6 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  openWelcomeOptions,
   openStoreId,
   openVaultPage,
   openVaultPanelAndUnlock,
@@ -22,10 +21,13 @@ test.describe('local word PIN', () => {
     await Effect.runPromise(
       Effect.tryPromise(async () => {
         await page.goto('/app/')
-        await openWelcomeOptions(page)
+        const choice = page.getByTestId('device-protection-word-pin-choice')
+        await expect(choice).toBeVisible({
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        })
         const words = page.getByTestId('device-protection-word-pin-words')
         await expect(words).toHaveCount(0)
-        await page.getByTestId('device-protection-word-pin-choice').click()
+        await choice.click()
         const pin = await readWordPin(words)
         await page.getByTestId('device-protection-word-pin-continue').click()
         await expect(words).toHaveCount(0)

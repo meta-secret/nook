@@ -234,9 +234,6 @@ describe('vault access gate', () => {
         .mockImplementation((code) => code === 'fixture-envelope')
       try {
         const view = gate(vault, true)
-        if (protection === DeviceProtectionStatus.Missing) {
-          await fireEvent.click(await view.findByTestId('welcome-more-options'))
-        }
         await fireEvent.click(await view.findByTestId('welcome-returning'))
         await fireEvent.click(view.getByTestId('login-join-keyring-btn'))
         const field = view.getByTestId('enrollment-code-input')

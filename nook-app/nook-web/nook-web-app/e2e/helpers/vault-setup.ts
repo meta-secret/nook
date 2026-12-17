@@ -9,14 +9,6 @@ import {
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
 
-/** Reveal the alternatives without initiating a credential prompt. */
-export async function openWelcomeOptions(page: Page): Promise<void> {
-  const more = page.getByTestId('welcome-more-options')
-  await expect(more).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
-  await expect(more).toHaveAttribute('aria-expanded', 'true')
-}
-
 /** Open the passkey menu without invoking a credential ceremony. */
 export async function openPasskeyOptions(page: Page): Promise<void> {
   const form = page.getByTestId('device-protection-enrollment-form')
@@ -26,21 +18,9 @@ export async function openPasskeyOptions(page: Page): Promise<void> {
   await expect(form.getByTestId('device-protection-options')).toBeVisible()
 }
 
-/** A protected browser can return directly. Fresh browsers use More options. */
-function returningEntry(page: Page): Locator {
-  return page
-    .getByTestId('welcome-more-options')
-    .or(page.getByTestId('welcome-returning'))
-    .filter({ visible: true })
-    .first()
-}
-
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
   const entry = page.getByTestId('welcome-returning')
-  await expect(returningEntry(page)).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  if (!(await entry.isVisible())) await openWelcomeOptions(page)
+  await expect(entry).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await entry.click()
   await expect(page.getByTestId('returning-vault-routes')).toBeVisible()
@@ -55,7 +35,7 @@ export async function openLoginProviderSetup(page: Page) {
   const legacyLink = page.getByTestId('login-use-storage-provider-link')
   const addBtn = page.getByTestId('add-provider-btn')
   const providerSetup = page.getByTestId('login-provider-setup')
-  const welcome = returningEntry(page)
+  const welcome = page.getByTestId('welcome-returning')
   const providerEntryPoint = welcome
     .or(connectBtn)
     .or(legacyLink)
@@ -525,8 +505,10 @@ export async function expectButtonFits(
   if (!bounds) throw new Error(`Missing button bounds for ${name}`)
   // The cut corner extends outside the border. Measure just the label and icon.
   await expect(button).toHaveAccessibleName(name)
-  await expect(button).toHaveText(text)
-  await expect(button.locator('svg')).toBeVisible()
+  await expect(button).toHaveText(text, { useInnerText: true })
+  const icons = button.locator('svg')
+  await expect(icons.first()).toBeVisible()
+  await expect(icons.last()).toBeVisible()
   const content = await button.evaluate((node) => {
     const range = document.createRange()
     range.selectNodeContents(node)
