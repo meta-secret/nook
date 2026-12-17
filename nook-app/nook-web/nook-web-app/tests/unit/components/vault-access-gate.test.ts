@@ -366,6 +366,17 @@ describe('vault access gate', () => {
     )
     expect(view.getByTestId('returning-vault-routes')).toBeTruthy()
     expect(vault.prefillEnrollmentCode).toBe('')
+    const invite = view.getByTestId('login-join-keyring-btn')
+    vault.keyringDirectory = {
+      kind: KeyringDirectoryLoadKind.Ready,
+      view: {
+        selection: { kind: KeyringDirectorySelectionKind.Empty },
+        keyrings: [],
+      },
+    }
+    await tick()
+    expect(document.activeElement).toBe(invite)
+    expect(view.getByTestId('login-join-keyring-btn')).toBe(invite)
   })
 
   test('a protected direct arrival with an unread directory keeps the ordinary workspace exit', () => {

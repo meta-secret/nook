@@ -203,6 +203,9 @@
     return new SentinelGenesisChooserBinding(bindingRequest).handlers()
   })
 
+  // Direct invitation Back mounts this gate with the chooser already open.
+  // Keep that route independent of the hub while its directory is loading.
+  const returningOnEntry = untrack(() => returning)
   let newVaultOpen = $state(false)
   let backupStep = $state.raw<GuidedBackup>({ kind: GuidedBackupStep.Inactive })
   const guidedBackup = $derived(backupStep.kind !== GuidedBackupStep.Inactive)
@@ -993,7 +996,7 @@
   <!-- Keep the welcome hub mounted while showing existing vault routes.
        A returning invitation can also originate outside the setup chooser. -->
   {:else if returning && !vault.keyringRecoveryOpen && !showSetup &&
-    (!showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
+    (returningOnEntry || !showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
     {@render vaultSetupPanel()}
   {:else if choosingStorage}
     <FirstRunStorageStep {vault} />
