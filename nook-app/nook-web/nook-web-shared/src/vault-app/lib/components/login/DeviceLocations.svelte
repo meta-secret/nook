@@ -11,11 +11,12 @@
   import CloudIllustration from './CloudIllustration.svelte'
   import SyncLock from './SyncLock.svelte'
   import LocationDetails from './LocationDetails.svelte'
-  import { SetupDetail, type LocationTopic } from './setup-detail'
+  import { SetupDiagramTarget, SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
 
   let {
     vault,
+    target,
     welcome = false,
     staticDevices = false,
     receiving = false,
@@ -25,6 +26,7 @@
     onDetail,
   }: {
     vault: VaultState
+    target?: SetupDiagramTarget
     welcome?: boolean
     staticDevices?: boolean
     receiving?: boolean
@@ -156,7 +158,7 @@
   bind:this={locations}
   class="locations"
   class:welcome-locations={welcome}
-  class:receiving
+  class:targeted={target !== undefined}
   class:compact
   class:offline={interactive && offline}
   class:expanded
@@ -168,7 +170,7 @@
       {/if}
     </span>
   {/snippet}
-  <div class="location source">
+  <div class="location source" aria-current={target === SetupDiagramTarget.Device ? 'step' : undefined}>
     {@render location(
       SetupDetail.Device,
       vault.t(I18N_KEYS.FirstRunGuideMyDevice),
@@ -177,7 +179,7 @@
   </div>
   {@render connector()}
   {#if interactive}
-    <div class="location cloud">
+    <div class="location cloud" aria-current={target === SetupDiagramTarget.Cloud ? 'step' : undefined}>
       <Button
         variant="plain"
         class="location-trigger"
@@ -201,23 +203,21 @@
       <span hidden id={panelId + '-preview'}>{cloudDescription}</span>
     </div>
   {:else}
-    <div class="location cloud">
+    <div class="location cloud" aria-current={target === SetupDiagramTarget.Cloud ? 'step' : undefined}>
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
       <span class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></span>
     </div>
   {/if}
-  {#if !receiving}
-    {@render connector()}
-    <div class="location destination">
-      {@render location(
-        SetupDetail.Others,
-        vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
-        others,
-      )}
-    </div>
-  {/if}
+  {@render connector()}
+  <div class="location destination" aria-current={target === SetupDiagramTarget.Others ? 'step' : undefined}>
+    {@render location(
+      SetupDetail.Others,
+      vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),
+      others,
+    )}
+  </div>
   {#if welcome && interactive && !offline}
     <SyncLock />
   {/if}
@@ -266,7 +266,6 @@
     border-radius: 1rem;
     background: var(--setup-canvas);
     box-shadow: inset 0 0 0 1px var(--setup-quiet);
-    color: light-dark(#11723d, #5fe39b);
   }
   .switch-label .toggle :global(svg) {
     inset-inline-end: 13px;
@@ -281,9 +280,6 @@
     border-radius: 50%;
     background: var(--setup-ink);
     translate: 11px 0;
-  }
-  .offline .toggle {
-    color: light-dark(#be2424, #ff8282);
   }
   .offline .toggle::after {
     translate: 0;
@@ -332,7 +328,7 @@
       display: block;
     }
   }
-  .locations:not(.receiving, .compact) {
+  .locations:not(.compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
   .offline .destination .symbol {
@@ -373,9 +369,6 @@
       transparent
     );
   }
-  .locations.receiving {
-    grid-template-columns: var(--receiver-columns);
-  }
   .location {
     min-width: 0;
     display: grid;
@@ -403,22 +396,36 @@
     place-items: center;
     color: light-dark(var(--foreground), var(--primary));
   }
+  .targeted .cloud :global(.marks) {
+    filter: grayscale(1);
+  }
+  .targeted .location {
+    --node-ink: var(--muted-foreground);
+  }
+  .targeted .location[aria-current='step'] {
+    --node-ink: var(--foreground);
+  }
+  .targeted .location-label {
+    font-weight: 400;
+  }
+  .targeted .location[aria-current='step'] .location-label {
+    font-weight: 600;
+  }
+  .targeted .location-label,
+  .targeted .symbol,
+  .targeted .additional,
+  .targeted .continuation,
+  .targeted .cloud :global(.art) {
+    color: var(--node-ink);
+  }
   .source {
     grid-column: 1;
   }
   .cloud {
     grid-column: 2;
   }
-  .destination,
-  .receiving .cloud {
+  .destination {
     grid-column: 3;
-  }
-  .receiving .cloud .location-label {
-    justify-self: end;
-    text-align: end;
-  }
-  .receiving .location-label {
-    max-width: min(26vw, 9.5rem);
   }
   .source .location-label {
     justify-self: start;
@@ -433,9 +440,6 @@
   }
   .destination .symbol {
     justify-items: end;
-  }
-  .receiving .source .symbol {
-    justify-items: center;
   }
   .additional {
     color: var(--setup-dim);
@@ -471,10 +475,6 @@
     margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
     grid-column: 2 / span 2;
   }
-  .receiving .connector:nth-child(2) {
-    grid-column: 2;
-    margin-inline: 4px;
-  }
   .compact .connector::before,
   .compact .connector::after {
     content: '';
@@ -501,20 +501,15 @@
         )
         center / 100% 7px no-repeat;
   }
-  .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
+  .locations:not(.compact) .connector:nth-child(2) {
     margin-inline: calc(var(--device-width) + var(--connector-inset)) var(--cloud-gap);
   }
-  .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
-  }
-  .locations.receiving .connector:nth-child(2) {
-    margin-inline: 14px;
-  }
   .locations:not(.compact) .connector:nth-child(4) {
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
   @media (width < 40rem) {
-    .locations:not(.compact, .receiving) {
+    .locations:not(.compact) {
       --connector-inset: clamp(3px, 5vw - 13px, 7px);
     }
     .welcome-locations .location-label {
@@ -533,7 +528,7 @@
     }
   }
   @media (max-width: 380px) {
-    .locations:not(.receiving) .connector :global(svg) {
+    .locations .connector :global(svg) {
       width: 14px;
     }
   }
