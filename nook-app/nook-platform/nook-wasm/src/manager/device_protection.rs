@@ -612,7 +612,9 @@ impl NookVaultManager {
         device_mode: nook_core::DeviceMode,
     ) -> nook_core::PasskeyDeviceProtectionMode {
         match device_mode {
-            DeviceMode::Standard | DeviceMode::AntiHacker => PasskeyDeviceProtectionMode::AntiHacker,
+            DeviceMode::Standard | DeviceMode::AntiHacker => {
+                PasskeyDeviceProtectionMode::AntiHacker
+            }
         }
     }
 }
