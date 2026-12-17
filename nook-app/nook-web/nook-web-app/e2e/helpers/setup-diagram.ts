@@ -39,9 +39,17 @@ export async function checkRussianDiagram(diagram: Locator) {
   const disclosure = diagram.getByTestId('welcome-how-it-works')
   await expect(disclosure).toHaveText(ruLocale.first_run.how_it_works)
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-  await disclosure.press('Enter')
-  await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
-  const guide = ruLocale.first_run.guide
+  await checkDiagramCaptions(diagram, ruLocale.first_run.guide)
+}
+
+export async function checkDiagramCaptions(
+  diagram: Locator,
+  guide: typeof enLocale.first_run.guide,
+) {
+  const connectors = diagram.locator('.connector')
+  await expect(connectors).toHaveCount(2)
+  await expect(connectors.first()).toBeVisible()
+  await expect(connectors.last()).toBeVisible()
   for (const caption of [
     guide.my_device,
     guide.my_own_cloud,
