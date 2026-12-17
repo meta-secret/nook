@@ -185,10 +185,10 @@ install it, then choose where the keyring is kept. -->
       </div>
       <div class="mt-5 grid w-full">
         <Button
-          variant="plain"
+          variant="setup"
           id="setup-start-cloud"
           data-testid="setup-start-cloud"
-          class="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          class="setup-primary-lead flex w-full items-center justify-center gap-2.5 disabled:opacity-50"
           aria-describedby="setup-cloud-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.Discover)}

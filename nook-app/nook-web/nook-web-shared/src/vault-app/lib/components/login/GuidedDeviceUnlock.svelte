@@ -118,6 +118,7 @@
     {:else}
       <Button
         variant="setup"
+        class="setup-primary-lead"
         id="setup-unlock-device"
         data-testid="setup-unlock-device"
         disabled={busy || isInitializing}
@@ -133,7 +134,7 @@
             aria-hidden="true"
           />
         {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
-          <Fingerprint size={21} aria-hidden="true" />
+          <Fingerprint size={22} aria-hidden="true" />
         {/if}
         {vault.t(busy ? I18N_KEYS.LoginUnlocking : I18N_KEYS.LoginUnlockBtn)}
       </Button>
@@ -215,25 +216,5 @@
   .failure {
     color: var(--destructive);
     overflow-wrap: anywhere;
-  }
-  .locked .controls > :global(button.device-setup-primary) {
-    background: var(--foreground);
-    color: var(--background);
-    border: 0;
-    outline: none;
-    box-shadow: none;
-  }
-  .locked .controls > :global(button.device-setup-primary:enabled:hover:not(:focus-visible)) {
-    background: color-mix(in srgb, var(--foreground) 92%, var(--background));
-  }
-  .locked .controls > :global(button.device-setup-primary:focus-visible) {
-    outline: 2px solid var(--foreground);
-    outline-offset: 3px;
-  }
-  @media (forced-colors: active) {
-    .locked .controls > :global(button.device-setup-primary:focus-visible) {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
-    }
   }
 </style>

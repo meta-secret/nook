@@ -95,8 +95,8 @@
       </p>
     {/if}
     <Button
-      variant="plain"
-      class="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      variant="setup"
+      class="setup-primary-lead flex w-full items-center justify-center gap-2.5 disabled:opacity-50"
       id="device-protection-setup-btn"
       data-testid="device-protection-setup-btn"
       aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint'}
@@ -105,7 +105,7 @@
         if (!disabled) onCreate()
       }}
     >
-      <Fingerprint size={20} aria-hidden="true" />
+      <Fingerprint size={22} aria-hidden="true" />
       {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
     </Button>
     <div class="mt-2 flex items-center" data-testid="welcome-action-bar">
