@@ -180,6 +180,20 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
 
+### Setup after welcome
+
+- On phones, reuse the compact Nook header with the **More options**
+  ellipsis and footer links in its menu. Omit the separate footer.
+  Keep **Back** and progress compact at the top wherever they apply.
+- Where the device diagram helps explain a step, use the full content
+  width. Leave the welcome benefits on the initial screen.
+- Group short questions with their choices near the bottom safe area,
+  especially for storage and extension setup. Let long forms and short
+  screens scroll naturally so the last action clears the safe area.
+- Present choices as separate flat cards with mint icons. Omit **or**
+  dividers, table lines and dashed boxes. On desktop, use the available
+  width while keeping each question close to its choices.
+
 1. **Set up my device.** After device protection succeeds, the progress
    indicator moves from **Protect device** to **Choose storage**.
    The device key is ready. No vault or keyring has
@@ -204,7 +218,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
      to inspect its vaults. **Use this keyring** adopts a
      matching keyring and its grants. **Request to join** asks a member
      for access when approval is needed. Neither action creates a vault.
-   - **Create new keyring** stays available below **or** while a request
+   - **Create new keyring** stays available as a separate action while a request
      is pending. Name the first vault (default **citadel**) and choose
      **Create vault & sync**. Confirm the passkey when
      prompted to protect the separate keyring. **Back** from the name
