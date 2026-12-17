@@ -76,7 +76,8 @@ test.describe('vault connect flow', () => {
     await expect(guide.getByRole('heading', { level: 1 })).toHaveText(
       enLocale.first_run.guide.local_access,
     )
-    await expect(guide.getByTestId('setup-local-back')).toBeVisible()
+    const back = guide.getByTestId('setup-local-back')
+    await expect(back).toBeVisible()
     const progress = guide.getByTestId('local-setup-progress')
     const heading = storage.getByRole('heading', {
       name: enLocale.first_run.storage_title,
@@ -87,16 +88,22 @@ test.describe('vault connect flow', () => {
     await expect(
       storage.getByText(enLocale.first_run.or, { exact: true }),
     ).toHaveCount(0)
-    const [architecture, steps, title, first, last] = await Promise.all([
-      setupBounds(diagram),
-      setupBounds(progress),
-      setupBounds(heading),
-      setupBounds(cloud),
-      setupBounds(local),
-    ])
+    const [architecture, navigation, steps, title, first, last] =
+      await Promise.all([
+        setupBounds(diagram),
+        setupBounds(back),
+        setupBounds(progress),
+        setupBounds(heading),
+        setupBounds(cloud),
+        setupBounds(local),
+      ])
     expect(architecture.width).toBeGreaterThanOrEqual(first.width - 1)
     expect(architecture.bottom).toBeLessThanOrEqual(steps.top)
+    const backCenter = (navigation.top + navigation.bottom) / 2
+    expect(backCenter).toBeGreaterThan(steps.top)
+    expect(backCenter).toBeLessThan(steps.bottom)
     expect(steps.bottom).toBeLessThanOrEqual(title.top)
+    expect(title.top - steps.bottom).toBeLessThan(48)
     expect(first.top - title.bottom).toBeLessThan(48)
     expect(last.top).toBeGreaterThan(first.bottom)
     expect(first.width).toBeCloseTo(last.width, 0)
