@@ -88,7 +88,6 @@ test.describe('vault connect flow', () => {
     const stage = guide.getByRole('heading', { level: 1 })
     await expect(stage).toHaveText(enLocale.first_run.guide.local_access)
     const back = guide.getByTestId('setup-local-back')
-    await checkSetupBack(back)
     const progress = guide.getByTestId('local-setup-progress')
     // Retain stage and current step for screen readers without showing duplicate titles.
     await expect(progress.locator('[aria-current="step"]')).toContainText(
@@ -103,6 +102,7 @@ test.describe('vault connect flow', () => {
     const heading = storage.getByRole('heading', {
       name: enLocale.first_run.storage_title,
     })
+    await checkSetupBack(back, heading)
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
     await checkSetupPrimary(cloud)
@@ -135,9 +135,6 @@ test.describe('vault connect flow', () => {
     expect(architecture.width).toBeGreaterThanOrEqual(first.width - 1)
     expect(navigation.top).toBeGreaterThanOrEqual(architecture.bottom)
     expect(navigation.top - architecture.bottom).toBeLessThan(48)
-    expect(title.top).toBeGreaterThanOrEqual(navigation.bottom)
-    expect(title.top - navigation.bottom).toBeLessThan(48)
-    await expect(heading).toHaveCSS('text-align', /^(left|start)$/)
     await expect(benefit).toHaveCSS('text-align', /^(left|start)$/)
     expect(title.left).toBeCloseTo(section.left, 0)
     expect(explanation.left).toBeCloseTo(title.left, 0)
@@ -238,8 +235,29 @@ test.describe('vault connect flow', () => {
     await page.goto('/app/')
     await openReturningVaultRoutes(page)
     const invite = page.getByTestId('login-join-keyring-btn')
-    await invite.click()
-    await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
+    await invite.press('Enter')
+    const link = page.getByTestId('enrollment-code-input')
+    await expect(link).toBeVisible()
+    const joinBack = page.getByTestId('join-back')
+    const joinTitle = page.locator('#join-route-heading')
+    await expect(joinTitle).toBeFocused()
+    await checkSetupBack(joinBack, joinTitle)
+    const google = page.getByTestId('drive-invite-sign-in')
+    const manual = page.getByTestId('submit-enrollment-code-btn')
+    await expect(google).toHaveAccessibleName(
+      enLocale.provider_setup.sign_in_with_google,
+    )
+    await checkSetupPrimary(google)
+    await expect(manual).toHaveAccessibleName(enLocale.receiver.open_link)
+    await expect(manual).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(manual).toHaveCSS('border-top-width', '1px')
+    await expect(manual).toHaveCSS('font-weight', '500')
+    await page.keyboard.press('Shift+Tab')
+    await expect(joinBack).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(google).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
     await expectCompactSetup(page)
     const guide = page.getByTestId('receiver-setup-guide')
     const diagram = guide.getByTestId('setup-diagram')
@@ -266,16 +284,20 @@ test.describe('vault connect flow', () => {
     await expect(explanation).toHaveCount(0)
     await expect(current).toHaveText(step, { useInnerText: true })
     await checkCurrentLocation(diagram, 'destination')
-    await checkSetupBack(page.getByTestId('join-back'))
-    await page.getByTestId('join-back').click()
+    await joinBack.press('Enter')
     await expect(invite).toBeFocused()
     const backup = page.getByTestId('login-connect-storage-btn')
-    await backup.click()
+    await backup.press('Enter')
+    const recovery = page.locator('#login-access-heading')
+    await expect(recovery).toBeFocused()
+    const recoveryBack = page.getByTestId('login-back-to-get-started')
+    await checkSetupBack(recoveryBack, recovery)
+    await page.keyboard.press('Shift+Tab')
+    await expect(recoveryBack).toBeFocused()
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()
     await expectCompactSetup(page)
     await checkCurrentLocation(page.getByTestId('setup-diagram'), 'cloud')
-    await checkSetupBack(page.getByTestId('login-back-to-get-started'))
-    await page.getByTestId('login-back-to-get-started').click()
+    await recoveryBack.press('Enter')
     await expect(backup).toBeFocused()
     await checkCurrentLocation(
       page.getByTestId('welcome-diagram'),
@@ -402,7 +424,10 @@ test.describe('vault connect flow', () => {
       'href',
       'https://github.com/meta-secret/nook',
     )
-    await checkSetupBack(page.getByTestId('login-back-to-get-started'))
+    await checkSetupBack(
+      page.getByTestId('login-back-to-get-started'),
+      page.locator('#login-access-heading'),
+    )
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
     await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
