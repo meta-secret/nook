@@ -179,7 +179,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **Create my vault** is the solid primary button with a fingerprint icon.
   Keep its label on one line without a subtitle. In the initial state, use
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
-  Activating the button starts passkey registration directly. Keep the
+  On an unprotected device, activation starts passkey registration. Keep the
   button 56 CSS pixels tall.
 - Place a transparent horizontal action bar 10–12 CSS pixels below the
   primary button. Give each action an independent hit area at least 48 CSS
@@ -214,11 +214,21 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- Keep any selected provider or cloud context. If device protection is
-  ready for a provisional keyring, resume at **Vault sync**.
+- Keep any selected provider or cloud context. When a protected device
+  has a provisional keyring and no vault, **Back** from the first setup
+  step returns to welcome with protection intact. Skip the protection
+  review. Keep the same **Create my vault** button and the inline
+  **Already have Nook?** choices. Omit enrollment hints and the
+  **More options** setup action. **Create my vault** resumes **Vault sync**
+  without registering a passkey, authenticating or creating a vault.
 
 ### Setup after welcome
 
+- **Back** from local naming or cloud selection returns to **Vault sync**.
+  **Back** from **Vault sync** returns to extension setup if it came first.
+  Keep the **Keyrings** exit for established keyrings. From the ready
+  screen, **Back** opens the editable name review. **Back** from that
+  review returns to **Keyrings**.
 - On phones, reuse the compact Nook header with the **More options**
   ellipsis and footer links in its menu. Omit the separate footer.
 - Keep the full-width device diagram and stage title at the top.
