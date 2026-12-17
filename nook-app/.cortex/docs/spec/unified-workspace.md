@@ -176,7 +176,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   on the first line below it. On the next line, show
   “Use a passkey with your fingerprint, face, or device PIN.” Keep this
   guidance above the actions.
-- **Create my vault** is the solid primary button with a fingerprint icon.
+- **Create my vault** is the solid primary button. Show the fingerprint
+  icon only on an unprotected device.
   Keep its label on one line without a subtitle. In the initial state, use
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   On an unprotected device, activation starts passkey registration. Keep the
@@ -215,11 +216,12 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
 - Keep any selected provider or cloud context. When a protected device
-  has a provisional keyring and no vault, **Back** from the first setup
-  step returns to welcome with protection intact. Skip the protection
-  review. Keep the same **Create my vault** button and the inline
+  has a provisional keyring and no vault, resume at extension setup if
+  offered, otherwise at **Vault sync**. **Back** from that first step
+  returns to welcome with protection intact. Skip the protection review.
+  Show **Create my vault** with a plus icon and keep the inline
   **Already have Nook?** choices. Omit enrollment hints and the
-  **More options** setup action. **Create my vault** resumes **Vault sync**
+  **More options** setup action. **Create my vault** resumes setup
   without registering a passkey, authenticating or creating a vault.
 
 ### Setup after welcome
