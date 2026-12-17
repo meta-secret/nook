@@ -289,20 +289,33 @@ test.describe('passkey device-key protection', () => {
     await expect(page.getByTestId('device-protection-label-input')).toHaveCount(
       0,
     )
-    await expect(create).toHaveAttribute(
-      'aria-describedby',
-      'passwordless-login-hint',
-    )
+    await expect(create).toHaveCount(0)
+    const panel = page.getByTestId('device-protection-options')
+    await expect(
+      panel.getByRole('heading', {
+        level: 2,
+        name: enLocale.first_run.set_up_new_vault,
+      }),
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(
+      panel.getByTestId('device-protection-options-back'),
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(existing).toBeVisible()
     await expect(existing).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(pin).toBeFocused()
     await expect(page.getByTestId('mode-group-device')).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    await page.getByTestId('device-protection-options-back').press('Enter')
     await expect(page.getByTestId('mode-group-device')).toBeHidden()
     await expect(options).toBeFocused()
     await expect(existing).toBeHidden()
     await expect(create).toBeEnabled()
+    await expect(create).toHaveAttribute(
+      'aria-describedby',
+      'passwordless-login-hint',
+    )
     await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
     expect(
       await page.evaluate(() => localStorage.getItem('nook_e2e_passkey_label')),
@@ -840,7 +853,7 @@ test.describe('passkey device-key protection', () => {
     await expect(
       page.getByTestId('device-protection-settings-toggle'),
     ).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    await page.getByTestId('device-protection-options-back').press('Enter')
     await expect(options).toBeFocused()
     await expect(existing).toBeVisible()
     await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))

@@ -140,7 +140,7 @@ export async function checkWelcomeTiles(
   await expect(tiles).toHaveCSS('border-width', '0px')
   const tile = async (name: string) => {
     const button = tiles.getByRole('button', { name, exact: true })
-    await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
+    await expect(button).not.toHaveAttribute('aria-haspopup', 'dialog')
     await expect(button).toHaveCSS('border-width', '0px')
     await expect(button.locator('svg')).toHaveCount(1)
     await expect(button.getByText(name, { exact: true })).toBeVisible()

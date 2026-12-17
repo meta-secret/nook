@@ -202,35 +202,34 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   await openReturningVaultRoutes(page)
 })
 
-const viewportBounds = (dialog: Locator) =>
-  dialog.evaluate((node) => {
-    const { bottom, left, right, top } = node.getBoundingClientRect()
-    return { bottom, left, right, top }
+async function checkWelcomePanel(panel: Locator, name: string) {
+  await expect(panel).toHaveRole('region')
+  await expect(panel).toHaveAccessibleName(name)
+  const heading = panel.getByRole('heading', { name, level: 2 })
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveAttribute('tabindex', '-1')
+  await expect(panel.page().getByRole('dialog')).toHaveCount(0)
+  await expect(
+    panel
+      .page()
+      .getByTestId(
+        /^(welcome-existing-routes|device-protection-options)-(backdrop|close)$/,
+      ),
+  ).toHaveCount(0)
+  await expect(
+    panel.page().getByTestId('device-protection-setup-btn'),
+  ).toHaveCount(0)
+  await expect(panel.page().getByTestId('welcome-tiles')).toHaveCount(0)
+  const back = panel.getByRole('button', {
+    name: enLocale.common.back,
+    exact: true,
   })
-
-async function checkPhoneSheet(dialog: Locator, name: string) {
-  await expect(dialog).toHaveRole('dialog')
-  await expect(dialog).toHaveAccessibleName(name)
-  await expect(dialog.getByRole('heading', { name })).toBeVisible()
-  await expect(dialog).toHaveCSS('border-top-left-radius', '10px')
-  await expect(dialog).toHaveCSS('border-top-right-radius', '10px')
-  await expect(dialog).not.toHaveCSS('box-shadow', 'none')
-  await expect(dialog).toHaveCSS('overflow-y', 'auto')
-  const id = await dialog.evaluate((element) => element.id)
-  const backdrop = dialog.page().getByTestId(id + '-backdrop')
-  await expect(backdrop).toBeVisible()
-  await expect(backdrop).toHaveCSS('backdrop-filter', /blur\(/)
-  await expect(backdrop).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  const close = dialog.getByTestId(id + '-close')
-  await expect(close).toHaveAccessibleName(enLocale.login.new_vault.close)
-  await expect(close).toBeInViewport({ ratio: 1 })
-  await expect(close.locator('svg')).toBeVisible()
-  await expect(dialog.getByRole('button').last()).toBeInViewport({ ratio: 1 })
-  await expect.poll(async () => (await viewportBounds(dialog)).bottom).toBe(956)
-  const box = await viewportBounds(dialog)
-  expect(box.left).toBe(0)
-  expect(box.right).toBe(440)
-  expect(box.top).toBeGreaterThan(0)
+  await expect(back.locator('svg')).toBeVisible()
+  expect((await bounds(back)).right).toBeLessThanOrEqual(
+    (await bounds(heading)).left,
+  )
+  await expect(panel.getByRole('button')).toHaveCount(3)
+  return back
 }
 
 async function checkKeyboardFocus(button: Locator) {
@@ -269,7 +268,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
   const launchers = welcome.getByTestId('welcome-tiles')
-  const routes = page.getByTestId('welcome-existing-routes')
+  const routes = welcome
+    .getByTestId('setup-actions')
+    .getByTestId('welcome-existing-routes')
   const returning = welcome.getByTestId('welcome-returning')
   const pin = page.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
@@ -354,11 +355,14 @@ test('shows the interactive phone diagram above the title and stacked actions', 
 
   await expect(pin).toBeHidden()
   await toggle.press('Enter')
-  const panel = page.getByTestId('device-protection-options')
-  await checkPhoneSheet(panel, enLocale.first_run.set_up_new_vault)
+  const panel = actions.getByTestId('device-protection-options')
+  const setupBack = await checkWelcomePanel(
+    panel,
+    enLocale.first_run.set_up_new_vault,
+  )
   await expect(pin).toBeVisible()
-  expect(await bounds(launchers)).toEqual(frame)
-  expect(await bounds(create)).toEqual(primary)
+  await expect(diagram).toBeVisible()
+  await expect(title).toBeVisible()
   const saved = panel.getByTestId('device-protection-use-existing-choice')
   await expect(saved).toHaveAccessibleName(
     enLocale.device_protection.existing_passkey_alternative_action,
@@ -370,8 +374,12 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
   ).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(setupBack).toBeFocused()
+  await page.keyboard.press('Tab')
   await checkKeyboardFocus(saved)
-  await page.keyboard.press('Escape')
+  await expect(pin).toBeInViewport({ ratio: 1 })
+  await setupBack.press('Enter')
   await expect(panel).toBeHidden()
   await expect(toggle).toBeFocused()
 
@@ -383,24 +391,32 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const header = page.locator('.app-header:visible')
   const headerTop = (await bounds(header)).top
   await returning.press('Space')
-  await checkPhoneSheet(routes, enLocale.first_run.open_your_vault)
-  expect(await bounds(launchers)).toEqual(frame)
-  expect(await bounds(create)).toEqual(primary)
+  const routesBack = await checkWelcomePanel(
+    routes,
+    enLocale.first_run.open_your_vault,
+  )
+  await expect(diagram).toBeVisible()
+  await expect(title).toBeVisible()
   const invite = routes.getByTestId('login-join-keyring-btn')
   const recover = routes.getByTestId('login-connect-storage-btn')
   await checkCards(invite, recover, [
     enLocale.first_run.invitation_hint,
     enLocale.first_run.backup_hint,
   ])
-  const close = routes.getByTestId('welcome-existing-routes-close')
+  await page.keyboard.press('Tab')
+  await expect(routesBack).toBeFocused()
+  await page.keyboard.press('Tab')
   await checkKeyboardFocus(invite)
-  for (const target of [recover, close, invite]) {
-    await page.keyboard.press('Tab')
-    await expect(target).toBeFocused()
-  }
+  await page.keyboard.press('Tab')
+  await checkKeyboardFocus(recover)
+  await expect(recover).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Shift+Tab')
-  await expect(close).toBeFocused()
-  await close.press('Enter')
+  await page.keyboard.press('Shift+Tab')
+  await expect(routesBack).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(cloud).toBeFocused()
+  await page.keyboard.press('Tab')
+  await routesBack.press('Enter')
   await expect(routes).toBeHidden()
   await expect(returning).toBeFocused()
   await page.keyboard.press('Tab')
@@ -421,27 +437,15 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await returning.click()
-  await expect(routes).toBeVisible()
-  await expect(invite).toBeFocused()
-  await expect(invite).toHaveCSS('outline-style', 'none')
-  await close.click()
-  await expect(returning).toBeFocused()
-  for (const [launcher, dialog] of [
-    [returning, routes],
-    [toggle, panel],
+  for (const [launcher, panelLocator, name] of [
+    [returning, routes, enLocale.first_run.open_your_vault],
+    [toggle, panel, enLocale.first_run.set_up_new_vault],
   ] as const) {
     await launcher.press('Enter')
-    await expect(dialog).toBeVisible()
-    await expect(dialog).toHaveCSS('transition-duration', '0s')
-    await expect(async () => {
-      const box = await viewportBounds(dialog)
-      expect((box.left + box.right) / 2).toBeCloseTo(640, 0)
-      expect((box.top + box.bottom) / 2).toBeCloseTo(400, 0)
-      expect(box.right - box.left).toBeLessThanOrEqual(416)
-    }).toPass({ timeout: UI_TIMEOUT_MS })
-    await page.keyboard.press('Escape')
+    const back = await checkWelcomePanel(panelLocator, name)
+    await checkPasswordlessHeading(welcome, enLocale.first_run)
+    await expect(cloud).toBeVisible()
+    await back.click()
     await expect(launcher).toBeFocused()
   }
   await checkPasswordlessHeading(welcome, enLocale.first_run)
