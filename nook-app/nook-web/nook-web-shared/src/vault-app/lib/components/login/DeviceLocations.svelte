@@ -514,7 +514,7 @@
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
   @media (width < 40rem) {
-    .welcome-locations {
+    .locations:not(.compact, .receiving) {
       --connector-inset: clamp(3px, 5vw - 13px, 7px);
     }
     .welcome-locations .location-label {

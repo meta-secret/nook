@@ -386,8 +386,7 @@ main .markdown-body a {
   text-decoration: underline;
 }
 
-/* The mounted phone welcome shares remaining height with its hero. Keep
-   the document scrollable when options or translated copy need more room. */
+/* Setup pages can grow beyond the phone viewport without a nested scroll area. */
 .nk-stage.phone-welcome:not([hidden]) {
   --app-header-height: calc(3.25rem + 1px + env(safe-area-inset-top));
   display: flex;
@@ -404,13 +403,13 @@ main .markdown-body a {
   height: 2rem;
 }
 
-.nk-stage.phone-welcome > .app-shell-content:has(.welcome) {
+.nk-stage.phone-welcome > .app-shell-content:has(.welcome, .setup-page) {
   width: 100%;
   padding-block: 0;
 }
 
-.phone-welcome .app-shell-content:has(.welcome),
-.phone-welcome .app-shell-content div:has(.welcome) {
+.phone-welcome .app-shell-content:has(.welcome, .setup-page),
+.phone-welcome .app-shell-content :is(div, section):has(.welcome, .setup-page) {
   display: flex;
   flex-direction: column;
   flex: 1 0 auto;
@@ -418,10 +417,41 @@ main .markdown-body a {
   margin-block: 0;
 }
 
-.phone-welcome .quiet-vault-status:not(:has(.nk-banner:not([inert]))),
+.phone-welcome .quiet-vault-status:not(:has(.nk-banner:not([inert]), > div > :first-child button)),
 .phone-welcome .quiet-vault-status .nk-banner[inert],
-.phone-welcome .quiet-vault-status > div > :first-child {
+.phone-welcome .quiet-vault-status > div > :first-child:not(:has(button)) {
   display: none;
+}
+
+.phone-welcome .setup-page {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: min(100%, 26rem);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 1.5rem;
+  scroll-margin-top: var(--app-header-height);
+}
+
+.phone-welcome .setup-name > section {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding-block: 0.75rem 0;
+}
+
+.phone-welcome .setup-name > section > :first-child {
+  margin-bottom: auto;
+}
+
+.phone-welcome .quiet-vault-status > div > :first-child button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+.phone-welcome .setup-page :is(button, input, textarea, select, [tabindex]) {
+  scroll-margin-block: calc(var(--app-header-height) + 0.5rem) 1rem;
 }
 
 .phone-welcome .app-header-tools .utility-row {

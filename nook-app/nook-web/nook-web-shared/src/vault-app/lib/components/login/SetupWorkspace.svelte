@@ -4,6 +4,7 @@
   import { Check } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
+  import { WelcomeHeader } from '../app/welcome-header.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
@@ -37,13 +38,15 @@
     children?: Snippet
     footer?: Snippet
   } = $props()
+  const header = WelcomeHeader.current()
   const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
   const axis = $derived(receiving ? (step === 4 ? 1 : 3) : step)
 </script>
 
 <div
-  class="guide device-setup-layout"
+  class="guide setup-page device-setup-layout"
+  {@attach header?.attach}
   class:receiving
   class:complete
   class:local-ready={localReady}
@@ -52,7 +55,14 @@
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
-  <DeviceSetupArchitecture {connected} {vault} {receiving} {fromInvite} {utilities} />
+  <DeviceSetupArchitecture
+    {connected}
+    {vault}
+    {receiving}
+    {fromInvite}
+    stageTitle={labels[step - first] ?? vault.t(I18N_KEYS.FirstRunGuideProgress)}
+    {...header?.compact ? {} : { utilities }}
+  />
   <svelte:element
     this={navigation ? 'nav' : 'div'}
     class="setup-panel"
@@ -391,6 +401,43 @@
       flex-direction: column;
       align-items: stretch;
       padding-block: 16px 4px;
+    }
+  }
+  @media (width < 40rem) {
+    .guide {
+      --setup-emphasis: var(--success);
+      display: flex;
+      flex-direction: column;
+      width: min(100%, 26rem);
+    }
+    .guide :global(.locations) {
+      margin-top: 0.75rem;
+      padding-bottom: 0.5rem;
+    }
+    .guide .step-navigation {
+      margin-block: 0.5rem 0;
+    }
+    .guide .step-navigation :global(.setup-dock-back),
+    .guide .step-navigation :global(.setup-skip) {
+      border: 0;
+      padding-inline: 0.5rem;
+    }
+    .guide .actions {
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      flex: 1 0 auto;
+      margin-top: 0;
+      padding: 0.75rem 0 0;
+    }
+    .guide .actions.anchored::before {
+      display: none;
+    }
+    .actions > :global(:first-child:not(.local-progress-row, .local-progress)) {
+      margin-top: auto;
+    }
+    .actions > :global(:is(.local-progress-row, .local-progress):first-child) {
+      margin-bottom: auto;
     }
   }
 </style>
