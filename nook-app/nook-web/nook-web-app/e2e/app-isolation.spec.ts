@@ -7,7 +7,7 @@ import {
   checkCloudPreview,
   checkPasswordlessHeading,
   checkWelcomePrinciples,
-  checkWelcomeTiles,
+  checkWelcomeActionBar,
 } from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
@@ -219,7 +219,7 @@ async function checkWelcomePanel(panel: Locator, name: string) {
   await expect(
     panel.page().getByTestId('device-protection-setup-btn'),
   ).toHaveCount(0)
-  await expect(panel.page().getByTestId('welcome-tiles')).toHaveCount(0)
+  await expect(panel.page().getByTestId('welcome-action-bar')).toHaveCount(0)
   const back = panel.getByRole('button', {
     name: enLocale.common.back,
     exact: true,
@@ -254,7 +254,7 @@ async function checkCards(
   expect((await bounds(first)).bottom).toBeLessThan((await bounds(second)).top)
 }
 
-test('shows the interactive phone diagram above the title and stacked actions', async ({
+test('shows the phone diagram above the title, primary action and action bar', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
@@ -267,7 +267,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
-  const launchers = welcome.getByTestId('welcome-tiles')
+  const launchers = welcome.getByTestId('welcome-action-bar')
   const routes = welcome
     .getByTestId('setup-actions')
     .getByTestId('welcome-existing-routes')
@@ -326,9 +326,6 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(title).toHaveCSS('text-align', /^(left|start)$/)
   expect(captionBox.bottom).toBeLessThan(primary.top)
   expect(primary.bottom - primary.top).toBe(56)
-  const divider = await bounds(welcome.getByTestId('welcome-divider'))
-  expect(divider.top).toBeGreaterThanOrEqual(primary.bottom)
-  expect(divider.bottom).toBeLessThanOrEqual(frame.top)
   expect(frame.left).toBe(primary.left)
   expect(frame.right).toBe(primary.right)
   await expect(create).toHaveText(enLocale.first_run.create_my_vault)
@@ -346,7 +343,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(lines).toBe(1)
   await expect(create.locator('svg')).toHaveCount(1)
   await expect(create).toHaveCSS('border-radius', '0px')
-  await checkWelcomeTiles(welcome, enLocale.first_run)
+  await checkWelcomeActionBar(welcome, enLocale.first_run)
   await expect(page.getByTestId('site-footer')).toHaveCount(0)
   const bottomGap = 956 - frame.bottom
   expect(bottomGap).toBeGreaterThanOrEqual(0)
@@ -437,6 +434,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
+  await checkWelcomeActionBar(welcome, enLocale.first_run)
   for (const [launcher, panelLocator, name] of [
     [returning, routes, enLocale.first_run.open_your_vault],
     [toggle, panel, enLocale.first_run.set_up_new_vault],
