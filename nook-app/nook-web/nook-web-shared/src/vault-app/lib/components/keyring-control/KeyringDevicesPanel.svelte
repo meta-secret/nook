@@ -102,6 +102,7 @@ asking to open the open vault above the list.
         <Button
           type="button"
           size="sm"
+          class="size-11"
           variant="outline"
           disabled={isBusy}
           data-testid="keyring-sync-now-btn"

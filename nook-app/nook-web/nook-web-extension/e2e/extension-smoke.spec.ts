@@ -1,3 +1,4 @@
+import { expectCompactExtension } from './helpers/compact-extension'
 import type { ExtensionPairingReceipt } from './helpers/extension-approval'
 import { chromium, expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -129,6 +130,10 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     await expect(
       popupPage.getByTestId('device-protection-use-existing-choice'),
     ).toBeVisible()
+
+    await popupPage.locator('summary', { hasText: 'Options' }).click()
+    await expect(popupPage.getByTestId('device-mode-select')).toBeVisible()
+    await expectCompactExtension(popupPage)
 
     const openedConnectPage = context.waitForEvent('page', { timeout: 30_000 })
     // The requesting page names its own window; the reply names the tab.

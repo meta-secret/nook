@@ -64,13 +64,6 @@
   margin: 0;
 }
 
-.side-panel .side-panel-keytag-close {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-}
-
 .side-panel-keytag-copy {
   margin: 0;
   color: var(--muted-foreground);
@@ -93,7 +86,6 @@
 }
 
 .side-panel-field input {
-  min-height: 40px;
   border-color: var(--side-panel-control-border);
   border-radius: 0;
 }
@@ -323,9 +315,7 @@
 }
 
 .side-panel .side-panel-vault-make-default {
-  position: relative;
   flex: none;
-  min-height: 28px;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 0;
@@ -344,13 +334,6 @@
   ) {
   background: var(--accent);
   color: var(--foreground);
-}
-
-/* 28px row control keeps a 44px hit area. */
-.side-panel .side-panel-vault-make-default::after {
-  content: '';
-  position: absolute;
-  inset: -8px -4px;
 }
 
 /* The Nook Pilot's 2FA picker: This site's rows under a search field, with
