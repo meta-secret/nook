@@ -93,7 +93,7 @@ encrypted changes through storage the user chooses.
 - Only on the phone welcome screen, replace **How Nook works** with the
   localized caption directly below **Keys, not accounts**. Show it immediately.
   In English it reads “Nook works offline. For sync, you use your own cloud.”
-- On phones, keep the wide passkey split button within easy thumb reach.
+- On phones, keep the wide passkey button within easy thumb reach.
   Place legal links below the actions, clear of the bottom safe area. On
   short screens or when a panel expands, let the page scroll naturally
   so every control stays reachable.
