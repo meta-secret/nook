@@ -136,8 +136,10 @@ so users can switch back directly without a separate screen or Back button.
   during device protection or word PIN entry. Opening the screen or switching
   paths never starts a passkey prompt. Cancellation leaves the choices
   available without assuming a missing passkey or prompting again.
-- **New vault** explains “No password to remember. Use your fingerprint,
-  face, or device PIN instead.” Show one **Continue with passkey** button
+- On phones and desktops, **New vault** starts with a prominent localized
+  level-two heading, **Passwordless authentication**. Directly below it,
+  show “No password to remember. Use your fingerprint, face, or device PIN
+  instead.” Show one **Continue with passkey** button
   with a fingerprint icon. Activating it starts registration immediately.
 - The quieter **Other setup options** disclosure offers **Use existing passkey**,
   word PIN setup where supported and **Passkey settings**. Expand settings to
