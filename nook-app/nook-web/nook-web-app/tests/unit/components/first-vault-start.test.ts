@@ -33,7 +33,7 @@ function welcome(locale: typeof enLocale) {
 }
 
 test.each([enLocale, ruLocale])(
-  'offers direct passkey creation and keeps other options collapsed',
+  'offers direct passkey creation, recovery and word PIN with settings collapsed',
   async (locale) => {
     const create = vi.spyOn(
       DeviceProtectionActions.prototype,
@@ -67,11 +67,19 @@ test.each([enLocale, ruLocale])(
       name: locale.device_protection.options,
     })
     expect(settings.getAttribute('aria-expanded')).toBe('false')
-    const more = form.getByRole('button', {
-      name: locale.settings.more_options,
+    const returning = form.getByRole('button', {
+      name: locale.first_run.join_or_recover,
+      description: locale.first_run.second_device_prompt,
     })
-    expect(more.getAttribute('aria-expanded')).toBe('false')
-    expect(form.getAllByRole('button')).toEqual([register, settings, more])
+    const pin = form.getByRole('button', {
+      name: locale.device_protection.word_pin_choice,
+    })
+    expect(form.getAllByRole('button')).toEqual([
+      register,
+      settings,
+      returning,
+      pin,
+    ])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
@@ -259,7 +267,7 @@ test('a registration completed in another session cannot start setup', async () 
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('passkey settings and other routes alternate without losing the draft or enrolling', async () => {
+test('closing passkey settings preserves the draft and leaves other routes available', async () => {
   const create = vi.spyOn(
     DeviceProtectionActions.prototype,
     'setupDeviceProtection',
@@ -267,7 +275,6 @@ test('passkey settings and other routes alternate without losing the draft or en
   const { view } = welcome(enLocale)
   const options = view.getByTestId('device-protection-options-toggle')
   const panel = view.getByTestId('device-protection-options')
-  const more = view.getByTestId('welcome-more-options')
   expect(options.getAttribute('aria-controls')).toBe(panel.id)
   await fireEvent.click(options)
   expect(panel.hidden).toBe(false)
@@ -281,16 +288,16 @@ test('passkey settings and other routes alternate without losing the draft or en
   expect(settings.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.click(settings)
   expect(settings.getAttribute('aria-expanded')).toBe('true')
-  expect(more.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.input(view.getByTestId('device-protection-label-input'), {
     target: { value: 'Travel laptop' },
   })
-  await fireEvent.click(more)
+  await fireEvent.click(options)
   expect(options.getAttribute('aria-expanded')).toBe('false')
   expect(panel.hidden).toBe(true)
-  expect(more.getAttribute('aria-expanded')).toBe('true')
   const routes = within(view.getByTestId('device-protection-enrollment-form'))
-  expect(routes.getAllByRole('button')).toHaveLength(5)
+  expect(
+    routes.getByRole('button', { name: enLocale.first_run.join_or_recover }),
+  ).toBeTruthy()
   expect(
     routes.queryByRole('button', {
       name: enLocale.first_run.passkey_settings,
@@ -302,7 +309,6 @@ test('passkey settings and other routes alternate without losing the draft or en
     }),
   ).toBeTruthy()
   await fireEvent.click(options)
-  expect(more.getAttribute('aria-expanded')).toBe('false')
   expect(settings.getAttribute('aria-expanded')).toBe('true')
   expect(
     view.getByDisplayValue('Travel laptop').closest('[hidden]'),
@@ -358,9 +364,8 @@ test.each([enLocale, ruLocale])(
     expect(
       view.getByRole('button', { name: locale.first_run.passkey_settings }),
     ).toBeTruthy()
-    await fireEvent.click(view.getByTestId('welcome-more-options'))
     expect(
-      view.getByRole('button', { name: locale.first_run.already_use_nook }),
+      view.getByRole('button', { name: locale.first_run.join_or_recover }),
     ).toBeTruthy()
     expect(view.getByTestId('passkey-incomplete')).toBeTruthy()
     expect(create).toHaveBeenCalledOnce()
@@ -392,7 +397,6 @@ test('interrupted authentication restores focus to the existing passkey action i
 
 test('returning from recovery clears the incomplete registration notice', async () => {
   const { view, create, use } = await incompleteRegistration(enLocale)
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
   await fireEvent.click(view.getByTestId('welcome-returning'))
   await fireEvent.click(view.getByTestId('returning-back'))
   await waitFor(() =>
@@ -408,7 +412,6 @@ test('cancelling pending word generation restores focus to its choice', async ()
     .spyOn(DeviceProtectionActions.prototype, 'beginWordPin')
     .mockImplementation(() => new Promise<never>(() => {}))
   const { view, onCreate } = await incompleteRegistration(enLocale)
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
   expect(generate).not.toHaveBeenCalled()
   await fireEvent.click(view.getByTestId('device-protection-word-pin-choice'))
   expect(generate).toHaveBeenCalledOnce()
@@ -462,10 +465,9 @@ async function openReturning(locale: typeof enLocale) {
     onConnectStorage: vi.fn(),
   }
   const view = render(FirstVaultStart, props)
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
   const welcomeButton = () =>
     view.getByRole('button', {
-      name: locale.first_run.already_use_nook,
+      name: locale.first_run.join_or_recover,
       description: locale.first_run.second_device_prompt,
     })
   expect(
@@ -567,9 +569,8 @@ test('offers backup on returning when this client cannot redeem invitations', as
     onCreate: vi.fn(),
     onConnectStorage,
   })
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
   await fireEvent.click(
-    view.getByRole('button', { name: enLocale.first_run.already_use_nook }),
+    view.getByRole('button', { name: enLocale.first_run.join_or_recover }),
   )
   expect(view.queryAllByTestId('login-join-keyring-btn')).toHaveLength(0)
   await fireEvent.click(

@@ -27,7 +27,6 @@ import {
   assertAppLogsDoNotLeak,
   openLoginProviderSetup,
   openReturningVaultRoutes,
-  openWelcomeOptions,
   openOnboardDevicePanel,
   showIssuedEnrollmentLink,
   pickOnboardInviteAccount,
@@ -474,9 +473,8 @@ test.describe('vault architecture modes', () => {
     const hint = (copy: typeof en) =>
       [copy.no_password, copy.passkey_explanation].join(' ')
     await expect(primary).toHaveAccessibleDescription(hint(en))
-    await openWelcomeOptions(page)
     await expect(
-      start.getByRole('button', { name: en.already_use_nook }),
+      start.getByRole('button', { name: en.join_or_recover }),
     ).toHaveAccessibleDescription(en.second_device_prompt)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
@@ -488,9 +486,8 @@ test.describe('vault architecture modes', () => {
 
     await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    await openWelcomeOptions(page)
     const existing = start.getByTestId('welcome-returning')
-    await expect(existing).toHaveAccessibleName(ru.already_use_nook)
+    await expect(existing).toHaveAccessibleName(ru.join_or_recover)
     await expect(existing).toHaveAccessibleDescription(ru.second_device_prompt)
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
@@ -981,10 +978,12 @@ test.describe('vault architecture modes', () => {
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
-      const more = form.getByTestId('welcome-more-options')
+      const pin = form.getByTestId('device-protection-word-pin-choice')
       await expectButtonFits(create, copy.continue_with_passkey)
       await expectButtonFits(toggle, enLocale.device_protection.options, '')
-      await expectButtonFits(more, enLocale.settings.more_options)
+      await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
+      const returning = form.getByTestId('welcome-returning')
+      await expectButtonFits(returning, copy.join_or_recover)
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

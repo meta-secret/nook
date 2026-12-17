@@ -106,8 +106,6 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     const previous = page.getByTestId('welcome-returning')
-    await expect(previous).toBeHidden()
-    await page.getByTestId('welcome-more-options').press('Enter')
     await expect(previous).toBeVisible()
     await previous.focus()
     await previous.press('Enter')

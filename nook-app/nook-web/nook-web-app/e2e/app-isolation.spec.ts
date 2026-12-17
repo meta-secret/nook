@@ -61,7 +61,10 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
     await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
-    await expect(page.getByTestId('welcome-more-options')).toBeVisible()
+    await expect(page.getByTestId('welcome-returning')).toBeVisible()
+    await expect(
+      page.getByTestId('device-protection-word-pin-choice'),
+    ).toBeVisible()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
@@ -206,7 +209,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
-  const more = welcome.getByTestId('welcome-more-options')
+  const returning = welcome.getByTestId('welcome-returning')
+  const pin = welcome.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
   const device = diagram.getByRole('button', { name: guide.my_device })
   const cloud = diagram.getByRole('switch')
@@ -228,6 +232,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     primary,
     options,
     secondary,
+    wordPin,
   ] = await Promise.all([
     bounds(device),
     bounds(cloud),
@@ -236,7 +241,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     bounds(help),
     bounds(create),
     bounds(toggle),
-    bounds(more),
+    bounds(returning),
+    bounds(pin),
   ])
   for (const box of [heading, disclosure, secondary]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
@@ -252,17 +258,32 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(primary.right).toBeCloseTo(options.left, 0)
   expect(primary.top).toBeCloseTo(options.top, 0)
   expect(primary.bottom).toBeLessThan(secondary.top)
-  for (const button of [primary, options, secondary]) {
+  expect(secondary.bottom).toBeLessThanOrEqual(wordPin.top)
+  for (const button of [primary, options, secondary, wordPin]) {
     expect(button.bottom - button.top).toBeGreaterThanOrEqual(44)
   }
   expect(secondary.right - secondary.left).toBeGreaterThan(440 * 0.8)
-  expect(primary.left).toBeCloseTo(secondary.left, 0)
-  expect(options.right).toBeCloseTo(secondary.right, 0)
+  expect(secondary.left - primary.left).toBe(1)
+  expect(options.right - secondary.right).toBe(1)
+  expect(secondary.left).toBe(wordPin.left)
+  expect(secondary.right).toBe(wordPin.right)
   for (const id of ['about', 'privacy', 'terms', 'github']) {
     await expect(page.getByTestId('footer-' + id + '-link')).toBeInViewport({
       ratio: 1,
     })
   }
+
+  await toggle.press('Enter')
+  const panel = welcome.getByTestId('device-protection-options')
+  await expect(panel).toBeVisible()
+  const attached = await bounds(panel)
+  expect(attached.top).toBeCloseTo((await bounds(toggle)).bottom, 0)
+  expect(attached.left).toBeCloseTo(primary.left, 0)
+  expect(attached.right).toBeCloseTo(options.right, 0)
+  expect(attached.bottom).toBeLessThan((await bounds(returning)).top)
+  await toggle.press('Enter')
+  await expect(panel).toBeHidden()
+  await expect(toggle).toBeFocused()
 
   await checkSetupDiagram(diagram)
   await help.press('Enter')

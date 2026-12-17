@@ -271,10 +271,8 @@ test.describe('passkey device-key protection', () => {
     await openFirstRunProtection(page)
     const dock = page.getByTestId('device-protection-enrollment-form')
     const create = dock.getByTestId('device-protection-setup-btn')
-    const more = dock.getByTestId('welcome-more-options')
     const existing = dock.getByTestId('device-protection-use-existing-choice')
     const options = dock.getByTestId('device-protection-options-toggle')
-    await expect(more).toHaveAttribute('aria-expanded', 'false')
     await expect(existing).toBeHidden()
     await create.focus()
     await page.keyboard.press('Tab')
@@ -282,9 +280,6 @@ test.describe('passkey device-key protection', () => {
     await expect(options).toHaveAccessibleName(
       enLocale.device_protection.options,
     )
-    await page.keyboard.press('Tab')
-    await expect(more).toBeFocused()
-    await more.press('Enter')
     for (const control of [
       dock.getByTestId('welcome-returning'),
       dock.getByTestId('device-protection-word-pin-choice'),
@@ -294,13 +289,14 @@ test.describe('passkey device-key protection', () => {
     }
     await expect(existing).toBeHidden()
     await options.press('Enter')
-    await expect(more).toHaveAttribute('aria-expanded', 'false')
     const settings = dock.getByTestId('device-protection-settings-toggle')
     await expect(settings).toHaveAccessibleName(
       enLocale.first_run.passkey_settings,
     )
     await expect(existing).toBeVisible()
-    await existing.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(existing).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(settings).toBeFocused()
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
     await settings.press('Enter')
@@ -828,6 +824,16 @@ test.describe('passkey device-key protection', () => {
     await expect(retry).toBeFocused()
     await expect(page.locator('input[type="password"]')).toHaveCount(0)
     const existing = page.getByTestId('device-protection-use-existing-choice')
+    await expect(existing).toHaveCount(1)
+    await expect(existing).toBeVisible()
+    const options = page.getByTestId('device-protection-options-toggle')
+    await options.press('Enter')
+    await expect(existing).toHaveCount(1)
+    await expect(existing).toBeVisible()
+    await expect(
+      page.getByTestId('device-protection-settings-toggle'),
+    ).toBeVisible()
+    await options.press('Enter')
     await expect(existing).toBeVisible()
     await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
     await existing.click()
