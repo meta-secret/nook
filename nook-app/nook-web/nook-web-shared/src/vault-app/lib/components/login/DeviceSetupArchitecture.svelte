@@ -274,10 +274,10 @@
   .compact {
     position: relative;
     display: flex;
-    flex: 1 0 auto;
+    --dot-pitch: clamp(2.6px, 0.7vw, 3.08px);
+    flex: none;
     flex-direction: column;
-    justify-content: center;
-    padding-block: 0.5rem 1.25rem;
+    padding-bottom: 1.5rem;
   }
   .compact figcaption {
     width: 100%;
@@ -301,7 +301,8 @@
   .compact .architecture {
     display: block;
     order: -1;
-    margin-bottom: clamp(1rem, 3svh, 2rem);
+    width: min(100%, clamp(352px, 90vw, 360px));
+    margin: 0 auto 1.5rem;
   }
   .compact h1 {
     max-width: 12ch;

@@ -254,7 +254,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     bounds(fresh),
     bounds(returning),
   ])
-  for (const box of [heading, captionBox, primary, options]) {
+  const art = await bounds(diagram)
+  const gap = source.top - (await bounds(page.locator('.app-header:visible'))).bottom
+  expect(gap).toBeGreaterThanOrEqual(24)
+  expect(gap).toBeLessThanOrEqual(32)
+  expect(art.right - art.left).toBeGreaterThanOrEqual(350)
+  expect(art.right - art.left).toBeLessThanOrEqual(365)
+  for (const box of [art, heading, captionBox, primary, options]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
   expect(source.right).toBeLessThanOrEqual(sync.left)
@@ -343,6 +349,16 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(caption).toBeVisible()
   await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
+  expect((await bounds(diagram)).left).toBeGreaterThan(16)
+  for (const width of [320, 500, 639]) {
+    await page.setViewportSize({ width, height: 844 })
+    const links = diagram.locator('.connector')
+    await expect(links).toHaveCount(2)
+    for (const link of await links.all()) {
+      const { left, right } = await bounds(link)
+      expect(right - left).toBeGreaterThan(16)
+    }
+  }
 })
 
 test('groups phone onboarding settings in one dismissible menu', async ({

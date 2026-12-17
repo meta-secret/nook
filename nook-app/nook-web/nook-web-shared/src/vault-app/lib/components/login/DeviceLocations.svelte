@@ -299,9 +299,6 @@
     container: diagram / inline-size;
   }
   @container diagram (width < 22rem) {
-    .welcome-locations .connector {
-      --connector-inset: 6px;
-    }
     .location .location-label {
       font-size: 0.8125rem;
       padding-inline-end: 0;
@@ -497,6 +494,27 @@
   }
   .locations:not(.compact) .connector:nth-child(4) {
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
+  }
+  @media (width < 40rem) {
+    .welcome-locations {
+      --connector-inset: clamp(3px, 5vw - 13px, 7px);
+      --sync-source: calc(100% / 6 + var(--device-width) / 2);
+      --sync-target: calc(100% / 6 + var(--destination-width) / 2);
+    }
+    .welcome-locations .symbol {
+      justify-items: center;
+    }
+    .welcome-locations .location-label {
+      justify-self: center;
+      text-align: center;
+    }
+    /* Each link spans two columns, so the outer device axis is at 25%. */
+    .locations.welcome-locations:not(.compact) .connector:nth-child(2) {
+      margin-inline-start: calc(25% + var(--device-width) / 2 + var(--connector-inset));
+    }
+    .locations.welcome-locations:not(.compact) .connector:nth-child(4) {
+      margin-inline-end: calc(25% + var(--destination-width) / 2 + var(--connector-inset));
+    }
   }
   @media (max-width: 380px) {
     .locations:not(.receiving) .connector :global(svg) {

@@ -256,15 +256,6 @@
     min-height: 10rem;
   }
   @media (width < 40rem) {
-    /* Size the diagram independently of the selected panel. Expanded controls
-       and long translations grow the document below the selector. */
-    .welcome > :global(figure.compact) {
-      flex: 0 0 auto;
-      min-height: max(
-        0px,
-        calc(100svh - 27rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))
-      );
-    }
     .intent {
       width: min(100%, 26rem);
       margin-top: 0;
