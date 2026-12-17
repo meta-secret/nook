@@ -409,11 +409,13 @@ band, the scrolling page and the status line.
   async function navigateKeyring(next: WorkspaceSection): Promise<void> {
     openSection(next)
     await tick()
-    managementPage?.scrollIntoView({ block: 'start' })
+    const scrollOptions: ScrollIntoViewOptions = { block: 'start' }
+    managementPage?.scrollIntoView(scrollOptions)
     const destination = next === WorkspaceSection.Overview
       ? hubPage
       : managementPage?.querySelector<HTMLElement>('h1')
-    destination?.focus({ preventScroll: true })
+    const focusOptions: FocusOptions = { preventScroll: true }
+    destination?.focus(focusOptions)
   }
 
   async function syncAll(): Promise<void> {
