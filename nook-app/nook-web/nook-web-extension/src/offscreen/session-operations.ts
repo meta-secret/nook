@@ -324,7 +324,9 @@ export async function handleSessionMessage({
         const userHandle = PasskeyBrowserBytes.fromWire(payload.userHandle)
         const prfOutput = PasskeyBrowserBytes.fromWire(payload.prfOutput)
         try {
-          await activeManager.recover_device_protection_with_passkey_material(
+          // The picker supplies an existing credential to a fresh extension.
+          // Its local key must be independent of the device that registered it.
+          await activeManager.setup_invited_device_with_passkey_material(
             credentialId,
             userHandle,
             prfOutput,

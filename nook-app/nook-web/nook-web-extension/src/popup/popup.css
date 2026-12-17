@@ -595,40 +595,6 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-.field-label {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.mode-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
-  gap: 6px;
-}
-
-.mode-choice {
-  border-color: var(--border);
-  background: transparent;
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-
-.mode-choice:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
-  border-color: var(--muted-foreground);
-  background: transparent;
-  color: var(--foreground);
-}
-
-.mode-choice[aria-checked='true'],
-.mode-choice[aria-checked='true']:is(:hover, :focus-visible):not(
-    :disabled,
-    [aria-disabled='true']
-  ) {
-  border-color: var(--foreground);
-  background: var(--accent);
-  color: var(--foreground);
-}
-
 .field-hint {
   margin: 0;
   color: var(--muted-foreground);
@@ -698,30 +664,6 @@ button:disabled {
 .link-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
   background: transparent;
   text-decoration-color: var(--foreground);
-}
-
-.setup-options {
-  display: grid;
-  gap: 12px;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-
-.setup-options summary {
-  cursor: pointer;
-  min-height: 44px;
-  padding-block: 14px;
-  justify-self: center;
-}
-
-.setup-options[open] {
-  padding: 12px;
-  border: 1px solid var(--border);
-}
-
-.setup-options[open] summary {
-  justify-self: start;
-  margin-bottom: 4px;
 }
 
 .device-setup [aria-disabled='true'] {

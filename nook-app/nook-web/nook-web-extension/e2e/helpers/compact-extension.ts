@@ -1,6 +1,11 @@
 import { expect, type Page } from '@playwright/test'
 
 export async function expectCompactExtension(page: Page): Promise<void> {
+  await expect(page.getByTestId('device-mode-select')).toHaveCount(0)
+  await expect(page.getByTestId('device-protection-label-input')).toHaveCount(0)
+  await expect(
+    page.getByTestId('device-protection-setup-btn'),
+  ).toHaveAccessibleDescription(/clearing browser storage/i)
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 720 })
     await expectControlsToFit(page)
