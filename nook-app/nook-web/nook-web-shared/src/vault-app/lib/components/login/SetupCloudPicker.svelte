@@ -245,7 +245,7 @@
     min-width: 0;
     min-height: 6rem;
     padding: 0.875rem 0.5rem;
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius);
     background: var(--card);
     text-align: center;
     font-size: 0.9375rem;
@@ -268,7 +268,7 @@
     gap: 0.5rem;
     min-height: 3rem;
     padding: 0.75rem;
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius);
     background: var(--card);
     text-align: start;
     overflow-wrap: anywhere;

@@ -249,7 +249,7 @@ install it, then choose where the keyring is kept. -->
     width: 100%;
     min-height: 4rem;
     padding: 1rem;
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius);
     background: var(--recess);
     color: var(--foreground);
     text-align: start;

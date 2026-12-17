@@ -96,7 +96,7 @@
     {/if}
     <Button
       variant="plain"
-      class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+      class="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       id="device-protection-setup-btn"
       data-testid="device-protection-setup-btn"
       aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint'}

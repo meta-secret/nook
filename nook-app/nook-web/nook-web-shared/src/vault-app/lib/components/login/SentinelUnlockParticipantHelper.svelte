@@ -175,7 +175,7 @@
   <div class="space-y-3" data-testid="sentinel-unlock-participant-helper">
     <Button
       variant="plain"
-      class="flex w-full items-center justify-between gap-3 rounded-md px-1 py-1 text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex w-full items-center justify-between gap-3 rounded-[var(--button-radius-compact)] px-1 py-1 text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="sentinel-unlock-participant-toggle"
       aria-expanded={open}
       {disabled}
