@@ -52,10 +52,10 @@ A keyring kept on this browser asks next whether to create a first vault.
 </script>
 
 <section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+  class="mx-auto grid w-full max-w-md gap-5 pb-6 sm:py-10"
   data-testid="first-run-name-step"
 >
-  <div class="grid gap-4">
+  <div class="grid gap-3">
     <FirstRunBackLink
       {vault}
       testId="first-run-name-back"
@@ -65,9 +65,9 @@ A keyring kept on this browser asks next whether to create a first vault.
     <FirstRunMilestone label={where} />
   </div>
 
-  <div class="space-y-2 text-center">
+  <div class="space-y-2 text-start">
     <h1
-      class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
+      class="text-2xl leading-tight font-semibold tracking-[-0.02em] text-foreground"
     >
       {vault.t(I18N_KEYS.FirstRunNameTitle)}
     </h1>
@@ -100,7 +100,7 @@ A keyring kept on this browser asks next whether to create a first vault.
       id="first-vault-name"
       type="text"
       variant="compact"
-      class="h-11 placeholder:text-muted-foreground sm:h-10 sm:flex-1"
+      class="h-12 min-w-0 text-base placeholder:text-muted-foreground sm:flex-1"
       placeholder={vault.t(I18N_KEYS.FirstRunNamePlaceholder)}
       maxlength={64}
       autocomplete="off"
@@ -111,7 +111,7 @@ A keyring kept on this browser asks next whether to create a first vault.
     />
     <Button
       type="submit"
-      class="h-11 shrink-0 sm:h-10"
+      class="min-h-12 shrink-0 whitespace-normal"
       disabled={vault.isVerifying}
       data-testid="first-run-keyring-create-btn"
     >

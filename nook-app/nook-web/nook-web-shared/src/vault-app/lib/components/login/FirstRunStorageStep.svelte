@@ -7,6 +7,7 @@ install it, then choose where the keyring is kept. -->
     ArrowUpRight,
     ChevronRight,
     Cloud,
+    Clock,
     LogIn,
     Puzzle,
     Save,
@@ -26,7 +27,6 @@ install it, then choose where the keyring is kept. -->
   } from '$lib/app/extension-setup'
   import { followBrowserExtension } from '$lib/app/extension-setup-offer.svelte'
   import { ExtensionSetupStatus } from '$lib/extension/install'
-  import OptionDivider from '../provider-vaults/OptionDivider.svelte'
   import LocalSetupStage from './LocalSetupStage.svelte'
   import { LocalSetupStep } from './local-setup-step'
   import { focusHeadingOnEntry } from './focus-after-render'
@@ -122,7 +122,7 @@ install it, then choose where the keyring is kept. -->
           variant="plain"
           id="setup-extension-install"
           data-testid="setup-extension-install"
-          class="storage-card lead"
+          class="storage-card"
           disabled={busy || installing}
           onclick={() => void install()}
         >
@@ -132,22 +132,22 @@ install it, then choose where the keyring is kept. -->
           </span>
           <ArrowUpRight class="storage-chevron" size={18} aria-hidden="true" />
         </Button>
-        <OptionDivider {vault} />
         <Button
           variant="plain"
           id="setup-extension-continue"
           data-testid="setup-extension-continue"
-          class="storage-card alt"
+          class="storage-card"
           aria-labelledby="setup-extension-skip-title"
           aria-describedby="setup-extension-later"
           disabled={busy || installing}
           onclick={passExtension}
         >
+          <span class="storage-icon"><Clock size={22} aria-hidden="true" /></span>
           <span class="storage-text">
             <strong id="setup-extension-skip-title">{vault.t(I18N_KEYS.FirstRunGuideExtensionSkip)}</strong>
             <span id="setup-extension-later">{vault.t(I18N_KEYS.FirstRunGuideExtensionLater)}</span>
           </span>
-          <ChevronRight class="storage-chevron" size={16} aria-hidden="true" />
+          <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
         </Button>
       {/if}
     </div>
@@ -187,7 +187,7 @@ install it, then choose where the keyring is kept. -->
           variant="plain"
           id="setup-start-cloud"
           data-testid="setup-start-cloud"
-          class="storage-card lead"
+          class="storage-card"
           aria-labelledby="setup-cloud-title"
           aria-describedby="setup-cloud-benefit"
           disabled={busy}
@@ -200,22 +200,21 @@ install it, then choose where the keyring is kept. -->
           </span>
           <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
         </Button>
-        <OptionDivider {vault} />
         <Button
           variant="plain"
-          class="storage-card alt"
+          class="storage-card"
           data-testid="setup-open-vault"
           aria-labelledby="setup-local-title"
           aria-describedby="setup-local-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.LocalVault)}
         >
-          <span class="storage-icon"><Smartphone size={18} aria-hidden="true" /></span>
+          <span class="storage-icon"><Smartphone size={22} aria-hidden="true" /></span>
           <span class="storage-text">
             <strong id="setup-local-title">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</strong>
             <span id="setup-local-benefit">{vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}</span>
           </span>
-          <ChevronRight class="storage-chevron" size={16} aria-hidden="true" />
+          <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
         </Button>
       </div>
     </section>
@@ -237,73 +236,48 @@ install it, then choose where the keyring is kept. -->
     font-size: 0.875rem;
     line-height: 1.35;
   }
-  .benefit-icon {
-    display: grid;
+  .benefit-icon,
+  .storage-icon {
     flex: none;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: var(--radius);
-    background: var(--muted);
-    color: var(--foreground);
+    color: var(--success);
   }
   .storage-choices {
     display: grid;
     width: 100%;
-    margin-top: 1.25rem;
+    margin-top: 1rem;
     gap: 0.75rem;
   }
   .storage-choices > :global(.storage-card) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.875rem;
+    gap: 0.75rem;
     width: 100%;
+    min-height: 4rem;
     padding: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: transparent;
+    border-radius: 0.5rem;
+    background: var(--recess);
     color: var(--foreground);
     text-align: start;
-    transition: border-color 120ms, background-color 120ms;
-  }
-  .storage-choices > :global(.storage-card.lead) {
-    border-color: color-mix(in oklab, var(--primary) 55%, var(--border));
-    background: var(--card);
   }
   .storage-choices > :global(.storage-card:hover:enabled) {
-    border-color: var(--muted-foreground);
     background: var(--accent);
-  }
-  .storage-choices > :global(.storage-card.lead:hover:enabled) {
-    border-color: var(--primary);
-    background: var(--card);
   }
   .storage-choices > :global(.storage-card:focus-visible) {
     outline: 2px solid var(--ring);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
   .storage-choices > :global(.storage-card:disabled) {
     opacity: 0.55;
   }
   .storage-icon {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: var(--radius);
-    background: var(--muted);
-    color: var(--foreground);
-  }
-  .storage-choices > :global(.lead) :global(.storage-icon) {
-    background: var(--primary);
-    color: var(--primary-foreground);
+    align-self: start;
   }
   .storage-text {
     display: grid;
-    gap: 0.2rem;
+    gap: 0.25rem;
     color: var(--muted-foreground);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -312,26 +286,7 @@ install it, then choose where the keyring is kept. -->
     font-size: 1rem;
     font-weight: 600;
   }
-  .storage-choices > :global(.storage-card.alt) {
-    gap: 0.75rem;
-    padding: 0.625rem 1rem;
-  }
-  .storage-choices > :global(.alt) :global(.storage-icon) {
-    width: 2.25rem;
-    height: 2.25rem;
-  }
-  .storage-choices > :global(.alt) :global(.storage-text) {
-    font-size: 0.75rem;
-  }
-  .storage-choices > :global(.alt) :global(.storage-text strong) {
-    font-size: 0.9375rem;
-  }
-  .storage-choices > :global(.storage-card) :global(.storage-chevron) {
+  .storage-choices :global(.storage-chevron) {
     color: var(--muted-foreground);
-    transition: transform 120ms, color 120ms;
-  }
-  .storage-choices > :global(.storage-card:hover:enabled) :global(.storage-chevron) {
-    color: var(--foreground);
-    transform: translateX(2px);
   }
 </style>
