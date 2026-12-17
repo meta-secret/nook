@@ -132,7 +132,7 @@ the extension. Opening the screen never starts a passkey prompt. Cancellation
 leaves the choices available without assuming a missing passkey or prompting
 again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-enrollment).
 
-- Stack the welcome actions in keyboard order.
+- Match the keyboard order to the visual order of the welcome actions.
 - On desktop, place the localized level-two heading
   **Passwordless authentication** in the **Keys, not accounts** panel below
   the device and encryption explanations. Show “No password to remember.”
@@ -144,26 +144,29 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   Activating the button starts passkey registration directly. Keep the
   square-cornered button 56 CSS pixels tall.
-- Group two buttons 16 CSS pixels below the primary action. Give them one
-  subtle border with square corners and a single divider. Each row is 52 CSS
-  pixels tall. Align the 20-pixel icon and label on the left. Place a
-  right-pointing chevron on the right. Show one inset keyboard focus ring.
-- Each row opens a modal bottom sheet on phones or a compact centered
-  dialog on desktop. Keep the welcome actions in place behind a dim backdrop.
-  Use square corners, a localized heading matching the selected row and an
-  accessible close button marked ×. Respect safe areas. Let long content
-  scroll inside the dialog. Opening it never starts a passkey prompt.
-- Move focus inside the dialog. Keep Tab and Shift+Tab within it. Closing
-  with × or Escape restores focus to the button that opened it.
-- **Already have a vault?** offers invitation access where supported, then
-  recovery from a cloud or backup folder. Each opens its flow at 04.
-- **Other ways to set up** lists **Use existing passkey** first. A short
-  subtitle explains that the saved passkey protects a new vault. Offer
-  word PIN setup below it where supported. **Back** from word PIN setup
-  reopens the dialog and focuses the word PIN row. Choosing **Use existing
-  passkey** closes the dialog before authentication. If authentication fails,
-  return focus to **Other ways to set up**. Keep the dialog closed so the
-  error stays visible.
+- Below the primary button, frame the localized word “or” with thin fading
+  lines. Place two subtly shaded, borderless tiles side by side with a gap
+  of 12 CSS pixels. Center a mint icon above each label. Let labels wrap
+  on narrow screens.
+- **Open a vault** opens **Open your vault**. Offer invitation access where
+  supported, then recovery from a cloud or backup folder. Each starts at 04.
+- **More setup options** opens **Set up a new vault**. Explain that using
+  an existing passkey protects a new vault. Offer word PIN setup below it
+  where supported. Neither tile starts a passkey prompt.
+- On phones, open a modal bottom sheet with 10-pixel top corners. On desktop,
+  center a compact dialog. Use an elevated surface over a dim, blurred
+  backdrop. Keep the welcome actions in place. Honor safe areas and allow
+  internal scrolling. Use a gentle entrance unless reduced motion is set.
+- Give each dialog a localized heading and an accessible × close button.
+  Separate the two borderless action cards with space. Give each a short
+  title and a helpful description. Omit table lines and drag handles.
+- Move focus inside the dialog. Keep Tab and Shift+Tab within it. Show
+  focus rings for keyboard navigation only. Closing with × or Escape
+  restores focus to the tile that opened it.
+- **Back** from word PIN setup reopens the dialog and focuses its word PIN
+  card. Choosing the saved passkey closes the dialog before authentication.
+  On failure, return focus to **More setup options**. Keep the dialog closed
+  so the error stays visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the dialog
@@ -265,8 +268,7 @@ For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
 **Back** from an invitation or recovery flow started here returns to the
-**Already have a vault?** dialog. Restore focus to the row that
-opened the flow.
+**Open your vault** dialog. Restore focus to the card that opened the flow.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
