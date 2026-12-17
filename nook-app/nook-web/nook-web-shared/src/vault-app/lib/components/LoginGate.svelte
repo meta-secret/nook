@@ -766,20 +766,20 @@
     class:login-provider-access={access.kind === LoginAccessKind.Setup}
     data-testid="login-access-sheet"
   >
-    {#if !guidedBackup && access.kind === LoginAccessKind.Setup && !vault.remoteVaultChoices.keyrings.length}
-      <div class="mb-3 {framed ? 'px-5 pt-5 sm:px-6' : ''}">
-        <SetupDockBack
-          label={vault.t(I18N_KEYS.CommonBack)}
-          testId={setupView.kind === SetupDraftForm.LocalFolder
-            ? 'login-local-folder-change-provider'
-            : 'cancel-provider-setup'}
-          disabled={setupView.kind === SetupDraftForm.S3 && (isInitializing || isVerifying || backupConnecting)}
-          onBack={onCancelSetup}
-        />
-      </div>
-    {/if}
     {#if !guidedBackup && access.kind !== LoginAccessKind.Closed && access.kind !== LoginAccessKind.AddProvider}
-      <LoginAccessHeading {vault} {framed} {access} onBack={leaveRecovery} />
+      <div class="grid min-w-0 gap-4 {framed ? 'px-5 pt-5 sm:px-6' : ''}">
+        {#if access.kind === LoginAccessKind.Setup && !vault.remoteVaultChoices.keyrings.length}
+          <SetupDockBack
+            label={vault.t(I18N_KEYS.CommonBack)}
+            testId={setupView.kind === SetupDraftForm.LocalFolder
+              ? 'login-local-folder-change-provider'
+              : 'cancel-provider-setup'}
+            disabled={setupView.kind === SetupDraftForm.S3 && (isInitializing || isVerifying || backupConnecting)}
+            onBack={onCancelSetup}
+          />
+        {/if}
+        <LoginAccessHeading {vault} {access} onBack={leaveRecovery} />
+      </div>
     {:else if access.kind === LoginAccessKind.Setup}
       <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{access.name}</h2>
     {/if}

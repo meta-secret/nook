@@ -303,7 +303,7 @@
     width: 1.1rem;
     height: 1.1rem;
     border-radius: 50%;
-    background: var(--setup-signal);
-    color: var(--setup-canvas);
+    background: var(--foreground);
+    color: var(--background);
   }
 </style>
