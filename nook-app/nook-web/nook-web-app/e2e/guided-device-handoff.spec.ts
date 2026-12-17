@@ -9,6 +9,9 @@ import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
 import {
   saveApiKeyInVault,
   syncMockPasskey,
+  seedStandardDevice,
+  establishVaultlessKeyring,
+  createLocalVaultOnLogin,
   connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
@@ -491,6 +494,7 @@ async function joinWithSyncedPasskey(
   sender: Page,
   receiver: Page,
   choice: Locator,
+  senderMode: 'high' | 'standard',
 ): Promise<void> {
   const drive = {
     fileName: 'same-passkey.yaml',
@@ -500,11 +504,22 @@ async function joinWithSyncedPasskey(
   await shared.install(sender, drive)
   await sender.goto('/app/')
   await waitForVaultInitialized(sender)
-  await createFirstRunKey(sender)
-  await disableVaultIdleLock(sender)
-  await sender.getByTestId('setup-start-cloud').click()
-  await sender.getByTestId('provider-option-oauth-file').click()
-  await createFirstCloudVault(sender, 'Travel vault')
+  if (senderMode === 'standard') {
+    // Only a pre-existing Standard member can be restored from its passkey.
+    await seedStandardDevice(sender)
+    await establishVaultlessKeyring(sender)
+    await createLocalVaultOnLogin(sender, 'Travel vault')
+    await disableVaultIdleLock(sender)
+    await openCloudSetupFromKeyring(sender)
+    await sender.getByTestId('provider-option-oauth-file').click()
+    await sender.getByTestId('guided-inventory-backup').click()
+  } else {
+    await createFirstRunKey(sender)
+    await disableVaultIdleLock(sender)
+    await sender.getByTestId('setup-start-cloud').click()
+    await sender.getByTestId('provider-option-oauth-file').click()
+    await createFirstCloudVault(sender, 'Travel vault')
+  }
   await expect(sender.getByTestId('drive-invite-options')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -515,10 +530,10 @@ async function joinWithSyncedPasskey(
     .getByTestId('onboard-passphrase-display')
     .innerText()
 
-  // Only the synthetic WebAuthn handle is shared. A reload initializes the
-  // mock with it even when the invite only changes the URL fragment.
   await shared.install(receiver, drive)
-  await syncMockPasskey(sender, receiver)
+  // Both isolated contexts already have the same original mock credential.
+  // Only a fresh registration generates a new handle to sync.
+  if (senderMode === 'high') await syncMockPasskey(sender, receiver)
   await receiver.goto(localizeAppLinkForE2e(sender, invitation))
   await receiver.getByTestId('receiver-protect-device').click()
   await choice.click()
@@ -556,6 +571,7 @@ test('a synced passkey can protect a new device without restoring the first devi
     sender,
     receiver,
     receiver.getByTestId('receiver-add-new-device'),
+    'high',
   )
   await expectDevicesAcrossReload(receiver, linkedDevices)
   await sender.bringToFront()
@@ -575,6 +591,7 @@ test('restoring the same device with a synced passkey preserves one membership',
     sender,
     receiver,
     receiver.getByTestId('device-protection-use-existing-choice'),
+    'standard',
   )
   await expectDevicesAcrossReload(receiver, restoredDevice)
   await sender.bringToFront()
@@ -597,7 +614,11 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   ).toBeVisible()
   await expect(page.getByTestId('receiver-connect-cloud')).toHaveCount(0)
   await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)
-  await page.getByTestId('header-language-select').click()
+  await page.getByTestId('header-mobile-tools-btn').click()
+  await page
+    .getByTestId('header-mobile-tools')
+    .getByTestId('header-language-select')
+    .click()
   await page.getByTestId('header-language-option-ru').click()
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Подключить устройство',
