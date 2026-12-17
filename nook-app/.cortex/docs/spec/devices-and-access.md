@@ -48,9 +48,10 @@ stored as vault items keep their own registration flow.
 
 - Assign the localized default label “Nook device” automatically. Omit the
   name field and mode picker. Users can still rename a passkey in **Keys**.
-- During web setup, show the localized warning “Clearing browser data deletes this device’s key.”
-  A synced passkey alone cannot recreate a lost High security key. Start
-  registration only on explicit user action.
+- Start registration only on explicit user action. The welcome screen omits
+  the storage loss warning from both visible text and accessible descriptions.
+  A synced passkey alone cannot recreate a lost High security key. Keep the
+  [post-creation guidance](unified-workspace.md#first-run) on protecting access.
 - On a fresh installation, **Use existing passkey** protects a new local
   key with High security. Explicit recovery of an existing Standard device
   can still derive its original key. Preserve Standard unlock and recovery
