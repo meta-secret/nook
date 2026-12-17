@@ -49,6 +49,7 @@
   label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
   {labels}
   {current}
+  compactCurrent={track !== LocalSetupTrack.Vault && current === labels.length}
   testId="local-setup-progress"
   {completedThrough}
   {pending}

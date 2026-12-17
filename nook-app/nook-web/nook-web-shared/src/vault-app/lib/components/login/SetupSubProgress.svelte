@@ -11,6 +11,7 @@
     labels,
     current,
     testId,
+    compactCurrent = false,
     completedThrough = 0,
     pending = false,
     pendingLabel = '',
@@ -22,6 +23,7 @@
     labels: readonly string[]
     current: number
     testId: string
+    compactCurrent?: boolean
     completedThrough?: number
     pending?: boolean
     pendingLabel?: string
@@ -32,6 +34,7 @@
 
 {#snippet progress()}<ol
   class="local-progress"
+  class:compact-current={compactCurrent}
   style:--steps={labels.length}
   role="list"
   data-testid={testId}
@@ -280,6 +283,9 @@
       clip-path: inset(50%);
       white-space: nowrap;
     }
+    .compact-current li:not([aria-current='step']),
+    .compact-current .track,
+    .compact-current .step-number,
     .complete .step-number {
       display: none;
     }

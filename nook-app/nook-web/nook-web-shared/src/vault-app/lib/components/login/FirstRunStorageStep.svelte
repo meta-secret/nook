@@ -181,41 +181,35 @@ install it, then choose where the keyring is kept. -->
         >
           {vault.t(I18N_KEYS.FirstRunStorageTitle)}
         </h2>
+        <p id="setup-cloud-benefit">{vault.t(I18N_KEYS.FirstRunGuideDiscoverBenefit)}</p>
       </div>
-      <div class="storage-choices">
+      <div class="mt-5 grid w-full">
         <Button
           variant="plain"
           id="setup-start-cloud"
           data-testid="setup-start-cloud"
-          class="storage-card"
-          aria-labelledby="setup-cloud-title"
+          class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           aria-describedby="setup-cloud-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.Discover)}
         >
-          <span class="storage-icon"><Cloud size={22} aria-hidden="true" /></span>
-          <span class="storage-text">
-            <strong id="setup-cloud-title">{vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}</strong>
-            <span id="setup-cloud-benefit">{vault.t(I18N_KEYS.FirstRunGuideDiscoverBenefit)}</span>
-          </span>
-          <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
+          <Cloud size={22} aria-hidden="true" />
+          <span id="setup-cloud-title">{vault.t(I18N_KEYS.FirstRunGuideConnectCloud)}</span>
         </Button>
         <Button
           variant="plain"
-          class="storage-card"
+          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2 px-2 py-2 font-medium hover:bg-accent disabled:opacity-50"
           data-testid="setup-open-vault"
-          aria-labelledby="setup-local-title"
           aria-describedby="setup-local-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.LocalVault)}
         >
-          <span class="storage-icon"><Smartphone size={22} aria-hidden="true" /></span>
-          <span class="storage-text">
-            <strong id="setup-local-title">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</strong>
-            <span id="setup-local-benefit">{vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}</span>
-          </span>
-          <ChevronRight class="storage-chevron" size={18} aria-hidden="true" />
+          <Smartphone class="text-success" size={20} aria-hidden="true" />
+          <span id="setup-local-title">{vault.t(I18N_KEYS.FirstRunGuideUseLocal)}</span>
         </Button>
+        <p id="setup-local-benefit" class="text-center text-sm text-muted-foreground">
+          {vault.t(I18N_KEYS.FirstRunGuideCreateOffline)}
+        </p>
       </div>
     </section>
   </LocalSetupStage>
