@@ -90,9 +90,11 @@ encrypted changes through storage the user chooses.
   the interactive architecture diagram in place of the large logo. It shows
   how Nook connects devices through storage the user controls. Keep every
   connection visible and every caption legible from the first view.
-- Only on the phone welcome screen, replace **How Nook works** with the
-  localized caption directly below **Keys, not accounts**. Show it immediately.
-  In English it reads “Nook works offline. For sync, you use your own cloud.”
+- Only on the phone welcome screen, replace **How Nook works** with two
+  short localized paragraphs directly below **Keys, not accounts**. Center
+  both paragraphs and balance their lines. Use no card or extra heading.
+  - In muted text, show “Some password managers sync through their own cloud.”
+  - In higher contrast, show “Nook works offline. For sync, you use your own cloud.”
 - On phones, keep the wide passkey button within easy thumb reach.
   Place legal links below the actions, clear of the bottom safe area. On
   short screens or when a panel expands, let the page scroll naturally
