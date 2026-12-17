@@ -39,6 +39,14 @@ export async function checkCloudPreview(diagram: Locator) {
   await expect(cloud).toHaveText(guide.my_own_cloud)
 }
 
+const box = async (item: Locator) => {
+  await expect(item).toBeVisible()
+  return item.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect()
+    return { left, right, top, bottom }
+  })
+}
+
 export async function checkWelcomePrinciples(
   welcome: Locator,
   copy: typeof enLocale.first_run,
@@ -68,13 +76,6 @@ export async function checkWelcomePrinciples(
   await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
   for (const text of [copy.guide.hosted_sync, copy.guide.nook_sync]) {
     await expect(welcome.getByText(text, { exact: true })).toHaveCount(0)
-  }
-  const box = async (item: Locator) => {
-    await expect(item).toBeVisible()
-    return item.evaluate((el) => {
-      const { left, right, top, bottom } = el.getBoundingClientRect()
-      return { left, right, top, bottom }
-    })
   }
   const firstIcon = await box(icons.first())
   const firstHeading = await box(headings.first())
@@ -121,59 +122,63 @@ export async function checkPasswordlessHeading(
   ).toBeGreaterThanOrEqual(bottom)
 }
 
-export async function checkWelcomeTiles(
+export async function checkWelcomeActionBar(
   welcome: Locator,
   copy: typeof enLocale.first_run,
 ) {
-  const divider = welcome.getByTestId('welcome-divider')
-  await expect(divider).toHaveText(copy.or)
-  const fades = await divider.evaluate((el) =>
-    ['::before', '::after'].map((pseudo) => {
-      const style = getComputedStyle(el, pseudo)
-      return (
-        style.height === '1px' && style.backgroundImage.includes('gradient')
-      )
-    }),
+  const bar = welcome.getByTestId('welcome-action-bar')
+  const primary = await box(welcome.getByTestId('device-protection-setup-btn'))
+  const frame = await box(bar)
+  const gap = frame.top - primary.bottom
+  expect(gap).toBeGreaterThanOrEqual(10)
+  expect(gap).toBeLessThanOrEqual(12)
+  await expect(bar).toHaveCSS('border-width', '0px')
+  await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const divider = await box(bar.locator(':scope > span[aria-hidden="true"]'))
+  expect(divider.right - divider.left).toBe(1)
+  expect(divider.bottom - divider.top).toBe(20)
+  expect((divider.bottom + divider.top) / 2).toBeCloseTo(
+    (frame.top + frame.bottom) / 2,
+    0,
   )
-  expect(fades).toEqual([true, true])
-  const tiles = welcome.getByTestId('welcome-tiles')
-  await expect(tiles).toHaveCSS('border-width', '0px')
-  const tile = async (name: string) => {
-    const button = tiles.getByRole('button', { name, exact: true })
+  const action = async (name: string) => {
+    const button = bar.getByRole('button', { name, exact: true })
     await expect(button).not.toHaveAttribute('aria-haspopup', 'dialog')
     await expect(button).toHaveCSS('border-width', '0px')
-    await expect(button.locator('svg')).toHaveCount(1)
-    await expect(button.getByText(name, { exact: true })).toBeVisible()
-    const box = (locator: Locator) =>
-      locator.evaluate((el) => {
-        const { top, left, bottom, right } = el.getBoundingClientRect()
-        return { top, left, bottom, right }
-      })
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     const rect = await box(button)
+    expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48)
     const icon = await box(button.locator('svg'))
-    const label = await button
-      .getByText(name, { exact: true })
-      .evaluate((el) => {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        const { top, left, bottom, right } = range.getBoundingClientRect()
-        return { top, left, bottom, right }
-      })
-    expect((icon.right + icon.left) / 2).toBeCloseTo(
-      (rect.left + rect.right) / 2,
-      0,
+    expect(icon.right - icon.left).toBeGreaterThanOrEqual(17)
+    expect(icon.right - icon.left).toBeLessThanOrEqual(18)
+    const text = button.getByText(name, { exact: true })
+    await expect(text).toHaveCSS('font-weight', '500')
+    const size = await text.evaluate((el) =>
+      parseFloat(getComputedStyle(el).fontSize),
     )
-    expect(label.top).toBeGreaterThanOrEqual(icon.bottom)
-    expect(label.left).toBeGreaterThanOrEqual(rect.left)
+    expect(size).toBeGreaterThanOrEqual(14)
+    expect(size).toBeLessThanOrEqual(15)
+    const label = await text.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const { top, left, bottom, right } = range.getBoundingClientRect()
+      return { top, left, bottom, right }
+    })
+    expect(icon.left).toBeGreaterThanOrEqual(rect.left)
+    expect(icon.right).toBeLessThan(label.left)
+    expect(icon.bottom).toBeGreaterThan(label.top)
+    expect(icon.top).toBeLessThan(label.bottom)
+    expect(label.top).toBeGreaterThanOrEqual(rect.top)
     expect(label.right).toBeLessThanOrEqual(rect.right)
     expect(label.bottom).toBeLessThanOrEqual(rect.bottom)
     return rect
   }
-  const first = await tile(copy.open_vault)
-  const second = await tile(copy.more_setup_options)
-  expect(first.top).toBe(second.top)
-  expect(first.bottom).toBe(second.bottom)
-  expect(second.left - first.right).toBe(12)
+  const first = await action(copy.open_vault)
+  const second = await action(copy.more_setup_options)
+  expect(first.right).toBeLessThanOrEqual(divider.left)
+  expect(second.left).toBeGreaterThanOrEqual(divider.right)
+  expect(first.left).toBeGreaterThanOrEqual(frame.left)
+  expect(second.right).toBeLessThanOrEqual(frame.right)
 }
 
 export async function checkRussianDiagram(diagram: Locator) {
@@ -181,7 +186,7 @@ export async function checkRussianDiagram(diagram: Locator) {
   await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   await checkWelcomePrinciples(welcome, ruLocale.first_run)
-  await checkWelcomeTiles(welcome, ruLocale.first_run)
+  await checkWelcomeActionBar(welcome, ruLocale.first_run)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

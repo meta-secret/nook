@@ -80,6 +80,9 @@ test.each([enLocale, ruLocale])(
     expect(open.hasAttribute('aria-haspopup')).toBe(false)
     expect(view.queryByRole('dialog')).toBeFalsy()
     expect(form.getAllByRole('button')).toEqual([register, open, settings])
+    expect(form.queryByText(locale.first_run.or, { exact: true })).toBeFalsy()
+    const bar = within(form.getByTestId('welcome-action-bar'))
+    expect(bar.getAllByRole('button')).toEqual([open, settings])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
@@ -541,7 +544,7 @@ test.each([enLocale, ruLocale])(
     expect(view.queryByTestId('welcome-returning-back')).toBeFalsy()
     expect(view.queryByTestId('login-access-check-link')).toBeFalsy()
     expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
-    expect(view.queryByTestId('welcome-tiles')).toBeFalsy()
+    expect(view.queryByTestId('welcome-action-bar')).toBeFalsy()
     expect(view.queryByRole('dialog')).toBeFalsy()
     await fireEvent.click(
       within(panel).getByRole('button', { name: locale.common.back }),
