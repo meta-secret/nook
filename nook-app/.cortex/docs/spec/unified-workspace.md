@@ -178,7 +178,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
 - Keep any selected provider or cloud context. If device protection is
-  ready for a provisional keyring, resume at **Choose storage**.
+  ready for a provisional keyring, resume at **Vault sync**.
 
 ### Setup after welcome
 
@@ -197,16 +197,25 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   width while keeping each question close to its choices.
 
 1. **Set up my device.** After device protection succeeds, the progress
-   indicator moves from **Protect device** to **Choose storage**.
-   The device key is ready. No vault or keyring has
-   been created yet.
-   - **Set up cloud sync** continues to 02 without asking for a vault name.
-   - **Use this device only** asks for a vault name. Keep **citadel** or
+   indicator moves from **Protect device** to **Vault sync**.
+   The device key is ready. No vault or keyring has been created yet.
+   On phones, the progress row for this decision shows only **Back**
+   and **Vault sync**, without step counts or a check mark.
+   On phones and desktop, ask **Want to sync your vault?** Follow with
+   “Use your own cloud to keep your encrypted vault up to date across devices.”
+   Show both actions inline without chevrons, an **or** divider, a popup
+   or a table.
+   - **Set up cloud sync** is the prominent full-width button. It continues
+     to 02 without asking for a vault name.
+   - **Use this device only** is a borderless secondary action below it
+     with a mint phone icon and a target at least 48px tall.
+     It asks for a vault name. Keep **citadel** or
      enter another name. **Create vault** shows the keyring setup checklist
      on the hub. The new vault stays open and is available in the sidebar.
      The checklist warns that clearing browser data can erase local-only
      vaults. It guides users to make an external copy and add a second
-     device for continued access. Users can dismiss it and set up sync later.
+     device for continued access. Users can dismiss it and set up sync later
+     from the keyring’s **Sync** page.
 2. **Cloud sync.** Choose Google Drive, iCloud, GitHub or S3-compatible
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
