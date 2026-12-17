@@ -194,13 +194,9 @@ test.each([en, ru])(
     })
     expect(register).toBeInstanceOf(HTMLButtonElement)
     expect(existing).toBeInstanceOf(HTMLButtonElement)
-    const divider = view.getByText(locale.first_run.or)
+    expect(view.queryByText(locale.first_run.or)).toBeFalsy()
     expect(
-      register.compareDocumentPosition(divider) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    expect(
-      divider.compareDocumentPosition(existing) &
+      register.compareDocumentPosition(existing) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     register.focus()

@@ -204,6 +204,25 @@ describe('first-run recovery with a passphrase', () => {
     })
   })
 
+  test('offers Back before the selected keyring and recovery words before submission', async () => {
+    const fixture = new RecoverFixture()
+    await fixture.render()
+    const back = screen.getByTestId('first-run-recover-back')
+    const keyring = screen.getByTestId('first-run-recover-keyring')
+    const words = screen.getByTestId('first-run-recover-words')
+    const submit = screen.getByTestId('first-run-recover-submit')
+    expect(
+      back.compareDocumentPosition(keyring) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      keyring.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      words.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(submit.getAttribute('type')).toBe('submit')
+  })
+
   test('the keyring’s passphrases are offered by label, and the picked one is tried', async () => {
     const fixture = new RecoverFixture()
     await fixture.render()

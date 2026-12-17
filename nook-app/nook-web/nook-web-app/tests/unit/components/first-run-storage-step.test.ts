@@ -64,15 +64,13 @@ test.each([en, ru])(
       benefitList.compareDocumentPosition(install) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(install.classList.contains('lead')).toBe(true)
     const skip = view.getByRole('button', {
       name: labels.guide.extension_skip,
       description: labels.guide.extension_later,
     })
-    expect(skip.classList.contains('alt')).toBe(true)
-    expect(
-      install.compareDocumentPosition(skip) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    const section = within(view.getByTestId('first-run-extension-step'))
+    expect(section.getAllByRole('button')).toEqual([install, skip])
+    expect(section.queryByText(labels.or)).toBeFalsy()
     const progress = progressCaptions(view.getByTestId('local-setup-progress'))
     expect(progress.all).toHaveLength(3)
     expect(progress.all[1]).toContain(labels.guide.extension)
@@ -180,10 +178,13 @@ test.each([en, ru])(
       name: labels.guide.connect_cloud,
       description: labels.guide.discover_benefit,
     })
-    const local = view.getByRole('button', { name: labels.guide.use_local })
-    expect(
-      cloud.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
+    const local = view.getByRole('button', {
+      name: labels.guide.use_local,
+      description: labels.guide.create_offline,
+    })
+    const section = within(view.getByTestId('first-run-storage-step'))
+    expect(section.getAllByRole('button')).toEqual([cloud, local])
+    expect(section.queryByText(labels.or)).toBeFalsy()
     expect(view.queryAllByTestId('first-run-providers')).toHaveLength(0)
     expect(vault.firstRun).toBe(FirstRunStage.Storage)
     expect(vault.providerDraft.type).toBe('local')
