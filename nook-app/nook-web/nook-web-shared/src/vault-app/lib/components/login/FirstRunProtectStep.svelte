@@ -39,7 +39,7 @@
 
 {#snippet back()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.FirstRunBack)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="first-run-back"
     disabled={vault.isVerifying}
     {onBack}

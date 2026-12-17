@@ -198,7 +198,7 @@ install it, then choose where the keyring is kept. -->
         </Button>
         <Button
           variant="plain"
-          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] px-2 py-2 text-start hover:bg-accent disabled:opacity-50"
+          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius-compact)] px-2 py-2 text-start hover:bg-accent disabled:opacity-50"
           id="setup-open-vault"
           data-testid="setup-open-vault"
           aria-labelledby="setup-local-title"
@@ -259,7 +259,7 @@ install it, then choose where the keyring is kept. -->
   .benefit-icon,
   .storage-icon {
     flex: none;
-    color: var(--success);
+    color: var(--muted-foreground);
   }
   .storage-choices {
     display: grid;
@@ -275,7 +275,7 @@ install it, then choose where the keyring is kept. -->
     width: 100%;
     min-height: 4rem;
     padding: 1rem;
-    border-radius: var(--button-radius);
+    border-radius: var(--button-radius-compact);
     background: var(--recess);
     color: var(--foreground);
     text-align: start;

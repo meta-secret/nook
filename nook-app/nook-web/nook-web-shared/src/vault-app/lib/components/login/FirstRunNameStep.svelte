@@ -3,6 +3,7 @@ Setup names the new keyring and explains who can read that name if it syncs.
 A keyring kept on this browser asks next whether to create a first vault.
 -->
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { RefreshCw } from '@lucide/svelte'
@@ -16,6 +17,7 @@ A keyring kept on this browser asks next whether to create a first vault.
 
   let { vault }: { vault: VaultState } = $props()
 
+  const header = WelcomeHeader.current()
   const actions = $derived(new FirstRunActions(vault))
   let name = $state('')
   // An empty field takes the suggested name, so one click is enough.
@@ -52,18 +54,16 @@ A keyring kept on this browser asks next whether to create a first vault.
 </script>
 
 <section
-  class="mx-auto grid w-full max-w-md gap-5 pb-6 sm:py-10"
+  class="setup-page mx-auto grid w-full min-w-0 max-w-md gap-5 pt-4 sm:py-10"
+  {@attach header?.attach}
   data-testid="first-run-name-step"
 >
-  <div class="grid gap-3">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-name-back"
-      disabled={vault.isVerifying}
-      onBack={() => actions.backFromKeyring()}
-    />
-    <FirstRunMilestone label={where} />
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-name-back"
+    disabled={vault.isVerifying}
+    onBack={() => actions.backFromKeyring()}
+  />
 
   <div class="space-y-2 text-start">
     <h1
@@ -71,6 +71,7 @@ A keyring kept on this browser asks next whether to create a first vault.
     >
       {vault.t(I18N_KEYS.FirstRunNameTitle)}
     </h1>
+    <FirstRunMilestone visible label={where} />
     <p class="text-sm text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.FirstRunKeyringExplanation)}
     </p>

@@ -102,7 +102,7 @@
   <DeviceSetupGuide {vault} {target} step={2}>
     {#snippet navigation()}
       <SetupDockBack
-        label={vault.t(I18N_KEYS.WorkspaceBackToIdentities)}
+        label={vault.t(I18N_KEYS.CommonBack)}
         disabled={Boolean(progress) || vault.isVerifying}
         onBack={() => actions.leave()}
         testId="guided-keyring-invite-back"

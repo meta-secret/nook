@@ -55,17 +55,12 @@ here to compare. There is no polling: Check again reads the answer.
   class="setup-page mx-auto grid w-full max-w-md gap-6 pt-4 sm:py-10"
   data-testid="first-run-join-step"
 >
-  <div class="grid gap-4">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-join-back"
-      disabled={checking || vault.isVerifying}
-      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
-    />
-    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
-      <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
-    {/if}
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-join-back"
+    disabled={checking || vault.isVerifying}
+    onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
+  />
 
   <div class="space-y-2">
     <h1
@@ -73,14 +68,17 @@ here to compare. There is no polling: Check again reads the answer.
     >
       {vault.t(I18N_KEYS.FirstRunJoinTitle)}
     </h1>
+    {#if continuation || vault.firstRunJoin.kind === FirstRunJoinKind.Asked}
+      <FirstRunMilestone visible label={vault.t(I18N_KEYS.FirstRunJoinRequestSent)} />
+    {/if}
     <p class="text-base text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.FirstRunJoinBody)}
     </p>
   </div>
 
-  <div class="space-y-4 rounded-lg bg-card p-4">
+  <div class="space-y-4 rounded-[var(--button-radius-compact)] bg-card p-4">
     <div class="flex items-center gap-3">
-      <span class="shrink-0 text-[var(--success)]" aria-hidden="true">
+      <span class="shrink-0 text-muted-foreground" aria-hidden="true">
         <Lock class="size-5" />
       </span>
       <p
