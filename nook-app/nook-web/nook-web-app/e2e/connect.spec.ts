@@ -36,8 +36,8 @@ import {
 
 function setupBounds(locator: Locator) {
   return locator.evaluate((element) => {
-    const { top, bottom, width, height } = element.getBoundingClientRect()
-    return { top, bottom, width, height }
+    const { top, bottom, left, width, height } = element.getBoundingClientRect()
+    return { top, bottom, left, width, height }
   })
 }
 
@@ -69,7 +69,7 @@ async function expectCompactSetup(page: Page) {
 }
 
 test.describe('vault connect flow', () => {
-  test('phone storage keeps both choices together below setup progress and allows scrolling to the name form', async ({
+  test('phone sync setup groups Back and the decision above the actions and scrolls to the name form', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -84,16 +84,19 @@ test.describe('vault connect flow', () => {
     const storage = guide.getByTestId('first-run-storage-step')
     const diagram = guide.getByTestId('setup-diagram')
     await expect(diagram).toBeVisible()
-    await expect(guide.getByRole('heading', { level: 1 })).toHaveText(
-      enLocale.first_run.guide.local_access,
-    )
+    const stage = guide.getByRole('heading', { level: 1 })
+    await expect(stage).toHaveText(enLocale.first_run.guide.local_access)
     const back = guide.getByTestId('setup-local-back')
     await expect(back).toBeVisible()
     const progress = guide.getByTestId('local-setup-progress')
-    await expect(progress).toHaveText(enLocale.first_run.guide.choose_storage, {
-      useInnerText: true,
-    })
-    await expect(progress.locator('svg:visible')).toHaveCount(0)
+    // Retain stage and current step for screen readers without showing duplicate titles.
+    await expect(progress.locator('[aria-current="step"]')).toContainText(
+      enLocale.first_run.guide.choose_storage,
+    )
+    for (const context of [stage, progress]) {
+      await expect(context).toHaveCSS('width', '1px')
+      await expect(context).toHaveCSS('height', '1px')
+    }
     const benefit = storage.getByText(enLocale.first_run.guide.discover_benefit)
     await expect(benefit).toBeVisible()
     const heading = storage.getByRole('heading', {
@@ -103,47 +106,44 @@ test.describe('vault connect flow', () => {
     const local = storage.getByTestId('setup-open-vault')
     await checkSetupPrimary(cloud)
     await checkSetupIcon(cloud)
-    await expect(local).toBeInViewport()
+    await expect(local).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(storage.getByRole('table')).toHaveCount(0)
     await expect(local).toHaveCSS('border-top-width', '0px')
     await expect(cloud.locator('svg:visible')).toHaveCount(1)
     await expect(local.locator('svg:visible')).toHaveCount(1)
-    await expect(
-      storage.getByText(enLocale.first_run.guide.create_offline),
-    ).toBeVisible()
+    const caption = local.getByText(enLocale.first_run.guide.create_offline)
+    await expect(caption).toBeVisible()
+    await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
+    await expect(local).toHaveAccessibleDescription(
+      enLocale.first_run.guide.create_offline,
+    )
     await expect(
       storage.getByText(enLocale.first_run.or, { exact: true }),
     ).toHaveCount(0)
-    const [
-      architecture,
-      navigation,
-      steps,
-      title,
-      explanation,
-      first,
-      last,
-      section,
-    ] = await Promise.all([
-      setupBounds(diagram),
-      setupBounds(back),
-      setupBounds(progress),
-      setupBounds(heading),
-      setupBounds(benefit),
-      setupBounds(cloud),
-      setupBounds(local),
-      setupBounds(storage),
-    ])
+    const [architecture, navigation, title, explanation, first, last, section] =
+      await Promise.all([
+        setupBounds(diagram),
+        setupBounds(back),
+        setupBounds(heading),
+        setupBounds(benefit),
+        setupBounds(cloud),
+        setupBounds(local),
+        setupBounds(storage),
+      ])
     expect(architecture.width).toBeGreaterThanOrEqual(first.width - 1)
-    expect(architecture.bottom).toBeLessThanOrEqual(steps.top)
-    const backCenter = (navigation.top + navigation.bottom) / 2
-    expect(backCenter).toBeGreaterThan(steps.top)
-    expect(backCenter).toBeLessThan(steps.bottom)
-    expect(steps.bottom).toBeLessThanOrEqual(title.top)
-    expect(title.top - steps.bottom).toBeLessThan(48)
+    expect(navigation.top).toBeGreaterThanOrEqual(architecture.bottom)
+    expect(navigation.top - architecture.bottom).toBeLessThan(48)
+    expect(title.top).toBeGreaterThanOrEqual(navigation.bottom)
+    expect(title.top - navigation.bottom).toBeLessThan(48)
+    await expect(heading).toHaveCSS('text-align', /^(left|start)$/)
+    await expect(benefit).toHaveCSS('text-align', /^(left|start)$/)
+    expect(title.left).toBeCloseTo(section.left, 0)
+    expect(explanation.left).toBeCloseTo(title.left, 0)
     expect(explanation.top).toBeGreaterThanOrEqual(title.bottom)
     expect(explanation.bottom).toBeLessThanOrEqual(first.top)
-    expect(first.top - explanation.bottom).toBeLessThan(48)
+    expect(explanation.top - title.bottom).toBeLessThan(24)
+    expect(last.bottom).toBeGreaterThan(844 * 0.8)
     expect(first.width).toBeCloseTo(section.width, 0)
     expect(last.height).toBeGreaterThanOrEqual(48)
     expect(last.top).toBeGreaterThan(first.bottom)
@@ -157,10 +157,7 @@ test.describe('vault connect flow', () => {
     await checkStaticDevices(diagram, enLocale.first_run.guide)
     await checkCloudPreview(diagram)
     await checkCurrentLocation(diagram, 'cloud')
-    await expect(progress).toHaveText(enLocale.first_run.guide.choose_storage, {
-      useInnerText: true,
-    })
-    await local.click()
+    await caption.click()
     await page.setViewportSize({ width: 320, height: 480 })
     const name = page.getByTestId('login-vault-name-input')
     await name.fill('Travel')
@@ -192,7 +189,19 @@ test.describe('vault connect flow', () => {
     await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
     await page.setViewportSize({ width: 1280, height: 800 })
     await expect(device).toHaveAttribute('aria-expanded', 'false')
+    const progress = guide.getByTestId('local-setup-progress')
+    await expect(progress).toContainText(labels.choose_storage)
+    expect((await setupBounds(progress)).width).toBeGreaterThan(1)
+    const stage = guide.getByRole('heading', { level: 1 })
+    expect((await setupBounds(stage)).width).toBeGreaterThan(1)
     await expect(cloud).toBeFocused()
+    await guide
+      .getByRole('button', { name: enLocale.first_run.how_it_works })
+      .press('Enter')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(
+      guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
+    ).toBeFocused()
   })
 
   test('compact join and backup setup keep navigation and return focus to the selected route', async ({
