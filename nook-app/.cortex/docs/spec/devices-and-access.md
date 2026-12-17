@@ -48,12 +48,14 @@ stored as vault items keep their own registration flow.
 
 - Assign the localized default label “Nook device” automatically. Omit the
   name field and mode picker. Users can still rename a passkey in **Keys**.
-- Before creation, warn that clearing local storage can permanently remove
-  this installation’s access. A synced passkey alone cannot recreate that
-  local key. Start registration only on explicit user action.
-- Keep existing Standard records unchanged. Unlock and recovery still use
-  the recorded method without migration. Existing passkey authentication
-  and explicit word PIN setup remain available where supported.
+- During web setup, show the localized warning “Clearing browser data deletes this device’s key.”
+  A synced passkey alone cannot recreate a lost High security key. Start
+  registration only on explicit user action.
+- On a fresh installation, **Use existing passkey** protects a new local
+  key with High security. Explicit recovery of an existing Standard device
+  can still derive its original key. Preserve Standard unlock and recovery
+  without migrating stored records. Keep explicit word PIN setup available
+  where supported.
 
 ## Keyring and access model
 
