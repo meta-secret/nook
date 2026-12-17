@@ -90,7 +90,7 @@ encrypted changes through storage the user chooses.
   the architecture diagram in place of the large logo. It shows
   how Nook connects devices through storage the user controls.
 - On phones, center the diagram 24 CSS pixels below the header. Match its
-  width to the vault selector. Use that space for larger device and cloud
+  width to the vault actions. Use that space for larger device and cloud
   icons with generous spacing around each caption. Keep every connector
   visible and every caption legible down to 320 CSS pixels.
 - On the phone welcome screen, both device illustrations and their captions
@@ -98,8 +98,8 @@ encrypted changes through storage the user chooses.
   Keep the central cloud preview switch interactive. Desktop retains both
   device disclosures. Close any open device panel when resizing to phone width.
 - On phones, left-align **Keys, not accounts** below the diagram. Replace
-  **How Nook works** with three rows above the vault selector. Keep them
-  visible for both vault choices. Align the mint icons in one column without
+  **How Nook works** with three rows above the vault actions. Align the
+  mint icons in one column without
   a dotted line. Give each row a bold title with muted text beneath it.
   - Fingerprint — **Passwordless authentication**
     “Use your fingerprint, face, or device PIN. No password to remember.”
@@ -112,10 +112,8 @@ encrypted changes through storage the user chooses.
   **More options**. Keep the existing tools above a separator. Group
   **About**, **Privacy**, **Terms** and **GitHub** below it. Preserve the
   extension’s link restrictions. Keep the desktop footer unchanged.
-- On phones, group the vault selector and its actions just above the bottom
-  safe area within easy thumb reach. Leave any extra vertical space above
-  the whole group. Keep the selector at the same height when switching
-  between the two unexpanded panels.
+- On phones, group the vault actions just above the bottom safe area
+  within easy thumb reach. Leave extra vertical space above the whole group.
   On short screens or when a panel expands, let the page scroll naturally
   so every control stays reachable.
 - On desktop, keep **How Nook works** beside the heading. It toggles only
@@ -130,27 +128,24 @@ additional device to show that more devices can join. The three sender pictogram
 columns. The pointer and action-divider highlight sit at the center of the current column.
 
 The welcome screen includes device protection even when setup opens from
-the extension. Start the action area with a segmented control. Select
-**New vault** by default. Switching to **Existing vault** changes only the
-content below the selector. Keep the header, diagram and selector in place
-so users can switch back directly without a separate screen or Back button.
+the extension. Opening the screen never starts a passkey prompt. Cancellation
+leaves the choices available without assuming a missing passkey or prompting
+again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-enrollment).
 
-- Use two native buttons with pressed states. Tab moves focus. Enter or
-  Space selects a path. Keep focus on the activated button. Prevent switching
-  during device protection or word PIN entry. Opening the screen or switching
-  paths never starts a passkey prompt. Cancellation leaves the choices
-  available without assuming a missing passkey or prompting again.
+- Stack the welcome actions in keyboard order. Give the two vault buttons
+  square corners and a height of 52–56 CSS pixels.
 - On desktop, place the localized level-two heading
   **Passwordless authentication** in the **Keys, not accounts** panel below
   the device and encryption explanations. Show “No password to remember.”
   on the first line below it. On the next line, show “Use your fingerprint,
-  face, or device PIN instead.” Keep this guidance visible above the selector
-  for both **New vault** and **Existing vault**.
-- **New vault** shows one **Continue with passkey** button with a fingerprint
-  icon. Activating it starts registration immediately.
-- Follow [device passkey enrollment](devices-and-access.md#device-passkey-enrollment).
-  Place the storage loss warning immediately above **Continue with passkey**.
-  The quieter **Other setup options** disclosure offers **Use existing passkey**
+  face, or device PIN instead.” Keep this guidance above the actions.
+- **Create my vault** is the solid primary button with a fingerprint icon.
+  It starts passkey registration directly. Place the quiet caption
+  “Protected with a passkey” immediately beneath it.
+- **Open an existing vault** is an outlined button with a vault icon and
+  trailing chevron. It opens the invitation and recovery choices at 04.
+  Offer invitations where supported and recovery from cloud or backup folder.
+- The quiet **Other ways to set up** disclosure offers **Use existing passkey**
   and word PIN setup where supported. Expanding it never starts a prompt.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
@@ -158,9 +153,6 @@ so users can switch back directly without a separate screen or Back button.
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- **Existing vault** shows the invitation option where supported and the
-  cloud or backup folder recovery option directly beneath the selector.
-  Each choice leads to its own flow at 04.
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
 
@@ -172,7 +164,9 @@ so users can switch back directly without a separate screen or Back button.
    - **Use this device only** asks for a vault name. Keep **citadel** or
      enter another name. **Create vault** shows the keyring setup checklist
      on the hub. The new vault stays open and is available in the sidebar.
-     The user can dismiss the checklist and set up sync later.
+     The checklist warns that clearing browser data can erase local-only
+     vaults. It guides users to make an external copy and add a second
+     device for continued access. Users can dismiss it and set up sync later.
 2. **Cloud sync.** Choose Google Drive, iCloud, GitHub or S3-compatible
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
@@ -253,8 +247,9 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-For flows opened from **Existing vault**, **Back** restores that path with
-focus on the choice that opened the flow.
+**Back** from a chosen flow restores focus to its invitation or recovery
+choice. **Back** from the choices returns to the welcome screen and
+restores focus to **Open an existing vault**.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
