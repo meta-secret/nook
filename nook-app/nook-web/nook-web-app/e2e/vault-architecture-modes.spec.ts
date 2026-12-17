@@ -494,7 +494,37 @@ test.describe('vault architecture modes', () => {
         exact: false,
       }),
     ).toBeHidden()
-    await expect(diagram).toContainText('Мои другие устройства')
+    await page.setViewportSize({ width: 320, height: 640 })
+    const guide = ruLocale.first_run.guide
+    for (const caption of [
+      guide.my_device,
+      guide.my_own_cloud,
+      guide.another_device,
+    ]) {
+      const label = diagram.getByText(caption, { exact: true })
+      await expect(label).toBeVisible()
+      const fits = await label.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const text = range.getBoundingClientRect()
+        const button = el.closest('button')?.getBoundingClientRect()
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        while (walker.nextNode()) {
+          const node = walker.currentNode
+          for (const word of (node.textContent ?? '').matchAll(/\S+/g)) {
+            range.setStart(node, word.index)
+            range.setEnd(node, word.index + word[0].length)
+            if (range.getClientRects().length !== 1) return false
+          }
+        }
+        return (
+          !!button &&
+          text.left >= Math.max(0, button.left) &&
+          text.right <= Math.min(window.innerWidth, button.right)
+        )
+      })
+      expect(fits, caption).toBe(true)
+    }
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toHaveCount(0)

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures'
 import {
+  addSecret,
   clearBrowserVault,
   connectLocalVault,
   UI_TIMEOUT_MS,
@@ -8,7 +9,7 @@ import {
   ManagePage,
 } from './helpers'
 
-test.describe('authenticated shell height', () => {
+test.describe('authenticated shell layout', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/app/')
     await clearBrowserVault(page)
@@ -85,6 +86,130 @@ test.describe('authenticated shell height', () => {
     }
   })
 
+  test('opens details in place of the compact list and beside the wide list', async ({
+    page,
+  }) => {
+    await addSecret(page, 'Mobile API key', 'test-value')
+    const row = page.getByTestId('secret-row-toggle')
+    const search = page.getByTestId('search-secrets')
+    const back = page.getByTestId('secret-detail-back')
+    const detail = page.getByTestId('secret-detail')
+
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 640 })
+      await expect(search).toBeVisible()
+      await row.press('Enter')
+      await expect(back).toBeFocused()
+      await expect(back).toBeInViewport()
+      await expect(detail).toBeVisible()
+      await expect(row).toBeHidden()
+      await expect(search).toBeHidden()
+      await page.keyboard.press('Enter')
+      await expect(row).toBeFocused()
+      await expect(row).toBeInViewport()
+      await expect(detail).toBeHidden()
+      await expect(search).toBeVisible()
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await row.click()
+    await expect(detail).toBeVisible()
+    await expect(back).toBeHidden()
+    await expect(row).toBeVisible()
+    const rowRight = await row.evaluate(
+      (el) => el.getBoundingClientRect().right,
+    )
+    expect(
+      await detail.evaluate((el) => el.getBoundingClientRect().left),
+    ).toBeGreaterThanOrEqual(rowRight)
+
+    const panel = page.getByTestId('vault-panel')
+    await row.focus()
+    await panel.evaluate((el) => {
+      el.style.maxWidth = '640px'
+    })
+    await expect(back).toBeFocused()
+    await expect(row).toBeHidden()
+    await panel.evaluate((el) => el.style.removeProperty('max-width'))
+    await expect(row).toBeFocused()
+    await expect(back).toBeHidden()
+    await expect(detail).toBeVisible()
+  })
+
+  test('Back restores the scrolled list and the invoking row', async ({
+    page,
+  }) => {
+    for (const label of ['First', 'Second', 'Third', 'Fourth']) {
+      await addSecret(page, label, 'test-value')
+    }
+    await page.setViewportSize({ width: 390, height: 320 })
+    const row = page.getByTestId('secret-row-toggle').last()
+    await row.scrollIntoViewIfNeeded()
+    await row.focus()
+    const scroll = () => page.evaluate(() => window.scrollY)
+    const before = await scroll()
+    expect(before).toBeGreaterThan(0)
+    await row.press('Enter')
+    const back = page.getByTestId('secret-detail-back')
+    await expect(back).toBeFocused()
+    await expect.poll(scroll).toBeLessThan(before)
+    await back.click()
+    await expect(row).toBeFocused()
+    await expect.poll(scroll).toBe(before)
+  })
+
+  test('keeps localized management navigation below phone content and beside wide content', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openManagePage(page, ManagePage.Settings)
+    const russian = page
+      .getByTestId('browser-settings-panel')
+      .getByTestId('language-choice-ru')
+    await russian.click()
+    await expect(russian).toHaveAttribute('aria-checked', 'true')
+    const nav = page.getByTestId('keyring-navigation')
+    const settings = nav.getByTestId('keyring-nav-settings')
+    const devices = nav.getByTestId('keyring-nav-devices')
+    await expect(settings).toHaveAttribute('aria-current', 'page')
+    for (const section of [
+      'overview',
+      'vaults',
+      'sync',
+      'devices',
+      'keys',
+      'settings',
+    ]) {
+      const button = nav.getByTestId('keyring-nav-' + section)
+      await expect(button).toBeInViewport({ ratio: 1 })
+      expect(
+        await button.evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(44)
+    }
+    expect(
+      await nav.evaluate((el) => el.getBoundingClientRect().top),
+    ).toBeGreaterThan(
+      await russian.evaluate((el) => el.getBoundingClientRect().bottom),
+    )
+    await devices.click()
+    const panel = page.getByTestId('vault-devices-panel')
+    await expect(panel).toBeVisible()
+    await expect(devices).toHaveAttribute('aria-current', 'page')
+    await expect(settings).not.toHaveAttribute('aria-current', 'page')
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(devices).toBeInViewport()
+    await expect
+      .poll(
+        async () =>
+          (await nav.evaluate((el) => el.getBoundingClientRect().right)) <=
+          (await panel.evaluate((el) => el.getBoundingClientRect().left)),
+      )
+      .toBe(true)
+    await settings.click()
+    await expect(russian).toHaveAttribute('aria-checked', 'true')
+  })
+
   test('keeps a keyring page and its status line reachable in a short viewport', async ({
     page,
   }) => {
@@ -121,6 +246,8 @@ test.describe('authenticated shell height', () => {
     await page.getByTestId('markdown-editor').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('vault-extension-install')).toHaveCount(0)
     await expect(page.getByTestId('markdown-editor')).toBeInViewport()
+    await expect(page.getByTestId('save-secret-btn')).toBeInViewport()
+    await expect(page.getByTestId('add-secret-cancel-btn')).toBeInViewport()
     await expect(page.getByTestId('page-bar-back')).toBeInViewport()
     await expect
       .poll(() =>
