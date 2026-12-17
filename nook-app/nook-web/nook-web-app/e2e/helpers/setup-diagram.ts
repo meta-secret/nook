@@ -48,8 +48,13 @@ export async function checkDiagramCaptions(
 ) {
   const connectors = diagram.locator('.connector')
   await expect(connectors).toHaveCount(2)
-  await expect(connectors.first()).toBeVisible()
-  await expect(connectors.last()).toBeVisible()
+  for (const connector of [connectors.first(), connectors.last()]) {
+    await expect(connector).toBeVisible()
+    // Each tick is spaced 8px apart. Leave room for more than two intervals.
+    await expect
+      .poll(() => connector.evaluate((el) => el.getBoundingClientRect().width))
+      .toBeGreaterThan(16)
+  }
   for (const caption of [
     guide.my_device,
     guide.my_own_cloud,
