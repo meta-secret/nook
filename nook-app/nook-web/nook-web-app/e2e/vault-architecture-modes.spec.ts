@@ -470,11 +470,9 @@ test.describe('vault architecture modes', () => {
     const ru = ruLocale.first_run
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
-    const hint = (copy: typeof en) =>
-      [copy.no_password, copy.passkey_explanation, copy.device_key_loss].join(
-        ' ',
-      )
-    await expect(primary).toHaveAccessibleDescription(hint(en))
+    await expect(primary).toHaveAccessibleDescription(
+      [en.no_password, en.passkey_explanation, en.device_key_loss].join(' '),
+    )
     const existing = start.getByTestId('welcome-returning')
     await expect(existing).toHaveAccessibleName(en.existing_vault)
     await expect(existing).toHaveAccessibleDescription(en.second_device_prompt)
@@ -499,7 +497,9 @@ test.describe('vault architecture modes', () => {
     const steps = start.getByRole('list', { name: ru.guide.progress })
     await expect(steps).toHaveCount(0)
     await expect(primary).toHaveAccessibleName(ru.continue_with_passkey)
-    await expect(primary).toHaveAccessibleDescription(hint(ru))
+    await expect(primary).toHaveAccessibleDescription(
+      [ru.passwordless_description, ru.device_key_loss].join(' '),
+    )
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     await expect(title).toBeVisible()
@@ -973,8 +973,7 @@ test.describe('vault architecture modes', () => {
       await continueToPathChooser(page)
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
-      await expect(start.getByText(copy.no_password)).toBeVisible()
-      await expect(start.getByText(copy.passkey_explanation)).toBeVisible()
+      await expect(start.getByText(copy.passwordless_description)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
