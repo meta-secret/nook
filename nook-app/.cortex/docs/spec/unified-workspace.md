@@ -94,10 +94,10 @@ encrypted changes through storage the user chooses.
 - **How Nook works** toggles only the extra explanation. The diagram stays
   visible and interactive. Keep the disclosure keyboard accessible and
   expose its expanded state to assistive technology.
-- On phones, stack two wide buttons within easy thumb reach. Place the
-  passkey split button above **More options** near the bottom. Keep legal links clear
-  of the safe area below the actions. On short screens or when a panel expands, let the page
-  scroll naturally so every control stays reachable.
+- On phones, keep the wide passkey split button within easy thumb reach.
+  Place legal links below the actions, clear of the bottom safe area. On
+  short screens or when a panel expands, let the page scroll naturally
+  so every control stays reachable.
 - On desktop, keep **How Nook works** beside the heading. Keep the diagram
   and utilities visible above the compact controls. Both layouts share one flow.
 
@@ -116,20 +116,23 @@ Opening the welcome screen never prompts for a passkey. Cancellation leaves
 the choices available without assuming a passkey is missing or starting
 another prompt.
 
-- To start registration, choose **Continue with passkey** on the
-  split button. The fingerprint icon marks this action.
-- The attached **Passkey options** chevron reveals **Use existing passkey**
-  first. Expand **Passkey settings** beneath it to edit the creation fields.
-  Neither disclosure starts a passkey prompt.
+- The split button is the primary action. Choose **Continue with passkey**
+  beside the fingerprint icon to start registration.
+- The **Passkey options** chevron opens a panel joined to the bottom of
+  the split button, before the other controls. It shows **Use existing
+  passkey** first. Expand **Passkey settings** beneath it to edit the
+  creation fields. Neither disclosure starts a passkey prompt.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the disclosure
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- **More options** opens a bordered panel with only **Already use Nook?**
-  and word PIN setup where supported.
-- **Already use Nook?** opens the invitation and recovery choices at 04.
+- Keep two quieter actions visible below the passkey controls, even when
+  the options panel is open. Give each row an icon and a right chevron.
+  Make the entire row tappable.
+  - **Already use Nook?** opens the invitation and recovery choices at 04.
+  - The second row opens word PIN setup where supported.
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
 
@@ -222,8 +225,7 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-**Back** from these choices returns to the expanded **More options** panel
-and restores focus to **Already use Nook?**.
+**Back** from these choices restores focus to the **Already use Nook?** row.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
