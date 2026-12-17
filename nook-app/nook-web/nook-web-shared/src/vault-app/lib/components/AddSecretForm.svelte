@@ -390,16 +390,16 @@
       padding: 0.75rem 0.75rem calc(1rem + env(safe-area-inset-bottom));
       scroll-padding-block: 0.75rem;
     }
+  }
 
-    .editor-fields :global(input:not([type="checkbox"])),
-    .editor-fields :global(textarea) {
-      min-width: 0;
-      min-height: 2.75rem;
-      font-size: 1rem;
-    }
+  .editor-fields :global(input:not([type="checkbox"])),
+  .editor-fields :global(textarea) {
+    min-width: 0;
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
 
-    .editor-fields :global(button) {
-      min-height: 2.75rem;
-    }
+  .editor-fields :global(button) {
+    min-height: 2.75rem;
   }
 </style>
