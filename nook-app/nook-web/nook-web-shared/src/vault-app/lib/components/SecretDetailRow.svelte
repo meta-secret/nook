@@ -80,6 +80,19 @@
   const TypeIcon = $derived(view.icon);
   const trigger = new FormControlFocus<HTMLButtonElement>();
 
+  // The phone document and the framed workspace scroll independently.
+  let rowWidth = 0;
+  let pageTop = 0;
+  let listTop = 0;
+
+  function openRow(button: HTMLButtonElement) {
+    rowWidth = button.clientWidth;
+    pageTop = document.documentElement.scrollTop;
+    const shell = button.closest(".shell-scroll");
+    if (shell) listTop = shell.scrollTop;
+    onToggleExpand(item.id);
+  }
+
   function focusBack(button: HTMLButtonElement) {
     if (button.getClientRects().length === 0) return;
     button.focus({ preventScroll: true });
@@ -89,7 +102,13 @@
   async function returnToList() {
     onToggleExpand(item.id);
     await tick();
-    trigger.focus();
+    const button = trigger.ref;
+    if (!button) return;
+    const shell = button.closest(".shell-scroll");
+    if (shell) shell.scrollTop = listTop;
+    document.documentElement.scrollTop = pageTop;
+    // An intervening layout change can move the row outside its old viewport.
+    button.focus({ preventScroll: button.clientWidth === rowWidth });
   }
 </script>
 
@@ -104,7 +123,7 @@
       data-edge={first ? "first" : "inner"}
       aria-expanded={expanded}
       data-testid="secret-row-toggle"
-      onclick={() => onToggleExpand(item.id)}
+      onclick={(event) => openRow(event.currentTarget)}
     >
       <!-- The type's glyph, framed as in the new-secret picker. -->
       <span
@@ -144,7 +163,7 @@
       <Button
         type="button"
         variant="ghost"
-        class="min-h-11 scroll-mt-20 self-start min-[56rem]:hidden"
+        class="nk-detail-back min-h-11 scroll-mt-28 self-start @min-[56rem]/vault:hidden"
         data-testid="secret-detail-back"
         {@attach focusBack}
         onclick={() => void returnToList()}

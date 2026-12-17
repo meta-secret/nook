@@ -218,7 +218,7 @@
         {vault.t(view.typeLabelKey).toLowerCase()}
       </span>
     </div>
-    <div class="flex shrink-0 items-center gap-1 max-sm:basis-full">
+    <div class="flex shrink-0 items-center gap-1 @max-[40rem]/vault:basis-full">
       {#if !readOnly}
         <Button
           size="sm"
@@ -234,7 +234,7 @@
           {#if revealed}<EyeOff class="size-3.5" />{:else}<Eye
               class="size-3.5"
             />{/if}
-          <span class="max-sm:sr-only"
+          <span class="@max-[40rem]/vault:sr-only"
             >{revealed
               ? vault.t(I18N_KEYS.VaultDetailHide)
               : vault.t(I18N_KEYS.VaultDetailReveal)}</span

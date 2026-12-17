@@ -600,6 +600,23 @@
     authenticatorCodes = { ...authenticatorCodes, [id]: code.value }
   }
 
+  // A container change can hide the focused list control or the compact
+  // Back button. Leave normal tab navigation and visible controls alone.
+  function retainPaneFocus(event: FocusEvent & { currentTarget: HTMLElement }) {
+    const control = event.target
+    if (
+      event.relatedTarget ||
+      !detailOpen ||
+      !(control instanceof HTMLElement) ||
+      !control.isConnected ||
+      control.getClientRects().length
+    ) return
+    const destination = control.matches('.nk-detail-back')
+      ? '.nk-vault-item[aria-expanded="true"]'
+      : '.nk-detail-back'
+    event.currentTarget.querySelector<HTMLElement>(destination)?.focus()
+  }
+
   /** Select an item for the detail sheet; selecting it again closes it. */
   function toggleExpand(id: string) {
     // Leaving a detail also invalidates any unfinished reveal or edit.
@@ -687,7 +704,11 @@
       />
     </div>
   {:else}
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4" class:nk-detail-open={detailOpen}>
+    <div
+      class="nk-vault-browser flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+      class:nk-detail-open={detailOpen}
+      onfocusout={retainPaneFocus}
+    >
       <VaultListToolbar
         {vault}
         definition={sectionDefinition}
@@ -736,7 +757,7 @@
             <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
-                class="max-sm:min-h-11"
+                class="min-h-11"
                 data-testid="add-secret-btn"
                 disabled={editsBlocked}
                 onclick={openAddSecret}
@@ -749,7 +770,7 @@
                   type="button"
                   size="sm"
                   variant="outline"
-                  class="max-sm:min-h-11"
+                  class="min-h-11"
                   data-testid="vault-empty-import"
                   onclick={onImport}
                 >

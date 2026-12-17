@@ -119,7 +119,7 @@ header bar.
           data-testid="search-secrets"
           placeholder={vault.t(definition.copy.searchKey)}
           aria-label={vault.t(definition.copy.searchKey)}
-          class="flex h-9 w-full max-sm:min-h-11 max-sm:text-base rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
+          class="flex h-11 w-full @max-[40rem]/vault:text-base rounded-none border-0 bg-transparent py-2 pl-9 pr-3 text-sm focus:outline-hidden"
         />
       </Label>
       <VaultTypeFilterMenu {vault} {definition} onSelect={onSelectTypeFilter} />
