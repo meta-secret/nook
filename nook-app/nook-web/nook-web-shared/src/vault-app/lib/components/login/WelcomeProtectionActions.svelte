@@ -47,10 +47,10 @@
   {/if}
   <Button
     variant="plain"
-    class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+    class="mb-2 flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
     id="device-protection-setup-btn"
     data-testid="device-protection-setup-btn"
-    aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint passkey-protection-hint'}
+    aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint'}
     {disabled}
     onclick={() => {
       if (!disabled) onCreate()
@@ -59,9 +59,6 @@
     <Fingerprint size={20} aria-hidden="true" />
     {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
   </Button>
-  <p id="passkey-protection-hint" class="mb-2 text-center text-sm text-muted-foreground">
-    {vault.t(I18N_KEYS.FirstRunProtectedWithPasskey)}
-  </p>
   {@render openExistingVault?.()}
   <Button
     variant="ghost"

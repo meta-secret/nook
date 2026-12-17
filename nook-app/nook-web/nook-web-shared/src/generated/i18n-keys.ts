@@ -1409,7 +1409,6 @@ export const I18N_KEYS = {
   FirstRunPathAddDevice: 'first_run.path_add_device',
   FirstRunPathRecover: 'first_run.path_recover',
   FirstRunProtectTitle: 'first_run.protect_title',
-  FirstRunProtectedWithPasskey: 'first_run.protected_with_passkey',
   FirstRunProtectionReady: 'first_run.protection_ready',
   FirstRunRestoreBody: 'first_run.restore_body',
   FirstRunRestoreChooseVault: 'first_run.restore_choose_vault',
