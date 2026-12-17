@@ -159,8 +159,11 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   recovery from a cloud or backup folder. Each opens its flow at 04.
 - **Other ways to set up** lists **Use existing passkey** first. A short
   subtitle explains that the saved passkey protects a new vault. Offer
-  word PIN setup below it where supported. Returning from either option
-  restores focus to the corresponding choice.
+  word PIN setup below it where supported. **Back** from word PIN setup
+  reopens the dialog and focuses the word PIN row. Choosing **Use existing
+  passkey** closes the dialog before authentication. If authentication fails,
+  return focus to **Other ways to set up**. Keep the dialog closed so the
+  error stays visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the dialog
