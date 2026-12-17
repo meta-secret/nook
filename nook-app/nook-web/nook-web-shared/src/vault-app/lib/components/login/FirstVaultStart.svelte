@@ -236,7 +236,8 @@
     overflow-wrap: anywhere;
   }
   .selector :global(.segment[aria-pressed='true']) {
-    background: var(--card);
+    background: linear-gradient(var(--setup-signal) 0 0) center bottom 4px / 2.5rem 3px
+      no-repeat var(--card);
     color: var(--setup-ink);
     box-shadow: 0 1px 4px rgb(0 0 0 / 12%), inset 0 0 0 1px var(--setup-rule);
   }
@@ -255,6 +256,15 @@
     min-height: 10rem;
   }
   @media (width < 40rem) {
+    /* Size the diagram independently of the selected panel. Expanded controls
+       and long translations grow the document below the selector. */
+    .welcome > :global(figure.compact) {
+      flex: 0 0 auto;
+      min-height: max(
+        0px,
+        calc(100svh - 27rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))
+      );
+    }
     .intent {
       width: min(100%, 26rem);
       margin-top: 0;
