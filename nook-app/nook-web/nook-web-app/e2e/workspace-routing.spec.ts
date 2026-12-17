@@ -245,12 +245,13 @@ test.describe('persistent workspace routing', () => {
           (el) => el.getAnimations({ subtree: true }).length,
         ),
       ).toBe(0)
-      const [device, cloud, others] = await diagram
+      const colors = await diagram
         .locator('.location .symbol')
         .evaluateAll((nodes) =>
           nodes.map((node) => getComputedStyle(node).color),
         )
-      expect(others).toBeDefined()
+      expect(colors).toHaveLength(3)
+      const [device, cloud, others] = colors
       expect(device).not.toBe(cloud)
       expect(cloud).toBe(others)
     }

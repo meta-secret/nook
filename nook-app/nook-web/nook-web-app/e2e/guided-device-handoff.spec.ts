@@ -1,3 +1,4 @@
+import { DiagramLocation } from '../tests/fixtures/diagram-location'
 import { checkCurrentLocation } from './helpers/setup-diagram'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -182,7 +183,7 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(steps.nth(0)).toContainText('My device is ready')
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
   const diagram = guide.getByTestId('setup-diagram')
-  await checkCurrentLocation(diagram, 'cloud')
+  await checkCurrentLocation(diagram, DiagramLocation.Cloud)
   await expect(guide.getByTestId('setup-local-status')).toHaveText(
     'Vault saved on this device.',
   )
@@ -213,7 +214,7 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(guide.getByTestId('onboard-passphrase-input')).toHaveCount(0)
   await expect(steps.nth(1)).toContainText('Google Drive')
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
-  await checkCurrentLocation(diagram, 'destination')
+  await checkCurrentLocation(diagram, DiagramLocation.Others)
   await pickOnboardInviteAccount(sender)
   await expect(generate).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(
@@ -457,7 +458,7 @@ test('hands the same invitation to a second device and counts it only after join
     await expect(steps.and(guide.locator('[aria-current="step"]'))).toHaveCount(
       0,
     )
-    await checkCurrentLocation(diagram, 'destination')
+    await checkCurrentLocation(diagram, DiagramLocation.Others)
     await expectWorkspaceDevices(sender, linkedDevices)
     await sender.reload()
     await reconnectSyncVault(sender)

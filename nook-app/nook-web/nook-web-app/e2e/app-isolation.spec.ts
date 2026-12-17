@@ -352,7 +352,9 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await expect(toggle).toHaveCSS('border-radius', '4px')
   const switchTrack = cloud.locator('.toggle')
   const rounded = await switchTrack.evaluate((track) => {
-    const radius = Number.parseFloat(getComputedStyle(track).borderTopLeftRadius)
+    const radius = Number.parseFloat(
+      getComputedStyle(track).borderTopLeftRadius,
+    )
     return radius >= track.getBoundingClientRect().height / 2
   })
   expect(rounded).toBe(true)
@@ -498,7 +500,10 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await expect(caption).toBeVisible()
   await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
-  expect((await bounds(diagram)).left).toBeCloseTo((await bounds(actions)).left, 0)
+  expect((await bounds(diagram)).left).toBeCloseTo(
+    (await bounds(actions)).left,
+    0,
+  )
   for (const width of [320, 390, 440, 500, 639]) {
     await page.setViewportSize({ width, height: 844 })
     const edges = await bounds(launchers)
@@ -506,8 +511,14 @@ test('shows the phone diagram above the title, primary action and action bar', a
     const rightDevice = await bounds(others.locator('.additional svg'))
     expect(leftDevice.left).toBeCloseTo(edges.left, 0)
     expect(rightDevice.right).toBeCloseTo(edges.right, 0)
-    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(edges.left, 0)
-    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(edges.right, 0)
+    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(
+      edges.left,
+      0,
+    )
+    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(
+      edges.right,
+      0,
+    )
     const center = await bounds(cloud)
     expect((center.left + center.right) / 2).toBeCloseTo(width / 2, 0)
     const links = diagram.locator('.connector')

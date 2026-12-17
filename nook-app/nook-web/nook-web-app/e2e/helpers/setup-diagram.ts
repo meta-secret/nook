@@ -1,3 +1,4 @@
+import { DiagramLocation } from '../../tests/fixtures/diagram-location'
 import { expect, type Locator } from '@playwright/test'
 import { en as enLocale, ru as ruLocale } from '../../tests/fixtures/locales'
 
@@ -194,7 +195,7 @@ export async function checkRussianDiagram(diagram: Locator) {
 
 export async function checkCurrentLocation(
   diagram: Locator,
-  target: 'source' | 'cloud' | 'destination',
+  target: DiagramLocation,
 ) {
   const current = diagram.locator('.location[aria-current="step"]')
   await expect(current).toHaveCount(1)
@@ -267,7 +268,8 @@ export async function checkDiagramCaptions(
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       while (walker.nextNode()) {
         const node = walker.currentNode
-        for (const word of (node.textContent ?? '').matchAll(/\S+/g)) {
+        if (!(node instanceof Text)) return false
+        for (const word of node.data.matchAll(/\S+/g)) {
           range.setStart(node, word.index)
           range.setEnd(node, word.index + word[0].length)
           if (range.getClientRects().length !== 1) return false
