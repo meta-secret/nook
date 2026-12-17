@@ -156,6 +156,13 @@ test.describe('authenticated shell layout', () => {
     await back.click()
     await expect(row).toBeFocused()
     await expect.poll(scroll).toBe(before)
+
+    await row.press('Enter')
+    await expect(back).toBeFocused()
+    await page.setViewportSize({ width: 390, height: 260 })
+    await page.keyboard.press('Enter')
+    await expect(row).toBeFocused()
+    await expect(row).toBeInViewport({ ratio: 1 })
   })
 
   test('keeps localized management navigation below phone content and beside wide content', async ({
@@ -206,6 +213,14 @@ test.describe('authenticated shell layout', () => {
           (await panel.evaluate((el) => el.getBoundingClientRect().left)),
       )
       .toBe(true)
+    await nav.getByTestId('keyring-nav-keys').press('Enter')
+    await expect(
+      page.getByTestId('keyring-page').getByRole('heading', { level: 1 }),
+    ).toBeFocused()
+    const overview = nav.getByTestId('keyring-nav-overview')
+    await overview.press('Enter')
+    await expect(overview).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('keyrings-workspace')).toBeFocused()
     await settings.click()
     await expect(russian).toHaveAttribute('aria-checked', 'true')
   })
@@ -240,9 +255,15 @@ test.describe('authenticated shell layout', () => {
     await page.getByTestId('item-type-secure-note').click()
 
     await page.getByTestId('secret-label').fill('Mobile note')
-    await page.getByTestId('secret-value').focus()
+    const draft = page.getByTestId('secret-value')
+    await draft.fill('Unsaved note')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(draft).toHaveValue('Unsaved note')
+    await draft.focus()
     await page.setViewportSize({ width: 390, height: 500 })
 
+    await expect(draft).toHaveValue('Unsaved note')
+    await expect(page.getByTestId('secret-label')).toHaveValue('Mobile note')
     await page.getByTestId('markdown-editor').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('vault-extension-install')).toHaveCount(0)
     await expect(page.getByTestId('markdown-editor')).toBeInViewport()
