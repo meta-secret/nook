@@ -162,7 +162,7 @@
   }
   figure :global(.source .symbol),
   figure :global(.source .location-label) {
-    color: var(--success);
+    color: var(--foreground);
   }
   figure :global(.cloud .symbol),
   figure :global(.destination .symbol) {
@@ -216,16 +216,19 @@
     color: var(--destructive);
     overflow-wrap: anywhere;
   }
-  .locked .controls > :global(button.device-setup-primary:hover) {
-    outline: none;
-    background: color-mix(in srgb, var(--primary) 92%, var(--background));
-  }
-  .locked .controls > :global(button.device-setup-primary:focus-visible) {
-    background: #92d5bf;
-    color: #1f2c36;
+  .locked .controls > :global(button.device-setup-primary) {
+    background: var(--foreground);
+    color: var(--background);
     border: 0;
     outline: none;
     box-shadow: none;
+  }
+  .locked .controls > :global(button.device-setup-primary:enabled:hover:not(:focus-visible)) {
+    background: color-mix(in srgb, var(--foreground) 92%, var(--background));
+  }
+  .locked .controls > :global(button.device-setup-primary:focus-visible) {
+    outline: 2px solid var(--foreground);
+    outline-offset: 3px;
   }
   @media (forced-colors: active) {
     .locked .controls > :global(button.device-setup-primary:focus-visible) {
