@@ -471,9 +471,7 @@ test.describe('vault architecture modes', () => {
     const ru = ruLocale.first_run
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
-    const hint = (copy: typeof en) =>
-      [copy.no_password, copy.passkey_explanation].join(' ')
-    await expect(primary).toHaveAccessibleDescription(hint(en))
+    await expect(primary).toHaveAccessibleDescription(en.passkey_explanation)
     await openWelcomeOptions(page)
     await expect(
       start.getByRole('button', { name: en.already_use_nook }),
@@ -497,7 +495,7 @@ test.describe('vault architecture modes', () => {
     const steps = start.getByRole('list', { name: ru.guide.progress })
     await expect(steps).toHaveCount(0)
     await expect(primary).toHaveAccessibleName(ru.continue_with_passkey)
-    await expect(primary).toHaveAccessibleDescription(hint(ru))
+    await expect(primary).toHaveAccessibleDescription(ru.passkey_explanation)
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
@@ -972,10 +970,9 @@ test.describe('vault architecture modes', () => {
       await continueToPathChooser(page)
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
-      const lead = start.getByText(copy.no_password)
-      await expect(lead).toBeVisible()
-      await expect(lead).toHaveCSS('display', 'block')
-      await expect(lead).toHaveCSS('font-weight', '700')
+      await expect(
+        start.getByRole('heading', { name: copy.passwordless_login, level: 2 }),
+      ).toBeVisible()
       await expect(start.getByText(copy.passkey_explanation)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')

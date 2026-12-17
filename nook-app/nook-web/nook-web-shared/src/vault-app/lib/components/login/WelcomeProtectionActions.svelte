@@ -58,13 +58,14 @@
   data-testid="device-protection-enrollment-form"
   onsubmit={(event) => event.preventDefault()}
 >
-  <h2 id="passwordless-login-heading" class="text-center text-lg font-semibold leading-tight">
-    {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
-  </h2>
-  <p id="create-vault-hint" class="mb-1 text-center text-sm text-balance text-muted-foreground">
-    <strong class="block font-bold">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
-    {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
-  </p>
+  <div class="space-y-1 text-center">
+    <h2 id="passwordless-login-heading" class="text-lg font-semibold leading-tight">
+      {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
+    </h2>
+    <p id="create-vault-hint" class="text-sm text-balance text-muted-foreground">
+      {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
+    </p>
+  </div>
   {#if registrationIncomplete}
     <p id="passkey-incomplete" data-testid="passkey-incomplete" role="status" class="text-center text-sm">
       {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
