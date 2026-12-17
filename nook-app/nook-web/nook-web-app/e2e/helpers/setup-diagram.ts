@@ -192,12 +192,35 @@ export async function checkRussianDiagram(diagram: Locator) {
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)
 }
 
+export async function checkCurrentLocation(
+  diagram: Locator,
+  target: 'source' | 'cloud' | 'destination',
+) {
+  const current = diagram.locator('.location[aria-current="step"]')
+  await expect(current).toHaveCount(1)
+  await expect(diagram.locator('.location.' + target)).toHaveAttribute(
+    'aria-current',
+    'step',
+  )
+  await expect(current.locator('.location-label')).toHaveCSS(
+    'font-weight',
+    '600',
+  )
+  const others = diagram.locator(
+    '.location:not([aria-current]) .location-label',
+  )
+  await expect(others).toHaveCount(2)
+  for (const other of await others.all()) {
+    await expect(other).toBeVisible()
+    await expect(other).toHaveCSS('font-weight', '400')
+  }
+}
+
 export async function checkStaticDevices(
   diagram: Locator,
   guide: typeof enLocale.first_run.guide,
-  sides: readonly ('source' | 'destination')[] = ['source', 'destination'],
 ) {
-  for (const side of sides) {
+  for (const side of ['source', 'destination']) {
     const device = diagram.locator('.location.' + side)
     await expect(device.getByRole('img')).toBeVisible()
     await expect(

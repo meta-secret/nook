@@ -2,7 +2,10 @@ import { render, within } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import { en, ru } from '../../fixtures/locales'
 import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
-import { ReceiverStage } from '$lib/components/join/receiver-stage'
+import {
+  ReceiverJoinStep,
+  ReceiverStage,
+} from '$lib/components/join/receiver-stage'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 test.each([en, ru])(
@@ -18,6 +21,12 @@ test.each([en, ru])(
       view.getByRole('heading', { level: 1, name: locale.first_run.returning }),
     ).toBeTruthy()
     const labels = locale.receiver
+    const current = () => {
+      const diagram = view.getByTestId('setup-diagram')
+      const active = diagram.querySelectorAll('.location[aria-current="step"]')
+      expect(active).toHaveLength(1)
+      return active[0]?.querySelector('.location-label')?.textContent?.trim()
+    }
     const figure = within(
       view.getByRole('figure', { name: labels.neutral_diagram }),
     )
@@ -32,11 +41,10 @@ test.each([en, ru])(
       figure.queryAllByRole('img', {
         name: locale.first_run.guide.device_series,
       }),
-    ).toHaveLength(0)
+    ).toHaveLength(1)
     expect(figure.getByText(locale.first_run.guide.my_cloud)).toBeTruthy()
-    expect(
-      figure.queryByText(locale.first_run.guide.another_device),
-    ).toBeFalsy()
+    expect(figure.getByText(locale.first_run.guide.another_device)).toBeTruthy()
+    expect(current()).toBe(locale.first_run.guide.another_device)
     expect(view.getByRole('heading', { name: labels.unavailable })).toBeTruthy()
     expect(view.getByRole('status').textContent).toContain(
       labels.unavailable_hint,
@@ -60,7 +68,35 @@ test.each([en, ru])(
     expect(cloud?.hasAttribute('aria-current')).toBe(false)
     expect(cloud?.textContent).toContain(labels.save_offline)
 
-    await view.rerender({ vault, stage: ReceiverStage.SaveOffline })
+    const guide = locale.first_run.guide
+    for (const [joinStep, expected] of [
+      [ReceiverJoinStep.Link, guide.another_device],
+      [ReceiverJoinStep.Protect, guide.my_device],
+      [ReceiverJoinStep.Passphrase, guide.another_device],
+      [ReceiverJoinStep.Cloud, guide.my_cloud],
+      [ReceiverJoinStep.Sync, guide.my_cloud],
+    ] as const) {
+      await view.rerender({
+        vault,
+        stage: ReceiverStage.Connect,
+        fromInvite: true,
+        joinStep,
+      })
+      expect(current()).toBe(expected)
+    }
+    await view.rerender({
+      vault,
+      stage: ReceiverStage.Connect,
+      driveInvite: true,
+      joinStep: ReceiverJoinStep.Link,
+    })
+    expect(current()).toBe(guide.my_cloud)
+    await view.rerender({
+      vault,
+      stage: ReceiverStage.SaveOffline,
+      joinStep: false,
+    })
+    expect(current()).toBe(guide.my_device)
     expect(link?.hasAttribute('aria-current')).toBe(false)
     expect(cloud?.getAttribute('aria-current')).toBe('step')
     expect(cloud?.textContent).toContain(labels.save_offline)
@@ -70,7 +106,14 @@ test.each([en, ru])(
       }),
     ).toBeFalsy()
 
-    await view.rerender({ vault, stage: ReceiverStage.Saved })
+    await view.rerender({
+      vault,
+      stage: ReceiverStage.SaveOffline,
+      syncing: true,
+    })
+    expect(current()).toBe(guide.my_cloud)
+    await view.rerender({ vault, stage: ReceiverStage.Saved, syncing: false })
+    expect(current()).toBe(guide.my_device)
     expect(cloud?.hasAttribute('aria-current')).toBe(false)
     expect(cloud?.classList.contains('done')).toBe(true)
     expect(cloud?.textContent).toContain(labels.saved)

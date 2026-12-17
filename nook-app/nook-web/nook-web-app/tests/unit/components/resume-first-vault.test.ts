@@ -355,6 +355,7 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
       unlock.querySelector('.lucide-fingerprint-pattern')
     expect(Boolean(fingerprint())).toBe(passkey)
     const diagram = view.getByTestId('setup-unlock-diagram')
+    expect(diagram.querySelector('[aria-current]')).toBeFalsy()
     await fireEvent.click(
       within(diagram).getByText(en.first_run.guide.my_device),
     )
