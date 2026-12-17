@@ -42,7 +42,7 @@
   {/if}
 
   <div class="space-y-1">
-    <h2 id={guidedBackup ? "login-access-heading" : ""} tabindex="-1" class="text-sm font-semibold text-foreground">
+    <h2 id={guidedBackup ? "login-access-heading" : ""} tabindex="-1" class={guidedBackup ? "text-xl font-semibold leading-tight text-balance" : "text-sm font-semibold text-foreground"}>
       {#if addingProvider}
         {vault.t(I18N_KEYS.OnboardingAddProvider)}
       {:else if guidedBackup}
@@ -51,7 +51,7 @@
         {vault.t(I18N_KEYS.FirstRunRestorePick)}
       {/if}
     </h2>
-    <p class="text-xs text-muted-foreground text-pretty">
+    <p class="text-sm text-muted-foreground text-pretty">
       {#if addingProvider}
         {vault.t(I18N_KEYS.LoginWizardAddProviderDesc)}
       {:else if guidedBackup}

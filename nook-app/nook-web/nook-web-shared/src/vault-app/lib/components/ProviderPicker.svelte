@@ -58,8 +58,13 @@
       description: I18N_KEYS.ProviderPickerS3Desc,
     },
   ]
-  const optionClass =
-    'flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent'
+  const optionClass = $derived(existingBackup
+    ? 'flex min-h-16 w-full min-w-0 items-center gap-3 rounded-lg bg-card px-4 py-3 text-start hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+    : 'flex min-w-0 w-full max-w-full items-center gap-3 overflow-hidden rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-primary/30 hover:bg-accent')
+  const iconClass = $derived(existingBackup ? 'size-5 shrink-0 text-[var(--success)]' : 'size-4 shrink-0 text-foreground')
+  const detailClass = $derived(existingBackup
+    ? 'mt-1 block text-sm leading-5 text-pretty text-muted-foreground [overflow-wrap:anywhere]'
+    : 'block truncate text-xs text-muted-foreground')
   const localFolderUnavailable = $derived(!vault.localFolderBackupSupported)
   /** Brave ships folder access switched off; say where to turn it on. */
   const localFolderUnavailableText = $derived(
@@ -91,7 +96,7 @@
     >{vault.t(I18N_KEYS.ProviderPickerChooseProvider)}</legend
   >
   <ul
-    class="min-w-0 w-full max-w-full space-y-1.5 overflow-hidden"
+    class={existingBackup ? "min-w-0 space-y-3" : "min-w-0 w-full max-w-full space-y-1.5 overflow-hidden"}
     data-testid="provider-picker-list"
   >
     {#if localFolder === PickerRow.Offered}
@@ -106,13 +111,13 @@
             !localFolderUnavailable && !unsupported &&
             onSelect(ProviderSetupKinds.LOCAL_FOLDER)}
         >
-          <FolderOpen class="size-4 shrink-0 text-foreground" />
+          <FolderOpen class={iconClass} />
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-semibold text-foreground"
+            <span class="block font-semibold text-foreground" class:text-sm={!existingBackup}
               >{vault.t(I18N_KEYS.ProviderPickerLocalFolder)}</span
             >
             <span
-              class="block truncate text-xs text-muted-foreground"
+              class={detailClass}
               data-testid="provider-option-local-folder-desc"
               {...localFolderUnavailable
                 ? { title: localFolderUnavailableText }
@@ -141,12 +146,12 @@
             disabled={unsupported}
             onclick={() => !unsupported && onSelect(option.kind)}
           >
-            <option.mark class="size-4 shrink-0 text-foreground" />
+            <option.mark class={iconClass} />
             <span class="min-w-0 flex-1">
-              <span class="block text-sm font-semibold text-foreground"
+              <span class="block font-semibold text-foreground" class:text-sm={!existingBackup}
                 >{vault.t(option.label)}</span
               >
-              <span class="block truncate text-xs text-muted-foreground">
+              <span class={detailClass}>
                 {#if unsupported}
                   {vault.t(I18N_KEYS.ProviderPickerUnsupportedReplicationDesc)}
                 {:else}
