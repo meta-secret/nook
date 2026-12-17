@@ -356,6 +356,7 @@
     "name_placeholder": "Личное",
     "create": "Настроить Nook",
     "passwordless_login": "Вход без пароля",
+    "no_password": "Не нужно запоминать пароль.",
     "passkey_explanation": "Используйте отпечаток пальца, распознавание лица или ПИН-код устройства.",
     "continue_with_passkey": "Продолжить с ключом доступа",
     "passkey_incomplete": "Настройка ключа доступа не завершена.",

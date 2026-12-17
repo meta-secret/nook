@@ -63,6 +63,7 @@
       {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
     </h2>
     <p id="create-vault-hint" class="text-sm text-balance text-muted-foreground">
+      <strong class="block font-bold">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
       {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
     </p>
   </div>
