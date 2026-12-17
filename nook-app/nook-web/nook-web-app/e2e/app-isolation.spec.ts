@@ -306,6 +306,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await help.press('Space')
   await expect(help).toBeFocused()
   await expect(explanation).toBeHidden()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(help).toHaveCount(0)
+  await expect(title).toBeVisible()
+  await expect(title).toBeFocused()
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(help).toBeVisible()
   await cloud.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(caption).toBeVisible()

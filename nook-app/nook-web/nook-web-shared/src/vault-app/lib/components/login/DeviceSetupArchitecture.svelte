@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import {
@@ -36,6 +37,14 @@
   let detail = $state<SetupDetail>(SetupDetail.Closed)
   const expanded = $derived(detail === SetupDetail.Help)
 
+  const help = new FormControlFocus<HTMLButtonElement>()
+  let title = $state<HTMLHeadingElement>()
+
+  // Check focus before the desktop trigger leaves the DOM.
+  $effect.pre(() => {
+    if (compact && document.activeElement === help.ref) title?.focus()
+  })
+
   function toggleHelp(): void {
     detail = expanded ? SetupDetail.Closed : SetupDetail.Help
   }
@@ -60,10 +69,13 @@
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
-        <h1>{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
+        <h1 bind:this={title} tabindex={welcome ? -1 : undefined}>
+          {vault.t(I18N_KEYS.FirstRunTitle)}
+        </h1>
       {/if}
       {#if !compact}
         <Button
+          {@attach help.attach}
           class="help"
           variant="plain"
           aria-label={vault.t(I18N_KEYS.FirstRunHowItWorks)}
