@@ -60,14 +60,14 @@ join goes on.
   })
 
   const fieldClass =
-    'h-10 w-full border border-border bg-card px-3 font-mono text-xs text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
+    'min-h-12 min-w-0 w-full border border-border bg-background px-3 font-mono text-base text-foreground outline-none focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
 </script>
 
 {#if needKey}
-  <fieldset class="grid gap-3" data-testid="join-provider-keys">
+  <fieldset class="grid min-w-0 gap-3" data-testid="join-provider-keys">
     <legend class="nk-label">{vault.t(I18N_KEYS.JoinKeysTitle)}</legend>
     <p
-      class="text-xs text-muted-foreground"
+      class="text-sm text-muted-foreground"
       data-testid="join-provider-keys-need"
     >
       {vault.t(needKey)}
@@ -76,7 +76,7 @@ join goes on.
       {@const provider = providerOf(entry)}
       {#if provider}
         <div
-          class="grid gap-2 border-t border-border py-2"
+          class="grid min-w-0 gap-3 rounded-lg bg-card p-4"
           data-testid="join-provider-key-{entry.index}"
         >
           <p
@@ -84,12 +84,12 @@ join goes on.
           >
             {#if entry.kind === InviteKeyKind.S3}
               <Archive
-                class="size-4 shrink-0 text-muted-foreground"
+                class="size-5 shrink-0 text-[var(--success)]"
                 aria-hidden="true"
               />
             {:else}
               <KeyRound
-                class="size-4 shrink-0 text-muted-foreground"
+                class="size-5 shrink-0 text-[var(--success)]"
                 aria-hidden="true"
               />
             {/if}
@@ -98,7 +98,7 @@ join goes on.
             >
           </p>
           {#if entry.kind === InviteKeyKind.S3}
-            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
+            <Label variant="plain" class="grid gap-1 text-sm text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupS3AccessKeyIdLabel)}
               <Input
                 variant="setup"
@@ -112,7 +112,7 @@ join goes on.
                 bind:value={entry.accessKeyId}
               />
             </Label>
-            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
+            <Label variant="plain" class="grid gap-1 text-sm text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupS3SecretAccessKeyLabel)}
               <Input
                 variant="setup"
@@ -127,7 +127,7 @@ join goes on.
               />
             </Label>
           {:else}
-            <Label variant="plain" class="grid gap-1 text-xs text-muted-foreground">
+            <Label variant="plain" class="grid gap-1 text-sm text-muted-foreground">
               {vault.t(I18N_KEYS.ProviderSetupPatLabel)}
               <Input
                 variant="setup"

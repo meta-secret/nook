@@ -475,7 +475,9 @@
     {#if shape.kind === InviteChoiceShapeKind.S3Key}
       <Button
         variant="plain"
-        class="inline-flex h-8 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+        class={setupLabel
+          ? 'inline-flex min-h-11 items-center gap-2 rounded-lg bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-50'
+          : 'inline-flex h-8 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50'}
         data-testid="onboard-add-key-{provider.id}"
         disabled={isBusy || isGenerating}
         onclick={() => onAddS3Key(provider.id)}
@@ -903,7 +905,7 @@
     gap: 1rem;
   }
   .guided-editor form {
-    row-gap: 0;
+    row-gap: 0.75rem;
   }
   .customize > :global(button) {
     display: inline-flex;
@@ -963,6 +965,7 @@
     letter-spacing: 0.015em;
   }
   .guided-submit :global(button) {
+    min-height: 3rem;
     width: 100%;
   }
 
