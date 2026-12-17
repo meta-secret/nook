@@ -81,10 +81,21 @@ and address items.
 
 ### First run
 
-Simple and unified open with **Keys, not accounts**. Beside the heading,
-**How Nook works** expands in place. It explains that each device opens its
-encrypted vault offline. Only authorized devices can open it. Online,
-devices exchange encrypted changes through storage the user chooses.
+Simple and unified open with **Keys, not accounts**. **How Nook works**
+expands in place. It explains that each device opens its encrypted vault
+offline. Only authorized devices can open it. Online, devices exchange
+encrypted changes through storage the user chooses.
+
+- On compact screens, use a slim branded header with one menu for utilities.
+  Give the Nook emblem and title prominence below it. **How Nook works**
+  reveals the diagram with the explanation. Keep the disclosure keyboard
+  accessible and expose its expanded state to assistive technology.
+- On phones, stack two wide buttons within easy thumb reach. Place the
+  passkey split button above **More options** near the bottom. Keep legal links clear
+  of the safe area below the actions. On short screens or when a panel expands, let the page
+  scroll naturally so every control stays reachable.
+- On desktop, keep **How Nook works** beside the heading. Keep the diagram
+  and utilities visible above the compact controls. Both layouts share one flow.
 
 The diagram labels the current device **My device**, the cloud **My cloud**,
 and the destination **My other devices**. Locked portrait pictograms represent
@@ -93,15 +104,15 @@ additional device to show that more devices can join. The three sender pictogram
 columns. The pointer and action-divider highlight sit at the center of the current column.
 
 The welcome screen includes device protection even when setup opens from
-the extension. Keep the diagram and utilities visible. Below the diagram,
-show the heading **Passwordless authentication**. Put **No password to remember.**
+the extension. Above the controls, show **Passwordless authentication**.
+Put **No password to remember.**
 in bold on its own line beneath the heading. On the next line, show
 “Use your fingerprint, face, or device PIN instead.” in regular weight.
 Opening the welcome screen never prompts for a passkey. Cancellation leaves
 the choices available without assuming a passkey is missing or starting
 another prompt.
 
-- To start registration, choose **Continue with passkey** on the compact
+- To start registration, choose **Continue with passkey** on the
   split button. The fingerprint icon marks this action.
 - The attached **Passkey options** chevron reveals **Use existing passkey**
   first. Expand **Passkey settings** beneath it to edit the creation fields.
