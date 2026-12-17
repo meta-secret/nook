@@ -54,7 +54,7 @@
       {disabled}
       onBack={goBack}
     />
-    <h2 id={id + '-heading'} tabindex="-1" class="text-2xl font-semibold leading-tight text-balance">
+    <h2 id={id + '-heading'} tabindex="-1" class="setup-title">
       {title}
     </h2>
     {@render children()}

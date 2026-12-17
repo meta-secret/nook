@@ -176,6 +176,7 @@ install it, then choose where the keyring is kept. -->
       <div class="setup-dock-context">
         <h2
           id="choose-storage-heading"
+          class="setup-title"
           tabindex="-1"
           {@attach focusHeadingOnEntry}
         >
@@ -220,11 +221,6 @@ install it, then choose where the keyring is kept. -->
 {/if}
 
 <style>
-  #choose-storage-heading {
-    font-size: clamp(1.625rem, 7vw, 2rem);
-    line-height: 1.15;
-    text-wrap: balance;
-  }
   #setup-cloud-benefit {
     margin-top: 0.625rem;
     max-width: 46ch;

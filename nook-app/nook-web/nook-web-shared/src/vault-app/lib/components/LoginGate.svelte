@@ -781,9 +781,12 @@
     {#if !guidedBackup && access.kind !== LoginAccessKind.Closed && access.kind !== LoginAccessKind.AddProvider}
       <LoginAccessHeading {vault} {framed} {access} onBack={leaveRecovery} />
     {:else if access.kind === LoginAccessKind.Setup}
-      <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{access.name}</h2>
+      <h2 id="backup-service-heading" tabindex="-1" class="setup-title">{access.name}</h2>
     {/if}
-    <div class="pt-4 {framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}">
+    <div
+      class:pt-4={!guidedBackup || access.kind !== LoginAccessKind.Recovery}
+      class={framed ? 'px-5 pb-5 sm:px-6 sm:pb-6' : ''}
+    >
       {#if access.kind === LoginAccessKind.Ceremony}
         <SentinelCeremonyPanel
           {vault}

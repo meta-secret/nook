@@ -42,7 +42,7 @@
   {/if}
 
   <div class="space-y-1">
-    <h2 id={guidedBackup || addingProvider ? "login-access-heading" : ""} tabindex="-1" class={guidedBackup ? "text-xl font-semibold leading-tight text-balance" : "text-sm font-semibold text-foreground"}>
+    <h2 id={guidedBackup || addingProvider ? "login-access-heading" : ""} tabindex="-1" class={guidedBackup ? "setup-title" : "text-sm font-semibold text-foreground"}>
       {#if addingProvider}
         {vault.t(I18N_KEYS.OnboardingAddProvider)}
       {:else if guidedBackup}
