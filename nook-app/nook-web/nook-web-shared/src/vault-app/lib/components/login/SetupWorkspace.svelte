@@ -422,22 +422,19 @@
       border: 0;
       padding-inline: 0.5rem;
     }
+    .guide .setup-panel {
+      margin-top: auto;
+    }
     .guide .actions {
       flex-direction: column;
       align-items: stretch;
       justify-content: flex-start;
-      flex: 1 0 auto;
+      flex: 0 0 auto;
       margin-top: 0;
       padding: 0.75rem 0 0;
     }
     .guide .actions.anchored::before {
       display: none;
-    }
-    .actions > :global(:first-child:not(.local-progress-row, .local-progress)) {
-      margin-top: auto;
-    }
-    .actions > :global(:is(.local-progress-row, .local-progress):first-child) {
-      margin-bottom: auto;
     }
   }
 </style>
