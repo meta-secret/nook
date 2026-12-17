@@ -385,3 +385,64 @@ main .markdown-body {
 main .markdown-body a {
   text-decoration: underline;
 }
+
+/* The mounted phone welcome shares remaining height with its hero. Keep
+   the document scrollable when options or translated copy need more room. */
+.nk-stage.phone-welcome:not([hidden]) {
+  --app-header-height: calc(3.25rem + 1px + env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.phone-welcome .app-header-inner {
+  padding-block: 0.25rem;
+}
+
+.phone-welcome .app-header .nook-logo {
+  width: 2rem;
+  height: 2rem;
+}
+
+.nk-stage.phone-welcome > .app-shell-content:has(.welcome) {
+  width: 100%;
+  padding-block: 0;
+}
+
+.phone-welcome .app-shell-content:has(.welcome),
+.phone-welcome .app-shell-content div:has(.welcome) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-width: 0;
+  margin-block: 0;
+}
+
+.phone-welcome .quiet-vault-status:not(:has(.nk-banner:not([inert]))),
+.phone-welcome .quiet-vault-status .nk-banner[inert],
+.phone-welcome .quiet-vault-status > div > :first-child {
+  display: none;
+}
+
+.phone-welcome > footer {
+  margin-top: auto;
+  padding-bottom: 0.5rem;
+  column-gap: 0.5rem;
+}
+
+.phone-welcome > footer a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.phone-welcome .app-header-tools .utility-row {
+  flex-direction: column;
+}
+
+.phone-welcome .app-header-tools .versions-cell + .logs-cell {
+  border-inline-start: 0;
+  border-top: 1px solid var(--border);
+}
