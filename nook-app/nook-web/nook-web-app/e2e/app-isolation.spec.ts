@@ -229,7 +229,10 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   ).toBeVisible()
   await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
   await expect(caption).toBeVisible()
-  await expect(caption).toHaveText(guide.nook_sync)
+  await expect(caption.locator('p')).toHaveText([
+    guide.hosted_sync,
+    guide.nook_sync,
+  ])
   await expect(help).toHaveCount(0)
   await expect(explanation).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)

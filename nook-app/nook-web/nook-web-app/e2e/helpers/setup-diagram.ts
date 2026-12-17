@@ -38,7 +38,10 @@ export async function checkRussianDiagram(diagram: Locator) {
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   const caption = diagram.getByTestId('welcome-sync-caption')
   await expect(caption).toBeVisible()
-  await expect(caption).toHaveText(ruLocale.first_run.guide.nook_sync)
+  await expect(caption.locator('p')).toHaveText([
+    ruLocale.first_run.guide.hosted_sync,
+    ruLocale.first_run.guide.nook_sync,
+  ])
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

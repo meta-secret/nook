@@ -50,6 +50,11 @@
   }
 </script>
 
+{#snippet syncComparison()}
+  <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
+  <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
+{/snippet}
+
 <figure
   class="device-setup-layout"
   class:compact
@@ -93,9 +98,9 @@
         </div>{/if}
     </div>
     {#if compact}
-      <p class="sync-caption" data-testid="welcome-sync-caption">
-        {vault.t(I18N_KEYS.FirstRunGuideNookSync)}
-      </p>
+      <div class="sync-caption" data-testid="welcome-sync-caption">
+        {@render syncComparison()}
+      </div>
     {:else}
       <div
         class="explanation"
@@ -105,8 +110,7 @@
       >
         {#if !receiving}
           <div class="comparison">
-            <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
-            <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
+            {@render syncComparison()}
           </div>
         {/if}
         <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
@@ -306,12 +310,18 @@
     line-height: 1.03;
   }
   .sync-caption {
-    max-width: 36ch;
+    display: grid;
+    gap: 0.375rem;
+    max-width: 40ch;
     margin: 0.75rem auto 0;
     color: var(--setup-quiet);
-    font-size: 1rem;
-    line-height: 1.5;
+    font-size: 0.9375rem;
+    line-height: 1.4;
     text-align: center;
     text-wrap: balance;
+  }
+  .sync-caption p:last-child {
+    color: var(--setup-ink);
+    font-weight: 500;
   }
 </style>
