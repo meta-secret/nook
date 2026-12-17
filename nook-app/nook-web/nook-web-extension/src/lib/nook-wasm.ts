@@ -57,10 +57,7 @@ export type {
   NookStoredLocale,
 } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 
-export {
-  DeviceMode,
-  ExtensionSessionDeviceProtectionStatusWire as DeviceProtectionStatus,
-}
+export { ExtensionSessionDeviceProtectionStatusWire as DeviceProtectionStatus }
 export type { NookKeyringConnectionStart }
 
 type ExtensionControlPayload = { queue: ExtensionSessionQueue }
@@ -179,11 +176,6 @@ export type ExtensionSessionDeviceState =
       kind: ExtensionSessionDeviceStateKind.Active
       device: ExtensionSessionDeviceWire
     }
-
-export type CreateExtensionPasskeyArgs = {
-  passkeyLabel: string
-  deviceMode: DeviceMode
-}
 
 export type ExtensionAppLocalePreferences = {
   readonly saved: NookStoredLocale
@@ -582,9 +574,8 @@ class ExtensionWasmRuntime {
   }
 
   async createExtensionPasskey(
-    args: CreateExtensionPasskeyArgs,
+    passkeyLabel: string,
   ): Promise<ExtensionSessionDeviceWire> {
-    const { passkeyLabel, deviceMode } = args
     await this.ensureNookWasm()
     const beginRequest: ExtensionBeginPasskeySetupRequest = {
       type: ExtensionSessionMessageType.BeginPasskeySetup,
@@ -619,7 +610,7 @@ class ExtensionWasmRuntime {
         userHandle: setup.userHandle,
         prfInput: setup.prfInput,
         prfOutput: this.prfOutput(asserted),
-        deviceMode,
+        deviceMode: DeviceMode.AntiHacker,
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,
       },
     }

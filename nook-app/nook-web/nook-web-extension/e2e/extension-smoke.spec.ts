@@ -110,7 +110,6 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     await expect(
       popupPage.getByTestId('device-protection-use-existing-choice'),
     ).toHaveText('Use my passkey')
-    await expect(popupPage.getByTestId('device-mode-select')).toBeHidden()
     await expect(
       popupPage.getByTestId('device-protection-create-new-choice'),
     ).toHaveText('Create a new passkey')
@@ -120,19 +119,12 @@ test('sets up the extension device first and sends its public keys to Simple Vau
 
     await popupPage.getByTestId('device-protection-create-new-choice').click()
     await expect(
-      popupPage
-        .getByTestId('device-mode-select')
-        .locator('[aria-checked="true"]'),
-    ).toHaveText('Standard')
-    await expect(
       popupPage.getByTestId('device-protection-setup-btn'),
     ).toHaveText('Create passkey')
     await expect(
       popupPage.getByTestId('device-protection-use-existing-choice'),
     ).toBeVisible()
 
-    await popupPage.locator('summary', { hasText: 'Options' }).click()
-    await expect(popupPage.getByTestId('device-mode-select')).toBeVisible()
     await expectCompactExtension(popupPage)
 
     const openedConnectPage = context.waitForEvent('page', { timeout: 30_000 })

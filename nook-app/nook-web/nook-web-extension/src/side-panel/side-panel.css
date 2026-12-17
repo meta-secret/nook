@@ -374,7 +374,6 @@ html:has(.side-panel-body) {
 }
 
 .side-panel-ceremony > button,
-.side-panel-ceremony .setup-options,
 .side-panel-ceremony .error-message {
   width: 100%;
   text-align: left;

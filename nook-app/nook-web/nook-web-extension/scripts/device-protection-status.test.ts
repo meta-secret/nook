@@ -1,7 +1,6 @@
 import initNookWasm from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import {
-  DeviceMode,
   DeviceProtectionStatus,
   ExtensionSessionRuntimeClosed,
   extensionWasmRuntime,
@@ -420,14 +419,8 @@ test('an insecure page blocks both passkey operations before checking API availa
       { ok: true },
       { ok: true, setup: { userHandle: bytes, prfInput: bytes } },
     ])
-    const setup: Parameters<
-      typeof extensionWasmRuntime.createExtensionPasskey
-    >[0] = {
-      passkeyLabel: 'test',
-      deviceMode: DeviceMode.Standard,
-    }
     const operations = {
-      create: () => extensionWasmRuntime.createExtensionPasskey(setup),
+      create: () => extensionWasmRuntime.createExtensionPasskey('test'),
       recover: () => extensionWasmRuntime.recoverExtensionPasskey(),
     }
     for (const operation of ['create', 'recover'] as const) {

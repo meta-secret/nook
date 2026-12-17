@@ -32,7 +32,6 @@ controls, messages and Rust/WASM calls live here once.
   import { PasskeyCeremonyFailure } from '../lib/passkey-ceremony-error'
   import type { MessageKey } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
   import {
-    DeviceMode,
     type DeviceProtectionStatus,
     type ExtensionSessionDeviceWire,
     extensionWasmRuntime,
@@ -347,19 +346,7 @@ controls, messages and Rust/WASM calls live here once.
     kind: DeviceProtectionNoticeKind.None,
   })
   let setupWorkflow = $state<DeviceProtectionSetupWorkflow>(initialWorkflow())
-  let passkeyLabel = $state('')
-  let deviceMode = $state<DeviceMode>(DeviceMode.Standard)
-  /** Both device modes, shown at once rather than behind a dropdown. */
-  const deviceModeChoices = [
-    {
-      mode: DeviceMode.Standard,
-      titleKey: I18N_KEYS.DeviceProtectionModeStandardTitle,
-    },
-    {
-      mode: DeviceMode.AntiHacker,
-      titleKey: I18N_KEYS.DeviceProtectionModeAntiHackerTitle,
-    },
-  ]
+  const storageWarningId = $props.id()
   let attempt = $state<DeviceProtectionAttempt>(DeviceProtectionAttempt.first())
 
   const stage = $derived(DeviceProtectionStageMap.from(status))
@@ -483,11 +470,11 @@ controls, messages and Rust/WASM calls live here once.
   }
 
   function createPasskey(): void {
-    const createArgs: Parameters<
-      typeof extensionWasmRuntime.createExtensionPasskey
-    >[0] = { passkeyLabel, deviceMode }
     const step: CeremonyStep = {
-      action: () => extensionWasmRuntime.createExtensionPasskey(createArgs),
+      action: () =>
+        extensionWasmRuntime.createExtensionPasskey(
+          translatePlain(I18N_KEYS.DeviceProtectionPasskeyDefaultLabel),
+        ),
       operation: 'create',
       followUp: DeviceActionFollowUp.Menu,
       notAllowed: PasskeyNotAllowedReaction.Notice,
@@ -635,11 +622,17 @@ controls, messages and Rust/WASM calls live here once.
     {translatePlain(DeviceProtectionCopy.description(copyRequest))}
   </p>
 
+  {#if stage === DeviceProtectionStage.Setup}
+    <p class="field-hint" id={storageWarningId}>
+      {translatePlain(I18N_KEYS.DeviceProtectionModeAntiHackerDescription)}
+    </p>
+  {/if}
   {#if stage === DeviceProtectionStage.Setup && setupWorkflow === DeviceProtectionSetupWorkflow.Authenticate}
     <Button
       variant="plain"
       aria-disabled={pending}
       aria-busy={pending}
+      aria-describedby={storageWarningId}
       data-testid="device-protection-use-existing-choice"
       onclick={useExistingPasskey}
     >
@@ -667,6 +660,7 @@ controls, messages and Rust/WASM calls live here once.
         class="link-button"
         aria-disabled={pending}
         aria-busy={pending}
+        aria-describedby={storageWarningId}
         data-testid="device-protection-use-existing-choice"
         onclick={useExistingPasskey}
       >
@@ -682,6 +676,7 @@ controls, messages and Rust/WASM calls live here once.
           variant="plain"
           class="link-button"
           aria-disabled={pending}
+          aria-describedby={storageWarningId}
           data-testid="device-protection-use-existing-choice"
           onclick={useExistingPasskey}
         >
@@ -718,6 +713,7 @@ controls, messages and Rust/WASM calls live here once.
 
 {#snippet createControls(focusOnEnter: boolean)}
   <Button
+    aria-describedby={storageWarningId}
     variant="plain"
     aria-disabled={pending}
     aria-busy={pending}
@@ -728,58 +724,6 @@ controls, messages and Rust/WASM calls live here once.
     <KeyRound size={16} aria-hidden="true" />
     {actionLabel(I18N_KEYS.ExtensionDeviceSetupCreateAction)}
   </Button>
-  <details class="setup-options">
-    <summary>{translatePlain(I18N_KEYS.ExtensionDeviceSetupOptions)}</summary>
-    <div class="field-group">
-      <span class="field-label">
-        {translatePlain(I18N_KEYS.DeviceProtectionModeGroupLabel)}
-      </span>
-      <div
-        class="mode-choices"
-        role="radiogroup"
-        aria-label={translatePlain(I18N_KEYS.DeviceProtectionModeGroupLabel)}
-        data-testid="device-mode-select"
-      >
-        {#each deviceModeChoices as choice (choice.mode)}
-          <Button
-            variant="plain"
-            role="radio"
-            class="mode-choice"
-            aria-checked={deviceMode === choice.mode}
-            disabled={pending}
-            data-testid="device-mode-{choice.mode}"
-            onclick={() => (deviceMode = choice.mode)}
-          >
-            {translatePlain(choice.titleKey)}
-          </Button>
-        {/each}
-      </div>
-      <p class="field-hint">
-        {#if deviceMode === DeviceMode.Standard}
-          {translatePlain(I18N_KEYS.DeviceProtectionModeStandardDescription)}
-        {:else}
-          {translatePlain(I18N_KEYS.DeviceProtectionModeAntiHackerDescription)}
-        {/if}
-      </p>
-    </div>
-    <div class="field-group">
-      <Label variant="plain" for="device-protection-label">
-        {translatePlain(I18N_KEYS.DeviceProtectionPasskeyLabel)}
-      </Label>
-      <Input
-        variant="plain"
-        id="device-protection-label"
-        type="text"
-        autocomplete="off"
-        placeholder={translatePlain(
-          I18N_KEYS.DeviceProtectionPasskeyLabelPlaceholder,
-        )}
-        bind:value={passkeyLabel}
-        readonly={pending}
-        data-testid="device-protection-label-input"
-      />
-    </div>
-  </details>
 {/snippet}
 
 {#if purpose.kind === DeviceProtectionPurposeKind.KeyringKey && wordPin.kind === WordPinStep.Inactive}
