@@ -327,7 +327,7 @@
 
 {#snippet backControl()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.ReceiverBackVaults)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     disabled={working || vault.isInviteBusy}
     onBack={back}
     testId="receiver-back-vaults"
@@ -344,7 +344,7 @@
     pending={receiving || working}
     navigation={backControl}
   >
-    <h2 class="sr-only" tabindex="-1" bind:this={heading}>
+    <h2 class="text-xl font-semibold text-balance" tabindex="-1" bind:this={heading}>
       {vault.t(
         stage === ReceiverStage.Saved
           ? I18N_KEYS.ReceiverSaved
@@ -507,7 +507,7 @@
   }
   .vault-choice :global(.vault-option) {
     min-height: 3.25rem;
-    border-radius: 0.5rem;
+    border-radius: 0.25rem;
     background: var(--card);
     color: var(--setup-ink);
     cursor: pointer;
@@ -516,7 +516,7 @@
     background: var(--setup-action);
   }
   .vault-choice :global(.vault-option:has(input:checked)) {
-    box-shadow: inset 3px 0 var(--success);
+    box-shadow: inset 3px 0 var(--foreground);
     background: var(--setup-action);
   }
   .vault-mark {
@@ -524,7 +524,7 @@
     place-items: center;
     width: 2.25rem;
     height: 2.25rem;
-    color: var(--success);
+    color: var(--foreground);
   }
   .vault-name {
     min-width: 0;

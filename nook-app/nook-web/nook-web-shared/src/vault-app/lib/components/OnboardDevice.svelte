@@ -460,7 +460,7 @@
           role="radio"
           aria-checked={picked}
           title={optionHint(option)}
-          class="inline-flex h-8 max-w-full items-center gap-1.5 border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
+          class="inline-flex min-h-11 max-w-full items-center gap-1.5 border px-2.5 text-xs transition-colors disabled:opacity-50 {picked
             ? 'border-foreground/70 bg-background text-foreground'
             : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'}"
           data-testid="onboard-key-option-{option.value}"
@@ -476,8 +476,8 @@
       <Button
         variant="plain"
         class={setupLabel
-          ? 'inline-flex min-h-11 items-center gap-2 rounded-lg bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-50'
-          : 'inline-flex h-8 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50'}
+          ? 'inline-flex min-h-11 items-center gap-2 rounded-[4px] bg-card px-3 text-sm font-medium hover:bg-accent disabled:opacity-50'
+          : 'inline-flex min-h-11 items-center gap-1.5 border border-dashed border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50'}
         data-testid="onboard-add-key-{provider.id}"
         disabled={isBusy || isGenerating}
         onclick={() => onAddS3Key(provider.id)}

@@ -78,11 +78,7 @@ Every place that offers "Add a device" opens this.
   const header = WelcomeHeader.current()
   const guided = $derived(typeof guideLabel === 'string')
   const returnLabel = $derived(
-    backLabel || vault.t(
-      guided && !keyringId
-        ? I18N_KEYS.FirstRunGuideBackToVaults
-        : I18N_KEYS.WorkspaceBackToIdentities,
-    ),
+    backLabel || vault.t(I18N_KEYS.WorkspaceBackToIdentities),
   )
   const guidedMount = $derived(Boolean(onBackToCloud || keyringId))
   const control = $derived(vault.keyringControl)
@@ -214,7 +210,7 @@ Every place that offers "Add a device" opens this.
 
 {#snippet cloudBack(back: () => void)}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="setup-back-to-cloud"
     disabled={isBusy}
     onBack={back}
@@ -298,7 +294,7 @@ Every place that offers "Add a device" opens this.
           <div
             class="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
           >
-            <span class={guided ? 'text-[var(--success)]' : 'nk-pair-node'} data-state="missing">
+            <span class={guided ? 'text-foreground' : 'nk-pair-node'} data-state="missing">
               <CloudOff class="size-6" aria-hidden="true" />
             </span>
             <div class="grid gap-2">
@@ -325,7 +321,7 @@ Every place that offers "Add a device" opens this.
           <div
             class="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start"
           >
-            <span class={guided ? 'text-[var(--success)]' : 'nk-pair-node'} data-state="missing">
+            <span class={guided ? 'text-foreground' : 'nk-pair-node'} data-state="missing">
               <KeyRound class="size-6" aria-hidden="true" />
             </span>
             <div class="grid gap-2">
@@ -389,12 +385,13 @@ Every place that offers "Add a device" opens this.
   data-testid="add-device-page"
 >
   {#if guided && snapshot === false}
-    <BackButton
-      label={returnLabel}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
       testId="add-device-back"
       disabled={isBusy}
       {onBack}
     />
+    <h2 class="text-xl font-semibold">{vault.t(I18N_KEYS.AddDeviceTitle)}</h2>
     {#if vault.errorMsg}
       {@render actions()}
     {:else}
@@ -422,7 +419,7 @@ Every place that offers "Add a device" opens this.
           {@render cloudBack(onCloudStep)}
         {:else if !showSkip}
           <SetupDockBack
-            label={returnLabel}
+            label={vault.t(I18N_KEYS.CommonBack)}
             testId="add-device-back"
             disabled={isBusy}
             {onBack}

@@ -89,7 +89,6 @@
   const phraseInput = new FormControlFocus<HTMLInputElement>()
   const linkField = new FormControlFocus<HTMLInputElement>()
   const busy = $derived(checkingDrive || opening || isVerifying || vault.isInviteBusy)
-  const exitsToVaults = $derived(direct && !onBack && clouds.length === 0)
   const joinCode = $derived(
     direct ? code : normalize_enrollment_code(linkInput.trim()),
   )
@@ -289,9 +288,7 @@
 
 {#snippet back()}
   <SetupDockBack
-    label={vault.t(
-      exitsToVaults ? I18N_KEYS.ReceiverBackVaults : I18N_KEYS.FirstRunBack,
-    )}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="join-back"
     disabled={busy && !checkingDrive}
     onBack={leave}
@@ -310,7 +307,7 @@
     {#snippet navigation()}
       {#if direct && valid && !vault.deviceProtectionReady && offerProtection}
         <SetupDockBack
-          label={vault.t(I18N_KEYS.FirstRunBack)}
+          label={vault.t(I18N_KEYS.CommonBack)}
           testId="receiver-cancel-protection"
           disabled={busy}
           onBack={dismissProtection}
