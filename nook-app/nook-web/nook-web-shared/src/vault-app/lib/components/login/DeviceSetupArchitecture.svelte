@@ -8,6 +8,7 @@
     Cloud,
     KeyRound,
     LockKeyhole,
+    MonitorSmartphone,
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -49,11 +50,6 @@
     detail = expanded ? SetupDetail.Closed : SetupDetail.Help
   }
 </script>
-
-{#snippet syncComparison()}
-  <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
-  <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
-{/snippet}
 
 <figure
   class="device-setup-layout"
@@ -98,8 +94,11 @@
         </div>{/if}
     </div>
     {#if compact}
-      <div class="sync-caption" data-testid="welcome-sync-caption">
-        {@render syncComparison()}
+      <div class="welcome-principles" data-testid="welcome-principles">
+        <span aria-hidden="true"><MonitorSmartphone size={18} /></span>
+        <p>{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
+        <span aria-hidden="true"><LockKeyhole size={18} /></span>
+        <p>{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</p>
       </div>
     {:else}
       <div
@@ -110,7 +109,8 @@
       >
         {#if !receiving}
           <div class="comparison">
-            {@render syncComparison()}
+            <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
+            <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
           </div>
         {/if}
         <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
@@ -309,19 +309,35 @@
     font-weight: 700;
     line-height: 1.03;
   }
-  .sync-caption {
+  .welcome-principles {
+    --disc: 2rem;
     display: grid;
-    gap: 0.375rem;
-    max-width: 40ch;
-    margin: 0.75rem auto 0;
-    color: var(--setup-quiet);
-    font-size: 0.9375rem;
+    grid-template-columns: var(--disc) minmax(0, 1fr);
+    gap: 0.75rem;
+    max-width: 24rem;
+    margin: 1rem auto 0;
+    font-size: 1rem;
     line-height: 1.4;
-    text-align: center;
-    text-wrap: balance;
+    text-align: start;
+    text-wrap: pretty;
   }
-  .sync-caption p:last-child {
-    color: var(--setup-ink);
-    font-weight: 500;
+  .welcome-principles span {
+    display: grid;
+    place-items: center;
+    height: var(--disc);
+    border-radius: 50%;
+    color: var(--success);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+  }
+  .welcome-principles p:first-of-type {
+    position: relative;
+  }
+  .welcome-principles p:first-of-type::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: calc(-0.75rem - var(--disc) / 2);
+    top: calc(var(--disc) + 3px);
+    bottom: calc(3px - 0.75rem);
+    border-inline-start: 1px dotted var(--success);
   }
 </style>

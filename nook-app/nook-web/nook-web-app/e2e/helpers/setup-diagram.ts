@@ -34,14 +34,41 @@ export async function checkSetupDiagram(diagram: Locator) {
   await expect(cloud).toHaveText(guide.my_own_cloud)
 }
 
-export async function checkRussianDiagram(diagram: Locator) {
-  await diagram.page().setViewportSize({ width: 320, height: 640 })
-  const caption = diagram.getByTestId('welcome-sync-caption')
+export async function checkWelcomePrinciples(
+  welcome: Locator,
+  guide: typeof enLocale.first_run.guide,
+) {
+  const caption = welcome.getByTestId('welcome-principles')
   await expect(caption).toBeVisible()
   await expect(caption.locator('p')).toHaveText([
-    ruLocale.first_run.guide.hosted_sync,
-    ruLocale.first_run.guide.nook_sync,
+    guide.faq_intro,
+    guide.faq_encryption,
   ])
+  for (const text of [guide.hosted_sync, guide.nook_sync]) {
+    await expect(welcome.getByText(text, { exact: true })).toHaveCount(0)
+  }
+  const icons = caption.locator('span[aria-hidden="true"] svg')
+  await expect(icons).toHaveCount(2)
+  const row = async (index: number) => {
+    const icon = icons.nth(index)
+    await expect(icon).toBeVisible()
+    const right = await icon.evaluate((el) => el.getBoundingClientRect().right)
+    const text = await caption.locator('p').nth(index).evaluate((el) => {
+      const { left, top, bottom } = el.getBoundingClientRect()
+      return { left, top, bottom }
+    })
+    expect(right).toBeLessThan(text.left)
+    return text
+  }
+  const first = await row(0)
+  const second = await row(1)
+  expect(first.left).toBe(second.left)
+  expect(first.bottom).toBeLessThan(second.top)
+}
+
+export async function checkRussianDiagram(diagram: Locator) {
+  await diagram.page().setViewportSize({ width: 320, height: 640 })
+  await checkWelcomePrinciples(diagram, ruLocale.first_run.guide)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

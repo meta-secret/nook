@@ -5,6 +5,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDiagramCaptions,
   checkSetupDiagram,
+  checkWelcomePrinciples,
 } from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
@@ -211,7 +212,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await page.setViewportSize({ width: 440, height: 956 })
   const welcome = page.getByTestId('first-vault-start')
   const diagram = welcome.getByTestId('welcome-diagram')
-  const caption = welcome.getByTestId('welcome-sync-caption')
+  const caption = welcome.getByTestId('welcome-principles')
   const explanation = welcome.getByTestId('welcome-explanation')
   const title = welcome.getByRole('heading', { level: 1 })
   const help = welcome.getByTestId('welcome-how-it-works')
@@ -228,11 +229,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     page.locator('.app-header:visible').getByTestId('nook-logo'),
   ).toBeVisible()
   await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
-  await expect(caption).toBeVisible()
-  await expect(caption.locator('p')).toHaveText([
-    guide.hosted_sync,
-    guide.nook_sync,
-  ])
+  await checkWelcomePrinciples(welcome, guide)
   await expect(help).toHaveCount(0)
   await expect(explanation).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
