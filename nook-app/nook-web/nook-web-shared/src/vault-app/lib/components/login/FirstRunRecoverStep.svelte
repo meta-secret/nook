@@ -4,6 +4,7 @@ passphrases instead of asking its devices. Accepted, this browser's key
 joins the keyring and setup ends on it, as after an approved join.
 -->
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { Lock } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import RecoveryWordsForm from '$lib/components/recovery-passphrase/RecoveryWordsForm.svelte'
@@ -31,6 +32,7 @@ joins the keyring and setup ends on it, as after an approved join.
     }
   } = $props()
 
+  const header = WelcomeHeader.current()
   const actions = $derived(new FirstRunActions(vault))
   let working = $state(false)
   const busy = $derived(working || vault.isVerifying)
@@ -39,10 +41,11 @@ joins the keyring and setup ends on it, as after an approved join.
 </script>
 
 <section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+  class="setup-page mx-auto grid w-full min-w-0 max-w-md gap-5 pt-3 sm:py-10"
+  {@attach header?.attach}
   data-testid="first-run-recover-step"
 >
-  <div class="grid gap-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
     <FirstRunBackLink
       {vault}
       testId="first-run-recover-back"
@@ -58,17 +61,17 @@ joins the keyring and setup ends on it, as after an approved join.
     >
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverTitle)}
     </h1>
-    <p class="text-sm text-pretty text-muted-foreground">
+    <p class="text-base text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverBody)}
     </p>
   </div>
 
-  <div class="nk-frame flex items-center gap-3 px-4 py-3">
-    <span class="nk-tile nk-tile-sm" aria-hidden="true">
-      <Lock class="size-4" />
+  <div class="flex min-w-0 items-center gap-3 rounded-lg bg-card px-4 py-3">
+    <span class="shrink-0 text-[var(--success)]" aria-hidden="true">
+      <Lock class="size-5" />
     </span>
     <p
-      class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
+      class="min-w-0 flex-1 [overflow-wrap:anywhere] text-base font-semibold text-foreground"
       data-testid="first-run-recover-keyring"
     >
       {join.label}

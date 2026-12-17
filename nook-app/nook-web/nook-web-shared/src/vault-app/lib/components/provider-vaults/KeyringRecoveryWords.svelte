@@ -64,21 +64,21 @@ choosing another way returns to the list and joins nothing.
   })
 </script>
 
-<section class="grid gap-4" data-testid="keyring-recovery-words">
+<section class="grid min-w-0 gap-4" data-testid="keyring-recovery-words">
   <div class="space-y-1">
-    <p class="text-sm font-medium text-foreground">
+    <p class="text-base font-semibold text-foreground">
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverTitle)}
     </p>
     <p class="text-sm text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverBody)}
     </p>
   </div>
-  <div class="nk-frame flex items-center gap-3 px-4 py-3">
-    <span class="nk-tile nk-tile-sm" aria-hidden="true">
-      <Lock class="size-4" />
+  <div class="flex min-w-0 items-center gap-3 rounded-lg bg-card px-4 py-3">
+    <span class="shrink-0 text-[var(--success)]" aria-hidden="true">
+      <Lock class="size-5" />
     </span>
     <p
-      class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
+      class="min-w-0 flex-1 [overflow-wrap:anywhere] text-base font-semibold text-foreground"
       data-testid="keyring-recovery-keyring"
     >
       {join.label}
