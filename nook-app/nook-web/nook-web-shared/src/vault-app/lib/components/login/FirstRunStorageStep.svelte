@@ -188,7 +188,7 @@ install it, then choose where the keyring is kept. -->
           variant="plain"
           id="setup-start-cloud"
           data-testid="setup-start-cloud"
-          class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          class="flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           aria-describedby="setup-cloud-benefit"
           disabled={busy}
           onclick={() => (vault.firstRun = FirstRunStage.Discover)}
@@ -198,7 +198,7 @@ install it, then choose where the keyring is kept. -->
         </Button>
         <Button
           variant="plain"
-          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2 px-2 py-2 font-medium hover:bg-accent disabled:opacity-50"
+          class="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--button-radius)] px-2 py-2 font-medium hover:bg-accent disabled:opacity-50"
           data-testid="setup-open-vault"
           aria-describedby="setup-local-benefit"
           disabled={busy}
