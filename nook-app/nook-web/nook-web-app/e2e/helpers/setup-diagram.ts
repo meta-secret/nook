@@ -71,9 +71,28 @@ export async function checkWelcomePrinciples(
   expect(first.bottom).toBeLessThan(second.top)
 }
 
+export async function checkPasswordlessHeading(
+  welcome: Locator,
+  copy: typeof enLocale.first_run,
+) {
+  const form = welcome.getByRole('form', { name: copy.new_vault })
+  const heading = form.getByRole('heading', {
+    level: 2,
+    name: copy.passwordless_login,
+  })
+  const lead = form.getByText(copy.no_password, { exact: true })
+  await expect(heading).toBeVisible()
+  await expect(lead).toBeVisible()
+  const bottom = await heading.evaluate((el) => el.getBoundingClientRect().bottom)
+  expect(await lead.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom)
+}
+
 export async function checkRussianDiagram(diagram: Locator) {
+  const welcome = diagram.page().getByTestId('first-vault-start')
+  await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   await checkWelcomePrinciples(diagram, ruLocale.first_run.guide)
+  await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

@@ -5,6 +5,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDiagramCaptions,
   checkCloudPreview,
+  checkPasswordlessHeading,
   checkWelcomePrinciples,
 } from './helpers/setup-diagram'
 import {
@@ -230,6 +231,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   ).toBeVisible()
   await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
   await checkWelcomePrinciples(welcome, guide)
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(help).toHaveCount(0)
   await expect(explanation).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
@@ -315,6 +317,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(returning).toHaveAttribute('aria-pressed', 'true')
   await expect(returning).toBeFocused()
   await expect(create).toBeHidden()
+  await expect(
+    welcome.getByRole('heading', { name: enLocale.first_run.passwordless_login }),
+  ).toBeHidden()
   await expect(welcome.getByTestId('login-join-keyring-btn')).toBeVisible()
   await expect(welcome.getByTestId('login-connect-storage-btn')).toBeVisible()
   expect((await bounds(header)).top).toBe(headerTop)
@@ -330,6 +335,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
   await expect(caption).toHaveCount(0)
   await expect(page.getByTestId('site-footer')).toBeVisible()
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
     (await bounds(title)).bottom,
