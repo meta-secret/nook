@@ -3,7 +3,7 @@
   import { Button } from '$lib/components/ui/button'
   import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import type { Snippet } from 'svelte'
-  import WelcomeActionSheet from './WelcomeActionSheet.svelte'
+  import WelcomeActionPanel from './WelcomeActionPanel.svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
@@ -116,7 +116,7 @@
 </script>
 
 {#snippet openExistingVault()}
-  <WelcomeActionSheet
+  <WelcomeActionPanel
     {vault}
     id="welcome-existing-routes"
     launcher="welcome-returning"
@@ -124,7 +124,6 @@
     title={vault.t(I18N_KEYS.FirstRunOpenYourVault)}
     bind:open={returning}
     disabled={intentLocked}
-    initialFocus={onUseEnrollmentCode ? 'welcome-invite-route' : 'welcome-backup-route'}
   >
     {#snippet icon()}<Vault class="size-5 shrink-0" aria-hidden="true" />{/snippet}
     <ReturningVaultRoutes
@@ -133,7 +132,7 @@
       {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
       onRecover={onConnectStorage}
     />
-  </WelcomeActionSheet>
+  </WelcomeActionPanel>
 {/snippet}
 
 {#if joining && onUseEnrollmentCode}
@@ -168,6 +167,8 @@
             onProtectionReady={finishProtection}
           />
         </div>
+      {:else if returning}
+        {@render openExistingVault()}
       {:else}
         <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
           {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
