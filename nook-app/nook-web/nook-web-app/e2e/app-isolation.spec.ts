@@ -1,6 +1,11 @@
 import type { Locator } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
+import {
+  checkSetupFocus,
+  checkSetupIcon,
+  checkSetupPrimary,
+} from './helpers/setup-primary'
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDiagramCaptions,
@@ -342,7 +347,8 @@ test('shows the phone diagram above the title, primary action and action bar', a
   })
   expect(lines).toBe(1)
   await expect(create.locator('svg')).toHaveCount(1)
-  await expect(create).toHaveCSS('border-radius', '6px')
+  await checkSetupPrimary(create)
+  await checkSetupIcon(create)
   await expect(returning).toHaveCSS('border-radius', '4px')
   await expect(toggle).toHaveCSS('border-radius', '4px')
   const switchTrack = cloud.locator('.toggle')
@@ -390,7 +396,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
 
   await checkCloudPreview(diagram)
   await cloud.press('Tab')
-  await expect(create).toBeFocused()
+  await checkSetupFocus(create)
   await page.keyboard.press('Tab')
   await checkKeyboardFocus(returning)
   const header = page.locator('.app-header:visible')
@@ -439,7 +445,8 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
   await expect(caption).toHaveCount(0)
-  await expect(create).toHaveCSS('border-radius', '6px')
+  await checkSetupPrimary(create)
+  await checkSetupIcon(create)
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
