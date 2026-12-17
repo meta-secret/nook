@@ -21,6 +21,7 @@ import {
   openVaultPage,
   openVaultPanelAndUnlock,
   openFirstRunProtection,
+  openPasskeyOptions,
   unlockVaultOnLogin,
   openVaultRow,
 } from './helpers'
@@ -267,41 +268,52 @@ test.describe('passkey device-key protection', () => {
   }) => {
     await page.goto('/app/')
     await expectLoginGateAfterLoad(page)
-    await expect(page.getByTestId('device-protection-gate')).toHaveCount(0)
     await openFirstRunProtection(page)
-    const dock = page.getByTestId('first-run-protect-step')
-    await expect(
-      dock.getByRole('heading', { name: 'Protect your vault' }),
-    ).toBeFocused()
-    const back = page
-      .getByTestId('setup-navigation')
-      .getByTestId('first-run-back')
-    const existing = dock.getByRole('button', {
-      name: 'Use existing passkey',
-      exact: true,
-    })
-    const create = dock.getByRole('button', {
-      name: 'Create new passkey',
-      exact: true,
-    })
+    const dock = page.getByTestId('device-protection-enrollment-form')
+    const create = dock.getByTestId('device-protection-setup-btn')
+    const more = dock.getByTestId('welcome-more-options')
+    const existing = dock.getByTestId('device-protection-use-existing-choice')
     const options = dock.getByTestId('device-protection-options-toggle')
-    await page.keyboard.press('Shift+Tab')
-    await expect(back).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(create).toBeFocused()
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await expect(existing).toBeHidden()
+    await create.focus()
     await page.keyboard.press('Tab')
     await expect(options).toBeFocused()
+    await expect(options).toHaveAccessibleName(
+      enLocale.device_protection.options,
+    )
     await page.keyboard.press('Tab')
-    await expect(existing).toBeFocused()
-    await expect(dock.getByTestId('mode-group-device')).toBeHidden()
+    await expect(more).toBeFocused()
+    await more.press('Enter')
+    for (const control of [
+      dock.getByTestId('welcome-returning'),
+      dock.getByTestId('device-protection-word-pin-choice'),
+    ]) {
+      await page.keyboard.press('Tab')
+      await expect(control).toBeFocused()
+    }
+    await expect(existing).toBeHidden()
     await options.press('Enter')
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    const settings = dock.getByTestId('device-protection-settings-toggle')
+    await expect(settings).toHaveAccessibleName(
+      enLocale.first_run.passkey_settings,
+    )
+    await expect(existing).toBeVisible()
+    await existing.press('Tab')
+    await expect(settings).toBeFocused()
+    await expect(dock.getByTestId('mode-group-device')).toBeHidden()
+    await settings.press('Enter')
     await expect(dock.getByRole('radio', { checked: true })).toBeVisible()
-    await expect(existing).toBeEnabled()
     await options.press('Enter')
     await expect(dock.getByTestId('mode-group-device')).toBeHidden()
-    await back.press('Enter')
-    await expect(page.getByTestId('first-run-create-keyring-btn')).toBeFocused()
+    await expect(options).toBeFocused()
+    await expect(existing).toBeHidden()
+    await expect(create).toBeEnabled()
     await expect(page.getByTestId('first-run-extension-step')).toHaveCount(0)
+    expect(
+      await page.evaluate(() => localStorage.getItem('nook_e2e_passkey_label')),
+    ).toBeFalsy()
   })
 
   test(
@@ -633,10 +645,10 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
 
-    await openFirstRunProtection(page)
-    await revealDeviceProtectionCreateWorkflow(page)
+    await openPasskeyOptions(page)
+    await page.getByTestId('device-protection-settings-toggle').click()
     await page.getByTestId('device-protection-label-input').fill('Work laptop')
-    await clickDeviceProtectionSetup(page)
+    await page.getByTestId('device-protection-setup-btn').click()
     await expectFirstVaultOpen(page)
     const deviceId = await readDeviceId(page)
     const shortDeviceId = `${deviceId.slice(0, 6)}...${deviceId.slice(-4)}`
@@ -667,12 +679,12 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
 
-    await openFirstRunProtection(page)
-    await revealDeviceProtectionCreateWorkflow(page)
+    await openPasskeyOptions(page)
+    await page.getByTestId('device-protection-settings-toggle').click()
     const highSecurity = page.getByRole('radio', { name: /^High security\b/ })
     await highSecurity.check()
     await expect(highSecurity).toBeChecked()
-    await clickDeviceProtectionSetup(page)
+    await page.getByTestId('device-protection-setup-btn').click()
     await expectFirstVaultOpen(page)
     await expect(page.getByTestId('mode-group-device')).toHaveCount(0)
 
@@ -693,7 +705,7 @@ test.describe('passkey device-key protection', () => {
     await page.goto('/app/')
 
     await openFirstRunProtection(page)
-    await clickDeviceProtectionSetup(page)
+    await page.getByTestId('device-protection-setup-btn').click()
     await expectFirstVaultOpen(page)
 
     const originalDeviceId = await readDeviceId(page)
@@ -742,6 +754,7 @@ test.describe('passkey device-key protection', () => {
       })
       await page.goto('/app/')
       await openFirstRunProtection(page)
+      if (action === 'recover') await openPasskeyOptions(page)
       await page.getByTestId(control).click()
       await expect(page.getByTestId('device-protection-error')).toContainText(
         enLocale.device_protection.passkey_unlock_unavailable,
@@ -783,7 +796,7 @@ test.describe('passkey device-key protection', () => {
       }, scenario.mode)
       await page.goto('/app/')
       await openFirstRunProtection(page)
-      await clickDeviceProtectionSetup(page)
+      await page.getByTestId('device-protection-setup-btn').click()
 
       await expect(page.getByTestId('device-protection-error')).toContainText(
         scenario.message,
@@ -796,7 +809,7 @@ test.describe('passkey device-key protection', () => {
     })
   }
 
-  test('keeps setup recoverable after passkey cancellation', async ({
+  test('offers explicit sign-in after passkey registration is interrupted', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -805,13 +818,21 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
     await openFirstRunProtection(page)
-    await clickDeviceProtectionSetup(page)
+    await page.getByTestId('device-protection-setup-btn').click()
 
-    await expect(page.getByTestId('device-protection-error')).toContainText(
-      'This browser did not finish creating the passkey',
-    )
-    await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
+    const status = page.getByTestId('passkey-incomplete')
+    await expect(status).toHaveText(enLocale.first_run.passkey_incomplete)
+    await expect(page.getByTestId('device-protection-error')).toBeHidden()
+    const retry = page.getByTestId('device-protection-setup-btn')
+    await expect(retry).toHaveAccessibleName(enLocale.first_run.retry_passkey)
+    await expect(retry).toBeFocused()
     await expect(page.locator('input[type="password"]')).toHaveCount(0)
+    const existing = page.getByTestId('device-protection-use-existing-choice')
+    await expect(existing).toBeVisible()
+    await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
+    await existing.click()
+    await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
+    await expect(status).toBeHidden()
   })
 
   test('authenticates a fresh device with an existing passkey', async ({
@@ -821,14 +842,17 @@ test.describe('passkey device-key protection', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await page.goto('/app/')
-    await openFirstRunProtection(page)
+    await openPasskeyOptions(page)
     await page
-      .getByRole('button', { name: 'Use existing passkey', exact: true })
+      .getByRole('button', {
+        name: enLocale.device_protection.existing_passkey_alternative_action,
+        exact: true,
+      })
       .click()
     await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
   })
 
-  test('a cancelled authentication leaves enrollment available on the same screen', async ({
+  test('after cancelled authentication only Enter on the primary button registers a passkey', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -844,6 +868,7 @@ test.describe('passkey device-key protection', () => {
         return create(...args)
       }
     })
+    await openPasskeyOptions(page)
     const existing = page.getByTestId('device-protection-use-existing-choice')
     await existing.click()
     await expect(page.getByTestId('device-protection-error')).toContainText(
@@ -859,13 +884,18 @@ test.describe('passkey device-key protection', () => {
       ),
     ).toBe(false)
     await page.evaluate(() => localStorage.removeItem('nook_e2e_passkey_mode'))
-    await page.getByTestId('device-protection-options-toggle').click()
+    await page.getByTestId('device-protection-settings-toggle').click()
+    const label = page.getByTestId('device-protection-label-input')
+    await label.fill('Travel laptop')
+    await label.press('Enter')
+    await expect(label).toBeFocused()
+    await expect(label).toHaveValue('Travel laptop')
     expect(
       await page.evaluate(
         () => sessionStorage.getItem('e2e-implicit-enrollment') === 'called',
       ),
     ).toBe(false)
-    await page.getByTestId('device-protection-setup-btn').click()
+    await page.getByTestId('device-protection-setup-btn').press('Enter')
     await expect(page.getByTestId('first-run-extension-step')).toBeVisible()
     expect(
       await page.evaluate(

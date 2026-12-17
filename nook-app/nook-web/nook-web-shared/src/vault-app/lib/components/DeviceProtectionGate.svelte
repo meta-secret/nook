@@ -1,4 +1,6 @@
 <script lang="ts">
+  import WelcomeProtectionActions from './login/WelcomeProtectionActions.svelte'
+  import { focusAfterRender } from './login/focus-after-render'
   import WordPinForm from './WordPinForm.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Input } from '$lib/components/ui/input'
@@ -16,7 +18,7 @@
     ShieldCheck,
     TriangleAlert,
   } from '@lucide/svelte'
-  import { tick, untrack, type Snippet } from 'svelte'
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte'
   import * as deviceProtectionActions from '$lib/vault/device-protection.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -43,6 +45,8 @@
     initializeSession,
     recoveryAppId,
     firstRunContext,
+    onWelcomeReturning,
+    expanded = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -53,6 +57,8 @@
     initializeSession: boolean
     recoveryAppId: string
     firstRunContext?: Snippet
+    onWelcomeReturning?: () => void
+    expanded?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -83,6 +89,26 @@
   let choosingWordPin = $state(false)
   const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
   const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
+
+  // Retry belongs to a single welcome screen and session. Moving into
+  // settings is harmless, but a new protection action supersedes it.
+  let incompleteEpoch = $state<number>()
+  const registrationIncomplete = $derived(
+    incompleteEpoch !== undefined && incompleteEpoch === vault.sessionEpoch && !vault.errorMsg,
+  )
+  let mounted = true
+  onDestroy(() => { mounted = false })
+
+  function chooseWordPin(): void {
+    incompleteEpoch = undefined
+    vault.dismissError()
+    choosingWordPin = true
+  }
+
+  function cancelWordPin(): void {
+    choosingWordPin = false
+    if (onWelcomeReturning) void focusAfterRender('device-protection-word-pin-choice')
+  }
 
   function submitWordPin(request: deviceProtectionActions.WordPinRequest): Promise<void> {
     return completeProtectionAction(() =>
@@ -116,12 +142,19 @@
       typeof attempt === 'function'
         ? { action: attempt, retryChoice: existingChoice }
         : attempt
+    const epoch = vault.sessionEpoch
+    incompleteEpoch = undefined
     onBeforeProtectionAction()
     try {
       const outcome = await action()
       switch (outcome) {
         case deviceProtectionActions.DeviceProtectionActionOutcome.Ready:
           onProtectionReady()
+          break
+        case deviceProtectionActions.DeviceProtectionActionOutcome.RegistrationIncomplete:
+          if (mounted && onWelcomeReturning && firstRunChoices && epoch === vault.sessionEpoch) {
+            incompleteEpoch = epoch
+          }
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome.Incomplete:
           break
@@ -158,10 +191,21 @@
     }
   }
 
+  async function welcomePasskey(action: () => Promise<void>, control: string): Promise<void> {
+    if (vault.isVerifying || vault.isInitializing) return
+    const epoch = vault.sessionEpoch
+    await action()
+    await tick()
+    if (mounted && epoch === vault.sessionEpoch && firstRunChoices && !vault.isVerifying) {
+      document.getElementById(control)?.focus()
+    }
+  }
+
   function createPasskey(): Promise<void> {
     return completeProtectionAction(() => {
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
       const request: Parameters<typeof actions.setupDeviceProtection>[0] = {
+        ...(firstRunChoices && onWelcomeReturning ? { welcomeRegistration: true } : {}),
         passkeyLabel,
         deviceMode: vault.draftDeviceMode,
         initializeSession: initializeSession && !creationOnly,
@@ -246,7 +290,7 @@
             : deviceProtectionActions.WordPinOperation.Enroll}
           initializeSession={initializeSession && !creationOnly}
           onSubmit={submitWordPin}
-          onCancel={() => choosingWordPin = false}
+          onCancel={cancelWordPin}
         />
       {/key}
     {:else if needsSetup}
@@ -406,7 +450,19 @@
             </div>
           {/snippet}
           {#if onboarding}
-            {#if firstRunChoices}
+            {#if firstRunChoices && onWelcomeReturning}
+              <WelcomeProtectionActions
+                {vault}
+                bind:expanded
+                {registrationIncomplete}
+                disabled={vault.isVerifying || vault.isInitializing}
+                onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}
+                onExisting={() => void welcomePasskey(useExisting, 'device-protection-use-existing-choice')}
+                onWordPin={chooseWordPin}
+                onReturning={onWelcomeReturning}
+                {enrollmentFields}
+              />
+            {:else if firstRunChoices}
               {@render firstRunContext?.()}
               <div class="passkey-choices">
                 <form
@@ -592,16 +648,13 @@
               <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
             </details>
           {/if}
-          {#if !driveInvitation}
+          {#if !driveInvitation && !onWelcomeReturning}
             <Button
               class="w-full whitespace-normal"
               variant="ghost"
               disabled={vault.isVerifying}
               data-testid="device-protection-word-pin-choice"
-              onclick={() => {
-                vault.dismissError()
-                choosingWordPin = true
-              }}
+              onclick={chooseWordPin}
             >
               {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
             </Button>

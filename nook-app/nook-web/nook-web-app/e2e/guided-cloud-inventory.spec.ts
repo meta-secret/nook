@@ -10,7 +10,7 @@ import {
   createFirstCloudVault,
   keepVaultIdleLockDisabled,
   syncMockPasskey,
-  startFirstRun,
+  openPasskeyOptions,
   expectSetupLocked,
   disableLoginAutoUnlock,
   addRecoveryPassphrase,
@@ -484,7 +484,7 @@ test('skips the device invite after creating or adopting a cloud keyring', async
     await target.stub.install(reader, { accessToken: target.pat })
     await syncMockPasskey(page, reader)
     await page.goto('about:blank')
-    await startFirstRun(reader)
+    await openPasskeyOptions(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
     await passExtensionStep(reader)
     await reader
@@ -565,7 +565,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await target.stub.install(reader, { accessToken: target.pat })
     await syncMockPasskey(page, reader)
     await page.goto('about:blank')
-    await startFirstRun(reader)
+    await openPasskeyOptions(reader)
     await reader.getByTestId('device-protection-use-existing-choice').click()
     await passExtensionStep(reader)
     const storage = reader.getByTestId('first-run-storage-step')
