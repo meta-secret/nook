@@ -131,8 +131,8 @@ another prompt.
 - Keep two quieter actions visible below the passkey controls, even when
   the options panel is open. Give each row an icon and a right chevron.
   Make the entire row tappable.
-  - **Already use Nook?** opens the invitation and recovery choices at 04.
-  - The second row opens word PIN setup where supported.
+  - **Join or recover a vault** opens the invitation and recovery choices at 04.
+  - **Set up a word PIN** opens word PIN setup where supported.
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
 
@@ -225,7 +225,8 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-**Back** from these choices restores focus to the **Already use Nook?** row.
+**Back** from these choices returns focus to the control that opened them,
+**Join or recover a vault** on the device protection screen.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
