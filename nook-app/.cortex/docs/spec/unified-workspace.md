@@ -292,8 +292,9 @@ its own enrollment form and can cancel back to its passkey choices.
 - The keyring rail uses the same [destinations](#pages-and-routes) at
   every width. The keyring opens the hub. Keep **Overview**, **Vaults**,
   **Sync**, **Devices**, **Keys** and **Settings** in that order.
-  Use a left rail when it fits. Compact navigation keeps every destination
-  reachable above the bottom safe area. Preserve the current page on resize.
+  Use a left rail when it fits. When it no longer fits, switch to a compact
+  bottom bar above the safe area. Keep the bar visible as the page scrolls
+  so every destination stays reachable. Preserve the current page on resize.
 - Sync shows a dot while the keyring is kept only here. Devices shows the
   pending join count or a dot when a second device is the next step.
 - **Overview** reads the keyring as one system. A header carries the
