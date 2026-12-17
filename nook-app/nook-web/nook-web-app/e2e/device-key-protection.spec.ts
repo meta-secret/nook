@@ -5,7 +5,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createIsolatedContext,
-  establishVaultlessKeyring,
+  createStandardVaultFromKeyring,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   expectLoginGateAfterLoad,
@@ -20,7 +20,6 @@ import {
   seedStandardDevice,
   signedSentinelInvitation,
   waitForPersistedAppLog,
-  waitForStorageChainIdle,
   openVaultPage,
   openVaultPanelAndUnlock,
   openFirstRunProtection,
@@ -702,14 +701,7 @@ test.describe('passkey device-key protection', () => {
     await page.goto('/app/')
 
     await seedStandardDevice(page)
-    // The named keyring is already unlocked. Its New vault action opens
-    // the additional-vault form directly, outside first-run setup.
-    const card = await establishVaultlessKeyring(page)
-    await card.getByTestId('keyring-new-vault').click()
-    await page.getByTestId('login-vault-name-input').fill('Test vault')
-    await page.getByTestId('login-create-additional-vault-btn').click()
-    await expectFirstVaultOpen(page)
-    await waitForStorageChainIdle(page)
+    await createStandardVaultFromKeyring(page)
     expect(await readPersistedDeviceIdentity(page)).toContain(
       '"protection":"passkey-derived"',
     )
