@@ -221,7 +221,16 @@
     background: color-mix(in srgb, var(--primary) 92%, var(--background));
   }
   .locked .controls > :global(button.device-setup-primary:focus-visible) {
-    outline: 2px solid currentColor;
-    outline-offset: -5px;
+    background: var(--success);
+    color: var(--primary-foreground);
+    border: 0;
+    outline: none;
+    box-shadow: none;
+  }
+  @media (forced-colors: active) {
+    .locked .controls > :global(button.device-setup-primary:focus-visible) {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 </style>
