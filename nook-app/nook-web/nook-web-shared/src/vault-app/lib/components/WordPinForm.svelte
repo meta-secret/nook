@@ -241,8 +241,8 @@
   {/if}
   <h2
     class={welcome ? 'setup-title' : 'text-xl font-semibold leading-tight'}
-    tabindex={welcome ? -1 : undefined}
-    {@attach welcome ? focusHeadingOnEntry : undefined}
+    {...welcome ? { tabindex: -1 } : {}}
+    {@attach welcome ? focusHeadingOnEntry : () => {}}
   >
     {vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}
   </h2>

@@ -83,7 +83,7 @@
 </script>
 
 <SetupWorkspace
-  target={target ?? stageTarget}
+  target={target || stageTarget}
   {connected}
   {...navigation ? { navigation } : {}}
   {vault}

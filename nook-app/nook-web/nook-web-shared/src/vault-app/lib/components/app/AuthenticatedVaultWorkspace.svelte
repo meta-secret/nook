@@ -711,9 +711,11 @@ band, the scrolling page and the status line.
           class="grid min-w-0 grid-cols-1 gap-4"
           data-testid="keyrings-workspace"
           bind:this={hubPage}
-          role={navigation ? 'region' : undefined}
-          aria-label={navigation ? vault.t(I18N_KEYS.WorkspaceSectionOverview) : undefined}
-          tabindex={navigation ? -1 : undefined}
+          {...navigation ? {
+            role: 'region',
+            'aria-label': vault.t(I18N_KEYS.WorkspaceSectionOverview),
+            tabindex: -1,
+          } : {}}
         >
           {@render hub()}
           {@render quietStatus()}

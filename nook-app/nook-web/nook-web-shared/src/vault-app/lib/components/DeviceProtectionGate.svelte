@@ -92,15 +92,15 @@
   const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
 
   // Retry belongs to one welcome screen and session until a new action supersedes it.
-  let incompleteEpoch = $state<number>()
+  let incompleteEpoch = $state<number | false>(false)
   const registrationIncomplete = $derived(
-    incompleteEpoch !== undefined && incompleteEpoch === vault.sessionEpoch && !vault.errorMsg,
+    incompleteEpoch === vault.sessionEpoch && !vault.errorMsg,
   )
   let mounted = true
   onDestroy(() => { mounted = false })
 
   function chooseWordPin(): void {
-    incompleteEpoch = undefined
+    incompleteEpoch = false
     vault.dismissError()
     restoreWordPinFocus = false
     choosingWordPin = true
@@ -143,7 +143,7 @@
         ? { action: attempt, retryChoice: existingChoice }
         : attempt
     const epoch = vault.sessionEpoch
-    incompleteEpoch = undefined
+    incompleteEpoch = false
     restoreWordPinFocus = false
     onBeforeProtectionAction()
     try {

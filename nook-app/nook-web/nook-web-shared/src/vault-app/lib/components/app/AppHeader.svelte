@@ -302,7 +302,7 @@
               {#if !phoneWelcome || extensionConnectRoute}
                 <a
                   href="https://github.com/meta-secret/nook"
-                  data-testid={phoneWelcome ? 'github-source-link' : undefined}
+                  {...phoneWelcome ? { 'data-testid': 'github-source-link' } : {}}
                   target="_blank"
                   rel="noreferrer"
                   class="flex min-h-11 items-center gap-2.5 rounded-[var(--button-radius)] px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"

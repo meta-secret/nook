@@ -378,7 +378,7 @@ Every place that offers "Add a device" opens this.
 <section
   bind:this={surface}
   class:setup-page={guided && snapshot === false}
-  {@attach guided && snapshot === false ? header?.attach : undefined}
+  {@attach guided && snapshot === false ? header?.attach : () => {}}
   class="mx-auto grid w-full max-w-4xl grid-cols-[minmax(0,1fr)] gap-6 {guided || guidedMount
     ? ''
     : 'py-4 sm:py-8'}"
