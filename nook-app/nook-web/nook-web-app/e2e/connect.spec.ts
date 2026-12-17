@@ -157,6 +157,28 @@ test.describe('vault connect flow', () => {
     await checkStaticDevices(diagram, enLocale.first_run.guide)
     await checkCloudPreview(diagram)
     await checkCurrentLocation(diagram, 'cloud')
+    await back.click()
+    const resume = page.getByTestId('first-run-create-keyring-btn')
+    await expect(resume).toBeFocused()
+    await expect(resume).toHaveAccessibleName(
+      enLocale.first_run.create_my_vault,
+    )
+    await expect(resume).toHaveAccessibleDescription('')
+    await checkSetupPrimary(resume)
+    await expect(resume.locator('svg.lucide-plus')).toBeVisible()
+    await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
+    await expect(
+      page.getByTestId('device-protection-options-toggle'),
+    ).toHaveCount(0)
+    await expect(page.getByTestId('setup-local-review-title')).toHaveCount(0)
+    await openReturningVaultRoutes(page)
+    await expect(page.getByTestId('login-join-keyring-btn')).toBeVisible()
+    await expect(page.getByTestId('login-connect-storage-btn')).toBeVisible()
+    await page.getByTestId('welcome-existing-routes-back').press('Enter')
+    await expect(page.getByTestId('welcome-returning')).toBeFocused()
+    await resume.press('Enter')
+    await expect(heading).toBeFocused()
+    await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
     await caption.click()
     await page.setViewportSize({ width: 320, height: 480 })
     const name = page.getByTestId('login-vault-name-input')

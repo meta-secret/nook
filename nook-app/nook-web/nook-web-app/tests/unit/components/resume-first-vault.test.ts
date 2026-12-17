@@ -23,19 +23,26 @@ import {
   KeyringDirectoryLoadKind,
   KeyringDirectorySelectionKind,
 } from '$lib/components/devices-access/keyring-directory-view'
-import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+import {
+  FirstRunExtensionStage,
+  FirstRunStage,
+  WorkspaceSection,
+} from '$lib/vault/state/ui.svelte'
+import { DeviceProtectionActions } from '$lib/vault/device-protection.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 function renderReturningDevice(
   vaults: KeyringVaultView[],
   section = WorkspaceSection.Keyrings,
   setupState = NookKeyringSetupState.Established,
+  extension = FirstRunExtensionStage.Offered,
 ) {
   const vault = VaultStateTestFixture.create()
   vi.spyOn(vault, 'showLoginVaultPicker', 'get').mockReturnValue(false)
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   vault.isInitializing = false
   vault.workspaceSection = section
+  vault.firstRunExtension = extension
   const keyringId = 'idn_personal'
   vault.keyringDirectory = {
     kind: KeyringDirectoryLoadKind.Ready,
@@ -113,20 +120,61 @@ test('a protected key with no committed keyring resumes at the extension step, t
   expect(vault.firstRun).toBe(FirstRunStage.Discover)
 })
 
-test('leaving protection review and returning resumes the staged device without creating a vault', async () => {
+test('Back from extension returns to protected welcome and Create resumes without authentication', async () => {
   const { vault, view, onCreateDeviceVault } = renderReturningDevice(
     [],
     WorkspaceSection.Setup,
     NookKeyringSetupState.Provisional,
   )
-  await fireEvent.click(view.getByTestId('setup-local-back'))
-  await fireEvent.click(view.getByTestId('setup-local-back'))
-  expect(vault.firstRun).toBe(FirstRunStage.Off)
-  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
-  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
-  await fireEvent.click(await view.findByTestId('first-run-create-keyring-btn'))
-  expect(vault.firstRun).toBe(FirstRunStage.Storage)
-  expect(onCreateDeviceVault).not.toHaveBeenCalled()
+  const register = vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'setupDeviceProtection',
+  )
+  const unlock = vi.spyOn(
+    DeviceProtectionActions.prototype,
+    'unlockDeviceProtection',
+  )
+  try {
+    await fireEvent.click(view.getByTestId('setup-local-back'))
+    expect(vault.firstRun).toBe(FirstRunStage.Welcome)
+    expect(vault.deviceProtectionStatus).toBe(DeviceProtectionStatus.Unlocked)
+    expect(view.queryByTestId('setup-local-review-title')).toBeFalsy()
+    expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
+    expect(view.queryByTestId('device-protection-options-toggle')).toBeFalsy()
+    const resume = await view.findByTestId('first-run-create-keyring-btn')
+    await waitFor(() => expect(document.activeElement).toBe(resume))
+    expect(
+      view.getByRole('button', { name: en.first_run.create_my_vault }),
+    ).toBe(resume)
+    expect(resume.hasAttribute('aria-describedby')).toBe(false)
+    expect(view.queryByText(en.first_run.first_device_path)).toBeFalsy()
+    expect(view.getByTestId('welcome-returning')).toBeTruthy()
+    await fireEvent.click(resume)
+    expect(vault.firstRun).toBe(FirstRunStage.Storage)
+    expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
+    expect(onCreateDeviceVault).not.toHaveBeenCalled()
+    expect(register).not.toHaveBeenCalled()
+    expect(unlock).not.toHaveBeenCalled()
+  } finally {
+    register.mockRestore()
+    unlock.mockRestore()
+  }
+})
+
+test('a protected provisional setup that passed extension opens directly at sync', async () => {
+  const { vault, view } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+    NookKeyringSetupState.Provisional,
+    FirstRunExtensionStage.Passed,
+  )
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+  expect(view.queryByTestId('first-run-extension-step')).toBeFalsy()
+  vault.firstRun = FirstRunStage.Welcome
+  await tick()
+  await fireEvent.click(view.getByTestId('first-run-create-keyring-btn'))
+  expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Passed)
+  expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
 })
 
 test('setup resumes only the selected pending key beside an established keyring', async () => {
@@ -315,10 +363,7 @@ test('a returning device can finish the vault it stopped short of creating', asy
     progress.getByRole('listitem', { current: 'step' }).textContent,
   ).toContain('Create vault')
   vault.isInitializing = false
-  await fireEvent.click(view.getByTestId('setup-local-back'))
-  expect(view.getByTestId('setup-local-review-title')).toBeTruthy()
-  await fireEvent.click(view.getByTestId('setup-local-continue'))
-  expect(document.activeElement).toBe(view.getByTestId('setup-resume-vault'))
+  expect(view.queryByTestId('setup-local-review-title')).toBeFalsy()
   await fireEvent.click(view.getByTestId('setup-resume-vault'))
   expect(vault.firstRun).toBe(FirstRunStage.Vault)
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
