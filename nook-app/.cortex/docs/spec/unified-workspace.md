@@ -144,16 +144,20 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   Activating the button starts passkey registration directly. Keep the
   square-cornered button 56 CSS pixels tall.
-- Below the primary button, frame the localized word “or” with thin fading
-  lines. Place two subtly shaded, borderless tiles side by side with a gap
-  of 12 CSS pixels. Center a mint icon above each label. Let labels wrap
-  on narrow screens.
+- Place a transparent horizontal action bar 10–12 CSS pixels below the
+  primary button. Give each action an independent hit area at least 48 CSS
+  pixels tall. Center a short, thin vertical divider between the actions.
+  Omit other borders, boxes and the “or” separator.
+- Place a mint 17–18 pixel icon inline to the left of each medium-weight
+  14–15 pixel label. Size columns to their content. Balance wrapped labels
+  on narrow screens, including in Russian. Keep hover feedback subtle and
+  keyboard focus easy to see.
 - **Open a vault** opens **Open your vault**. Offer invitation access where
   supported, then recovery from a cloud or backup folder. Each starts at 04.
 - **More setup options** opens **Set up a new vault**. Explain that using
   an existing passkey protects a new vault. Offer word PIN setup below it
-  where supported. Neither tile starts a passkey prompt.
-- On phones and desktops, choosing a tile replaces only the bottom action
+  where supported. Neither action starts a passkey prompt.
+- On phones and desktops, choosing an action in the bar replaces only the bottom action
   area with the selected group. Keep the diagram and explanations in place.
   Render the group inline, without a dialog, overlay or portal. Let the page
   scroll naturally so the choices stay reachable above the phone safe area.
@@ -162,7 +166,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   and a helpful description. Omit table lines and the close button.
 - Move focus into the group. Keep the normal page tab order without trapping
   focus. Show keyboard focus clearly. **Back** restores the primary button
-  and both tiles. Return focus to the tile that opened the group.
+  and action bar. Return focus to the action that opened the group.
 - **Back** from word PIN setup restores **Set up a new vault** with focus
   on the word PIN card. Choosing the saved passkey restores the welcome
   actions before authentication. On failure, focus **More setup options**
