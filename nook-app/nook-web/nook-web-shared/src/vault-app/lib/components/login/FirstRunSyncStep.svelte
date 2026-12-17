@@ -253,17 +253,14 @@
   {@attach header?.attach}
   data-testid="first-run-sync-step"
 >
-  <div class="grid gap-2">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-sync-back"
-      disabled={busy}
-      onBack={leave}
-    />
-    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunSyncSelected)} />
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-sync-back"
+    disabled={busy}
+    onBack={leave}
+  />
 
-  <div class="mt-auto space-y-2 text-start">
+  <div class="space-y-2 text-start">
     <h1
       class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
     >
@@ -273,6 +270,7 @@
           : I18N_KEYS.FirstRunSyncTitle,
       )}
     </h1>
+    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunSyncSelected)} />
     <p class="text-base text-pretty text-muted-foreground">
       {#if connected}
         {vault.t(I18N_KEYS.FirstRunKeyringExplanation)}
@@ -316,12 +314,12 @@
     </div>
   {:else if !connected}
     <div
-      class="grid min-w-0 gap-3"
+      class="grid min-w-0 gap-3 max-sm:mt-auto"
       data-testid="first-run-providers"
     >
-      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-lg bg-card px-4 py-4 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <span class="text-[var(--success)]" aria-hidden="true">
-          <GoogleDriveMark class="size-4" />
+      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[var(--button-radius-compact)] bg-card px-4 py-4 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <span class="text-muted-foreground" aria-hidden="true">
+          <GoogleDriveMark class="size-4 grayscale" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-semibold text-foreground">
           {vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}
@@ -345,12 +343,12 @@
       <Button
         variant="plain"
         id="first-run-s3-option"
-        class="flex min-h-14 items-center gap-3 rounded-[var(--button-radius)] bg-card px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        class="flex min-h-14 items-center gap-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
         data-testid="first-run-s3-option"
         disabled={vault.googleOAuthBusy}
         onclick={() => actions.beginS3()}
       >
-        <span class="text-[var(--success)]" aria-hidden="true">
+        <span class="text-muted-foreground" aria-hidden="true">
           <Archive class="size-4" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-medium text-foreground">
@@ -428,7 +426,7 @@
           <!-- An empty location: creating the keyring is the one thing to do. -->
           <Button
             type="button"
-            class="justify-self-start"
+            class="min-h-11 justify-self-start whitespace-normal"
             data-testid="first-run-create-new-keyring"
             disabled={busy}
             onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}

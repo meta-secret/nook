@@ -45,15 +45,12 @@ joins the keyring and setup ends on it, as after an approved join.
   {@attach header?.attach}
   data-testid="first-run-recover-step"
 >
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <FirstRunBackLink
-      {vault}
-      testId="first-run-recover-back"
-      disabled={busy}
-      onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
-    />
-    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunKeyringChosen)} />
-  </div>
+  <FirstRunBackLink
+    {vault}
+    testId="first-run-recover-back"
+    disabled={busy}
+    onBack={continuation ? continuation.leave : () => actions.backFromKeyring()}
+  />
 
   <div class="space-y-2">
     <h1
@@ -61,13 +58,14 @@ joins the keyring and setup ends on it, as after an approved join.
     >
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverTitle)}
     </h1>
+    <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunKeyringChosen)} />
     <p class="text-base text-pretty text-muted-foreground">
       {vault.t(I18N_KEYS.RecoveryPassphraseRecoverBody)}
     </p>
   </div>
 
-  <div class="flex min-w-0 items-center gap-3 rounded-lg bg-card px-4 py-3">
-    <span class="shrink-0 text-[var(--success)]" aria-hidden="true">
+  <div class="flex min-w-0 items-center gap-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-3">
+    <span class="shrink-0 text-muted-foreground" aria-hidden="true">
       <Lock class="size-5" />
     </span>
     <p
