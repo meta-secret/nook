@@ -5,8 +5,7 @@ import {
   assertVaultReady,
   clearBrowserVault,
   connectLocalVault,
-  createLocalVaultOnLogin,
-  establishVaultlessKeyring,
+  createStandardVaultFromKeyring,
   expandSettingsSection,
   expectEmptyLocalFolderRejected,
   openStorageSettings,
@@ -38,8 +37,7 @@ import {
 async function createStandardFolderSource(page: Page): Promise<void> {
   await page.goto('/app/')
   await seedStandardDevice(page)
-  await establishVaultlessKeyring(page)
-  await createLocalVaultOnLogin(page)
+  await createStandardVaultFromKeyring(page)
 }
 
 async function installInterceptedLocalFolderPickerMock(page: Page) {

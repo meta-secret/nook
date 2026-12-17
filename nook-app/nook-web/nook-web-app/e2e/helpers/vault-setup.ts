@@ -547,3 +547,17 @@ export async function expectButtonFits(
   expect(content.right).toBeLessThanOrEqual(bounds.x + bounds.width)
   expect(content.bottom).toBeLessThanOrEqual(bounds.y + bounds.height)
 }
+
+/** After Standard recovery, the unlocked keyring opens the additional-vault
+ * dialog directly, outside first-run setup. */
+export async function createStandardVaultFromKeyring(
+  page: Page,
+  vaultName = 'Test vault',
+): Promise<void> {
+  const card = await establishVaultlessKeyring(page)
+  await card.getByTestId('keyring-new-vault').click()
+  await page.getByTestId('login-vault-name-input').fill(vaultName)
+  await page.getByTestId('login-create-additional-vault-btn').click()
+  await expectFirstVaultOpen(page, vaultName)
+  await waitForStorageChainIdle(page)
+}
