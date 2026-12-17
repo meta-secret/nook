@@ -1,12 +1,13 @@
 <script lang="ts">
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { WelcomeHeader } from './welcome-header.svelte'
+  import SiteFooter from '$lib/components/SiteFooter.svelte'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
-  import { BookOpen, EllipsisVertical, Lock, Moon, Settings, Sun } from '@lucide/svelte'
+  import { BookOpen, Ellipsis, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
     VaultType,
@@ -23,6 +24,7 @@
 
   const welcomeHeader = WelcomeHeader.current()
   const phoneWelcome = $derived(welcomeHeader?.compact === true)
+  const toolsLabel = $derived(vault.t(phoneWelcome ? I18N_KEYS.SettingsMoreOptions : I18N_KEYS.SettingsTitle))
   const brandClass = 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0'
   const toolbarOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'header-tool',
@@ -246,7 +248,7 @@
             class="inline-flex"
             data-help-return
             data-testid="header-mobile-tools-btn"
-            aria-label={vault.t(I18N_KEYS.SettingsTitle)}
+            aria-label={toolsLabel}
             aria-haspopup="true"
             aria-expanded={mobileToolsOpen}
             aria-controls="header-mobile-tools"
@@ -255,7 +257,7 @@
             }}
           >
             {#if phoneWelcome}
-              <Settings class="size-5" aria-hidden="true" />
+              <Ellipsis class="size-5" aria-hidden="true" />
             {:else}
               <EllipsisVertical class="size-4" />
             {/if}
@@ -265,7 +267,7 @@
             <div
               id="header-mobile-tools"
               role="group"
-              aria-label={vault.t(I18N_KEYS.SettingsTitle)}
+              aria-label={toolsLabel}
               data-testid="header-mobile-tools"
               class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] {phoneWelcome ? 'w-80' : 'w-60'} max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
             >
@@ -312,6 +314,9 @@
               {/if}
               {#if phoneWelcome}
                 <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
+                {#if !extensionConnectRoute}
+                  <SiteFooter menu />
+                {/if}
               {:else if !guidedSetup}
                 <Button
                   variant="menu-action"

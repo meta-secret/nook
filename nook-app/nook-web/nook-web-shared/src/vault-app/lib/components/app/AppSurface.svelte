@@ -235,7 +235,8 @@
 
     <AppPersistentChrome
       {vault}
-      showFooter={legalPageState.kind === LegalRouteKind.Application &&
+      showFooter={!welcomeHeader.compact &&
+        legalPageState.kind === LegalRouteKind.Application &&
         !logsPage &&
         !extensionConnectRoute}
     />

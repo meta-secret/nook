@@ -424,20 +424,6 @@ main .markdown-body a {
   display: none;
 }
 
-.phone-welcome > footer {
-  margin-top: auto;
-  padding-bottom: 0.5rem;
-  column-gap: 0.5rem;
-}
-
-.phone-welcome > footer a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-
 .phone-welcome .app-header-tools .utility-row {
   flex-direction: column;
 }
