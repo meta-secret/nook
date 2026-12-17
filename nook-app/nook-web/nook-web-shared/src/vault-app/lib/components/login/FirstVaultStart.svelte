@@ -1,6 +1,7 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import type { Snippet } from 'svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
@@ -49,6 +50,8 @@
     /** Present when this app can join a keyring with an enrollment code. */
     onUseEnrollmentCode?: (code: EnrollmentCodeUnlock) => void | Promise<void>
   } = $props()
+
+  const header = WelcomeHeader.current()
 
   /** Joining a keyring this person already has replaces the screen. */
   let joining = $state(false)
@@ -135,8 +138,8 @@
     onRecover={onConnectStorage}
   />
 {:else}
-  <section class="welcome device-setup-layout" data-testid="first-vault-start">
-    <DeviceSetupArchitecture welcome {vault} {...utilities ? { utilities } : {}} />
+  <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
+    <DeviceSetupArchitecture welcome {vault} {...utilities && !header?.compact ? { utilities } : {}} />
     {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
       <div data-testid="setup-actions" {@attach showProtection}>
         <DeviceProtectionGate
@@ -192,5 +195,13 @@
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-bottom: 2rem;
+  }
+  @media (width < 40rem) {
+    .welcome {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      padding-bottom: 1rem;
+    }
   }
 </style>
