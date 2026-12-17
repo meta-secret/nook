@@ -156,16 +156,61 @@ test.describe('persistent workspace routing', () => {
     await expect(locked.locator('header svg')).toHaveCount(0)
     await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
     const lockedMenu = locked.getByTestId('keyring-more-options')
-    await lockedMenu.press('Tab')
-    await expect(unlock).toBeFocused()
-    const mint = 'rgb(146, 213, 191)'
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       const app = page.getByRole('main')
       if (colorScheme === 'dark') await expect(app).toHaveClass(/dark/)
       else await expect(app).not.toHaveClass(/dark/)
-      await expect(unlock).toHaveCSS('background-color', mint)
+      const colors = await locked.evaluate((root) => {
+        // Resolve theme tokens and the hover mix in the browser's color space.
+        const sample = document.createElement('span')
+        sample.hidden = true
+        root.append(sample)
+        try {
+          const color = (value: string) => {
+            sample.style.color = value
+            return getComputedStyle(sample).color
+          }
+          return {
+            ink: color('var(--foreground)'),
+            paper: color('var(--background)'),
+            dim: color('var(--setup-dim)'),
+            hover: color(
+              'color-mix(in srgb, var(--foreground) 92%, var(--background))',
+            ),
+          }
+        } finally {
+          sample.remove()
+        }
+      })
+      await expect(diagram.locator('.source .symbol')).toHaveCSS(
+        'color',
+        colors.ink,
+      )
+      await expect(diagram.locator('.source .location-label')).toHaveCSS(
+        'color',
+        colors.ink,
+      )
+      for (const side of ['cloud', 'destination']) {
+        await expect(diagram.locator('.' + side + ' .symbol')).toHaveCSS(
+          'color',
+          colors.dim,
+        )
+      }
+      await lockedMenu.focus()
+      await diagram.hover()
       await expect(unlock).toHaveCSS('outline-style', 'none')
+      await expect(unlock).toHaveCSS('background-color', colors.ink)
+      await expect(unlock).toHaveCSS('color', colors.paper)
+      await unlock.hover()
+      await expect(unlock).toHaveCSS('background-color', colors.hover)
+      await lockedMenu.press('Tab')
+      await expect(unlock).toBeFocused()
+      await expect(unlock).toHaveCSS('background-color', colors.ink)
+      await expect(unlock).toHaveCSS('outline-color', colors.ink)
+      await expect(unlock).toHaveCSS('outline-style', 'solid')
+      await expect(unlock).toHaveCSS('outline-width', '2px')
+      await expect(unlock).toHaveCSS('outline-offset', '3px')
       await expect(unlock).toHaveCSS('border-top-width', '0px')
       await expect(unlock).toHaveCSS('box-shadow', 'none')
     }
@@ -174,7 +219,7 @@ test.describe('persistent workspace routing', () => {
     await expect(unlock).toHaveCSS('outline-width', '2px')
     await expect(unlock).toHaveCSS('outline-offset', '2px')
     await page.emulateMedia({ forcedColors: 'none' })
-    await expect(unlock).toHaveCSS('background-color', mint)
+    await expect(unlock).toHaveCSS('outline-offset', '3px')
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       if (width < 640) await expect(lockedMenu).toHaveCount(0)
