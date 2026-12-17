@@ -132,8 +132,7 @@ the extension. Opening the screen never starts a passkey prompt. Cancellation
 leaves the choices available without assuming a missing passkey or prompting
 again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-enrollment).
 
-- Stack the welcome actions in keyboard order. Give the two vault buttons
-  square corners and a height of 52–56 CSS pixels.
+- Stack the welcome actions in keyboard order.
 - On desktop, place the localized level-two heading
   **Passwordless authentication** in the **Keys, not accounts** panel below
   the device and encryption explanations. Show “No password to remember.”
@@ -143,11 +142,16 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **Create my vault** is the solid primary button with a fingerprint icon.
   Keep its label on one line without a subtitle. In the initial state, use
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
-  Activating the button starts passkey registration directly. Leave 10–12
-  CSS pixels between the two vault buttons.
-- **Already have a vault?** expands in place below **Create my vault**.
-  Join the square-cornered rows to the button. Give each row an icon and
-  left-aligned text. Offer invitation access where supported, then recovery
+  Activating the button starts passkey registration directly. Keep the
+  square-cornered button 56 CSS pixels tall.
+- Place one accordion 16 CSS pixels below the primary button. Enclose both
+  sections in a single subtle border with square corners. Separate them
+  with one divider. Each header is 52 CSS pixels tall. Align the 20-pixel
+  icons and labels on the left, with the chevrons on the right. Show one
+  clearly visible inset focus ring on the focused header. Expand content
+  directly beneath its header inside the shared border.
+- **Already have a vault?** shows rows with icons and left-aligned text.
+  Offer invitation access where supported, then recovery
   from a cloud or backup folder. Each opens its flow at 04. Omit a separate
   chooser screen, repeated heading and extra Back button.
 - The quiet **Other ways to set up** disclosure lists **Use existing passkey**
