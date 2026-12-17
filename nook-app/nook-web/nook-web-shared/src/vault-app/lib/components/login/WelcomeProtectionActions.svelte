@@ -58,7 +58,7 @@
   data-testid="device-protection-enrollment-form"
   onsubmit={(event) => event.preventDefault()}
 >
-  <div class="space-y-1 text-center">
+  <div class="purpose space-y-1 text-center">
     <h2 id="passwordless-login-heading" class="text-lg font-semibold leading-tight">
       {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
     </h2>
@@ -72,7 +72,7 @@
       {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
     </p>
   {/if}
-  <div class="flex flex-wrap gap-2">
+  <div class="actions flex flex-wrap gap-2">
     <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-[0.8125rem] font-medium text-primary-foreground">
       <Button
         variant="plain"
@@ -186,3 +186,58 @@
     </Button>
   </div>
 </form>
+
+<style>
+  @media (width < 40rem) {
+    form {
+      margin-top: 0;
+      max-width: 26rem;
+      gap: 0.75rem;
+    }
+    .purpose {
+      padding-bottom: clamp(0.375rem, 1.5svh, 1rem);
+    }
+    .purpose h2 {
+      margin-bottom: 0.5rem;
+      font-size: clamp(1.125rem, 5vw, 1.375rem);
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+    }
+    .purpose p,
+    form :global(button),
+    form :global(input) {
+      font-size: 1rem;
+    }
+    .purpose p {
+      line-height: 1.5;
+    }
+    .purpose strong {
+      color: var(--foreground);
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+    .actions :global(button) {
+      min-height: 3.25rem;
+      line-height: 1.25;
+    }
+    .actions .nk-steel :global(button) {
+      min-height: 3.625rem;
+      font-weight: 600;
+    }
+    .actions .nk-steel :global(button:first-child) {
+      gap: 0.625rem;
+      padding-inline: 0.75rem;
+    }
+    .actions .nk-steel :global(button:last-child) {
+      width: 3.5rem;
+    }
+    .actions .nk-steel :global(svg) {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+  }
+</style>

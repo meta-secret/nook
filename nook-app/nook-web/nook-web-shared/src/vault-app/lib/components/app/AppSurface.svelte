@@ -26,6 +26,7 @@
   import AppPersistentChrome from '$lib/components/app/AppPersistentChrome.svelte'
   import InvalidExtensionConnectWorkspace from '$lib/components/app/InvalidExtensionConnectWorkspace.svelte'
   import SimpleReleasesPage from './SimpleReleasesPage.svelte'
+  import { WelcomeHeader } from './welcome-header.svelte'
   import AppHeader from '$lib/components/app/AppHeader.svelte'
   import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
   import ReceiverOfflineCopy from '$lib/components/join/ReceiverOfflineCopy.svelte'
@@ -84,6 +85,7 @@
     onFinishExtensionConnect: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
 
+  const welcomeHeader = WelcomeHeader.install()
   const keyringInvite = $derived(new GuidedKeyringInviteActions(vault))
   function restoreSetupStep(): void {
     if (
@@ -168,6 +170,7 @@
     class="nk-stage min-h-svh min-w-0 max-w-full overflow-x-clip bg-background text-foreground"
     hidden={releasesPage}
     inert={releasesPage}
+    class:phone-welcome={welcomeHeader.compact}
     class:dark={colorMode === ColorMode.Dark}
   >
     <AppHeader

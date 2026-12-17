@@ -1,9 +1,12 @@
 <script lang="ts">
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
+  import { WelcomeHeader } from './welcome-header.svelte'
+  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import AppHeaderFrame from './AppHeaderFrame.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import { I18N_KEYS, type I18nKey } from '../../../../generated/i18n-keys'
-  import { BookOpen, EllipsisVertical, Lock, Moon, Sun } from '@lucide/svelte'
+  import { BookOpen, EllipsisVertical, Lock, Moon, Settings, Sun } from '@lucide/svelte'
   import {
     configured_vault_application_is_sentinel,
     VaultType,
@@ -18,6 +21,8 @@
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
+  const welcomeHeader = WelcomeHeader.current()
+  const phoneWelcome = $derived(welcomeHeader?.compact === true)
   const brandClass = 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0'
   const toolbarOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'header-tool',
@@ -145,6 +150,10 @@
 
   $effect(() => {
     if (!mobileToolsOpen) return
+    if (!phoneWelcome && !authenticatedSessionControlsVisible) {
+      closeMobileTools()
+      return
+    }
     document.addEventListener('click', handleMobileToolsDocumentClick)
     document.addEventListener('keydown', handleMobileToolsDocumentKeydown)
     return () => {
@@ -181,7 +190,7 @@
     <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
       {#snippet brand()}
         <NookLogo />
-        <span class="hidden text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
+        <span class="{phoneWelcome ? '' : 'hidden'} text-[0.9375rem] font-semibold tracking-tight text-foreground sm:inline">Nook</span>
       {/snippet}
       {#if keyringsLinkVisible}
         <Button
@@ -195,7 +204,7 @@
           {@render brand()}
         </Button>
       {:else}
-        <div class={brandClass}>
+        <div class={phoneWelcome ? 'flex items-center gap-2' : brandClass}>
           {@render brand()}
         </div>
       {/if}
@@ -207,9 +216,9 @@
       {/if}
     </div>
 
-    <div class="app-header-tools flex shrink-0 items-center gap-0 sm:gap-0.5">
-      {#if authenticatedSessionControlsVisible}
-        {#if !guidedSetup}
+    <div class="app-header-tools relative flex shrink-0 items-center gap-0 sm:gap-0.5">
+      {#if authenticatedSessionControlsVisible || phoneWelcome}
+        {#if !guidedSetup && !phoneWelcome}
           <Button
             type="button"
             variant="ghost"
@@ -230,7 +239,7 @@
             aria-hidden="true"
           ></div>
         {/if}
-        <div bind:this={mobileToolsRoot} class="relative md:hidden">
+        <div bind:this={mobileToolsRoot} class="{phoneWelcome ? '' : 'relative'} md:hidden">
           <Button
             {@attach mobileToolsTrigger.attach}
             variant="header-tool"
@@ -245,7 +254,11 @@
               mobileToolsOpen = !mobileToolsOpen
             }}
           >
-            <EllipsisVertical class="size-4" />
+            {#if phoneWelcome}
+              <Settings class="size-5" aria-hidden="true" />
+            {:else}
+              <EllipsisVertical class="size-4" />
+            {/if}
           </Button>
 
           {#if mobileToolsOpen}
@@ -254,7 +267,7 @@
               role="group"
               aria-label={vault.t(I18N_KEYS.SettingsTitle)}
               data-testid="header-mobile-tools"
-              class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] w-60 max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
+              class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] {phoneWelcome ? 'w-80' : 'w-60'} max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
             >
               <div
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
@@ -266,7 +279,7 @@
                 variant="menu-action"
                 data-testid="header-mobile-theme-toggle-btn"
                 onclick={() => {
-                  closeMobileTools()
+                  closeMobileTools(phoneWelcome)
                   onToggleColorMode()
                 }}
               >
@@ -284,17 +297,22 @@
                 <BookOpen class="size-4 shrink-0" />
                 <span>{vault.t(I18N_KEYS.AppHelp)}</span>
               </Button>
-              <a
-                href="https://github.com/meta-secret/nook"
-                target="_blank"
-                rel="noreferrer"
-                class="flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                aria-label={vault.t(I18N_KEYS.AppGithubAria)}
-              >
-                {@render githubMark()}
-                {vault.t(I18N_KEYS.AppGithubTitle)}
-              </a>
-              {#if !guidedSetup}
+              {#if !phoneWelcome || extensionConnectRoute}
+                <a
+                  href="https://github.com/meta-secret/nook"
+                  data-testid={phoneWelcome ? 'github-source-link' : undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  class="flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-label={vault.t(I18N_KEYS.AppGithubAria)}
+                >
+                  {@render githubMark()}
+                  {vault.t(I18N_KEYS.AppGithubTitle)}
+                </a>
+              {/if}
+              {#if phoneWelcome}
+                <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
+              {:else if !guidedSetup}
                 <Button
                   variant="menu-action"
                   data-testid="header-mobile-lock-vault-btn"
@@ -313,55 +331,57 @@
         </div>
       {/if}
 
-      <div
-        class={authenticatedSessionControlsVisible
-          ? 'hidden md:block'
-          : 'block'}
-      >
-        <HeaderLanguageSelect quiet locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
-      </div>
-
-      {#if IS_SENTINEL_APP}
-        <a
-          href={SIMPLE_VAULT_APP_URL}
-          class="nk-cut-foot hidden h-10 items-center rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
-          data-testid="sibling-vault-app-link"
-          onclick={navigateToSiblingApp}
+      {#if !phoneWelcome}
+        <div
+          class={authenticatedSessionControlsVisible
+            ? 'hidden md:block'
+            : 'block'}
         >
-          {vault.t(I18N_KEYS.AppOpenSimpleApp)}
+          <HeaderLanguageSelect quiet locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
+        </div>
+
+        {#if IS_SENTINEL_APP}
+          <a
+            href={SIMPLE_VAULT_APP_URL}
+            class="nk-cut-foot hidden h-10 items-center rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
+            data-testid="sibling-vault-app-link"
+            onclick={navigateToSiblingApp}
+          >
+            {vault.t(I18N_KEYS.AppOpenSimpleApp)}
+          </a>
+        {/if}
+
+        <Button
+          variant="header-tool"
+          class={[
+            authenticatedSessionControlsVisible && 'hidden md:inline-flex',
+            !authenticatedSessionControlsVisible && 'inline-flex',
+          ]}
+          aria-label={themeLabel}
+          title={themeLabel}
+          data-testid="theme-toggle-btn"
+          onclick={onToggleColorMode}
+        >
+          {@render themeIcon()}
+        </Button>
+
+        <span class="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden="true"></span>
+        <a
+          href="https://github.com/meta-secret/nook"
+          target="_blank"
+          rel="noreferrer"
+          class={[
+            toolClass,
+            vault.isAuthenticated && 'hidden md:inline-flex',
+            !vault.isAuthenticated && 'inline-flex',
+          ]}
+          aria-label={vault.t(I18N_KEYS.AppGithubAria)}
+          title={vault.t(I18N_KEYS.AppGithubTitle)}
+          data-testid="github-source-link"
+        >
+          {@render githubMark()}
         </a>
       {/if}
-
-      <Button
-        variant="header-tool"
-        class={[
-          authenticatedSessionControlsVisible && 'hidden md:inline-flex',
-          !authenticatedSessionControlsVisible && 'inline-flex',
-        ]}
-        aria-label={themeLabel}
-        title={themeLabel}
-        data-testid="theme-toggle-btn"
-        onclick={onToggleColorMode}
-      >
-        {@render themeIcon()}
-      </Button>
-
-      <span class="mx-1 hidden h-5 w-px bg-border md:block" aria-hidden="true"></span>
-      <a
-        href="https://github.com/meta-secret/nook"
-        target="_blank"
-        rel="noreferrer"
-        class={[
-          toolClass,
-          vault.isAuthenticated && 'hidden md:inline-flex',
-          !vault.isAuthenticated && 'inline-flex',
-        ]}
-        aria-label={vault.t(I18N_KEYS.AppGithubAria)}
-        title={vault.t(I18N_KEYS.AppGithubTitle)}
-        data-testid="github-source-link"
-      >
-        {@render githubMark()}
-      </a>
 
       {#if legalPageOpen || logsPage || extensionConnectRoute}
         <BackButton
@@ -375,7 +395,7 @@
           testId="access-check-header-close"
           onBack={() => new VaultWorkspaceActions(vault).closeAccessCheck()}
         />
-      {:else if !vault.helpOpen}
+      {:else if !phoneWelcome && !vault.helpOpen}
         <Button
           type="button"
           variant="ghost"
