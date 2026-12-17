@@ -103,7 +103,7 @@
 {/if}
 
 {#if selectedType === SecretType.Login}
-  <div class="grid gap-4 sm:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
     <div class="space-y-1.5">
       <Label for="login-username">
         {vault.t(I18N_KEYS.VaultFieldsUsername)}
@@ -177,11 +177,11 @@
             min="8"
             max="64"
             bind:value={state.generationLength}
-            class="h-1 flex-1 accent-primary"
+            class="h-11 min-w-0 flex-1 accent-primary"
           />
           <span class="w-6 text-right text-xs">{state.generationLength}</span>
         </div>
-        <div class="grid grid-cols-4 gap-2 text-xs">
+        <div class="grid grid-cols-2 gap-x-2 text-sm sm:grid-cols-4 [&>label]:flex [&>label]:min-h-11 [&>label]:items-center [&>label]:gap-2">
           <Label variant="plain">
             <Checkbox bind:checked={state.generationLowercase} /> a-z
           </Label>
@@ -200,7 +200,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="w-full"
+          class="h-auto min-h-11 w-full whitespace-normal"
           data-testid="generate-password-btn"
           onclick={generatePassword}
         >
@@ -246,7 +246,7 @@
       required
     />
   </div>
-  <div class="space-y-1.5">
+  <div class="space-y-1.5 max-sm:[&_.grid]:grid-cols-2">
     <span class="nk-field-label">{vault.t(I18N_KEYS.VaultTypesSeedPhrase)}</span
     >
     <SeedPhraseGrid
@@ -256,7 +256,7 @@
     />
   </div>
 {:else if selectedType === SecretType.Authenticator}
-  <div class="grid gap-4 sm:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
     <div class="space-y-1.5">
       <Label for="authenticator-issuer">
         {vault.t(I18N_KEYS.VaultFieldsIssuer)}
@@ -358,7 +358,7 @@
       class="py-2 font-mono"
     />
   </div>
-  <div class="grid gap-4 sm:grid-cols-3">
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
     <div class="space-y-1.5 sm:col-span-2">
       <span class="nk-field-label"
         >{vault.t(I18N_KEYS.VaultFieldsExpiration)}</span
@@ -487,7 +487,7 @@
       required
     />
   </div>
-  <div class="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1.5">
+  <div class="flex min-h-48 min-w-0 max-w-full flex-1 flex-col gap-1.5">
     <Label
       variant="plain"
       class="shrink-0 text-xs font-medium"

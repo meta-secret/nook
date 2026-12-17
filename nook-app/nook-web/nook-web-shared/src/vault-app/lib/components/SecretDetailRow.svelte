@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { ArrowLeft } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { I18N_KEYS } from "../../../generated/i18n-keys";
+  import { FormControlFocus } from "./ui/form-control-focus.svelte";
   import { Button } from "$lib/components/ui/button";
   import type { SecretOperationResult } from "$lib/vault/secret-operation-failure";
   import type { SecretMutationOutcome } from "$lib/vault/secrets";
@@ -74,6 +78,40 @@
     return new SecretItemView(subject);
   });
   const TypeIcon = $derived(view.icon);
+  const trigger = new FormControlFocus<HTMLButtonElement>();
+
+  // The phone document and the framed workspace scroll independently.
+  let pageTop = 0;
+  let listTop = 0;
+
+  function openRow(button: HTMLButtonElement) {
+    pageTop = document.documentElement.scrollTop;
+    const shell = button.closest(".shell-scroll");
+    if (shell) listTop = shell.scrollTop;
+    onToggleExpand(item.id);
+  }
+
+  function focusBack(button: HTMLButtonElement) {
+    if (button.getClientRects().length === 0) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "start" });
+  }
+
+  async function returnToList() {
+    onToggleExpand(item.id);
+    await tick();
+    const button = trigger.ref;
+    if (!button) return;
+    const shell = button.closest(".shell-scroll");
+    if (shell) shell.scrollTop = listTop;
+    document.documentElement.scrollTop = pageTop;
+    button.focus({ preventScroll: true });
+    // Keep the restored offsets when the row fits. Otherwise reveal it in
+    // both scroll containers, including its margin for the sticky bars.
+    if (button.getClientRects().length) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
 </script>
 
 <div class="contents" data-testid="vault-group-{item.typeName}">
@@ -81,12 +119,13 @@
     <Button
       variant="plain"
       type="button"
+      {@attach trigger.attach}
       class="nk-vault-item"
       style="grid-row: {row}"
       data-edge={first ? "first" : "inner"}
       aria-expanded={expanded}
       data-testid="secret-row-toggle"
-      onclick={() => onToggleExpand(item.id)}
+      onclick={(event) => openRow(event.currentTarget)}
     >
       <!-- The type's glyph, framed as in the new-secret picker. -->
       <span
@@ -123,6 +162,17 @@
       </span>
     </Button>
     {#if expanded}
+      <Button
+        type="button"
+        variant="ghost"
+        class="nk-detail-back min-h-11 scroll-mt-28 self-start @min-[56rem]/vault:hidden"
+        data-testid="secret-detail-back"
+        {@attach focusBack}
+        onclick={() => void returnToList()}
+      >
+        <ArrowLeft aria-hidden="true" />
+        {vault.t(I18N_KEYS.CommonBack)}
+      </Button>
       <SecretDetail
         {item}
         {pageInteraction}

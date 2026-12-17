@@ -236,6 +236,24 @@ test('frees an in-flight reveal when the search changes and never renders the st
   expect(view.queryByText('revealed-password')).toBeFalsy()
 })
 
+test('going back during a reveal releases the late record without reopening details', async () => {
+  const fixture = new SecretVaultSearchFixture()
+  const view = fixture.render()
+  await tick()
+  await fireEvent.click(view.getByTestId('secret-row-toggle'))
+  await fireEvent.click(view.getByTestId('reveal-secret-btn'))
+  expect(fixture.decrypt).toHaveBeenCalledTimes(1)
+  await fireEvent.click(view.getByTestId('secret-detail-back'))
+  expect(view.queryByTestId('secret-detail')).toBeFalsy()
+
+  fixture.finishDecryption()
+  await tick()
+  await tick()
+  expect(fixture.record.free).toHaveBeenCalledTimes(1)
+  expect(view.queryByTestId('secret-detail')).toBeFalsy()
+  expect(view.queryByText('revealed-password')).toBeFalsy()
+})
+
 test('enables reveal when a refresh from elsewhere supersedes the page, without replacing that refresh', async () => {
   vi.useFakeTimers()
   const fixture = new SecretVaultSearchFixture()

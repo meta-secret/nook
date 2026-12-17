@@ -1,4 +1,4 @@
-import { checkSetupDiagram } from './helpers/setup-diagram'
+import { checkRussianDiagram, checkSetupDiagram } from './helpers/setup-diagram'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { assertGroupsDoNotOverlap } from './helpers/provider-layout'
 import { ru as ruLocale } from '../tests/fixtures/locales'
@@ -481,6 +481,7 @@ test.describe('vault architecture modes', () => {
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
+    await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
     await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
       ruLocale.first_run.already_use_nook,

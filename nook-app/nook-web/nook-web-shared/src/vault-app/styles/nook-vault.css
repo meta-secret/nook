@@ -186,7 +186,7 @@
   /* Beside the list, the row takes the list's two columns: the section
    * tabs over the secrets list, search and the type menu over the detail
    * panel. */
-  @media (width >= 56rem) {
+  @container vault (width >= 56rem) {
     .nk-section-bar {
       display: grid;
       grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
@@ -325,8 +325,78 @@
     border-color: color-mix(in srgb, var(--titanium) 60%, var(--border));
     color: var(--titanium);
   }
-  /* The list and the detail share one grid: rows and sheets are siblings, so
-   * phones show the sheet under its row and wide screens pin it to the right. */
+  /* Keep the list mounted across width changes so Back can restore focus. */
+  .nk-vault-browser {
+    container: vault / inline-size;
+  }
+  .nk-vault-pagination {
+    display: flex;
+  }
+  @container vault (width < 56rem) {
+    .nk-detail-open .nk-section-bar,
+    .nk-detail-open .nk-vault-item,
+    .nk-detail-open .nk-vault-group-head,
+    .nk-detail-open .nk-vault-pagination {
+      display: none;
+    }
+    .nk-vault-item {
+      scroll-margin-block-start: 7rem;
+    }
+  }
+  .nk-section-tab,
+  .nk-type-menu-option,
+  .nk-vault-pagination button,
+  .nk-secret-detail button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  .nk-type-menu-trigger {
+    min-height: 2.75rem;
+  }
+  .nk-type-menu-list {
+    max-height: min(22rem, 50dvh);
+    overflow-y: auto;
+  }
+  @container vault (width < 40rem) {
+    .nk-section-bar .nk-section-tabs {
+      width: 100%;
+      gap: 0.75rem;
+    }
+    .nk-section-tab {
+      flex: auto;
+      justify-content: center;
+      gap: 0.25rem;
+      letter-spacing: 0.025em;
+      overflow-wrap: anywhere;
+    }
+    .nk-filter-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .nk-filter-bar .nk-type-menu-trigger {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+    }
+    .nk-type-menu-list {
+      width: 100%;
+    }
+    .nk-secret-detail-pane.nk-secret-detail {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+      padding: 0.875rem;
+      overflow-wrap: anywhere;
+    }
+    .nk-secret-detail .nk-slot-label {
+      line-height: 1.35;
+    }
+    .nk-secret-detail .nk-words {
+      column-gap: 0.5rem;
+    }
+    .nk-secret-detail button {
+      max-width: 100%;
+    }
+  }
   .nk-vault-grid {
     display: flex;
     flex-direction: column;
@@ -359,7 +429,7 @@
   .nk-secret-detail-idle {
     display: none;
   }
-  @media (width >= 56rem) {
+  @container vault (width >= 56rem) {
     .nk-vault-grid {
       display: grid;
       grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
@@ -499,7 +569,7 @@
     grid-auto-flow: row dense;
     gap: 0.625rem;
   }
-  @media (width >= 40rem) {
+  @container vault (width >= 40rem) {
     .nk-slots {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -538,12 +608,6 @@
   .nk-slot-actions {
     display: flex;
     gap: 0.125rem;
-    opacity: 0.65;
-    transition: opacity 0.15s;
-  }
-  .nk-slot:hover .nk-slot-actions,
-  .nk-slot:focus-within .nk-slot-actions {
-    opacity: 1;
   }
   .nk-slot-extra {
     grid-column: 1 / -1;

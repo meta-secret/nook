@@ -16,7 +16,7 @@
   } = $props()
 </script>
 
-<div class="space-y-4" data-testid="passkey-creation-guidance">
+<div class="space-y-4 pb-[env(safe-area-inset-bottom)]" data-testid="passkey-creation-guidance">
   <div
     class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/40 pb-3"
   >
@@ -26,7 +26,7 @@
         testId="change-secret-type-btn"
         {onBack}
       />
-      <h3 class="truncate text-sm font-semibold text-foreground">
+      <h3 class="text-sm font-semibold text-foreground">
         {vault.t(I18N_KEYS.AddSecretTitleNewPasskey)}
       </h3>
     </div>
@@ -34,7 +34,7 @@
       type="button"
       variant="outline"
       size="sm"
-      class="sm:min-w-[5rem]"
+      class="min-h-11 sm:min-w-[5rem]"
       data-testid="add-secret-cancel-btn"
       onclick={onDone}
     >
