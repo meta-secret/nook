@@ -114,20 +114,17 @@ test('failed and pending reads withhold backup; a successful retry enables an ex
   })
   expect(await view.findByTestId('guided-inventory-empty')).toBeTruthy()
   expect(view.queryByTestId('guided-inventory-loading')).toBeFalsy()
-  expect(
-    view.getByTestId('guided-inventory-backup').classList.contains('lead'),
-  ).toBe(true)
+  expect(view.queryByTestId('setup-keyring-list')).toBeFalsy()
+  const backup = view.getByRole('button', { name: localBackupName(en) })
+  expect(backup).toBe(view.getByTestId('guided-inventory-backup'))
+  expect(backup.hasAttribute('disabled')).toBe(false)
   expect(view.queryByText(en.first_run.or)).toBeFalsy()
   expect(view.getByTestId('guided-inventory-empty').textContent).toBe(
     en.cloud_inventory.none_yet,
   )
   expect(read).toHaveBeenCalledTimes(2)
   expect(onBackup).not.toHaveBeenCalled()
-  await fireEvent.click(
-    view.getByRole('button', {
-      name: localBackupName(en),
-    }),
-  )
+  await fireEvent.click(backup)
   expect(onBackup).toHaveBeenCalledOnce()
 })
 
@@ -200,9 +197,12 @@ test.each([en, ru])(
     const { view, vault, onBackup } = show()
     vault.translations = JSON.stringify(locale)
     const group = await view.findByTestId('setup-keyring')
+    const groups = view.getByTestId('setup-keyring-list')
+    const backup = within(groups).getByTestId('guided-inventory-backup')
+    expect(groups.lastElementChild).toBe(backup)
     expect(
-      view.getByTestId('guided-inventory-backup').classList.contains('slot'),
-    ).toBe(true)
+      group.compareDocumentPosition(backup) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     const membership = within(group)
     const origin = membership.getByTestId('keyring-origin')
     expect(origin.textContent).toContain(locale.provider_vaults.passkey_domain)
