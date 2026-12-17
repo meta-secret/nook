@@ -36,6 +36,11 @@ export async function checkSetupDiagram(diagram: Locator) {
 
 export async function checkRussianDiagram(diagram: Locator) {
   await diagram.page().setViewportSize({ width: 320, height: 640 })
+  const disclosure = diagram.getByTestId('welcome-how-it-works')
+  await expect(disclosure).toHaveText(ruLocale.first_run.how_it_works)
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  await disclosure.press('Enter')
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
   const guide = ruLocale.first_run.guide
   for (const caption of [
     guide.my_device,

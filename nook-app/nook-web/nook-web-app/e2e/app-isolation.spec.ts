@@ -111,20 +111,21 @@ test('exposes only the project capability and rejects the opposite vault type', 
   expect(error).toEqual({ name: 'NookFailure', cause })
 })
 
-test('opens and dismisses the onboarding options popover on desktop and phone', async ({
+const bounds = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    return {
+      left,
+      right,
+      top: top + window.scrollY,
+      bottom: bottom + window.scrollY,
+    }
+  })
+
+test('opens and dismisses the onboarding options popover on desktop', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
-  const bounds = (locator: Locator) =>
-    locator.evaluate((element) => {
-      const { left, right, top, bottom } = element.getBoundingClientRect()
-      return {
-        left,
-        right,
-        top: top + window.scrollY,
-        bottom: bottom + window.scrollY,
-      }
-    })
   const welcome = page.getByTestId('first-vault-start')
   const hub = page.getByTestId('keyrings-hub')
   const more = hub.getByTestId('keyring-more-options')
@@ -135,7 +136,7 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
   await expect(more).toHaveAccessibleName('More options')
   await expect(more).toHaveText('')
   await expect(status).toBeVisible()
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
     const [panel, trigger, title, help, footer] = await Promise.all([
@@ -185,6 +186,96 @@ test('opens and dismisses the onboarding options popover on desktop and phone', 
     await status.click()
     await expect(popover).toBeHidden()
   }
+  await openReturningVaultRoutes(page)
+})
+
+test('centers the phone welcome above stacked actions and discloses the diagram by keyboard', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  await page.setViewportSize({ width: 440, height: 956 })
+  const welcome = page.getByTestId('first-vault-start')
+  const emblem = welcome.getByTestId('welcome-emblem')
+  const title = welcome.getByRole('heading', { level: 1 })
+  const help = welcome.getByTestId('welcome-how-it-works')
+  const create = welcome.getByTestId('device-protection-setup-btn')
+  const toggle = welcome.getByTestId('device-protection-options-toggle')
+  const more = welcome.getByTestId('welcome-more-options')
+  const cloud = welcome.getByTestId('welcome-diagram').getByRole('switch')
+  await expect(emblem).toBeVisible()
+  await expect(help).toHaveAttribute('aria-expanded', 'false')
+  await expect(cloud).toBeHidden()
+  const [logo, heading, disclosure, primary, options, secondary] =
+    await Promise.all([
+      bounds(emblem),
+      bounds(title),
+      bounds(help),
+      bounds(create),
+      bounds(toggle),
+      bounds(more),
+    ])
+  for (const box of [logo, heading, disclosure, secondary]) {
+    expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
+  }
+  expect(logo.bottom).toBeLessThanOrEqual(heading.top)
+  expect(heading.bottom).toBeLessThanOrEqual(disclosure.top)
+  expect(disclosure.bottom).toBeLessThan(primary.top)
+  expect(primary.right).toBeCloseTo(options.left, 0)
+  expect(primary.top).toBeCloseTo(options.top, 0)
+  expect(primary.bottom).toBeLessThan(secondary.top)
+  for (const button of [primary, options, secondary]) {
+    expect(button.bottom - button.top).toBeGreaterThanOrEqual(44)
+  }
+  expect(secondary.right - secondary.left).toBeGreaterThan(440 * 0.8)
+  expect(primary.left).toBeCloseTo(secondary.left, 0)
+  expect(options.right).toBeCloseTo(secondary.right, 0)
+  for (const id of ['about', 'privacy', 'terms', 'github']) {
+    await expect(page.getByTestId('footer-' + id + '-link')).toBeInViewport({
+      ratio: 1,
+    })
+  }
+
+  await help.press('Enter')
+  await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(cloud).toBeVisible()
+  await help.press('Space')
+  await expect(help).toBeFocused()
+  await expect(cloud).toBeHidden()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(emblem).toBeHidden()
+  await expect(cloud).toBeVisible()
+  await cloud.focus()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(cloud).toBeFocused()
+})
+
+test('groups phone onboarding settings in one dismissible menu', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const trigger = page.getByTestId('header-mobile-tools-btn')
+  const menu = page.getByTestId('header-mobile-tools')
+  await expect(trigger).toBeVisible()
+  await expect(page.getByTestId('keyring-more-options')).toBeHidden()
+  await trigger.press('Enter')
+  for (const id of [
+    'header-language-select',
+    'header-mobile-theme-toggle-btn',
+    'header-mobile-help-open-btn',
+    'dashboard-nook-versions',
+    'keyring-app-logs',
+    'delete-local-vault-confirm',
+  ]) {
+    await expect(menu.getByTestId(id)).toBeInViewport({ ratio: 1 })
+  }
+  await menu.getByTestId('dashboard-nook-versions').press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await page.getByTestId('site-footer').click({ position: { x: 4, y: 4 } })
+  await expect(menu).toBeHidden()
   await openReturningVaultRoutes(page)
 })
 
