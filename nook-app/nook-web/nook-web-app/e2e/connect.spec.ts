@@ -1,7 +1,11 @@
 import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
-import { checkCloudPreview, checkStaticDevices } from './helpers/setup-diagram'
+import {
+  checkCloudPreview,
+  checkCurrentLocation,
+  checkStaticDevices,
+} from './helpers/setup-diagram'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
 import {
   beginAddSyncProvider,
@@ -150,6 +154,7 @@ test.describe('vault connect flow', () => {
     ).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)
     await checkCloudPreview(diagram)
+    await checkCurrentLocation(diagram, 'cloud')
     await expect(progress).toHaveText(enLocale.first_run.guide.choose_storage, {
       useInnerText: true,
     })
@@ -209,7 +214,8 @@ test.describe('vault connect flow', () => {
       .locator('[aria-current="step"]')
     await expect(current).toBeVisible()
     const step = await current.innerText()
-    await checkStaticDevices(diagram, enLocale.first_run.guide, ['source'])
+    await checkStaticDevices(diagram, enLocale.first_run.guide)
+    await checkCurrentLocation(diagram, 'destination')
     await expect(diagram.getByRole('switch')).toHaveCount(0)
     await page.setViewportSize({ width: 1280, height: 800 })
     await help.press('Enter')
@@ -219,17 +225,24 @@ test.describe('vault connect flow', () => {
     await expect(help).toHaveCount(0)
     await expect(explanation).toHaveCount(0)
     await expect(current).toHaveText(step, { useInnerText: true })
+    await checkCurrentLocation(diagram, 'destination')
     await page.getByTestId('join-back').click()
     await expect(invite).toBeFocused()
     const backup = page.getByTestId('login-connect-storage-btn')
     await backup.click()
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()
     await expectCompactSetup(page)
+    await checkCurrentLocation(page.getByTestId('setup-diagram'), 'cloud')
     await page.getByTestId('login-back-to-get-started').click()
     await expect(backup).toBeFocused()
+    await checkCurrentLocation(
+      page.getByTestId('welcome-diagram'),
+      'destination',
+    )
     await backup.click()
     await page.getByTestId('provider-option-github').click()
     await expect(page.getByTestId('github-setup-connection-step')).toBeVisible()
+    await checkCurrentLocation(page.getByTestId('setup-diagram'), 'cloud')
     await expect(page.getByTestId('github-setup-sync-step')).toBeVisible()
     await expect(page.getByTestId('connect-provider-btn')).toBeHidden()
   })
@@ -313,6 +326,8 @@ test.describe('vault connect flow', () => {
 
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
+    const welcomeDiagram = page.getByTestId('welcome-diagram')
+    await checkCurrentLocation(welcomeDiagram, 'source')
     const previous = page.getByTestId('welcome-returning')
     await expect(previous).toBeVisible()
     await previous.focus()
@@ -350,6 +365,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
     await page.getByTestId('welcome-existing-routes-back').press('Enter')
     await expect(returning).toBeHidden()
+    await checkCurrentLocation(welcomeDiagram, 'source')
     await expect(previous).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
   })
@@ -467,6 +483,9 @@ test.describe('vault connect flow', () => {
       enLocale.help.articles.how_it_works.title,
     )
     await expect(visual.getByTestId('help-device-diagram')).toBeVisible()
+    await expect(visual.locator('.location[aria-current="step"]')).toHaveCount(
+      0,
+    )
     await expect(articles).toHaveCount(1)
     await navigation.getByTestId('help-navigation-sync').press('Enter')
     await expect(help.getByTestId('help-section-sync')).toBeVisible()

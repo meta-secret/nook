@@ -78,20 +78,33 @@ describe('vault access gate', () => {
       vault.isInitializing = false
       const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
       const view = gate(vault, true)
+      function expectCurrent(target: 'source' | 'cloud') {
+        const diagram = view.getByTestId('setup-diagram')
+        const current = diagram.querySelectorAll(
+          '.location[aria-current="step"]',
+        )
+        expect(current).toHaveLength(1)
+        expect(current[0]).toBe(diagram.querySelector('.location.' + target))
+      }
+      expectCurrent('source')
       expect(
         view.getByRole('heading', { name: locale.first_run.extension_title }),
       ).toBeTruthy()
       await fireEvent.click(view.getByTestId('setup-extension-continue'))
+      expectCurrent('cloud')
       expect(
         view.getByText(locale.first_run.guide.discover_benefit),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
       await fireEvent.click(view.getByTestId('setup-open-vault'))
       expect(view.getByDisplayValue('citadel')).toBeTruthy()
+      expectCurrent('source')
       await fireEvent.click(view.getByTestId('setup-local-back'))
+      expectCurrent('cloud')
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
       expect(vault.firstRun).toBe(FirstRunStage.Discover)
       expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
+      expectCurrent('cloud')
       expect(create).not.toHaveBeenCalled()
     },
   )
@@ -164,6 +177,11 @@ describe('vault access gate', () => {
         view.getByRole('region', { name: locale.first_run.protect_title }),
       )
       expect(step.getByTestId('device-protection-gate')).toBeTruthy()
+      expect(
+        view
+          .getByTestId('setup-diagram')
+          .querySelector('.location.source[aria-current="step"]'),
+      ).toBeTruthy()
       const purpose = locale.first_run.guide.protect_purpose
       expect(step.getByText(purpose)).toBeTruthy()
       expect(step.queryByRole('img', { name: purpose })).toBeFalsy()
