@@ -24,7 +24,6 @@
 
   const welcomeHeader = WelcomeHeader.current()
   const phoneWelcome = $derived(welcomeHeader?.compact === true)
-  const toolsLabel = $derived(vault.t(phoneWelcome ? I18N_KEYS.SettingsMoreOptions : I18N_KEYS.SettingsTitle))
   const brandClass = 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0'
   const toolbarOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'header-tool',
@@ -80,6 +79,11 @@
   }
   const themeAction = $derived(themeActions[colorMode])
   const themeLabel = $derived(vault.t(themeAction.label))
+  const toolsLabel = $derived(
+    vault.t(
+      phoneWelcome ? I18N_KEYS.SettingsMoreOptions : I18N_KEYS.SettingsTitle,
+    ),
+  )
   const authenticatedSessionControlsVisible = $derived(
     vault.isAuthenticated &&
       !vault.helpOpen &&
