@@ -76,7 +76,7 @@ join goes on.
       {@const provider = providerOf(entry)}
       {#if provider}
         <div
-          class="grid min-w-0 gap-3 rounded-lg bg-card p-4"
+          class="grid min-w-0 gap-3 rounded-[4px] bg-card p-4"
           data-testid="join-provider-key-{entry.index}"
         >
           <p
@@ -84,12 +84,12 @@ join goes on.
           >
             {#if entry.kind === InviteKeyKind.S3}
               <Archive
-                class="size-5 shrink-0 text-[var(--success)]"
+                class="size-5 shrink-0 text-foreground"
                 aria-hidden="true"
               />
             {:else}
               <KeyRound
-                class="size-5 shrink-0 text-[var(--success)]"
+                class="size-5 shrink-0 text-foreground"
                 aria-hidden="true"
               />
             {/if}
