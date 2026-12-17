@@ -42,6 +42,7 @@
     recoveryAppId,
     firstRunContext,
     welcome = false,
+    openExistingVault,
     choosingWordPin = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
@@ -54,6 +55,7 @@
     recoveryAppId: string
     firstRunContext?: Snippet
     welcome?: boolean
+    openExistingVault?: Snippet
     choosingWordPin?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
@@ -424,6 +426,7 @@
             {#if firstRunChoices && welcome}
               <WelcomeProtectionActions
                 {vault}
+                {...openExistingVault ? { openExistingVault } : {}}
                 {registrationIncomplete}
                 disabled={vault.isVerifying || vault.isInitializing}
                 onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}

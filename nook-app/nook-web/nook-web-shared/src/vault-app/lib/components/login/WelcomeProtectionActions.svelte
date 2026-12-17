@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronDown, ChevronRight, Fingerprint, KeyRound, TextCursorInput } from '@lucide/svelte'
-  import { onMount, untrack } from 'svelte'
+  import { onMount, untrack, type Snippet } from 'svelte'
   import { focusAfterRender } from './focus-after-render'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -10,6 +10,7 @@
     vault,
     disabled,
     registrationIncomplete,
+    openExistingVault,
     onCreate,
     onExisting,
     onWordPin,
@@ -18,6 +19,7 @@
     vault: VaultState
     disabled: boolean
     registrationIncomplete: boolean
+    openExistingVault?: Snippet
     onCreate: () => void
     onExisting: () => void
     onWordPin: () => void
@@ -38,27 +40,29 @@
   data-testid="device-protection-enrollment-form"
   onsubmit={(event) => event.preventDefault()}
 >
-  <p id="device-key-warning" class="mx-auto mb-2 max-w-[32ch] text-center text-sm text-balance text-muted-foreground">
-    {vault.t(I18N_KEYS.FirstRunDeviceKeyLoss)}
-  </p>
   {#if registrationIncomplete}
     <p id="passkey-incomplete" data-testid="passkey-incomplete" role="status" class="mb-1 text-center text-sm">
       {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
     </p>
   {/if}
   <Button
-    class="h-auto min-h-12 w-full gap-2.5 whitespace-normal rounded-none px-3 py-3 font-semibold max-sm:min-h-14 [&_svg]:size-5"
+    variant="plain"
+    class="flex min-h-14 w-full items-center justify-center gap-2.5 bg-primary px-3 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
     id="device-protection-setup-btn"
     data-testid="device-protection-setup-btn"
-    aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint device-key-warning'}
+    aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'passwordless-login-hint passkey-protection-hint'}
     {disabled}
     onclick={() => {
       if (!disabled) onCreate()
     }}
   >
-    <Fingerprint aria-hidden="true" />
-    {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunContinueWithPasskey)}
+    <Fingerprint size={20} aria-hidden="true" />
+    {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
   </Button>
+  <p id="passkey-protection-hint" class="mb-2 text-center text-sm text-muted-foreground">
+    {vault.t(I18N_KEYS.FirstRunProtectedWithPasskey)}
+  </p>
+  {@render openExistingVault?.()}
   <Button
     variant="ghost"
     class="group h-auto min-h-11 justify-self-center whitespace-normal px-3 text-muted-foreground"

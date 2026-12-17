@@ -965,7 +965,7 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
-  <!-- Keep the hub and focused intent selector mounted on a normal first visit.
+  <!-- Keep the welcome hub mounted while showing existing vault routes.
        A returning invitation can also originate outside the setup chooser. -->
   {:else if returning && !vault.keyringRecoveryOpen && !showSetup &&
     (!showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
