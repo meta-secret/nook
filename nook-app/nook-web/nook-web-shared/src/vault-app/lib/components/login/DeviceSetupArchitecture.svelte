@@ -6,6 +6,7 @@
   import {
     CircleQuestionMark,
     Cloud,
+    Fingerprint,
     KeyRound,
     LockKeyhole,
     MonitorSmartphone,
@@ -95,10 +96,27 @@
     </div>
     {#if compact}
       <div class="welcome-principles" data-testid="welcome-principles">
-        <span aria-hidden="true"><MonitorSmartphone size={18} /></span>
-        <p>{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
-        <span aria-hidden="true"><LockKeyhole size={18} /></span>
-        <p>{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</p>
+        <div class="principle" data-testid="welcome-passwordless">
+          <Fingerprint size={22} aria-hidden="true" />
+          <div>
+            <h2 id="passwordless-login-heading">{vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}</h2>
+            <p id="passwordless-login-hint">{vault.t(I18N_KEYS.FirstRunPasswordlessDescription)}</p>
+          </div>
+        </div>
+        <div class="principle">
+          <MonitorSmartphone size={22} aria-hidden="true" />
+          <div>
+            <h2>{vault.t(I18N_KEYS.FirstRunDeviceKeysTitle)}</h2>
+            <p>{vault.t(I18N_KEYS.FirstRunDeviceKeysDescription)}</p>
+          </div>
+        </div>
+        <div class="principle">
+          <LockKeyhole size={22} aria-hidden="true" />
+          <div>
+            <h2>{vault.t(I18N_KEYS.FirstRunEncryptedSyncTitle)}</h2>
+            <p>{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</p>
+          </div>
+        </div>
       </div>
     {:else}
       <div
@@ -135,7 +153,7 @@
         </p>
       </div>
     {/if}
-    {#if welcome}
+    {#if welcome && !compact}
       <div class="mx-auto mt-5 max-w-sm" data-testid="welcome-passwordless">
         <h2
           id="passwordless-login-heading"
@@ -295,10 +313,11 @@
     padding-bottom: 1.5rem;
   }
   .compact figcaption {
-    width: 100%;
+    width: min(100%, 26rem);
   }
   .compact .caption-header {
     display: flex;
+    align-items: flex-start;
     flex-direction: column;
     gap: 0.5rem;
   }
@@ -320,40 +339,36 @@
     margin: 0 auto 1.5rem;
   }
   .compact h1 {
-    max-width: 12ch;
-    font-size: clamp(2.25rem, 10.5vw, 3.125rem);
+    font-size: clamp(1.875rem, 8.5vw, 2.375rem);
     font-weight: 700;
-    line-height: 1.03;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+    text-align: start;
   }
   .welcome-principles {
-    --disc: 2rem;
     display: grid;
-    grid-template-columns: var(--disc) minmax(0, 1fr);
+    gap: 1rem;
+    margin-top: 1.25rem;
+    text-align: start;
+  }
+  .principle {
+    display: grid;
+    grid-template-columns: 1.375rem minmax(0, 1fr);
     gap: 0.75rem;
-    max-width: 24rem;
-    margin: 1rem auto 0;
+  }
+  .principle > :global(svg) {
+    color: var(--success);
+  }
+  .principle h2 {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .principle p {
+    margin-top: 0.25rem;
+    color: var(--setup-quiet);
     font-size: 1rem;
     line-height: 1.4;
-    text-align: start;
     text-wrap: pretty;
-  }
-  .welcome-principles span {
-    display: grid;
-    place-items: center;
-    height: var(--disc);
-    border-radius: 50%;
-    color: var(--success);
-    background: color-mix(in srgb, currentColor 12%, transparent);
-  }
-  .welcome-principles p:first-of-type {
-    position: relative;
-  }
-  .welcome-principles p:first-of-type::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: calc(-0.75rem - var(--disc) / 2);
-    top: calc(var(--disc) + 3px);
-    bottom: calc(3px - 0.75rem);
-    border-inline-start: 1px dotted var(--success);
   }
 </style>
