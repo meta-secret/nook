@@ -171,8 +171,14 @@ test.each([en, ru])(
     const beginProvider = vi.spyOn(vault, 'beginProviderSetup')
     const view = render(FirstRunStorageStep, { vault })
     const labels = locale.first_run
+    const section = within(view.getByTestId('first-run-storage-step'))
+    const question = section.getByRole('heading', {
+      name: labels.storage_title,
+    })
+    const benefit = section.getByText(labels.guide.discover_benefit)
     expect(
-      view.getByRole('heading', { name: labels.storage_title }),
+      question.compareDocumentPosition(benefit) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
       name: labels.guide.connect_cloud,
@@ -182,7 +188,9 @@ test.each([en, ru])(
       name: labels.guide.use_local,
       description: labels.guide.create_offline,
     })
-    const section = within(view.getByTestId('first-run-storage-step'))
+    expect(
+      benefit.compareDocumentPosition(cloud) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(section.getAllByRole('button')).toEqual([cloud, local])
     expect(section.queryByText(labels.or)).toBeFalsy()
     expect(view.queryAllByTestId('first-run-providers')).toHaveLength(0)

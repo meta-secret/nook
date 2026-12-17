@@ -7,7 +7,7 @@ import {
   openOpenVaultPanel,
   authorizeDeviceProtection,
   createLocalVaultOnLogin,
-  createFirstRunKey,
+  openFirstRunProtection,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectAppLogMilestones,
   flushNookLogPersistQueue,
@@ -29,8 +29,8 @@ import {
 
 function setupBounds(locator: Locator) {
   return locator.evaluate((element) => {
-    const { top, bottom, width } = element.getBoundingClientRect()
-    return { top, bottom, width }
+    const { top, bottom, width, height } = element.getBoundingClientRect()
+    return { top, bottom, width, height }
   })
 }
 
@@ -65,9 +65,13 @@ test.describe('vault connect flow', () => {
   test('phone storage keeps both choices together below setup progress and allows scrolling to the name form', async ({
     page,
   }) => {
-    await page.goto('/app/')
-    await createFirstRunKey(page)
     await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/app/')
+    await openFirstRunProtection(page)
+    await page.getByTestId('device-protection-setup-btn').click()
+    await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
     await expectCompactSetup(page)
     const guide = page.getByTestId('setup-guide')
     const storage = guide.getByTestId('first-run-storage-step')
@@ -79,24 +83,48 @@ test.describe('vault connect flow', () => {
     const back = guide.getByTestId('setup-local-back')
     await expect(back).toBeVisible()
     const progress = guide.getByTestId('local-setup-progress')
+    await expect(progress).toHaveText(enLocale.first_run.guide.choose_storage, {
+      useInnerText: true,
+    })
+    await expect(progress.locator('svg:visible')).toHaveCount(0)
+    const benefit = storage.getByText(enLocale.first_run.guide.discover_benefit)
+    await expect(benefit).toBeVisible()
     const heading = storage.getByRole('heading', {
       name: enLocale.first_run.storage_title,
     })
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
     await expect(local).toBeInViewport()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(storage.getByRole('table')).toHaveCount(0)
+    await expect(local).toHaveCSS('border-top-width', '0px')
+    await expect(cloud.locator('svg:visible')).toHaveCount(1)
+    await expect(local.locator('svg:visible')).toHaveCount(1)
+    await expect(
+      storage.getByText(enLocale.first_run.guide.create_offline),
+    ).toBeVisible()
     await expect(
       storage.getByText(enLocale.first_run.or, { exact: true }),
     ).toHaveCount(0)
-    const [architecture, navigation, steps, title, first, last] =
-      await Promise.all([
-        setupBounds(diagram),
-        setupBounds(back),
-        setupBounds(progress),
-        setupBounds(heading),
-        setupBounds(cloud),
-        setupBounds(local),
-      ])
+    const [
+      architecture,
+      navigation,
+      steps,
+      title,
+      explanation,
+      first,
+      last,
+      section,
+    ] = await Promise.all([
+      setupBounds(diagram),
+      setupBounds(back),
+      setupBounds(progress),
+      setupBounds(heading),
+      setupBounds(benefit),
+      setupBounds(cloud),
+      setupBounds(local),
+      setupBounds(storage),
+    ])
     expect(architecture.width).toBeGreaterThanOrEqual(first.width - 1)
     expect(architecture.bottom).toBeLessThanOrEqual(steps.top)
     const backCenter = (navigation.top + navigation.bottom) / 2
@@ -104,7 +132,11 @@ test.describe('vault connect flow', () => {
     expect(backCenter).toBeLessThan(steps.bottom)
     expect(steps.bottom).toBeLessThanOrEqual(title.top)
     expect(title.top - steps.bottom).toBeLessThan(48)
-    expect(first.top - title.bottom).toBeLessThan(48)
+    expect(explanation.top).toBeGreaterThanOrEqual(title.bottom)
+    expect(explanation.bottom).toBeLessThanOrEqual(first.top)
+    expect(first.top - explanation.bottom).toBeLessThan(48)
+    expect(first.width).toBeCloseTo(section.width, 0)
+    expect(last.height).toBeGreaterThanOrEqual(48)
     expect(last.top).toBeGreaterThan(first.bottom)
     expect(first.width).toBeCloseTo(last.width, 0)
     await local.click()

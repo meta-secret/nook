@@ -1,3 +1,4 @@
+import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
 import {
   authorizeDeviceProtection,
@@ -52,11 +53,22 @@ test.describe('persistent workspace routing', () => {
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
     await expect(guide.getByTestId('login-vault-name-input')).toHaveCount(0)
-    await expect(startCloud).toHaveAccessibleName('Set up cloud sync')
+    const labels = enLocale.first_run
+    const storage = guide.getByTestId('first-run-storage-step')
+    await expect(
+      storage.getByRole('heading', { name: labels.storage_title }),
+    ).toBeVisible()
+    await expect(storage.getByText(labels.guide.discover_benefit)).toBeVisible()
+    await expect(
+      guide
+        .getByTestId('local-setup-progress')
+        .locator('[aria-current="step"]'),
+    ).toContainText(labels.guide.choose_storage)
+    await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      /Find your keyrings or create a new one/,
+      labels.guide.discover_benefit,
     )
-    await expect(open).toHaveAccessibleName('Use this device only')
+    await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
     await expect(page.getByTestId('header-lock-vault-btn')).toHaveCount(0)
     await expect(
