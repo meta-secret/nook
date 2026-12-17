@@ -201,10 +201,11 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   await openReturningVaultRoutes(page)
 })
 
-async function checkAccordionHeader(button: Locator, label: string) {
+async function checkWelcomeLauncher(button: Locator, label: string) {
   await expect(button).toHaveAccessibleName(label)
   await expect(button).toHaveCSS('border-radius', '0px')
   await expect(button).toHaveCSS('text-align', /^(left|start)$/)
+  await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
   const icons = button.locator('svg')
   await expect(icons).toHaveCount(2)
   const [row, icon, text, chevron] = await Promise.all([
@@ -221,6 +222,34 @@ async function checkAccordionHeader(button: Locator, label: string) {
   expect(row.right - chevron.right).toBe(16)
   expect(text.right).toBeLessThanOrEqual(chevron.left)
   return row
+}
+
+const viewportBounds = (dialog: Locator) =>
+  dialog.evaluate((node) => {
+    const { bottom, left, right, top } = node.getBoundingClientRect()
+    return { bottom, left, right, top }
+  })
+
+async function checkPhoneSheet(dialog: Locator, name: string) {
+  await expect(dialog).toHaveRole('dialog')
+  await expect(dialog).toHaveAccessibleName(name)
+  await expect(dialog.getByRole('heading', { name })).toBeVisible()
+  await expect(dialog).toHaveCSS('border-radius', '0px')
+  await expect(dialog).toHaveCSS('overflow-y', 'auto')
+  const id = await dialog.evaluate((element) => element.id)
+  const backdrop = dialog.page().getByTestId(id + '-backdrop')
+  await expect(backdrop).toBeVisible()
+  await expect(backdrop).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const close = dialog.getByTestId(id + '-close')
+  await expect(close).toHaveAccessibleName(enLocale.login.new_vault.close)
+  await expect(close).toBeInViewport({ ratio: 1 })
+  await expect(close.locator('svg')).toBeVisible()
+  await expect(dialog.getByRole('button').last()).toBeInViewport({ ratio: 1 })
+  const box = await viewportBounds(dialog)
+  expect(box.bottom).toBe(956)
+  expect(box.left).toBe(0)
+  expect(box.right).toBe(440)
+  expect(box.top).toBeGreaterThan(0)
 }
 
 async function checkInsetFocus(button: Locator) {
@@ -244,10 +273,10 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
-  const accordion = welcome.getByTestId('welcome-accordion')
-  const routes = welcome.getByTestId('returning-vault-routes')
+  const launchers = welcome.getByTestId('welcome-accordion')
+  const routes = page.getByTestId('welcome-existing-routes')
   const returning = welcome.getByTestId('welcome-returning')
-  const pin = welcome.getByTestId('device-protection-word-pin-choice')
+  const pin = page.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
   const device = diagram.locator('.location.source')
   const cloud = diagram.getByRole('switch')
@@ -271,7 +300,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
       bounds(title),
       bounds(caption),
       bounds(create),
-      bounds(accordion),
+      bounds(launchers),
     ])
   const art = await bounds(diagram)
   const gap =
@@ -319,19 +348,20 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(lines).toBe(1)
   await expect(create.locator('svg')).toHaveCount(1)
   await expect(create).toHaveCSS('border-radius', '0px')
-  await expect(accordion).toHaveCSS('border-radius', '0px')
-  await expect(accordion).toHaveCSS('border-width', '1px')
-  await expect(accordion).toHaveCSS('border-style', 'solid')
-  const first = await checkAccordionHeader(
+  await expect(launchers).toHaveCSS('border-radius', '0px')
+  await expect(launchers).toHaveCSS('border-width', '1px')
+  await expect(launchers).toHaveCSS('border-style', 'solid')
+  const first = await checkWelcomeLauncher(
     returning,
     enLocale.first_run.already_have_vault,
   )
-  const second = await checkAccordionHeader(
+  const second = await checkWelcomeLauncher(
     toggle,
     enLocale.first_run.other_setup_options,
   )
   expect(first.top - frame.top).toBe(1)
-  expect(second.top - first.bottom).toBe(1)
+  expect(second.top).toBe(first.bottom)
+  await expect(returning).toHaveCSS('border-bottom-width', '1px')
   expect(frame.bottom - second.bottom).toBe(1)
   for (const row of [first, second]) {
     expect(row.left - frame.left).toBe(1)
@@ -345,15 +375,11 @@ test('shows the interactive phone diagram above the title and stacked actions', 
 
   await expect(pin).toBeHidden()
   await toggle.press('Enter')
-  const panel = welcome.getByTestId('device-protection-options')
-  await expect(panel).toBeVisible()
+  const panel = page.getByTestId('device-protection-options')
+  await checkPhoneSheet(panel, enLocale.first_run.other_setup_options)
   await expect(pin).toBeVisible()
-  const expanded = await bounds(accordion)
-  const contents = await bounds(panel)
-  expect(contents.top).toBe((await bounds(toggle)).bottom)
-  expect(expanded.bottom - contents.bottom).toBe(1)
-  expect(contents.left - expanded.left).toBe(1)
-  expect(expanded.right - contents.right).toBe(1)
+  expect(await bounds(launchers)).toEqual(frame)
+  expect(await bounds(create)).toEqual(primary)
   const saved = panel.getByTestId('device-protection-use-existing-choice')
   await expect(saved).toHaveAccessibleName(
     enLocale.device_protection.existing_passkey_alternative_action,
@@ -370,7 +396,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
   ).toHaveCount(0)
-  await toggle.press('Enter')
+  await expect(saved).toBeFocused()
+  await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(toggle).toBeFocused()
 
@@ -382,37 +409,27 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const header = page.locator('.app-header:visible')
   const headerTop = (await bounds(header)).top
   await returning.press('Space')
-  await expect(returning).toBeFocused()
-  await expect(returning).toHaveAttribute('aria-expanded', 'true')
-  await expect(routes).toBeVisible()
-  await expect(create).toBeVisible()
-  await checkWelcomePrinciples(welcome, enLocale.first_run)
-  expect((await bounds(passwordless)).top).toBe(shared.top)
+  await checkPhoneSheet(routes, enLocale.first_run.already_have_vault)
+  expect(await bounds(launchers)).toEqual(frame)
+  expect(await bounds(create)).toEqual(primary)
   const invite = routes.getByTestId('login-join-keyring-btn')
   const recover = routes.getByTestId('login-connect-storage-btn')
-  let above = await bounds(returning)
-  for (const row of [invite, recover]) {
+  const close = routes.getByTestId('welcome-existing-routes-close')
+  await expect(invite).toBeFocused()
+  for (const target of [recover, close, invite]) {
     await page.keyboard.press('Tab')
-    await expect(row).toBeFocused()
-    await expect(row).toHaveCSS('border-radius', '0px')
-    const box = await bounds(row)
-    expect(Math.abs(box.left - above.left)).toBeLessThanOrEqual(1)
-    expect(Math.abs(box.right - above.right)).toBeLessThanOrEqual(1)
-    expect(Math.abs(box.top - above.bottom)).toBeLessThanOrEqual(1)
-    above = box
+    await expect(target).toBeFocused()
   }
+  await page.keyboard.press('Shift+Tab')
+  await expect(close).toBeFocused()
+  await close.press('Enter')
+  await expect(routes).toBeHidden()
+  await expect(returning).toBeFocused()
   await page.keyboard.press('Tab')
   await checkInsetFocus(toggle)
-  await toggle.press('Enter')
-  await expect(panel).toBeVisible()
-  await expect(returning).toHaveAttribute('aria-expanded', 'false')
-  await expect(routes).toBeHidden()
-  await returning.press('Enter')
-  await expect(panel).toBeHidden()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(routes).toBeVisible()
-  await returning.press('Enter')
-  await expect(routes).toBeHidden()
+  await page.keyboard.press('Shift+Tab')
+  await checkWelcomePrinciples(welcome, enLocale.first_run)
+  expect((await bounds(passwordless)).top).toBe(shared.top)
   expect((await bounds(header)).top).toBe(headerTop)
   expect((await bounds(cloud)).top).toBe(sync.top)
   expect((await bounds(title)).top).toBe(heading.top)
@@ -426,10 +443,20 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
-  await returning.press('Enter')
+  for (const [launcher, dialog] of [
+    [returning, routes],
+    [toggle, panel],
+  ] as const) {
+    await launcher.press('Enter')
+    await expect(dialog).toBeVisible()
+    const box = await viewportBounds(dialog)
+    expect((box.left + box.right) / 2).toBeCloseTo(640, 0)
+    expect((box.top + box.bottom) / 2).toBeCloseTo(400, 0)
+    expect(box.right - box.left).toBeLessThanOrEqual(416)
+    await page.keyboard.press('Escape')
+    await expect(launcher).toBeFocused()
+  }
   await checkPasswordlessHeading(welcome, enLocale.first_run)
-  await returning.press('Enter')
-  await expect(returning).toBeFocused()
   await expect(create).toBeVisible()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
     (await bounds(title)).bottom,

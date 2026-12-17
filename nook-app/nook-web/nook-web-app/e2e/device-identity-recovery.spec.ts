@@ -348,7 +348,6 @@ nativeTest.describe('native device passkey ceremonies', () => {
   async function openProtection(page: Page, url: URL) {
     await page.goto(url.href)
     await openFirstRunProtection(page)
-    await openPasskeyOptions(page)
   }
 
   nativeTest(
@@ -358,6 +357,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       url.hostname = 'localhost'
       const authenticator = await createAuthenticator(page)
       await openProtection(page, url)
+      await openPasskeyOptions(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
       await expect(page.getByRole('alert')).toHaveText(
         "Your passkey wasn't used",
@@ -378,6 +378,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
         storageTypes: 'all',
       })
       await openProtection(page, url)
+      await openPasskeyOptions(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
       await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -399,6 +400,8 @@ nativeTest.describe('native device passkey ceremonies', () => {
         'device-protection-setup-btn',
       ]) {
         await openProtection(page, url)
+        if (action === 'device-protection-use-existing-choice')
+          await openPasskeyOptions(page)
         await expect(page.getByRole('alert')).toHaveCount(0)
         await page.getByTestId(action).click()
         await expect(page.getByRole('alert')).toHaveText(
