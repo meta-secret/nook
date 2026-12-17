@@ -423,6 +423,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/SecretStrengthMeter.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/vault/strength-meter.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/word-pin-state.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/workspace/KeyringNavigation.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/enrollment/code.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/enrollment/sentinel-genesis-link.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/extension/install.ts',
