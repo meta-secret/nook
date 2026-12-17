@@ -91,10 +91,11 @@ encrypted changes through storage the user chooses.
   how Nook connects devices through storage the user controls. Keep every
   connection visible and every caption legible from the first view.
 - Only on the phone welcome screen, replace **How Nook works** with two
-  short localized paragraphs directly below **Keys, not accounts**. Center
-  both paragraphs and balance their lines. Use no card or extra heading.
-  - In muted text, show “Some password managers sync through their own cloud.”
-  - In higher contrast, show “Nook works offline. For sync, you use your own cloud.”
+  left-aligned rows directly below **Keys, not accounts**. Place a mint
+  line icon in a subtly tinted disc beside each localized message. Connect
+  the discs with a dotted line.
+  - A device icon accompanies “Nook keeps your passwords and secrets on your devices. You don’t need a Nook account.”
+  - A lock icon accompanies “Your vault is encrypted before it leaves your browser.”
 - On phones, keep the wide passkey button within easy thumb reach.
   Place legal links below the actions, clear of the bottom safe area. On
   short screens or when a panel expands, let the page scroll naturally
