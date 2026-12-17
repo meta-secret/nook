@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft } from '@lucide/svelte'
+  import SetupDockBack from './SetupDockBack.svelte'
   import { focusAfterRender } from './focus-after-render'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
@@ -45,24 +45,18 @@
     {id}
     data-testid={id}
     aria-labelledby={id + '-heading'}
-    class="grid w-full gap-3 scroll-my-4"
+    class="grid w-full gap-4 scroll-my-4 text-start"
     {@attach enterPanel}
   >
-    <div class="flex items-center gap-2">
-      <h2 id={id + '-heading'} tabindex="-1" class="text-xl font-semibold leading-tight">
-        {title}
-      </h2>
-      <Button
-        variant="header-tool"
-        class="order-first flex shrink-0"
-        data-testid={id + '-back'}
-        aria-label={vault.t(I18N_KEYS.CommonBack)}
-        {disabled}
-        onclick={goBack}
-      >
-        <ArrowLeft size={20} aria-hidden="true" />
-      </Button>
-    </div>
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId={id + '-back'}
+      {disabled}
+      onBack={goBack}
+    />
+    <h2 id={id + '-heading'} tabindex="-1" class="text-2xl font-semibold leading-tight text-balance">
+      {title}
+    </h2>
     {@render children()}
   </section>
 {:else}
@@ -76,7 +70,7 @@
       if (!disabled) open = true
     }}
   >
-    <span class="shrink-0 text-[var(--success)]">{@render icon()}</span>
+    <span class="shrink-0 text-muted-foreground">{@render icon()}</span>
     <span class="min-w-0 [overflow-wrap:anywhere]">{label}</span>
   </Button>
 {/if}

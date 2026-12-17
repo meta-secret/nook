@@ -63,6 +63,8 @@
   }
 
   let choosingWordPin = $state(false)
+  let optionsOpen = $state(false)
+  const nested = $derived(returning || optionsOpen || choosingWordPin)
   let protecting = $state(false)
   const intentLocked = $derived(isBusy || isVerifying || protecting || choosingWordPin)
 
@@ -148,11 +150,12 @@
   <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
     <DeviceSetupArchitecture
       welcome
+      {nested}
       {vault}
       target={returning ? SetupDiagramTarget.Others : SetupDiagramTarget.Device}
       {...utilities && !header?.compact ? { utilities } : {}}
     />
-    <div class="intent" data-testid="setup-actions">
+    <div class="intent" class:nested data-testid="setup-actions">
       {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
         <div {@attach showProtection}>
           <DeviceProtectionGate
@@ -164,6 +167,7 @@
             welcome
             {openExistingVault}
             {returning}
+            bind:optionsOpen
             bind:choosingWordPin
             onBeforeProtectionAction={() => {
               returning = false
@@ -210,6 +214,9 @@
     .intent {
       width: min(100%, 26rem);
       margin-top: auto;
+    }
+    .intent.nested {
+      margin-top: 1rem;
     }
     .welcome {
       display: flex;

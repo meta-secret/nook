@@ -44,6 +44,7 @@
     openExistingVault,
     returning = false,
     choosingWordPin = $bindable(false),
+    optionsOpen = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -58,6 +59,7 @@
     openExistingVault?: Snippet
     returning?: boolean
     choosingWordPin?: boolean
+    optionsOpen?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -288,6 +290,7 @@
             : deviceProtectionActions.WordPinOperation.Enroll}
           initializeSession={initializeSession && !creationOnly}
           onSubmit={submitWordPin}
+          {welcome}
           onCancel={cancelWordPin}
         />
       {/key}
@@ -430,6 +433,7 @@
                 onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}
                 onExisting={() => void welcomePasskey(useExisting, 'device-protection-options-toggle')}
                 onWordPin={chooseWordPin}
+                bind:optionsOpen
                 {restoreWordPinFocus}
               />
             {:else if firstRunChoices}
@@ -708,7 +712,7 @@
     gap: 0.75rem;
   }
   .passkey-choices :global(.choice-card) {
-    border-radius: var(--button-radius);
+    border-radius: var(--button-radius-compact);
     background: var(--recess);
     color: var(--foreground);
     overflow: hidden;
@@ -735,7 +739,7 @@
   }
   .choice-icon {
     align-self: start;
-    color: var(--success);
+    color: var(--muted-foreground);
   }
   .choice-text {
     display: grid;
