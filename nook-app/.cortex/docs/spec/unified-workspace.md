@@ -101,11 +101,17 @@ Opening the welcome screen never prompts for a passkey. Cancellation leaves
 the choices available without assuming a passkey is missing or starting
 another prompt.
 
-- Only activating **Continue with passkey** on the compact split button
-  starts browser registration. The fingerprint icon marks this action.
+- To start registration, choose **Continue with passkey** on the compact
+  split button. The fingerprint icon marks this action.
 - The attached **Passkey options** chevron reveals **Use existing passkey**
   first. Expand **Passkey settings** beneath it to edit the creation fields.
   Neither disclosure starts a passkey prompt.
+- Only when passkey creation on this screen returns the typed `NotAllowed`
+  result, show the status “Passkey setup didn’t finish.” Change the primary
+  action to **Try again**. Move **Use existing passkey** out of the disclosure
+  so it appears once as a visible button. Wait for the user to choose an
+  action before prompting again. The result establishes neither cancellation
+  nor the absence of a passkey. Other errors and controls stay unchanged.
 - **More options** opens a bordered panel with only **Already use Nook?**
   and word PIN setup where supported.
 - **Already use Nook?** opens the invitation and recovery choices at 04.
