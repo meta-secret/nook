@@ -289,9 +289,10 @@ test.describe('passkey device-key protection', () => {
     await expect(dock.getByTestId('device-protection-label-input')).toHaveCount(
       0,
     )
-    await expect(
-      dock.getByText(enLocale.first_run.protected_with_passkey),
-    ).toBeVisible()
+    await expect(create).toHaveAttribute(
+      'aria-describedby',
+      'passwordless-login-hint',
+    )
     await expect(existing).toBeVisible()
     await page.keyboard.press('Tab')
     await expect(existing).toBeFocused()

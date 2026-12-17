@@ -471,9 +471,7 @@ test.describe('vault architecture modes', () => {
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.create_my_vault)
     await expect(primary).toHaveAccessibleDescription(
-      [en.no_password, en.passkey_explanation, en.protected_with_passkey].join(
-        ' ',
-      ),
+      [en.no_password, en.passkey_explanation].join(' '),
     )
     const existing = start.getByTestId('welcome-returning')
     await expect(existing).toHaveAccessibleName(en.open_existing_vault)
@@ -497,7 +495,7 @@ test.describe('vault architecture modes', () => {
     await expect(steps).toHaveCount(0)
     await expect(primary).toHaveAccessibleName(ru.create_my_vault)
     await expect(primary).toHaveAccessibleDescription(
-      [ru.passwordless_description, ru.protected_with_passkey].join(' '),
+      ru.passwordless_description,
     )
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')

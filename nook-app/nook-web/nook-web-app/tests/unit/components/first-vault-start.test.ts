@@ -49,7 +49,6 @@ test.each([enLocale, ruLocale])(
       description: [
         locale.first_run.no_password,
         locale.first_run.passkey_explanation,
-        locale.first_run.protected_with_passkey,
       ].join(' '),
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
@@ -64,11 +63,9 @@ test.each([enLocale, ruLocale])(
         name: locale.first_run.passwordless_login,
       }),
     ).toBeTruthy()
-    expect(
-      form
-        .getByText(locale.first_run.protected_with_passkey)
-        .closest('[hidden]'),
-    ).toBeFalsy()
+    expect(register.getAttribute('aria-describedby')).toBe(
+      'passwordless-login-hint',
+    )
     expect(shared.getByText(locale.first_run.no_password).tagName).toBe(
       'STRONG',
     )
@@ -500,9 +497,6 @@ test.each([enLocale, ruLocale])(
       level: 2,
       name: locale.first_run.passwordless_login,
     })
-    expect(
-      view.queryByText(locale.first_run.protected_with_passkey),
-    ).toBeFalsy()
     await fireEvent.click(view.getByTestId('welcome-returning-back'))
     await waitFor(() => expect(document.activeElement).toBe(existing()))
     expect(view.getByRole('figure')).toBe(diagram)
