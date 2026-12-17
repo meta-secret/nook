@@ -1,5 +1,8 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
+import { Deferred, Effect } from 'effect'
+import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
+import { en } from '../../fixtures/locales'
 import { test, expect, vi } from 'vitest'
 import {
   assess_keyring_health,
@@ -321,6 +324,60 @@ test('a returning device can finish the vault it stopped short of creating', asy
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
 
+test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
+  'locked setup waits for explicit unlock and guards repeated attempts with method %s',
+  async (method) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    vault.deviceProtectionStatus = method
+    vault.sessionExpiredByIdle = true
+    const storage = vi.spyOn(vault, 'enqueueStorage')
+    const pending = Effect.runSync(Deferred.make<void>())
+    const onUnlock = vi.fn(() => Effect.runPromise(Deferred.await(pending)))
+    const view = render(GuidedDeviceUnlock, {
+      vault,
+      isVerifying: false,
+      isInitializing: false,
+      onUnlock,
+    })
+    const passkey = method === DeviceProtectionStatus.Passkey
+    const unlock = view.getByRole('button', {
+      name: en.login.unlock_btn,
+      description: passkey
+        ? en.first_run.unlock_device_passkey
+        : en.device_protection.word_pin_title,
+    })
+    await waitFor(() => expect(document.activeElement).toBe(unlock))
+    expect(view.getByTestId('login-session-expired').textContent).toContain(
+      en.session.expired_idle,
+    )
+    const fingerprint = () =>
+      unlock.querySelector('.lucide-fingerprint-pattern')
+    expect(Boolean(fingerprint())).toBe(passkey)
+    const diagram = view.getByTestId('setup-unlock-diagram')
+    await fireEvent.click(
+      within(diagram).getByText(en.first_run.guide.my_device),
+    )
+    expect(storage).not.toHaveBeenCalled()
+    expect(onUnlock).not.toHaveBeenCalled()
+    await fireEvent.click(unlock)
+    expect(unlock.hasAttribute('disabled')).toBe(true)
+    expect(unlock.textContent).toContain(en.login.unlocking)
+    expect(fingerprint()).toBeFalsy()
+    await fireEvent.click(unlock)
+    expect(onUnlock).toHaveBeenCalledOnce()
+    vault.errorMsg = en.first_run.unlock_device_read_failed
+    Effect.runSync(Deferred.succeed(pending, void 0))
+    await waitFor(() => expect(unlock.hasAttribute('disabled')).toBe(false))
+    expect(view.getByTestId('setup-unlock-error').textContent).toContain(
+      vault.errorMsg,
+    )
+    expect(Boolean(fingerprint())).toBe(passkey)
+    expect(view.getByTestId('setup-unlock-diagram')).toBe(diagram)
+    expect(onUnlock).toHaveBeenCalledOnce()
+  },
+)
+
 test('focuses the one unlock action without showing stored names or stale errors', async () => {
   const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
   vault.errorMsg = 'Private message from the previous session'
@@ -337,6 +394,7 @@ test('focuses the one unlock action without showing stored names or stale errors
 
 test('holds a local setup private before its protection method is known and can retry a failed read', async () => {
   const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
+  vault.translations = JSON.stringify(en)
   vault.localVaultPresent = true
   vault.deviceProtectionStatus = DeviceProtectionStatus.Loading
   await tick()
@@ -350,8 +408,11 @@ test('holds a local setup private before its protection method is known and can 
   const retry = vi.spyOn(vault, 'init').mockResolvedValue()
   await tick()
   expect(screen.querySelector('[role="alert"]')).toBeTruthy()
-  const button = screen.querySelector('button')
-  if (!button) throw new Error('Missing retry')
+  const button = within(screen).getByRole('button', {
+    name: en.first_run.connect_retry,
+  })
+  expect(screen.querySelector('.lucide-fingerprint-pattern')).toBeFalsy()
+  expect(retry).not.toHaveBeenCalled()
   await fireEvent.click(button)
   expect(retry).toHaveBeenCalledOnce()
 })
