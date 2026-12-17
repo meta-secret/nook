@@ -1,6 +1,11 @@
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
 import {
+  checkSetupPrimary,
+  checkSetupIcon,
+  checkSetupFocus,
+} from './helpers/setup-primary'
+import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
   expectSetupLocked,
@@ -64,7 +69,8 @@ test.describe('persistent workspace routing', () => {
         .getByTestId('local-setup-progress')
         .locator('[aria-current="step"]'),
     ).toContainText(labels.guide.choose_storage)
-    await expect(startCloud).toHaveCSS('border-radius', '6px')
+    await checkSetupPrimary(startCloud)
+    await checkSetupIcon(startCloud)
     await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
       labels.guide.discover_benefit,
@@ -199,33 +205,29 @@ test.describe('persistent workspace routing', () => {
       }
       await lockedMenu.focus()
       await diagram.hover()
-      await expect(unlock).toHaveCSS('outline-style', 'none')
+      await checkSetupPrimary(unlock)
+      await checkSetupIcon(unlock)
+      await expect(unlock).toHaveCSS('box-shadow', / 0px -3px 0px 0px inset$/)
       await expect(unlock).toHaveCSS('background-color', colors.ink)
       await expect(unlock).toHaveCSS('color', colors.paper)
       await unlock.hover()
       await expect(unlock).toHaveCSS('background-color', colors.hover)
       await lockedMenu.press('Tab')
-      await expect(unlock).toBeFocused()
+      await checkSetupFocus(unlock)
       await expect(unlock).toHaveCSS('background-color', colors.ink)
-      await expect(unlock).toHaveCSS('outline-color', colors.ink)
-      await expect(unlock).toHaveCSS('outline-style', 'solid')
-      await expect(unlock).toHaveCSS('outline-width', '2px')
-      await expect(unlock).toHaveCSS('outline-offset', '3px')
-      await expect(unlock).toHaveCSS('border-top-width', '0px')
-      await expect(unlock).toHaveCSS('box-shadow', 'none')
     }
     await page.emulateMedia({ forcedColors: 'active' })
     await expect(unlock).toHaveCSS('outline-style', 'solid')
     await expect(unlock).toHaveCSS('outline-width', '2px')
     await expect(unlock).toHaveCSS('outline-offset', '2px')
     await page.emulateMedia({ forcedColors: 'none' })
-    await expect(unlock).toHaveCSS('outline-offset', '3px')
+    await checkSetupFocus(unlock)
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       if (width < 640) await expect(lockedMenu).toHaveCount(0)
       await expect(diagram).toBeInViewport()
       await expect(unlock).toBeInViewport({ ratio: 1 })
-      await expect(unlock).toHaveCSS('border-radius', '6px')
+      await checkSetupPrimary(unlock)
       const art = await diagram.boundingBox()
       const action = await unlock.boundingBox()
       if (!art || !action) throw new Error('Missing setup unlock controls')
@@ -253,7 +255,17 @@ test.describe('persistent workspace routing', () => {
     await lockedMenu.click()
     await expect(locked.getByTestId('delete-local-vault-confirm')).toBeVisible()
     await lockedMenu.click()
-    await unlock.click()
+    await unlock.hover()
+    const hoverFill = await unlock.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    )
+    await page.mouse.down()
+    try {
+      await expect(unlock).toHaveCSS('box-shadow', / 0px -1px 0px 0px inset$/)
+      await expect(unlock).not.toHaveCSS('background-color', hoverFill)
+    } finally {
+      await page.mouse.up()
+    }
     await expect(page).toHaveURL(/\/setup$/)
     await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step')
     await expect(guide).toContainText(name)

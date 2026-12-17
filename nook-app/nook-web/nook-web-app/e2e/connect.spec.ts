@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
+import { checkSetupIcon, checkSetupPrimary } from './helpers/setup-primary'
 import {
   checkCloudPreview,
   checkCurrentLocation,
@@ -100,7 +101,8 @@ test.describe('vault connect flow', () => {
     })
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
-    await expect(cloud).toHaveCSS('border-radius', '6px')
+    await checkSetupPrimary(cloud)
+    await checkSetupIcon(cloud)
     await expect(local).toBeInViewport()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(storage.getByRole('table')).toHaveCount(0)
@@ -163,6 +165,7 @@ test.describe('vault connect flow', () => {
     const name = page.getByTestId('login-vault-name-input')
     await name.fill('Travel')
     const submit = page.getByTestId('login-create-device-vault-btn')
+    await checkSetupPrimary(submit)
     await submit.scrollIntoViewIfNeeded()
     await expect(submit).toBeInViewport({ ratio: 1 })
     await expect(name).toHaveValue('Travel')
