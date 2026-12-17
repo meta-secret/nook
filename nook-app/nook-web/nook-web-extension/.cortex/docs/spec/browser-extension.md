@@ -121,7 +121,10 @@ administer vault items.
 
 1. The user clicks the extension toolbar button. The side panel opens on the
    standard device setup screen.
-2. Offer a WebAuthn PRF passkey by default. For a new extension key,
+2. Offer a WebAuthn PRF passkey by default. Follow the shared
+   [device passkey enrollment rules](../../../../../.cortex/docs/spec/devices-and-access.md#device-passkey-enrollment).
+   In the side panel and authentication tab, show the storage loss warning
+   immediately before the creation button. For a new extension key,
    the user can choose a word PIN. Show the five generated words,
    hide them and require confirmation. [Unlock](#device-protection-failures)
    uses the method recorded for that extension key.

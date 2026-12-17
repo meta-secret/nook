@@ -141,9 +141,10 @@ so users can switch back directly without a separate screen or Back button.
   show “No password to remember. Use your fingerprint, face, or device PIN
   instead.” Show one **Continue with passkey** button
   with a fingerprint icon. Activating it starts registration immediately.
-- The quieter **Other setup options** disclosure offers **Use existing passkey**,
-  word PIN setup where supported and **Passkey settings**. Expand settings to
-  edit the creation fields. Neither disclosure starts a passkey prompt.
+- Follow [device passkey enrollment](devices-and-access.md#device-passkey-enrollment).
+  Place the storage loss warning immediately above **Continue with passkey**.
+  The quieter **Other setup options** disclosure offers **Use existing passkey**
+  and word PIN setup where supported. Expanding it never starts a prompt.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the disclosure

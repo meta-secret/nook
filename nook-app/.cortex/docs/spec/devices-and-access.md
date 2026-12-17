@@ -21,7 +21,7 @@
   - Keep the public app ID inside an explicit advanced disclosure.
 - **Passkey recognition:** Make each passkey recognizable without opening
   diagnostic detail.
-  - Lead with its user-defined Nook name or an explicit unnamed state.
+  - Lead with its Nook label or an explicit unnamed state.
   - Show its safe credential fingerprint.
   - Show the user-provided provider label when one exists.
   - Otherwise show a keeper recognized from typed authenticator evidence.
@@ -37,6 +37,23 @@
 
 See
 [keyring-vault-architecture.md](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md).
+
+## Device passkey enrollment
+
+Every new Nook device passkey uses High security in the web app and browser
+extension. Rust enforces `AntiHacker` even when an older caller requests
+Standard. The passkey protects a fresh installation key wrapped in local
+storage. This rule applies to device protection only. Website passkeys
+stored as vault items keep their own registration flow.
+
+- Assign the localized default label “Nook device” automatically. Omit the
+  name field and mode picker. Users can still rename a passkey in **Keys**.
+- Before creation, warn that clearing local storage can permanently remove
+  this installation’s access. A synced passkey alone cannot recreate that
+  local key. Start registration only on explicit user action.
+- Keep existing Standard records unchanged. Unlock and recovery still use
+  the recorded method without migration. Existing passkey authentication
+  and explicit word PIN setup remain available where supported.
 
 ## Keyring and access model
 
@@ -75,7 +92,7 @@ Stored access facts remain typed by provenance:
 - **verified by Nook** — cryptographic app-key unlock or vault open succeeded;
 - **reported by browser** — WebAuthn attachment, transports, backup flags,
   AAGUID, or ceremony metadata;
-- **named by the user** — the passkey name shown in its inventory row;
+- **named by the user** — a name the person supplied or edited explicitly.
 - **last-known** — cached evidence from an earlier session; or
 - **unknown** — unavailable, unsupported, or predating collection.
 
