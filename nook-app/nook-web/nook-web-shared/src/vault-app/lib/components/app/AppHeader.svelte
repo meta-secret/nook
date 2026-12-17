@@ -317,7 +317,8 @@
                 {#if !extensionConnectRoute}
                   <SiteFooter menu />
                 {/if}
-              {:else if !guidedSetup}
+              {/if}
+              {#if authenticatedSessionControlsVisible && !guidedSetup}
                 <Button
                   variant="menu-action"
                   data-testid="header-mobile-lock-vault-btn"

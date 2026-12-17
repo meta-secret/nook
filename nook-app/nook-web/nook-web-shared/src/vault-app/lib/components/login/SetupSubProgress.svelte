@@ -245,4 +245,54 @@
     color: var(--setup-ink);
     font-weight: 650;
   }
+  @media (width < 40rem) {
+    .local-progress-row {
+      gap: 0.75rem;
+    }
+    .step-navigation :global(.setup-dock-back) {
+      border: none;
+      padding-inline: 0.25rem;
+    }
+    .local-progress {
+      display: flex;
+      gap: 0.5rem;
+    }
+    li {
+      flex: 1 0 2rem;
+      gap: 0.375rem;
+      align-content: start;
+    }
+    li[aria-current='step'] {
+      flex: 4 1 8rem;
+    }
+    li:not([aria-current='step']) .caption-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .complete .step-number {
+      display: none;
+    }
+    .track {
+      --signal: var(--success);
+      height: 3px;
+      background: var(--setup-rule);
+    }
+    .fill {
+      top: 0;
+    }
+    li[aria-current='step'] .fill::after {
+      content: none;
+    }
+    .caption {
+      align-items: center;
+    }
+    li[aria-current='step'] .caption-text {
+      overflow-wrap: anywhere;
+      font-size: 0.875rem;
+    }
+  }
 </style>

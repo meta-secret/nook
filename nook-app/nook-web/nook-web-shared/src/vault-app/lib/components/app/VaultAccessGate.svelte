@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WelcomeHeader } from './welcome-header.svelte'
   import type { SentinelActionResult } from '$lib/vault/sentinel-genesis'
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
@@ -182,6 +183,8 @@
     )
   }
 
+  const header = WelcomeHeader.current()
+
   /** The first vault stays here until its name and local catalog are saved,
    * including the interval after its manager has unlocked. */
   const firstRunSetup = $derived(
@@ -250,7 +253,9 @@
       {:else if vault.firstRun === FirstRunStage.Sync}
         <FirstRunSyncStep {vault} />
       {:else if vault.firstRun === FirstRunStage.Name}
-        <FirstRunNameStep {vault} />
+        <div class="setup-page setup-name contents" {@attach header?.attach}>
+          <FirstRunNameStep {vault} />
+        </div>
       {:else if vault.firstRun === FirstRunStage.Vault}
         <FirstRunVaultStep {vault} />
       {:else if vault.firstRunJoin.kind === FirstRunJoinKind.Recovering}

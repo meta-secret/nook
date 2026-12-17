@@ -20,6 +20,7 @@
 
   let {
     utilities,
+    stageTitle,
     vault,
     welcome = false,
     receiving = false,
@@ -27,6 +28,7 @@
     connected = false,
   }: {
     utilities?: Snippet
+    stageTitle?: string
     vault: VaultState
     welcome?: boolean
     receiving?: boolean
@@ -35,6 +37,7 @@
   } = $props()
   const explanationId = $props.id()
   const phone = new MediaQuery('(width < 40rem)')
+  const setup = $derived(!welcome && phone.current)
   const compact = $derived(welcome && phone.current)
   let detail = $state<SetupDetail>(SetupDetail.Closed)
   const expanded = $derived(detail === SetupDetail.Help)
@@ -55,6 +58,7 @@
 <figure
   class="device-setup-layout"
   class:compact
+  class:setup
   class:receiving
   aria-label={vault.t(
     receiving
@@ -72,7 +76,7 @@
         </h1>
       {:else}
         <h1 bind:this={title} tabindex={welcome ? -1 : undefined}>
-          {vault.t(I18N_KEYS.FirstRunTitle)}
+          {setup ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
         </h1>
       {/if}
       {#if !compact}
@@ -170,7 +174,7 @@
   </figcaption>
   <div
     class="architecture"
-    {...welcome ? { 'data-testid': 'welcome-diagram' } : {}}
+    data-testid={welcome ? 'welcome-diagram' : 'setup-diagram'}
   >
     <DeviceLocations
       staticDevices={compact}
@@ -370,5 +374,34 @@
     font-size: 1rem;
     line-height: 1.4;
     text-wrap: pretty;
+  }
+  .setup {
+    --dot-pitch: clamp(2.6px, 0.8vw, 3.25px);
+    display: flex;
+    flex-direction: column;
+  }
+  .setup .architecture {
+    display: block;
+    order: -1;
+  }
+  .setup figcaption {
+    width: 100%;
+    margin-top: 0.375rem;
+  }
+  .setup .caption-header {
+    justify-content: space-between;
+  }
+  .setup .caption-header::before {
+    content: none;
+  }
+  .setup h1 {
+    font-size: 1.125rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+    text-align: start;
+  }
+  .setup .explanation {
+    margin-block: 0.5rem 1rem;
   }
 </style>

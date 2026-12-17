@@ -1,11 +1,11 @@
 import { getContext, setContext } from "svelte";
 import type { Attachment } from "svelte/attachments";
-import { MediaQuery } from "svelte/reactivity";
+import { MediaQuery, SvelteSet } from "svelte/reactivity";
 
-/** One header owns the utility controls while the phone welcome is mounted. */
+/** One header owns the utility controls on the phone welcome and setup pages. */
 export class WelcomeHeader {
   private readonly phone = new MediaQuery("(width < 40rem)");
-  private welcome = $state.raw<HTMLElement>();
+  private readonly pages = new SvelteSet<HTMLElement>();
 
   static install(): WelcomeHeader {
     return setContext(WelcomeHeader, new WelcomeHeader());
@@ -16,13 +16,13 @@ export class WelcomeHeader {
   }
 
   get compact(): boolean {
-    return !!this.welcome && this.phone.current;
+    return this.pages.size > 0 && this.phone.current;
   }
 
   readonly attach: Attachment<HTMLElement> = (element) => {
-    this.welcome = element;
+    this.pages.add(element);
     return () => {
-      if (this.welcome === element) this.welcome = undefined;
+      this.pages.delete(element);
     };
   };
 }
