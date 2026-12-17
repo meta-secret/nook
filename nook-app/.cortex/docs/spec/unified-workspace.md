@@ -81,8 +81,7 @@ and address items.
 
 ### First run
 
-Simple and unified open with **Keys, not accounts**. **How Nook works**
-expands in place. It explains that each device opens its encrypted vault
+Simple and unified open with **Keys, not accounts**. Each device opens its encrypted vault
 offline. Only authorized devices can open it. Online, devices exchange
 encrypted changes through storage the user chooses.
 
@@ -91,15 +90,17 @@ encrypted changes through storage the user chooses.
   the interactive architecture diagram in place of the large logo. It shows
   how Nook connects devices through storage the user controls. Keep every
   connection visible and every caption legible from the first view.
-- **How Nook works** toggles only the extra explanation. The diagram stays
-  visible and interactive. Keep the disclosure keyboard accessible and
-  expose its expanded state to assistive technology.
+- Only on the phone welcome screen, replace **How Nook works** with the
+  localized caption directly below **Keys, not accounts**. Show it immediately.
+  In English it reads “Nook works offline. For sync, you use your own cloud.”
 - On phones, keep the wide passkey split button within easy thumb reach.
   Place legal links below the actions, clear of the bottom safe area. On
   short screens or when a panel expands, let the page scroll naturally
   so every control stays reachable.
-- On desktop, keep **How Nook works** beside the heading. Keep the diagram
-  and utilities visible above the compact controls. Both layouts share one flow.
+- On desktop, keep **How Nook works** beside the heading. It toggles only
+  the extra explanation. Keep the disclosure keyboard accessible and expose
+  its expanded state to assistive technology. The interactive diagram and
+  utilities stay visible above the compact controls. Both layouts share one flow.
 
 The diagram labels the current device **My device**, the cloud **My cloud**,
 and the destination **My other devices**. Locked portrait pictograms represent
