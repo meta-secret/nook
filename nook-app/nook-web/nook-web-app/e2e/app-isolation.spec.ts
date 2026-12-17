@@ -275,6 +275,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(newVault.right).toBeLessThanOrEqual(existingVault.left)
   expect(newVault.bottom).toBeLessThan(primary.top)
   expect(primary.bottom).toBeLessThanOrEqual(options.top)
+  const footerGap = (await bounds(page.getByTestId('site-footer'))).top - options.bottom
+  expect(footerGap).toBeGreaterThanOrEqual(0)
+  expect(footerGap).toBeLessThanOrEqual(32)
   expect(primary.right - primary.left).toBeGreaterThan(440 * 0.8)
   for (const button of [newVault, existingVault, primary, options]) {
     expect(button.bottom - button.top).toBeGreaterThanOrEqual(44)

@@ -258,16 +258,20 @@
   @media (width < 40rem) {
     .intent {
       width: min(100%, 26rem);
-      margin-top: 0;
+      margin-top: auto;
     }
     .choices {
-      min-height: 13rem;
+      /* Reserve the normal setup panel so switching vaults keeps the selector still. */
+      min-height: 11.75rem;
+      @media (width < 390px) {
+        min-height: 13.25rem;
+      }
     }
     .welcome {
       display: flex;
       flex: 1 0 auto;
       flex-direction: column;
-      padding-bottom: 1rem;
+      padding-bottom: 0.5rem;
     }
   }
 </style>
