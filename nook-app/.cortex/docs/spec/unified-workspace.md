@@ -224,7 +224,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - Keep the full-width device diagram and stage title at the top.
   Leave the welcome benefits on the initial screen.
 - Place **Back** and progress in a compact row directly above the content.
-  For short steps such as storage and extension setup, group this row
+  For short steps such as extension setup, group this row
   with the question and choices near the bottom safe area. Leave extra
   space above the group so progress stays close to the question.
   Let long forms and short screens scroll naturally so the last action
@@ -236,16 +236,20 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 1. **Set up my device.** After device protection succeeds, the progress
    indicator moves from **Protect device** to **Vault sync**.
    The device key is ready. No vault or keyring has been created yet.
-   On phones, the progress row for this decision shows only **Back**
-   and **Vault sync**, without step counts or a check mark.
-   On phones and desktop, ask **Want to sync your vault?** Follow with
-   “Use your own cloud to keep your encrypted vault up to date across devices.”
-   Show both actions inline without chevrons, an **or** divider, a popup
-   or a table.
-   - **Set up cloud sync** is the prominent full-width button. It continues
+   On phones, only for this decision, omit the **Set up my device** title
+   and the **Vault sync** progress row, including counts and check marks.
+   Place **Back** just below the diagram. Follow it with the prominent,
+   left-aligned heading **Keep your vault in sync** and the explanation
+   “Choose your cloud provider next. Nook encrypts your vault before it
+   leaves this device.” Group the actions above the bottom safe area.
+   On desktop, retain the stage title and progress and keep the same
+   explanation and actions together. Omit chevrons, **or** dividers,
+   popups and table lines.
+   - **Set up cloud sync** is the flat, full-width primary button. It continues
      to 02 without asking for a vault name.
    - **Use this device only** is a borderless secondary action below it
-     with a mint phone icon and a target at least 48px tall.
+     with a neutral phone icon. Include the caption “You can set up sync
+     later.” in the same tap target, at least 48px tall.
      It asks for a vault name. Keep **citadel** or
      enter another name. **Create vault** shows the keyring setup checklist
      on the hub. The new vault stays open and is available in the sidebar.
