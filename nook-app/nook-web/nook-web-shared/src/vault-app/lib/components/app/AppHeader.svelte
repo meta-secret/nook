@@ -216,7 +216,7 @@
       {/if}
     </div>
 
-    <div class="app-header-tools flex shrink-0 items-center gap-0 sm:gap-0.5">
+    <div class="app-header-tools relative flex shrink-0 items-center gap-0 sm:gap-0.5">
       {#if authenticatedSessionControlsVisible || phoneWelcome}
         {#if !guidedSetup && !phoneWelcome}
           <Button
@@ -239,7 +239,7 @@
             aria-hidden="true"
           ></div>
         {/if}
-        <div bind:this={mobileToolsRoot} class="relative md:hidden">
+        <div bind:this={mobileToolsRoot} class="{phoneWelcome ? '' : 'relative'} md:hidden">
           <Button
             {@attach mobileToolsTrigger.attach}
             variant="header-tool"
@@ -297,11 +297,10 @@
                 <BookOpen class="size-4 shrink-0" />
                 <span>{vault.t(I18N_KEYS.AppHelp)}</span>
               </Button>
-              {#if phoneWelcome}
-                <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
-              {:else}
+              {#if !phoneWelcome || extensionConnectRoute}
                 <a
                   href="https://github.com/meta-secret/nook"
+                  data-testid={phoneWelcome ? 'github-source-link' : undefined}
                   target="_blank"
                   rel="noreferrer"
                   class="flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
@@ -311,7 +310,9 @@
                   {vault.t(I18N_KEYS.AppGithubTitle)}
                 </a>
               {/if}
-              {#if !phoneWelcome && !guidedSetup}
+              {#if phoneWelcome}
+                <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
+              {:else if !guidedSetup}
                 <Button
                   variant="menu-action"
                   data-testid="header-mobile-lock-vault-btn"
@@ -380,36 +381,36 @@
         >
           {@render githubMark()}
         </a>
+      {/if}
 
-        {#if legalPageOpen || logsPage || extensionConnectRoute}
-          <BackButton
-            label={vault.t(I18N_KEYS.AppBack)}
-            testId="legal-header-back"
-            onBack={onNavigateHome}
-          />
-        {:else if vault.accessCheckOpen}
-          <BackButton
-            label={vault.t(I18N_KEYS.AppBack)}
-            testId="access-check-header-close"
-            onBack={() => new VaultWorkspaceActions(vault).closeAccessCheck()}
-          />
-        {:else if !vault.helpOpen}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="h-11 min-w-11 px-2.5 text-muted-foreground {vault.isAuthenticated
-              ? 'hidden md:inline-flex'
-              : ''}"
-            aria-label={vault.t(I18N_KEYS.AppHelp)}
-            data-help-return
-            data-testid="help-open-btn"
-            onclick={() => vault.openHelp()}
-          >
-            <BookOpen class="size-4" />
-            <span class="hidden sm:inline">{vault.t(I18N_KEYS.AppHelp)}</span>
-          </Button>
-        {/if}
+      {#if legalPageOpen || logsPage || extensionConnectRoute}
+        <BackButton
+          label={vault.t(I18N_KEYS.AppBack)}
+          testId="legal-header-back"
+          onBack={onNavigateHome}
+        />
+      {:else if vault.accessCheckOpen}
+        <BackButton
+          label={vault.t(I18N_KEYS.AppBack)}
+          testId="access-check-header-close"
+          onBack={() => new VaultWorkspaceActions(vault).closeAccessCheck()}
+        />
+      {:else if !phoneWelcome && !vault.helpOpen}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="h-11 min-w-11 px-2.5 text-muted-foreground {vault.isAuthenticated
+            ? 'hidden md:inline-flex'
+            : ''}"
+          aria-label={vault.t(I18N_KEYS.AppHelp)}
+          data-help-return
+          data-testid="help-open-btn"
+          onclick={() => vault.openHelp()}
+        >
+          <BookOpen class="size-4" />
+          <span class="hidden sm:inline">{vault.t(I18N_KEYS.AppHelp)}</span>
+        </Button>
       {/if}
     </div>
 </AppHeaderFrame>
