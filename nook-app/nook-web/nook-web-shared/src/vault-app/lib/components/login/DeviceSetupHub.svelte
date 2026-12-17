@@ -489,9 +489,7 @@
 
 {#snippet cloudBack()}
   <SetupDockBack
-    label={vault.t(
-      naming ? I18N_KEYS.CommonBack : I18N_KEYS.FirstRunGuideBackToCloud,
-    )}
+    label={vault.t(I18N_KEYS.CommonBack)}
     disabled={backDisabled}
     onBack={cancelSetup}
     testId="keyring-page-back"
@@ -500,7 +498,7 @@
 
 {#snippet completedBack()}
   <SetupDockBack
-    label={vault.t(I18N_KEYS.AddDeviceBackToCloud)}
+    label={vault.t(I18N_KEYS.CommonBack)}
     testId="setup-back-to-cloud"
     disabled={backDisabled}
     onBack={editCloud}
@@ -537,7 +535,7 @@
     />
   {:else}
     <SetupDockBack
-      label={vault.t(I18N_KEYS.WorkspaceBackToVault)}
+      label={vault.t(I18N_KEYS.CommonBack)}
       testId="setup-back-to-vault"
       disabled={backDisabled}
       onBack={onOpenVault}

@@ -16,7 +16,7 @@
   } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import ProviderPicker from '$lib/components/ProviderPicker.svelte'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import SetupDockBack from './login/SetupDockBack.svelte'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
   import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
   import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
@@ -171,15 +171,13 @@
   {#if addingProvider && hostBack}
     <!-- The host page's title says what is being added. -->
   {:else if addingProvider}
-    <div
-      class="flex items-start justify-between gap-3 border-b border-border/60 pb-4"
-    >
+    <div class="min-w-0">
       <div class="space-y-1">
         <!-- Back to the saved list. -->
         {#if syncProviders.length > 0}
-          <div class="mb-2">
-            <BackButton
-              label={vault.t(I18N_KEYS.OnboardingBackToSaved)}
+          <div class="mb-3">
+            <SetupDockBack
+              label={vault.t(I18N_KEYS.CommonBack)}
               testId="cancel-add-provider-btn"
               onBack={() =>
                 showSetup ? onCancelSetup() : onCancelAddProvider?.()}

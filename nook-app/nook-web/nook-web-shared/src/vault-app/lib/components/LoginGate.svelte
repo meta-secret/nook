@@ -16,6 +16,7 @@
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
+  import SetupDockBack from './login/SetupDockBack.svelte'
   import LoginAccessHeading from '$lib/components/login/LoginAccessHeading.svelte'
   import {
     GuidedBackupStep,
@@ -762,9 +763,22 @@
 {#snippet accessSheet(framed: boolean)}
   <section
     class="min-w-0 {framed ? 'nk-frame-sheet' : ''}"
+    class:login-provider-access={access.kind === LoginAccessKind.Setup}
     data-testid="login-access-sheet"
   >
-    {#if !guidedBackup && access.kind !== LoginAccessKind.Closed}
+    {#if !guidedBackup && access.kind === LoginAccessKind.Setup && !vault.remoteVaultChoices.keyrings.length}
+      <div class="mb-3 {framed ? 'px-5 pt-5 sm:px-6' : ''}">
+        <SetupDockBack
+          label={vault.t(I18N_KEYS.CommonBack)}
+          testId={setupView.kind === SetupDraftForm.LocalFolder
+            ? 'login-local-folder-change-provider'
+            : 'cancel-provider-setup'}
+          disabled={setupView.kind === SetupDraftForm.S3 && (isInitializing || isVerifying || backupConnecting)}
+          onBack={onCancelSetup}
+        />
+      </div>
+    {/if}
+    {#if !guidedBackup && access.kind !== LoginAccessKind.Closed && access.kind !== LoginAccessKind.AddProvider}
       <LoginAccessHeading {vault} {framed} {access} onBack={leaveRecovery} />
     {:else if access.kind === LoginAccessKind.Setup}
       <h2 id="backup-service-heading" tabindex="-1" class="text-base font-semibold">{access.name}</h2>
@@ -795,7 +809,6 @@
             {backupRestore}
             {isVerifying}
             {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
             onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
               ? createFromEmptyDrive : false}
@@ -806,7 +819,6 @@
             draft={setupView.draft}
             {isVerifying}
             {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.S3}
@@ -816,7 +828,6 @@
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else if setupView.kind === SetupDraftForm.LocalFolder}
@@ -827,7 +838,6 @@
             idPrefix="login"
             {isVerifying}
             {isInitializing}
-            {...guidedBackup ? {} : { onCancelSetup }}
             onConnect={scanRecoveryProvider}
           />
         {:else}
@@ -836,7 +846,7 @@
             onsubmit={handleFirstConnectSubmit}
             class="space-y-4"
           >
-            <ProviderSetupFields {vault} {onCancelSetup} />
+            <ProviderSetupFields {vault} />
             <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="submit"

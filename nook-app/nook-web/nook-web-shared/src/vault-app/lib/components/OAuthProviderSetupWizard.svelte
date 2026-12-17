@@ -375,7 +375,7 @@
   <div class="grid min-w-0 gap-3" data-testid="icloud-oauth-setup">
     {#if oauthSignedIn}
       <p
-        class="rounded-lg bg-card p-4 text-sm font-medium [overflow-wrap:anywhere]"
+        class="rounded-[var(--button-radius-compact)] bg-card p-4 text-sm font-medium [overflow-wrap:anywhere]"
         data-testid="icloud-account-status"
       >
         {icloudAccountText}
