@@ -91,10 +91,8 @@ and address items.
 - On phones, group the heading and **Unlock** action near the bottom
   safe area. Let short screens scroll and adapt the group to the available
   desktop space. Omit the extra device pictogram beside the heading.
-- Give **Unlock** 6px corners. In both themes, keep its default, hover
-  and focus states neutral, without mint, green or teal accents.
-  Show one clear keyboard focus indicator without a double frame.
-  In forced colors mode, use one visible outline.
+- Give **Unlock** the [primary setup button style](#visual-language).
+  Keep its default, hover and focus states neutral in both themes.
 - Show the fingerprint icon only for passkey unlock. Preserve word PIN
   entry, discovery, retry, idle and busy states. Opening the screen or
   focusing the button never
@@ -502,7 +500,15 @@ to its passkey choices.
 
 ## Visual language
 
-- Standard buttons, including setup actions, use a 6px corner radius.
+- **Unlock** and primary setup buttons, including **Create my vault**
+  and **Set up cloud sync**, use 3px corners and bold labels (700 weight,
+  1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
+  Use the theme’s neutral foreground for the fill and its background for
+  text and icons. Pressing the button dims the fill and reduces the subtle
+  3px inset bottom edge. For visible keyboard focus, thicken that edge
+  to a single 5px stripe without a double frame. In forced colors mode,
+  use a 2px solid `Highlight` outline.
+- Other standard buttons use a 6px corner radius.
   Compact buttons use 4px. Preserve the shapes of switches, icon buttons
   and joined controls.
 - Shapes carry roles: key-tag frames for keyring cards, tab frames for the
