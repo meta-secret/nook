@@ -1,7 +1,7 @@
 import { expect, type Locator } from '@playwright/test'
 import { en as enLocale } from '../../tests/fixtures/locales'
 
-export async function checkSetupBack(back: Locator, heading?: Locator) {
+export async function checkSetupBack(back: Locator, heading: Locator) {
   await expect(back).toHaveAccessibleName(enLocale.common.back)
   await expect(back.locator('svg')).toBeVisible()
   await expect(back).toHaveCSS('border-radius', '4px')
@@ -10,11 +10,20 @@ export async function checkSetupBack(back: Locator, heading?: Locator) {
   const rect = await back.boundingBox()
   if (!rect) throw new Error('Missing setup Back button')
   expect(rect.height).toBeGreaterThanOrEqual(44)
-  if (heading) {
-    const top = await heading.evaluate(
-      (node) => node.getBoundingClientRect().top,
-    )
-    expect(top).toBeGreaterThanOrEqual(rect.y + rect.height)
-    expect(top - rect.y - rect.height).toBeLessThan(48)
-  }
+  await expect(heading).toHaveRole('heading')
+  await expect(heading).toHaveCSS('font-weight', '600')
+  await expect(heading).toHaveCSS('text-align', /^(left|start)$/)
+  const title = await heading.evaluate((node) => {
+    const style = getComputedStyle(node)
+    return {
+      top: node.getBoundingClientRect().top,
+      width: window.innerWidth,
+      size: parseFloat(style.fontSize),
+      line: parseFloat(style.lineHeight),
+    }
+  })
+  const size = Math.min(32, Math.max(26, title.width * 0.07))
+  expect(title.size).toBeCloseTo(size, 1)
+  expect(title.line).toBeCloseTo(size * 1.15, 1)
+  expect(title.top - rect.y - rect.height).toBeCloseTo(16, 0)
 }
