@@ -153,23 +153,23 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **More setup options** opens **Set up a new vault**. Explain that using
   an existing passkey protects a new vault. Offer word PIN setup below it
   where supported. Neither tile starts a passkey prompt.
-- On phones, open a modal bottom sheet with 10-pixel top corners. On desktop,
-  center a compact dialog. Use an elevated surface over a dim, blurred
-  backdrop. Keep the welcome actions in place. Honor safe areas and allow
-  internal scrolling. Use a gentle entrance unless reduced motion is set.
-- Give each dialog a localized heading and an accessible × close button.
-  Separate the two borderless action cards with space. Give each a short
-  title and a helpful description. Omit table lines and drag handles.
-- Move focus inside the dialog. Keep Tab and Shift+Tab within it. Show
-  focus rings for keyboard navigation only. Closing with × or Escape
-  restores focus to the tile that opened it.
-- **Back** from word PIN setup reopens the dialog and focuses its word PIN
-  card. Choosing the saved passkey closes the dialog before authentication.
-  On failure, return focus to **More setup options**. Keep the dialog closed
-  so the error stays visible.
+- On phones and desktops, choosing a tile replaces only the bottom action
+  area with the selected group. Keep the diagram and explanations in place.
+  Render the group inline, without a dialog, overlay or portal. Let the page
+  scroll naturally so the choices stay reachable above the phone safe area.
+- Place a left-arrow **Back** button beside the localized heading. Below it,
+  separate two borderless action cards with space. Give each a short title
+  and a helpful description. Omit table lines and the close button.
+- Move focus into the group. Keep the normal page tab order without trapping
+  focus. Show keyboard focus clearly. **Back** restores the primary button
+  and both tiles. Return focus to the tile that opened the group.
+- **Back** from word PIN setup restores **Set up a new vault** with focus
+  on the word PIN card. Choosing the saved passkey restores the welcome
+  actions before authentication. On failure, focus **More setup options**
+  and keep the error visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
-  action to **Try again**. Move **Use existing passkey** out of the dialog
+  action to **Try again**. Move **Use existing passkey** out of the group
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
@@ -268,7 +268,7 @@ For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
 **Back** from an invitation or recovery flow started here returns to the
-**Open your vault** dialog. Restore focus to the card that opened the flow.
+**Open your vault** group. Restore focus to the card that opened the flow.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
