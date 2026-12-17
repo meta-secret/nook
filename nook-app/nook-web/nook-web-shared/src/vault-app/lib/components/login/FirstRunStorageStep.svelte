@@ -199,6 +199,7 @@ install it, then choose where the keyring is kept. -->
         <Button
           variant="plain"
           class="mt-3 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-[var(--button-radius)] px-2 py-2 text-start hover:bg-accent disabled:opacity-50"
+          id="setup-open-vault"
           data-testid="setup-open-vault"
           aria-labelledby="setup-local-title"
           aria-describedby="setup-local-benefit"
