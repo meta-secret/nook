@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
@@ -10,6 +11,8 @@
   import VaultPictogram from './VaultPictogram.svelte'
   import { PictogramKind } from './pictogram-kind'
   import './device-setup-layout.css'
+
+  const header = WelcomeHeader.current()
 
   let {
     vault,
@@ -70,11 +73,14 @@
 </script>
 
 <section
-  class="locked device-setup-layout"
+  class="locked device-setup-layout setup-page"
+  {@attach header?.attach}
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
-  <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
+  {#if !header?.compact}
+    <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
+  {/if}
   <header>
     <VaultPictogram kind={PictogramKind.Device} />
     <div>
@@ -90,7 +96,6 @@
       {/if}
     </div>
   </header>
-  <div class="setup-divider" aria-hidden="true"></div>
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
       <p role="status" data-testid="login-session-expired">
@@ -151,12 +156,12 @@
   }
   header :global(svg) {
     flex: none;
-    color: var(--setup-quiet);
+    color: var(--success);
   }
   h1 {
     color: var(--setup-ink);
     font-size: clamp(1.6rem, 4vw, 2.25rem);
-    letter-spacing: -0.045em;
+    letter-spacing: -0.025em;
     line-height: 1.15;
   }
   p {
@@ -167,8 +172,14 @@
   header p {
     margin-top: 0.375rem;
   }
-  .setup-divider {
-    margin-top: 1.5rem;
+  @media (width < 40rem) {
+    .locked {
+      width: min(100%, 26rem);
+      padding-block: 1.5rem;
+    }
+    header {
+      margin-top: auto;
+    }
   }
   .controls {
     padding-top: 1.25rem;
@@ -182,7 +193,7 @@
     gap: 0.5rem;
     justify-self: start;
     width: 100%;
-    min-height: 44px;
+    min-height: 3.5rem;
     white-space: normal;
   }
   .controls > :global(button:disabled) {
