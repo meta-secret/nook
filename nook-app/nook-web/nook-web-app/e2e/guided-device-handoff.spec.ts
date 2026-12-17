@@ -10,8 +10,7 @@ import {
   saveApiKeyInVault,
   syncMockPasskey,
   seedStandardDevice,
-  establishVaultlessKeyring,
-  createLocalVaultOnLogin,
+  createStandardVaultFromKeyring,
   connectInvitedCloud,
   createFirstRunKey,
   createIsolatedContext,
@@ -490,11 +489,16 @@ test('hands the same invitation to a second device and counts it only after join
   })
 })
 
+enum SenderMode {
+  High = 'high',
+  Standard = 'standard',
+}
+
 async function joinWithSyncedPasskey(
   sender: Page,
   receiver: Page,
   choice: Locator,
-  senderMode: 'high' | 'standard',
+  senderMode: SenderMode,
 ): Promise<void> {
   const drive = {
     fileName: 'same-passkey.yaml',
@@ -504,11 +508,10 @@ async function joinWithSyncedPasskey(
   await shared.install(sender, drive)
   await sender.goto('/app/')
   await waitForVaultInitialized(sender)
-  if (senderMode === 'standard') {
+  if (senderMode === SenderMode.Standard) {
     // Only a pre-existing Standard member can be restored from its passkey.
     await seedStandardDevice(sender)
-    await establishVaultlessKeyring(sender)
-    await createLocalVaultOnLogin(sender, 'Travel vault')
+    await createStandardVaultFromKeyring(sender, 'Travel vault')
     await disableVaultIdleLock(sender)
     await openCloudSetupFromKeyring(sender)
     await sender.getByTestId('provider-option-oauth-file').click()
@@ -533,7 +536,7 @@ async function joinWithSyncedPasskey(
   await shared.install(receiver, drive)
   // Both isolated contexts already have the same original mock credential.
   // Only a fresh registration generates a new handle to sync.
-  if (senderMode === 'high') await syncMockPasskey(sender, receiver)
+  if (senderMode === SenderMode.High) await syncMockPasskey(sender, receiver)
   await receiver.goto(localizeAppLinkForE2e(sender, invitation))
   await receiver.getByTestId('receiver-protect-device').click()
   await choice.click()
@@ -571,7 +574,7 @@ test('a synced passkey can protect a new device without restoring the first devi
     sender,
     receiver,
     receiver.getByTestId('receiver-add-new-device'),
-    'high',
+    SenderMode.High,
   )
   await expectDevicesAcrossReload(receiver, linkedDevices)
   await sender.bringToFront()
@@ -591,7 +594,7 @@ test('restoring the same device with a synced passkey preserves one membership',
     sender,
     receiver,
     receiver.getByTestId('device-protection-use-existing-choice'),
-    'standard',
+    SenderMode.Standard,
   )
   await expectDevicesAcrossReload(receiver, restoredDevice)
   await sender.bringToFront()
