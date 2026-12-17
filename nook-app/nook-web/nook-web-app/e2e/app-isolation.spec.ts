@@ -277,7 +277,12 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     expect(control.right - control.left).toBeGreaterThanOrEqual(44)
   }
   expect(heading.bottom).toBeLessThanOrEqual(captionBox.top)
-  expect(captionBox.bottom).toBeLessThan(newVault.top)
+  const passwordless = welcome.getByTestId('welcome-passwordless')
+  const shared = await bounds(passwordless)
+  expect(captionBox.bottom).toBeLessThanOrEqual(shared.top)
+  expect(shared.bottom).toBeLessThan(newVault.top)
+  const warning = welcome.getByText(enLocale.first_run.device_key_loss)
+  await expect(warning).toBeVisible()
   expect(newVault.top).toBe(existingVault.top)
   expect(newVault.right).toBeLessThanOrEqual(existingVault.left)
   expect(newVault.bottom).toBeLessThan(primary.top)
@@ -301,7 +306,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   ).toBeVisible()
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await toggle.press('Enter')
   await expect(panel).toBeHidden()
   await expect(toggle).toBeFocused()
@@ -317,9 +322,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(returning).toHaveAttribute('aria-pressed', 'true')
   await expect(returning).toBeFocused()
   await expect(create).toBeHidden()
-  await expect(
-    welcome.getByRole('heading', { name: enLocale.first_run.passwordless_login }),
-  ).toBeHidden()
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  expect((await bounds(passwordless)).top).toBe(shared.top)
+  await expect(warning).toBeHidden()
   await expect(welcome.getByTestId('login-join-keyring-btn')).toBeVisible()
   await expect(welcome.getByTestId('login-connect-storage-btn')).toBeVisible()
   expect((await bounds(header)).top).toBe(headerTop)
@@ -337,6 +342,11 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()
+  await returning.press('Enter')
+  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  await expect(warning).toBeHidden()
+  await fresh.press('Enter')
+  await expect(warning).toBeVisible()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
     (await bounds(title)).bottom,
   )

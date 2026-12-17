@@ -75,14 +75,20 @@ export async function checkPasswordlessHeading(
   welcome: Locator,
   copy: typeof enLocale.first_run,
 ) {
-  const form = welcome.getByRole('form', { name: copy.new_vault })
-  const heading = form.getByRole('heading', {
+  const guide = welcome.getByRole('figure').getByTestId('welcome-passwordless')
+  const heading = guide.getByRole('heading', {
     level: 2,
     name: copy.passwordless_login,
   })
-  const lead = form.getByText(copy.no_password, { exact: true })
+  const lead = guide.getByText(copy.no_password, { exact: true })
+  await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
+  await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
+  await expect(guide.getByText(copy.passkey_explanation)).toBeVisible()
   await expect(heading).toBeVisible()
   await expect(lead).toBeVisible()
+  const end = await guide.evaluate((el) => el.getBoundingClientRect().bottom)
+  const selector = welcome.getByTestId('welcome-new')
+  expect(await selector.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(end)
   const bottom = await heading.evaluate((el) => el.getBoundingClientRect().bottom)
   expect(await lead.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom)
 }

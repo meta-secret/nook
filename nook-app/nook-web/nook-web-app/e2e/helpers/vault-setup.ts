@@ -106,7 +106,7 @@ export async function openFirstRunProtection(page: Page) {
   })
 }
 
-/** Expose the enrollment fields in either the guided form or a standalone gate. */
+/** Open the explicit creation confirmation in a standalone gate. */
 export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   const createChoice = page.getByTestId('device-protection-create-new-choice')
   if (
@@ -118,11 +118,6 @@ export async function revealDeviceProtectionCreateWorkflow(page: Page) {
   await expect(
     page.getByTestId('device-protection-create-workflow'),
   ).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const options = page.getByTestId('device-protection-options-toggle')
-  const label = page.getByTestId('device-protection-label-input')
-  if ((await options.isVisible()) && !(await label.isVisible())) {
-    await options.click()
-  }
 }
 
 /** Answer the passkey prompt on screen: a browser without a key makes one
@@ -213,6 +208,11 @@ export async function createFirstCloudVault(
 export async function keepKeyringWithoutVault(page: Page): Promise<Locator> {
   await page.goto('/app/')
   await createFirstRunKey(page)
+  return establishVaultlessKeyring(page)
+}
+
+/** Commit the unlocked keyring and reopen it from its card. */
+export async function establishVaultlessKeyring(page: Page): Promise<Locator> {
   await page.evaluate(async () => {
     const vault = window.__nookVault
     if (!vault) throw new Error('Vault runtime is not exposed')

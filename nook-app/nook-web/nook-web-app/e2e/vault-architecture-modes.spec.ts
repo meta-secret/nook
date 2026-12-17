@@ -471,7 +471,9 @@ test.describe('vault architecture modes', () => {
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
     const hint = (copy: typeof en) =>
-      [copy.no_password, copy.passkey_explanation].join(' ')
+      [copy.no_password, copy.passkey_explanation, copy.device_key_loss].join(
+        ' ',
+      )
     await expect(primary).toHaveAccessibleDescription(hint(en))
     const existing = start.getByTestId('welcome-returning')
     await expect(existing).toHaveAccessibleName(en.existing_vault)
