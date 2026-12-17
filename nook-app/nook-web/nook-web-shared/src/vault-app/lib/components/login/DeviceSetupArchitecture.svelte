@@ -135,6 +135,20 @@
         </p>
       </div>
     {/if}
+    {#if welcome}
+      <div class="mx-auto mt-5 max-w-sm" data-testid="welcome-passwordless">
+        <h2
+          id="passwordless-login-heading"
+          class="mb-2 text-center text-xl leading-6 font-semibold tracking-tight text-balance max-[390px]:text-lg max-[390px]:leading-6"
+        >
+          {vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}
+        </h2>
+        <p id="passwordless-login-hint" class="text-center text-sm text-balance text-muted-foreground max-sm:text-base">
+          <strong class="block font-semibold text-foreground">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
+          {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
+        </p>
+      </div>
+    {/if}
   </figcaption>
   <div
     class="architecture"

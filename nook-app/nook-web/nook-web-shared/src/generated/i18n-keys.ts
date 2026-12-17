@@ -1271,6 +1271,7 @@ export const I18N_KEYS = {
   FirstRunConnectTitleS3: 'first_run.connect_title_s3',
   FirstRunContinueWithPasskey: 'first_run.continue_with_passkey',
   FirstRunCreate: 'first_run.create',
+  FirstRunDeviceKeyLoss: 'first_run.device_key_loss',
   FirstRunDiagramIdentity: 'first_run.diagram_identity',
   FirstRunDiagramLabel: 'first_run.diagram_label',
   FirstRunDiagramOpens: 'first_run.diagram_opens',
