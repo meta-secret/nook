@@ -227,8 +227,8 @@
 
 <svelte:document onvisibilitychange={hide} />
 
-<div class="grid min-w-0 gap-3">
-  <h2 class="text-center text-lg font-semibold">
+<div class="grid min-w-0 gap-4 text-start">
+  <h2 class="text-xl font-semibold leading-tight">
     {vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}
   </h2>
   {#if enrolling}
@@ -246,12 +246,13 @@
     </p>
   {:else if stage.kind === WordPinStage.Revealing}
     <p
-      class="rounded-md border bg-muted p-4 text-lg leading-relaxed font-medium break-words"
+      class="rounded-lg bg-[var(--recess)] p-4 text-lg leading-relaxed font-medium break-words"
       data-testid="device-protection-word-pin-words"
       translate="no"
       dir="ltr"
     >{stage.setup.words()}</p>
     <Button
+      class="h-auto min-h-12 whitespace-normal py-2"
       data-testid="device-protection-word-pin-continue"
       onclick={confirmWords}
     >{vault.t(I18N_KEYS.DeviceProtectionWordPinContinue)}</Button>
@@ -260,6 +261,7 @@
       <Label for={field}>{vault.t(I18N_KEYS.DeviceProtectionWordPinInput)}</Label>
       <Input
         id={field}
+        class="min-h-12 text-base"
         type="password"
         ownership={InputOwnership.DOM}
         {@attach attachInput}
@@ -270,6 +272,7 @@
         data-testid="device-protection-word-pin-input"
       />
       <Button
+        class="h-auto min-h-12 whitespace-normal py-2"
         type="submit"
         disabled={vault.isVerifying}
         data-testid={submitButton.id}
@@ -283,7 +286,7 @@
     </form>
   {/if}
   {#if enrolling}
-    <Button variant="ghost" disabled={vault.isVerifying} onclick={cancel}
+    <Button class="min-h-12" variant="ghost" disabled={vault.isVerifying} onclick={cancel}
       data-testid="device-protection-word-pin-cancel">
       {vault.t(I18N_KEYS.DeviceProtectionWordPinCancel)}
     </Button>

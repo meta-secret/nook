@@ -33,7 +33,7 @@
     <h2 id="protect-device-heading" tabindex="-1" {@attach focusHeadingOnEntry}>
       {vault.t(I18N_KEYS.FirstRunProtectTitle)}
     </h2>
-    <SetupProtectionPurpose {vault} showPasskeyDiagram />
+    <SetupProtectionPurpose {vault} />
   </div>
 {/snippet}
 
