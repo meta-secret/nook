@@ -3,7 +3,6 @@ Setup names the new keyring and explains who can read that name if it syncs.
 A keyring kept on this browser asks next whether to create a first vault.
 -->
 <script lang="ts">
-  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { Input } from '$lib/components/ui/input'
   import { Label } from '$lib/components/ui/label'
   import { RefreshCw } from '@lucide/svelte'
@@ -17,7 +16,6 @@ A keyring kept on this browser asks next whether to create a first vault.
 
   let { vault }: { vault: VaultState } = $props()
 
-  const header = WelcomeHeader.current()
   const actions = $derived(new FirstRunActions(vault))
   let name = $state('')
   // An empty field takes the suggested name, so one click is enough.
@@ -54,8 +52,7 @@ A keyring kept on this browser asks next whether to create a first vault.
 </script>
 
 <section
-  class="setup-page mx-auto grid w-full min-w-0 max-w-md gap-5 pt-4 sm:py-10"
-  {@attach header?.attach}
+  class="mx-auto grid w-full min-w-0 max-w-md gap-5 sm:py-10"
   data-testid="first-run-name-step"
 >
   <FirstRunBackLink

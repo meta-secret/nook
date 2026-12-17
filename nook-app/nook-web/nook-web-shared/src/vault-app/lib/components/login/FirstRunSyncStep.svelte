@@ -319,7 +319,7 @@
     >
       <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[var(--button-radius-compact)] bg-card px-4 py-4 min-[390px]:grid-cols-[auto_minmax(0,1fr)_auto]">
         <span class="text-muted-foreground" aria-hidden="true">
-          <GoogleDriveMark class="size-4 grayscale" />
+          <GoogleDriveMark class="size-4" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-semibold text-foreground">
           {vault.t(I18N_KEYS.ProviderPickerGoogleDrive)}
