@@ -97,12 +97,16 @@ encrypted changes through storage the user chooses.
   are static. They have no chevrons, hover effects, focus stops or panels.
   Keep the central cloud preview switch interactive. Desktop retains both
   device disclosures. Close any open device panel when resizing to phone width.
-- Only on the phone welcome screen, replace **How Nook works** with two
-  left-aligned rows directly below **Keys, not accounts**. Place a mint
-  line icon in a subtly tinted disc beside each localized message. Connect
-  the discs with a dotted line.
-  - A device icon accompanies “Nook keeps your passwords and secrets on your devices. No login required. Your device holds the key.”
-  - A lock icon accompanies “Your vault is encrypted before it leaves your browser.”
+- On phones, left-align **Keys, not accounts** below the diagram. Replace
+  **How Nook works** with three rows above the vault selector. Keep them
+  visible for both vault choices. Align the mint icons in one column without
+  a dotted line. Give each row a bold title with muted text beneath it.
+  - Fingerprint — **Passwordless authentication**
+    “Use your fingerprint, face, or device PIN. No password to remember.”
+  - Device — **Your devices hold the keys**
+    “Your passwords and secrets live on your devices. No login required.”
+  - Lock — **Encrypted before sync**
+    “Your vault is encrypted before it leaves your browser.”
 - On the phone welcome screen, move the footer links into the existing
   tools menu and remove the footer. Use a horizontal ellipsis button named
   **More options**. Keep the existing tools above a separator. Group
@@ -136,7 +140,7 @@ so users can switch back directly without a separate screen or Back button.
   during device protection or word PIN entry. Opening the screen or switching
   paths never starts a passkey prompt. Cancellation leaves the choices
   available without assuming a missing passkey or prompting again.
-- On phones and desktops, place the localized level-two heading
+- On desktop, place the localized level-two heading
   **Passwordless authentication** in the **Keys, not accounts** panel below
   the device and encryption explanations. Show “No password to remember.”
   on the first line below it. On the next line, show “Use your fingerprint,
