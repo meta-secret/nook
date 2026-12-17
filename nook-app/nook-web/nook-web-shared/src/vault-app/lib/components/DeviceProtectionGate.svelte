@@ -1,6 +1,5 @@
 <script lang="ts">
   import WelcomeProtectionActions from './login/WelcomeProtectionActions.svelte'
-  import { focusAfterRender } from './login/focus-after-render'
   import WordPinForm from './WordPinForm.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Input } from '$lib/components/ui/input'
@@ -45,7 +44,8 @@
     initializeSession,
     recoveryAppId,
     firstRunContext,
-    onWelcomeReturning,
+    welcome = false,
+    choosingWordPin = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -56,7 +56,8 @@
     initializeSession: boolean
     recoveryAppId: string
     firstRunContext?: Snippet
-    onWelcomeReturning?: () => void
+    welcome?: boolean
+    choosingWordPin?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -84,7 +85,7 @@
   const needsSetup = $derived(
     creationOnly || deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
-  let choosingWordPin = $state(false)
+  let restoreWordPinFocus = $state(false)
   const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
   const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
 
@@ -100,12 +101,13 @@
   function chooseWordPin(): void {
     incompleteEpoch = undefined
     vault.dismissError()
+    restoreWordPinFocus = false
     choosingWordPin = true
   }
 
   function cancelWordPin(): void {
     choosingWordPin = false
-    if (onWelcomeReturning) void focusAfterRender('device-protection-word-pin-choice')
+    restoreWordPinFocus = welcome
   }
 
   function submitWordPin(request: deviceProtectionActions.WordPinRequest): Promise<void> {
@@ -142,6 +144,7 @@
         : attempt
     const epoch = vault.sessionEpoch
     incompleteEpoch = undefined
+    restoreWordPinFocus = false
     onBeforeProtectionAction()
     try {
       const outcome = await action()
@@ -150,7 +153,7 @@
           onProtectionReady()
           break
         case deviceProtectionActions.DeviceProtectionActionOutcome.RegistrationIncomplete:
-          if (mounted && onWelcomeReturning && firstRunChoices && epoch === vault.sessionEpoch) {
+          if (mounted && welcome && firstRunChoices && epoch === vault.sessionEpoch) {
             incompleteEpoch = epoch
           }
           break
@@ -203,7 +206,7 @@
     return completeProtectionAction(() => {
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
       const request: Parameters<typeof actions.setupDeviceProtection>[0] = {
-        ...(firstRunChoices && onWelcomeReturning ? { welcomeRegistration: true } : {}),
+        ...(firstRunChoices && welcome ? { welcomeRegistration: true } : {}),
         passkeyLabel,
         deviceMode: vault.draftDeviceMode,
         initializeSession: initializeSession && !creationOnly,
@@ -448,7 +451,7 @@
             </div>
           {/snippet}
           {#if onboarding}
-            {#if firstRunChoices && onWelcomeReturning}
+            {#if firstRunChoices && welcome}
               <WelcomeProtectionActions
                 {vault}
                 {registrationIncomplete}
@@ -456,7 +459,7 @@
                 onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}
                 onExisting={() => void welcomePasskey(useExisting, 'device-protection-use-existing-choice')}
                 onWordPin={chooseWordPin}
-                onReturning={onWelcomeReturning}
+                {restoreWordPinFocus}
                 {enrollmentFields}
               />
             {:else if firstRunChoices}
@@ -645,7 +648,7 @@
               <div class="mt-4 space-y-4">{@render enrollmentFields()}</div>
             </details>
           {/if}
-          {#if !driveInvitation && !onWelcomeReturning}
+          {#if !driveInvitation && !welcome}
             <Button
               class="w-full whitespace-normal"
               variant="ghost"

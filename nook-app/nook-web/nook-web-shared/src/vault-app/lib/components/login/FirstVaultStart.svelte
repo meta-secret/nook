@@ -9,7 +9,7 @@
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowRight, ChevronRight } from '@lucide/svelte'
+  import { ArrowRight } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -60,14 +60,12 @@
     return () => onLockScreen?.(false)
   }
 
-  async function showReturning(): Promise<void> {
-    returning = true
-    await focusAfterRender('returning-user-heading')
-  }
+  let choosingWordPin = $state(false)
+  let protecting = $state(false)
+  const intentLocked = $derived(isBusy || isVerifying || protecting || choosingWordPin)
 
-  async function returnToWelcome(): Promise<void> {
-    returning = false
-    await focusAfterRender('welcome-returning')
+  function selectIntent(existing: boolean): void {
+    if (!intentLocked) returning = existing
   }
 
   async function showInvite(): Promise<void> {
@@ -126,63 +124,86 @@
     {onUseEnrollmentCode}
     onBack={returnFromInvite}
   />
-{:else if returning}
-  <ReturningVaultRoutes
-    {vault}
-    {isBusy}
-    onBack={returnToWelcome}
-    {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
-    onRecover={onConnectStorage}
-  />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
     <DeviceSetupArchitecture welcome {vault} {...utilities && !header?.compact ? { utilities } : {}} />
-    {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
-      <div data-testid="setup-actions" {@attach showProtection}>
-        <DeviceProtectionGate
-          {vault}
-          frame={DeviceProtectionGateFrame.FirstRun}
-          creationOnly={false}
-          initializeSession={true}
-          recoveryAppId={vault.deviceId}
-          onBeforeProtectionAction={() => { protectionEpoch = vault.sessionEpoch }}
-          onProtectionReady={finishProtection}
-          onWelcomeReturning={showReturning}
-        />
-      </div>
-    {:else}
-      <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
-        {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
-      </p>
-      <span hidden id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
-      <div class="mt-3 flex flex-wrap justify-center gap-3" data-testid="setup-actions">
+    <div class="intent" data-testid="setup-actions">
+      <div class="selector">
         <Button
-          class="h-auto min-h-11 max-w-full whitespace-normal"
-          id="first-run-create-keyring-btn"
-          data-testid="first-run-create-keyring-btn"
-          aria-labelledby="create-vault-label"
-          aria-describedby="create-vault-hint"
-          disabled={isBusy}
-          onclick={() => void resume()}
+          variant="plain"
+          class="segment"
+          data-testid="welcome-new"
+          aria-pressed={!returning}
+          disabled={intentLocked}
+          onclick={() => selectIntent(false)}
         >
-          <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
-          <ArrowRight aria-hidden="true" />
+          {vault.t(I18N_KEYS.FirstRunNewVault)}
         </Button>
         <Button
-          variant="outline"
-          class="h-auto min-h-11 max-w-full whitespace-normal"
-          id="welcome-returning"
+          variant="plain"
+          class="segment"
           data-testid="welcome-returning"
-          aria-labelledby="open-vault-label"
-          aria-describedby="open-vault-hint"
-          disabled={isBusy}
-          onclick={showReturning}
+          aria-pressed={returning}
+          aria-describedby={onUseEnrollmentCode ? 'open-vault-hint' : undefined}
+          disabled={intentLocked}
+          onclick={() => selectIntent(true)}
         >
-          <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</span>
-          <ChevronRight aria-hidden="true" />
+          {vault.t(I18N_KEYS.FirstRunExistingVault)}
         </Button>
       </div>
-    {/if}
+
+      <div class="choices">
+        {#if onUseEnrollmentCode}
+          <p id="open-vault-hint" hidden={!returning} class="mb-3 text-center text-sm text-balance text-muted-foreground">
+            {vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}
+          </p>
+        {/if}
+        {#if returning}
+          <ReturningVaultRoutes
+            {vault}
+            {isBusy}
+            {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
+            onRecover={onConnectStorage}
+          />
+        {:else if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
+          <div {@attach showProtection}>
+            <DeviceProtectionGate
+              {vault}
+              frame={DeviceProtectionGateFrame.FirstRun}
+              creationOnly={false}
+              initializeSession={true}
+              recoveryAppId={vault.deviceId}
+              welcome
+              bind:choosingWordPin
+              onBeforeProtectionAction={() => {
+                protectionEpoch = vault.sessionEpoch
+                protecting = true
+              }}
+              onProtectionActionSettled={() => { protecting = false }}
+              onProtectionReady={finishProtection}
+            />
+          </div>
+        {:else}
+          <p id="create-vault-hint" class="mt-4 text-center text-sm text-muted-foreground">
+            {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
+          </p>
+          <div class="mt-3 flex flex-wrap justify-center gap-3">
+            <Button
+              class="h-auto min-h-11 max-w-full whitespace-normal"
+              id="first-run-create-keyring-btn"
+              data-testid="first-run-create-keyring-btn"
+              aria-labelledby="create-vault-label"
+              aria-describedby="create-vault-hint"
+              disabled={isBusy}
+              onclick={() => void resume()}
+            >
+              <span id="create-vault-label">{vault.t(I18N_KEYS.FirstRunCreate)}</span>
+              <ArrowRight aria-hidden="true" />
+            </Button>
+          </div>
+        {/if}
+      </div>
+    </div>
   </section>
 {/if}
 
@@ -192,7 +213,55 @@
     margin-inline: auto;
     padding-bottom: 2rem;
   }
+  .intent {
+    width: min(100%, 24rem);
+    margin: 1rem auto 0;
+  }
+  .selector {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 3px;
+    border: 1px solid var(--setup-rule);
+    background: var(--recess);
+    border-radius: 0.75rem;
+  }
+  .selector :global(.segment) {
+    min-height: 2.75rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.5rem;
+    color: var(--setup-quiet);
+    font-size: 0.9375rem;
+    font-weight: 550;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .selector :global(.segment[aria-pressed='true']) {
+    background: var(--card);
+    color: var(--setup-ink);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 12%), inset 0 0 0 1px var(--setup-rule);
+  }
+  .selector :global(.segment:enabled:hover) {
+    color: var(--setup-ink);
+  }
+  .selector :global(.segment:focus-visible) {
+    outline: 2px solid var(--setup-signal);
+    outline-offset: -2px;
+  }
+  .selector :global(.segment:disabled) {
+    opacity: 0.65;
+  }
+  .choices {
+    margin-top: 1rem;
+    min-height: 10rem;
+  }
   @media (width < 40rem) {
+    .intent {
+      width: min(100%, 26rem);
+      margin-top: 0;
+    }
+    .choices {
+      min-height: 13rem;
+    }
     .welcome {
       display: flex;
       flex: 1 0 auto;
