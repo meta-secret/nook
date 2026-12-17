@@ -72,6 +72,7 @@
       (vault.deviceProtectionReady &&
         vault.deviceProtectionLockedStatus !== DeviceProtectionStatus.Passkey),
   )
+  const manualWithGoogle = $derived(!direct && !pinProtected)
   const incompatibleProtection = $derived(invitation && pinProtected)
   const phraseEntered = $derived(invitation ? hasDriveWords : Boolean(passphrase.trim()))
   const heading = $derived(
@@ -321,7 +322,7 @@
     {:else if direct && valid && !vault.deviceProtectionReady}
       <section class="setup-dock-row" aria-labelledby="join-route-heading">
         <div class="setup-dock-context">
-          <h2 id="join-route-heading" tabindex="-1">
+          <h2 class="setup-title" id="join-route-heading" tabindex="-1">
             {vault.t(
               offerProtection
                 ? I18N_KEYS.ReceiverSetupDevice
@@ -396,7 +397,7 @@
         {#if pinProtected}
           <div class="setup-dock-row">
             <div class="setup-dock-context">
-              <h2 id="join-route-heading" tabindex="-1">{vault.t(I18N_KEYS.LoginEmailInviteTitle)}</h2>
+              <h2 class="setup-title" id="join-route-heading" tabindex="-1">{vault.t(I18N_KEYS.LoginEmailInviteTitle)}</h2>
               <p role="status">{vault.t(I18N_KEYS.LoginEmailInvitePasskeyRequired)}</p>
             </div>
           </div>
@@ -406,7 +407,7 @@
       {/if}
       <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
         <div class="setup-dock-context">
-          <h2 id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
+          <h2 class:setup-title={direct} id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
             {vault.t(heading)}
           </h2>
           {#if direct}
@@ -483,8 +484,10 @@
             />
           {/if}
           <Button
-            variant="setup"
-            class="join-submit"
+            variant={manualWithGoogle ? 'plain' : 'setup'}
+            class={manualWithGoogle
+              ? 'join-submit min-h-12 rounded-[var(--button-radius-compact)] border border-input bg-transparent font-medium text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50'
+              : 'join-submit'}
             type="submit"
             disabled={busy ||
               !joinCode ||

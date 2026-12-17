@@ -121,9 +121,9 @@
   }
 </script>
 
-<div class="setup-dock-row">
+<div class="setup-dock-row flex-none content-start">
   <div class="setup-dock-context">
-    <h2 id="join-route-heading" tabindex="-1">
+    <h2 class="setup-title" id="join-route-heading" tabindex="-1">
       {vault.t(I18N_KEYS.LoginEmailInviteTitle)}
     </h2>
     <p>{vault.t(I18N_KEYS.LoginEmailInviteSignInHint)}</p>
