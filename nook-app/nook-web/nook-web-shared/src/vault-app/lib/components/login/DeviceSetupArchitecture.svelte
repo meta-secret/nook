@@ -326,7 +326,7 @@
     place-items: center;
     height: var(--disc);
     border-radius: 50%;
-    color: var(--setup-signal);
+    color: var(--success);
     background: color-mix(in srgb, currentColor 12%, transparent);
   }
   .welcome-principles p:first-of-type {
@@ -338,6 +338,6 @@
     inset-inline-start: calc(-0.75rem - var(--disc) / 2);
     top: calc(var(--disc) + 3px);
     bottom: calc(3px - 0.75rem);
-    border-inline-start: 1px dotted var(--setup-signal);
+    border-inline-start: 1px dotted var(--success);
   }
 </style>
