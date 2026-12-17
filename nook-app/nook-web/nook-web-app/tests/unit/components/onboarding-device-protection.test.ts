@@ -171,10 +171,7 @@ test.each([en, ru])(
       .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
       .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
     const use = vi
-      .spyOn(
-        DeviceProtectionActions.prototype,
-        'recoverDeviceProtectionWithPasskey',
-      )
+      .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
       .mockResolvedValueOnce(DeviceProtectionActionOutcome.PasskeyNotAllowed)
       .mockResolvedValueOnce(DeviceProtectionActionOutcome.Ready)
     const { view, ready } = dock(
@@ -270,13 +267,36 @@ test('the receiving device offers creation first and keeps reuse immediately ava
   )
 })
 
+test('empty Drive setup uses an existing passkey for a new local key without recovering an old key', async () => {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+  vault.firstRunEmptyDriveToken = 'staged'
+  const recover = vi
+    .spyOn(
+      DeviceProtectionActions.prototype,
+      'recoverDeviceProtectionWithPasskey',
+    )
+    .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
+  const setup = vi
+    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
+    .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
+  const view = render(FirstRunProtectStep, { vault, onBack: vi.fn() })
+  expect(setup).not.toHaveBeenCalled()
+  await fireEvent.click(
+    view.getByTestId('device-protection-use-existing-choice'),
+  )
+  await waitFor(() => expect(setup).toHaveBeenCalledOnce())
+  expect(recover).not.toHaveBeenCalled()
+})
+
 test('creating a device key needs explicit confirmation without mode or label fields', async () => {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
     .mockResolvedValue(DeviceProtectionActionOutcome.Ready)
   const authenticate = vi.spyOn(
     DeviceProtectionActions.prototype,
-    'recoverDeviceProtectionWithPasskey',
+    'setupLocalDeviceWithPasskey',
   )
   const { view, ready } = dock(
     DeviceProtectionStatus.Missing,
