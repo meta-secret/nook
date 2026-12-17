@@ -245,8 +245,10 @@ test.describe('local folder backup provider', () => {
       localStorage.setItem('nook_e2e_manual_passkey', 'true')
     })
     await installLocalFolderPickerMock(page)
-    const { sharedFolder, latestStoreId } =
-      await backUpTwoVaultsToOneFolder(page, createStandardFolderSource)
+    const { sharedFolder, latestStoreId } = await backUpTwoVaultsToOneFolder(
+      page,
+      createStandardFolderSource,
+    )
 
     await clearBrowserVault(page)
     await page.reload()
