@@ -240,7 +240,7 @@
     />
   {/if}
   <h2
-    class="font-semibold leading-tight {welcome ? 'text-2xl' : 'text-xl'}"
+    class={welcome ? 'setup-title' : 'text-xl font-semibold leading-tight'}
     tabindex={welcome ? -1 : undefined}
     {@attach welcome ? focusHeadingOnEntry : undefined}
   >
