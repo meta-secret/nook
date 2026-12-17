@@ -186,10 +186,10 @@
       {#if keyringsLinkVisible}
         <Button
           variant="plain"
-          class="{brandClass} rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="{brandClass} min-h-11 min-w-11 justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           data-testid="header-keyrings-btn"
-          aria-label={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
-          title={vault.t(I18N_KEYS.WorkspaceNavShortVaults)}
+          aria-label={vault.t(I18N_KEYS.WorkspaceNavAllIdentities)}
+          title={vault.t(I18N_KEYS.WorkspaceNavAllIdentities)}
           onclick={() => vault.openSection(WorkspaceSection.Keyrings)}
         >
           {@render brand()}
@@ -254,7 +254,7 @@
               role="group"
               aria-label={vault.t(I18N_KEYS.SettingsTitle)}
               data-testid="header-mobile-tools"
-              class="absolute right-0 top-full z-50 mt-1.5 w-56 space-y-1 rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
+              class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] w-60 max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
             >
               <div
                 class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"

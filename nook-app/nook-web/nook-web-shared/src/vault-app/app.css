@@ -277,21 +277,26 @@
     @apply text-[0.6875rem] font-medium tracking-[0.14em] uppercase;
   }
 
+  .nk-stage {
+    --app-header-height: calc(3.5rem + 1px + env(safe-area-inset-top));
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   .app-header {
+    padding-top: env(safe-area-inset-top);
     position: sticky;
     top: 0;
     z-index: 40;
   }
 
-  /* Phones: the shell fills the screen under the sticky header (a 2.5rem
-   * control, 0.5rem padding on each side and its border). */
+  /* The 44px toolbar and its padding leave one shared offset for sticky content. */
   .authenticated-shell {
-    --app-header-height: calc(3.5rem + 1px);
     min-height: calc(100svh - var(--app-header-height));
   }
 
   .authenticated-shell.authenticated-shell-editor {
-    height: calc(100dvh - var(--app-header-height));
+    height: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
     min-height: 0;
   }
 

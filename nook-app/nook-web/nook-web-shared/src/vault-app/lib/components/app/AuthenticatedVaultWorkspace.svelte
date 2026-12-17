@@ -63,6 +63,7 @@ band, the scrolling page and the status line.
   import type { CloudSetupTarget } from '$lib/components/keyrings/protection-step'
   import { KeyringSwitch } from '$lib/components/keyrings/keyring-switch'
   import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
+  import KeyringNavigation from '$lib/components/workspace/KeyringNavigation.svelte'
   import PageBar from '$lib/components/workspace/PageBar.svelte'
   import {
     WorkspacePageScope,
@@ -401,16 +402,14 @@ band, the scrolling page and the status line.
     vault.newKeyring = NewKeyringStage.Name
   }
 
-  async function focusPageBar(): Promise<void> {
-    await tick()
-    document
-      .querySelector<HTMLElement>('[data-testid="page-bar-back"]')
-      ?.focus()
-  }
+  let managementPage = $state<HTMLDivElement>()
 
-  $effect(() => {
-    if (section === WorkspaceSection.Keys) void focusPageBar()
-  })
+  async function navigateKeyring(next: WorkspaceSection): Promise<void> {
+    openSection(next)
+    await tick()
+    managementPage?.scrollIntoView({ block: 'start' })
+    managementPage?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
+  }
 
   async function syncAll(): Promise<void> {
     const synchronized = await vault.manualSync()
@@ -697,37 +696,48 @@ band, the scrolling page and the status line.
     {/if}
     {#if !cloudDockOpen}{@render quietStatus()}{/if}
   </div>
-{:else if consentPending || section === WorkspaceSection.Keyrings || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup}
-  <div
-    class="grid min-w-0 grid-cols-1 gap-4"
-    data-testid="keyrings-workspace"
-  >
-    {@render hub()}
-    {@render quietStatus()}
+{:else if consentPending || section === WorkspaceSection.Keyrings || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup || scope === WorkspacePageScope.Keyring}
+  {@const navigation = !consentPending && !addingProvider && !newVaultOpen && !importPanelOpen &&
+    (section === WorkspaceSection.Overview || scope === WorkspacePageScope.Keyring)}
+  <div class:nk-keyring-workspace={navigation}>
+    <div class="min-w-0" bind:this={managementPage}>
+      {#if consentPending || scope !== WorkspacePageScope.Keyring}
+        <div
+          class="grid min-w-0 grid-cols-1 gap-4"
+          data-testid="keyrings-workspace"
+        >
+          {@render hub()}
+          {@render quietStatus()}
+        </div>
+      {:else}
+        <KeyringPageFrame
+          keyringName={section === WorkspaceSection.Settings ? '' : keyringName}
+          title={barTitle}
+          testId={section}
+          {backLabel}
+          onBack={goBack}
+        >
+          {@render keyringPanel()}
+          {#snippet footer()}
+            <VaultStatusBar
+              {vault}
+              lastSync={vault.lastSync}
+              isSyncing={vault.isSyncActivityVisible}
+              successMsg={vault.successMsg}
+              errorMsg={vault.errorMsg}
+              {appVersion}
+              onRefresh={syncAll}
+              onDismissSuccess={() => vault.dismissSuccess()}
+              onDismissError={() => vault.dismissError()}
+            />
+          {/snippet}
+        </KeyringPageFrame>
+      {/if}
+    </div>
+    {#if navigation}
+      <KeyringNavigation {vault} health={keyringHealth} onOpen={navigateKeyring} />
+    {/if}
   </div>
-{:else if scope === WorkspacePageScope.Keyring}
-  <KeyringPageFrame
-    keyringName={section === WorkspaceSection.Settings ? '' : keyringName}
-    title={barTitle}
-    testId={section}
-    {backLabel}
-    onBack={goBack}
-  >
-    {@render keyringPanel()}
-    {#snippet footer()}
-      <VaultStatusBar
-        {vault}
-        lastSync={vault.lastSync}
-        isSyncing={vault.isSyncActivityVisible}
-        successMsg={vault.successMsg}
-        errorMsg={vault.errorMsg}
-        {appVersion}
-        onRefresh={syncAll}
-        onDismissSuccess={() => vault.dismissSuccess()}
-        onDismissError={() => vault.dismissError()}
-      />
-    {/snippet}
-  </KeyringPageFrame>
 {:else if section === WorkspaceSection.AddDevice}
   <AddDeviceFlow
     {vault}
