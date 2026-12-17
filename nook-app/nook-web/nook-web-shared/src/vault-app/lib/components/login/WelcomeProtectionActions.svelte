@@ -38,6 +38,7 @@
   onsubmit={(event) => event.preventDefault()}
 >
   <p id="create-vault-hint" class="mb-1 text-center text-sm text-balance text-muted-foreground">
+    <strong class="block font-bold">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
     {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
   </p>
   <div class="flex flex-wrap gap-2">

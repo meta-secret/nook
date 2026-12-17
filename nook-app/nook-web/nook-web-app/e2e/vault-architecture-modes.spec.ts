@@ -471,42 +471,37 @@ test.describe('vault architecture modes', () => {
     const ru = ruLocale.first_run
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
-    await expect(primary).toHaveAccessibleDescription(en.passkey_explanation)
+    const hint = (copy: typeof en) =>
+      [copy.no_password, copy.passkey_explanation].join(' ')
+    await expect(primary).toHaveAccessibleDescription(hint(en))
     await openWelcomeOptions(page)
     await expect(
       start.getByRole('button', { name: en.already_use_nook }),
     ).toHaveAccessibleDescription(en.second_device_prompt)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
-    await expect(
-      start.getByRole('button', { name: 'How Nook works' }),
-    ).toBeVisible()
+    const help = start.getByRole('button', { name: en.how_it_works })
+    await expect(help).toBeVisible()
 
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
 
     await expect(title).toHaveText('Ключи вместо аккаунтов')
     await openWelcomeOptions(page)
-    const returningButton = start.getByTestId('welcome-returning')
-    await expect(returningButton).toHaveAccessibleName(ru.already_use_nook)
-    await expect(returningButton).toHaveAccessibleDescription(
-      ru.second_device_prompt,
-    )
+    const existing = start.getByTestId('welcome-returning')
+    await expect(existing).toHaveAccessibleName(ru.already_use_nook)
+    await expect(existing).toHaveAccessibleDescription(ru.second_device_prompt)
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
-    await expect(
-      diagram.getByText(ru.guide.cloud_examples, {
-        exact: false,
-      }),
-    ).toBeHidden()
+    await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
-    await expect(
-      start.getByRole('list', { name: 'Ход настройки' }),
-    ).toHaveCount(0)
+    const steps = start.getByRole('list', { name: ru.guide.progress })
+    await expect(steps).toHaveCount(0)
     await expect(primary).toHaveAccessibleName(ru.continue_with_passkey)
+    await expect(primary).toHaveAccessibleDescription(hint(ru))
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
-    await expect(heading).toHaveText(ruLocale.first_run.returning)
+    await expect(heading).toHaveText(ru.returning)
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
       returning.getByTestId('login-join-keyring-btn'),
@@ -977,6 +972,10 @@ test.describe('vault architecture modes', () => {
       await continueToPathChooser(page)
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
+      const lead = start.getByText(copy.no_password)
+      await expect(lead).toBeVisible()
+      await expect(lead).toHaveCSS('display', 'block')
+      await expect(lead).toHaveCSS('font-weight', '700')
       await expect(start.getByText(copy.passkey_explanation)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')

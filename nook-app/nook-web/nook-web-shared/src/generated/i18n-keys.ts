@@ -1392,6 +1392,7 @@ export const I18N_KEYS = {
   FirstRunNameOnS3: 'first_run.name_on_s3',
   FirstRunNamePlaceholder: 'first_run.name_placeholder',
   FirstRunNameTitle: 'first_run.name_title',
+  FirstRunNoPassword: 'first_run.no_password',
   FirstRunOr: 'first_run.or',
   FirstRunPasskeyExplanation: 'first_run.passkey_explanation',
   FirstRunPasskeyReady: 'first_run.passkey_ready',
