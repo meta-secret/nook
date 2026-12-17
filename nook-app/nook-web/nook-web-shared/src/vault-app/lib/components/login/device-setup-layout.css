@@ -173,7 +173,7 @@
   font-weight: 500;
   background: transparent;
   border: 0;
-  border-radius: var(--button-radius);
+  border-radius: var(--button-radius-compact);
   box-shadow: none;
   clip-path: none;
   text-decoration: underline;
@@ -217,7 +217,7 @@
   border: 1px solid var(--input);
   background: var(--setup-canvas);
   color: var(--setup-ink);
-  border-radius: 0;
+  border-radius: var(--button-radius-compact);
   padding-inline: 0.75rem;
 }
 
@@ -234,7 +234,7 @@
   gap: 0.5rem;
   padding: 1rem;
   background: var(--card);
-  border-radius: 0.5rem;
+  border-radius: var(--button-radius-compact);
 }
 .device-setup-layout .receiver-keyring button {
   min-height: 2.75rem;

@@ -180,7 +180,7 @@
     gap: 0.5rem;
   }
   .vault-actions :global(.setup-vault-action) {
-    border-radius: var(--button-radius);
+    border-radius: var(--button-radius-compact);
     min-height: 44px;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--setup-dim);
