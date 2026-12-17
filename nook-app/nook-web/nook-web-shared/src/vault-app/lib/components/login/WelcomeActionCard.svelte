@@ -24,7 +24,7 @@
 
 <Button
   variant="plain"
-  class="flex min-h-16 w-full items-center gap-3 rounded-[var(--button-radius)] bg-[var(--recess)] px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+  class="flex min-h-16 w-full items-center gap-3 rounded-[var(--button-radius-compact)] bg-[var(--recess)] px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
   {id}
   data-testid={testId}
   aria-labelledby={id + '-label'}
@@ -32,7 +32,7 @@
   {disabled}
   {onclick}
 >
-  <span class="shrink-0 self-start text-[var(--success)]" aria-hidden="true">{@render children()}</span>
+  <span class="shrink-0 self-start text-muted-foreground" aria-hidden="true">{@render children()}</span>
   <span class="min-w-0 flex-1">
     <span id={id + '-label'} class="block text-base font-semibold leading-snug">{title}</span>
     <span id={id + '-hint'} class="mt-1 block text-sm leading-5 text-muted-foreground">{hint}</span>

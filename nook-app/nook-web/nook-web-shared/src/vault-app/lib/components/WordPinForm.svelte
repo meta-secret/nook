@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import SetupDockBack from './login/SetupDockBack.svelte'
+  import { focusHeadingOnEntry } from './login/focus-after-render'
   import type { NookWordPinSetup } from '$app-wasm'
   import {
     WordPinStage,
@@ -19,7 +21,8 @@
     type WordPinRequest,
   } from '$lib/vault/device-protection.svelte'
 
-  let { vault, operation, initializeSession, onSubmit, onCancel }: {
+  let { vault, operation, initializeSession, onSubmit, onCancel, welcome = false }: {
+    welcome?: boolean
     vault: VaultState
     operation: WordPinOperation
     initializeSession: boolean
@@ -228,7 +231,19 @@
 <svelte:document onvisibilitychange={hide} />
 
 <div class="grid min-w-0 gap-4 text-start">
-  <h2 class="text-xl font-semibold leading-tight">
+  {#if welcome && enrolling}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId="device-protection-word-pin-cancel"
+      disabled={vault.isVerifying}
+      onBack={cancel}
+    />
+  {/if}
+  <h2
+    class="font-semibold leading-tight {welcome ? 'text-2xl' : 'text-xl'}"
+    tabindex={welcome ? -1 : undefined}
+    {@attach welcome ? focusHeadingOnEntry : undefined}
+  >
     {vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}
   </h2>
   {#if enrolling}
@@ -285,7 +300,7 @@
       </Button>
     </form>
   {/if}
-  {#if enrolling}
+  {#if enrolling && !welcome}
     <Button class="min-h-12" variant="ghost" disabled={vault.isVerifying} onclick={cancel}
       data-testid="device-protection-word-pin-cancel">
       {vault.t(I18N_KEYS.DeviceProtectionWordPinCancel)}

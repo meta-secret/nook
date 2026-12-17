@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
-  import { onMount, untrack, type Snippet } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
   import { focusAfterRender } from './focus-after-render'
   import WelcomeActionCard from './WelcomeActionCard.svelte'
   import WelcomeActionPanel from './WelcomeActionPanel.svelte'
@@ -14,6 +14,7 @@
     registrationIncomplete,
     openExistingVault,
     returning = false,
+    optionsOpen = $bindable(false),
     onCreate,
     onExisting,
     onWordPin,
@@ -24,13 +25,12 @@
     registrationIncomplete: boolean
     openExistingVault?: Snippet
     returning?: boolean
+    optionsOpen?: boolean
     onCreate: () => void
     onExisting: () => void
     onWordPin: () => void
     restoreWordPinFocus?: boolean
   } = $props()
-
-  let optionsOpen = $state(untrack(() => restoreWordPinFocus))
 
   onMount(() => {
     if (restoreWordPinFocus) void focusAfterRender('device-protection-word-pin-choice')
