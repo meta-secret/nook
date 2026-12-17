@@ -82,18 +82,22 @@ and address items.
 ### Returning device unlock
 
 - At the top of the unlock screen, match the welcome diagram’s width.
-  Highlight **My device** in mint and dim the generic cloud and other
-  devices. Keep the diagram static and read-only at every width. Omit
+  Keep the diagram monochrome in both themes. Use the theme’s neutral
+  foreground (off-white in dark mode) for the **My device** icon and
+  label. Show the generic cloud and other devices in muted gray.
+  Keep the diagram static and read-only at every width. Omit
   controls, provider details, device metadata and animation. Rendering
   the diagram requires no additional data reads.
 - On phones, group the heading and **Unlock** action near the bottom
   safe area. Let short screens scroll and adapt the group to the available
   desktop space. Omit the extra device pictogram beside the heading.
-- Use a contrasting mint fill as the sole focus indicator for **Unlock**.
-  Omit inset and double outlines. In forced colors mode, use one visible
-  outline. Show the fingerprint icon
-  only for passkey unlock. Preserve word PIN entry, discovery, retry,
-  idle and busy states. Opening the screen or focusing the button never
+- Give **Unlock** 6px corners. In both themes, keep its default, hover
+  and focus states neutral, without mint, green or teal accents.
+  Show one clear keyboard focus indicator without a double frame.
+  In forced colors mode, use one visible outline.
+- Show the fingerprint icon only for passkey unlock. Preserve word PIN
+  entry, discovery, retry, idle and busy states. Opening the screen or
+  focusing the button never
   starts authentication. Prevent repeated submissions while busy.
 
 ### First run
