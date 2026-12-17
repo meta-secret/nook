@@ -1,3 +1,4 @@
+import { checkSetupBack } from './helpers/setup-back'
 import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
@@ -87,7 +88,7 @@ test.describe('vault connect flow', () => {
     const stage = guide.getByRole('heading', { level: 1 })
     await expect(stage).toHaveText(enLocale.first_run.guide.local_access)
     const back = guide.getByTestId('setup-local-back')
-    await expect(back).toBeVisible()
+    await checkSetupBack(back)
     const progress = guide.getByTestId('local-setup-progress')
     // Retain stage and current step for screen readers without showing duplicate titles.
     await expect(progress.locator('[aria-current="step"]')).toContainText(
@@ -213,9 +214,13 @@ test.describe('vault connect flow', () => {
     await expect(device).toHaveAttribute('aria-expanded', 'false')
     const progress = guide.getByTestId('local-setup-progress')
     await expect(progress).toContainText(labels.choose_storage)
-    expect((await setupBounds(progress)).width).toBeGreaterThan(1)
+    await expect(progress).toHaveCSS('width', '1px')
     const stage = guide.getByRole('heading', { level: 1 })
-    expect((await setupBounds(stage)).width).toBeGreaterThan(1)
+    await expect(stage).toHaveCSS('width', '1px')
+    await checkSetupBack(
+      guide.getByTestId('setup-local-back'),
+      guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
+    )
     await expect(cloud).toBeFocused()
     await guide
       .getByRole('button', { name: enLocale.first_run.how_it_works })
@@ -246,7 +251,8 @@ test.describe('vault connect flow', () => {
     const current = guide
       .getByTestId('receiver-steps')
       .locator('[aria-current="step"]')
-    await expect(current).toBeVisible()
+    await expect(guide.getByTestId('receiver-steps')).toHaveCSS('width', '1px')
+    await expect(current).toBeAttached()
     const step = await current.innerText()
     await checkStaticDevices(diagram, enLocale.first_run.guide)
     await checkCurrentLocation(diagram, 'destination')
@@ -260,6 +266,7 @@ test.describe('vault connect flow', () => {
     await expect(explanation).toHaveCount(0)
     await expect(current).toHaveText(step, { useInnerText: true })
     await checkCurrentLocation(diagram, 'destination')
+    await checkSetupBack(page.getByTestId('join-back'))
     await page.getByTestId('join-back').click()
     await expect(invite).toBeFocused()
     const backup = page.getByTestId('login-connect-storage-btn')
@@ -267,6 +274,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()
     await expectCompactSetup(page)
     await checkCurrentLocation(page.getByTestId('setup-diagram'), 'cloud')
+    await checkSetupBack(page.getByTestId('login-back-to-get-started'))
     await page.getByTestId('login-back-to-get-started').click()
     await expect(backup).toBeFocused()
     await checkCurrentLocation(
@@ -394,6 +402,7 @@ test.describe('vault connect flow', () => {
       'href',
       'https://github.com/meta-secret/nook',
     )
+    await checkSetupBack(page.getByTestId('login-back-to-get-started'))
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
     await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
