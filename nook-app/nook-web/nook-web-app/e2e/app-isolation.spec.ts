@@ -1,6 +1,11 @@
 import type { Locator } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
+import { en as enLocale } from '../tests/fixtures/locales'
+import {
+  checkDiagramCaptions,
+  checkSetupDiagram,
+} from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
   openReturningVaultRoutes,
@@ -189,35 +194,59 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   await openReturningVaultRoutes(page)
 })
 
-test('centers the phone welcome above stacked actions and discloses the diagram by keyboard', async ({
+test('shows the interactive phone diagram above the title and stacked actions', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   await page.setViewportSize({ width: 440, height: 956 })
   const welcome = page.getByTestId('first-vault-start')
-  const emblem = welcome.getByTestId('welcome-emblem')
+  const diagram = welcome.getByTestId('welcome-diagram')
+  const explanation = welcome.getByTestId('welcome-explanation')
   const title = welcome.getByRole('heading', { level: 1 })
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
   const more = welcome.getByTestId('welcome-more-options')
-  const cloud = welcome.getByTestId('welcome-diagram').getByRole('switch')
-  await expect(emblem).toBeVisible()
+  const guide = enLocale.first_run.guide
+  const device = diagram.getByRole('button', { name: guide.my_device })
+  const cloud = diagram.getByRole('switch')
+  const others = diagram.getByRole('button', { name: guide.another_device })
+  await expect(
+    page.locator('.app-header:visible').getByTestId('nook-logo'),
+  ).toBeVisible()
+  await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
+  await expect(help).toHaveText(enLocale.first_run.how_it_works)
   await expect(help).toHaveAttribute('aria-expanded', 'false')
-  await expect(cloud).toBeHidden()
-  const [logo, heading, disclosure, primary, options, secondary] =
-    await Promise.all([
-      bounds(emblem),
-      bounds(title),
-      bounds(help),
-      bounds(create),
-      bounds(toggle),
-      bounds(more),
-    ])
-  for (const box of [logo, heading, disclosure, secondary]) {
+  await expect(explanation).toBeHidden()
+  await checkDiagramCaptions(diagram, guide)
+  const [
+    source,
+    sync,
+    destination,
+    heading,
+    disclosure,
+    primary,
+    options,
+    secondary,
+  ] = await Promise.all([
+    bounds(device),
+    bounds(cloud),
+    bounds(others),
+    bounds(title),
+    bounds(help),
+    bounds(create),
+    bounds(toggle),
+    bounds(more),
+  ])
+  for (const box of [heading, disclosure, secondary]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
-  expect(logo.bottom).toBeLessThanOrEqual(heading.top)
+  expect(source.right).toBeLessThanOrEqual(sync.left)
+  expect(sync.right).toBeLessThanOrEqual(destination.left)
+  for (const control of [source, sync, destination]) {
+    expect(control.bottom).toBeLessThanOrEqual(heading.top)
+    expect(control.right - control.left).toBeGreaterThanOrEqual(44)
+  }
   expect(heading.bottom).toBeLessThanOrEqual(disclosure.top)
   expect(disclosure.bottom).toBeLessThan(primary.top)
   expect(primary.right).toBeCloseTo(options.left, 0)
@@ -235,18 +264,25 @@ test('centers the phone welcome above stacked actions and discloses the diagram 
     })
   }
 
+  await checkSetupDiagram(diagram)
   await help.press('Enter')
   await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(explanation).toBeVisible()
   await expect(cloud).toBeVisible()
   await help.press('Space')
   await expect(help).toBeFocused()
-  await expect(cloud).toBeHidden()
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(emblem).toBeHidden()
+  await expect(explanation).toBeHidden()
   await expect(cloud).toBeVisible()
   await cloud.focus()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(help).toHaveText('')
+  await expect(cloud).toBeFocused()
+  expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
+    (await bounds(title)).bottom,
+  )
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(help).toHaveAttribute('aria-expanded', 'true')
+  await expect(help).toHaveText(enLocale.first_run.how_it_works)
+  await expect(help).toHaveAttribute('aria-expanded', 'false')
   await expect(cloud).toBeFocused()
 })
 
