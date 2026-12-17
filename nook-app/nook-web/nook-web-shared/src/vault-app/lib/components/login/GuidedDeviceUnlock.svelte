@@ -221,8 +221,8 @@
     background: color-mix(in srgb, var(--primary) 92%, var(--background));
   }
   .locked .controls > :global(button.device-setup-primary:focus-visible) {
-    background: var(--success);
-    color: var(--primary-foreground);
+    background: #92d5bf;
+    color: #1f2c36;
     border: 0;
     outline: none;
     box-shadow: none;
