@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
+  import { ChevronDown, ChevronRight, Fingerprint, KeyRound, LogIn, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -9,7 +9,6 @@
     vault,
     disabled,
     registrationIncomplete,
-    expanded = $bindable(false),
     onCreate,
     onExisting,
     onWordPin,
@@ -19,7 +18,6 @@
     vault: VaultState
     disabled: boolean
     registrationIncomplete: boolean
-    expanded: boolean
     onCreate: () => void
     onExisting: () => void
     onWordPin: () => void
@@ -30,27 +28,8 @@
   let passkeyOptionsOpen = $state(false)
   let settingsOpen = $state(false)
   const segment = 'flex min-h-11 items-center justify-center hover:bg-primary-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary-foreground disabled:opacity-50'
-  const row = 'h-auto min-h-11 w-full justify-start whitespace-normal text-start focus-visible:ring-inset'
+  const row = 'h-auto min-h-12 w-full justify-start gap-3 whitespace-normal rounded-none px-3 text-start focus-visible:ring-inset focus-visible:ring-offset-0'
 </script>
-
-{#snippet existingPasskey()}
-  <Button
-    variant={registrationIncomplete ? 'outline' : 'ghost'}
-    class={registrationIncomplete ? 'h-auto min-h-11 whitespace-normal' : row}
-    id="device-protection-use-existing-choice"
-    data-testid="device-protection-use-existing-choice"
-    {disabled}
-    onclick={() => {
-      // When the gate clears the status, keep the focus target visible in its panel.
-      expanded = false
-      passkeyOptionsOpen = true
-      onExisting()
-    }}
-  >
-    <KeyRound aria-hidden="true" />
-    {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
-  </Button>
-{/snippet}
 
 <form
   class="mx-auto mt-4 grid w-full max-w-sm grid-cols-1 gap-2"
@@ -72,8 +51,8 @@
       {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
     </p>
   {/if}
-  <div class="actions flex flex-wrap gap-2">
-    <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-[0.8125rem] font-medium text-primary-foreground">
+  <div class="actions">
+    <div class="nk-steel flex w-full bg-primary text-sm font-medium text-primary-foreground">
       <Button
         variant="plain"
         type="button"
@@ -96,65 +75,57 @@
         data-testid="device-protection-options-toggle"
         aria-label={vault.t(I18N_KEYS.DeviceProtectionOptions)}
         aria-expanded={passkeyOptionsOpen}
-        aria-controls="device-protection-options"
+        aria-controls={registrationIncomplete ? 'passkey-settings-choice' : 'device-protection-options'}
         {disabled}
-        onclick={() => {
-          expanded = false
-          passkeyOptionsOpen = !passkeyOptionsOpen
-        }}
+        onclick={() => (passkeyOptionsOpen = !passkeyOptionsOpen)}
       >
         <ChevronDown class="size-4 group-aria-expanded:rotate-180" aria-hidden="true" />
       </Button>
     </div>
-    <Button
-      variant="outline"
-      class="group h-auto min-h-11 max-w-full grow basis-[max-content] gap-1 whitespace-normal px-2 text-[0.8125rem] text-muted-foreground"
-      id="welcome-more-options"
-      data-testid="welcome-more-options"
-      aria-expanded={expanded}
-      aria-controls="welcome-options"
-      {disabled}
-      onclick={() => {
-        passkeyOptionsOpen = false
-        expanded = !expanded
-      }}
+    <div
+      id="device-protection-options"
+      data-testid="device-protection-options"
+      class="border border-t-0 border-primary/40"
+      hidden={!passkeyOptionsOpen && !registrationIncomplete}
     >
-      {vault.t(I18N_KEYS.SettingsMoreOptions)}
-      <ChevronDown class="group-aria-expanded:rotate-180" aria-hidden="true" />
-    </Button>
-  </div>
-  {#if registrationIncomplete}
-    {@render existingPasskey()}
-  {/if}
-  <div
-    id="device-protection-options"
-    data-testid="device-protection-options"
-    class="divide-y divide-border border border-border"
-    hidden={!passkeyOptionsOpen}
-  >
-    {#if !registrationIncomplete}
-      {@render existingPasskey()}
-    {/if}
-    <Button
-      variant="ghost"
-      type="button"
-      class="group {row}"
-      id="device-protection-settings-toggle"
-      data-testid="device-protection-settings-toggle"
-      aria-expanded={settingsOpen}
-      aria-controls="device-protection-settings"
-      {disabled}
-      onclick={() => (settingsOpen = !settingsOpen)}
-    >
-      <SlidersHorizontal aria-hidden="true" />
-      {vault.t(I18N_KEYS.FirstRunPasskeySettings)}
-      <ChevronDown class="ms-auto group-aria-expanded:rotate-180" aria-hidden="true" />
-    </Button>
-    <div id="device-protection-settings" class="space-y-4 p-4 text-start" hidden={!settingsOpen}>
-      {@render enrollmentFields()}
+      <Button
+        variant="ghost"
+        class={row}
+        id="device-protection-use-existing-choice"
+        data-testid="device-protection-use-existing-choice"
+        {disabled}
+        onclick={() => {
+          // Keep the focus target visible when the gate clears the retry status.
+          passkeyOptionsOpen = true
+          onExisting()
+        }}
+      >
+        <KeyRound aria-hidden="true" />
+        {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+      </Button>
+      <div id="passkey-settings-choice" class="border-t border-border" hidden={!passkeyOptionsOpen}>
+        <Button
+          variant="ghost"
+          type="button"
+          class="group {row}"
+          id="device-protection-settings-toggle"
+          data-testid="device-protection-settings-toggle"
+          aria-expanded={settingsOpen}
+          aria-controls="device-protection-settings"
+          {disabled}
+          onclick={() => (settingsOpen = !settingsOpen)}
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          {vault.t(I18N_KEYS.FirstRunPasskeySettings)}
+          <ChevronDown class="ms-auto group-aria-expanded:rotate-180" aria-hidden="true" />
+        </Button>
+        <div id="device-protection-settings" class="space-y-4 p-4 text-start" hidden={!settingsOpen}>
+          {@render enrollmentFields()}
+        </div>
+      </div>
     </div>
   </div>
-  <div id="welcome-options" hidden={!expanded} class="divide-y divide-border border border-border">
+  <div id="welcome-options" class="divide-y divide-border border border-border">
     <Button
       variant="ghost"
       class={row}
@@ -165,13 +136,10 @@
       {disabled}
       onclick={onReturning}
     >
-      <span>
-        <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunAlreadyUseNook)}</span>
-        <span class="block text-xs font-normal text-muted-foreground" id="open-vault-hint">
-          {vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}
-        </span>
-      </span>
-      <ChevronRight class="ms-auto" aria-hidden="true" />
+      <LogIn class="text-muted-foreground" aria-hidden="true" />
+      <span id="open-vault-label">{vault.t(I18N_KEYS.FirstRunJoinOrRecover)}</span>
+      <span hidden id="open-vault-hint">{vault.t(I18N_KEYS.FirstRunSecondDevicePrompt)}</span>
+      <ChevronRight class="ms-auto text-muted-foreground" aria-hidden="true" />
     </Button>
     <Button
       variant="ghost"
@@ -181,8 +149,9 @@
       {disabled}
       onclick={onWordPin}
     >
-      <TextCursorInput aria-hidden="true" />
+      <TextCursorInput class="text-muted-foreground" aria-hidden="true" />
       {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+      <ChevronRight class="ms-auto text-muted-foreground" aria-hidden="true" />
     </Button>
   </div>
 </form>
@@ -215,16 +184,8 @@
     .purpose strong {
       color: var(--foreground);
     }
-    .actions {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.75rem;
-    }
-    .actions :global(button) {
-      min-height: 3.25rem;
-      line-height: 1.25;
-    }
     .actions .nk-steel :global(button) {
+      line-height: 1.25;
       min-height: 3.625rem;
       font-weight: 600;
     }

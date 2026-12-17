@@ -46,7 +46,6 @@
     recoveryAppId,
     firstRunContext,
     onWelcomeReturning,
-    expanded = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -58,7 +57,6 @@
     recoveryAppId: string
     firstRunContext?: Snippet
     onWelcomeReturning?: () => void
-    expanded?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -453,7 +451,6 @@
             {#if firstRunChoices && onWelcomeReturning}
               <WelcomeProtectionActions
                 {vault}
-                bind:expanded
                 {registrationIncomplete}
                 disabled={vault.isVerifying || vault.isInitializing}
                 onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}

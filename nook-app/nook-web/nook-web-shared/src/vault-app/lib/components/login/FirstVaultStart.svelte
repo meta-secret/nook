@@ -32,7 +32,6 @@
     isBusy,
     isVerifying,
     returning = $bindable(false),
-    expanded = $bindable(false),
     onCreate,
     onLockScreen,
     onConnectStorage,
@@ -43,7 +42,6 @@
     isBusy: boolean
     isVerifying: boolean
     returning?: boolean
-    expanded?: boolean
     onLockScreen?: (visible: boolean) => void
     onCreate: (label: string) => void | Promise<void>
     onConnectStorage: () => void
@@ -68,7 +66,6 @@
   }
 
   async function returnToWelcome(): Promise<void> {
-    expanded = true
     returning = false
     await focusAfterRender('welcome-returning')
   }
@@ -151,7 +148,6 @@
           onBeforeProtectionAction={() => { protectionEpoch = vault.sessionEpoch }}
           onProtectionReady={finishProtection}
           onWelcomeReturning={showReturning}
-          bind:expanded
         />
       </div>
     {:else}

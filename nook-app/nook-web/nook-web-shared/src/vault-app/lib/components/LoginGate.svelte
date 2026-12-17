@@ -516,8 +516,6 @@
       enrollmentFromUrlPending && prefillEnrollmentCode && onUseEnrollmentCode,
     ),
   )
-  // The returning page replaces the hub. Keep its trigger expanded for Back.
-  let welcomeExpanded = $state(false)
   const setupCatalog = new GuidedSetupCatalog(untrack(() => vault))
   const setupDirectory = new KeyringDirectoryLoader(untrack(() => vault))
   function setupCloud({ storeId, location }: CloudSetupTarget): void {
@@ -701,7 +699,6 @@
   <LoginCreateVaultChooser
     {...utilities ? { utilities } : {}}
     bind:returning
-    bind:welcomeExpanded
     {...onLockScreen ? { onLockScreen } : {}}
     {vault}
     {appKind}

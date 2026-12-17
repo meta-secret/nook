@@ -47,7 +47,6 @@
     isVerifying,
     isInitializing,
     returning = $bindable(false),
-    welcomeExpanded = $bindable(false),
     onLockScreen,
     onCreateDeviceVault,
     onConnectStorage,
@@ -428,7 +427,6 @@
       <FirstVaultStart
         {...utilities ? { utilities } : {}}
         bind:returning
-        bind:expanded={welcomeExpanded}
         {...onLockScreen ? { onLockScreen } : {}}
         {vault}
         {isBusy}

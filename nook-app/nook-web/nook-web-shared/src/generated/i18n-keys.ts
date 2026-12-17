@@ -1371,6 +1371,7 @@ export const I18N_KEYS = {
   FirstRunJoinBody: 'first_run.join_body',
   FirstRunJoinCheck: 'first_run.join_check',
   FirstRunJoinCompare: 'first_run.join_compare',
+  FirstRunJoinOrRecover: 'first_run.join_or_recover',
   FirstRunJoinRequestSent: 'first_run.join_request_sent',
   FirstRunJoinTitle: 'first_run.join_title',
   FirstRunKeepLocal: 'first_run.keep_local',
