@@ -79,22 +79,28 @@
   });
   const TypeIcon = $derived(view.icon);
   const trigger = new FormControlFocus<HTMLButtonElement>();
+  const focusOptions: FocusOptions = { preventScroll: true };
+  const backScroll: ScrollIntoViewOptions = { block: "start" };
+  const rowScroll: ScrollIntoViewOptions = {
+    block: "nearest",
+    inline: "nearest",
+  };
 
   // The phone document and the framed workspace scroll independently.
   let pageTop = 0;
   let listTop = 0;
 
-  function openRow(button: HTMLButtonElement) {
+  function openRow() {
     pageTop = document.documentElement.scrollTop;
-    const shell = button.closest(".shell-scroll");
+    const shell = trigger.ref?.closest(".shell-scroll");
     if (shell) listTop = shell.scrollTop;
     onToggleExpand(item.id);
   }
 
   function focusBack(button: HTMLButtonElement) {
     if (button.getClientRects().length === 0) return;
-    button.focus({ preventScroll: true });
-    button.scrollIntoView({ block: "start" });
+    button.focus(focusOptions);
+    button.scrollIntoView(backScroll);
   }
 
   async function returnToList() {
@@ -105,11 +111,11 @@
     const shell = button.closest(".shell-scroll");
     if (shell) shell.scrollTop = listTop;
     document.documentElement.scrollTop = pageTop;
-    button.focus({ preventScroll: true });
+    button.focus(focusOptions);
     // Keep the restored offsets when the row fits. Otherwise reveal it in
     // both scroll containers, including its margin for the sticky bars.
     if (button.getClientRects().length) {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+      button.scrollIntoView(rowScroll);
     }
   }
 </script>
@@ -125,7 +131,7 @@
       data-edge={first ? "first" : "inner"}
       aria-expanded={expanded}
       data-testid="secret-row-toggle"
-      onclick={(event) => openRow(event.currentTarget)}
+      onclick={openRow}
     >
       <!-- The type's glyph, framed as in the new-secret picker. -->
       <span
