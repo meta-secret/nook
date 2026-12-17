@@ -25,7 +25,8 @@
     { section: WorkspaceSection.Settings, icon: Settings, label: I18N_KEYS.WorkspaceNavShortSettings },
   ] as const
   const snapshot = $derived(vault.keyringControl.snapshot)
-  const pending = $derived(vault.pendingJoins.length + (snapshot ? snapshot.joinRequests.length : 0))
+  // Devices presents keyring joins and vault access as separate approvals.
+  const pending = $derived(vault.pendingJoins.length + (snapshot === false ? 0 : snapshot.joinRequests.length))
 </script>
 
 <nav
@@ -38,7 +39,7 @@
     {@const label = vault.t(page.label)}
     <Button
       variant="plain"
-      class="flex min-h-11 min-w-11 items-center justify-center gap-3 px-1 text-sm font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground md:justify-start md:px-3"
+      class="flex min-h-11 min-w-11 items-center nk-keyring-destination font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
       data-testid="keyring-nav-{page.section}"
       title={label}
       aria-current={current ? 'page' : undefined}
@@ -65,7 +66,7 @@
           {/if}
         {/if}
       </span>
-      <span class="sr-only md:not-sr-only">{label}</span>
+      <span class="nk-keyring-destination-label">{label}</span>
     </Button>
   {/each}
 </nav>
