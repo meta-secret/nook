@@ -37,6 +37,18 @@ enum AssertionPurpose {
 }
 
 impl NookVaultManager {
+    async fn require_empty_device_for_setup(&self) -> Result<(), crate::NookRejection> {
+        if self.is_creating_local_keyring()
+            || self.device_protection_status().await? != DeviceProtectionStatus::Missing
+        {
+            return Err(NookError::Refusal(
+                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     async fn assert_passkey_for_device(
         &mut self,
         rp_id: &str,
@@ -106,13 +118,13 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn passkey_device_modes_are_mapped_without_numeric_fallbacks() {
+    fn legacy_mode_arguments_cannot_downgrade_new_passkeys() {
         assert_eq!(
-            NookVaultManager::passkey_mode_from_device_mode(DeviceMode::Standard),
-            PasskeyDeviceProtectionMode::Standard
+            NookVaultManager::passkey_enrollment_mode(DeviceMode::Standard),
+            PasskeyDeviceProtectionMode::AntiHacker
         );
         assert_eq!(
-            NookVaultManager::passkey_mode_from_device_mode(DeviceMode::AntiHacker),
+            NookVaultManager::passkey_enrollment_mode(DeviceMode::AntiHacker),
             PasskeyDeviceProtectionMode::AntiHacker
         );
     }
@@ -246,7 +258,7 @@ impl NookVaultManager {
             rp_id,
             rp_name,
             passkey_label,
-            DeviceMode::Standard,
+            DeviceMode::AntiHacker,
         )
         .await
     }
@@ -265,7 +277,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let creating_local_keyring = self.is_creating_local_keyring();
         let result: Result<(), NookError> = async {
-            let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
+            let mode = NookVaultManager::passkey_enrollment_mode(device_mode);
             let passkey_label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
             let setup = self.begin_device_protection_inner().await?;
             let user_handle = setup.user_handle();
@@ -384,7 +396,7 @@ impl NookVaultManager {
             user_handle,
             prf_input,
             prf_output,
-            DeviceMode::Standard,
+            DeviceMode::AntiHacker,
         )
         .await
     }
@@ -406,7 +418,7 @@ impl NookVaultManager {
         device_mode: nook_core::DeviceMode,
     ) -> Result<(), crate::NookRejection> {
         let creating_local_keyring = self.is_creating_local_keyring();
-        let mode = NookVaultManager::passkey_mode_from_device_mode(device_mode);
+        let mode = NookVaultManager::passkey_enrollment_mode(device_mode);
         let prf_output = WebAuthnPrfOutput::try_from(prf_output);
         let result = async {
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
@@ -446,17 +458,36 @@ impl NookVaultManager {
         &mut self,
         rp_id: &str,
     ) -> Result<(), crate::NookRejection> {
-        if self.is_creating_local_keyring()
-            || self.device_protection_status().await? != DeviceProtectionStatus::Missing
-        {
-            return Err(NookError::Refusal(
-                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
-            )
-            .into());
-        }
+        self.require_empty_device_for_setup().await?;
         self.assert_passkey_for_device(rp_id, AssertionPurpose::InvitedDevice)
             .await
             .map_err(Into::into)
+    }
+
+    /// Protect a new installation with an existing passkey asserted by the extension.
+    #[wasm_bindgen]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: accepts WebAuthn assertion bytes from the extension"
+        )
+    )]
+    pub async fn setup_invited_device_with_passkey_material(
+        &mut self,
+        credential_id: Vec<u8>,
+        user_handle: Vec<u8>,
+        prf_output: Vec<u8>,
+    ) -> Result<(), crate::NookRejection> {
+        let prf_output = WebAuthnPrfOutput::try_from(prf_output)?;
+        self.require_empty_device_for_setup().await?;
+        self.save_invited_device(&nook_core::PasskeyRecoveryInput {
+            credential_id: &WebAuthnCredentialId::try_from(credential_id)?,
+            user_handle: &WebAuthnUserHandle::try_from(user_handle)?,
+            prf_output: &prf_output,
+        })
+        .await?;
+        Ok(())
     }
 
     #[wasm_bindgen]
@@ -576,12 +607,12 @@ impl NookVaultManager {
         self.adopt_unlocked_local_keyring(app_key, &record).await
     }
 
-    fn passkey_mode_from_device_mode(
+    // Older WASM callers still pass a mode. Only stored records may be Standard.
+    fn passkey_enrollment_mode(
         device_mode: nook_core::DeviceMode,
     ) -> nook_core::PasskeyDeviceProtectionMode {
         match device_mode {
-            DeviceMode::Standard => PasskeyDeviceProtectionMode::Standard,
-            DeviceMode::AntiHacker => PasskeyDeviceProtectionMode::AntiHacker,
+            DeviceMode::Standard | DeviceMode::AntiHacker => PasskeyDeviceProtectionMode::AntiHacker,
         }
     }
 }

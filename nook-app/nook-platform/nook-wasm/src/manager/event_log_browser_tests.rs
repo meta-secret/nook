@@ -100,14 +100,19 @@ async fn passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<(
     let setup = DeviceKeyProtectionSetup::generate()?;
 
     manager
-        .finish_device_protection(
+        .finish_device_protection_with_mode(
             vec![7u8; 32],
             setup.user_handle().as_ref().to_vec(),
             setup.prf_input().as_ref().to_vec(),
             vec![21u8; 32],
+            DeviceMode::Standard,
         )
         .await
         .map_err(|error| anyhow::anyhow!("protect device with passkey: {error:?}"))?;
+    assert_eq!(
+        WasmFixture::js(manager.device_protection_device_mode().await)?,
+        DeviceProtectionDeviceModeState::AntiHacker
+    );
     let request = manager
         .keyring_directory_snapshot_request()
         .map_err(|error| anyhow::anyhow!("build keyring snapshot request: {error:?}"))?;
@@ -398,7 +403,7 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
             .device_protection_device_mode()
             .await
             .map_err(|error| anyhow::anyhow!("read retained device mode: {error:?}"))?,
-        DeviceProtectionDeviceModeState::Standard
+        DeviceProtectionDeviceModeState::AntiHacker
     );
     let options = manager
         .passkey_unlock_options()

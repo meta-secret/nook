@@ -143,7 +143,9 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
             .as_str(),
     )?;
     let mut racing_tab = NookVaultManager::new();
-    manager.save_invited_device(&input).await?;
+    manager
+        .setup_invited_device_with_passkey_material(vec![7; 48], vec![8; 32], vec![10; 32])
+        .await?;
     let id = manager.device_id();
     let signer = manager.ensure_signing_identity().await?.public_key();
     assert_ne!(id, existing.device_id());
@@ -161,6 +163,12 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
     assert!(
         manager
             .setup_invited_device_with_passkey("localhost")
+            .await
+            .is_err()
+    );
+    assert!(
+        manager
+            .setup_invited_device_with_passkey_material(vec![7; 48], vec![8; 32], vec![10; 32])
             .await
             .is_err()
     );
