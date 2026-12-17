@@ -396,9 +396,6 @@
     place-items: center;
     color: light-dark(var(--foreground), var(--primary));
   }
-  .targeted .cloud :global(.marks) {
-    filter: grayscale(1);
-  }
   .targeted .location {
     --node-ink: var(--muted-foreground);
   }
