@@ -294,6 +294,25 @@
       transition: rotate 160ms ease;
     }
   }
+  .locations:not(.compact) {
+    container: diagram / inline-size;
+  }
+  @container diagram (width < 22rem) {
+    .location .location-label {
+      font-size: 0.8125rem;
+      padding-inline-end: 0;
+    }
+    .location-label > :global(svg),
+    .location-label > .toggle {
+      position: relative;
+      top: auto;
+      translate: none;
+      margin: 0.25rem auto 0;
+    }
+    .location-label > :global(svg) {
+      display: block;
+    }
+  }
   .locations:not(.receiving, .compact) {
     --cloud-size: calc(24 * var(--dot-pitch));
   }

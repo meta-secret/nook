@@ -33,16 +33,16 @@ speaks here, and wiping everything Nook keeps in this browser.
   } = $props();
 </script>
 
-<div class="grid min-w-0 divide-y divide-border" data-testid="browser-settings-panel">
+<div class="grid min-w-0 grid-cols-1 divide-y divide-border" data-testid="browser-settings-panel">
   <section
-    class="flex flex-col gap-4 pb-6 sm:flex-row sm:items-center sm:justify-between"
+    class="flex flex-wrap items-center justify-between gap-4 pb-6 [&_[role=radiogroup]]:max-w-full [&_[role=radiogroup]]:flex-wrap [&_[role=radio]]:min-h-11 [&_[role=radio]]:flex-auto"
     data-testid="vault-language-section"
   >
-    <div class="flex min-w-0 items-start gap-3">
+    <div class="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
       <span class="nk-tile shrink-0" aria-hidden="true">
         <Globe class="size-4" />
       </span>
-      <div class="grid gap-0.5">
+      <div class="grid min-w-0 gap-0.5">
         <h2 class="text-base font-semibold text-foreground">
           {vault.t(I18N_KEYS.SettingsLanguage)}
         </h2>
@@ -66,12 +66,12 @@ speaks here, and wiping everything Nook keeps in this browser.
     <GenerationCleanup {vault} />
   {/if}
 
-  <section class="grid gap-4 pt-6" data-testid="vault-danger-section">
+  <section class="grid grid-cols-1 gap-4 pt-6" data-testid="vault-danger-section">
     <div class="flex min-w-0 items-start gap-3">
       <span class="nk-tile shrink-0 text-destructive" aria-hidden="true">
         <Trash2 class="size-4" />
       </span>
-      <div class="grid gap-1">
+      <div class="grid min-w-0 gap-1">
         <h2 class="text-base font-semibold text-foreground">
           {vault.t(I18N_KEYS.SettingsDeleteLocalTitle)}
         </h2>

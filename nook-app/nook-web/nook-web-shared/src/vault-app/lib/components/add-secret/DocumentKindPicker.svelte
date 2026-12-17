@@ -99,7 +99,7 @@ and focus; only the chosen plate is in the tab order.
   role="radiogroup"
   aria-labelledby={labelId}
   data-testid="identity-document-kind"
-  class="grid grid-cols-2 gap-2 sm:grid-cols-3"
+  class="grid grid-cols-1 gap-2 sm:grid-cols-3"
 >
   {#each IDENTITY_DOCUMENT_KINDS as entry (entry)}
     {@const Icon = icon(entry)}

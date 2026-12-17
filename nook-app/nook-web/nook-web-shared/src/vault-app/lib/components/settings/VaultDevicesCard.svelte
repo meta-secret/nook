@@ -168,8 +168,8 @@ adding a device live on the Devices page around this list.
             data-testid="vault-member-row"
             data-app-id={member.appId}
           >
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex min-w-0 items-start gap-3">
+            <div class="flex flex-wrap items-start gap-3">
+              <div class="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
                 <div class="nk-tile shrink-0" aria-hidden="true">
                   {#if member.onCurrentDevice}
                     <Laptop class="size-4" />
@@ -177,7 +177,7 @@ adding a device live on the Devices page around this list.
                     <Smartphone class="size-4" />
                   {/if}
                 </div>
-                <div class="min-w-0 space-y-1">
+                <div class="min-w-0 flex-1 space-y-1">
                   {#if isRenaming}
                     <Label variant="sr-only" for={`rename-${member.appId}`}>
                       {vault.t(I18N_KEYS.DevicesCardDeviceNameLabel)}
@@ -187,18 +187,18 @@ adding a device live on the Devices page around this list.
                       id={`rename-${member.appId}`}
                       bind:value={renameLabel}
                       maxlength={80}
-                      class="w-full rounded-md border-border/45 bg-background/80 focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      class="min-h-11 w-full rounded-md border-border/45 bg-background/80 focus:outline-hidden focus:ring-2 focus:ring-ring"
                       data-testid="device-rename-input"
                     />
                   {:else}
                     <p
-                      class="truncate text-sm font-medium text-foreground"
+                      class="[overflow-wrap:anywhere] text-sm font-medium text-foreground"
                       data-testid="device-display-name"
                     >
                       {displayName(member)}
                     </p>
                   {/if}
-                  <div class="flex flex-wrap items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5 [overflow-wrap:anywhere] [&>.nk-tag]:whitespace-normal">
                     {#if isCurrent}
                       <span
                         class="nk-tag nk-tag-success"
@@ -234,12 +234,12 @@ adding a device live on the Devices page around this list.
                 </div>
               </div>
 
-              <div class="flex shrink-0 items-center gap-1">
+              <div class="ms-auto flex flex-wrap items-center gap-1">
                 {#if isRenaming}
                   <Button
                     type="button"
                     size="sm"
-                    class="px-2"
+                    class="size-11 px-2"
                     disabled={isBusy}
                     data-testid="device-rename-save"
                     aria-label={vault.t(I18N_KEYS.DevicesCardSaveDeviceName)}
@@ -251,7 +251,7 @@ adding a device live on the Devices page around this list.
                     type="button"
                     size="sm"
                     variant="outline"
-                    class="border-border/50 px-2"
+                    class="size-11 border-border/50 px-2"
                     disabled={isBusy}
                     aria-label={vault.t(I18N_KEYS.DevicesCardCancelRename)}
                     onclick={() => {
@@ -266,7 +266,7 @@ adding a device live on the Devices page around this list.
                     type="button"
                     size="sm"
                     variant="ghost"
-                    class="px-2 text-muted-foreground"
+                    class="size-11 px-2 text-muted-foreground"
                     disabled={isBusy}
                     data-testid="device-rename-btn"
                     aria-label={vault.t(I18N_KEYS.DevicesCardRenameDevice)}
@@ -278,7 +278,7 @@ adding a device live on the Devices page around this list.
                     type="button"
                     size="sm"
                     variant="ghost"
-                    class="px-2 text-muted-foreground hover:text-destructive"
+                    class="size-11 px-2 text-muted-foreground hover:text-destructive"
                     disabled={isBusy || !canRevoke}
                     data-testid="device-revoke-btn"
                     aria-label={vault.t(I18N_KEYS.IdentityControlRevoke)}
@@ -297,7 +297,7 @@ adding a device live on the Devices page around this list.
                   type="button"
                   size="sm"
                   variant="ghost"
-                  class="px-2 text-muted-foreground"
+                  class="size-11 px-2 text-muted-foreground"
                   aria-label={vault.t(I18N_KEYS.DevicesCardToggleDetails)}
                   aria-expanded={detailsAppId.kind ===
                     MemberDetailsKind.Expanded &&
@@ -330,7 +330,7 @@ adding a device live on the Devices page around this list.
                 data-testid="device-revoke-confirm"
               >
                 <div
-                  class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                  class="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere]"
                 >
                   <p>
                     {isCurrent
@@ -343,12 +343,12 @@ adding a device live on the Devices page around this list.
                           return vault.t(confirmArgs);
                         })()}
                   </p>
-                  <div class="flex shrink-0 items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      class="h-8 border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      class="h-auto min-h-11 max-w-full py-2 whitespace-normal border-destructive/30 bg-transparent text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={isBusy}
                       data-testid="device-revoke-cancel"
                       onclick={() =>
@@ -362,7 +362,7 @@ adding a device live on the Devices page around this list.
                       type="button"
                       size="sm"
                       variant="destructive"
-                      class="h-8"
+                      class="h-auto min-h-11 max-w-full py-2 whitespace-normal"
                       disabled={isBusy}
                       data-testid="device-revoke-confirm-btn"
                       onclick={() =>
@@ -382,7 +382,7 @@ adding a device live on the Devices page around this list.
                 class="mt-3 space-y-2 border-t border-border/30 pt-3 text-xs"
                 data-testid="device-technical-details"
               >
-                <div class="flex items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-x-3">
                   <dt class="text-muted-foreground">
                     {vault.t(I18N_KEYS.DevicesCardDeviceId)}
                   </dt>
@@ -390,7 +390,7 @@ adding a device live on the Devices page around this list.
                     <span class="truncate">{member.appId}</span>
                     <Button
                       variant="plain"
-                      class="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      class="grid size-11 shrink-0 place-items-center rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                       aria-label={vault.t(I18N_KEYS.DevicesCardCopyDeviceId)}
                       onclick={() => void copyText(member.appId)}
                     >

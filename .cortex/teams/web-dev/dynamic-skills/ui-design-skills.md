@@ -6,6 +6,42 @@ and product-specific interaction requirements.
 
 ## Required actions
 
+### Adaptive layout
+
+Start at 390 CSS pixels wide. Support the complete task down to 320 CSS
+pixels. Choose the layout from the space available to the component after
+navigation, padding and safe areas. A narrow panel on a desktop still uses
+the compact layout.
+
+- **Compact.** Put one task in a single column. Open details in place of
+  the list. Give users a visible way back.
+- **Medium.** Group related controls when their labels fit. Let them wrap
+  to preserve their hit areas. Keep one pane until both panes fit.
+- **Expanded.** Show related panes side by side. Limit line lengths in
+  forms and reading views. Keep the main action close to its content.
+
+Use intrinsic sizing, flexible grids and container queries. Set breakpoints
+where the content needs them. Never infer layout from a device name, user
+agent or input type.
+
+- Keep one reactive state owner. Reflow the same controls with CSS where
+  possible. Never mount duplicate interactive trees for different widths.
+  Resizing must preserve focus, selection, scroll position and drafts.
+  It must never start authentication or repeat a request.
+- Give touch targets at least 44 by 44 CSS pixels without overlapping hit
+  areas. Provide visible keyboard focus, accessible names and logical tab
+  order. Every action must work without hover.
+- Allow long localized text to wrap. Prevent horizontal page overflow
+  without clipping content. Keep focused fields and actions reachable
+  above the on-screen keyboard. Account for safe areas around fixed bars.
+- Respect the browser's size limits for extension popups and side panels.
+  Fit each surface to its own available space. Keep the extension within
+  its existing capabilities.
+
+**Prohibited:** hide the only edit action until a pointer hovers over a row.
+
+**Preferred:** expose the action in the selected item’s details at every width.
+
 ### Visual hierarchy
 
 Decide what a screen is for before changing it. Step back from the requested
@@ -130,6 +166,16 @@ parity. Do not hide inline English in fallbacks, conditionals, or ARIA attribute
 **Preferred:** add its translation key to both catalogs and render that key.
 
 ### Evidence
+
+Test the changed flow at 320 and 390 CSS pixels. Include medium widths
+and a wide desktop. Check both sides of each affected layout transition.
+
+- Resize during editing. Verify draft contents, selection, keyboard focus
+  and Back navigation. Check for duplicate controls or repeated requests.
+- Exercise touch and keyboard input. Use long labels in both supported
+  languages. Check zoom, short viewports and safe areas. Verify target sizes, visible focus
+  and access to the final action without horizontal page scrolling.
+- Test changed extension surfaces in their real host at the supported limits.
 
 Supply changed-state, light/dark, and phone/desktop evidence through the hosted
 browser gates and screenshots. Inspect attached logs when a browser gate fails.

@@ -6,6 +6,15 @@ These are the core engineering beliefs that guide the development of Nook. Becau
 
 ---
 
+## Design mobile first and adapt to desktop
+
+Design every Nook interaction for a narrow screen first. A person must
+be able to complete the task there. Use extra space to keep related
+information in view, shorten navigation and support efficient keyboard use.
+Keep a single reactive flow across layouts so resizing preserves ongoing work.
+Apply the [adaptive UI rules](../../../web-dev/dynamic-skills/ui-design-skills.md#adaptive-layout)
+to new screens and changes to existing ones.
+
 ## 1. Optimize for AI Legibility First
 
 - **Context is scarce:** Large, monolithic documentation files crowd out active code and task context.

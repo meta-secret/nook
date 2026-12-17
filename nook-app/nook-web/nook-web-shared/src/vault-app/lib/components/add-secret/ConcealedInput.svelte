@@ -37,13 +37,13 @@
     data-testid={id}
     type={shown ? 'text' : 'password'}
     bind:value
-    class="pr-10 {className}"
+    class="min-h-11 pr-12 {className}"
     {...attributes}
   />
   <Button
     variant="icon-action"
     type="button"
-    class="absolute right-2 top-1/2 size-6 -translate-y-1/2"
+    class="absolute right-0 top-1/2 size-11 -translate-y-1/2"
     aria-label={shown
       ? vault.t(I18N_KEYS.VaultHideValue)
       : vault.t(I18N_KEYS.VaultShowValue)}

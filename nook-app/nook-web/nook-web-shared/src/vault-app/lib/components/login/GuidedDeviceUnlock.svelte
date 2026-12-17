@@ -138,6 +138,8 @@
 
 <style>
   .locked {
+    container: unlock / inline-size;
+    overflow-wrap: anywhere;
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-block: clamp(1.5rem, 5vw, 3.5rem) 0.5rem;
@@ -179,7 +181,9 @@
     justify-content: center;
     gap: 0.5rem;
     justify-self: start;
-    min-width: 8rem;
+    width: 100%;
+    min-height: 44px;
+    white-space: normal;
   }
   .controls > :global(button:disabled) {
     opacity: 0.6;
@@ -188,9 +192,10 @@
     color: var(--destructive);
     overflow-wrap: anywhere;
   }
-  @media (max-width: 540px) {
+  @container unlock (width >= 32rem) {
     .controls > :global(button) {
-      width: 100%;
+      width: fit-content;
+      min-width: 8rem;
     }
   }
 </style>

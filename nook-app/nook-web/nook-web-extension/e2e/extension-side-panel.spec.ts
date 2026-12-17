@@ -1,3 +1,4 @@
+import { expectCompactExtension } from './helpers/compact-extension'
 import { expect, test } from '@playwright/test'
 import {
   getServiceWorker,
@@ -136,6 +137,7 @@ test('a passkey lookup without result offers creating one or looking elsewhere',
       panel.getByTestId('device-mode-select').locator('[aria-checked="true"]'),
     ).toHaveText('Standard')
     await expect(title).toHaveText("Didn't find your passkey?")
+    await expectCompactExtension(panel)
   } finally {
     await context.close()
   }
