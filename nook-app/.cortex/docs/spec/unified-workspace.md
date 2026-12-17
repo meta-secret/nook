@@ -149,8 +149,22 @@ encrypted changes through storage the user chooses.
 The diagram labels the current device **My device**, the cloud **My cloud**,
 and the destination **My other devices**. Locked portrait pictograms represent
 encrypted copies. Three dots lead from the first destination device to a muted
-additional device to show that more devices can join. The three sender pictograms, captions and numbered steps share three equal
-columns. The pointer and action-divider highlight sit at the center of the current column.
+additional device to show that more devices can join. Keep all three nodes
+visible when joining. Align the sender pictograms, captions and numbered
+steps in three equal columns.
+
+The shared setup diagram follows the current task, including after **Back**.
+Mark exactly one node with `aria-current="step"`. Use a strong neutral
+foreground and a visible cue independent of color. Keep the other icons
+and captions muted and legible. Leave unlock and help diagrams unchanged.
+
+- **My device** covers the initial welcome, local extension setup, device
+  protection, unlock, vault review and readiness, and saving offline.
+- **My cloud** covers the vault sync decision, storage configuration,
+  provider selection and connection (including Drive invitations),
+  cloud vault naming, backup recovery and vault sync.
+- **My other devices** covers **Open your vault**, invitation links and
+  passphrases, and adding a device through completion.
 
 The welcome screen includes device protection even when setup opens from
 the extension. Opening the screen never starts a passkey prompt. Cancellation
