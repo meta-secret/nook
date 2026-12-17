@@ -5,7 +5,6 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createIsolatedContext,
-  createLocalVaultOnLogin,
   establishVaultlessKeyring,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
@@ -18,8 +17,10 @@ import {
   readStringProperty,
   revealSecretValue,
   revealDeviceProtectionCreateWorkflow,
+  seedStandardDevice,
   signedSentinelInvitation,
   waitForPersistedAppLog,
+  waitForStorageChainIdle,
   openVaultPage,
   openVaultPanelAndUnlock,
   openFirstRunProtection,
@@ -297,7 +298,8 @@ test.describe('passkey device-key protection', () => {
         name: enLocale.first_run.set_up_new_vault,
       }),
     ).toBeFocused()
-    await page.keyboard.press('Tab')
+    // Back precedes the programmatically focused heading in the tab order.
+    await page.keyboard.press('Shift+Tab')
     await expect(
       panel.getByTestId('device-protection-options-back'),
     ).toBeFocused()
@@ -699,25 +701,15 @@ test.describe('passkey device-key protection', () => {
     })
     await page.goto('/app/')
 
-    await openFirstRunProtection(page)
-    // Seed an existing Standard identity through the real recovery ceremony.
-    // New registrations can no longer create a deterministic key.
-    await page.evaluate(async () => {
-      const vault = window.__nookVault
-      if (!vault) throw new Error('Vault runtime is not exposed')
-      const recovered = await vault.enqueueStorage(async () => {
-        const manager = vault.admitManager()
-        if (manager.isOk()) {
-          await manager.value.recover_device_protection_with_passkey(
-            location.hostname,
-          )
-        }
-        return manager
-      })
-      if (recovered.isErr()) throw new Error(recovered.error.translationKey)
-    })
-    await establishVaultlessKeyring(page)
-    await createLocalVaultOnLogin(page)
+    await seedStandardDevice(page)
+    // The named keyring is already unlocked. Its New vault action opens
+    // the additional-vault form directly, outside first-run setup.
+    const card = await establishVaultlessKeyring(page)
+    await card.getByTestId('keyring-new-vault').click()
+    await page.getByTestId('login-vault-name-input').fill('Test vault')
+    await page.getByTestId('login-create-additional-vault-btn').click()
+    await expectFirstVaultOpen(page)
+    await waitForStorageChainIdle(page)
     expect(await readPersistedDeviceIdentity(page)).toContain(
       '"protection":"passkey-derived"',
     )
