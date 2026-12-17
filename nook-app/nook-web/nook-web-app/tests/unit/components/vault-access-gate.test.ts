@@ -1,3 +1,4 @@
+import { DiagramLocation } from '../../fixtures/diagram-location'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
@@ -79,7 +80,7 @@ describe('vault access gate', () => {
       vault.isInitializing = false
       const create = vi.spyOn(vault, 'createLocalVaultWithDeviceKeys')
       const view = gate(vault, true)
-      function expectCurrent(target: 'source' | 'cloud') {
+      function expectCurrent(target: DiagramLocation) {
         const diagram = view.getByTestId('setup-diagram')
         const current = diagram.querySelectorAll(
           '.location[aria-current="step"]',
@@ -87,26 +88,26 @@ describe('vault access gate', () => {
         expect(current).toHaveLength(1)
         expect(current[0]).toBe(diagram.querySelector('.location.' + target))
       }
-      expectCurrent('source')
+      expectCurrent(DiagramLocation.Device)
       expect(
         view.getByRole('heading', { name: locale.first_run.extension_title }),
       ).toBeTruthy()
       await fireEvent.click(view.getByTestId('setup-extension-continue'))
-      expectCurrent('cloud')
+      expectCurrent(DiagramLocation.Cloud)
       expect(
         view.getByText(locale.first_run.guide.discover_benefit),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
       await fireEvent.click(view.getByTestId('setup-open-vault'))
       expect(view.getByDisplayValue('citadel')).toBeTruthy()
-      expectCurrent('source')
+      expectCurrent(DiagramLocation.Device)
       await fireEvent.click(view.getByTestId('setup-local-back'))
       expect(document.activeElement).toBe(view.getByTestId('setup-open-vault'))
-      expectCurrent('cloud')
+      expectCurrent(DiagramLocation.Cloud)
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
       expect(vault.firstRun).toBe(FirstRunStage.Discover)
       expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
-      expectCurrent('cloud')
+      expectCurrent(DiagramLocation.Cloud)
       await fireEvent.click(view.getByTestId('setup-back-to-ready'))
       expect(vault.firstRun).toBe(FirstRunStage.Storage)
       expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
