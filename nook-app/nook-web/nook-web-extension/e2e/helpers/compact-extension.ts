@@ -15,21 +15,26 @@ export async function expectCompactExtension(page: Page): Promise<void> {
 /** Inspect the rendered controls, including those inside the clipped keytag. */
 async function expectControlsToFit(page: Page): Promise<void> {
   await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
-  const controls = page.locator('button:visible, input:visible, summary:visible')
+  const controls = page.locator(
+    'button:visible, input:visible, summary:visible',
+  )
   const outside = await controls.evaluateAll((elements) =>
     elements
       .filter((element) => {
         const rect = element.getBoundingClientRect()
         const card = element.closest('.device-setup, .side-panel-keytag')
-        const frame = card?.getBoundingClientRect()
-        return (
-          rect.width < 44 ||
-          rect.height < 44 ||
-          rect.left < (frame?.left ?? 0) ||
-          rect.right > (frame?.right ?? document.documentElement.clientWidth)
-        )
+        if (rect.width < 44 || rect.height < 44) return true
+        if (!card)
+          return (
+            rect.left < 0 || rect.right > document.documentElement.clientWidth
+          )
+        const frame = card.getBoundingClientRect()
+        return rect.left < frame.left || rect.right > frame.right
       })
-      .map((element) => element.getAttribute('data-testid') ?? element.tagName),
+      .map((element) => ({
+        tag: element.tagName,
+        testId: element.getAttribute('data-testid'),
+      })),
   )
   expect(outside).toEqual([])
   expect(

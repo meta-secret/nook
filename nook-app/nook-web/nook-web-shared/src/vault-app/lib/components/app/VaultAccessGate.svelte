@@ -184,15 +184,15 @@
   }
 
   // Back is a presentation choice for this route and unlocked session only.
-  let welcomeOrigin: { epoch: number; section: WorkspaceSection; setup: boolean } | undefined
+  let welcomeOrigin: { epoch: number; section: WorkspaceSection; setup: boolean } | false = false
   $effect.pre(() => {
     if (vault.firstRun !== FirstRunStage.Welcome) {
-      welcomeOrigin = undefined
+      welcomeOrigin = false
       return
     }
     const epoch = vault.sessionEpoch
     const section = vault.workspaceSection
-    welcomeOrigin ??= { epoch, section, setup: setupRoute }
+    if (!welcomeOrigin) welcomeOrigin = { epoch, section, setup: setupRoute }
     if (
       !vault.deviceProtectionReady || vault.isAuthenticated ||
       welcomeOrigin.epoch !== epoch || welcomeOrigin.section !== section ||

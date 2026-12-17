@@ -1,4 +1,4 @@
-import { getContext, setContext } from "svelte";
+import { getContext, hasContext, setContext } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import { MediaQuery, SvelteSet } from "svelte/reactivity";
 
@@ -11,8 +11,9 @@ export class WelcomeHeader {
     return setContext(WelcomeHeader, new WelcomeHeader());
   }
 
-  static current(): WelcomeHeader | undefined {
-    return getContext<WelcomeHeader | undefined>(WelcomeHeader);
+  static current() {
+    if (!hasContext(WelcomeHeader)) return;
+    return getContext<WelcomeHeader>(WelcomeHeader);
   }
 
   get compact(): boolean {
