@@ -4,7 +4,7 @@ import { expect, test } from './fixtures'
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDiagramCaptions,
-  checkSetupDiagram,
+  checkCloudPreview,
   checkWelcomePrinciples,
 } from './helpers/setup-diagram'
 import {
@@ -222,9 +222,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const returning = welcome.getByTestId('welcome-returning')
   const pin = welcome.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
-  const device = diagram.getByRole('button', { name: guide.my_device })
+  const device = diagram.locator('.location.source')
   const cloud = diagram.getByRole('switch')
-  const others = diagram.getByRole('button', { name: guide.another_device })
+  const others = diagram.locator('.location.destination')
   await expect(
     page.locator('.app-header:visible').getByTestId('nook-logo'),
   ).toBeVisible()
@@ -308,8 +308,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(panel).toBeHidden()
   await expect(toggle).toBeFocused()
 
-  await checkSetupDiagram(diagram)
-  await others.press('Tab')
+  await checkCloudPreview(diagram)
+  await cloud.press('Tab')
   await expect(fresh).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(returning).toBeFocused()
@@ -352,6 +352,18 @@ test('shows the interactive phone diagram above the title and stacked actions', 
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(help).toBeVisible()
+  for (const name of [guide.my_device, guide.another_device]) {
+    const trigger = diagram.getByRole('button', { name })
+    await trigger.press('Enter')
+    const close = diagram.getByRole('button', { name: guide.detail_close })
+    await expect(close).toBeVisible()
+    if (name === guide.my_device) await close.focus()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(cloud).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  }
   await cloud.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(caption).toBeVisible()

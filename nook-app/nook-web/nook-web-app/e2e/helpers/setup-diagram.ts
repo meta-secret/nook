@@ -19,6 +19,11 @@ export async function checkSetupDiagram(diagram: Locator) {
   await expect(detail.getByText(guide.detail_keyring)).toBeVisible()
   await detail.getByRole('button', { name: guide.detail_close }).click()
   await expect(device).toBeFocused()
+  await checkCloudPreview(diagram)
+}
+
+export async function checkCloudPreview(diagram: Locator) {
+  const guide = enLocale.first_run.guide
   const cloud = diagram.getByRole('switch', { name: guide.detail_cloud })
   await expect(cloud).toBeChecked()
   await expect(cloud).toHaveText(guide.my_own_cloud)
@@ -78,6 +83,14 @@ export async function checkDiagramCaptions(
   diagram: Locator,
   guide: typeof enLocale.first_run.guide,
 ) {
+  for (const side of ['source', 'destination']) {
+    const device = diagram.locator('.location.' + side)
+    await expect(device.getByRole('img')).toBeVisible()
+    await expect(device.locator('button, [role="button"], [tabindex], .location-label svg')).toHaveCount(0)
+    await device.locator('.location-label').click()
+    await expect(diagram.getByRole('region', { name: guide.detail_device })).toHaveCount(0)
+    await expect(diagram.getByRole('region', { name: guide.detail_others })).toHaveCount(0)
+  }
   const connectors = diagram.locator('.connector')
   await expect(connectors).toHaveCount(2)
   for (const connector of [connectors.first(), connectors.last()]) {
@@ -98,7 +111,7 @@ export async function checkDiagramCaptions(
       const range = document.createRange()
       range.selectNodeContents(el)
       const text = range.getBoundingClientRect()
-      const button = el.closest('button')?.getBoundingClientRect()
+      const column = el.closest('.location')?.getBoundingClientRect()
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       while (walker.nextNode()) {
         const node = walker.currentNode
@@ -109,9 +122,9 @@ export async function checkDiagramCaptions(
         }
       }
       return (
-        !!button &&
-        text.left >= Math.max(0, button.left) &&
-        text.right <= Math.min(window.innerWidth, button.right)
+        !!column &&
+        text.left >= Math.max(0, column.left) &&
+        text.right <= Math.min(window.innerWidth, column.right)
       )
     })
     expect(fits, caption).toBe(true)

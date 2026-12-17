@@ -141,6 +141,7 @@
     {...welcome ? { 'data-testid': 'welcome-diagram' } : {}}
   >
     <DeviceLocations
+      staticDevices={compact}
       {welcome}
       {vault}
       {receiving}

@@ -2,6 +2,7 @@
   import { ArrowRightLeft, Check, ChevronDown, X } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
+  import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -16,6 +17,7 @@
   let {
     vault,
     welcome = false,
+    staticDevices = false,
     receiving = false,
     compact = false,
     connected = false,
@@ -24,6 +26,7 @@
   }: {
     vault: VaultState
     welcome?: boolean
+    staticDevices?: boolean
     receiving?: boolean
     compact?: boolean
     connected?: SetupCloudBrand | false
@@ -33,12 +36,25 @@
 
   const panelId = $props.id()
   const interactive = $derived(!receiving && !compact && !!onDetail)
+  const cloudSwitch = new FormControlFocus<HTMLButtonElement>()
+  let locations = $state<HTMLDivElement>()
   let offline = $state(false)
   const expanded = $derived(
     detail === SetupDetail.Device || detail === SetupDetail.Others,
   )
   type LocationClick = Parameters<MouseEventHandler<HTMLButtonElement>>[0]
   let trigger: HTMLButtonElement | false = false
+  $effect.pre(() => {
+    if (!staticDevices) return
+    const active = document.activeElement
+    if (
+      active && active !== cloudSwitch.ref &&
+      (locations?.contains(active) || document.getElementById(panelId)?.contains(active))
+    ) cloudSwitch.focus()
+    if (expanded) onDetail?.(SetupDetail.Closed)
+    trigger = false
+  })
+
   function closeDetails(): void {
     onDetail?.(SetupDetail.Closed)
     if (trigger) trigger.focus()
@@ -83,7 +99,7 @@
 </script>
 
 {#snippet location(topic: LocationTopic, caption: string, art: Snippet)}
-  {#if interactive}
+  {#if interactive && !staticDevices}
     <Button
       variant="plain"
       class="location-trigger"
@@ -137,6 +153,7 @@
 {/snippet}
 
 <div
+  bind:this={locations}
   class="locations"
   class:welcome-locations={welcome}
   class:receiving
@@ -164,6 +181,7 @@
       <Button
         variant="plain"
         class="location-trigger"
+        {@attach cloudSwitch.attach}
         role="switch"
         aria-label={vault.t(I18N_KEYS.FirstRunGuideDetailCloud)}
         aria-checked={!offline}
@@ -205,7 +223,7 @@
   {/if}
 </div>
 
-{#if interactive}
+{#if interactive && !staticDevices}
   <LocationDetails {vault} {detail} {panelId} onClose={closeDetails} />
 {/if}
 
