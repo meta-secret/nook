@@ -467,13 +467,15 @@ test.describe('vault architecture modes', () => {
     await checkSetupDiagram(diagram)
     const progress = start.getByRole('list', { name: 'Setup progress' })
     await expect(progress).toHaveCount(0)
-    await expect(
-      start.getByRole('button', { name: enLocale.first_run.create_passkey }),
-    ).toHaveAccessibleDescription(enLocale.first_run.first_device_path)
+    const en = enLocale.first_run
+    const ru = ruLocale.first_run
+    const primary = start.getByTestId('device-protection-setup-btn')
+    await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
+    await expect(primary).toHaveAccessibleDescription(en.passkey_explanation)
     await openWelcomeOptions(page)
     await expect(
-      start.getByRole('button', { name: enLocale.first_run.already_use_nook }),
-    ).toHaveAccessibleDescription(enLocale.first_run.second_device_prompt)
+      start.getByRole('button', { name: en.already_use_nook }),
+    ).toHaveAccessibleDescription(en.second_device_prompt)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     await expect(
@@ -485,15 +487,14 @@ test.describe('vault architecture modes', () => {
 
     await expect(title).toHaveText('Ключи вместо аккаунтов')
     await openWelcomeOptions(page)
-    await expect(start.getByTestId('welcome-returning')).toHaveAccessibleName(
-      ruLocale.first_run.already_use_nook,
+    const returningButton = start.getByTestId('welcome-returning')
+    await expect(returningButton).toHaveAccessibleName(ru.already_use_nook)
+    await expect(returningButton).toHaveAccessibleDescription(
+      ru.second_device_prompt,
     )
+    await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(
-      start.getByTestId('welcome-returning'),
-    ).toHaveAccessibleDescription(ruLocale.first_run.second_device_prompt)
-    await expect(diagram).toContainText(ruLocale.first_run.guide.my_own_cloud)
-    await expect(
-      diagram.getByText(ruLocale.first_run.guide.cloud_examples, {
+      diagram.getByText(ru.guide.cloud_examples, {
         exact: false,
       }),
     ).toBeHidden()
@@ -501,9 +502,7 @@ test.describe('vault architecture modes', () => {
     await expect(
       start.getByRole('list', { name: 'Ход настройки' }),
     ).toHaveCount(0)
-    await expect(
-      page.getByTestId('device-protection-setup-btn'),
-    ).toHaveAccessibleName(ruLocale.first_run.create_passkey)
+    await expect(primary).toHaveAccessibleName(ru.continue_with_passkey)
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
     const heading = returning.getByRole('heading', { level: 1 })
@@ -978,12 +977,12 @@ test.describe('vault architecture modes', () => {
       await continueToPathChooser(page)
       const start = page.getByTestId('first-vault-start')
       const copy = enLocale.first_run
-      await expect(start.getByText(copy.first_device_path)).toBeVisible()
+      await expect(start.getByText(copy.passkey_explanation)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
       const more = form.getByTestId('welcome-more-options')
-      await expectButtonFits(create, copy.create_passkey)
+      await expectButtonFits(create, copy.continue_with_passkey)
       await expectButtonFits(toggle, enLocale.device_protection.options, '')
       await expectButtonFits(more, enLocale.settings.more_options)
       expect(

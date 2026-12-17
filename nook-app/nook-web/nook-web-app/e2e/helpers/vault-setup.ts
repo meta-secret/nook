@@ -17,6 +17,15 @@ export async function openWelcomeOptions(page: Page): Promise<void> {
   await expect(more).toHaveAttribute('aria-expanded', 'true')
 }
 
+/** Open the passkey menu without invoking a credential ceremony. */
+export async function openPasskeyOptions(page: Page): Promise<void> {
+  const form = page.getByTestId('device-protection-enrollment-form')
+  const options = form.getByTestId('device-protection-options-toggle')
+  await expect(options).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await options.click()
+  await expect(form.getByTestId('device-protection-options')).toBeVisible()
+}
+
 /** A protected browser can return directly. Fresh browsers use More options. */
 function returningEntry(page: Page): Locator {
   return page

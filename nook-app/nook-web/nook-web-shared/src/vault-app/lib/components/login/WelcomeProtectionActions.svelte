@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Fingerprint, KeyRound, TextCursorInput } from '@lucide/svelte'
+  import { ChevronDown, ChevronRight, Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -25,6 +25,7 @@
     enrollmentFields: Snippet
   } = $props()
 
+  let passkeyOptionsOpen = $state(false)
   let settingsOpen = $state(false)
   const segment = 'flex min-h-11 items-center justify-center hover:bg-primary-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary-foreground disabled:opacity-50'
   const row = 'h-auto min-h-11 w-full justify-start whitespace-normal text-start focus-visible:ring-inset'
@@ -32,29 +33,32 @@
 
 <form
   class="mx-auto mt-4 grid w-full max-w-sm grid-cols-1 gap-2"
-  aria-label={vault.t(I18N_KEYS.FirstRunCreatePasskey)}
+  aria-labelledby="passwordless-setup-heading"
   data-testid="device-protection-enrollment-form"
-  onsubmit={(event) => {
-    event.preventDefault()
-    if (!disabled) onCreate()
-  }}
+  onsubmit={(event) => event.preventDefault()}
 >
+  <h2 id="passwordless-setup-heading" class="text-center text-lg font-semibold leading-tight">
+    {vault.t(I18N_KEYS.FirstRunPasswordlessSetup)}
+  </h2>
   <p id="create-vault-hint" class="mb-1 text-center text-sm text-balance text-muted-foreground">
-    {vault.t(I18N_KEYS.FirstRunFirstDevicePath)}
+    {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
   </p>
   <div class="flex flex-wrap gap-2">
-    <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-sm font-medium text-primary-foreground">
+    <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-[0.8125rem] font-medium text-primary-foreground">
       <Button
         variant="plain"
-        type="submit"
-        class="{segment} grow gap-1.5 px-2.5 py-2"
+        type="button"
+        class="{segment} grow gap-1.5 px-2 py-2"
         id="device-protection-setup-btn"
         data-testid="device-protection-setup-btn"
         aria-describedby="create-vault-hint"
         {disabled}
+        onclick={() => {
+          if (!disabled) onCreate()
+        }}
       >
         <Fingerprint class="size-4 shrink-0" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunCreatePasskey)}
+        {vault.t(I18N_KEYS.FirstRunContinueWithPasskey)}
       </Button>
       <Button
         variant="plain"
@@ -62,12 +66,12 @@
         class="group {segment} w-11 shrink-0 border-s border-primary-foreground/35"
         data-testid="device-protection-options-toggle"
         aria-label={vault.t(I18N_KEYS.DeviceProtectionOptions)}
-        aria-expanded={settingsOpen}
+        aria-expanded={passkeyOptionsOpen}
         aria-controls="device-protection-options"
         {disabled}
         onclick={() => {
           expanded = false
-          settingsOpen = !settingsOpen
+          passkeyOptionsOpen = !passkeyOptionsOpen
         }}
       >
         <ChevronDown class="size-4 group-aria-expanded:rotate-180" aria-hidden="true" />
@@ -75,14 +79,14 @@
     </div>
     <Button
       variant="outline"
-      class="group h-auto min-h-11 max-w-full grow basis-[max-content] gap-1.5 whitespace-normal px-2.5 text-muted-foreground"
+      class="group h-auto min-h-11 max-w-full grow basis-[max-content] gap-1 whitespace-normal px-2 text-[0.8125rem] text-muted-foreground"
       id="welcome-more-options"
       data-testid="welcome-more-options"
       aria-expanded={expanded}
       aria-controls="welcome-options"
       {disabled}
       onclick={() => {
-        settingsOpen = false
+        passkeyOptionsOpen = false
         expanded = !expanded
       }}
     >
@@ -93,10 +97,38 @@
   <div
     id="device-protection-options"
     data-testid="device-protection-options"
-    class="space-y-4 border border-border p-4 text-start"
-    hidden={!settingsOpen}
+    class="divide-y divide-border border border-border"
+    hidden={!passkeyOptionsOpen}
   >
-    {@render enrollmentFields()}
+    <Button
+      variant="ghost"
+      class={row}
+      id="device-protection-use-existing-choice"
+      data-testid="device-protection-use-existing-choice"
+      {disabled}
+      onclick={onExisting}
+    >
+      <KeyRound aria-hidden="true" />
+      {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+    </Button>
+    <Button
+      variant="ghost"
+      type="button"
+      class="group {row}"
+      id="device-protection-settings-toggle"
+      data-testid="device-protection-settings-toggle"
+      aria-expanded={settingsOpen}
+      aria-controls="device-protection-settings"
+      {disabled}
+      onclick={() => (settingsOpen = !settingsOpen)}
+    >
+      <SlidersHorizontal aria-hidden="true" />
+      {vault.t(I18N_KEYS.FirstRunPasskeySettings)}
+      <ChevronDown class="ms-auto group-aria-expanded:rotate-180" aria-hidden="true" />
+    </Button>
+    <div id="device-protection-settings" class="space-y-4 p-4 text-start" hidden={!settingsOpen}>
+      {@render enrollmentFields()}
+    </div>
   </div>
   <div id="welcome-options" hidden={!expanded} class="divide-y divide-border border border-border">
     <Button
@@ -116,17 +148,6 @@
         </span>
       </span>
       <ChevronRight class="ms-auto" aria-hidden="true" />
-    </Button>
-    <Button
-      variant="ghost"
-      class={row}
-      id="device-protection-use-existing-choice"
-      data-testid="device-protection-use-existing-choice"
-      {disabled}
-      onclick={onExisting}
-    >
-      <KeyRound aria-hidden="true" />
-      {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
     </Button>
     <Button
       variant="ghost"
