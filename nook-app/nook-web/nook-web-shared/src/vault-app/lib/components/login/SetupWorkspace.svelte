@@ -116,6 +116,7 @@
 
 <style>
   .guide {
+    container: setup / inline-size;
     position: relative;
     isolation: isolate;
     width: min(100%, var(--setup-max-width));
@@ -195,7 +196,7 @@
   .step-navigation :global(.setup-dock-back:disabled) {
     opacity: 0.55;
   }
-  @media (width < 36rem) {
+  @container setup (width < 32rem) {
     .step-navigation:has(:global(.setup-skip:not(:only-child))) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -379,7 +380,7 @@
     height: 2px;
     background: var(--setup-signal);
   }
-  @media (max-width: 540px) {
+  @container setup (width < 32rem) {
     .vault-actions :global(.setup-vault-action) {
       padding-inline: 0.375rem;
     }

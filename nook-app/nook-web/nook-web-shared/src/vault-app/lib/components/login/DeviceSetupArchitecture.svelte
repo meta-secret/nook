@@ -172,6 +172,7 @@
     --keyring-popover-max-width: calc(100vw - 2rem);
   }
   h1 {
+    overflow-wrap: anywhere;
     text-wrap: balance;
     text-align: center;
     font-size: clamp(1.6rem, 4.1vw, 2.7rem);
