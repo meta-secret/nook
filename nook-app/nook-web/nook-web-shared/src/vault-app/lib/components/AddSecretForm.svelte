@@ -275,13 +275,13 @@
 {:else if selectedTypeState.kind === SecretTypeSelectionKind.EditingFields}
   <form
     onsubmit={handleSubmit}
-    class={isSecureNoteForm
-      ? "nk-panel flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain p-4 sm:p-5"
-      : "nk-panel space-y-4 p-4 sm:p-5"}
+    class="nk-panel flex min-h-0 min-w-0 flex-1 flex-col sm:gap-4 sm:p-5"
+    class:note-editor={isSecureNoteForm}
+    aria-labelledby="secret-editor-heading"
     {...isEditMode ? { "data-testid": "edit-secret-form" } : {}}
   >
     <div
-      class="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3"
+      class="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-3 py-2 sm:px-0 sm:pt-0 sm:pb-3"
     >
       <div class="flex min-w-0 items-center gap-3">
         {#if !isEditMode}
@@ -294,7 +294,7 @@
               })}
           />
         {/if}
-        <h3 class="truncate text-base font-semibold text-foreground">
+        <h3 id="secret-editor-heading" class="text-base font-semibold text-foreground">
           {typeTitle}
         </h3>
       </div>
@@ -305,7 +305,7 @@
           type="button"
           variant="outline"
           size="sm"
-          class="flex-1 sm:min-w-[5rem] sm:flex-none"
+          class="h-auto min-h-11 grow whitespace-normal sm:min-w-[5rem] sm:grow-0"
           data-testid="add-secret-cancel-btn"
           onclick={handleCancel}
         >
@@ -315,7 +315,7 @@
           type="submit"
           size="sm"
           disabled={!canSubmit}
-          class="flex-1 sm:min-w-[5rem] sm:flex-none"
+          class="h-auto min-h-11 grow whitespace-normal sm:min-w-[5rem] sm:grow-0"
           data-testid="save-secret-btn"
         >
           {#if isSaving}
@@ -326,29 +326,80 @@
       </div>
     </div>
 
-    {#if state.submitError}
-      <p
-        class="text-sm text-destructive"
-        role="alert"
-        data-testid="secret-form-error"
-      >
-        {state.submitError}
-      </p>
-    {/if}
+    <div class="editor-fields">
+      {#if state.submitError}
+        <p
+          class="text-sm text-destructive"
+          role="alert"
+          data-testid="secret-form-error"
+        >
+          {state.submitError}
+        </p>
+      {/if}
 
-    {#if selectedTypeState.itemType === SecretType.Person || selectedTypeState.itemType === SecretType.Address || selectedTypeState.itemType === SecretType.IdentityDocument || selectedTypeState.itemType === SecretType.InternationalAccount || selectedTypeState.itemType === SecretType.DomesticAccount}
-      <PersonalDataFields
-        {vault}
-        state={state.personal}
-        selectedType={selectedTypeState.itemType}
-      />
-    {:else}
-      <SecretFields
-        {vault}
-        {state}
-        selectedType={selectedTypeState.itemType}
-        {onGeneratePassword}
-      />
-    {/if}
+      {#if selectedTypeState.itemType === SecretType.Person || selectedTypeState.itemType === SecretType.Address || selectedTypeState.itemType === SecretType.IdentityDocument || selectedTypeState.itemType === SecretType.InternationalAccount || selectedTypeState.itemType === SecretType.DomesticAccount}
+        <PersonalDataFields
+          {vault}
+          state={state.personal}
+          selectedType={selectedTypeState.itemType}
+        />
+      {:else}
+        <SecretFields
+          {vault}
+          {state}
+          selectedType={selectedTypeState.itemType}
+          {onGeneratePassword}
+        />
+      {/if}
+    </div>
   </form>
 {/if}
+
+<style>
+  .editor-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 1rem;
+  }
+
+  .note-editor {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .note-editor .editor-fields {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  @media (width < 40rem) {
+    /* Keep the action bar in view while the fields scroll. On very short
+       screens the sheet itself can scroll to leave room for a focused input. */
+    form {
+      overflow-y: auto;
+    }
+
+    .editor-fields {
+      flex: 1;
+      min-height: 8rem;
+      gap: 0.875rem;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      padding: 0.75rem 0.75rem calc(1rem + env(safe-area-inset-bottom));
+      scroll-padding-block: 0.75rem;
+    }
+
+    .editor-fields :global(input:not([type="checkbox"])),
+    .editor-fields :global(textarea) {
+      min-width: 0;
+      min-height: 2.75rem;
+      font-size: 1rem;
+    }
+
+    .editor-fields :global(button) {
+      min-height: 2.75rem;
+    }
+  }
+</style>
