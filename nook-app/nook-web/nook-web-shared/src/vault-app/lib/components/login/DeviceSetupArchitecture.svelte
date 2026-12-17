@@ -274,7 +274,7 @@
   .compact {
     position: relative;
     display: flex;
-    --dot-pitch: clamp(2.6px, 0.7vw, 3.08px);
+    --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     flex: none;
     flex-direction: column;
     padding-bottom: 1.5rem;
@@ -301,7 +301,7 @@
   .compact .architecture {
     display: block;
     order: -1;
-    width: min(100%, clamp(352px, 90vw, 360px));
+    width: min(100%, 26rem);
     margin: 0 auto 1.5rem;
   }
   .compact h1 {

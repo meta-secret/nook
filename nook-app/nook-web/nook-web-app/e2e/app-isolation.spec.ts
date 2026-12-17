@@ -258,8 +258,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const gap = source.top - (await bounds(page.locator('.app-header:visible'))).bottom
   expect(gap).toBeGreaterThanOrEqual(24)
   expect(gap).toBeLessThanOrEqual(32)
-  expect(art.right - art.left).toBeGreaterThanOrEqual(350)
-  expect(art.right - art.left).toBeLessThanOrEqual(365)
+  const actions = welcome.getByTestId('setup-actions')
+  const selector = await bounds(actions)
+  expect(art.left).toBeCloseTo(selector.left, 0)
+  expect(art.right).toBeCloseTo(selector.right, 0)
+  const series = await bounds(others.getByRole('img'))
+  expect(series.right - series.left).toBeGreaterThan(110)
+  expect(series.right).toBeCloseTo(art.right, 0)
   for (const box of [art, heading, captionBox, primary, options]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
@@ -352,7 +357,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(caption).toBeVisible()
   await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
-  expect((await bounds(diagram)).left).toBeGreaterThan(16)
+  expect((await bounds(diagram)).left).toBeCloseTo((await bounds(actions)).left, 0)
   for (const width of [320, 500, 639]) {
     await page.setViewportSize({ width, height: 844 })
     const links = diagram.locator('.connector')

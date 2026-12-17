@@ -43,7 +43,7 @@
       --source: calc(var(--sync-source, var(--device-width)) + 10px);
       --before-cloud: calc(50% - var(--cloud-size) / 2 - 10px);
       --after-cloud: calc(50% + var(--cloud-size) / 2 + 10px);
-      --target: calc(100% - var(--sync-target, var(--destination-width)) - 10px);
+      --target: calc(100% - var(--destination-width) - 10px);
       display: grid;
       position: absolute;
       top: 50%;

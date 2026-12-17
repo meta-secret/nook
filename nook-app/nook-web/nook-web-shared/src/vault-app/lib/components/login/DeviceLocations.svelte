@@ -498,22 +498,31 @@
   @media (width < 40rem) {
     .welcome-locations {
       --connector-inset: clamp(3px, 5vw - 13px, 7px);
-      --sync-source: calc(100% / 6 + var(--device-width) / 2);
-      --sync-target: calc(100% / 6 + var(--destination-width) / 2);
+      /* The first device sits at 40% of its column, 20% of the two-column link. */
+      --sync-source: calc(40% / 3 + var(--device-width) / 2);
     }
-    .welcome-locations .symbol {
+    .welcome-locations .source .symbol {
       justify-items: center;
+      padding-inline-end: 20%;
     }
     .welcome-locations .location-label {
       justify-self: center;
       text-align: center;
+      padding-inline-end: 0;
+      font-size: clamp(0.8125rem, 3.6vw, 0.9375rem);
     }
-    /* Each link spans two columns, so the outer device axis is at 25%. */
+    .welcome-locations .location-label > :global(svg),
+    .welcome-locations .location-label > .toggle {
+      position: relative;
+      top: auto;
+      translate: none;
+      margin: 0.25rem auto 0;
+    }
+    .welcome-locations .location-label > :global(svg) {
+      display: block;
+    }
     .locations.welcome-locations:not(.compact) .connector:nth-child(2) {
-      margin-inline-start: calc(25% + var(--device-width) / 2 + var(--connector-inset));
-    }
-    .locations.welcome-locations:not(.compact) .connector:nth-child(4) {
-      margin-inline-end: calc(25% + var(--destination-width) / 2 + var(--connector-inset));
+      margin-inline-start: calc(20% + var(--device-width) / 2 + var(--connector-inset));
     }
   }
   @media (max-width: 380px) {
