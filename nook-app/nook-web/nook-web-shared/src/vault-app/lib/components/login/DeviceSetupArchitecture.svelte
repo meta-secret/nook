@@ -47,7 +47,9 @@
 
   // Check focus before the desktop trigger leaves the DOM.
   $effect.pre(() => {
-    if (compact && document.activeElement === help.ref) title?.focus()
+    if (!phone.current) return
+    if (document.activeElement === help.ref) title?.focus()
+    if (expanded) detail = SetupDetail.Closed
   })
 
   function toggleHelp(): void {
@@ -71,15 +73,15 @@
   <figcaption class:has-utilities={!!utilities}>
     <div class="caption-header">
       {#if receiving}
-        <h1 id="returning-user-heading" tabindex="-1">
+        <h1 bind:this={title} id="returning-user-heading" tabindex="-1">
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
-        <h1 bind:this={title} tabindex={welcome ? -1 : undefined}>
+        <h1 bind:this={title} tabindex="-1">
           {setup ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
         </h1>
       {/if}
-      {#if !compact}
+      {#if !phone.current}
         <Button
           {@attach help.attach}
           class="help"
@@ -122,7 +124,7 @@
           </div>
         </div>
       </div>
-    {:else}
+    {:else if !phone.current}
       <div
         class="explanation"
         id={explanationId}
@@ -177,7 +179,7 @@
     data-testid={welcome ? 'welcome-diagram' : 'setup-diagram'}
   >
     <DeviceLocations
-      staticDevices={compact}
+      staticDevices={phone.current}
       {welcome}
       {vault}
       {receiving}
@@ -400,8 +402,5 @@
     letter-spacing: -0.015em;
     line-height: 1.3;
     text-align: start;
-  }
-  .setup .explanation {
-    margin-block: 0.5rem 1rem;
   }
 </style>
