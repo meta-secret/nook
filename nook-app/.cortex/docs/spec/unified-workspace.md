@@ -103,10 +103,15 @@ encrypted changes through storage the user chooses.
   the discs with a dotted line.
   - A device icon accompanies “Nook keeps your passwords and secrets on your devices. No login required. Your device holds the key.”
   - A lock icon accompanies “Your vault is encrypted before it leaves your browser.”
-- On phones, group the vault selector and its actions just above the legal
-  footer within easy thumb reach. Leave any extra vertical space above the
-  whole group. Keep the selector at the same height when switching between
-  the two unexpanded panels. Keep legal links clear of the bottom safe area.
+- On the phone welcome screen, move the footer links into the existing
+  tools menu and remove the footer. Use a horizontal ellipsis button named
+  **More options**. Keep the existing tools above a separator. Group
+  **About**, **Privacy**, **Terms** and **GitHub** below it. Preserve the
+  extension’s link restrictions. Keep the desktop footer unchanged.
+- On phones, group the vault selector and its actions just above the bottom
+  safe area within easy thumb reach. Leave any extra vertical space above
+  the whole group. Keep the selector at the same height when switching
+  between the two unexpanded panels.
   On short screens or when a panel expands, let the page scroll naturally
   so every control stays reachable.
 - On desktop, keep **How Nook works** beside the heading. It toggles only
