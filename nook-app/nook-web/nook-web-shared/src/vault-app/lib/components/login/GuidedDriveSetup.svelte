@@ -147,8 +147,16 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.75rem 0.875rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    background: var(--card);
+    border-radius: 0.5rem;
+  }
+  @media (width < 26rem) {
+    .drive-account {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .drive-account > :global(.drive-change) {
+      grid-column: 1 / -1;
+    }
   }
   .drive-logo {
     display: grid;
@@ -177,17 +185,17 @@
     font-weight: 600;
   }
   .drive-account > :global(.drive-change) {
-    min-height: 2.25rem;
+    min-height: 2.75rem;
     padding: 0.375rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    background: var(--card);
+    border-radius: 0.5rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
-    white-space: nowrap;
-    transition: border-color 120ms, color 120ms;
+    overflow-wrap: anywhere;
+    transition: color 120ms;
   }
   .drive-account > :global(.drive-change:hover:enabled) {
-    border-color: var(--muted-foreground);
+    background: var(--accent);
     color: var(--foreground);
   }
   .drive-account > :global(.drive-change:focus-visible) {

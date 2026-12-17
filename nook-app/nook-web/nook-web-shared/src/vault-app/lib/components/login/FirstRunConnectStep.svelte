@@ -5,6 +5,7 @@ another sign-in. Once it syncs, the keyrings open. A connection that fails
 can be tried again, or left for the Sync page.
 -->
 <script lang="ts">
+  import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import { RefreshCw } from '@lucide/svelte'
   import { untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -13,6 +14,8 @@ can be tried again, or left for the Sync page.
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
   import { FirstRunSyncSource } from '$lib/vault/state/ui.svelte'
+
+  const header = WelcomeHeader.current()
 
   let {
     vault,
@@ -47,12 +50,13 @@ can be tried again, or left for the Sync page.
 </script>
 
 <section
-  class="mx-auto grid w-full max-w-md gap-6 py-6 sm:py-10"
+  class="setup-page mx-auto flex w-full max-w-md flex-col gap-5 py-4 sm:py-10"
+  {@attach header?.attach}
   data-testid="first-run-connect-step"
 >
   <FirstRunMilestone label={vault.t(I18N_KEYS.FirstRunVaultReady)} />
 
-  <div class="space-y-2">
+  <div class="mt-auto space-y-2">
     <h1
       class="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] text-foreground"
     >
@@ -66,16 +70,17 @@ can be tried again, or left for the Sync page.
       role="status"
       data-testid="first-run-connecting"
     >
-      <RefreshCw class="size-4 animate-spin" aria-hidden="true" />
+      <RefreshCw class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
       {vault.t(I18N_KEYS.AuthStorageSyncConnecting)}
     </p>
   {:else}
     {#if vault.errorMsg}
       <p class="text-xs text-destructive" role="alert">{vault.errorMsg}</p>
     {/if}
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="grid gap-2 sm:grid-cols-2">
       <Button
         type="button"
+        class="min-h-12 whitespace-normal"
         data-testid="first-run-connect-retry"
         onclick={() => void connect()}
       >
@@ -83,6 +88,7 @@ can be tried again, or left for the Sync page.
       </Button>
       <Button
         type="button"
+        class="min-h-12 whitespace-normal"
         variant="ghost"
         data-testid="first-run-connect-skip"
         onclick={() => {
