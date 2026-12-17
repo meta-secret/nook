@@ -13,6 +13,7 @@
 )]
 
 use serde::{Deserialize, Serialize};
+use std::iter::once;
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
@@ -165,7 +166,7 @@ impl PasskeyAccessCheck<'_> {
     ) -> VaultResult<CredentialCheckReport> {
         let app_keys = local_keys
             .iter()
-            .chain(std::iter::once(self.app_key))
+            .chain(once(self.app_key))
             .collect::<Vec<_>>();
         let grants = self.keyring_grants(purpose, &app_keys)?;
         let mut checked = Vec::with_capacity(self.vaults.len());
@@ -431,10 +432,13 @@ impl CheckedVaultSource {
 mod tests {
     use super::*;
     use crate::{
-        EventId, GenesisImportPayload, GenesisImportRequest, IsoTimestamp, KeyringControlState,
-        KeyringEvent, KeyringEventSigning, KeyringGenesisRequest, KeyringMemberKeys, KeyringNaming,
-        KeyringVaultRegistration, MemberLabel, OpaqueCiphertext, OpenedVaultDek, SigningIdentity,
-        VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys, VaultOperation,
+        DeviceIdentityProtection, EventId, GenesisImportPayload, GenesisImportRequest,
+        IsoTimestamp, KeyringControlState, KeyringEvent, KeyringEventSigning,
+        KeyringGenesisRequest, KeyringMemberKeys, KeyringNaming, KeyringVaultRegistration,
+        LocalKeyStore, LocalKeyStoreEntry, MemberLabel, OpaqueCiphertext, OpenedVaultDek,
+        PasskeyProtectionInput, PasskeyRecoveryInput, SigningIdentity, VaultEvent, VaultEventBody,
+        VaultEventSchemaVersion, VaultKeys, VaultOperation, WebAuthnCredentialId, WebAuthnPrfInput,
+        WebAuthnPrfOutput, WebAuthnUserHandle,
     };
 
     /// A keyring named "Personal" whose founder registered one vault that
@@ -559,16 +563,16 @@ mod tests {
 
         fn local_entry(
             &self,
-            input: &crate::PasskeyRecoveryInput<'_>,
-        ) -> anyhow::Result<crate::LocalKeyStoreEntry> {
-            let wrapped = crate::DeviceIdentityProtection::new(&self.app_key.secret_string())
-                .with_passkey(&crate::PasskeyProtectionInput {
+            input: &PasskeyRecoveryInput<'_>,
+        ) -> anyhow::Result<LocalKeyStoreEntry> {
+            let wrapped = DeviceIdentityProtection::new(&self.app_key.secret_string())
+                .with_passkey(&PasskeyProtectionInput {
                     credential_id: input.credential_id,
                     user_handle: input.user_handle,
-                    prf_input: &crate::WebAuthnPrfInput::deterministic(),
+                    prf_input: &WebAuthnPrfInput::deterministic(),
                     prf_output: input.prf_output,
                 })?;
-            Ok(crate::LocalKeyStoreEntry::protected(
+            Ok(LocalKeyStoreEntry::protected(
                 self.keyring_id(),
                 &self.app_key,
                 wrapped,
@@ -603,17 +607,17 @@ mod tests {
 
     #[test]
     fn one_assertion_proves_each_local_membership_and_the_legacy_key() -> anyhow::Result<()> {
-        let input = crate::PasskeyRecoveryInput {
-            credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
-            user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
-            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
+        let input = PasskeyRecoveryInput {
+            credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
+            user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
+            prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
         };
         let first = NamedKeyring::new()?;
         let second = NamedKeyring::new()?;
         let legacy = NamedKeyring::with_key(AppKey::from_secret_str(
             &input.user_handle.derive_identity(input.prf_output)?,
         )?)?;
-        let store = crate::LocalKeyStore::from_entries(vec![
+        let store = LocalKeyStore::from_entries(vec![
             first.local_entry(&input)?,
             second.local_entry(&input)?,
         ])?;
@@ -634,7 +638,7 @@ mod tests {
         }
 
         // Losing the wrappers leaves only the legacy identity recoverable.
-        let lost = input.local_access_keys(&crate::LocalKeyStore::empty())?;
+        let lost = input.local_access_keys(&LocalKeyStore::empty())?;
         assert!(lost.is_empty());
         assert!(
             first
@@ -652,23 +656,23 @@ mod tests {
 
     #[test]
     fn local_access_requires_matching_credential_handle_and_prf() -> anyhow::Result<()> {
-        let input = crate::PasskeyRecoveryInput {
-            credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
-            user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
-            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
+        let input = PasskeyRecoveryInput {
+            credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
+            user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
+            prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
         };
         let named = NamedKeyring::new()?;
-        let store = crate::LocalKeyStore::from_entries(vec![named.local_entry(&input)?])?;
-        let other_credential = crate::PasskeyRecoveryInput {
-            credential_id: &crate::WebAuthnCredentialId::try_from(vec![9; 48])?,
+        let store = LocalKeyStore::from_entries(vec![named.local_entry(&input)?])?;
+        let other_credential = PasskeyRecoveryInput {
+            credential_id: &WebAuthnCredentialId::try_from(vec![9; 48])?,
             ..input
         };
-        let other_handle = crate::PasskeyRecoveryInput {
-            user_handle: &crate::WebAuthnUserHandle::try_from(vec![9; 32])?,
+        let other_handle = PasskeyRecoveryInput {
+            user_handle: &WebAuthnUserHandle::try_from(vec![9; 32])?,
             ..input
         };
-        let wrong_prf = crate::PasskeyRecoveryInput {
-            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![11; 32])?,
+        let wrong_prf = PasskeyRecoveryInput {
+            prf_output: &WebAuthnPrfOutput::try_from(vec![11; 32])?,
             ..input
         };
         assert!(other_credential.local_access_keys(&store)?.is_empty());
