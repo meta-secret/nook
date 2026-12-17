@@ -342,7 +342,15 @@ test('shows the phone diagram above the title, primary action and action bar', a
   })
   expect(lines).toBe(1)
   await expect(create.locator('svg')).toHaveCount(1)
-  await expect(create).toHaveCSS('border-radius', '0px')
+  await expect(create).toHaveCSS('border-radius', '6px')
+  await expect(returning).toHaveCSS('border-radius', '4px')
+  await expect(toggle).toHaveCSS('border-radius', '4px')
+  const switchTrack = cloud.locator('.toggle')
+  const rounded = await switchTrack.evaluate((track) => {
+    const radius = Number.parseFloat(getComputedStyle(track).borderTopLeftRadius)
+    return radius >= track.getBoundingClientRect().height / 2
+  })
+  expect(rounded).toBe(true)
   await checkWelcomeActionBar(welcome, enLocale.first_run)
   await expect(page.getByTestId('site-footer')).toHaveCount(0)
   const bottomGap = 956 - frame.bottom
@@ -431,6 +439,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
   await expect(caption).toHaveCount(0)
+  await expect(create).toHaveCSS('border-radius', '6px')
   await expect(page.getByTestId('site-footer')).toBeVisible()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(cloud).toBeFocused()

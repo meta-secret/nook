@@ -64,6 +64,7 @@ test.describe('persistent workspace routing', () => {
         .getByTestId('local-setup-progress')
         .locator('[aria-current="step"]'),
     ).toContainText(labels.guide.choose_storage)
+    await expect(startCloud).toHaveCSS('border-radius', '6px')
     await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
       labels.guide.discover_benefit,
@@ -179,6 +180,7 @@ test.describe('persistent workspace routing', () => {
       if (width < 640) await expect(lockedMenu).toHaveCount(0)
       await expect(diagram).toBeInViewport()
       await expect(unlock).toBeInViewport({ ratio: 1 })
+      await expect(unlock).toHaveCSS('border-radius', '6px')
       const art = await diagram.boundingBox()
       const action = await unlock.boundingBox()
       if (!art || !action) throw new Error('Missing setup unlock controls')
@@ -276,7 +278,9 @@ test.describe('persistent workspace routing', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       if (row === 'overview-open-sync') {
-        await page.getByTestId('add-provider-btn').click()
+        const addProvider = page.getByTestId('add-provider-btn')
+        await expect(addProvider).toHaveCSS('border-radius', '4px')
+        await addProvider.click()
         await expect(
           page.getByTestId('provider-option-local-folder'),
         ).toBeVisible()
@@ -603,7 +607,9 @@ test.describe('persistent workspace routing', () => {
     page,
   }) => {
     await connectLocalVault(page)
-    await page.getByTestId('add-secret-btn').click()
+    const addSecret = page.getByTestId('add-secret-btn')
+    await expect(addSecret).toHaveCSS('border-radius', '6px')
+    await addSecret.click()
     // The add form has no back of its own: the vault header's Back leaves it.
     await expect(page.getByTestId('add-secret-back-btn')).toHaveCount(0)
     const back = page.getByTestId('page-bar-back')

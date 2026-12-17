@@ -96,6 +96,7 @@ test.describe('vault connect flow', () => {
     })
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
+    await expect(cloud).toHaveCSS('border-radius', '6px')
     await expect(local).toBeInViewport()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(storage.getByRole('table')).toHaveCount(0)
