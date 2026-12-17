@@ -55,7 +55,7 @@ The steps say what they are for with it instead of a paragraph.
       data-testid={box.testId}
       {...box.current ? { 'aria-current': 'step' } : {}}
     >
-      <span class="flex items-center gap-1 grayscale" aria-hidden="true">
+      <span class="flex items-center gap-1" aria-hidden="true">
         {#each box.icons as Icon, index (index)}
           <Icon class={box.icons.length > 1 ? 'size-4' : 'size-5'} />
         {/each}
