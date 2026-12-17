@@ -317,7 +317,6 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/auth/providers.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/AuthStorage.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/AuthorizedAccountsPanel.svelte',
-  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/DeviceModeSelect.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/DeviceProtectionGate.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HeaderLanguageSelect.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/HelpPage.svelte',

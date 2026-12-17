@@ -253,18 +253,16 @@
   }
   .choices {
     margin-top: 1rem;
-    min-height: 12.5rem;
+    min-height: 10.625rem;
   }
   @media (width < 40rem) {
     .intent {
       width: min(100%, 26rem);
       margin-top: auto;
     }
-    .choices {
-      /* Reserve the normal setup panel so switching vaults keeps the selector still. */
-      min-height: 13.75rem;
-      @media (width < 390px) {
-        min-height: 15.25rem;
+    @media (width < 390px) {
+      .choices {
+        min-height: 12rem;
       }
     }
     .welcome {

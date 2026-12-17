@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { err, ok, type Result } from "neverthrow";
 import {
   passkey_failure_report,
-  type DeviceMode,
   type NookVaultManager,
   type PasskeyFailureReport,
   type PasskeyFailureRequest,
@@ -11,7 +10,6 @@ import { OperationFailure } from "$lib/runtime/storage-failure";
 
 export interface DeviceProtectionSetup {
   readonly passkeyLabel: string;
-  readonly deviceMode: DeviceMode;
 }
 
 export enum PasskeyDeviceProtectionSuccess {
@@ -60,15 +58,14 @@ type CeremonyResult = Promise<
 export class PasskeyDeviceProtection {
   constructor(private readonly manager: NookVaultManager) {}
 
-  setup({ passkeyLabel, deviceMode }: DeviceProtectionSetup): CeremonyResult {
+  setup({ passkeyLabel }: DeviceProtectionSetup): CeremonyResult {
     const ceremony: Ceremony = {
       action: "create",
       execute: () =>
-        this.manager.setup_device_protection_with_passkey_mode(
+        this.manager.setup_device_protection_with_passkey(
           location.hostname,
           "Nook",
           passkeyLabel,
-          deviceMode,
         ),
       success: PasskeyDeviceProtectionSuccess.Configured,
     };

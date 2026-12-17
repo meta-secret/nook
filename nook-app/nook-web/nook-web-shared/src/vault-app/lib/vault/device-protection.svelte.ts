@@ -18,7 +18,6 @@ import {
 import { activeVaultScope, unselectedVaultScope } from "$lib/auth/providers";
 import { browserLogRuntime } from "$lib/runtime/log";
 import { browserDataLifecycle } from "$lib/runtime/browser-data";
-import type { DeviceMode } from "$lib/vault/architecture-model";
 import type { VaultState } from "$lib/vault.svelte";
 import { ActiveVaultKind } from "$lib/vault/state/provider.svelte";
 import {
@@ -52,8 +51,6 @@ class DeviceProtectionDiagnostics {
 interface VaultDeviceProtectionSetupRequest {
   /** Welcome can present an explicit retry instead of a global error. */
   readonly welcomeRegistration?: true;
-  readonly passkeyLabel: string;
-  readonly deviceMode: DeviceMode;
   readonly initializeSession: boolean;
 }
 
@@ -352,8 +349,6 @@ export class DeviceProtectionActions {
 
   async setupDeviceProtection({
     welcomeRegistration,
-    passkeyLabel,
-    deviceMode,
     initializeSession,
   }: VaultDeviceProtectionSetupRequest): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
@@ -363,9 +358,9 @@ export class DeviceProtectionActions {
     state.errorMsg = "";
     let deviceIdentityUnlocked = false;
     try {
-      const localizedPasskeyLabel =
-        passkeyLabel.trim() ||
-        state.t(I18N_KEYS.DeviceProtectionPasskeyDefaultLabel);
+      const protectionRequest: DeviceProtectionSetup = {
+        passkeyLabel: state.t(I18N_KEYS.DeviceProtectionPasskeyDefaultLabel),
+      };
       const ceremony = await state.enqueueStorage(
         async (): Promise<
           Result<
@@ -375,10 +370,6 @@ export class DeviceProtectionActions {
         > => {
           const manager = state.admitManager();
           if (manager.isErr()) return storageErr(manager.error);
-          const protectionRequest: DeviceProtectionSetup = {
-            passkeyLabel: localizedPasskeyLabel,
-            deviceMode,
-          };
           const protection = await new PasskeyDeviceProtection(
             manager.value,
           ).setup(protectionRequest);
@@ -464,7 +455,13 @@ export class DeviceProtectionActions {
     }
   }
 
-  async setupInvitedDeviceWithPasskey(): Promise<DeviceProtectionActionOutcome> {
+  setupInvitedDeviceWithPasskey(): Promise<DeviceProtectionActionOutcome> {
+    return this.setupLocalDeviceWithPasskey();
+  }
+
+  /** New vaults and invitations both need an independent local device key.
+   * Only an explicit recovery should derive a prior member's identity. */
+  async setupLocalDeviceWithPasskey(): Promise<DeviceProtectionActionOutcome> {
     if (this.state.deviceProtectionStatus !== DeviceProtectionStatus.Missing)
       return DeviceProtectionActionOutcome.Incomplete;
     return this.authorizeExistingPasskey("protectInvited");
