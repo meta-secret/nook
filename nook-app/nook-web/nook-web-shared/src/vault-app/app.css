@@ -298,7 +298,9 @@
   }
 
   .authenticated-shell.authenticated-shell-editor {
-    height: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
+    height: calc(
+      100dvh - var(--app-header-height) - env(safe-area-inset-bottom)
+    );
     min-height: 0;
   }
 
@@ -419,7 +421,10 @@ main .markdown-body a {
   margin-block: 0;
 }
 
-.phone-welcome .quiet-vault-status:not(:has(.nk-banner:not([inert]), > div > :first-child button)),
+.phone-welcome
+  .quiet-vault-status:not(
+    :has(.nk-banner:not([inert]), > div > :first-child button)
+  ),
 .phone-welcome .quiet-vault-status .nk-banner[inert],
 .phone-welcome .quiet-vault-status > div > :first-child:not(:has(button)) {
   display: none;

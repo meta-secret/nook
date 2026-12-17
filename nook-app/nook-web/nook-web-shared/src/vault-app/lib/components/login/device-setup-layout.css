@@ -92,7 +92,8 @@
 .device-setup-layout button.device-setup-primary:hover {
   filter: none;
 }
-.device-setup-layout button.device-setup-primary:enabled:hover:where(:not(:focus-visible)) {
+.device-setup-layout
+  button.device-setup-primary:enabled:hover:where(:not(:focus-visible)) {
   background: color-mix(in srgb, var(--foreground) 92%, var(--background));
 }
 .device-setup-layout button.device-setup-primary:enabled:active {
@@ -213,10 +214,7 @@
   color: var(--setup-ink);
 }
 .device-setup-layout
-  :is(
-    .device-setup-secondary,
-    .device-setup-input
-  ):focus-visible {
+  :is(.device-setup-secondary, .device-setup-input):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -265,7 +263,9 @@
     letter-spacing: -0.02em;
     text-wrap: pretty;
   }
-  .setup-page.device-setup-layout .setup-dock-context h2[tabindex="-1"]:focus-visible {
+  .setup-page.device-setup-layout
+    .setup-dock-context
+    h2[tabindex="-1"]:focus-visible {
     border-inline-start: 0;
     padding-inline-start: 0;
     margin-inline-start: 0;

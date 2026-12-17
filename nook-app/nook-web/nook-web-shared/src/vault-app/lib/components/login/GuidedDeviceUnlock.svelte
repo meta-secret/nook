@@ -192,6 +192,9 @@
   @media (width < 40rem) {
     .locked {
       width: min(100%, 26rem);
+      /* Give the heading's auto margin the available height even when
+         switching from the content-sized desktop gate. */
+      min-block-size: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
       --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     }
   }
