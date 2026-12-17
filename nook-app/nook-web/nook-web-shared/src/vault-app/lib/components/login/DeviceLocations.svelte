@@ -138,6 +138,7 @@
 
 <div
   class="locations"
+  class:welcome
   class:receiving
   class:compact
   class:offline={interactive && offline}
@@ -298,6 +299,9 @@
     container: diagram / inline-size;
   }
   @container diagram (width < 22rem) {
+    .welcome .connector {
+      --connector-inset: 6px;
+    }
     .location .location-label {
       font-size: 0.8125rem;
       padding-inline-end: 0;
@@ -337,6 +341,7 @@
     }
   }
   .locations {
+    --connector-inset: 14px;
     --cloud-size: calc(17 * var(--dot-pitch));
     display: grid;
     grid-template-columns: var(--sender-columns);
@@ -464,7 +469,7 @@
   }
   /* Paint one ruler per link so tick spacing never restarts at the midpoint. */
   .locations:not(.compact) .connector {
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 14px);
+    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--connector-inset));
     --tick-spacing: 8px;
     height: 14px;
     background:
@@ -482,10 +487,10 @@
         center / 100% 7px no-repeat;
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + 14px) var(--cloud-gap);
+    margin-inline: calc(var(--device-width) + var(--connector-inset)) var(--cloud-gap);
   }
   .locations:not(.compact):not(.receiving) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 14px);
+    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
   }
   .locations.receiving .connector:nth-child(2) {
     margin-inline: 14px;
