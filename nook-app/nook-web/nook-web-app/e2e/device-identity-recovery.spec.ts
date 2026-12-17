@@ -5,7 +5,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   openFirstRunProtection,
-  openWelcomeOptions,
+  openPasskeyOptions,
   waitForVaultAppMount,
 } from './helpers'
 
@@ -348,7 +348,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
   async function openProtection(page: Page, url: URL) {
     await page.goto(url.href)
     await openFirstRunProtection(page)
-    await openWelcomeOptions(page)
+    await openPasskeyOptions(page)
   }
 
   nativeTest(
