@@ -93,10 +93,14 @@ encrypted changes through storage the user chooses.
   width to the vault actions. Use that space for larger device and cloud
   icons with generous spacing around each caption. Keep every connector
   visible and every caption legible down to 320 CSS pixels.
-- On the phone welcome screen, both device illustrations and their captions
-  are static. They have no chevrons, hover effects, focus stops or panels.
-  Keep the central cloud preview switch interactive. Desktop retains both
-  device disclosures. Close any open device panel when resizing to phone width.
+- On phones, keep device illustrations and captions static across welcome,
+  setup and receiving. Omit device disclosure buttons, chevrons, hover
+  effects, focus stops, the diagram’s **How it works** question mark and
+  all diagram help panels. Preserve the active step and keep the cloud
+  preview switch interactive wherever available.
+- Desktop retains its diagram disclosures. When resizing to phone width,
+  close any open diagram panel. If focus would disappear, move it to a
+  visible control in the same step.
 - On phones, left-align **Keys, not accounts** below the diagram. Replace
   **How Nook works** with three rows above the vault actions. Align the
   mint icons in one column without
