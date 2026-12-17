@@ -124,6 +124,7 @@
 <DeviceSetupGuide
   {vault}
   step={1}
+  {choosingSync}
   localReady={ready}
   target={choosingSync ? SetupDiagramTarget.Cloud : SetupDiagramTarget.Device}
 >

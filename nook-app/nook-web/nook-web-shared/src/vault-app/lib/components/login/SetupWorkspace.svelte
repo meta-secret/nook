@@ -17,6 +17,7 @@
     target,
     step,
     complete = false,
+    choosingSync = false,
     localReady = false,
     receiving = false,
     fromInvite = false,
@@ -32,6 +33,7 @@
     target: SetupDiagramTarget
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
+    choosingSync?: boolean
     localReady?: boolean
     receiving?: boolean
     fromInvite?: boolean
@@ -49,12 +51,14 @@
 <div
   class="guide setup-page device-setup-layout"
   {@attach header?.attach}
+  class:sync-choice={choosingSync}
   class:receiving
   data-target={target}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
   <DeviceSetupArchitecture
+    {...choosingSync ? { mobileHeadingId: 'choose-storage-heading' } : {}}
     {target}
     {connected}
     {vault}
@@ -405,6 +409,23 @@
       flex: 0 0 auto;
       margin-top: 0;
       padding: 0.75rem 0 0;
+    }
+    .guide.sync-choice .setup-panel {
+      margin-top: 0;
+    }
+    .guide.sync-choice .actions {
+      flex: 1 0 auto;
+      flex-wrap: nowrap;
+      padding-top: 0.25rem;
+      gap: 1rem;
+    }
+    .guide.sync-choice :global(.local-progress) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
     .guide .actions.anchored::before {
       display: none;

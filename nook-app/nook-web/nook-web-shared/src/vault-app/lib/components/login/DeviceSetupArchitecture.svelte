@@ -21,6 +21,7 @@
   let {
     utilities,
     stageTitle,
+    mobileHeadingId,
     target,
     vault,
     welcome = false,
@@ -30,6 +31,7 @@
   }: {
     utilities?: Snippet
     stageTitle?: string
+    mobileHeadingId?: string
     target: SetupDiagramTarget
     vault: VaultState
     welcome?: boolean
@@ -50,7 +52,10 @@
   // Check focus before the desktop trigger leaves the DOM.
   $effect.pre(() => {
     if (!phone.current) return
-    if (document.activeElement === help.ref) title?.focus()
+    if (document.activeElement === help.ref) {
+      const heading = mobileHeadingId ? document.getElementById(mobileHeadingId) : title
+      heading?.focus()
+    }
     if (expanded) detail = SetupDetail.Closed
   })
 
@@ -79,7 +84,7 @@
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
-        <h1 bind:this={title} tabindex="-1">
+        <h1 bind:this={title} class:sr-only={phone.current && !!mobileHeadingId} tabindex="-1">
           {setup ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
         </h1>
       {/if}
