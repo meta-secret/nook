@@ -46,10 +46,7 @@ test.each([enLocale, ruLocale])(
     })
     const register = view.getByRole('button', {
       name: locale.first_run.continue_with_passkey,
-      description: [
-        locale.first_run.no_password,
-        locale.first_run.passkey_explanation,
-      ].join(' '),
+      description: locale.first_run.passkey_explanation,
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const enrollment = view.getByRole('form', {
@@ -61,7 +58,6 @@ test.each([enLocale, ruLocale])(
       level: 2,
     })
     expect(enrollment.getAttribute('aria-labelledby')).toBe(heading.id)
-    expect(form.getByText(locale.first_run.no_password).tagName).toBe('STRONG')
     expect(form.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
       name: locale.device_protection.options,
