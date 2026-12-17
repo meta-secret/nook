@@ -222,7 +222,7 @@
   function useExisting(): Promise<void> {
     return completeProtectionAction(() => {
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
-      return welcome && firstRunChoices
+      return firstRunChoices
         ? actions.setupLocalDeviceWithPasskey()
         : actions.recoverDeviceProtectionWithPasskey()
     })
