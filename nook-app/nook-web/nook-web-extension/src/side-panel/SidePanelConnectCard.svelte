@@ -93,7 +93,7 @@ guide sits right on top of the card.
       {#if placement === SidePanelConnectCardPlacement.Another && !starting}
         <Button
           variant="plain"
-          class="side-panel-icon-button side-panel-keytag-close"
+          class="side-panel-icon-button"
           aria-label={translatePlain(
             I18N_KEYS.ExtensionDeviceSetupIdentityKeyCancel,
           )}

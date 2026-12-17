@@ -1,0 +1,37 @@
+import { expect, type Page } from '@playwright/test'
+
+export async function expectCompactExtension(page: Page): Promise<void> {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expectControlsToFit(page)
+  }
+}
+
+/** Inspect the rendered controls, including those inside the clipped keytag. */
+async function expectControlsToFit(page: Page): Promise<void> {
+  await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
+  const controls = page.locator('button:visible, input:visible, summary:visible')
+  const outside = await controls.evaluateAll((elements) =>
+    elements
+      .filter((element) => {
+        const rect = element.getBoundingClientRect()
+        const card = element.closest('.device-setup, .side-panel-keytag')
+        const frame = card?.getBoundingClientRect()
+        return (
+          rect.width < 44 ||
+          rect.height < 44 ||
+          rect.left < (frame?.left ?? 0) ||
+          rect.right > (frame?.right ?? document.documentElement.clientWidth)
+        )
+      })
+      .map((element) => element.getAttribute('data-testid') ?? element.tagName),
+  )
+  expect(outside).toEqual([])
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true)
+}
