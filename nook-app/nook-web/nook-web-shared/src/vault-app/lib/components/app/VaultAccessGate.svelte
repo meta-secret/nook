@@ -183,6 +183,24 @@
     )
   }
 
+  // Back is a presentation choice for this route and unlocked session only.
+  let welcomeOrigin: { epoch: number; section: WorkspaceSection; setup: boolean } | undefined
+  $effect.pre(() => {
+    if (vault.firstRun !== FirstRunStage.Welcome) {
+      welcomeOrigin = undefined
+      return
+    }
+    const epoch = vault.sessionEpoch
+    const section = vault.workspaceSection
+    welcomeOrigin ??= { epoch, section, setup: setupRoute }
+    if (
+      !vault.deviceProtectionReady || vault.isAuthenticated ||
+      welcomeOrigin.epoch !== epoch || welcomeOrigin.section !== section ||
+      welcomeOrigin.setup !== setupRoute ||
+      extensionConnectRequest.kind !== ExtensionConnectIntentKind.Absent
+    ) vault.firstRun = FirstRunStage.Off
+  })
+
   const header = WelcomeHeader.current()
 
   /** The first vault stays here until its name and local catalog are saved,
@@ -208,6 +226,7 @@
   }
 
   onDestroy(() => {
+    if (vault.firstRun === FirstRunStage.Welcome) vault.firstRun = FirstRunStage.Off
     vault.clearPendingDriveInvite()
     if (vault.isAuthenticated) {
       vault.keyringTransitionPending = false
@@ -246,7 +265,10 @@
           freshDiscovery
           vaultName=""
           keyringName=""
-          onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
+          onBackToStorage={() => {
+            vault.firstRun = FirstRunStage.Storage
+            void focusAfterRender('setup-start-cloud')
+          }}
           onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
         />

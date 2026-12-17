@@ -35,6 +35,8 @@
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
   import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
+  import KeyringUtilities from './KeyringUtilities.svelte'
+  import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
   import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
   import ExtensionRequestPanel from '$lib/components/keyrings/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -528,13 +530,18 @@
     }
     void unlockTo(destination)
   }
-  const standaloneSetup = $derived(
+  const setupAvailable = $derived(
     appKind !== VaultApplication.Sentinel &&
-      (setupRoute || vault.workspaceSection === WorkspaceSection.Setup) &&
       !showQrOnboarding && !storageOpen &&
       !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
       !sentinelOnboardingPackage && vault.keyringPage === WorkspaceSection.Keyrings &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
+  )
+  const standaloneSetup = $derived(
+    setupAvailable && (setupRoute || vault.workspaceSection === WorkspaceSection.Setup),
+  )
+  const protectedWelcome = $derived(
+    setupAvailable && vault.firstRun === FirstRunStage.Welcome && setupCatalog.canReturnToWelcome,
   )
   const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
@@ -965,6 +972,11 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
+  {:else if protectedWelcome}
+    {#snippet utilities()}
+      <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
+    {/snippet}
+    {@render vaultSetupPanel(utilities)}
   <!-- Keep the welcome hub mounted while showing existing vault routes.
        A returning invitation can also originate outside the setup chooser. -->
   {:else if returning && !vault.keyringRecoveryOpen && !showSetup &&

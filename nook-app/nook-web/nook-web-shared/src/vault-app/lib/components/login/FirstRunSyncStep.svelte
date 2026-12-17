@@ -165,6 +165,7 @@
       switch (vault.firstRun) {
         case FirstRunStage.Sync:
           break
+        case FirstRunStage.Welcome:
         case FirstRunStage.Off:
         case FirstRunStage.Protect:
         case FirstRunStage.Storage:

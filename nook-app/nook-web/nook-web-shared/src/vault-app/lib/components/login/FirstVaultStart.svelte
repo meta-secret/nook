@@ -85,7 +85,8 @@
     ) {
       vault.openSection(WorkspaceSection.Setup)
     }
-    vault.firstRunExtension = FirstRunExtensionStage.Offered
+    if (vault.firstRun !== FirstRunStage.Welcome)
+      vault.firstRunExtension = FirstRunExtensionStage.Offered
   }
 
   // Stay on welcome until a user-initiated ceremony succeeds. A dismissed
@@ -107,7 +108,7 @@
     if (isBusy) return
     returning = false
     enterSetup()
-    if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
+    if (new GuidedSetupCatalog(vault).canReturnToWelcome) {
       vault.firstRun = FirstRunStage.Storage
       return
     }
