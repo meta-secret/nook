@@ -75,12 +75,13 @@
       return
     }
     // A completed protection step has no editable settings to revisit.
-    if (choosingSync || step === LocalSetupStep.Extension) {
-      if (vault.deviceProtectionReady && new GuidedSetupCatalog(vault).provisional) {
-        vault.firstRun = FirstRunStage.Welcome
-        void focusAfterRender('first-run-create-keyring-btn')
-        return
-      }
+    if (
+      (choosingSync || step === LocalSetupStep.Extension) &&
+      new GuidedSetupCatalog(vault).canReturnToWelcome
+    ) {
+      vault.firstRun = FirstRunStage.Welcome
+      void focusAfterRender('first-run-create-keyring-btn')
+      return
     }
     const destination = new WorkspaceLocation(WorkspaceRoute.Keyrings)
     const navigation = destination.navigate()
