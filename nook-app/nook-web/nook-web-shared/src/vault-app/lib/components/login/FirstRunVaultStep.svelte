@@ -1,6 +1,6 @@
 <script lang="ts">
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { focusHeadingOnEntry } from './focus-after-render'
+  import { focusAfterRender, focusHeadingOnEntry } from './focus-after-render'
   import { untrack } from 'svelte'
   import { FirstRunStage } from '$lib/vault/state/ui.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
@@ -70,6 +70,7 @@
         onBack={() => {
           vault.dismissError()
           vault.firstRun = FirstRunStage.Storage
+          void focusAfterRender('setup-open-vault')
         }}
       />
     {/snippet}
