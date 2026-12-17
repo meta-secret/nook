@@ -469,15 +469,15 @@ test.describe('vault architecture modes', () => {
     const en = enLocale.first_run
     const ru = ruLocale.first_run
     const primary = start.getByTestId('device-protection-setup-btn')
-    await expect(primary).toHaveAccessibleName(en.continue_with_passkey)
+    await expect(primary).toHaveAccessibleName(en.create_my_vault)
     await expect(primary).toHaveAccessibleDescription(
-      [en.no_password, en.passkey_explanation, en.device_key_loss].join(' '),
+      [en.no_password, en.passkey_explanation, en.protected_with_passkey].join(
+        ' ',
+      ),
     )
     const existing = start.getByTestId('welcome-returning')
-    await expect(existing).toHaveAccessibleName(en.existing_vault)
-    await expect(existing).toHaveAccessibleDescription(en.second_device_prompt)
-    const fresh = start.getByTestId('welcome-new')
-    await expect(fresh).toHaveAccessibleName(en.new_vault)
+    await expect(existing).toHaveAccessibleName(en.open_existing_vault)
+    await expect(existing).toHaveAccessibleDescription('')
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     const help = start.getByRole('button', { name: en.how_it_works })
@@ -488,17 +488,16 @@ test.describe('vault architecture modes', () => {
 
     await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    await expect(existing).toHaveAccessibleName(ru.existing_vault)
-    await expect(existing).toHaveAccessibleDescription(ru.second_device_prompt)
-    await expect(fresh).toHaveAccessibleName(ru.new_vault)
+    await expect(existing).toHaveAccessibleName(ru.open_existing_vault)
+    await expect(existing).toHaveAccessibleDescription('')
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
     const steps = start.getByRole('list', { name: ru.guide.progress })
     await expect(steps).toHaveCount(0)
-    await expect(primary).toHaveAccessibleName(ru.continue_with_passkey)
+    await expect(primary).toHaveAccessibleName(ru.create_my_vault)
     await expect(primary).toHaveAccessibleDescription(
-      [ru.passwordless_description, ru.device_key_loss].join(' '),
+      [ru.passwordless_description, ru.protected_with_passkey].join(' '),
     )
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
@@ -582,8 +581,8 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
     await expect(page.getByTestId('login-join-keyring-btn')).toBeFocused()
-    await page.getByTestId('welcome-new').press('Enter')
-    await expect(page.getByTestId('welcome-new')).toBeFocused()
+    await page.getByTestId('welcome-returning-back').press('Enter')
+    await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
     // The passkey makes the key; no vault exists until the keyring is settled.
@@ -978,7 +977,9 @@ test.describe('vault architecture modes', () => {
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
       const pin = form.getByTestId('device-protection-word-pin-choice')
-      await expectButtonFits(create, copy.continue_with_passkey)
+      await expectButtonFits(create, copy.create_my_vault)
+      const open = form.getByTestId('welcome-returning')
+      await expectButtonFits(open, copy.open_existing_vault)
       await expectButtonFits(toggle, copy.other_setup_options)
       await toggle.click()
       await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)

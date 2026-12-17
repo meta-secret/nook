@@ -63,13 +63,8 @@ test('exposes only the project capability and rejects the opposite vault type', 
     await expect(page.getByTestId('get-started-path-chooser')).toHaveCount(0)
     await expect(page.getByTestId('get-started-path-sentinel')).toHaveCount(0)
     await expect(page.getByTestId('login-connect-storage-btn')).toHaveCount(0)
-    await expect(page.getByTestId('welcome-new')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await expect(page.getByTestId('welcome-returning')).toHaveAttribute(
-      'aria-pressed',
-      'false',
+    await expect(page.getByTestId('welcome-returning')).toHaveAccessibleName(
+      enLocale.first_run.open_existing_vault,
     )
     await expect(
       page.getByTestId('device-protection-word-pin-choice'),
@@ -219,7 +214,10 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
-  const fresh = welcome.getByTestId('welcome-new')
+  const back = welcome.getByTestId('welcome-returning-back')
+  const hint = welcome.getByText(enLocale.first_run.protected_with_passkey, {
+    exact: true,
+  })
   const returning = welcome.getByTestId('welcome-returning')
   const pin = welcome.getByTestId('device-protection-word-pin-choice')
   const guide = enLocale.first_run.guide
@@ -234,7 +232,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(create).toHaveAccessibleDescription(
     [
       enLocale.first_run.passwordless_description,
-      enLocale.first_run.device_key_loss,
+      enLocale.first_run.protected_with_passkey,
     ].join(' '),
   )
   await expect(help).toHaveCount(0)
@@ -248,7 +246,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     captionBox,
     primary,
     options,
-    newVault,
+    protection,
     existingVault,
   ] = await Promise.all([
     bounds(device),
@@ -258,7 +256,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     bounds(caption),
     bounds(create),
     bounds(toggle),
-    bounds(fresh),
+    bounds(hint),
     bounds(returning),
   ])
   const art = await bounds(diagram)
@@ -267,9 +265,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(gap).toBeGreaterThanOrEqual(24)
   expect(gap).toBeLessThanOrEqual(32)
   const actions = welcome.getByTestId('setup-actions')
-  const selector = await bounds(actions)
-  expect(art.left).toBeCloseTo(selector.left, 0)
-  expect(art.right).toBeCloseTo(selector.right, 0)
+  const actionBox = await bounds(actions)
+  expect(art.left).toBeCloseTo(actionBox.left, 0)
+  expect(art.right).toBeCloseTo(actionBox.right, 0)
   const series = await bounds(others.getByRole('img'))
   expect(series.right - series.left).toBeGreaterThan(110)
   expect(series.right).toBeCloseTo(art.right, 0)
@@ -287,20 +285,27 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const shared = await bounds(passwordless)
   expect(heading.left).toBeCloseTo(captionBox.left, 0)
   await expect(title).toHaveCSS('text-align', /^(left|start)$/)
-  expect(captionBox.bottom).toBeLessThan(newVault.top)
-  const warning = welcome.getByText(enLocale.first_run.device_key_loss)
-  await expect(warning).toBeVisible()
-  expect(newVault.top).toBe(existingVault.top)
-  expect(newVault.right).toBeLessThanOrEqual(existingVault.left)
-  expect(newVault.bottom).toBeLessThan(primary.top)
-  expect(primary.bottom).toBeLessThanOrEqual(options.top)
+  expect(captionBox.bottom).toBeLessThan(primary.top)
+  await expect(hint).toBeVisible()
+  expect(primary.bottom).toBeLessThanOrEqual(protection.top)
+  expect(protection.bottom).toBeLessThanOrEqual(existingVault.top)
+  expect(existingVault.bottom).toBeLessThanOrEqual(options.top)
+  await expect(create.locator('svg')).toHaveCount(1)
+  await expect(returning.locator('svg')).toHaveCount(2)
+  for (const action of [create, returning]) {
+    await expect(action).toHaveCSS('border-radius', '0px')
+  }
   await expect(page.getByTestId('site-footer')).toHaveCount(0)
   const bottomGap = 956 - options.bottom
   expect(bottomGap).toBeGreaterThanOrEqual(0)
   expect(bottomGap).toBeLessThanOrEqual(32)
   expect(primary.right - primary.left).toBeGreaterThan(440 * 0.8)
-  for (const button of [newVault, existingVault, primary, options]) {
-    expect(button.bottom - button.top).toBeGreaterThanOrEqual(44)
+  expect(options.bottom - options.top).toBeGreaterThanOrEqual(44)
+  for (const button of [existingVault, primary]) {
+    expect(button.left).toBeCloseTo(primary.left, 0)
+    expect(button.right).toBeCloseTo(primary.right, 0)
+    expect(button.bottom - button.top).toBeGreaterThanOrEqual(52)
+    expect(button.bottom - button.top).toBeLessThanOrEqual(56)
   }
 
   await expect(pin).toBeHidden()
@@ -320,28 +325,32 @@ test('shows the interactive phone diagram above the title and stacked actions', 
 
   await checkCloudPreview(diagram)
   await cloud.press('Tab')
-  await expect(fresh).toBeFocused()
+  await expect(create).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(returning).toBeFocused()
   const header = page.locator('.app-header:visible')
   const headerTop = (await bounds(header)).top
   await returning.press('Space')
-  await expect(returning).toHaveAttribute('aria-pressed', 'true')
-  await expect(returning).toBeFocused()
+  await expect(
+    welcome.getByRole('heading', {
+      level: 2,
+      name: enLocale.first_run.open_existing_vault,
+    }),
+  ).toBeFocused()
+  await expect(returning).toBeHidden()
   await expect(create).toBeHidden()
   await checkWelcomePrinciples(welcome, enLocale.first_run)
   expect((await bounds(passwordless)).top).toBe(shared.top)
-  await expect(warning).toBeHidden()
+  await expect(hint).toBeHidden()
   await expect(welcome.getByTestId('login-join-keyring-btn')).toBeVisible()
   await expect(welcome.getByTestId('login-connect-storage-btn')).toBeVisible()
   expect((await bounds(header)).top).toBe(headerTop)
   expect((await bounds(cloud)).top).toBe(sync.top)
   expect((await bounds(title)).top).toBe(heading.top)
-  expect((await bounds(returning)).top).toBe(existingVault.top)
-  await fresh.press('Enter')
-  await expect(fresh).toBeFocused()
+  await back.press('Enter')
+  await expect(returning).toBeFocused()
   await expect(create).toBeVisible()
-  expect((await bounds(fresh)).top).toBe(newVault.top)
+  expect((await bounds(create)).top).toBe(primary.top)
   await cloud.focus()
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
@@ -351,9 +360,10 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(cloud).toBeFocused()
   await returning.press('Enter')
   await checkPasswordlessHeading(welcome, enLocale.first_run)
-  await expect(warning).toBeHidden()
-  await fresh.press('Enter')
-  await expect(warning).toBeVisible()
+  await expect(hint).toBeHidden()
+  await back.press('Enter')
+  await expect(returning).toBeFocused()
+  await expect(hint).toBeVisible()
   expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
     (await bounds(title)).bottom,
   )
