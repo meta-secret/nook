@@ -140,8 +140,55 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByRole('main')).not.toContainText(name)
     await expect(page.getByRole('main')).not.toContainText(storeId)
     const locked = page.getByTestId('setup-locked-device')
-    // The menu clears this browser in one click; only its offer is checked.
+    const diagram = locked.getByTestId('setup-unlock-diagram')
+    const copy = enLocale.first_run.guide
+    await expect(diagram.locator('.location-label')).toHaveText([
+      copy.my_device,
+      copy.my_cloud,
+      copy.another_device,
+    ])
+    await expect(
+      diagram.locator(
+        'button, a, [role="switch"], [tabindex], .location-label svg',
+      ),
+    ).toHaveCount(0)
+    await expect(locked.locator('header svg')).toHaveCount(0)
+    await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
     const lockedMenu = locked.getByTestId('keyring-more-options')
+    await lockedMenu.press('Tab')
+    await expect(unlock).toBeFocused()
+    await expect(unlock).toHaveCSS('outline-style', 'solid')
+    await expect(unlock).toHaveCSS('outline-offset', /^-\d+px$/)
+    await expect(unlock).toHaveCSS('box-shadow', 'none')
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      if (width < 640) await expect(lockedMenu).toHaveCount(0)
+      await expect(diagram).toBeInViewport()
+      await expect(unlock).toBeInViewport({ ratio: 1 })
+      const art = await diagram.boundingBox()
+      const action = await unlock.boundingBox()
+      if (!art || !action) throw new Error('Missing setup unlock controls')
+      expect(art.width).toBeCloseTo(action.width, 0)
+      expect(art.y + art.height).toBeLessThan(action.y)
+      if (width < 640) {
+        expect(action.y + action.height).toBeGreaterThan(844 * 0.8)
+      }
+      expect(
+        await diagram.evaluate(
+          (el) => el.getAnimations({ subtree: true }).length,
+        ),
+      ).toBe(0)
+      const [device, cloud, others] = await diagram
+        .locator('.location .symbol')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => getComputedStyle(node).color),
+        )
+      expect(others).toBeDefined()
+      expect(device).not.toBe(cloud)
+      expect(cloud).toBe(others)
+    }
+    await page.setViewportSize({ width: 1280, height: 844 })
+    // The menu clears this browser in one click; only its offer is checked.
     await lockedMenu.click()
     await expect(locked.getByTestId('delete-local-vault-confirm')).toBeVisible()
     await lockedMenu.click()
