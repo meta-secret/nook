@@ -2,14 +2,15 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
   import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
-  import { tick, type Snippet } from 'svelte'
+  import type { Snippet } from 'svelte'
+  import WelcomeActionSheet from './WelcomeActionSheet.svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import { GuidedSetupCatalog } from './login-unlock-state'
   import { focusAfterRender } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { ArrowRight, ChevronDown, Vault } from '@lucide/svelte'
+  import { ArrowRight, Vault } from '@lucide/svelte'
   import ReturningVaultRoutes from './ReturningVaultRoutes.svelte'
   import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
@@ -114,40 +115,24 @@
   }
 </script>
 
-{#snippet openExistingVault(closeOptions?: () => void)}
-  <div class="w-full">
-    <Button
-      variant="plain"
-      id="welcome-returning"
-      data-testid="welcome-returning"
-      class="group flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-start text-base font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-      aria-expanded={returning}
-      aria-controls="welcome-existing-routes"
-      disabled={intentLocked}
-      onclick={async (event) => {
-        if (intentLocked) return
-        const group = event.currentTarget.parentElement
-        closeOptions?.()
-        returning = !returning
-        await tick()
-        if (returning) group?.scrollIntoView?.({ block: 'nearest' })
-      }}
-    >
-      <Vault class="size-5 shrink-0" aria-hidden="true" />
-      <span>{vault.t(I18N_KEYS.FirstRunAlreadyHaveVault)}</span>
-      <ChevronDown class="ms-auto size-4 shrink-0 group-aria-expanded:rotate-180" aria-hidden="true" />
-    </Button>
-    <div id="welcome-existing-routes" hidden={!returning}>
-      {#if returning}
-        <ReturningVaultRoutes
-          {vault}
-          isBusy={intentLocked}
-          {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
-          onRecover={onConnectStorage}
-        />
-      {/if}
-    </div>
-  </div>
+{#snippet openExistingVault()}
+  <WelcomeActionSheet
+    {vault}
+    id="welcome-existing-routes"
+    launcher="welcome-returning"
+    title={vault.t(I18N_KEYS.FirstRunAlreadyHaveVault)}
+    bind:open={returning}
+    disabled={intentLocked}
+    initialFocus={onUseEnrollmentCode ? 'welcome-invite-route' : 'welcome-backup-route'}
+  >
+    {#snippet icon()}<Vault class="size-5 shrink-0" aria-hidden="true" />{/snippet}
+    <ReturningVaultRoutes
+      {vault}
+      isBusy={intentLocked}
+      {...onUseEnrollmentCode ? { onInvite: showInvite } : {}}
+      onRecover={onConnectStorage}
+    />
+  </WelcomeActionSheet>
 {/snippet}
 
 {#if joining && onUseEnrollmentCode}
@@ -171,7 +156,7 @@
             recoveryAppId={vault.deviceId}
             welcome
             {openExistingVault}
-            bind:returning
+            {returning}
             bind:choosingWordPin
             onBeforeProtectionAction={() => {
               returning = false

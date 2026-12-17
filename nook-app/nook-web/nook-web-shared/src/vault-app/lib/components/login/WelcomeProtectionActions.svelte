@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
-  import { onMount, untrack, type Snippet } from 'svelte'
-  import { focusAfterRender } from './focus-after-render'
+  import { ChevronRight, Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
+  import { untrack, type Snippet } from 'svelte'
+  import WelcomeActionSheet from './WelcomeActionSheet.svelte'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -11,7 +11,7 @@
     disabled,
     registrationIncomplete,
     openExistingVault,
-    returning = $bindable(false),
+    returning = false,
     onCreate,
     onExisting,
     onWordPin,
@@ -20,7 +20,7 @@
     vault: VaultState
     disabled: boolean
     registrationIncomplete: boolean
-    openExistingVault?: Snippet<[closeOptions?: () => void]>
+    openExistingVault?: Snippet
     returning?: boolean
     onCreate: () => void
     onExisting: () => void
@@ -29,12 +29,32 @@
   } = $props()
 
   let optionsOpen = $state(untrack(() => restoreWordPinFocus))
-  const row = 'h-auto min-h-12 w-full justify-start gap-3 whitespace-normal rounded-none px-3 text-start focus-visible:ring-inset focus-visible:ring-offset-0'
-
-  onMount(() => {
-    if (restoreWordPinFocus) void focusAfterRender('device-protection-word-pin-choice')
-  })
+  const row = 'h-auto min-h-14 w-full justify-start text-base gap-3 whitespace-normal rounded-none px-3 text-start focus-visible:ring-inset focus-visible:ring-offset-0'
 </script>
+
+{#snippet savedPasskey()}
+  <Button
+    variant="ghost"
+    class={row}
+    id="device-protection-use-existing-choice"
+    data-testid="device-protection-use-existing-choice"
+    aria-labelledby="existing-passkey-label"
+    aria-describedby="existing-passkey-hint"
+    {disabled}
+    onclick={() => {
+      optionsOpen = false
+      onExisting()
+    }}
+  >
+    <KeyRound aria-hidden="true" />
+    <span>
+      <span id="existing-passkey-label">{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</span>
+      <span id="existing-passkey-hint" class="block text-sm font-normal text-muted-foreground">
+        {vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
+      </span>
+    </span>
+  </Button>
+{/snippet}
 
 <form
   class="mx-auto grid w-full max-w-sm grid-cols-1 gap-1 max-sm:max-w-[26rem]"
@@ -62,75 +82,35 @@
     {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunCreateMyVault)}
   </Button>
   <div class="divide-y divide-border border border-border" data-testid="welcome-accordion">
-    {@render openExistingVault?.(() => { optionsOpen = false })}
-    <div>
-      <Button
-        variant="plain"
-        class="group flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2 text-start text-base font-medium hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-        data-testid="device-protection-options-toggle"
-        aria-expanded={optionsOpen}
-        aria-controls={registrationIncomplete ? 'other-setup-choices' : 'device-protection-options'}
-        {disabled}
-        onclick={() => {
-          returning = false
-          optionsOpen = !optionsOpen
-        }}
-      >
-        <SlidersHorizontal class="size-5 shrink-0" aria-hidden="true" />
-        <span>{vault.t(I18N_KEYS.FirstRunOtherSetupOptions)}</span>
-        <ChevronDown class="ms-auto size-4 shrink-0 group-aria-expanded:rotate-180" aria-hidden="true" />
-      </Button>
-      <div
-        id="device-protection-options"
-        data-testid="device-protection-options"
-        class="border-t border-border bg-muted/30"
-        hidden={!optionsOpen && !registrationIncomplete}
-      >
+    {@render openExistingVault?.()}
+    <WelcomeActionSheet
+      {vault}
+      id="device-protection-options"
+      launcher="device-protection-options-toggle"
+      title={vault.t(I18N_KEYS.FirstRunOtherSetupOptions)}
+      bind:open={optionsOpen}
+      {disabled}
+      initialFocus={restoreWordPinFocus ? 'device-protection-word-pin-choice' : 'device-protection-use-existing-choice'}
+    >
+      {#snippet icon()}<SlidersHorizontal class="size-5 shrink-0" aria-hidden="true" />{/snippet}
+      <div class="divide-y divide-border border-t border-border">
+        {@render savedPasskey()}
         <Button
           variant="ghost"
           class={row}
-          id="device-protection-use-existing-choice"
-          data-testid="device-protection-use-existing-choice"
-          aria-labelledby="existing-passkey-label"
-          aria-describedby="existing-passkey-hint"
+          id="device-protection-word-pin-choice"
+          data-testid="device-protection-word-pin-choice"
           {disabled}
-          onclick={() => {
-            // Keep the focus target visible when the gate clears the retry status.
-            optionsOpen = true
-            onExisting()
-          }}
+          onclick={onWordPin}
         >
-          <KeyRound aria-hidden="true" />
-          <span>
-            <span id="existing-passkey-label">{vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}</span>
-            <span id="existing-passkey-hint" class="block text-sm font-normal text-muted-foreground">
-              {vault.t(I18N_KEYS.FirstRunExistingPasskeyHint)}
-            </span>
-          </span>
+          <TextCursorInput class="text-muted-foreground" aria-hidden="true" />
+          {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+          <ChevronRight class="ms-auto text-muted-foreground" aria-hidden="true" />
         </Button>
-        <div id="other-setup-choices" class="border-t border-border" hidden={!optionsOpen}>
-          <Button
-            variant="ghost"
-            class={row}
-            id="device-protection-word-pin-choice"
-            data-testid="device-protection-word-pin-choice"
-            {disabled}
-            onclick={onWordPin}
-          >
-            <TextCursorInput class="text-muted-foreground" aria-hidden="true" />
-            {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
-            <ChevronRight class="ms-auto text-muted-foreground" aria-hidden="true" />
-          </Button>
-        </div>
       </div>
-    </div>
+    </WelcomeActionSheet>
   </div>
+  {#if registrationIncomplete && !optionsOpen && !returning}
+    {@render savedPasskey()}
+  {/if}
 </form>
-
-<style>
-  @media (width < 40rem) {
-    form :global(button) {
-      font-size: 1rem;
-    }
-  }
-</style>
