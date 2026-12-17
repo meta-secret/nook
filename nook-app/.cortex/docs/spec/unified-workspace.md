@@ -270,22 +270,32 @@ its own enrollment form and can cancel back to its passkey choices.
   vault page.
 - When another device asks to join the keyring, a banner above the list
   names it with Approve, a link to Devices, and a refresh.
-- A search field, type chips, the item count, and Add sit above a two-pane
-  list: items on the left, the selected item's detail sheet on the right. On
-  phones the sheet opens under its row. Selecting another item seals the
-  previous one again.
+- A search field, type chips, the item count and Add sit above the list.
+  Follow the [adaptive UI rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#adaptive-layout)
+  within the space left for the vault.
+  - In compact layouts, selecting an item replaces the list with its
+    details. Move focus into the detail view. **Back** restores the search,
+    filters and list position. Return focus to the originating row when
+    available.
+  - At medium widths, let the toolbar reflow. Keep the compact interaction
+    until both panes fit. In expanded layouts, show the list on the left
+    and the selected item's details on the right.
+  - Resizing keeps the same selection, edit draft and focus. Changing the
+    layout never reveals a secret. Selecting another item seals the previous
+    one again.
 - The detail sheet shows each field as a slot. Secret slots stay sealed
   (hatched, masked) until Reveal; revealed passwords and API keys show a
   strength estimate computed by nook-core from length and character mix.
 
 ## Keyring management
 
-- The rail runs down the left (a bottom bar on phones): the keyring on top
-  (it opens the hub), then **Overview**, then the keyring's parts (**Vaults**,
-  **Sync**, **Devices**), then **Security** (**Keys**),
-  then **Settings**. Sync shows a dot while the keyring is kept only here;
-  Devices shows the pending join count or a dot when a second device is the
-  next step.
+- The keyring rail uses the same [destinations](#pages-and-routes) at
+  every width. The keyring opens the hub. Keep **Overview**, **Vaults**,
+  **Sync**, **Devices**, **Keys** and **Settings** in that order.
+  Use a left rail when it fits. Compact navigation keeps every destination
+  reachable above the bottom safe area. Preserve the current page on resize.
+- Sync shows a dot while the keyring is kept only here. Devices shows the
+  pending join count or a dot when a second device is the next step.
 - **Overview** reads the keyring as one system. A header carries the
   keyring (monogram, name, fingerprint) and its protection ladder, *Only in
   this browser → Copy kept → On several devices*, from nook-core's keyring
