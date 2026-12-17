@@ -116,10 +116,10 @@ test.describe('vault connect flow', () => {
       returning.getByRole('button', {
         name: enLocale.first_run.path_add_device,
       }),
-    ).toHaveAccessibleDescription('')
+    ).toHaveAccessibleDescription(enLocale.first_run.invitation_hint)
     await expect(
       returning.getByRole('button', { name: enLocale.first_run.path_recover }),
-    ).toHaveAccessibleDescription('')
+    ).toHaveAccessibleDescription(enLocale.first_run.backup_hint)
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
     await expect(page.getByTestId('receiver-steps')).toHaveCount(0)
     await expect(page.getByTestId('receiver-save-offline')).toHaveCount(0)

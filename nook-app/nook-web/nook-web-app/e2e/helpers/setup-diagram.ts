@@ -121,11 +121,67 @@ export async function checkPasswordlessHeading(
   ).toBeGreaterThanOrEqual(bottom)
 }
 
+export async function checkWelcomeTiles(
+  welcome: Locator,
+  copy: typeof enLocale.first_run,
+) {
+  const divider = welcome.getByTestId('welcome-divider')
+  await expect(divider).toHaveText(copy.or)
+  const fades = await divider.evaluate((el) =>
+    ['::before', '::after'].map((pseudo) => {
+      const style = getComputedStyle(el, pseudo)
+      return (
+        style.height === '1px' && style.backgroundImage.includes('gradient')
+      )
+    }),
+  )
+  expect(fades).toEqual([true, true])
+  const tiles = welcome.getByTestId('welcome-tiles')
+  await expect(tiles).toHaveCSS('border-width', '0px')
+  const tile = async (name: string) => {
+    const button = tiles.getByRole('button', { name, exact: true })
+    await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
+    await expect(button).toHaveCSS('border-width', '0px')
+    await expect(button.locator('svg')).toHaveCount(1)
+    await expect(button.getByText(name, { exact: true })).toBeVisible()
+    const box = (locator: Locator) =>
+      locator.evaluate((el) => {
+        const { top, left, bottom, right } = el.getBoundingClientRect()
+        return { top, left, bottom, right }
+      })
+    const rect = await box(button)
+    const icon = await box(button.locator('svg'))
+    const label = await button
+      .getByText(name, { exact: true })
+      .evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const { top, left, bottom, right } = range.getBoundingClientRect()
+        return { top, left, bottom, right }
+      })
+    expect((icon.right + icon.left) / 2).toBeCloseTo(
+      (rect.left + rect.right) / 2,
+      0,
+    )
+    expect(label.top).toBeGreaterThanOrEqual(icon.bottom)
+    expect(label.left).toBeGreaterThanOrEqual(rect.left)
+    expect(label.right).toBeLessThanOrEqual(rect.right)
+    expect(label.bottom).toBeLessThanOrEqual(rect.bottom)
+    return rect
+  }
+  const first = await tile(copy.open_vault)
+  const second = await tile(copy.more_setup_options)
+  expect(first.top).toBe(second.top)
+  expect(first.bottom).toBe(second.bottom)
+  expect(second.left - first.right).toBe(12)
+}
+
 export async function checkRussianDiagram(diagram: Locator) {
   const welcome = diagram.page().getByTestId('first-vault-start')
   await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   await checkWelcomePrinciples(welcome, ruLocale.first_run)
+  await checkWelcomeTiles(welcome, ruLocale.first_run)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)
