@@ -44,9 +44,15 @@ test.each([enLocale, ruLocale])(
       vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
       return DeviceProtectionActionOutcome.Ready
     })
+    expect(
+      view.getByRole('heading', {
+        level: 2,
+        name: locale.first_run.passwordless_setup,
+      }),
+    ).toBeTruthy()
     const register = view.getByRole('button', {
-      name: locale.first_run.create_passkey,
-      description: locale.first_run.first_device_path,
+      name: locale.first_run.continue_with_passkey,
+      description: locale.first_run.passkey_explanation,
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const form = within(view.getByTestId('device-protection-enrollment-form'))
@@ -254,6 +260,16 @@ test('passkey settings and other routes alternate without losing the draft or en
   expect(options.getAttribute('aria-controls')).toBe(panel.id)
   await fireEvent.click(options)
   expect(panel.hidden).toBe(false)
+  const settings = within(panel).getByRole('button', {
+    name: enLocale.first_run.passkey_settings,
+  })
+  expect(within(panel).getAllByRole('button')).toEqual([
+    view.getByTestId('device-protection-use-existing-choice'),
+    settings,
+  ])
+  expect(settings.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.click(settings)
+  expect(settings.getAttribute('aria-expanded')).toBe('true')
   expect(more.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.input(view.getByTestId('device-protection-label-input'), {
     target: { value: 'Travel laptop' },
@@ -263,7 +279,12 @@ test('passkey settings and other routes alternate without losing the draft or en
   expect(panel.hidden).toBe(true)
   expect(more.getAttribute('aria-expanded')).toBe('true')
   const routes = within(view.getByTestId('device-protection-enrollment-form'))
-  expect(routes.getAllByRole('button')).toHaveLength(6)
+  expect(routes.getAllByRole('button')).toHaveLength(5)
+  expect(
+    routes.queryByRole('button', {
+      name: enLocale.first_run.passkey_settings,
+    }),
+  ).toBeFalsy()
   expect(
     routes.getByRole('button', {
       name: enLocale.device_protection.word_pin_choice,
@@ -271,6 +292,7 @@ test('passkey settings and other routes alternate without losing the draft or en
   ).toBeTruthy()
   await fireEvent.click(options)
   expect(more.getAttribute('aria-expanded')).toBe('false')
+  expect(settings.getAttribute('aria-expanded')).toBe('true')
   expect(
     view.getByDisplayValue('Travel laptop').closest('[hidden]'),
   ).toBeFalsy()
@@ -327,7 +349,7 @@ test('an interrupted existing passkey request never starts registration', async 
     )
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const { view, onCreate } = welcome(enLocale)
-  await fireEvent.click(view.getByTestId('welcome-more-options'))
+  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
   const existing = view.getByTestId('device-protection-use-existing-choice')
   expect(use).not.toHaveBeenCalled()
   await fireEvent.click(existing)
@@ -391,7 +413,9 @@ test.each([enLocale, ruLocale])(
       }),
     ).toBe(document.activeElement)
     expect(
-      view.queryAllByRole('button', { name: locale.first_run.create_passkey }),
+      view.queryAllByRole('button', {
+        name: locale.first_run.continue_with_passkey,
+      }),
     ).toHaveLength(0)
     expect(view.queryAllByTestId('setup-guide')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
