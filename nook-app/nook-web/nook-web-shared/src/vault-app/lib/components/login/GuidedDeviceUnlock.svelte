@@ -5,11 +5,10 @@
   import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
   import { onMount, tick } from 'svelte'
-  import { RefreshCw } from '@lucide/svelte'
+  import { Fingerprint, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import VaultPictogram from './VaultPictogram.svelte'
-  import { PictogramKind } from './pictogram-kind'
+  import DeviceLocations from './DeviceLocations.svelte'
   import './device-setup-layout.css'
 
   const header = WelcomeHeader.current()
@@ -81,20 +80,23 @@
   {#if !header?.compact}
     <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
   {/if}
+  <figure
+    data-testid="setup-unlock-diagram"
+    aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
+  >
+    <DeviceLocations {vault} welcome staticDevices />
+  </figure>
   <header>
-    <VaultPictogram kind={PictogramKind.Device} />
-    <div>
-      <h1 id="setup-locked-heading">
-        {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
-      </h1>
-      {#if !discovering && !onRetry && !vault.deviceProtectionReady}
-        <p id="setup-unlock-method">
-          {vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-            ? I18N_KEYS.DeviceProtectionWordPinTitle
-            : I18N_KEYS.FirstRunUnlockDevicePasskey)}
-        </p>
-      {/if}
-    </div>
+    <h1 id="setup-locked-heading">
+      {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
+    </h1>
+    {#if !discovering && !onRetry && !vault.deviceProtectionReady}
+      <p id="setup-unlock-method">
+        {vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+          ? I18N_KEYS.DeviceProtectionWordPinTitle
+          : I18N_KEYS.FirstRunUnlockDevicePasskey)}
+      </p>
+    {/if}
   </header>
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
@@ -129,7 +131,10 @@
         {#if busy}<RefreshCw
             class="size-4 animate-spin motion-reduce:animate-none"
             aria-hidden="true"
-          />{/if}
+          />
+        {:else if vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey}
+          <Fingerprint size={21} aria-hidden="true" />
+        {/if}
         {vault.t(busy ? I18N_KEYS.LoginUnlocking : I18N_KEYS.LoginUnlockBtn)}
       </Button>
       {#if attempted && !busy && vault.errorMsg}
@@ -143,20 +148,31 @@
 
 <style>
   .locked {
-    container: unlock / inline-size;
+    display: flex;
+    flex-direction: column;
     overflow-wrap: anywhere;
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
-    padding-block: clamp(1.5rem, 5vw, 3.5rem) 0.5rem;
+    padding-bottom: 1.5rem;
+  }
+  figure {
+    margin-bottom: clamp(2rem, 7vh, 4rem);
+    --setup-signal: var(--setup-dim);
+    --column: 1;
+  }
+  figure :global(.source .symbol),
+  figure :global(.source .location-label) {
+    color: var(--success);
+  }
+  figure :global(.cloud .symbol),
+  figure :global(.destination .symbol) {
+    color: var(--setup-dim);
+  }
+  figure :global(.connector) {
+    opacity: 0.35;
   }
   header {
-    display: flex;
-    align-items: center;
-    gap: clamp(1rem, 3vw, 1.5rem);
-  }
-  header :global(svg) {
-    flex: none;
-    color: var(--success);
+    margin-top: auto;
   }
   h1 {
     color: var(--setup-ink);
@@ -175,10 +191,7 @@
   @media (width < 40rem) {
     .locked {
       width: min(100%, 26rem);
-      padding-block: 1.5rem;
-    }
-    header {
-      margin-top: auto;
+      --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     }
   }
   .controls {
@@ -203,10 +216,12 @@
     color: var(--destructive);
     overflow-wrap: anywhere;
   }
-  @container unlock (width >= 32rem) {
-    .controls > :global(button) {
-      width: fit-content;
-      min-width: 8rem;
-    }
+  .locked .controls > :global(button.device-setup-primary:hover) {
+    outline: none;
+    background: color-mix(in srgb, var(--primary) 92%, var(--background));
+  }
+  .locked .controls > :global(button.device-setup-primary:focus-visible) {
+    outline: 2px solid currentColor;
+    outline-offset: -5px;
   }
 </style>
