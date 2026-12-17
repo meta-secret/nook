@@ -93,6 +93,9 @@ test('skipping the extension goes to storage, and Back returns to the extension 
   await fireEvent.click(view.getByTestId('setup-local-back'))
   expect(vault.firstRunExtension).toBe(FirstRunExtensionStage.Offered)
   expect(view.getByTestId('first-run-extension-step')).toBeTruthy()
+  expect(document.activeElement).toBe(
+    view.getByTestId('setup-extension-continue'),
+  )
   expect(vault.firstRun).toBe(FirstRunStage.Storage)
 })
 

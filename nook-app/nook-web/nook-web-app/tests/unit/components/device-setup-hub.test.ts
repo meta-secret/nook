@@ -483,13 +483,6 @@ test('Back reviews the saved vault and renames only its original store after an 
   await fireEvent.input(view.getByRole('textbox'), {
     target: { value: 'Edited name' },
   })
-  await back()
-  expect(view.getByTestId('setup-local-review-title').textContent).toBe(
-    en.first_run.protection_ready,
-  )
-  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
-  await next()
-  expect(view.getByDisplayValue('Edited name')).toBeTruthy()
   await next()
   expect(view.getByDisplayValue('Edited name')).toBeTruthy()
   expect(vault.errorMsg).toBe('Rename failed')
@@ -500,6 +493,13 @@ test('Back reviews the saved vault and renames only its original store after an 
     { storeId: 'store_local', label: 'Edited name' },
   ])
   expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
+  await back()
+  expect(view.getByRole('textbox')).toBeTruthy()
+  await back()
+  expect(window.location.pathname).toBe('/identities')
+  expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
+  expect(view.queryByTestId('device-protection-setup-btn')).toBeFalsy()
+  expect(rename).toHaveBeenCalledTimes(2)
 })
 
 test('a synced picker without a current mount can return to the active vault', async () => {

@@ -28,6 +28,7 @@ import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
 import {
   FirstRunExtensionStage,
   FirstRunStage,
+  WorkspaceSection,
 } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'
@@ -100,11 +101,16 @@ describe('vault access gate', () => {
       expect(view.getByDisplayValue('citadel')).toBeTruthy()
       expectCurrent('source')
       await fireEvent.click(view.getByTestId('setup-local-back'))
+      expect(document.activeElement).toBe(view.getByTestId('setup-open-vault'))
       expectCurrent('cloud')
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
       expect(vault.firstRun).toBe(FirstRunStage.Discover)
       expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
       expectCurrent('cloud')
+      await fireEvent.click(view.getByTestId('setup-back-to-ready'))
+      expect(vault.firstRun).toBe(FirstRunStage.Storage)
+      expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
+      expect(document.activeElement).toBe(view.getByTestId('setup-start-cloud'))
       expect(create).not.toHaveBeenCalled()
     },
   )
@@ -138,6 +144,29 @@ describe('vault access gate', () => {
     await local()
     expect(view.getByDisplayValue(expected)).toBeTruthy()
   })
+
+  test.each(['session', 'workspace', 'route', 'lock'] as const)(
+    'drops protected welcome after a %s change',
+    async (change) => {
+      const vault = VaultStateTestFixture.create()
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
+      vault.isInitializing = false
+      vault.workspaceSection = WorkspaceSection.Setup
+      vault.firstRun = FirstRunStage.Storage
+      const view = gate(vault, true)
+      await fireEvent.click(view.getByTestId('setup-local-back'))
+      expect(vault.firstRun).toBe(FirstRunStage.Welcome)
+      if (change === 'session') vault.sessionEpoch += 1
+      if (change === 'route') await view.rerender({ setupRoute: true })
+      if (change === 'workspace')
+        vault.workspaceSection = WorkspaceSection.Keyrings
+      if (change === 'lock')
+        vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+      await tick()
+      expect(vault.firstRun).toBe(FirstRunStage.Off)
+      expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
+    },
+  )
 
   test('keeps the first vault form while an unlocked manager is still saving it', () => {
     const vault = VaultStateTestFixture.create()
