@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SetupDiagramTarget } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
   import { Check } from '@lucide/svelte'
@@ -13,6 +14,7 @@
     vault,
     connected = false,
     labels,
+    target,
     step,
     complete = false,
     localReady = false,
@@ -27,6 +29,7 @@
     vault: VaultState
     connected?: SetupCloudBrand | false
     labels: readonly string[]
+    target: SetupDiagramTarget
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
     localReady?: boolean
@@ -41,21 +44,18 @@
   const header = WelcomeHeader.current()
   const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
-  const axis = $derived(receiving ? (step === 4 ? 1 : 3) : step)
 </script>
 
 <div
   class="guide setup-page device-setup-layout"
   {@attach header?.attach}
   class:receiving
-  class:complete
-  class:local-ready={localReady}
-  data-at={axis}
-  style:--column={axis}
+  data-target={target}
   data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
 >
   {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
   <DeviceSetupArchitecture
+    {target}
     {connected}
     {vault}
     {receiving}
@@ -136,10 +136,7 @@
   .setup-panel {
     margin-top: 0;
   }
-  /* Step captions belong to the diagram: keep them tight under it. */
-  /* Progress lives on the architecture labels: "my device", "my cloud"
-     stay visible while the current place is underlined and passed ones
-     are checked. The step list remains for assistive technology. */
+  /* Keep stage progress accessible independently of the diagram target. */
   .steps {
     position: absolute;
     width: 1px;
@@ -147,25 +144,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .guide :global(.location-label) {
-    padding-bottom: 0.3rem;
-    border-bottom: 2px solid transparent;
-  }
-  .guide:not(.complete)[data-at='1'] :global(.source .location-label),
-  .guide:not(.complete):not(.receiving)[data-at='2']
-    :global(.cloud .location-label),
-  .guide:not(.complete)[data-at='3'] :global(.location:last-child .location-label) {
-    color: var(--setup-ink);
-    font-weight: 600;
-    border-bottom-color: var(--setup-emphasis, #fc6701);
-  }
-  .guide.complete :global(.location-label)::before,
-  .guide.local-ready :global(.source .location-label)::before,
-  .guide:is([data-at='2'], [data-at='3']) :global(.source .location-label)::before,
-  .guide:not(.receiving)[data-at='3'] :global(.cloud .location-label)::before {
-    content: '✓ ';
-    color: var(--setup-ink);
   }
   .step-navigation,
   .setup-panel h2,
@@ -354,17 +332,11 @@
     margin-block: var(--setup-row-gap) 0;
     padding: 20px 0 8px;
   }
-  .guide:not(.receiving):has(.steps li:first-child[aria-current]) .actions {
+  .guide[data-target='device'] .actions {
     --anchor: var(--source-axis);
   }
-  .guide:not(.receiving):has(.steps li:last-child[aria-current]) .actions {
+  .guide[data-target='others'] .actions {
     --anchor: calc(100% - var(--destination-inset));
-  }
-  .receiving .actions {
-    --anchor: calc(var(--receiver-device) / 2);
-  }
-  .receiving:has(.steps li:last-child[aria-current]) .actions {
-    --anchor: calc(100% - var(--receiver-cloud) / 2);
   }
   .actions > :global(:only-child) {
     width: 100%;

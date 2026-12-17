@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SetupDiagramTarget } from './setup-detail'
   import { Button } from '$lib/components/ui/button'
   import { untrack, type Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -53,6 +54,9 @@
   )
   const position = $derived(localSetupPosition(step))
   const ready = $derived(step === LocalSetupStep.Ready)
+  const choosingSync = $derived(
+    !review && (step === LocalSetupStep.Storage || step === LocalSetupStep.StorageAfterExtension),
+  )
   const visible = $derived(review || position.current)
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
@@ -117,7 +121,12 @@
   />
 {/snippet}
 
-<DeviceSetupGuide {vault} step={1} localReady={ready}>
+<DeviceSetupGuide
+  {vault}
+  step={1}
+  localReady={ready}
+  target={choosingSync ? SetupDiagramTarget.Cloud : SetupDiagramTarget.Device}
+>
   <LocalSetupProgress
     {vault}
     navigation={backControl}

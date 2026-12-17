@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SetupDiagramTarget } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -9,6 +10,7 @@
     vault,
     connected = false,
     step,
+    target,
     localReady = false,
     selectedCloud,
     deviceCount = 0,
@@ -22,6 +24,7 @@
     vault: VaultState
     connected?: SetupCloudBrand | false
     step: 1 | 2 | 3
+    target?: SetupDiagramTarget
     localReady?: boolean
     selectedCloud?: string
     deviceCount?: number
@@ -33,6 +36,13 @@
     children?: Snippet
   } = $props()
 
+  const stageTarget = $derived.by(() => {
+    switch (step) {
+      case 1: return SetupDiagramTarget.Device
+      case 2: return SetupDiagramTarget.Cloud
+      case 3: return SetupDiagramTarget.Others
+    }
+  })
   const joinedLabel = $derived.by(() => {
     const device = joinedDeviceName?.trim()
     if (!device) return vault.t(I18N_KEYS.FirstRunGuideDeviceJoined)
@@ -71,6 +81,7 @@
 </script>
 
 <SetupWorkspace
+  target={target ?? stageTarget}
   {connected}
   {...navigation ? { navigation } : {}}
   {vault}

@@ -1,5 +1,6 @@
 <!-- First visit to Nook on this browser, including setup opened from the extension. -->
 <script lang="ts">
+  import { SetupDiagramTarget } from './setup-detail'
   import { Button } from '$lib/components/ui/button'
   import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
   import type { Snippet } from 'svelte'
@@ -144,7 +145,12 @@
   />
 {:else}
   <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
-    <DeviceSetupArchitecture welcome {vault} {...utilities && !header?.compact ? { utilities } : {}} />
+    <DeviceSetupArchitecture
+      welcome
+      {vault}
+      target={returning ? SetupDiagramTarget.Others : SetupDiagramTarget.Device}
+      {...utilities && !header?.compact ? { utilities } : {}}
+    />
     <div class="intent" data-testid="setup-actions">
       {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
         <div {@attach showProtection}>

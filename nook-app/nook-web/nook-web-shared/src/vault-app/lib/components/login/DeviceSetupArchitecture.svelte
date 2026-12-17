@@ -13,7 +13,7 @@
   } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { SetupDetail } from './setup-detail'
+  import { SetupDetail, type SetupDiagramTarget } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import DeviceLocations from './DeviceLocations.svelte'
   import './device-setup-layout.css'
@@ -21,6 +21,7 @@
   let {
     utilities,
     stageTitle,
+    target,
     vault,
     welcome = false,
     receiving = false,
@@ -29,6 +30,7 @@
   }: {
     utilities?: Snippet
     stageTitle?: string
+    target: SetupDiagramTarget
     vault: VaultState
     welcome?: boolean
     receiving?: boolean
@@ -179,6 +181,7 @@
     data-testid={welcome ? 'welcome-diagram' : 'setup-diagram'}
   >
     <DeviceLocations
+      {target}
       staticDevices={phone.current}
       {welcome}
       {vault}

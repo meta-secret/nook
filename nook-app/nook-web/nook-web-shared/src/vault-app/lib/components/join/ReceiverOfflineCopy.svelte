@@ -340,6 +340,7 @@
     {stage}
     {fromInvite}
     joinStep={ReceiverJoinStep.Sync}
+    syncing={transfer && transfer.phase === ReceiverTransferPhase.Sync}
     pending={receiving || working}
     navigation={backControl}
   >
