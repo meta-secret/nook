@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
+import { checkCloudPreview, checkStaticDevices } from './helpers/setup-diagram'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
 import {
   beginAddSyncProvider,
@@ -8,6 +9,7 @@ import {
   authorizeDeviceProtection,
   createLocalVaultOnLogin,
   openFirstRunProtection,
+  createFirstRunKey,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectAppLogMilestones,
   flushNookLogPersistQueue,
@@ -139,6 +141,17 @@ test.describe('vault connect flow', () => {
     expect(last.height).toBeGreaterThanOrEqual(48)
     expect(last.top).toBeGreaterThan(first.bottom)
     expect(first.width).toBeCloseTo(last.width, 0)
+    await expect(
+      guide.getByRole('button', { name: enLocale.first_run.how_it_works }),
+    ).toHaveCount(0)
+    await expect(
+      guide.getByText(enLocale.first_run.guide.faq_intro),
+    ).toHaveCount(0)
+    await checkStaticDevices(diagram, enLocale.first_run.guide)
+    await checkCloudPreview(diagram)
+    await expect(progress).toHaveText(enLocale.first_run.guide.choose_storage, {
+      useInnerText: true,
+    })
     await local.click()
     await page.setViewportSize({ width: 320, height: 480 })
     const name = page.getByTestId('login-vault-name-input')
@@ -147,6 +160,30 @@ test.describe('vault connect flow', () => {
     await submit.scrollIntoViewIfNeeded()
     await expect(submit).toBeInViewport({ ratio: 1 })
     await expect(name).toHaveValue('Travel')
+  })
+
+  test('narrowing setup closes device details and keeps the active sync decision', async ({
+    page,
+  }) => {
+    await page.goto('/app/')
+    await createFirstRunKey(page)
+    const guide = page.getByTestId('setup-guide')
+    const diagram = guide.getByTestId('setup-diagram')
+    const labels = enLocale.first_run.guide
+    const device = diagram.getByRole('button', { name: labels.my_device })
+    const close = diagram.getByRole('button', { name: labels.detail_close })
+    const cloud = diagram.getByRole('switch', { name: labels.detail_cloud })
+    await device.press('Enter')
+    await expect(close).toBeVisible()
+    await close.focus()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(cloud).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await expect(device).toHaveCount(0)
+    await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(device).toHaveAttribute('aria-expanded', 'false')
+    await expect(cloud).toBeFocused()
   })
 
   test('compact join and backup setup keep navigation and return focus to the selected route', async ({
@@ -160,8 +197,27 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await expectCompactSetup(page)
     const guide = page.getByTestId('receiver-setup-guide')
-    await expect(guide.getByTestId('setup-diagram')).toBeVisible()
-    await expect(guide.getByTestId('receiver-steps')).toBeVisible()
+    const diagram = guide.getByTestId('setup-diagram')
+    const figure = guide.getByRole('figure')
+    const help = figure.getByRole('button', {
+      name: enLocale.first_run.how_it_works,
+    })
+    const explanation = figure.getByText(enLocale.first_run.guide.faq_intro)
+    const current = guide
+      .getByTestId('receiver-steps')
+      .locator('[aria-current="step"]')
+    await expect(current).toBeVisible()
+    const step = await current.innerText()
+    await checkStaticDevices(diagram, enLocale.first_run.guide, ['source'])
+    await expect(diagram.getByRole('switch')).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await help.press('Enter')
+    await expect(explanation).toBeVisible()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(figure.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(help).toHaveCount(0)
+    await expect(explanation).toHaveCount(0)
+    await expect(current).toHaveText(step, { useInnerText: true })
     await page.getByTestId('join-back').click()
     await expect(invite).toBeFocused()
     const backup = page.getByTestId('login-connect-storage-btn')
