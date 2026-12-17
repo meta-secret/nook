@@ -41,34 +41,56 @@ export async function checkCloudPreview(diagram: Locator) {
 
 export async function checkWelcomePrinciples(
   welcome: Locator,
-  guide: typeof enLocale.first_run.guide,
+  copy: typeof enLocale.first_run,
 ) {
   const caption = welcome.getByTestId('welcome-principles')
+  const headings = caption.getByRole('heading', { level: 2 })
+  const descriptions = caption.locator('p')
+  const icons = caption.locator('svg[aria-hidden="true"]')
   await expect(caption).toBeVisible()
-  await expect(caption.locator('p')).toHaveText([
-    guide.faq_intro,
-    guide.faq_encryption,
+  await expect(headings).toHaveText([
+    copy.passwordless_login,
+    copy.device_keys_title,
+    copy.encrypted_sync_title,
   ])
-  for (const text of [guide.hosted_sync, guide.nook_sync]) {
+  await expect(descriptions).toHaveText([
+    copy.passwordless_description,
+    copy.device_keys_description,
+    copy.guide.faq_encryption,
+  ])
+  await expect(icons).toHaveCount(3)
+  await expect(
+    caption
+      .getByTestId('welcome-passwordless')
+      .locator('#passwordless-login-hint'),
+  ).toHaveText(copy.passwordless_description)
+  await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
+  await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
+  for (const text of [copy.guide.hosted_sync, copy.guide.nook_sync]) {
     await expect(welcome.getByText(text, { exact: true })).toHaveCount(0)
   }
-  const icons = caption.locator('span[aria-hidden="true"] svg')
-  await expect(icons).toHaveCount(2)
-  const row = async (index: number) => {
-    const icon = icons.nth(index)
-    await expect(icon).toBeVisible()
-    const right = await icon.evaluate((el) => el.getBoundingClientRect().right)
-    const text = await caption.locator('p').nth(index).evaluate((el) => {
-      const { left, top, bottom } = el.getBoundingClientRect()
-      return { left, top, bottom }
+  const box = async (item: Locator) => {
+    await expect(item).toBeVisible()
+    return item.evaluate((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect()
+      return { left, right, top, bottom }
     })
-    expect(right).toBeLessThan(text.left)
-    return text
   }
-  const first = await row(0)
-  const second = await row(1)
-  expect(first.left).toBe(second.left)
-  expect(first.bottom).toBeLessThan(second.top)
+  const firstIcon = await box(icons.first())
+  const firstHeading = await box(headings.first())
+  let bottom = firstHeading.top
+  for (const index of [0, 1, 2]) {
+    const icon = await box(icons.nth(index))
+    const heading = await box(headings.nth(index))
+    const description = await box(descriptions.nth(index))
+    expect(icon.left).toBeCloseTo(firstIcon.left, 0)
+    expect(icon.right).toBeLessThan(heading.left)
+    expect(heading.left).toBe(firstHeading.left)
+    expect(description.left).toBe(heading.left)
+    expect(heading.top).toBeGreaterThanOrEqual(bottom)
+    expect(description.top).toBeGreaterThanOrEqual(heading.bottom)
+    bottom = description.bottom
+  }
 }
 
 export async function checkPasswordlessHeading(
@@ -88,17 +110,22 @@ export async function checkPasswordlessHeading(
   await expect(lead).toBeVisible()
   const end = await guide.evaluate((el) => el.getBoundingClientRect().bottom)
   const selector = welcome.getByTestId('welcome-new')
-  expect(await selector.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(end)
-  const bottom = await heading.evaluate((el) => el.getBoundingClientRect().bottom)
-  expect(await lead.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom)
+  expect(
+    await selector.evaluate((el) => el.getBoundingClientRect().top),
+  ).toBeGreaterThanOrEqual(end)
+  const bottom = await heading.evaluate(
+    (el) => el.getBoundingClientRect().bottom,
+  )
+  expect(
+    await lead.evaluate((el) => el.getBoundingClientRect().top),
+  ).toBeGreaterThanOrEqual(bottom)
 }
 
 export async function checkRussianDiagram(diagram: Locator) {
   const welcome = diagram.page().getByTestId('first-vault-start')
   await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
-  await checkWelcomePrinciples(diagram, ruLocale.first_run.guide)
-  await checkPasswordlessHeading(welcome, ruLocale.first_run)
+  await checkWelcomePrinciples(welcome, ruLocale.first_run)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

@@ -230,8 +230,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     page.locator('.app-header:visible').getByTestId('nook-logo'),
   ).toBeVisible()
   await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
-  await checkWelcomePrinciples(welcome, guide)
-  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  await checkWelcomePrinciples(welcome, enLocale.first_run)
+  await expect(create).toHaveAccessibleDescription(
+    [
+      enLocale.first_run.passwordless_description,
+      enLocale.first_run.device_key_loss,
+    ].join(' '),
+  )
   await expect(help).toHaveCount(0)
   await expect(explanation).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
@@ -257,7 +262,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     bounds(returning),
   ])
   const art = await bounds(diagram)
-  const gap = source.top - (await bounds(page.locator('.app-header:visible'))).bottom
+  const gap =
+    source.top - (await bounds(page.locator('.app-header:visible'))).bottom
   expect(gap).toBeGreaterThanOrEqual(24)
   expect(gap).toBeLessThanOrEqual(32)
   const actions = welcome.getByTestId('setup-actions')
@@ -267,7 +273,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   const series = await bounds(others.getByRole('img'))
   expect(series.right - series.left).toBeGreaterThan(110)
   expect(series.right).toBeCloseTo(art.right, 0)
-  for (const box of [art, heading, captionBox, primary, options]) {
+  for (const box of [art, captionBox, primary, options]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
   expect(source.right).toBeLessThanOrEqual(sync.left)
@@ -279,8 +285,9 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   expect(heading.bottom).toBeLessThanOrEqual(captionBox.top)
   const passwordless = welcome.getByTestId('welcome-passwordless')
   const shared = await bounds(passwordless)
-  expect(captionBox.bottom).toBeLessThanOrEqual(shared.top)
-  expect(shared.bottom).toBeLessThan(newVault.top)
+  expect(heading.left).toBeCloseTo(captionBox.left, 0)
+  await expect(title).toHaveCSS('text-align', /^(left|start)$/)
+  expect(captionBox.bottom).toBeLessThan(newVault.top)
   const warning = welcome.getByText(enLocale.first_run.device_key_loss)
   await expect(warning).toBeVisible()
   expect(newVault.top).toBe(existingVault.top)
@@ -322,7 +329,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(returning).toHaveAttribute('aria-pressed', 'true')
   await expect(returning).toBeFocused()
   await expect(create).toBeHidden()
-  await checkPasswordlessHeading(welcome, enLocale.first_run)
+  await checkWelcomePrinciples(welcome, enLocale.first_run)
   expect((await bounds(passwordless)).top).toBe(shared.top)
   await expect(warning).toBeHidden()
   await expect(welcome.getByTestId('login-join-keyring-btn')).toBeVisible()
