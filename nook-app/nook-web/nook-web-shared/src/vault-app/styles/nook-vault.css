@@ -115,6 +115,11 @@
       padding-inline: 0.125rem;
     }
   }
+  .nk-chip,
+  .nk-chips-track,
+  .nk-icon-btn {
+    border-radius: var(--button-radius-compact);
+  }
   .nk-chip {
     display: inline-flex;
     flex: none;
@@ -155,6 +160,7 @@
     border: 1px solid var(--border);
   }
   .nk-chips-track .nk-chip {
+    border-radius: 0;
     border: 0;
     border-right: 1px solid var(--border);
   }

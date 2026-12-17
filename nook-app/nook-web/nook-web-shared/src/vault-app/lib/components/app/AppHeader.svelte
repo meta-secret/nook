@@ -305,7 +305,7 @@
                   data-testid={phoneWelcome ? 'github-source-link' : undefined}
                   target="_blank"
                   rel="noreferrer"
-                  class="flex min-h-11 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  class="flex min-h-11 items-center gap-2.5 rounded-[var(--button-radius)] px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                   aria-label={vault.t(I18N_KEYS.AppGithubAria)}
                 >
                   {@render githubMark()}
@@ -349,7 +349,7 @@
         {#if IS_SENTINEL_APP}
           <a
             href={SIMPLE_VAULT_APP_URL}
-            class="nk-cut-foot hidden h-10 items-center rounded-lg border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
+            class="hidden h-10 items-center rounded-[var(--button-radius)] border border-border/40 bg-background/60 px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:inline-flex"
             data-testid="sibling-vault-app-link"
             onclick={navigateToSiblingApp}
           >

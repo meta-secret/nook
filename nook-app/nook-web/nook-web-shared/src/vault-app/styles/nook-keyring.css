@@ -941,17 +941,9 @@
     color: var(--muted-foreground);
   }
 
-  /* Primary action that takes you somewhere: pointed right edge. */
   .nk-go {
-    border-radius: 0;
+    border-radius: var(--button-radius);
     padding-right: 1.375rem;
-    clip-path: polygon(
-      0 0,
-      calc(100% - 9px) 0,
-      100% 50%,
-      calc(100% - 9px) 100%,
-      0 100%
-    );
   }
 }
 

@@ -16,6 +16,8 @@
  * surfaces. Keep selection and action colors separate from status colors. */
 :root {
   --radius: 0;
+  --button-radius: 6px;
+  --button-radius-compact: 4px;
   color-scheme: light;
   --background: #edf1f5;
   --foreground: #1f2c36;
