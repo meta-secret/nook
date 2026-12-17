@@ -183,6 +183,13 @@
     )
   }
 
+  $effect.pre(() => {
+    if (vault.firstRun === FirstRunStage.Welcome &&
+      (!vault.deviceProtectionReady || vault.isAuthenticated)) {
+      vault.firstRun = FirstRunStage.Off
+    }
+  })
+
   const header = WelcomeHeader.current()
 
   /** The first vault stays here until its name and local catalog are saved,
@@ -246,7 +253,10 @@
           freshDiscovery
           vaultName=""
           keyringName=""
-          onBackToStorage={() => (vault.firstRun = FirstRunStage.Storage)}
+          onBackToStorage={() => {
+            vault.firstRun = FirstRunStage.Storage
+            void focusAfterRender('setup-start-cloud')
+          }}
           onOpenVault={() => vault.openSection(WorkspaceSection.Vault)}
           onManageAccounts={() => vault.openSection(WorkspaceSection.Sync)}
         />

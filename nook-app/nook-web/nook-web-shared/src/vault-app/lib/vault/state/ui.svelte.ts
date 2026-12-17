@@ -54,6 +54,8 @@ export enum WorkspaceSection {
 export enum FirstRunStage {
   /** No first-run setup in progress. */
   Off = "off",
+  /** Explicit Back from provisional setup, distinct from a normal setup visit. */
+  Welcome = "welcome",
   /** Device protection requires a passkey. */
   Protect = "protect",
   /** Choose this device or optional sync after device protection. */

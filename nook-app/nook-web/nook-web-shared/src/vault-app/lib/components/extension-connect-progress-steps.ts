@@ -180,6 +180,7 @@ export class ExtensionConnectPageSteps {
         break;
     }
     switch (view.vault.firstRun) {
+      case FirstRunStage.Welcome:
       case FirstRunStage.Off:
         return ExtensionConnectVaultCreation.None;
       case FirstRunStage.Protect:
