@@ -184,12 +184,14 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 
 - On phones, reuse the compact Nook header with the **More options**
   ellipsis and footer links in its menu. Omit the separate footer.
-  Keep **Back** and progress compact at the top wherever they apply.
-- Where the device diagram helps explain a step, use the full content
-  width. Leave the welcome benefits on the initial screen.
-- Group short questions with their choices near the bottom safe area,
-  especially for storage and extension setup. Let long forms and short
-  screens scroll naturally so the last action clears the safe area.
+- Keep the full-width device diagram and stage title at the top.
+  Leave the welcome benefits on the initial screen.
+- Place **Back** and progress in a compact row directly above the content.
+  For short steps such as storage and extension setup, group this row
+  with the question and choices near the bottom safe area. Leave extra
+  space above the group so progress stays close to the question.
+  Let long forms and short screens scroll naturally so the last action
+  clears the safe area.
 - Present choices as separate flat cards with mint icons. Omit **or**
   dividers, table lines and dashed boxes. On desktop, use the available
   width while keeping each question close to its choices.
