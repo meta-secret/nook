@@ -89,7 +89,9 @@ and address items.
 - On phones, group the heading and **Unlock** action near the bottom
   safe area. Let short screens scroll and adapt the group to the available
   desktop space. Omit the extra device pictogram beside the heading.
-- Give **Unlock** one inset focus indicator. Show the fingerprint icon
+- Use a contrasting mint fill as the sole focus indicator for **Unlock**.
+  Omit inset and double outlines. In forced colors mode, use one visible
+  outline. Show the fingerprint icon
   only for passkey unlock. Preserve word PIN entry, discovery, retry,
   idle and busy states. Opening the screen or focusing the button never
   starts authentication. Prevent repeated submissions while busy.
