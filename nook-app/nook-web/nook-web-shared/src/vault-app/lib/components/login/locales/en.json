@@ -358,6 +358,7 @@
     "new_vault": "New vault",
     "existing_vault": "Existing vault",
     "other_setup_options": "Other setup options",
+    "passwordless_login": "Passwordless authentication",
     "no_password": "No password to remember.",
     "passkey_explanation": "Use your fingerprint, face, or device PIN instead.",
     "continue_with_passkey": "Continue with passkey",

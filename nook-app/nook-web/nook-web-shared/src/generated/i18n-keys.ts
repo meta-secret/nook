@@ -1401,6 +1401,7 @@ export const I18N_KEYS = {
   FirstRunPasskeyIncomplete: 'first_run.passkey_incomplete',
   FirstRunPasskeyReady: 'first_run.passkey_ready',
   FirstRunPasskeySettings: 'first_run.passkey_settings',
+  FirstRunPasswordlessLogin: 'first_run.passwordless_login',
   FirstRunPathAddDevice: 'first_run.path_add_device',
   FirstRunPathRecover: 'first_run.path_recover',
   FirstRunProtectTitle: 'first_run.protect_title',
