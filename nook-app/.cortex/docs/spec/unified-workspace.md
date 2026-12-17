@@ -164,7 +164,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   Keep its label on one line without a subtitle. In the initial state, use
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   Activating the button starts passkey registration directly. Keep the
-  square-cornered button 56 CSS pixels tall.
+  button 56 CSS pixels tall.
 - Place a transparent horizontal action bar 10–12 CSS pixels below the
   primary button. Give each action an independent hit area at least 48 CSS
   pixels tall. Center a short, thin vertical divider between the actions.
@@ -484,6 +484,9 @@ to its passkey choices.
 
 ## Visual language
 
+- Standard buttons, including setup actions, use a 6px corner radius.
+  Compact buttons use 4px. Preserve the shapes of switches, icon buttons
+  and joined controls.
 - Shapes carry roles: key-tag frames for keyring cards, tab frames for the
   hero and the access gate's page bar, sheet frames for setup panels, dialogs,
   and the secret detail, nick frames for slots; lists and bands stay square.
