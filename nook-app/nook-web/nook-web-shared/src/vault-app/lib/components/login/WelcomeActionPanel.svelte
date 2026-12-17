@@ -29,8 +29,10 @@
   } = $props()
 
   function enterPanel(panel: HTMLElement): void {
-    panel.querySelector('h2')?.focus({ preventScroll: true })
-    panel.scrollIntoView?.({ block: 'nearest' })
+    const focusOptions: FocusOptions = { preventScroll: true }
+    const scrollOptions: ScrollIntoViewOptions = { block: 'nearest' }
+    panel.querySelector('h2')?.focus(focusOptions)
+    panel.scrollIntoView?.(scrollOptions)
   }
 
   async function goBack(): Promise<void> {

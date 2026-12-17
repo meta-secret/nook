@@ -192,13 +192,31 @@
     }
   }
 
-  async function welcomePasskey(action: () => Promise<void>, control: string): Promise<void> {
+  type WelcomePasskeyAttempt = {
+    action: () => Promise<void>
+    control: string
+  }
+  const welcomeCreation: WelcomePasskeyAttempt = {
+    action: createPasskey,
+    control: 'device-protection-setup-btn',
+  }
+  const welcomeReuse: WelcomePasskeyAttempt = {
+    action: useExisting,
+    control: 'device-protection-options-toggle',
+  }
+
+  async function welcomePasskey(attempt: WelcomePasskeyAttempt): Promise<void> {
     if (vault.isVerifying || vault.isInitializing) return
     const epoch = vault.sessionEpoch
-    await action()
+    await attempt.action()
     await tick()
-    if (mounted && epoch === vault.sessionEpoch && firstRunChoices && !vault.isVerifying) {
-      document.getElementById(control)?.focus()
+    if (
+      mounted &&
+      epoch === vault.sessionEpoch &&
+      firstRunChoices &&
+      !vault.isVerifying
+    ) {
+      document.getElementById(attempt.control)?.focus()
     }
   }
 
@@ -430,8 +448,8 @@
                 {returning}
                 registrationIncomplete={registrationIncomplete && !returning}
                 disabled={vault.isVerifying || vault.isInitializing}
-                onCreate={() => void welcomePasskey(createPasskey, 'device-protection-setup-btn')}
-                onExisting={() => void welcomePasskey(useExisting, 'device-protection-options-toggle')}
+                onCreate={() => void welcomePasskey(welcomeCreation)}
+                onExisting={() => void welcomePasskey(welcomeReuse)}
                 onWordPin={chooseWordPin}
                 bind:optionsOpen
                 {restoreWordPinFocus}
