@@ -87,9 +87,13 @@ offline. Only authorized devices can open it. Online, devices exchange
 encrypted changes through storage the user chooses.
 
 - On compact screens, use a slim branded header with one menu for utilities.
-  Give the Nook emblem and title prominence below it. **How Nook works**
-  reveals the diagram with the explanation. Keep the disclosure keyboard
-  accessible and expose its expanded state to assistive technology.
+  Keep the Nook emblem in the header. Above **Keys, not accounts**, show
+  the interactive architecture diagram in place of the large logo. It shows
+  how Nook connects devices through storage the user controls. Keep every
+  connection visible and every caption legible from the first view.
+- **How Nook works** toggles only the extra explanation. The diagram stays
+  visible and interactive. Keep the disclosure keyboard accessible and
+  expose its expanded state to assistive technology.
 - On phones, stack two wide buttons within easy thumb reach. Place the
   passkey split button above **More options** near the bottom. Keep legal links clear
   of the safe area below the actions. On short screens or when a panel expands, let the page
