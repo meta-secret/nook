@@ -109,31 +109,31 @@ additional device to show that more devices can join. The three sender pictogram
 columns. The pointer and action-divider highlight sit at the center of the current column.
 
 The welcome screen includes device protection even when setup opens from
-the extension. Above the controls, show **Passwordless authentication**.
-Put **No password to remember.**
-in bold on its own line beneath the heading. On the next line, show
-“Use your fingerprint, face, or device PIN instead.” in regular weight.
-Opening the welcome screen never prompts for a passkey. Cancellation leaves
-the choices available without assuming a passkey is missing or starting
-another prompt.
+the extension. Start the action area with a segmented control. Select
+**New vault** by default. Switching to **Existing vault** changes only the
+content below the selector. Keep the header, diagram and selector in place
+so users can switch back directly without a separate screen or Back button.
 
-- The split button is the primary action. Choose **Continue with passkey**
-  beside the fingerprint icon to start registration.
-- The **Passkey options** chevron opens a panel joined to the bottom of
-  the split button, before the other controls. It shows **Use existing
-  passkey** first. Expand **Passkey settings** beneath it to edit the
-  creation fields. Neither disclosure starts a passkey prompt.
+- Use two native buttons with pressed states. Tab moves focus. Enter or
+  Space selects a path. Keep focus on the activated button. Prevent switching
+  during device protection or word PIN entry. Opening the screen or switching
+  paths never starts a passkey prompt. Cancellation leaves the choices
+  available without assuming a missing passkey or prompting again.
+- **New vault** explains “No password to remember. Use your fingerprint,
+  face, or device PIN instead.” Show one **Continue with passkey** button
+  with a fingerprint icon. Activating it starts registration immediately.
+- The quieter **Other setup options** disclosure offers **Use existing passkey**,
+  word PIN setup where supported and **Passkey settings**. Expand settings to
+  edit the creation fields. Neither disclosure starts a passkey prompt.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the disclosure
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- Keep two quieter actions visible below the passkey controls, even when
-  the options panel is open. Give each row an icon and a right chevron.
-  Make the entire row tappable.
-  - **Join or recover a vault** opens the invitation and recovery choices at 04.
-  - **Set up a word PIN** opens word PIN setup where supported.
+- **Existing vault** shows the invitation option where supported and the
+  cloud or backup folder recovery option directly beneath the selector.
+  Each choice leads to its own flow at 04.
 - Keep any selected provider or cloud context. If device protection is
   ready for a provisional keyring, resume at **Choose storage**.
 
@@ -226,8 +226,8 @@ Protect this installation with a passkey before redeeming it.
 For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
-**Back** from these choices returns focus to the control that opened them,
-**Join or recover a vault** on the device protection screen.
+For flows opened from **Existing vault**, **Back** restores that path with
+focus on the choice that opened the flow.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
 
