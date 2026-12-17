@@ -499,7 +499,9 @@ test.describe('vault architecture modes', () => {
     )
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(title).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveAccessibleName(
+      ru.already_have_vault,
+    )
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
       returning.getByTestId('login-join-keyring-btn'),
@@ -579,7 +581,7 @@ test.describe('vault architecture modes', () => {
     await expect(page.getByTestId('enrollment-code-input')).toBeVisible()
     await page.getByTestId('join-back').click()
     await expect(page.getByTestId('login-join-keyring-btn')).toBeFocused()
-    await page.getByTestId('welcome-returning').press('Enter')
+    await page.keyboard.press('Escape')
     await expect(page.getByTestId('welcome-returning')).toBeFocused()
     await expect(page.getByTestId('first-vault-start')).toBeVisible()
 
@@ -974,14 +976,15 @@ test.describe('vault architecture modes', () => {
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
-      const pin = form.getByTestId('device-protection-word-pin-choice')
+      const pin = page.getByTestId('device-protection-word-pin-choice')
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
       await expectButtonFits(open, copy.already_have_vault)
       await expectButtonFits(toggle, copy.other_setup_options)
       await toggle.click()
       await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
-      await toggle.click()
+      await page.keyboard.press('Escape')
+      await expect(toggle).toBeFocused()
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

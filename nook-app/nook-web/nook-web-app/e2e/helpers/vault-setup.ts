@@ -9,13 +9,13 @@ import {
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
 
-/** Open the passkey menu without invoking a credential ceremony. */
+/** Open the setup dialog without invoking a credential ceremony. */
 export async function openPasskeyOptions(page: Page): Promise<void> {
   const form = page.getByTestId('device-protection-enrollment-form')
   const options = form.getByTestId('device-protection-options-toggle')
   await expect(options).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await options.click()
-  await expect(form.getByTestId('device-protection-options')).toBeVisible()
+  await expect(page.getByTestId('device-protection-options')).toBeVisible()
 }
 
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
@@ -25,7 +25,7 @@ export async function openReturningVaultRoutes(page: Page): Promise<void> {
   await expect(entry).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(entry).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await entry.click()
-  await expect(entry).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
   await expect(routes).toBeVisible()
 }
 

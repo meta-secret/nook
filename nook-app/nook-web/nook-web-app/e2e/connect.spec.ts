@@ -110,8 +110,7 @@ test.describe('vault connect flow', () => {
     await previous.focus()
     await previous.press('Enter')
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(previous).toBeFocused()
-    await expect(previous).toHaveAttribute('aria-expanded', 'true')
+    await expect(returning.getByTestId('login-join-keyring-btn')).toBeFocused()
     await expect(page.getByTestId('welcome-returning-back')).toHaveCount(0)
     await expect(
       returning.getByRole('button', {
@@ -135,8 +134,8 @@ test.describe('vault connect flow', () => {
     )
     await page.getByTestId('login-back-to-get-started').click()
     await expect(page.getByTestId('login-connect-storage-btn')).toBeFocused()
-    await expect(previous).toHaveAttribute('aria-expanded', 'true')
-    await previous.press('Space')
+    await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(returning).toBeHidden()
     await expect(previous).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()
