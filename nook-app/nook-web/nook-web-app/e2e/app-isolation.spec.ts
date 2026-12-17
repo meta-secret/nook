@@ -146,7 +146,7 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   const versions = popover.getByTestId('dashboard-nook-versions')
   const cleanup = popover.getByTestId('delete-local-vault-confirm')
   const status = page.getByTestId('vault-status-bar')
-  await expect(more).toHaveAccessibleName('More options')
+  await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
   await expect(status).toBeVisible()
   for (const width of [1280, 1024]) {
@@ -486,7 +486,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   expect((await bounds(diagram)).left).toBeCloseTo((await bounds(actions)).left, 0)
   for (const width of [320, 390, 440, 500, 639]) {
     await page.setViewportSize({ width, height: 844 })
-    const edges = await bounds(actions.locator('.selector'))
+    const edges = await bounds(launchers)
     const leftDevice = await bounds(device.getByRole('img'))
     const rightDevice = await bounds(others.locator('.additional svg'))
     expect(leftDevice.left).toBeCloseTo(edges.left, 0)
@@ -509,11 +509,21 @@ test('groups phone onboarding links and settings in one dismissible menu', async
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   await page.setViewportSize({ width: 390, height: 844 })
-  const trigger = page.getByTestId('header-mobile-tools-btn')
-  const menu = page.getByTestId('header-mobile-tools')
-  await expect(trigger).toHaveAccessibleName(enLocale.settings.more_options)
+  const header = page.locator('.app-header:visible')
+  const trigger = header.getByRole('button', {
+    name: enLocale.settings.more_options,
+    exact: true,
+  })
+  const menu = header.getByTestId('header-mobile-tools')
+  const setup = page.getByTestId('welcome-action-bar').getByRole('button', {
+    name: enLocale.first_run.more_setup_options,
+    exact: true,
+  })
+  const panel = page.getByTestId('device-protection-options')
+  await expect(trigger).toHaveAttribute('aria-controls', 'header-mobile-tools')
   await expect(page.getByTestId('keyring-more-options')).toBeHidden()
   await trigger.press('Enter')
+  await expect(panel).toBeHidden()
   for (const id of [
     'header-language-select',
     'header-mobile-theme-toggle-btn',
@@ -539,8 +549,13 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await expect(menu).toBeHidden()
   await expect(trigger).toBeFocused()
   await trigger.click()
-  await page.locator('.app-header:visible').click({ position: { x: 4, y: 4 } })
+  await header.click({ position: { x: 4, y: 4 } })
   await expect(menu).toBeHidden()
+  await setup.press('Enter')
+  await expect(panel).toHaveAccessibleName(enLocale.first_run.set_up_new_vault)
+  await expect(menu).toBeHidden()
+  await panel.getByRole('button', { name: enLocale.common.back }).click()
+  await expect(setup).toBeFocused()
   await openReturningVaultRoutes(page)
 })
 
