@@ -147,7 +147,7 @@
     onBack={returnFromInvite}
   />
 {:else}
-  <section class="welcome device-setup-layout" data-testid="first-vault-start" {@attach header?.attach}>
+  <section class="welcome device-setup-layout" class:nested data-testid="first-vault-start" {@attach header?.attach}>
     <DeviceSetupArchitecture
       welcome
       {nested}
@@ -210,13 +210,29 @@
     width: min(100%, 24rem);
     margin: 1rem auto 0;
   }
+  .welcome.nested {
+    container: setup / inline-size;
+    display: flex;
+    flex-direction: column;
+  }
+  .welcome.nested :global(.locations) {
+    padding-bottom: 0.5rem;
+  }
+  .intent.nested {
+    width: 100%;
+    margin-top: 0;
+    padding-top: 0.25rem;
+  }
   @media (width < 40rem) {
     .intent {
       width: min(100%, 26rem);
       margin-top: auto;
     }
-    .intent.nested {
-      margin-top: 1rem;
+    .welcome.nested {
+      width: min(100%, 26rem);
+    }
+    .welcome.nested :global(.locations) {
+      margin-top: 0.75rem;
     }
     .welcome {
       display: flex;
