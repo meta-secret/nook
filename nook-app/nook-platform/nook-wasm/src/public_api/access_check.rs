@@ -3,7 +3,7 @@
 //! A source is this browser or one addressed provider location. Its keyring logs and vault logs
 //! are read, the checked key is tried against them in memory, and
 //! the result says which vaults it opens by name. Nothing is stored, imported, or
-//! written, and the passkey's re-derived app key is dropped afterwards.
+//! written, and the checked app keys are dropped afterwards.
 use crate::storage::github_events::GitHubRepository;
 use crate::storage::icloud::ICloudLocation;
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
@@ -16,7 +16,7 @@ use nook_core::{
     AppKey, CheckedVaultEvents, CredentialCheckReport, LocalFolderHandleId, PasskeyAccessCheck,
     PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest,
     ProviderKeyringLogEvents, ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId,
-    WebAuthnUserHandle, WrappedDeviceIdentity,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -69,8 +69,23 @@ impl SourceContents {
         self,
         rp_id: &str,
     ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
-        let passkey = CheckedPasskey { rp_id }.derive().await?;
-        Ok(self.access_check(&passkey).report()?.encode()?)
+        let assertion = CheckedPasskey { rp_id }.assertion().await?;
+        let store = NookDatabase::load_local_key_store().await?;
+        let local_keys = assertion.input().local_access_keys(&store)?;
+        // The same credential may also own a legacy, deterministic membership.
+        // Neither proof needs an event signer or an unlocked session.
+        let legacy_key = AppKey::from_secret_str(
+            &assertion
+                .user_handle
+                .derive_identity(&assertion.prf_output)?,
+        )?;
+        let check = PasskeyAccessCheck {
+            app_key: &legacy_key,
+            fingerprint: assertion.fingerprint,
+            keyring_logs: self.keyring_logs,
+            vaults: self.vaults,
+        };
+        Ok(check.report_with_local_keys(&local_keys)?.encode()?)
     }
 
     pub(crate) fn access_check(self, passkey: &DerivedPasskey) -> PasskeyAccessCheck<'_> {
@@ -180,6 +195,23 @@ pub(crate) struct CheckedPasskey<'a> {
     pub(crate) rp_id: &'a str,
 }
 
+struct AccessAssertion {
+    fingerprint: String,
+    credential_id: WebAuthnCredentialId,
+    user_handle: WebAuthnUserHandle,
+    prf_output: WebAuthnPrfOutput,
+}
+
+impl AccessAssertion {
+    fn input(&self) -> PasskeyRecoveryInput<'_> {
+        PasskeyRecoveryInput {
+            credential_id: &self.credential_id,
+            user_handle: &self.user_handle,
+            prf_output: &self.prf_output,
+        }
+    }
+}
+
 /// A passkey's re-derived app key and member signer, the record that
 /// protects the app key with that passkey, and the fingerprint that names it.
 pub(crate) struct DerivedPasskey {
@@ -191,9 +223,7 @@ pub(crate) struct DerivedPasskey {
 }
 
 impl CheckedPasskey<'_> {
-    /// Ask for one passkey and re-derive this device's app key and its
-    /// member signer from its PRF output, in memory only.
-    pub(crate) async fn derive(&self) -> Result<DerivedPasskey, NookError> {
+    async fn assertion(&self) -> Result<AccessAssertion, NookError> {
         let request_options = BrowserPasskeyClient::recovery_options(self.rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let raw_credential_id = BrowserPasskeyClient::credential_id(&credential)?;
@@ -202,11 +232,18 @@ impl CheckedPasskey<'_> {
         let user_handle = WebAuthnUserHandle::try_from(
             BrowserPasskeyClient::assertion_user_handle(&credential)?,
         )?;
-        let material = PasskeyRecoveryRequest::deterministic().recover(&PasskeyRecoveryInput {
-            credential_id: &credential_id,
-            user_handle: &user_handle,
-            prf_output: &BrowserPasskeyClient::require_prf_output(&credential)?,
-        })?;
+        Ok(AccessAssertion {
+            fingerprint,
+            credential_id,
+            user_handle,
+            prf_output: BrowserPasskeyClient::require_prf_output(&credential)?,
+        })
+    }
+
+    /// Only a recoverable membership can supply a signer for the keyring picker.
+    pub(crate) async fn derive(&self) -> Result<DerivedPasskey, NookError> {
+        let assertion = self.assertion().await?;
+        let material = PasskeyRecoveryRequest::deterministic().recover(&assertion.input())?;
         let PasskeyMemberSigner::Derived(signer) = material.signer() else {
             return Err(NookError::invariant(
                 "A passkey-derived app key must derive its member signer.",
@@ -214,7 +251,7 @@ impl CheckedPasskey<'_> {
         };
         Ok(DerivedPasskey {
             ceremony_rp: BrowserPasskeyClient::ceremony_rp(self.rp_id),
-            fingerprint,
+            fingerprint: assertion.fingerprint,
             app_key: AppKey::from_secret_str(material.identity_secret())?,
             signer: signer.clone(),
             record: material.record().clone(),

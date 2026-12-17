@@ -1,6 +1,6 @@
 //! Which vaults a passkey opens, proven by decryption.
 //!
-//! A passkey check re-derives one device's app key from the passkey. The key
+//! A check uses the legacy derived app key and any local app keys the assertion unwraps. A key
 //! opens a vault when the keyring log it is a member of wraps the vault's
 //! current key to it, or when the vault's own log enrolled it; the check
 //! proves it by decrypting the key envelope and the vault's name. Results
@@ -109,7 +109,7 @@ impl CredentialCheckReport {
     }
 }
 
-/// One passkey's re-derived app key against a source's keyring logs and
+/// One passkey's app keys against a source's keyring logs and
 /// vaults.
 pub struct PasskeyAccessCheck<'a> {
     pub app_key: &'a AppKey,
@@ -122,17 +122,14 @@ pub struct PasskeyAccessCheck<'a> {
 /// The keyring the checked app key is a member of, its sealed name, and
 /// the vault keys its log wraps to the app key.
 struct KeyringGrants {
-    member: CheckedMembership,
+    members: Vec<CheckedMembership>,
     keys: Vec<(StoreId, SymmetricKey)>,
 }
 
-enum CheckedMembership {
-    NoMembership,
-    Member {
-        keyring_id: KeyringId,
-        name: ProviderVaultName,
-        devices: ProviderKeyringDevices,
-    },
+struct CheckedMembership {
+    keyring_id: KeyringId,
+    name: ProviderVaultName,
+    devices: ProviderKeyringDevices,
 }
 
 #[derive(Clone, Copy)]
@@ -144,16 +141,33 @@ enum CheckPurpose {
 impl PasskeyAccessCheck<'_> {
     /// Report access without opening creator evidence or exposing a roster.
     pub fn report(self) -> VaultResult<CredentialCheckReport> {
-        self.report_for(CheckPurpose::AccessOnly)
+        self.report_with_local_keys(&[])
+    }
+
+    /// Include only installation keys unwrapped by the same assertion.
+    /// These keys can prove access, never add a keyring or expose its roster.
+    pub fn report_with_local_keys(
+        self,
+        local_keys: &[AppKey],
+    ) -> VaultResult<CredentialCheckReport> {
+        self.report_for(CheckPurpose::AccessOnly, local_keys)
     }
 
     /// The recovery picker can also display the opening member's keyring.
     pub fn keyring_report(self) -> VaultResult<CredentialCheckReport> {
-        self.report_for(CheckPurpose::KeyringPicker)
+        self.report_for(CheckPurpose::KeyringPicker, &[])
     }
 
-    fn report_for(self, purpose: CheckPurpose) -> VaultResult<CredentialCheckReport> {
-        let grants = self.keyring_grants(purpose)?;
+    fn report_for(
+        self,
+        purpose: CheckPurpose,
+        local_keys: &[AppKey],
+    ) -> VaultResult<CredentialCheckReport> {
+        let app_keys = local_keys
+            .iter()
+            .chain(std::iter::once(self.app_key))
+            .collect::<Vec<_>>();
+        let grants = self.keyring_grants(purpose, &app_keys)?;
         let mut checked = Vec::with_capacity(self.vaults.len());
         for vault in self.vaults {
             let source = CheckedVaultSource::load(&vault.store_id, vault.events)?;
@@ -164,7 +178,7 @@ impl PasskeyAccessCheck<'_> {
                 .map(|(_, key)| key.clone());
             let secrets_key = match granted {
                 Some(key) => Some(key),
-                None => source.enrolled_key(self.app_key)?,
+                None => source.enrolled_key(&app_keys)?,
             };
             let outcome = match secrets_key {
                 Some(key) => VaultCheckOutcome::Opens {
@@ -186,13 +200,18 @@ impl PasskeyAccessCheck<'_> {
             keyrings: KeyringCheck::group(KeyringGrouping {
                 listed: &listed,
                 vaults: checked,
-                member: &grants.member,
+                members: &grants.members,
             }),
         })
     }
 
-    fn keyring_grants(&self, purpose: CheckPurpose) -> VaultResult<KeyringGrants> {
-        let app_id = self.app_key.app_id();
+    fn keyring_grants(
+        &self,
+        purpose: CheckPurpose,
+        app_keys: &[&AppKey],
+    ) -> VaultResult<KeyringGrants> {
+        let mut members = Vec::new();
+        let mut keys = Vec::new();
         for listed in &self.keyring_logs {
             if listed.events.is_empty() {
                 continue;
@@ -202,43 +221,42 @@ impl PasskeyAccessCheck<'_> {
                 .map_err(|rejection| rejection.cause)?;
             let verified = VerifiedKeyring::read(&log)?;
             let state = verified.state();
-            if let MemberAccess::Denied = verified.access(self.app_key) {
+            let Some(app_key) = app_keys
+                .iter()
+                .copied()
+                .find(|key| matches!(verified.access(key), MemberAccess::Granted))
+            else {
                 continue;
-            }
+            };
+            let app_id = app_key.app_id();
             let name = match &state.public_name {
                 KeyringPublicName::Published(name) => ProviderVaultName::named(name.as_str()),
                 KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => {
-                        ProviderVaultName::named(self.app_key.open_utf8(sealed)?.as_str())
-                    }
+                    Some(sealed) => ProviderVaultName::named(app_key.open_utf8(sealed)?.as_str()),
                     None => ProviderVaultName::Unknown,
                 },
             };
-            let mut keys = Vec::new();
             for vault in &state.vaults {
                 if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_id) {
                     keys.push((
                         vault.store_id.clone(),
-                        self.app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                        app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
                     ));
                 }
             }
-            return Ok(KeyringGrants {
-                member: CheckedMembership::Member {
-                    keyring_id: listed.keyring_id.clone(),
-                    name,
-                    devices: match purpose {
-                        CheckPurpose::AccessOnly => ProviderKeyringDevices::Locked,
-                        CheckPurpose::KeyringPicker => verified.devices(self.app_key)?,
-                    },
+            members.push(CheckedMembership {
+                keyring_id: listed.keyring_id.clone(),
+                name,
+                devices: match purpose {
+                    CheckPurpose::AccessOnly => ProviderKeyringDevices::Locked,
+                    CheckPurpose::KeyringPicker => verified.devices(app_key)?,
                 },
-                keys,
             });
+            if matches!(purpose, CheckPurpose::KeyringPicker) {
+                break;
+            }
         }
-        Ok(KeyringGrants {
-            member: CheckedMembership::NoMembership,
-            keys: Vec::new(),
-        })
+        Ok(KeyringGrants { members, keys })
     }
 }
 
@@ -257,7 +275,7 @@ impl VaultCheck {
 struct KeyringGrouping<'a> {
     listed: &'a [KeyringId],
     vaults: Vec<(KeyringId, VaultCheck)>,
-    member: &'a CheckedMembership,
+    members: &'a [CheckedMembership],
 }
 
 impl KeyringCheck {
@@ -267,7 +285,7 @@ impl KeyringCheck {
         let KeyringGrouping {
             listed,
             vaults,
-            member,
+            members,
         } = grouping;
         let mut keyrings: Vec<Self> = Vec::new();
         let order = listed
@@ -282,10 +300,13 @@ impl KeyringCheck {
                 .filter(|(filed_under, _)| filed_under == keyring_id)
                 .map(|(_, vault)| vault.clone())
                 .collect::<Vec<_>>();
-            keyrings.push(member.check(CheckedKeyringVaults {
-                keyring_id,
-                vaults: own,
-            }));
+            keyrings.push(
+                CheckedKeyringVaults {
+                    keyring_id,
+                    vaults: own,
+                }
+                .check(members),
+            );
         }
         keyrings
     }
@@ -296,16 +317,15 @@ struct CheckedKeyringVaults<'a> {
     vaults: Vec<VaultCheck>,
 }
 
-impl CheckedMembership {
-    fn check(&self, checked: CheckedKeyringVaults<'_>) -> KeyringCheck {
-        let CheckedKeyringVaults { keyring_id, vaults } = checked;
+impl CheckedKeyringVaults<'_> {
+    fn check(self, members: &[CheckedMembership]) -> KeyringCheck {
+        let Self { keyring_id, vaults } = self;
         let words = KeyringWords::of(keyring_id);
-        match self {
-            Self::Member {
-                keyring_id: member_id,
-                name,
-                devices,
-            } if member_id == keyring_id => KeyringCheck {
+        match members
+            .iter()
+            .find(|member| &member.keyring_id == keyring_id)
+        {
+            Some(CheckedMembership { name, devices, .. }) => KeyringCheck {
                 words,
                 keyring_id: keyring_id.clone(),
                 name: name.clone(),
@@ -313,7 +333,7 @@ impl CheckedMembership {
                 outcome: KeyringCheckOutcome::Opens,
                 vaults,
             },
-            Self::Member { .. } | Self::NoMembership => KeyringCheck {
+            None => KeyringCheck {
                 words,
                 keyring_id: keyring_id.clone(),
                 name: ProviderVaultName::Unknown,
@@ -379,12 +399,16 @@ impl CheckedVaultSource {
     }
 
     /// The vault's secrets key, when its own log enrolled the app key.
-    fn enrolled_key(&self, app_key: &AppKey) -> VaultResult<Option<SymmetricKey>> {
+    fn enrolled_key(&self, app_keys: &[&AppKey]) -> VaultResult<Option<SymmetricKey>> {
         let mut meta = VaultMetaState::default();
         VaultMetaGraphProjection::new(&self.graph).materialize(&mut meta)?;
-        if !meta.enrolled_devices.contains_key(app_key.app_id()) {
+        let Some(app_key) = app_keys
+            .iter()
+            .copied()
+            .find(|key| meta.enrolled_devices.contains_key(key.app_id()))
+        else {
             return Ok(None);
-        }
+        };
         let records = meta.to_stored_records();
         Ok(Some(VaultRecordView::new(&records).secrets_key(app_key)?))
     }
@@ -426,7 +450,10 @@ mod tests {
 
     impl NamedKeyring {
         fn new() -> anyhow::Result<Self> {
-            let app_key = AppKey::generate()?;
+            Self::with_key(AppKey::generate()?)
+        }
+
+        fn with_key(app_key: AppKey) -> anyhow::Result<Self> {
             let signer = SigningIdentity::generate()?.0;
             let at = IsoTimestamp::parse("2026-10-27T17:28:00Z")?;
             let keyring_id = KeyringId::generate()?;
@@ -530,6 +557,25 @@ mod tests {
             self.keyring_id.clone()
         }
 
+        fn local_entry(
+            &self,
+            input: &crate::PasskeyRecoveryInput<'_>,
+        ) -> anyhow::Result<crate::LocalKeyStoreEntry> {
+            let wrapped = crate::DeviceIdentityProtection::new(&self.app_key.secret_string())
+                .with_passkey(&crate::PasskeyProtectionInput {
+                    credential_id: input.credential_id,
+                    user_handle: input.user_handle,
+                    prf_input: &crate::WebAuthnPrfInput::deterministic(),
+                    prf_output: input.prf_output,
+                })?;
+            Ok(crate::LocalKeyStoreEntry::protected(
+                self.keyring_id(),
+                &self.app_key,
+                wrapped,
+                &"11".repeat(32),
+            )?)
+        }
+
         fn checked_vaults(&self) -> Vec<CheckedVaultEvents> {
             vec![CheckedVaultEvents {
                 store_id: self.store_id.clone(),
@@ -553,6 +599,82 @@ mod tests {
                 vaults: self.checked_vaults(),
             }
         }
+    }
+
+    #[test]
+    fn one_assertion_proves_each_local_membership_and_the_legacy_key() -> anyhow::Result<()> {
+        let input = crate::PasskeyRecoveryInput {
+            credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
+            user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
+            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
+        };
+        let first = NamedKeyring::new()?;
+        let second = NamedKeyring::new()?;
+        let legacy = NamedKeyring::with_key(AppKey::from_secret_str(
+            &input.user_handle.derive_identity(input.prf_output)?,
+        )?)?;
+        let store = crate::LocalKeyStore::from_entries(vec![
+            first.local_entry(&input)?,
+            second.local_entry(&input)?,
+        ])?;
+        let mut check = first.check(&legacy.app_key);
+        for named in [&second, &legacy] {
+            check.keyring_logs.extend(named.keyring_logs.clone());
+            check.vaults.extend(named.checked_vaults());
+        }
+        let report = check.report_with_local_keys(&input.local_access_keys(&store)?)?;
+        assert_eq!(report.keyrings.len(), 3);
+        for keyring in report.keyrings {
+            assert_eq!(keyring.outcome, KeyringCheckOutcome::Opens);
+            assert_eq!(keyring.devices, ProviderKeyringDevices::Locked);
+            let [vault] = keyring.vaults.as_slice() else {
+                anyhow::bail!("one vault per keyring");
+            };
+            assert!(matches!(vault.outcome, VaultCheckOutcome::Opens { .. }));
+        }
+
+        // Losing the wrappers leaves only the legacy identity recoverable.
+        let lost = input.local_access_keys(&crate::LocalKeyStore::empty())?;
+        assert!(lost.is_empty());
+        assert!(
+            first
+                .check(&legacy.app_key)
+                .report_with_local_keys(&lost)?
+                .opened_keyring()
+                .is_none()
+        );
+        assert_eq!(
+            legacy.check(&legacy.app_key).report()?.opened_keyring(),
+            Some(&legacy.keyring_id)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn local_access_requires_matching_credential_handle_and_prf() -> anyhow::Result<()> {
+        let input = crate::PasskeyRecoveryInput {
+            credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
+            user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
+            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
+        };
+        let named = NamedKeyring::new()?;
+        let store = crate::LocalKeyStore::from_entries(vec![named.local_entry(&input)?])?;
+        let other_credential = crate::PasskeyRecoveryInput {
+            credential_id: &crate::WebAuthnCredentialId::try_from(vec![9; 48])?,
+            ..input
+        };
+        let other_handle = crate::PasskeyRecoveryInput {
+            user_handle: &crate::WebAuthnUserHandle::try_from(vec![9; 32])?,
+            ..input
+        };
+        let wrong_prf = crate::PasskeyRecoveryInput {
+            prf_output: &crate::WebAuthnPrfOutput::try_from(vec![11; 32])?,
+            ..input
+        };
+        assert!(other_credential.local_access_keys(&store)?.is_empty());
+        assert!(other_handle.local_access_keys(&store)?.is_empty());
+        assert!(wrong_prf.local_access_keys(&store).is_err());
+        Ok(())
     }
 
     #[test]
