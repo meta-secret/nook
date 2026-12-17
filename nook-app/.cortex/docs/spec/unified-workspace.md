@@ -94,8 +94,8 @@ columns. The pointer and action-divider highlight sit at the center of the curre
 
 The welcome screen includes device protection even when setup opens from
 the extension. Keep the diagram and utilities visible. Below the diagram,
-show the heading **Passwordless setup** followed by “A passkey replaces
-your password. Use your fingerprint, face, or device PIN.”
+show one paragraph without a heading. It reads
+“No password to remember. Use your fingerprint, face, or device PIN instead.”
 Opening the welcome screen never prompts for a passkey. Cancellation leaves
 the choices available without assuming a passkey is missing or starting
 another prompt.
