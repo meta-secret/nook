@@ -1,9 +1,7 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { untrack, type Snippet } from 'svelte'
+  import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import NookLogo from '../NookLogo.svelte'
-  import { LogoSize } from '../nook-logo-state'
   import {
     ChevronDown,
     CircleQuestionMark,
@@ -36,16 +34,8 @@
   const explanationId = $props.id()
   const phone = new MediaQuery('(width < 40rem)')
   const compact = $derived(welcome && phone.current)
-  let diagram = $state<HTMLDivElement>()
   let detail = $state<SetupDetail>(SetupDetail.Closed)
-  const expanded = $derived(compact ? detail !== SetupDetail.Closed : detail === SetupDetail.Help)
-
-  // Keep a focused desktop control visible when the diagram becomes a disclosure.
-  $effect.pre(() => {
-    if (compact && diagram?.contains(document.activeElement) && untrack(() => detail) === SetupDetail.Closed) {
-      detail = SetupDetail.Help
-    }
-  })
+  const expanded = $derived(detail === SetupDetail.Help)
 
   function toggleHelp(): void {
     detail = expanded ? SetupDetail.Closed : SetupDetail.Help
@@ -66,11 +56,6 @@
 >
   <figcaption class:has-utilities={!!utilities}>
     <div class="caption-header">
-      {#if compact}
-        <div class="emblem" data-testid="welcome-emblem" aria-hidden="true">
-          <NookLogo size={LogoSize.Large} alt="" />
-        </div>
-      {/if}
       {#if receiving}
         <h1 id="returning-user-heading" tabindex="-1">
           {vault.t(I18N_KEYS.FirstRunReturning)}
@@ -84,7 +69,7 @@
         aria-label={vault.t(I18N_KEYS.FirstRunHowItWorks)}
         title={vault.t(I18N_KEYS.FirstRunHowItWorks)}
         aria-expanded={expanded}
-        aria-controls={compact ? explanationId + '-diagram' : explanationId}
+        aria-controls={explanationId}
         {...welcome ? { 'data-testid': 'welcome-how-it-works' } : {}}
         onclick={toggleHelp}
       >
@@ -99,13 +84,42 @@
           {@render utilities()}
         </div>{/if}
     </div>
-    {#if !compact}{@render explanation()}{/if}
+    <div
+      class="explanation"
+      id={explanationId}
+      hidden={!expanded}
+      {...welcome ? { 'data-testid': 'welcome-explanation' } : {}}
+    >
+      {#if !receiving}
+        <div class="comparison">
+          <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
+          <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
+        </div>
+      {/if}
+      <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
+      <p class="principles">
+        <span
+          ><LockKeyhole size={17} aria-hidden="true" /><span
+            >{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</span
+          ></span
+        >
+        {#if receiving}
+          <span
+            ><Cloud size={17} aria-hidden="true" /><span
+              >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
+            ></span
+          >
+        {/if}
+        <span
+          ><KeyRound size={17} aria-hidden="true" /><span
+            >{vault.t(I18N_KEYS.FirstRunGuideFaqAccess)}</span
+          ></span
+        >
+      </p>
+    </div>
   </figcaption>
   <div
-    bind:this={diagram}
-    class={compact ? '' : 'contents'}
-    id={explanationId + '-diagram'}
-    hidden={compact && !expanded}
+    class="architecture"
     {...welcome ? { 'data-testid': 'welcome-diagram' } : {}}
   >
     <DeviceLocations
@@ -115,44 +129,12 @@
       {connected}
       {detail}
       onDetail={(mode: SetupDetail) => {
-        detail = compact && mode === SetupDetail.Closed ? SetupDetail.Help : mode
+        detail = mode
       }}
     />
-    {#if compact}{@render explanation()}{/if}
     <div class="setup-divider" aria-hidden="true"></div>
   </div>
 </figure>
-
-{#snippet explanation()}
-  <div class="explanation" id={explanationId} hidden={detail !== SetupDetail.Help}>
-    {#if !receiving}
-      <div class="comparison">
-        <p>{vault.t(I18N_KEYS.FirstRunGuideHostedSync)}</p>
-        <p>{vault.t(I18N_KEYS.FirstRunGuideNookSync)}</p>
-      </div>
-    {/if}
-    <p class="intro">{vault.t(I18N_KEYS.FirstRunGuideFaqIntro)}</p>
-    <p class="principles">
-      <span
-        ><LockKeyhole size={17} aria-hidden="true" /><span
-          >{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</span
-        ></span
-      >
-      {#if receiving}
-        <span
-          ><Cloud size={17} aria-hidden="true" /><span
-            >{vault.t(I18N_KEYS.FirstRunGuideFaqStorage)}</span
-          ></span
-        >
-      {/if}
-      <span
-        ><KeyRound size={17} aria-hidden="true" /><span
-          >{vault.t(I18N_KEYS.FirstRunGuideFaqAccess)}</span
-        ></span
-      >
-    </p>
-  </div>
-{/snippet}
 
 <style>
   figure {
@@ -277,7 +259,7 @@
     flex: 1 0 auto;
     flex-direction: column;
     justify-content: center;
-    padding-block: clamp(1rem, 4svh, 3rem) 1.25rem;
+    padding-block: 0.5rem 1.25rem;
   }
   .compact figcaption {
     width: 100%;
@@ -295,14 +277,13 @@
     inset-block-start: 0;
     inset-inline-end: 0;
   }
-  .emblem {
-    display: grid;
-    margin-bottom: clamp(0.5rem, 2svh, 1rem);
+  .architecture {
+    display: contents;
   }
-  .emblem :global(.nook-logo) {
-    width: clamp(5rem, min(34vw, 16svh), 9rem);
-    height: auto;
-    aspect-ratio: 1;
+  .compact .architecture {
+    display: block;
+    order: -1;
+    margin-bottom: clamp(1rem, 3svh, 2rem);
   }
   .compact h1 {
     max-width: 12ch;
