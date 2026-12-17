@@ -218,8 +218,7 @@
 {/snippet}
 
 <article
-  class="key-tag nk-frame-keytag nk-frame-interactive"
-  class:ready={tagStatus === InventoryTagStatus.Ready}
+  class="key-tag"
   data-testid="setup-keyring"
   data-keyring-id={choice.keyring.keyringId}
   data-setup={choice.setup.kind}
@@ -364,10 +363,9 @@
     align-items: center;
     column-gap: 0.875rem;
     min-width: 0;
-    padding: 0.75rem 1.5rem 0.75rem 0.75rem;
-  }
-  .key-tag.ready {
-    --nk-edge: color-mix(in oklab, var(--primary) 55%, var(--border));
+    padding: 0.75rem;
+    background: var(--card);
+    border-radius: var(--button-radius-compact);
   }
   .tag-mark {
     grid-area: mark;
@@ -406,7 +404,6 @@
         'side side'
         'extra extra';
       row-gap: 0.625rem;
-      padding-right: 0.75rem;
     }
     .tag-main {
       padding-right: 1rem;
@@ -483,7 +480,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    min-height: 2rem;
+    min-height: 2.75rem;
     color: var(--muted-foreground);
     font: 0.75rem var(--font-mono);
   }
@@ -522,6 +519,7 @@
     min-height: 2.75rem;
     padding-inline: 0.875rem;
     border: 1px solid var(--border);
+    border-radius: var(--button-radius-compact);
     color: var(--foreground);
     font-size: 0.875rem;
     font-weight: 500;
@@ -557,7 +555,7 @@
   }
   .keyring-options summary {
     width: fit-content;
-    min-height: 2rem;
+    min-height: 2.75rem;
     cursor: pointer;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
@@ -569,7 +567,7 @@
     gap: 0 1rem;
   }
   .key-tag :global(.tag-link) {
-    min-height: 2rem;
+    min-height: 2.75rem;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     text-decoration: underline;

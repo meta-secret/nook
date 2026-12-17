@@ -130,7 +130,7 @@ it. Each available action has a button, in the order Rust supplies.
   {#each choices as choice (choice.keyring.keyringId)}
     {@const standing = choice.standing}
     <section
-      class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
+      class={guided ? 'receiver-keyring' : 'space-y-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-3'}
       data-testid="provider-keyring"
       data-keyring-id={choice.keyring.keyringId}
       data-store-ids={choice.vaults.map((summary) => summary.storeId).join(' ')}
@@ -155,7 +155,7 @@ it. Each available action has a button, in the order Rust supplies.
               size={guided || compact ? 'default' : 'sm'}
               variant={guided ? 'plain' : index === 0 ? 'default' : 'outline'}
               class={guided
-                ? 'flex min-h-11 w-full items-center gap-3 rounded-md bg-[var(--recess)] px-3 py-3 text-start font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&_svg]:shrink-0 [&_svg]:text-[var(--success)]'
+                ? 'flex min-h-11 w-full items-center gap-3 rounded-[var(--button-radius-compact)] bg-[var(--recess)] px-3 py-3 text-start font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&_svg]:shrink-0 [&_svg]:text-foreground'
                 : compact ? 'h-auto min-h-10 flex-auto whitespace-normal' : ''}
               title={text.detail(entry)}
               data-testid="provider-keyring-decision"

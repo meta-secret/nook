@@ -65,7 +65,7 @@ once: there is no plan to apply.
     {@const running = working === choice.keyring.keyringId}
     {@const offered = setupKeyringOffer(choice)}
     <section
-      class={guided ? 'receiver-keyring' : 'nk-frame space-y-3 px-4 py-3'}
+      class={guided ? 'receiver-keyring' : 'space-y-3 rounded-[var(--button-radius-compact)] bg-card px-4 py-3'}
       data-testid="setup-keyring"
       data-keyring-id={choice.keyring.keyringId}
       data-setup={choice.setup.kind}

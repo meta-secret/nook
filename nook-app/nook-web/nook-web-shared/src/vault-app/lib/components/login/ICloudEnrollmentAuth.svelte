@@ -35,7 +35,7 @@ the person signs in with it, then joins again.
 </script>
 
 <div
-  class="min-w-0 space-y-3 rounded-lg bg-card p-4"
+  class="min-w-0 space-y-3 rounded-[var(--button-radius-compact)] bg-card p-4"
   data-testid="enrollment-icloud-auth"
 >
   <p class="text-sm text-pretty text-muted-foreground">

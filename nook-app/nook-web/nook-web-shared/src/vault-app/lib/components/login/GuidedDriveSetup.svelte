@@ -148,7 +148,7 @@
     gap: 0.75rem;
     padding: 0.75rem 0.875rem;
     background: var(--card);
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius-compact);
   }
   @media (width < 26rem) {
     .drive-account {

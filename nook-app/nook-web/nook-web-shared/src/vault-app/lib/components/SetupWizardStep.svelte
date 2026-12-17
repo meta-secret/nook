@@ -98,17 +98,20 @@ edge (nk-panel); closed and unavailable steps stay flat.
 {/if}
 
 <style>
-  :global(.device-setup-layout) .provider-setup-section {
+  :global(.device-setup-layout) .provider-setup-section,
+  :global(.login-provider-access) .provider-setup-section {
     border: 0;
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius-compact);
     background: var(--card);
   }
-  :global(.device-setup-layout) .provider-setup-fields {
+  :global(.device-setup-layout) .provider-setup-fields,
+  :global(.login-provider-access) .provider-setup-fields {
     min-width: 0;
     border: 0;
     padding-top: 0.5rem;
   }
-  :global(.device-setup-layout) .provider-setup-section .truncate {
+  :global(.device-setup-layout) .provider-setup-section .truncate,
+  :global(.login-provider-access) .provider-setup-section .truncate {
     overflow-wrap: anywhere;
     white-space: normal;
     font-size: 0.875rem;

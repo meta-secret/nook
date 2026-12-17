@@ -245,7 +245,7 @@
     min-width: 0;
     min-height: 6rem;
     padding: 0.875rem 0.5rem;
-    border-radius: var(--button-radius);
+    border-radius: var(--button-radius-compact);
     background: var(--card);
     text-align: center;
     font-size: 0.9375rem;
@@ -268,7 +268,7 @@
     gap: 0.5rem;
     min-height: 3rem;
     padding: 0.75rem;
-    border-radius: var(--button-radius);
+    border-radius: var(--button-radius-compact);
     background: var(--card);
     text-align: start;
     overflow-wrap: anywhere;
@@ -281,7 +281,7 @@
     position: relative;
     width: 2rem;
     height: 2rem;
-    color: var(--success);
+    color: var(--foreground);
   }
   .accounts :global(button:enabled:hover),
   .services > :global(.service:enabled:not([aria-disabled='true']):hover),

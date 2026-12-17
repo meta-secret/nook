@@ -67,7 +67,7 @@
     'https://github.com/settings/tokens/new?scopes=repo&description=nook'
 
   const fieldClass =
-    'flex h-9 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring'
+    'flex h-9 w-full rounded-[var(--button-radius-compact)] border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-hidden focus:ring-2 focus:ring-ring'
   const githubTokenButtonVariant: Parameters<typeof buttonVariants>[0] = {
     variant: 'default',
     size: 'sm',

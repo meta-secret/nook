@@ -606,7 +606,7 @@
     gap: 0.875rem;
     width: 100%;
     padding: 1rem;
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius-compact);
     color: var(--foreground);
     text-align: start;
     background: var(--card);
@@ -624,7 +624,7 @@
   .create-icon {
     display: grid;
     place-items: center;
-    color: var(--success);
+    color: var(--foreground);
   }
   .create-text {
     display: grid;
