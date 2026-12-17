@@ -278,7 +278,7 @@ test.describe('passkey device-key protection', () => {
     await page.keyboard.press('Tab')
     await expect(options).toBeFocused()
     await expect(options).toHaveAccessibleName(
-      enLocale.first_run.other_setup_options,
+      enLocale.first_run.more_setup_options,
     )
     const pin = page.getByTestId('device-protection-word-pin-choice')
     await expect(pin).toBeHidden()

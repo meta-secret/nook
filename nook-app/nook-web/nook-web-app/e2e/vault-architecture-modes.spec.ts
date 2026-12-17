@@ -474,8 +474,7 @@ test.describe('vault architecture modes', () => {
       [en.no_password, en.passkey_explanation].join(' '),
     )
     const existing = start.getByTestId('welcome-returning')
-    await expect(existing).toHaveAccessibleName(en.already_have_vault)
-    await expect(existing).toHaveAccessibleDescription('')
+    await expect(existing).toHaveAccessibleName(en.open_vault)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
     const help = start.getByRole('button', { name: en.how_it_works })
@@ -486,8 +485,7 @@ test.describe('vault architecture modes', () => {
 
     await checkRussianDiagram(diagram)
     await expect(title).toHaveText('Ключи вместо аккаунтов')
-    await expect(existing).toHaveAccessibleName(ru.already_have_vault)
-    await expect(existing).toHaveAccessibleDescription('')
+    await expect(existing).toHaveAccessibleName(ru.open_vault)
     await expect(diagram).toContainText(ru.guide.my_own_cloud)
     await expect(diagram.getByText(ru.guide.cloud_examples)).toBeHidden()
     await expect(diagram).toContainText('Мои другие устройства')
@@ -499,9 +497,8 @@ test.describe('vault architecture modes', () => {
     )
     await openReturningVaultRoutes(page)
     const returning = page.getByTestId('returning-vault-routes')
-    await expect(page.getByRole('dialog')).toHaveAccessibleName(
-      ru.already_have_vault,
-    )
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toHaveAccessibleName(ru.open_your_vault)
     await expect(page.getByTestId('setup-header-vault')).toHaveCount(0)
     await expect(
       returning.getByTestId('login-join-keyring-btn'),
@@ -976,13 +973,16 @@ test.describe('vault architecture modes', () => {
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
       const toggle = form.getByTestId('device-protection-options-toggle')
-      const pin = page.getByTestId('device-protection-word-pin-choice')
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
-      await expectButtonFits(open, copy.already_have_vault)
-      await expectButtonFits(toggle, copy.other_setup_options)
+      await expectButtonFits(open, copy.open_vault)
+      await expectButtonFits(toggle, copy.more_setup_options)
       await toggle.click()
-      await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
+      const pin = page.getByTestId('device-protection-word-pin-choice')
+      await expect(pin).toHaveAccessibleName(
+        enLocale.device_protection.word_pin_choice,
+      )
+      await expect(pin).toHaveAccessibleDescription(copy.word_pin_hint)
       await page.keyboard.press('Escape')
       await expect(toggle).toBeFocused()
       expect(
