@@ -204,6 +204,7 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await page.setViewportSize({ width: 440, height: 956 })
   const welcome = page.getByTestId('first-vault-start')
   const diagram = welcome.getByTestId('welcome-diagram')
+  const caption = welcome.getByTestId('welcome-sync-caption')
   const explanation = welcome.getByTestId('welcome-explanation')
   const title = welcome.getByRole('heading', { level: 1 })
   const help = welcome.getByTestId('welcome-how-it-works')
@@ -219,16 +220,17 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     page.locator('.app-header:visible').getByTestId('nook-logo'),
   ).toBeVisible()
   await expect(welcome.getByTestId('nook-logo')).toHaveCount(0)
-  await expect(help).toHaveText(enLocale.first_run.how_it_works)
-  await expect(help).toHaveAttribute('aria-expanded', 'false')
-  await expect(explanation).toBeHidden()
+  await expect(caption).toBeVisible()
+  await expect(caption).toHaveText(guide.nook_sync)
+  await expect(help).toHaveCount(0)
+  await expect(explanation).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
   const [
     source,
     sync,
     destination,
     heading,
-    disclosure,
+    captionBox,
     primary,
     options,
     secondary,
@@ -238,13 +240,13 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     bounds(cloud),
     bounds(others),
     bounds(title),
-    bounds(help),
+    bounds(caption),
     bounds(create),
     bounds(toggle),
     bounds(returning),
     bounds(pin),
   ])
-  for (const box of [heading, disclosure, secondary]) {
+  for (const box of [heading, captionBox, secondary]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
   expect(source.right).toBeLessThanOrEqual(sync.left)
@@ -253,8 +255,8 @@ test('shows the interactive phone diagram above the title and stacked actions', 
     expect(control.bottom).toBeLessThanOrEqual(heading.top)
     expect(control.right - control.left).toBeGreaterThanOrEqual(44)
   }
-  expect(heading.bottom).toBeLessThanOrEqual(disclosure.top)
-  expect(disclosure.bottom).toBeLessThan(primary.top)
+  expect(heading.bottom).toBeLessThanOrEqual(captionBox.top)
+  expect(captionBox.bottom).toBeLessThan(primary.top)
   expect(primary.right).toBeCloseTo(options.left, 0)
   expect(primary.top).toBeCloseTo(options.top, 0)
   expect(primary.bottom).toBeLessThan(secondary.top)
@@ -286,6 +288,17 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await expect(toggle).toBeFocused()
 
   await checkSetupDiagram(diagram)
+  await others.press('Tab')
+  await expect(create).toBeFocused()
+  await cloud.focus()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
+  await expect(caption).toHaveCount(0)
+  await expect(cloud).toBeFocused()
+  expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
+    (await bounds(title)).bottom,
+  )
+  await expect(help).toHaveAttribute('aria-expanded', 'false')
   await help.press('Enter')
   await expect(help).toHaveAttribute('aria-expanded', 'true')
   await expect(explanation).toBeVisible()
@@ -293,17 +306,10 @@ test('shows the interactive phone diagram above the title and stacked actions', 
   await help.press('Space')
   await expect(help).toBeFocused()
   await expect(explanation).toBeHidden()
-  await expect(cloud).toBeVisible()
   await cloud.focus()
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(help).toHaveText('')
-  await expect(cloud).toBeFocused()
-  expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
-    (await bounds(title)).bottom,
-  )
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(help).toHaveText(enLocale.first_run.how_it_works)
-  await expect(help).toHaveAttribute('aria-expanded', 'false')
+  await expect(caption).toBeVisible()
+  await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
 })
 
