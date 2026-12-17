@@ -8,11 +8,11 @@
   import type { EnrollmentCodeUnlock } from '$lib/components/login/login-create-vault-chooser-contract'
 
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import { RefreshCw, ShieldCheck } from '@lucide/svelte'
   import {
     SetupDraftForm,
     SetupDraftViews,
   } from '$lib/components/setup-draft-view'
+  import LoginProviderSetup from '$lib/components/login/LoginProviderSetup.svelte'
   import GuidedBackupBack from '$lib/components/login/GuidedBackupBack.svelte'
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte'
   import type { VaultState } from '$lib/vault.svelte'
@@ -58,11 +58,6 @@
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { KeyringPages } from '$lib/vault/keyring-pages'
-  import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
-  import OAuthProviderSetupWizard from '$lib/components/OAuthProviderSetupWizard.svelte'
-  import GitHubProviderSetupWizard from '$lib/components/GitHubProviderSetupWizard.svelte'
-  import LocalFolderProviderSetupWizard from '$lib/components/LocalFolderProviderSetupWizard.svelte'
-  import S3ProviderSetupWizard from '$lib/components/S3ProviderSetupWizard.svelte'
   import {
     GuidedSetupCatalog,
     LoginVaultEntryKind,
@@ -669,11 +664,6 @@
     return guidedBackup ? new ProviderConnectionActions(vault).listKeyringsForRecovery(I18N_KEYS.ExistingBackupEmpty) : onUnlock()
   }
 
-  function handleFirstConnectSubmit(e: Event) {
-    e.preventDefault()
-    void scanRecoveryProvider()
-  }
-
   $effect(() => {
     if (
       vault.sentinelGenesisPhase === SentinelGenesisPhase.DeliveringShares &&
@@ -807,71 +797,19 @@
               onApplied={scanRecoveryProvider}
             />
           {/key}
-        {:else if setupView.kind === SetupDraftForm.OAuth}
-          <OAuthProviderSetupWizard
+        {:else}
+          <LoginProviderSetup
             {vault}
-            draft={setupView.draft}
-            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
-            {backupRestore}
+            {setupView}
             {isVerifying}
             {isInitializing}
+            {backupRestore}
+            bind:backupConnecting
+            driveRecovery={access.purpose === LoginSetupPurpose.DriveRecovery}
             onConnect={scanRecoveryProvider}
             onCreateEmptyDrive={!guidedBackup && (appKind === VaultApplication.UnifiedDevelopment || appKind === VaultApplication.Simple)
               ? createFromEmptyDrive : false}
           />
-        {:else if setupView.kind === SetupDraftForm.Github}
-          <GitHubProviderSetupWizard
-            {vault}
-            draft={setupView.draft}
-            {isVerifying}
-            {isInitializing}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else if setupView.kind === SetupDraftForm.S3}
-          <S3ProviderSetupWizard
-            bind:connecting={backupConnecting}
-            {vault}
-            idPrefix="login"
-            {isVerifying}
-            {isInitializing}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else if setupView.kind === SetupDraftForm.LocalFolder}
-          <LocalFolderProviderSetupWizard
-            bind:folderBusy={backupConnecting}
-            {vault}
-            folder={setupView.draft}
-            idPrefix="login"
-            {isVerifying}
-            {isInitializing}
-            onConnect={scanRecoveryProvider}
-          />
-        {:else}
-          <form
-            novalidate
-            onsubmit={handleFirstConnectSubmit}
-            class="space-y-4"
-          >
-            <ProviderSetupFields {vault} />
-            <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                type="submit"
-                class="sm:min-w-[180px]"
-                data-testid="connect-provider-btn"
-              >
-                {#if isInitializing}
-                  <RefreshCw class="size-4 animate-spin" />
-                  {vault.t(I18N_KEYS.OnboardingLoadingEngine)}
-                {:else if isVerifying}
-                  <RefreshCw class="size-4 animate-spin" />
-                  {vault.t(I18N_KEYS.CommonConnecting)}
-                {:else}
-                  <ShieldCheck class="size-4" />
-                  {vault.t(I18N_KEYS.CommonConnect)}
-                {/if}
-              </Button>
-            </div>
-          </form>
         {/if}
       {:else if access.kind === LoginAccessKind.AddProvider || access.kind === LoginAccessKind.Recovery}
         <LoginProviderManagement
