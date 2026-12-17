@@ -144,23 +144,29 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   `aria-describedby="passwordless-login-hint"` to reference the explanation.
   Activating the button starts passkey registration directly. Keep the
   square-cornered button 56 CSS pixels tall.
-- Place one accordion 16 CSS pixels below the primary button. Enclose both
-  sections in a single subtle border with square corners. Separate them
-  with one divider. Each header is 52 CSS pixels tall. Align the 20-pixel
-  icons and labels on the left, with the chevrons on the right. Show one
-  clearly visible inset focus ring on the focused header. Expand content
-  directly beneath its header inside the shared border.
-- **Already have a vault?** shows rows with icons and left-aligned text.
-  Offer invitation access where supported, then recovery
-  from a cloud or backup folder. Each opens its flow at 04. Omit a separate
-  chooser screen, repeated heading and extra Back button.
-- The quiet **Other ways to set up** disclosure lists **Use existing passkey**
-  first. A short subtitle explains that the saved passkey protects a new
-  vault. Offer word PIN setup below it where supported. Opening either
-  disclosure closes the other without starting a passkey prompt.
+- Group two buttons 16 CSS pixels below the primary action. Give them one
+  subtle border with square corners and a single divider. Each row is 52 CSS
+  pixels tall. Align the 20-pixel icon and label on the left. Place a
+  right-pointing chevron on the right. Show one inset keyboard focus ring.
+- Each row opens a modal bottom sheet on phones or a compact centered
+  dialog on desktop. Keep the welcome actions in place behind a dim backdrop.
+  Use square corners, a localized heading matching the selected row and an
+  accessible close button marked ×. Respect safe areas. Let long content
+  scroll inside the dialog. Opening it never starts a passkey prompt.
+- Move focus inside the dialog. Keep Tab and Shift+Tab within it. Closing
+  with × or Escape restores focus to the button that opened it.
+- **Already have a vault?** offers invitation access where supported, then
+  recovery from a cloud or backup folder. Each opens its flow at 04.
+- **Other ways to set up** lists **Use existing passkey** first. A short
+  subtitle explains that the saved passkey protects a new vault. Offer
+  word PIN setup below it where supported. **Back** from word PIN setup
+  reopens the dialog and focuses the word PIN row. Choosing **Use existing
+  passkey** closes the dialog before authentication. If authentication fails,
+  return focus to **Other ways to set up**. Keep the dialog closed so the
+  error stays visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
-  action to **Try again**. Move **Use existing passkey** out of the disclosure
+  action to **Try again**. Move **Use existing passkey** out of the dialog
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
@@ -259,7 +265,7 @@ For private Drive invitations, accept spaces or hyphens between words.
 The link and backup choices remain available. Step 04 connects this device.
 Step 05 syncs an authorized vault from the chosen storage location.
 **Back** from an invitation or recovery flow started here returns to the
-expanded **Already have a vault?** panel. Restore focus to the row that
+**Already have a vault?** dialog. Restore focus to the row that
 opened the flow.
 Opening an invitation URL goes straight to the [join flow](#join-add-this-device).
 The user can choose their sync cloud or a local backup folder. [Recovery](#recovery) uses the chosen storage location’s [keyring decisions](../../../nook-platform/.cortex/docs/architecture/provider-keyring-decisions.md).
