@@ -11,6 +11,10 @@
   } from '$lib/runtime/vault-operation-stale'
   import { Match } from 'effect'
   import type { SecretPageRefreshSnapshot } from '$lib/vault/action-contexts'
+  type PaneFocusEvent = FocusEvent & {
+    readonly currentTarget: HTMLElement
+  }
+
   type SecretFieldCopy = {
     readonly text: string
     readonly id: string
@@ -602,7 +606,7 @@
 
   // A container change can hide the focused list control or the compact
   // Back button. Leave normal tab navigation and visible controls alone.
-  function retainPaneFocus(event: FocusEvent & { currentTarget: HTMLElement }) {
+  function retainPaneFocus(event: PaneFocusEvent) {
     const control = event.target
     if (
       event.relatedTarget ||
