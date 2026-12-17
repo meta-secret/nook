@@ -267,6 +267,44 @@ describe('device protection actions', () => {
     )
   })
 
+  test('only welcome registration turns a refused creation into a retry choice', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    createPasskeyProtection.mockReturnValue(
+      err(
+        new PasskeyCeremonyFailure({
+          action: 'create',
+          failure: {
+            kind: 'refusal',
+            detail: { kind: 'passkey', detail: 'ceremonyNotAllowed' },
+          },
+        }),
+      ),
+    )
+    const request = {
+      passkeyLabel: '',
+      deviceMode: DeviceMode.Standard,
+      initializeSession: true,
+    }
+    expect(
+      await actions.setupDeviceProtection({
+        ...request,
+        welcomeRegistration: true,
+      }),
+    ).toBe(DeviceProtectionActionOutcome.RegistrationIncomplete)
+    expect(state.errorMsg).toBe('')
+    expect(await actions.setupDeviceProtection(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
+    expect(state.errorMsg).toBe(
+      I18N_KEYS.DeviceProtectionPasskeyCreateNotAllowed,
+    )
+    expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+    expect(recoverPasskeyProtection).not.toHaveBeenCalled()
+  })
+
   test('keeps setup incomplete when passkey capability is unavailable', async () => {
     const state = DeviceProtectionTestState.create()
     state.deviceProtectionStatus = DeviceProtectionStatus.Missing

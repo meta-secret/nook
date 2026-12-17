@@ -118,6 +118,7 @@ test.each([enLocale, ruLocale])(
       passkeyLabel: '',
       deviceMode: vault.draftDeviceMode,
       initializeSession: true,
+      welcomeRegistration: true,
     })
     await waitFor(() =>
       expect(onCreate).toHaveBeenCalledExactlyOnceWith(
@@ -309,29 +310,104 @@ test('passkey settings and other routes alternate without losing the draft or en
   expect(create).not.toHaveBeenCalled()
 })
 
-test('cancelling registration stays on welcome until another explicit action', async () => {
+async function incompleteRegistration(locale: typeof enLocale) {
   const create = vi
     .spyOn(DeviceProtectionActions.prototype, 'setupDeviceProtection')
+    .mockResolvedValueOnce(DeviceProtectionActionOutcome.RegistrationIncomplete)
     .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
-  const { vault, view, onCreate } = welcome(enLocale)
+  const use = vi
+    .spyOn(
+      DeviceProtectionActions.prototype,
+      'recoverDeviceProtectionWithPasskey',
+    )
+    .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
+  const result = welcome(locale)
+  const { view, vault } = result
   const register = view.getByTestId('device-protection-setup-btn')
   await fireEvent.click(register)
+  const status = await view.findByTestId('passkey-incomplete')
+  expect(status.getAttribute('role')).toBe('status')
+  expect(status.textContent?.trim()).toBe(locale.first_run.passkey_incomplete)
+  expect(
+    view.getByRole('button', {
+      name: locale.first_run.retry_passkey,
+      description: locale.first_run.passkey_incomplete,
+    }),
+  ).toBe(register)
   await waitFor(() => expect(document.activeElement).toBe(register))
   expect(vault.firstRun).toBe(FirstRunStage.Off)
-  const settings = view.getByTestId('device-protection-options-toggle')
-  expect(settings.getAttribute('aria-expanded')).toBe('false')
-  await fireEvent.click(settings)
-  expect(settings.getAttribute('aria-expanded')).toBe('true')
-  expect(view.getByTestId('device-protection-options').hidden).toBe(false)
+  expect(create).toHaveBeenCalledOnce()
+  expect(use).not.toHaveBeenCalled()
+  return { ...result, register, create, use }
+}
+
+test.each([enLocale, ruLocale])(
+  'keeps the registration choice until an explicit retry',
+  async (locale) => {
+    const { view, create, use, register, onCreate } =
+      await incompleteRegistration(locale)
+    const options = view.getByTestId('device-protection-options-toggle')
+    expect(options.getAttribute('aria-expanded')).toBe('false')
+    const existing = view.getByRole('button', {
+      name: locale.device_protection.existing_passkey_alternative_action,
+    })
+    await fireEvent.click(options)
+    expect(
+      view.getAllByTestId('device-protection-use-existing-choice'),
+    ).toEqual([existing])
+    expect(
+      view.getByRole('button', { name: locale.first_run.passkey_settings }),
+    ).toBeTruthy()
+    await fireEvent.click(view.getByTestId('welcome-more-options'))
+    expect(
+      view.getByRole('button', { name: locale.first_run.already_use_nook }),
+    ).toBeTruthy()
+    expect(view.getByTestId('passkey-incomplete')).toBeTruthy()
+    expect(create).toHaveBeenCalledOnce()
+    await fireEvent.click(register)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(use).not.toHaveBeenCalled()
+    expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+    expect(
+      view.getByRole('button', {
+        name: locale.first_run.continue_with_passkey,
+      }),
+    ).toBe(register)
+    expect(onCreate).not.toHaveBeenCalled()
+  },
+)
+
+test('interrupted authentication restores focus to the existing passkey action in its menu', async () => {
+  const { view, create, use, onCreate } = await incompleteRegistration(enLocale)
+  const existing = () =>
+    view.getByTestId('device-protection-use-existing-choice')
+  await fireEvent.click(existing())
+  await waitFor(() => expect(document.activeElement).toBe(existing()))
+  expect(existing().closest('[hidden]')).toBeFalsy()
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(use).toHaveBeenCalledOnce()
   expect(create).toHaveBeenCalledOnce()
   expect(onCreate).not.toHaveBeenCalled()
+})
+
+test('returning from recovery clears the incomplete registration notice', async () => {
+  const { view, create, use } = await incompleteRegistration(enLocale)
+  await fireEvent.click(view.getByTestId('welcome-more-options'))
+  await fireEvent.click(view.getByTestId('welcome-returning'))
+  await fireEvent.click(view.getByTestId('returning-back'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(view.getByTestId('welcome-returning')),
+  )
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
+  expect(create).toHaveBeenCalledOnce()
+  expect(use).not.toHaveBeenCalled()
 })
 
 test('cancelling pending word generation restores focus to its choice', async () => {
   const generate = vi
     .spyOn(DeviceProtectionActions.prototype, 'beginWordPin')
     .mockImplementation(() => new Promise<never>(() => {}))
-  const { view, onCreate } = welcome(enLocale)
+  const { view, onCreate } = await incompleteRegistration(enLocale)
   await fireEvent.click(view.getByTestId('welcome-more-options'))
   expect(generate).not.toHaveBeenCalled()
   await fireEvent.click(view.getByTestId('device-protection-word-pin-choice'))
@@ -344,6 +420,7 @@ test('cancelling pending word generation restores focus to its choice', async ()
       view.getByTestId('device-protection-word-pin-choice'),
     ),
   )
+  expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
   expect(onCreate).not.toHaveBeenCalled()
 })
 

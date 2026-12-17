@@ -8,6 +8,7 @@
   let {
     vault,
     disabled,
+    registrationIncomplete,
     expanded = $bindable(false),
     onCreate,
     onExisting,
@@ -17,6 +18,7 @@
   }: {
     vault: VaultState
     disabled: boolean
+    registrationIncomplete: boolean
     expanded: boolean
     onCreate: () => void
     onExisting: () => void
@@ -31,6 +33,25 @@
   const row = 'h-auto min-h-11 w-full justify-start whitespace-normal text-start focus-visible:ring-inset'
 </script>
 
+{#snippet existingPasskey()}
+  <Button
+    variant={registrationIncomplete ? 'outline' : 'ghost'}
+    class={registrationIncomplete ? 'h-auto min-h-11 whitespace-normal' : row}
+    id="device-protection-use-existing-choice"
+    data-testid="device-protection-use-existing-choice"
+    {disabled}
+    onclick={() => {
+      // When the gate clears the status, keep the focus target visible in its panel.
+      expanded = false
+      passkeyOptionsOpen = true
+      onExisting()
+    }}
+  >
+    <KeyRound aria-hidden="true" />
+    {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
+  </Button>
+{/snippet}
+
 <form
   class="mx-auto mt-4 grid w-full max-w-sm grid-cols-1 gap-2"
   aria-labelledby="passwordless-login-heading"
@@ -44,6 +65,11 @@
     <strong class="block font-bold">{vault.t(I18N_KEYS.FirstRunNoPassword)}</strong>{' '}
     {vault.t(I18N_KEYS.FirstRunPasskeyExplanation)}
   </p>
+  {#if registrationIncomplete}
+    <p id="passkey-incomplete" data-testid="passkey-incomplete" role="status" class="text-center text-sm">
+      {vault.t(I18N_KEYS.FirstRunPasskeyIncomplete)}
+    </p>
+  {/if}
   <div class="flex flex-wrap gap-2">
     <div class="nk-steel flex max-w-full grow basis-[max-content] bg-primary text-[0.8125rem] font-medium text-primary-foreground">
       <Button
@@ -52,14 +78,14 @@
         class="{segment} grow gap-1.5 px-2 py-2"
         id="device-protection-setup-btn"
         data-testid="device-protection-setup-btn"
-        aria-describedby="create-vault-hint"
+        aria-describedby={registrationIncomplete ? 'passkey-incomplete' : 'create-vault-hint'}
         {disabled}
         onclick={() => {
           if (!disabled) onCreate()
         }}
       >
         <Fingerprint class="size-4 shrink-0" aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunContinueWithPasskey)}
+        {vault.t(registrationIncomplete ? I18N_KEYS.FirstRunRetryPasskey : I18N_KEYS.FirstRunContinueWithPasskey)}
       </Button>
       <Button
         variant="plain"
@@ -95,23 +121,18 @@
       <ChevronDown class="group-aria-expanded:rotate-180" aria-hidden="true" />
     </Button>
   </div>
+  {#if registrationIncomplete}
+    {@render existingPasskey()}
+  {/if}
   <div
     id="device-protection-options"
     data-testid="device-protection-options"
     class="divide-y divide-border border border-border"
     hidden={!passkeyOptionsOpen}
   >
-    <Button
-      variant="ghost"
-      class={row}
-      id="device-protection-use-existing-choice"
-      data-testid="device-protection-use-existing-choice"
-      {disabled}
-      onclick={onExisting}
-    >
-      <KeyRound aria-hidden="true" />
-      {vault.t(I18N_KEYS.DeviceProtectionExistingPasskeyAlternativeAction)}
-    </Button>
+    {#if !registrationIncomplete}
+      {@render existingPasskey()}
+    {/if}
     <Button
       variant="ghost"
       type="button"
