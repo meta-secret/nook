@@ -708,7 +708,7 @@
     gap: 0.75rem;
   }
   .passkey-choices :global(.choice-card) {
-    border-radius: 0.5rem;
+    border-radius: var(--button-radius);
     background: var(--recess);
     color: var(--foreground);
     overflow: hidden;

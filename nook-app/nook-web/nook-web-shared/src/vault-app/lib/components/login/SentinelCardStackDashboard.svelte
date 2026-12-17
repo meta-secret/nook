@@ -521,7 +521,7 @@
               <Button
                 variant="plain"
                 disabled={!name.trim() || isBusy || actionBusy}
-                class="rounded-full border border-primary/45 bg-primary/10 px-5 py-3 font-mono text-[9px] tracking-wider text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
+                class="rounded-[var(--button-radius)] border border-primary/45 bg-primary/10 px-5 py-3 font-mono text-[9px] tracking-wider text-primary uppercase transition hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-30"
                 data-testid="sentinel-onboarding-continue-policy"
                 onclick={continueToPolicy}
               >
@@ -638,7 +638,7 @@
               <Button
                 variant="plain"
                 disabled={!policyValid || isBusy || actionBusy}
-                class="rounded-full bg-primary px-5 py-3 text-[10px] font-bold tracking-wide text-primary-foreground uppercase shadow-[0_8px_24px_color-mix(in_srgb,var(--primary)_18%,transparent)] transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-25"
+                class="rounded-[var(--button-radius)] bg-primary px-5 py-3 text-[10px] font-bold tracking-wide text-primary-foreground uppercase shadow-[0_8px_24px_color-mix(in_srgb,var(--primary)_18%,transparent)] transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-25"
                 data-testid="sentinel-onboarding-continue-devices"
                 onclick={() => void onStart()}
               >
@@ -653,7 +653,7 @@
             <Button
               variant="plain"
               disabled={!canFinalize || isBusy || actionBusy}
-              class="rounded-md bg-primary px-7 py-4 text-xs font-bold tracking-wide text-primary-foreground uppercase shadow-[0_12px_30px_color-mix(in_srgb,var(--primary)_18%,transparent)] disabled:opacity-25"
+              class="rounded-[var(--button-radius)] bg-primary px-7 py-4 text-xs font-bold tracking-wide text-primary-foreground uppercase shadow-[0_12px_30px_color-mix(in_srgb,var(--primary)_18%,transparent)] disabled:opacity-25"
               data-testid="sentinel-genesis-finalize"
               onclick={() => void onFinalize()}
             >

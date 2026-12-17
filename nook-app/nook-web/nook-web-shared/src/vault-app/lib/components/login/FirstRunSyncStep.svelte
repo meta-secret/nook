@@ -344,7 +344,7 @@
       <Button
         variant="plain"
         id="first-run-s3-option"
-        class="flex min-h-14 items-center gap-3 rounded-lg bg-card px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        class="flex min-h-14 items-center gap-3 rounded-[var(--button-radius)] bg-card px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
         data-testid="first-run-s3-option"
         disabled={vault.googleOAuthBusy}
         onclick={() => actions.beginS3()}
