@@ -158,7 +158,7 @@
   bind:this={locations}
   class="locations"
   class:welcome-locations={welcome}
-  class:targeted={target !== undefined}
+  class:targeted={Boolean(target)}
   class:compact
   class:offline={interactive && offline}
   class:expanded
@@ -170,7 +170,7 @@
       {/if}
     </span>
   {/snippet}
-  <div class="location source" aria-current={target === SetupDiagramTarget.Device ? 'step' : undefined}>
+  <div class="location source" {...target === SetupDiagramTarget.Device ? { 'aria-current': 'step' } : {}}>
     {@render location(
       SetupDetail.Device,
       vault.t(I18N_KEYS.FirstRunGuideMyDevice),
@@ -179,7 +179,7 @@
   </div>
   {@render connector()}
   {#if interactive}
-    <div class="location cloud" aria-current={target === SetupDiagramTarget.Cloud ? 'step' : undefined}>
+    <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <Button
         variant="plain"
         class="location-trigger"
@@ -203,7 +203,7 @@
       <span hidden id={panelId + '-preview'}>{cloudDescription}</span>
     </div>
   {:else}
-    <div class="location cloud" aria-current={target === SetupDiagramTarget.Cloud ? 'step' : undefined}>
+    <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <span class="location-label"
         >{vault.t(I18N_KEYS.FirstRunGuideMyCloud)}</span
       >
@@ -211,7 +211,7 @@
     </div>
   {/if}
   {@render connector()}
-  <div class="location destination" aria-current={target === SetupDiagramTarget.Others ? 'step' : undefined}>
+  <div class="location destination" {...target === SetupDiagramTarget.Others ? { 'aria-current': 'step' } : {}}>
     {@render location(
       SetupDetail.Others,
       vault.t(I18N_KEYS.FirstRunGuideAnotherDevice),

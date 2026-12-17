@@ -45,6 +45,10 @@
   const header = WelcomeHeader.current()
   const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
+  const stageTitle = $derived.by(() => {
+    const label = labels[step - first]
+    return typeof label === 'string' ? label : vault.t(I18N_KEYS.FirstRunGuideProgress)
+  })
 </script>
 
 <div
@@ -62,7 +66,7 @@
     {vault}
     {receiving}
     {fromInvite}
-    stageTitle={labels[step - first] ?? vault.t(I18N_KEYS.FirstRunGuideProgress)}
+    {stageTitle}
     {...header?.compact ? {} : { utilities }}
   />
   <svelte:element

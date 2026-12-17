@@ -42,7 +42,7 @@
       class="flex min-h-11 min-w-11 items-center nk-keyring-destination font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
       data-testid="keyring-nav-{page.section}"
       title={label}
-      aria-current={current ? 'page' : undefined}
+      {...current ? { 'aria-current': 'page' } : {}}
       onclick={() => {
         if (!current) onOpen(page.section)
       }}
