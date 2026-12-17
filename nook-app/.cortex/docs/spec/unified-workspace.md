@@ -152,9 +152,9 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   14–15 pixel label. Size columns to their content. Balance wrapped labels
   on narrow screens, including in Russian. Keep hover feedback subtle and
   keyboard focus easy to see.
-- **Open a vault** opens **Open your vault**. Offer invitation access where
+- **Already have Nook?** opens **Open your vault**. Offer invitation access where
   supported, then recovery from a cloud or backup folder. Each starts at 04.
-- **More setup options** opens **Set up a new vault**. Explain that using
+- **More options** opens **Set up a new vault**. Explain that using
   an existing passkey protects a new vault. Offer word PIN setup below it
   where supported. Neither action starts a passkey prompt.
 - On phones and desktops, choosing an action in the bar replaces only the bottom action
@@ -169,7 +169,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   and action bar. Return focus to the action that opened the group.
 - **Back** from word PIN setup restores **Set up a new vault** with focus
   on the word PIN card. Choosing the saved passkey restores the welcome
-  actions before authentication. On failure, focus **More setup options**
+  actions before authentication. On failure, focus **More options**
   and keep the error visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
