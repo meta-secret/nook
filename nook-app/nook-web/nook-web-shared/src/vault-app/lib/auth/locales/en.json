@@ -114,7 +114,18 @@
     "recovery_failed": "Could not safely reset this browser's device key.",
     "recovery_removes": "Removes this browser's saved cloud connections",
     "recovery_keeps": "Keeps the encrypted vaults on this device",
-    "recovery_rejoin": "You may need another device to get back into your keyrings"
+    "recovery_rejoin": "You may need another device to get back into your keyrings",
+    "word_pin_reveal_title": "Your word PIN",
+    "word_pin_reveal_instruction": "Write these five words down, in this order.",
+    "word_pin_reveal_disclosure": "It unlocks only this browser. Anyone with a copy of this browser’s data could try to guess it offline, so keep it apart from your recovery phrase.",
+    "word_pin_word_list": "Your five words, in order",
+    "word_pin_written": "I wrote them down",
+    "word_pin_confirm_title": "Type your word PIN",
+    "word_pin_confirm_input": "The five words, in order",
+    "word_pin_turn_on": "Turn on word PIN",
+    "word_pin_turning_on": "Turning on word PIN…",
+    "word_pin_show_again": "Show the words again",
+    "word_pin_mismatch": "These aren’t the five words shown. Check spelling and order."
   },
   "recovery_passphrase": {
     "title": "Recovery passphrases",
