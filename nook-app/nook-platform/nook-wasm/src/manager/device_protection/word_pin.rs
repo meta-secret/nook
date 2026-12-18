@@ -1,3 +1,5 @@
+#![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
+
 //! Explicit opt-in for newly generated local app keys only.
 
 use super::{NookError, NookVaultManager, ProtectedKeyringLookup};
@@ -5,7 +7,9 @@ use crate::manager::session::LocalKeyringCreation;
 use crate::storage::keyring::{
     KeyringDbSaveProtectedMember, MemberSigner, NewKeyringScope, ProtectedKeyringTarget,
 };
-use nook_core::{AppKey, DeviceProtectionStatus, GeneratedWordPin, Refusal, WordPinUnlock};
+use nook_core::{
+    AppKey, DeviceProtectionStatus, GeneratedWordPin, Refusal, WordPinEntry, WordPinUnlock,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -16,12 +20,38 @@ pub struct NookWordPinSetup {
     target: LocalKeyringCreation,
 }
 
+/// Whether typed words are the displayed setup words.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NookWordPinEntry {
+    Matches,
+    Differs,
+}
+
+impl From<WordPinEntry> for NookWordPinEntry {
+    fn from(entry: WordPinEntry) -> Self {
+        match entry {
+            WordPinEntry::Matches => Self::Matches,
+            WordPinEntry::Differs => Self::Differs,
+        }
+    }
+}
+
 #[wasm_bindgen]
 impl NookWordPinSetup {
     #[wasm_bindgen]
     #[must_use]
     pub fn words(&self) -> String {
         self.generated.expose().to_owned()
+    }
+
+    /// Check typed words before submitting them. The setup stays usable, so a
+    /// mistyped entry can be corrected or the words shown again.
+    #[wasm_bindgen(js_name = checkEntry)]
+    #[must_use]
+    pub fn check_entry(&self, entry: String) -> NookWordPinEntry {
+        let entry = Zeroizing::new(entry);
+        self.generated.check(&entry).into()
     }
 }
 
@@ -47,7 +77,8 @@ impl NookVaultManager {
         })
     }
 
-    /// Consume the displayed challenge on every attempt, including mismatch.
+    /// Submitting spends the setup on every attempt, including mismatch.
+    /// Check the entry with `checkEntry` first to keep the setup on a typo.
     #[wasm_bindgen]
     pub async fn setup_device_protection_with_word_pin(
         &mut self,

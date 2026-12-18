@@ -151,8 +151,8 @@ pub use device_key_protection::{
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
     PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinUnlock,
-    WrappedDeviceIdentity,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinEntry,
+    WordPinUnlock, WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload, DriveInvite,

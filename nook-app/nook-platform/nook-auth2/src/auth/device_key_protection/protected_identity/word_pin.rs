@@ -24,6 +24,15 @@ pub struct GeneratedWordPin(Zeroizing<String>);
 /// The one-time proof that the generated challenge was repeated.
 pub struct ConfirmedWordPin(Zeroizing<String>);
 
+/// Whether typed words are the generated challenge. Malformed input (a wrong
+/// word count or a word outside the list) cannot be the challenge, so it
+/// `Differs` like any other mistyped entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordPinEntry {
+    Matches,
+    Differs,
+}
+
 pub struct WordPinUnlock<'a> {
     pub stored_device_id: &'a str,
     pub pin: &'a str,
@@ -61,11 +70,21 @@ impl GeneratedWordPin {
         Ok(Zeroizing::new(phrase.words().join(" ")))
     }
 
-    pub fn confirm(self, typed: &str) -> DeviceKeyProtectionResult<ConfirmedWordPin> {
-        if Self::canonical(typed)? != self.0 {
-            return Err(DeviceKeyProtectionError::Decrypt);
+    /// Compare typed words with the challenge under the same normalization
+    /// unlock uses, without spending the challenge.
+    #[must_use]
+    pub fn check(&self, typed: &str) -> WordPinEntry {
+        match Self::canonical(typed) {
+            Ok(words) if words == self.0 => WordPinEntry::Matches,
+            Ok(_) | Err(_) => WordPinEntry::Differs,
         }
-        Ok(ConfirmedWordPin(self.0))
+    }
+
+    pub fn confirm(self, typed: &str) -> DeviceKeyProtectionResult<ConfirmedWordPin> {
+        match self.check(typed) {
+            WordPinEntry::Matches => Ok(ConfirmedWordPin(self.0)),
+            WordPinEntry::Differs => Err(DeviceKeyProtectionError::Decrypt),
+        }
     }
 }
 
@@ -233,6 +252,42 @@ mod tests {
         let different = GeneratedWordPin::generate()?;
         assert!(another.confirm(different.expose()).is_err());
         assert!(GeneratedWordPin::validate_display(&"a".repeat(257)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn checking_typed_words_keeps_the_challenge_for_a_later_confirm() -> anyhow::Result<()> {
+        let challenge = GeneratedWordPin::generate()?;
+        let shown = Zeroizing::new(challenge.expose().to_owned());
+        assert_eq!(challenge.check(&shown), WordPinEntry::Matches);
+        let retyped = Zeroizing::new(format!("  {}  ", shown.to_uppercase().replace(' ', "   ")));
+        assert_eq!(challenge.check(&retyped), WordPinEntry::Matches);
+
+        let mut words: Vec<&str> = shown.split(' ').collect();
+        let other = GeneratedWordPin::generate()?;
+        let replacement = other
+            .expose()
+            .split(' ')
+            .find(|word| !words.contains(word))
+            .ok_or_else(|| anyhow::anyhow!("no distinct word drawn"))?;
+        if let Some(last) = words.last_mut() {
+            *last = replacement;
+        }
+        let one_word_off = Zeroizing::new(words.join(" "));
+        assert_eq!(challenge.check(&one_word_off), WordPinEntry::Differs);
+
+        let short = Zeroizing::new(shown.split(' ').skip(1).collect::<Vec<_>>().join(" "));
+        for malformed in [
+            "",
+            "123456",
+            "notalistword",
+            short.as_str(),
+            &"a".repeat(257),
+        ] {
+            assert_eq!(challenge.check(malformed), WordPinEntry::Differs);
+        }
+
+        assert!(challenge.confirm(&retyped).is_ok());
         Ok(())
     }
 
