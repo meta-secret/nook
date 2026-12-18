@@ -159,7 +159,9 @@ test.describe('persistent workspace routing', () => {
         'button, a, [role="switch"], [tabindex], .location-label svg',
       ),
     ).toHaveCount(0)
-    await expect(locked.locator('header svg')).toHaveCount(0)
+    await expect(
+      locked.getByRole('heading', { level: 1 }).locator('svg'),
+    ).toHaveCount(0)
     await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
     const lockedMenu = locked.getByTestId('keyring-more-options')
     for (const colorScheme of ['light', 'dark'] as const) {
@@ -223,9 +225,11 @@ test.describe('persistent workspace routing', () => {
     await expect(unlock).toHaveCSS('box-shadow', 'none')
     await expect(unlock).toHaveCSS('outline-style', 'solid')
     await expect(unlock).toHaveCSS('outline-width', '2px')
-    await expect(unlock).toHaveCSS('outline-offset', '2px')
+    await expect(unlock).toHaveCSS('outline-offset', '3px')
     await page.emulateMedia({ forcedColors: 'none' })
     await checkSetupFocus(unlock)
+    // The layout checks below compare the action's resting style.
+    await unlock.blur()
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       if (width < 640) await expect(lockedMenu).toHaveCount(0)

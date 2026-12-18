@@ -17,11 +17,25 @@ export async function checkSetupIcon(button: Locator) {
   await expect(icon).toHaveCSS('stroke-width', '2.5px')
 }
 
+/** Keyboard focus draws the theme ring around the action, offset from it. */
 export async function checkSetupFocus(button: Locator) {
   await expect(button).toBeFocused()
-  await expect(button).toHaveCSS('outline-style', 'none')
+  // Resolve the theme token in the browser's color space.
+  const ring = await button.evaluate((element) => {
+    const sample = document.createElement('span')
+    sample.hidden = true
+    sample.style.color = 'var(--ring)'
+    element.append(sample)
+    try {
+      return getComputedStyle(sample).color
+    } finally {
+      sample.remove()
+    }
+  })
+  await expect(button).toHaveCSS('outline-style', 'solid')
+  await expect(button).toHaveCSS('outline-width', '2px')
+  await expect(button).toHaveCSS('outline-offset', '3px')
+  await expect(button).toHaveCSS('outline-color', ring)
   await expect(button).toHaveCSS('box-shadow', 'none')
-  await expect(button).toHaveCSS('text-decoration-line', 'underline')
-  await expect(button).toHaveCSS('text-decoration-thickness', '3px')
-  await expect(button).toHaveCSS('text-underline-offset', '4px')
+  await expect(button).toHaveCSS('text-decoration-line', 'none')
 }

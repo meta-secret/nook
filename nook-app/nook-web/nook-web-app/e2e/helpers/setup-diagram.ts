@@ -264,7 +264,19 @@ export async function checkDiagramCaptions(
       const range = document.createRange()
       range.selectNodeContents(el)
       const text = range.getBoundingClientRect()
-      const column = el.closest('.location')?.getBoundingClientRect()
+      const place = el.closest('.location')
+      const places = el.closest('.locations')
+      if (!place || !places) return false
+      // A device caption stays in its column. The cloud caption may spread
+      // under the links, never into the device captions beside it.
+      const cloud = place.classList.contains('cloud')
+      const column = place.getBoundingClientRect()
+      const start = cloud
+        ? places.querySelector('.source')?.getBoundingClientRect().right
+        : column.left
+      const end = cloud
+        ? places.querySelector('.destination')?.getBoundingClientRect().left
+        : column.right
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       while (walker.nextNode()) {
         const node = walker.currentNode
@@ -276,9 +288,10 @@ export async function checkDiagramCaptions(
         }
       }
       return (
-        !!column &&
-        text.left >= Math.max(0, column.left) &&
-        text.right <= Math.min(window.innerWidth, column.right)
+        start !== undefined &&
+        end !== undefined &&
+        text.left >= Math.max(0, start) &&
+        text.right <= Math.min(window.innerWidth, end)
       )
     })
     expect(fits, caption).toBe(true)

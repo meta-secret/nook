@@ -504,29 +504,41 @@ test('shows the phone diagram above the title, primary action and action bar', a
     (await bounds(actions)).left,
     0,
   )
-  for (const width of [320, 390, 440, 500, 639]) {
+  const middle = ({ left, right }: { left: number; right: number }) =>
+    (left + right) / 2
+  // Each place centres its art over its caption, the cloud holds the
+  // centreline, and both links span the same distance to it.
+  const places = [
+    [device.getByRole('img'), device.locator('.location-label')],
+    [cloud.locator('.symbol'), cloud.locator('.location-label')],
+    [others.getByRole('img'), others.locator('.location-label')],
+  ] as const
+  const links = diagram.locator('.connector')
+  await expect(links).toHaveCount(2)
+  for (const width of [320, 360, 390, 430, 639]) {
     await page.setViewportSize({ width, height: 844 })
     const edges = await bounds(launchers)
-    const leftDevice = await bounds(device.getByRole('img'))
-    const rightDevice = await bounds(others.locator('.additional svg'))
-    expect(leftDevice.left).toBeCloseTo(edges.left, 0)
-    expect(rightDevice.right).toBeCloseTo(edges.right, 0)
-    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(
-      edges.left,
-      0,
-    )
-    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(
-      edges.right,
-      0,
-    )
-    const center = await bounds(cloud)
-    expect((center.left + center.right) / 2).toBeCloseTo(width / 2, 0)
-    const links = diagram.locator('.connector')
-    await expect(links).toHaveCount(2)
-    for (const link of await links.all()) {
-      const { left, right } = await bounds(link)
-      expect(right - left).toBeGreaterThan(16)
+    expect(middle(await bounds(cloud))).toBeCloseTo(width / 2, 0)
+    for (const [art, label] of places) {
+      const [icon, caption] = await Promise.all([bounds(art), bounds(label)])
+      expect(Math.abs(middle(icon) - middle(caption))).toBeLessThanOrEqual(1)
+      for (const box of [icon, caption]) {
+        expect(box.left).toBeGreaterThanOrEqual(edges.left - 0.5)
+        expect(box.right).toBeLessThanOrEqual(edges.right + 0.5)
+      }
     }
+    const [before, after] = await Promise.all([
+      bounds(links.first()),
+      bounds(links.last()),
+    ])
+    expect(before.right - before.left).toBeGreaterThan(16)
+    expect(after.right - after.left).toBeCloseTo(before.right - before.left, 0)
+    const overflow = await diagram.evaluate((figure) =>
+      [figure, ...figure.querySelectorAll('.locations')].map(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    )
+    expect(overflow).toEqual([0, 0])
   }
 })
 

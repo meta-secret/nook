@@ -422,22 +422,25 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
 
 test('focuses the one unlock action without showing stored names or stale errors', async () => {
   const focus = vi.spyOn(HTMLElement.prototype, 'focus')
-  const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
-  vault.errorMsg = 'Private message from the previous session'
-  vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
-  await tick()
-  const unlock = view.getByTestId('setup-unlock-device')
-  expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
-  await waitFor(() => expect(document.activeElement).toBe(unlock))
-  // Programmatic focus must not paint the keyboard ring for pointer users.
-  const unlockFocus = focus.mock.contexts.indexOf(unlock)
-  expect(unlockFocus).toBeGreaterThanOrEqual(0)
-  expect(focus.mock.calls[unlockFocus]).toEqual([{ focusVisible: false }])
-  focus.mockRestore()
-  expect(view.queryByTestId('keyring-card')).toBeFalsy()
-  expect(view.queryByText('Personal')).toBeFalsy()
-  expect(view.queryByText(vault.errorMsg)).toBeFalsy()
-  expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+  try {
+    const { view, vault } = renderReturningDevice([], WorkspaceSection.Setup)
+    vault.errorMsg = 'Private message from the previous session'
+    vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
+    await tick()
+    const unlock = view.getByTestId('setup-unlock-device')
+    expect(view.queryByTestId('local-setup-progress')).toBeFalsy()
+    await waitFor(() => expect(document.activeElement).toBe(unlock))
+    // Programmatic focus must not paint the keyboard ring for pointer users.
+    const unlockFocus = focus.mock.contexts.indexOf(unlock)
+    expect(unlockFocus).toBeGreaterThanOrEqual(0)
+    expect(focus.mock.calls[unlockFocus]).toEqual([{ focusVisible: false }])
+    expect(view.queryByTestId('keyring-card')).toBeFalsy()
+    expect(view.queryByText('Personal')).toBeFalsy()
+    expect(view.queryByText(vault.errorMsg)).toBeFalsy()
+    expect(view.queryByTestId('setup-resume-vault')).toBeFalsy()
+  } finally {
+    focus.mockRestore()
+  }
 })
 
 test('holds a local setup private before its protection method is known and can retry a failed read', async () => {
