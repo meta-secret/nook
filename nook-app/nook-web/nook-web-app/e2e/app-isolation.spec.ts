@@ -153,7 +153,7 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   const more = header.getByTestId('keyring-more-options')
   const popover = header.getByTestId('keyring-options-popover')
   const versions = popover.getByTestId('dashboard-nook-versions')
-  const cleanup = popover.getByTestId('delete-local-vault-confirm')
+  const cleanup = popover.getByTestId('delete-local-vault-button')
   const status = page.getByTestId('vault-status-bar')
   await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
@@ -188,7 +188,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     )
     await more.press('Enter')
     await expect(popover).toBeVisible()
-    await expect(cleanup).toHaveAccessibleName('Delete all local data')
+    await expect(cleanup).toHaveAccessibleName(
+      enLocale.settings.delete_local_button,
+    )
     const version = versions.getByTestId('keyring-options-version')
     await expect(version).toHaveText(/\S/)
     const [menu, label, build, erase] = await Promise.all([
@@ -205,6 +207,7 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width)
+    await checkCleanupCancellation(popover)
     await versions.focus()
     await page.keyboard.press('Escape')
     await expect(popover).toBeHidden()
@@ -217,6 +220,24 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   }
   await openReturningVaultRoutes(page)
 })
+
+async function checkCleanupCancellation(menu: Locator) {
+  const trigger = menu.getByTestId('delete-local-vault-button')
+  const warning = menu.getByTestId('delete-local-vault-confirmation')
+  await expect(warning).toHaveCount(0)
+  await trigger.press('Enter')
+  await expect(warning).toHaveAccessibleName(
+    enLocale.settings.delete_local_confirm,
+  )
+  await expect(
+    warning.getByTestId('delete-local-vault-confirm'),
+  ).toHaveAccessibleName(enLocale.settings.delete_local_confirm_button)
+  const cancel = warning.getByTestId('delete-local-vault-cancel')
+  await expect(cancel).toBeFocused()
+  await cancel.press('Enter')
+  await expect(warning).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+}
 
 async function checkWelcomePanel(panel: Locator, name: string) {
   await expect(panel).toHaveRole('region')
@@ -532,10 +553,11 @@ test('groups phone onboarding links and settings in one dismissible menu', async
     'header-mobile-help-open-btn',
     'dashboard-nook-versions',
     'keyring-app-logs',
-    'delete-local-vault-confirm',
+    'delete-local-vault-button',
   ]) {
     await expect(menu.getByTestId(id)).toBeInViewport({ ratio: 1 })
   }
+  await checkCleanupCancellation(menu)
   for (const [id, href] of Object.entries({
     about: '/',
     privacy: '/privacy.html',

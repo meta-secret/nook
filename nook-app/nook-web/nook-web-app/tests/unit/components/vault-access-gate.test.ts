@@ -398,6 +398,15 @@ describe('vault access gate', () => {
     )
     const view = gate(vault, false)
     await fireEvent.click(view.getByTestId('keyring-more-options'))
+    expect(view.queryByTestId('delete-local-vault-confirm')).toBeFalsy()
+    await fireEvent.click(
+      view.getByRole('button', { name: enLocale.settings.delete_local_button }),
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByTestId('delete-local-vault-cancel'),
+      ),
+    )
     expect(erase).not.toHaveBeenCalled()
     await fireEvent.click(
       view.getByRole('button', {
