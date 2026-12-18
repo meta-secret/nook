@@ -123,7 +123,7 @@ export async function checkPasswordlessHeading(
 
 export async function checkWelcomeActionBar(
   welcome: Locator,
-  copy: typeof enLocale.first_run,
+  locale: typeof enLocale,
 ) {
   const bar = welcome.getByTestId('welcome-action-bar')
   const primary = await box(welcome.getByTestId('device-protection-setup-btn'))
@@ -172,8 +172,8 @@ export async function checkWelcomeActionBar(
     expect(label.bottom).toBeLessThanOrEqual(rect.bottom)
     return rect
   }
-  const first = await action(copy.open_vault)
-  const second = await action(copy.more_setup_options)
+  const first = await action(locale.first_run.open_vault)
+  const second = await action(locale.device_protection.word_pin_choice)
   expect(first.right).toBeLessThanOrEqual(divider.left)
   expect(second.left).toBeGreaterThanOrEqual(divider.right)
   expect(first.left).toBeGreaterThanOrEqual(frame.left)
@@ -185,7 +185,7 @@ export async function checkRussianDiagram(diagram: Locator) {
   await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   await checkWelcomePrinciples(welcome, ruLocale.first_run)
-  await checkWelcomeActionBar(welcome, ruLocale.first_run)
+  await checkWelcomeActionBar(welcome, ruLocale)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

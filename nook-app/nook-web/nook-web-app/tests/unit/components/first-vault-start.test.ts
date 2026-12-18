@@ -70,19 +70,20 @@ test.each([enLocale, ruLocale])(
     expect(register.getAttribute('aria-describedby')).toBe(
       'passwordless-login-hint',
     )
-    const settings = form.getByRole('button', {
-      name: locale.first_run.more_setup_options,
+    const pin = form.getByRole('button', {
+      name: locale.device_protection.word_pin_choice,
+      description: locale.first_run.word_pin_tile_hint,
     })
-    expect(settings.hasAttribute('aria-haspopup')).toBe(false)
+    expect(pin.hasAttribute('aria-haspopup')).toBe(false)
     const open = form.getByRole('button', {
       name: locale.first_run.open_vault,
     })
     expect(open.hasAttribute('aria-haspopup')).toBe(false)
     expect(view.queryByRole('dialog')).toBeFalsy()
-    expect(form.getAllByRole('button')).toEqual([register, open, settings])
+    expect(form.getAllByRole('button')).toEqual([register, open, pin])
     expect(form.queryByText(locale.first_run.or, { exact: true })).toBeFalsy()
     const bar = within(form.getByTestId('welcome-action-bar'))
-    expect(bar.getAllByRole('button')).toEqual([open, settings])
+    expect(bar.getAllByRole('button')).toEqual([open, pin])
     expect(view.queryAllByTestId('returning-vault-routes')).toHaveLength(0)
     expect(view.queryAllByTestId('login-access-check-link')).toHaveLength(0)
     const labels = locale.first_run.local_first
@@ -291,30 +292,32 @@ test('a registration completed in another session cannot start setup', async () 
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('setup alternatives offer only existing passkey and word PIN', async () => {
+test('word PIN starts directly and saved passkeys live with returning routes', async () => {
   const create = vi.spyOn(
     DeviceProtectionActions.prototype,
     'setupDeviceProtection',
   )
   const { view } = welcome(enLocale)
-  const options = view.getByTestId('device-protection-options-toggle')
-  await fireEvent.click(options)
+  const bar = within(view.getByTestId('welcome-action-bar'))
+  expect(bar.getByTestId('device-protection-word-pin-choice')).toBeTruthy()
+  expect(
+    view.queryByTestId('device-protection-use-existing-choice'),
+  ).toBeFalsy()
+  await fireEvent.click(bar.getByTestId('welcome-returning'))
   const panel = await view.findByRole('region', {
-    name: enLocale.first_run.unlock_options_title,
+    name: enLocale.first_run.open_your_vault,
   })
   const back = within(panel).getByRole('button', { name: enLocale.common.back })
-  expect(panelControls(panel).filter((button) => button !== back)).toEqual([
-    view.getByTestId('device-protection-use-existing-choice'),
-    view.getByTestId('device-protection-word-pin-choice'),
-  ])
+  expect(
+    within(panel).getByTestId('device-protection-use-existing-choice'),
+  ).toBeTruthy()
+  expect(view.queryByTestId('device-protection-word-pin-choice')).toBeFalsy()
   expect(view.queryByTestId('device-protection-settings-toggle')).toBeFalsy()
   expect(view.queryByTestId('device-protection-label-input')).toBeFalsy()
   expect(view.queryByTestId('mode-group-device')).toBeFalsy()
   await fireEvent.click(back)
   await waitFor(() =>
-    expect(view.getByTestId('device-protection-options-toggle')).toBe(
-      document.activeElement,
-    ),
+    expect(view.getByTestId('welcome-returning')).toBe(document.activeElement),
   )
   expect(create).not.toHaveBeenCalled()
 })
@@ -351,31 +354,31 @@ test.each([enLocale, ruLocale])(
   'keeps the registration choice until an explicit retry',
   async (locale) => {
     const { view, create, use, onCreate } = await incompleteRegistration(locale)
-    const options = view.getByTestId('device-protection-options-toggle')
+    const options = view.getByTestId('welcome-returning')
     expect(options.hasAttribute('aria-haspopup')).toBe(false)
     const savedChoice = {
       name: locale.device_protection.existing_passkey_alternative_action,
       description: locale.first_run.existing_passkey_hint,
     }
     expect(view.getByRole('button', savedChoice)).toBeTruthy()
-    await fireEvent.click(options)
-    const panel = await view.findByRole('region', {
-      name: locale.first_run.unlock_options_title,
-    })
-    expect(
-      view.getAllByTestId('device-protection-use-existing-choice'),
-    ).toEqual([within(panel).getByRole('button', savedChoice)])
     expect(
       view.getByRole('button', {
         name: locale.device_protection.word_pin_choice,
         description: locale.first_run.word_pin_tile_hint,
       }),
     ).toBeTruthy()
+    await fireEvent.click(options)
+    const panel = await view.findByRole('region', {
+      name: locale.first_run.open_your_vault,
+    })
+    expect(
+      view.getAllByTestId('device-protection-use-existing-choice'),
+    ).toEqual([within(panel).getByRole('button', savedChoice)])
     await fireEvent.click(
       within(panel).getByRole('button', { name: locale.common.back }),
     )
     await waitFor(() =>
-      expect(view.getByTestId('device-protection-options-toggle')).toBe(
+      expect(view.getByTestId('welcome-returning')).toBe(
         document.activeElement,
       ),
     )
@@ -407,9 +410,7 @@ test('interrupted retry authentication returns focus to the setup launcher', asy
     view.getByTestId('device-protection-use-existing-choice'),
   )
   await waitFor(() =>
-    expect(document.activeElement).toBe(
-      view.getByTestId('device-protection-options-toggle'),
-    ),
+    expect(document.activeElement).toBe(view.getByTestId('welcome-returning')),
   )
   expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
   expect(use).toHaveBeenCalledOnce()
@@ -426,8 +427,8 @@ test('checking existing vault routes hides and restores retry without another pr
   })
   expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()
   expect(
-    within(panel).queryByTestId('device-protection-use-existing-choice'),
-  ).toBeFalsy()
+    within(panel).getByTestId('device-protection-use-existing-choice'),
+  ).toBeTruthy()
   await fireEvent.click(
     within(panel).getByRole('button', {
       name: enLocale.common.back,
@@ -444,7 +445,6 @@ test('cancelling pending word generation restores focus to its choice', async ()
     .spyOn(DeviceProtectionActions.prototype, 'beginWordPin')
     .mockImplementation(() => new Promise<never>(() => {}))
   const { view, onCreate } = await incompleteRegistration(enLocale)
-  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
   expect(generate).not.toHaveBeenCalled()
   await fireEvent.click(
     await view.findByTestId('device-protection-word-pin-choice'),
@@ -474,7 +474,7 @@ test('an interrupted existing passkey request never starts registration', async 
     .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const { view, onCreate } = welcome(enLocale)
-  await fireEvent.click(view.getByTestId('device-protection-options-toggle'))
+  await fireEvent.click(view.getByTestId('welcome-returning'))
   const existing = await view.findByTestId(
     'device-protection-use-existing-choice',
   )
@@ -484,9 +484,7 @@ test('an interrupted existing passkey request never starts registration', async 
   expect(create).not.toHaveBeenCalled()
   expect(onCreate).not.toHaveBeenCalled()
   await waitFor(() =>
-    expect(document.activeElement).toBe(
-      view.getByTestId('device-protection-options-toggle'),
-    ),
+    expect(document.activeElement).toBe(view.getByTestId('welcome-returning')),
   )
 })
 
@@ -535,6 +533,7 @@ test.each([enLocale, ruLocale])(
     expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
     expect(panelControls(panel)).toEqual([
       within(panel).getByRole('button', { name: locale.common.back }),
+      within(panel).getByTestId('device-protection-use-existing-choice'),
       invite(),
       backup(),
     ])

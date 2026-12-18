@@ -89,7 +89,7 @@ describe('vault access gate', () => {
         view.getByRole('heading', { name: locale.first_run.storage_title }),
       ).toBeTruthy()
       expect(
-        view.getByText(locale.first_run.guide.discover_benefit),
+        view.getByText(locale.first_run.storage_cloud_description),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
