@@ -57,6 +57,8 @@
     "vault_panel_manage_locked": "Available after unlocking",
     "vault_panel_manage_soon": "Available in a moment",
     "vault_panel_key_dormant": "Switch to {identity} to use its key here.",
+    "vault_panel_details": "Vault details",
+    "vault_panel_local_only": "Saved only in this browser",
     "vault_panel_getting_access": "Getting access to this vault…",
     "vault_panel_getting_access_hint": "Decrypting it with this device's key. A large vault takes a few seconds.",
     "vault_activity_working": "Working…",

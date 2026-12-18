@@ -63,6 +63,7 @@
     "word_pin_unlock": "Unlock with word PIN",
     "word_pin_cancel": "Cancel",
     "word_pin_failure": "Couldn’t verify the word PIN. Try again.",
+    "word_pin_required": "Enter all five words in order.",
     "word_pin_setup_failed": "Couldn’t enable the word PIN. Start setup again.",
     "word_pin_unlock_failed": "Couldn’t unlock Nook. Check the five words and their order.",
     "word_pin_busy": "Checking the word PIN…",
