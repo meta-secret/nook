@@ -9,8 +9,11 @@ import {
 } from './helpers/setup-primary'
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
+  checkDesktopSetup,
   checkDiagramCaptions,
   checkCloudPreview,
+  checkFlushDiagram,
+  DeviceCaptionLines,
   checkPasswordlessHeading,
   checkWelcomePrinciples,
   checkWelcomeActionBar,
@@ -155,6 +158,10 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
   await expect(status).toBeVisible()
+  await checkDesktopSetup(
+    welcome,
+    welcome.getByTestId('device-protection-setup-btn'),
+  )
   for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
@@ -313,7 +320,12 @@ test('shows the phone diagram above the title, primary action and action bar', a
   expect(art.right).toBeCloseTo(actionBox.right, 0)
   const series = await bounds(others.getByRole('img'))
   expect(series.right - series.left).toBeGreaterThan(110)
-  expect(series.right).toBeCloseTo(art.right, 0)
+  // The caption can be wider than the artwork depending on the system font.
+  expect(destination.right).toBeCloseTo(art.right, 0)
+  expect((series.left + series.right) / 2).toBeCloseTo(
+    (destination.left + destination.right) / 2,
+    0,
+  )
   for (const box of [art, captionBox, primary, frame]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
@@ -504,29 +516,18 @@ test('shows the phone diagram above the title, primary action and action bar', a
     (await bounds(actions)).left,
     0,
   )
-  for (const width of [320, 390, 440, 500, 639]) {
+  const middle = ({ left, right }: { left: number; right: number }) =>
+    (left + right) / 2
+  // The diagram spans the action bar's column with the cloud switch on the
+  // page centreline. At 320px "My other devices" wraps between its words.
+  for (const width of [320, 360, 390, 430, 639]) {
     await page.setViewportSize({ width, height: 844 })
-    const edges = await bounds(launchers)
-    const leftDevice = await bounds(device.getByRole('img'))
-    const rightDevice = await bounds(others.locator('.additional svg'))
-    expect(leftDevice.left).toBeCloseTo(edges.left, 0)
-    expect(rightDevice.right).toBeCloseTo(edges.right, 0)
-    expect((await bounds(device.locator('.location-label'))).left).toBeCloseTo(
-      edges.left,
-      0,
+    expect(middle(await bounds(cloud))).toBeCloseTo(width / 2, 0)
+    await checkFlushDiagram(
+      diagram,
+      await bounds(launchers),
+      width < 360 ? DeviceCaptionLines.Wrapping : DeviceCaptionLines.One,
     )
-    expect((await bounds(others.locator('.location-label'))).right).toBeCloseTo(
-      edges.right,
-      0,
-    )
-    const center = await bounds(cloud)
-    expect((center.left + center.right) / 2).toBeCloseTo(width / 2, 0)
-    const links = diagram.locator('.connector')
-    await expect(links).toHaveCount(2)
-    for (const link of await links.all()) {
-      const { left, right } = await bounds(link)
-      expect(right - left).toBeGreaterThan(16)
-    }
   }
 })
 

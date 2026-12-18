@@ -6,6 +6,11 @@ import {
   checkSetupFocus,
 } from './helpers/setup-primary'
 import {
+  checkDesktopSetup,
+  checkFlushDiagram,
+  DeviceCaptionLines,
+} from './helpers/setup-diagram'
+import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
   expectSetupLocked,
@@ -159,8 +164,11 @@ test.describe('persistent workspace routing', () => {
         'button, a, [role="switch"], [tabindex], .location-label svg',
       ),
     ).toHaveCount(0)
-    await expect(locked.locator('header svg')).toHaveCount(0)
+    const lockedTitle = locked.getByRole('heading', { level: 1 })
+    await expect(lockedTitle).toHaveText(enLocale.first_run.title)
+    await expect(lockedTitle.locator('svg')).toHaveCount(0)
     await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
+    await checkDesktopSetup(locked, unlock)
     const lockedMenu = locked.getByTestId('keyring-more-options')
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
@@ -223,9 +231,11 @@ test.describe('persistent workspace routing', () => {
     await expect(unlock).toHaveCSS('box-shadow', 'none')
     await expect(unlock).toHaveCSS('outline-style', 'solid')
     await expect(unlock).toHaveCSS('outline-width', '2px')
-    await expect(unlock).toHaveCSS('outline-offset', '2px')
+    await expect(unlock).toHaveCSS('outline-offset', '3px')
     await page.emulateMedia({ forcedColors: 'none' })
     await checkSetupFocus(unlock)
+    // The layout checks below compare the action's resting style.
+    await unlock.blur()
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       if (width < 640) await expect(lockedMenu).toHaveCount(0)
@@ -234,9 +244,18 @@ test.describe('persistent workspace routing', () => {
       await checkSetupPrimary(unlock)
       const art = await diagram.boundingBox()
       const action = await unlock.boundingBox()
-      if (!art || !action) throw new Error('Missing setup unlock controls')
+      const title = await lockedTitle.boundingBox()
+      if (!art || !action || !title)
+        throw new Error('Missing setup unlock controls')
       expect(art.width).toBeCloseTo(action.width, 0)
       expect(art.y + art.height).toBeLessThan(action.y)
+      // The diagram runs from the title's left edge to the action's right
+      // edge. At 320px "My other devices" wraps between its words.
+      await checkFlushDiagram(
+        diagram,
+        { left: title.x, right: action.x + action.width },
+        width < 390 ? DeviceCaptionLines.Wrapping : DeviceCaptionLines.One,
+      )
       if (width < 640) {
         expect(action.y + action.height).toBeGreaterThan(844 * 0.8)
       }

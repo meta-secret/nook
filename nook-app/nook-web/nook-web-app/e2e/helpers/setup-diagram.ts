@@ -239,6 +239,87 @@ export async function checkStaticDevices(
   }
 }
 
+/** Whether a flush diagram's device captions must fit on one line. */
+export enum DeviceCaptionLines {
+  One = 'one',
+  Wrapping = 'wrapping',
+}
+
+/** A static diagram spans its content column: each device block meets a
+ * column edge with its art centred over its caption, and the cloud holds the
+ * diagram's centreline. Each link runs from its device art to the cloud, so
+ * the two links differ whenever the device blocks do. */
+export async function checkFlushDiagram(
+  diagram: Locator,
+  column: { left: number; right: number },
+  captions: DeviceCaptionLines,
+) {
+  const layout = await diagram.evaluate((frame) => {
+    const locations = frame.querySelector('.locations')
+    if (!locations) throw new Error('Missing diagram locations')
+    const edges = (element: Element) => {
+      const { left, right } = element.getBoundingClientRect()
+      return { left, right }
+    }
+    const place = (side: string) => {
+      const location = locations.querySelector('.location.' + side)
+      const caption = location?.querySelector('.location-label')
+      const art = location?.querySelector('.symbol > :first-child')
+      if (!location || !caption || !art)
+        throw new Error('Missing diagram ' + side)
+      const range = document.createRange()
+      range.selectNodeContents(caption)
+      const lines = new Set(
+        [...range.getClientRects()].map((line) => Math.round(line.top)),
+      )
+      return {
+        block: edges(location),
+        art: edges(art),
+        caption: edges(caption),
+        lines: lines.size,
+      }
+    }
+    return {
+      box: edges(locations),
+      source: place('source'),
+      cloud: place('cloud'),
+      destination: place('destination'),
+      links: [...locations.querySelectorAll('.connector')].map(
+        (link) => link.getBoundingClientRect().width,
+      ),
+      overflow: [
+        document.documentElement.scrollWidth - window.innerWidth,
+        frame.scrollWidth - frame.clientWidth,
+        locations.scrollWidth - locations.clientWidth,
+      ],
+    }
+  })
+  const middle = ({ left, right }: { left: number; right: number }) =>
+    (left + right) / 2
+  const { box, source, cloud, destination, links, overflow } = layout
+  expect(overflow).toEqual([0, 0, 0])
+  expect(Math.abs(box.left - column.left)).toBeLessThanOrEqual(1)
+  expect(Math.abs(box.right - column.right)).toBeLessThanOrEqual(1)
+  expect(Math.abs(source.block.left - box.left)).toBeLessThanOrEqual(1)
+  expect(Math.abs(destination.block.right - box.right)).toBeLessThanOrEqual(1)
+  expect(Math.abs(middle(cloud.art) - middle(box))).toBeLessThanOrEqual(0.5)
+  for (const { art, caption } of [source, cloud, destination]) {
+    expect(Math.abs(middle(art) - middle(caption))).toBeLessThanOrEqual(1)
+    for (const part of [art, caption]) {
+      expect(part.left).toBeGreaterThanOrEqual(box.left - 0.5)
+      expect(part.right).toBeLessThanOrEqual(box.right + 0.5)
+    }
+  }
+  expect(source.art.right).toBeLessThan(cloud.art.left)
+  expect(cloud.art.right).toBeLessThan(destination.art.left)
+  // Each tick is spaced 8px apart. Leave room for more than two intervals.
+  expect(links).toHaveLength(2)
+  for (const link of links) expect(link).toBeGreaterThan(16)
+  if (captions === DeviceCaptionLines.One) {
+    expect([source.lines, destination.lines]).toEqual([1, 1])
+  }
+}
+
 export async function checkDiagramCaptions(
   diagram: Locator,
   guide: typeof enLocale.first_run.guide,
@@ -264,7 +345,19 @@ export async function checkDiagramCaptions(
       const range = document.createRange()
       range.selectNodeContents(el)
       const text = range.getBoundingClientRect()
-      const column = el.closest('.location')?.getBoundingClientRect()
+      const place = el.closest('.location')
+      const places = el.closest('.locations')
+      if (!place || !places) return false
+      // A device caption stays in its column. The cloud caption may spread
+      // under the links, never into the device captions beside it.
+      const cloud = place.classList.contains('cloud')
+      const column = place.getBoundingClientRect()
+      const start = cloud
+        ? places.querySelector('.source')?.getBoundingClientRect().right
+        : column.left
+      const end = cloud
+        ? places.querySelector('.destination')?.getBoundingClientRect().left
+        : column.right
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
       while (walker.nextNode()) {
         const node = walker.currentNode
@@ -276,11 +369,67 @@ export async function checkDiagramCaptions(
         }
       }
       return (
-        !!column &&
-        text.left >= Math.max(0, column.left) &&
-        text.right <= Math.min(window.innerWidth, column.right)
+        typeof start === 'number' &&
+        typeof end === 'number' &&
+        text.left >= Math.max(0, start) &&
+        text.right <= Math.min(window.innerWidth, end)
       )
     })
     expect(fits, caption).toBe(true)
   }
+}
+
+/** The outer drawings differ in width. Their centres mirror each other,
+ * while each connector sits midway between the facing edges of its drawings. */
+export async function checkDesktopSetup(panel: Locator, primary: Locator) {
+  await expect(primary).toHaveCSS('outline-style', 'none')
+  const page = panel.page()
+  const original = page.viewportSize()
+  if (!original) throw new Error('Missing setup viewport')
+  const measure = (part: Locator) =>
+    part.evaluate((element) => {
+      const { left, right } = element.getBoundingClientRect()
+      return { left, right, center: (left + right) / 2 }
+    })
+  const art = (side: string) =>
+    measure(panel.locator('.locations .' + side + ' .symbol > :first-child'))
+  const links = panel.locator('.locations .connector')
+  for (const viewport of [
+    { width: 758, height: 696 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await expect(links).toHaveCount(2)
+    await page.evaluate(async () => {
+      await document.fonts.ready
+    })
+    const [box, title, action, device, cloud, others, first, second] =
+      await Promise.all([
+        measure(panel),
+        measure(panel.getByRole('heading', { level: 1 })),
+        measure(primary),
+        art('source'),
+        art('cloud'),
+        art('destination'),
+        measure(links.first()),
+        measure(links.last()),
+      ])
+    for (const part of [box, title, action, cloud]) {
+      expect(Math.abs(part.center - viewport.width / 2)).toBeLessThanOrEqual(1)
+    }
+    expect(
+      Math.abs((device.center + others.center) / 2 - cloud.center),
+    ).toBeLessThanOrEqual(1)
+    for (const [left, link, right] of [
+      [device, first, cloud],
+      [cloud, second, others],
+    ] as const) {
+      expect(link.left).toBeGreaterThan(left.right)
+      expect(link.right).toBeLessThan(right.left)
+      expect(
+        Math.abs(link.center - (left.right + right.left) / 2),
+      ).toBeLessThanOrEqual(1)
+    }
+  }
+  await page.setViewportSize(original)
 }

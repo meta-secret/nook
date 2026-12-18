@@ -9,6 +9,8 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceLocations from './DeviceLocations.svelte'
+  import WelcomePrinciples from './WelcomePrinciples.svelte'
+  import { PrincipleAccess } from './welcome-principles'
   import './device-setup-layout.css'
 
   const header = WelcomeHeader.current()
@@ -34,15 +36,32 @@
   let pending = $state(false)
   let attempted = $state(false)
   const busy = $derived(isVerifying || pending)
+  // The first principle names the unlock method only once it is known.
+  const access = $derived.by(() => {
+    switch (vault.deviceProtectionStatus) {
+      case DeviceProtectionStatus.Passkey:
+        return PrincipleAccess.Passkey
+      case DeviceProtectionStatus.WordPin:
+        return PrincipleAccess.WordPin
+      case DeviceProtectionStatus.Loading:
+      case DeviceProtectionStatus.Missing:
+      case DeviceProtectionStatus.Unlocked:
+      case DeviceProtectionStatus.Error:
+        return PrincipleAccess.Undetermined
+    }
+  })
 
+  // Keyboard and screen-reader users land on the action, but pointer and
+  // touch users should not see a keyboard ring before they interact.
   function focusUnlock(button: HTMLButtonElement): void {
+    const focusOptions: FocusOptions = { focusVisible: false }
     void tick().then(() => {
       if (
         button.isConnected &&
         !button.disabled &&
         document.activeElement === document.body
       )
-        button.focus()
+        button.focus(focusOptions)
     })
   }
   onMount(() => {
@@ -80,24 +99,17 @@
   {#if !header?.compact}
     <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
   {/if}
+  <h1 id="setup-locked-heading" class="welcome-title">
+    {vault.t(I18N_KEYS.FirstRunTitle)}
+  </h1>
   <figure
     data-testid="setup-unlock-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
   >
     <DeviceLocations {vault} welcome staticDevices />
+    <div class="setup-divider" aria-hidden="true"></div>
   </figure>
-  <header>
-    <h1 id="setup-locked-heading">
-      {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
-    </h1>
-    {#if !discovering && !onRetry && !vault.deviceProtectionReady}
-      <p id="setup-unlock-method">
-        {vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-          ? I18N_KEYS.DeviceProtectionWordPinTitle
-          : I18N_KEYS.FirstRunUnlockDevicePasskey)}
-      </p>
-    {/if}
-  </header>
+  <WelcomePrinciples {vault} {access} />
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
       <p role="status" data-testid="login-session-expired">
@@ -122,9 +134,6 @@
         id="setup-unlock-device"
         data-testid="setup-unlock-device"
         disabled={busy || isInitializing}
-        {...vault.deviceProtectionReady
-          ? {}
-          : { 'aria-describedby': 'setup-unlock-method' }}
         {@attach !busy && !isInitializing ? focusUnlock : () => {}}
         aria-live="polite"
         onclick={unlock}
@@ -156,49 +165,49 @@
     margin-inline: auto;
     padding-bottom: 1.5rem;
   }
+  /* The welcome page's title, diagram and principles explain what unlocking
+     opens; the principles add their own gap under the divider. */
+  h1 {
+    margin-block: 1.5rem 0.25rem;
+    color: var(--setup-ink);
+    text-align: center;
+  }
   figure {
-    margin-bottom: clamp(2rem, 7vh, 4rem);
+    margin-bottom: 0.75rem;
     --setup-signal: var(--setup-dim);
     --column: 1;
   }
-  figure :global(.source .symbol),
-  figure :global(.source .location-label) {
-    color: var(--foreground);
+  /* This device is the subject; the places it syncs with recede. */
+  figure :global(.source :is(.symbol, .location-label)) {
+    color: var(--setup-ink);
   }
-  figure :global(.cloud .symbol),
-  figure :global(.destination .symbol) {
+  figure :global(.source .location-label) {
+    font-weight: 600;
+  }
+  figure :global(:is(.cloud, .destination) :is(.symbol, .location-label)) {
     color: var(--setup-dim);
   }
+  figure :global(:is(.cloud, .destination) .symbol),
   figure :global(.connector) {
-    opacity: 0.35;
-  }
-  header {
-    margin-top: auto;
-  }
-  h1 {
-    color: var(--setup-ink);
-    font-size: clamp(1.6rem, 4vw, 2.25rem);
-    letter-spacing: -0.025em;
-    line-height: 1.15;
+    opacity: 0.45;
   }
   p {
     font-size: 0.9375rem;
     color: var(--setup-quiet);
     line-height: 1.45;
   }
-  header p {
-    margin-top: 0.375rem;
-  }
   @media (width < 40rem) {
     .locked {
       width: min(100%, 26rem);
-      /* Give the heading's auto margin the available height even when
+      /* Give the docked action's auto margin the available height even when
          switching from the content-sized desktop gate. */
       min-block-size: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
       --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     }
   }
+  /* The action docks in the thumb zone below the principles. */
   .controls {
+    margin-top: auto;
     padding-top: 1.25rem;
     display: grid;
     gap: 0.75rem;

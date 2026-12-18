@@ -10,6 +10,7 @@
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
   import SyncLock from './SyncLock.svelte'
+  import { SyncLeg } from './sync-leg'
   import LocationDetails from './LocationDetails.svelte'
   import { SetupDiagramTarget, SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
@@ -160,13 +161,17 @@
   class:welcome-locations={welcome}
   class:targeted={Boolean(target)}
   class:compact
+  class:flush={(staticDevices || welcome) && !compact}
+  class:cloud-switch={interactive}
   class:offline={interactive && offline}
   class:expanded
 >
-  {#snippet connector()}
+  {#snippet connector(leg: SyncLeg)}
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
+      {:else if welcome && interactive && !offline}
+        <SyncLock {leg} />
       {/if}
     </span>
   {/snippet}
@@ -177,7 +182,7 @@
       device,
     )}
   </div>
-  {@render connector()}
+  {@render connector(SyncLeg.ToCloud)}
   {#if interactive}
     <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <Button
@@ -210,7 +215,7 @@
       <span class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></span>
     </div>
   {/if}
-  {@render connector()}
+  {@render connector(SyncLeg.FromCloud)}
   <div class="location destination" {...target === SetupDiagramTarget.Others ? { 'aria-current': 'step' } : {}}>
     {@render location(
       SetupDetail.Others,
@@ -218,9 +223,6 @@
       others,
     )}
   </div>
-  {#if welcome && interactive && !offline}
-    <SyncLock />
-  {/if}
 </div>
 
 {#if interactive && !staticDevices}
@@ -328,7 +330,8 @@
       display: block;
     }
   }
-  .locations:not(.compact) {
+  /* The switch draws a wider cloud with its brand marks. */
+  .locations.cloud-switch {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
   .offline .destination .symbol {
@@ -354,8 +357,15 @@
   .locations {
     --connector-inset: 14px;
     --cloud-size: calc(17 * var(--dot-pitch));
+    --link-min: 2.5rem;
     display: grid;
-    grid-template-columns: var(--sender-columns);
+    /* Mirrored tracks: both device columns share one size that always fits
+       the wider device art, the cloud column is its art, and the two links
+       share the rest. The cloud therefore sits on the centreline. */
+    grid-template-columns:
+      minmax(var(--destination-width), 2fr) minmax(var(--link-min), 1fr)
+      var(--cloud-size) minmax(var(--link-min), 1fr)
+      minmax(var(--destination-width), 2fr);
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -380,10 +390,10 @@
     grid-row: 2;
     align-self: start;
     justify-self: center;
-    width: max-content;
-    max-width: calc(100% - 0.25rem);
+    width: fit-content;
+    max-width: 100%;
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     color: var(--setup-quiet);
     font-size: 0.875rem;
     font-weight: 500;
@@ -415,28 +425,28 @@
   .targeted .cloud :global(.art) {
     color: var(--node-ink);
   }
+  /* The cloud caption may spread under the links, which only occupy the
+     art row, but never closer than half a gap to the device captions. */
+  .cloud {
+    justify-items: center;
+  }
+  .cloud > .location-label,
+  .cloud > :global(.location-trigger) {
+    width: max-content;
+    max-width: calc(var(--cloud-size) + 2 * var(--link-min) - 0.5rem);
+  }
+  /* Each device hugs its link, its art centred over its caption, so the
+     gaps between art and ruler match on both sides. */
   .source {
     grid-column: 1;
+    justify-self: end;
   }
   .cloud {
-    grid-column: 2;
-  }
-  .destination {
     grid-column: 3;
   }
-  .source .location-label {
+  .destination {
+    grid-column: 5;
     justify-self: start;
-    text-align: start;
-  }
-  .destination .location-label {
-    justify-self: end;
-    text-align: end;
-  }
-  .source .symbol {
-    justify-items: start;
-  }
-  .destination .symbol {
-    justify-items: end;
   }
   .additional {
     color: var(--setup-dim);
@@ -455,22 +465,91 @@
     display: flex;
   }
   .connector {
+    position: relative;
     pointer-events: none;
     grid-row: 1;
     align-self: center;
     display: flex;
     align-items: center;
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 4px);
     gap: 2px;
+    margin-inline: var(--connector-inset);
     color: var(--setup-quiet);
   }
   .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + 4px) var(--cloud-gap);
-    grid-column: 1 / span 2;
+    grid-column: 2;
   }
   .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
-    grid-column: 2 / span 2;
+    grid-column: 4;
+  }
+  /* A flush diagram spans its content column edge to edge with the cloud
+     on the panel's centreline. Each device sits centred over its caption
+     between two auto tracks, so its block meets the column edge whichever
+     of art or caption is wider. The cloud spans the row and centres itself;
+     each link runs from its device's art to the cloud, so the links differ
+     when the device blocks do. */
+  .locations.flush {
+    --caption-room: 6rem;
+    --link-room: calc(
+      var(--cloud-size) + 4 * var(--connector-inset) + 2 * var(--link-min)
+    );
+    grid-template-columns:
+      auto calc(11 * var(--dot-pitch)) auto minmax(0, 1fr)
+      auto var(--destination-width) auto;
+  }
+  /* Captions keep whole words: a device block never shrinks below its
+     longest word, and it wraps before crowding the cloud's caption or
+     shortening its link below the minimum. */
+  .flush .source,
+  .flush .destination {
+    min-width: auto;
+    justify-self: stretch;
+    grid-template-columns: auto;
+  }
+  .flush .source {
+    grid-column: 1 / 4;
+    max-width: min(
+      100cqw - var(--link-room) - 11 * var(--dot-pitch),
+      50cqw - var(--caption-room) / 2
+    );
+  }
+  .flush .destination {
+    grid-column: 5 / 8;
+    max-width: min(
+      100cqw - var(--link-room) - var(--destination-width),
+      50cqw - var(--caption-room) / 2
+    );
+  }
+  .flush .cloud {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .flush .cloud > .location-label,
+  .flush .cloud > :global(.location-trigger) {
+    max-width: var(--caption-room);
+  }
+  .flush .connector:nth-child(2) {
+    grid-column: 3 / -1;
+    margin-inline: var(--connector-inset)
+      calc(50cqw + var(--cloud-size) / 2 + var(--connector-inset));
+  }
+  .flush .connector:nth-child(4) {
+    grid-column: 1 / 6;
+    margin-inline: calc(50cqw + var(--cloud-size) / 2 + var(--connector-inset))
+      var(--connector-inset);
+  }
+  /* On desktop, give both device groups the same width. The tracks on
+     either side of each drawing keep its centre on the group axis while
+     the connectors still start and end at the actual artwork. */
+  @media (width >= 40rem) {
+    .welcome-locations.flush {
+      --caption-room: 9rem;
+      --group-width: max(28%, var(--destination-width));
+      --source-gap: calc((var(--group-width) - var(--device-width)) / 2);
+      --destination-gap: calc((var(--group-width) - var(--destination-width)) / 2);
+      grid-template-columns:
+        var(--source-gap) var(--device-width) var(--source-gap) 1fr
+        var(--destination-gap) var(--destination-width) var(--destination-gap);
+    }
   }
   .compact .connector::before,
   .compact .connector::after {
@@ -481,7 +560,6 @@
   }
   /* Paint one ruler per link so tick spacing never restarts at the midpoint. */
   .locations:not(.compact) .connector {
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--connector-inset));
     --tick-spacing: 8px;
     height: 14px;
     background:
@@ -498,20 +576,19 @@
         )
         center / 100% 7px no-repeat;
   }
-  .locations:not(.compact) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + var(--connector-inset)) var(--cloud-gap);
-  }
   .locations:not(.compact) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
   @media (width < 40rem) {
     .locations:not(.compact) {
-      --connector-inset: clamp(3px, 5vw - 13px, 7px);
+      --connector-inset: clamp(3px, 2.5vw - 5px, 6px);
+      --link-min: 1.25rem;
     }
+    /* One step under the body size leaves room for longer captions, such
+       as Russian, on one line beside each other. */
     .welcome-locations .location-label {
       padding-inline-end: 0;
-      font-size: clamp(0.8125rem, 3.6vw, 0.9375rem);
+      font-size: clamp(0.8125rem, 3.6vw - 1px, 0.9375rem);
     }
     .welcome-locations .location-label > :global(svg),
     .welcome-locations .location-label > .toggle {
@@ -524,6 +601,19 @@
       display: block;
     }
   }
+  @media (360px <= width < 400px) {
+    /* Leave two full tick intervals and room for wider system fonts
+       when the device captions share a narrow row with the cloud. */
+    .locations.welcome-locations.flush {
+      --connector-inset: 2px;
+      --link-min: 1.125rem;
+      --caption-room: 5.75rem;
+    }
+
+    .welcome-locations .location-label {
+      letter-spacing: -0.01em;
+    }
+  }
   @media (max-width: 380px) {
     .locations .connector :global(svg) {
       width: 14px;
@@ -531,9 +621,8 @@
   }
   .locations.compact {
     --dot-pitch: 2.2px;
-    --device-width: calc(11 * var(--dot-pitch));
+    --connector-inset: 4px;
     --destination-width: calc(31 * var(--dot-pitch));
-    --sender-columns: repeat(3, minmax(0, 1fr));
     --setup-quiet: var(--muted-foreground);
     --setup-dim: var(--dim);
     --setup-rule: var(--border);

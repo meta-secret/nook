@@ -3,19 +3,14 @@
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import {
-    CircleQuestionMark,
-    Cloud,
-    Fingerprint,
-    KeyRound,
-    LockKeyhole,
-    MonitorSmartphone,
-  } from '@lucide/svelte'
+  import { CircleQuestionMark, Cloud, KeyRound, LockKeyhole } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { SetupDetail, type SetupDiagramTarget } from './setup-detail'
   import type { SetupCloudBrand } from './setup-cloud-service'
   import DeviceLocations from './DeviceLocations.svelte'
+  import WelcomePrinciples from './WelcomePrinciples.svelte'
+  import { PrincipleAccess } from './welcome-principles'
   import './device-setup-layout.css'
 
   let {
@@ -88,7 +83,7 @@
           {vault.t(I18N_KEYS.FirstRunReturning)}
         </h1>
       {:else}
-        <h1 bind:this={title} tabindex="-1">
+        <h1 bind:this={title} class:welcome-title={welcome && !nested} tabindex="-1">
           {!welcome && stageTitle ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
         </h1>
       {/if}
@@ -112,29 +107,7 @@
         </div>{/if}
     </div>
     {#if compact}
-      <div class="welcome-principles" data-testid="welcome-principles">
-        <div class="principle" data-testid="welcome-passwordless">
-          <Fingerprint size={22} aria-hidden="true" />
-          <div>
-            <h2 id="passwordless-login-heading">{vault.t(I18N_KEYS.FirstRunPasswordlessLogin)}</h2>
-            <p id="passwordless-login-hint">{vault.t(I18N_KEYS.FirstRunPasswordlessDescription)}</p>
-          </div>
-        </div>
-        <div class="principle">
-          <MonitorSmartphone size={22} aria-hidden="true" />
-          <div>
-            <h2>{vault.t(I18N_KEYS.FirstRunDeviceKeysTitle)}</h2>
-            <p>{vault.t(I18N_KEYS.FirstRunDeviceKeysDescription)}</p>
-          </div>
-        </div>
-        <div class="principle">
-          <LockKeyhole size={22} aria-hidden="true" />
-          <div>
-            <h2>{vault.t(I18N_KEYS.FirstRunEncryptedSyncTitle)}</h2>
-            <p>{vault.t(I18N_KEYS.FirstRunGuideFaqEncryption)}</p>
-          </div>
-        </div>
-      </div>
+      <WelcomePrinciples {vault} access={PrincipleAccess.Passkey} />
     {:else if !phone.current}
       <div
         class="explanation"
@@ -357,37 +330,7 @@
     margin: 0 auto 1.5rem;
   }
   .compact h1 {
-    font-size: clamp(1.875rem, 8.5vw, 2.375rem);
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.1;
     text-align: start;
-  }
-  .welcome-principles {
-    display: grid;
-    gap: 1rem;
-    margin-top: 1.25rem;
-    text-align: start;
-  }
-  .principle {
-    display: grid;
-    grid-template-columns: 1.375rem minmax(0, 1fr);
-    gap: 0.75rem;
-  }
-  .principle > :global(svg) {
-    color: var(--success);
-  }
-  .principle h2 {
-    font-size: 1.0625rem;
-    font-weight: 700;
-    line-height: 1.3;
-  }
-  .principle p {
-    margin-top: 0.25rem;
-    color: var(--setup-quiet);
-    font-size: 1rem;
-    line-height: 1.4;
-    text-wrap: pretty;
   }
   .guided h1:not(:focus) {
     position: absolute;

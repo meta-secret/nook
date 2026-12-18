@@ -384,7 +384,6 @@
     "back": "Back",
     "unlock_device": "Unlock this device",
     "unlock_device_read_failed": "Nook couldn’t read the saved setup on this device.",
-    "unlock_device_passkey": "Use your passkey to continue.",
     "protect_title": "Protect your vault",
     "diagram_label": "How your passkey opens your vaults",
     "diagram_passkey": "Your passkey",
