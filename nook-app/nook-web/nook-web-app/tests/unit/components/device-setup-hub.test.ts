@@ -178,8 +178,11 @@ test.each([en, ru])(
     expect(meter.querySelector('.active')).toBeFalsy()
     const localProgress = within(view.getByTestId('local-setup-progress'))
     expect(
-      localProgress.getByRole('listitem', { current: 'step' }).textContent,
-    ).toContain(guide.choose_storage)
+      localProgress.queryByRole('listitem', { current: 'step' }),
+    ).toBeFalsy()
+    expect(localProgress.getAllByRole('listitem')[1]?.textContent).toContain(
+      guide.choose_storage,
+    )
     for (const part of localProgress.getAllByRole('listitem'))
       expect(part.textContent).toContain(guide.complete)
     const cloud = view.getByRole('button', {
