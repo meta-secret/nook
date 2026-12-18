@@ -20,7 +20,7 @@ async function enroll() {
   VaultStateTestFixture.runStorageImmediately(vault)
   // The real single-use setup from WASM generates and checks the words.
   const free = vi.spyOn(NookWordPinSetup.prototype, 'free')
-  const checkEntry = vi.spyOn(NookWordPinSetup.prototype, 'checkEntry')
+  const checkEntry = vi.spyOn(NookWordPinSetup.prototype, 'check_entry')
   const submitted: WordPinRequest[] = []
   const onSubmit = vi.fn(async (request: WordPinRequest) => {
     submitted.push(request)

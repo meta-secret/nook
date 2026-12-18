@@ -224,7 +224,7 @@
   async function confirmEntry({ node, setup }: TypedEntry): Promise<void> {
     const pin = node.value
     node.value = ''
-    switch (setup.checkEntry(pin)) {
+    switch (setup.check_entry(pin)) {
       case NookWordPinEntry.Differs:
         stage = { kind: WordPinStage.Confirming, setup, check: WordPinCheck.Differs }
         await tick()

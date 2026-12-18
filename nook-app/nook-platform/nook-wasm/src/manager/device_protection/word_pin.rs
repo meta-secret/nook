@@ -47,7 +47,7 @@ impl NookWordPinSetup {
 
     /// Check typed words before submitting them. The setup stays usable, so a
     /// mistyped entry can be corrected or the words shown again.
-    #[wasm_bindgen(js_name = checkEntry)]
+    #[wasm_bindgen]
     #[must_use]
     pub fn check_entry(&self, entry: String) -> NookWordPinEntry {
         let entry = Zeroizing::new(entry);
@@ -78,7 +78,7 @@ impl NookVaultManager {
     }
 
     /// Submitting spends the setup on every attempt, including mismatch.
-    /// Check the entry with `checkEntry` first to keep the setup on a typo.
+    /// Check the entry with `check_entry` first to keep the setup on a typo.
     #[wasm_bindgen]
     pub async fn setup_device_protection_with_word_pin(
         &mut self,
