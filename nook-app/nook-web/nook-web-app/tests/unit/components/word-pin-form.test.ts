@@ -77,6 +77,9 @@ test('reveals the five words as numbered slots and confirms them on a second ste
       name: en.device_protection.word_pin_reveal_title,
     }),
   ).toBeTruthy()
+  expect(view.getByTestId('setup-step-meter').textContent?.trim()).toBe(
+    'Step 1 of 2',
+  )
   expect(words.querySelectorAll('li')).toHaveLength(5)
   expect(shown.split(' ').filter(Boolean)).toHaveLength(5)
   expect(
@@ -88,6 +91,9 @@ test('reveals the five words as numbered slots and confirms them on a second ste
       name: en.device_protection.word_pin_confirm_title,
     }),
   ).toBeTruthy()
+  expect(view.getByTestId('setup-step-meter').textContent?.trim()).toBe(
+    'Step 2 of 2',
+  )
   expect(view.getByLabelText(en.device_protection.word_pin_confirm_input)).toBe(
     input,
   )
@@ -134,6 +140,13 @@ test('Show the words again returns the same words from the same setup', async ()
     view.getByTestId('device-protection-word-pin-show-again'),
   )
   const again = view.getByTestId('device-protection-word-pin-words')
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByRole('heading', {
+        name: en.device_protection.word_pin_reveal_title,
+      }),
+    ),
+  )
   expect(slotWords(again)).toBe(shown)
   expect(free).not.toHaveBeenCalled()
 
@@ -165,4 +178,18 @@ test('Back from confirming shows the words; Back from the words frees the setup 
   await fireEvent.click(view.getByTestId('device-protection-word-pin-cancel'))
   expect(free).toHaveBeenCalledOnce()
   expect(onCancel).toHaveBeenCalledOnce()
+})
+
+test('empty confirmation explains what is required without checking the setup', async () => {
+  const { view, onSubmit, checkEntry } = await enroll()
+  const input = await confirmStep(view)
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  const error = await view.findByTestId('device-protection-word-pin-required')
+  expect(error.textContent?.trim()).toBe(en.device_protection.word_pin_required)
+  expect(input.getAttribute('aria-describedby')).toBe(error.id)
+  expect(document.activeElement).toBe(input)
+  expect(checkEntry).not.toHaveBeenCalled()
+  expect(onSubmit).not.toHaveBeenCalled()
+  await fireEvent.input(input, { target: { value: 'x' } })
+  expect(input.getAttribute('aria-invalid')).toBe('false')
 })

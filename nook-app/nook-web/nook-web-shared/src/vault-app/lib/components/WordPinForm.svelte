@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { LoaderCircle } from '@lucide/svelte'
+  import { focusAfterRender } from './login/focus-after-render'
   import SetupDockBack from './login/SetupDockBack.svelte'
   import SetupShell from './login/SetupShell.svelte'
   import { SetupDiagramTarget } from './login/setup-detail'
@@ -41,6 +42,7 @@
   const enrolling = $derived(operation === WordPinOperation.Enroll)
   const shell = $derived(welcome && enrolling)
   let stage = $state.raw<WordPinFormState>({ kind: WordPinStage.Generating })
+  let missing = $state(false)
   const mismatch = $derived(
     stage.kind === WordPinStage.Confirming && stage.check === WordPinCheck.Differs,
   )
@@ -171,7 +173,9 @@
     switch (stage.kind) {
       case WordPinStage.Confirming:
         clearInput()
+        missing = false
         stage = { kind: WordPinStage.Revealing, setup: stage.setup }
+        void focusAfterRender(field + '-heading')
         return
       case WordPinStage.Closed:
       case WordPinStage.Generating:
@@ -273,9 +277,6 @@
     }
   }
 
-  const words = $derived(
-    stage.kind === WordPinStage.Revealing ? stage.setup.words().split(' ') : [],
-  )
   const heading = $derived(
     vault.t(
       !enrolling
@@ -301,7 +302,7 @@
 
 <svelte:document onvisibilitychange={hide} />
 
-{#snippet wordSlots()}
+{#snippet wordSlots(setup: NookWordPinSetup)}
   <ol
     class="word-slots"
     aria-label={vault.t(I18N_KEYS.DeviceProtectionWordPinWordList)}
@@ -309,7 +310,7 @@
     translate="no"
     dir="ltr"
   >
-    {#each words as word, index (index)}
+    {#each setup.words().split(' ') as word, index (index)}
       <li>{word}</li>
     {/each}
   </ol>
@@ -335,18 +336,29 @@
       autocapitalize="none"
       spellcheck={false}
       disabled={saving}
-      aria-invalid={mismatch}
-      {...mismatch ? { 'aria-describedby': mismatchId } : {}}
+      required
+      oninvalid={(event) => {
+        event.preventDefault()
+        missing = true
+        event.currentTarget.focus()
+      }}
+      oninput={() => {
+        missing = false
+        if (stage.kind === WordPinStage.Confirming && mismatch)
+          stage = { ...stage, check: WordPinCheck.Unchecked }
+      }}
+      aria-invalid={missing || mismatch}
+      {...missing || mismatch ? { 'aria-describedby': mismatchId } : {}}
       data-testid="device-protection-word-pin-input"
     />
-    {#if mismatch}
+    {#if missing || mismatch}
       <p
         id={mismatchId}
         class="mismatch"
         role="alert"
-        data-testid="device-protection-word-pin-mismatch"
+        data-testid={missing ? 'device-protection-word-pin-required' : 'device-protection-word-pin-mismatch'}
       >
-        {vault.t(I18N_KEYS.DeviceProtectionWordPinMismatch)}
+        {vault.t(missing ? I18N_KEYS.DeviceProtectionWordPinRequired : I18N_KEYS.DeviceProtectionWordPinMismatch)}
       </p>
     {/if}
     {#if !enrolling}
@@ -405,7 +417,7 @@
   {#if stage.kind === WordPinStage.Generating}
     <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
   {:else if stage.kind === WordPinStage.Revealing}
-    {@render wordSlots()}
+    {@render wordSlots(stage.setup)}
   {:else if confirming || stage.kind === WordPinStage.Unlocking}
     {@render entryForm()}
   {/if}
@@ -444,7 +456,7 @@
   </SetupShell>
 {:else}
   <div class="word-pin grid min-w-0 gap-4 text-start">
-    <h2 class="text-xl font-semibold leading-tight">{heading}</h2>
+    <h2 id={field + '-heading'} tabindex="-1" class="text-xl font-semibold leading-tight">{heading}</h2>
     {#if summary}<p class="text-sm text-muted-foreground">{summary}</p>{/if}
     {@render content()}
     {#if enrolling}
@@ -460,12 +472,10 @@
 {/if}
 
 <style>
-  /* Five numbered slots: two columns on a phone, five in a row when the
-     column is wide enough, so a word never breaks across lines. */
   .word-slots {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
-    gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -476,7 +486,7 @@
     align-items: baseline;
     gap: 0.5rem;
     min-width: 0;
-    padding: 0.625rem 0.75rem;
+    padding: 0.5rem 0.875rem;
     border-radius: var(--button-radius-compact);
     background: var(--recess);
     color: var(--foreground);
@@ -489,7 +499,7 @@
   .word-slots li::before {
     content: counter(word);
     flex: none;
-    min-width: 1ch;
+    min-width: 2ch;
     color: var(--muted-foreground);
     font: 500 0.75rem/1 var(--font-mono);
   }
@@ -503,6 +513,10 @@
     color: var(--destructive);
     font-size: 0.875rem;
     line-height: 1.4;
+  }
+  .word-pin h2 {
+    padding-inline: var(--word-pin-heading-inset, 0);
+    text-align: center;
   }
   .word-pin :global(.show-again) {
     width: 100%;
