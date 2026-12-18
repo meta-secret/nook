@@ -35,14 +35,17 @@
   let attempted = $state(false)
   const busy = $derived(isVerifying || pending)
 
+  // Keyboard and screen-reader users land on the action, but pointer and
+  // touch users should not see a keyboard ring before they interact.
   function focusUnlock(button: HTMLButtonElement): void {
+    const focusOptions: FocusOptions = { focusVisible: false }
     void tick().then(() => {
       if (
         button.isConnected &&
         !button.disabled &&
         document.activeElement === document.body
       )
-        button.focus()
+        button.focus(focusOptions)
     })
   }
   onMount(() => {
