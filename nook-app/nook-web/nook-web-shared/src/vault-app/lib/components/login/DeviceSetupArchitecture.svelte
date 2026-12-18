@@ -1,8 +1,6 @@
-<!-- The top of every setup screen: the utilities row and the device diagram.
-     The welcome adds its title and principles under the diagram; later steps
-     keep the diagram in the same place and name their stage for assistive
-     technology only. -->
+<!-- Welcome leads with the product title. Guided steps name their stage for assistive technology. -->
 <script lang="ts">
+  import { WelcomeHeader } from '../app/welcome-header.svelte'
   import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -35,6 +33,7 @@
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
   } = $props()
+  const header = WelcomeHeader.current()
   const phone = new MediaQuery('(width < 40rem)')
   const hero = $derived(welcome && !nested)
   let detail = $state<SetupDetail>(SetupDetail.Closed)
@@ -42,6 +41,7 @@
 
 <figure
   class="device-setup-layout setup-top"
+  {@attach utilities && header ? header.showUtilities(utilities) : () => {}}
   class:hero
   class:guided={!hero}
   class:receiving
@@ -53,7 +53,10 @@
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
-  {#if utilities}
+  {#if hero}
+    <h1 class="welcome-title" tabindex="-1">{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
+  {/if}
+  {#if utilities && !header}
     <div class="heading-utilities">{@render utilities()}</div>
   {/if}
   <div
@@ -68,9 +71,7 @@
       {receiving}
       {connected}
       {detail}
-      onDetail={(mode: SetupDetail) => {
-        detail = mode
-      }}
+      {...hero ? { onDetail: (mode: SetupDetail) => { detail = mode } } : {}}
     />
     <div class="setup-divider" aria-hidden="true"></div>
   </div>
@@ -79,8 +80,8 @@
       <h1 id="returning-user-heading" tabindex="-1">
         {vault.t(I18N_KEYS.FirstRunReturning)}
       </h1>
-    {:else}
-      <h1 class:welcome-title={hero} tabindex="-1">
+    {:else if !hero}
+      <h1 tabindex="-1">
         {!welcome && stageTitle ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
       </h1>
     {/if}
@@ -118,7 +119,8 @@
     outline-offset: 3px;
   }
   .hero h1 {
-    margin-top: 1.5rem;
+    margin-block: 1.5rem 0.25rem;
+    text-align: center;
     color: var(--setup-ink);
   }
   .guided h1:not(:focus) {

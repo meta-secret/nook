@@ -418,5 +418,10 @@
           <span class="hidden sm:inline">{vault.t(I18N_KEYS.AppHelp)}</span>
         </Button>
       {/if}
+      {#if !phoneWelcome && welcomeHeader?.utilities}
+        <div class="[--keyring-popover-max-width:calc(100vw-2rem)] [&_summary]:border-0 [&_summary]:text-muted-foreground">
+          {@render welcomeHeader.utilities()}
+        </div>
+      {/if}
     </div>
 </AppHeaderFrame>

@@ -59,8 +59,7 @@
   }
 
   let choosingWordPin = $state(false)
-  let optionsOpen = $state(false)
-  const nested = $derived(returning || optionsOpen || choosingWordPin)
+  const nested = $derived(returning || choosingWordPin)
   let protecting = $state(false)
   const intentLocked = $derived(isBusy || isVerifying || protecting || choosingWordPin)
 
@@ -113,7 +112,7 @@
   }
 </script>
 
-{#snippet openExistingVault()}
+{#snippet openExistingVault(savedPasskey?: Snippet)}
   <WelcomeActionPanel
     {vault}
     id="welcome-existing-routes"
@@ -125,6 +124,7 @@
     disabled={intentLocked}
   >
     {#snippet icon()}<Vault size={18} aria-hidden="true" />{/snippet}
+    {@render savedPasskey?.()}
     <ReturningVaultRoutes
       {vault}
       isBusy={intentLocked}
@@ -164,7 +164,6 @@
             welcome
             {openExistingVault}
             {returning}
-            bind:optionsOpen
             bind:choosingWordPin
             onBeforeProtectionAction={() => {
               returning = false
