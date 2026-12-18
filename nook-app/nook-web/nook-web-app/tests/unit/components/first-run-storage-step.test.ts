@@ -36,9 +36,7 @@ test('the storage choice is the second and last local setup step, after protecti
     en.first_run.guide.protect_device,
   )
   expect(done?.classList.contains('complete')).toBe(true)
-  expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
-    en.first_run.step_meter.replace('{current}', '2').replace('{total}', '2'),
-  )
+  expect(view.queryByTestId('setup-step-meter')).toBeFalsy()
   expect(view.queryAllByTestId('first-run-extension-step')).toHaveLength(0)
 })
 

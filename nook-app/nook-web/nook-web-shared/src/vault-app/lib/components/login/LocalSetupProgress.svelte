@@ -3,7 +3,8 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupSubProgress from './SetupSubProgress.svelte'
-  import { localSetupPosition, type LocalSetupStep } from './local-setup-step'
+  import { localSetupPosition, LocalSetupStep } from './local-setup-step'
+  import { NO_SETUP_METER } from './setup-shell'
 
   let {
     vault,
@@ -31,6 +32,7 @@
   label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
   {labels}
   current={position.current}
+  {...step === LocalSetupStep.Storage ? { meter: NO_SETUP_METER } : {}}
   testId="local-setup-progress"
   completedThrough={position.completedThrough}
   {pending}

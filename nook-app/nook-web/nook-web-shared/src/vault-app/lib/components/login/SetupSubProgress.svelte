@@ -5,12 +5,14 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupStepMeter from './SetupStepMeter.svelte'
+  import { setupMeter, SetupMeterKind, type SetupMeter } from './setup-shell'
 
   let {
     vault,
     label,
     labels,
     current,
+    meter,
     testId,
     completedThrough = 0,
     pending = false,
@@ -22,6 +24,7 @@
     label: string
     labels: readonly string[]
     current: number
+    meter?: SetupMeter
     testId: string
     completedThrough?: number
     pending?: boolean
@@ -29,6 +32,7 @@
     /** Back control that shares the row with the sub-step progress. */
     navigation?: Snippet
   } = $props()
+  const progress = $derived(meter ?? setupMeter({ current, total: labels.length }))
 </script>
 
 {#if navigation || pending}
@@ -43,8 +47,8 @@
         <LoaderCircle class="shrink-0 motion-safe:animate-spin" size={16} />
         {pendingLabel}
       </span>
-    {:else}
-      <SetupStepMeter {vault} position={{ current, total: labels.length }} />
+    {:else if progress.kind === SetupMeterKind.Shown}
+      <SetupStepMeter {vault} position={progress.position} />
     {/if}
   </div>
 {/if}
