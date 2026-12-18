@@ -204,12 +204,13 @@ test.each([enLocale, ruLocale])(
 test('only animates a visible welcome diagram with cloud enabled', async () => {
   const disconnect = vi.fn()
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-  let intersect: (inView: boolean) => void = () => {}
+  // Each link carries its own packet, so each link observes its own track.
+  const observers: ((inView: boolean) => void)[] = []
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
-        intersect = (isIntersecting) => notify([{ isIntersecting }])
+        observers.push((isIntersecting) => notify([{ isIntersecting }]))
       }
       observe = vi.fn()
       disconnect = disconnect
@@ -220,29 +221,44 @@ test('only animates a visible welcome diagram with cloud enabled', async () => {
     const cloud = view.getByRole('switch', {
       name: enLocale.first_run.guide.detail_cloud,
     })
-    const packet = () => view.container.querySelector('.sync-track .packet')
-    expect(packet()?.classList.contains('visible')).toBe(false)
-    intersect(true)
+    const packets = () => [
+      ...view.container.querySelectorAll('.sync-track .packet'),
+    ]
+    const visible = () =>
+      packets().map((packet) => packet.classList.contains('visible'))
+    const intersect = (link: number, inView: boolean) => {
+      const notify = observers[link]
+      if (!notify) throw new Error('Missing sync link observer')
+      notify(inView)
+    }
+    expect(packets()).toHaveLength(2)
+    expect(observers).toHaveLength(2)
+    expect(visible()).toEqual([false, false])
+    intersect(0, true)
     await tick()
-    expect(packet()?.classList.contains('visible')).toBe(true)
+    expect(visible()).toEqual([true, false])
+    intersect(1, true)
+    await tick()
+    expect(visible()).toEqual([true, true])
     hidden.mockReturnValue(true)
     document.dispatchEvent(new Event('visibilitychange'))
     await tick()
-    expect(packet()?.classList.contains('visible')).toBe(false)
+    expect(visible()).toEqual([false, false])
     hidden.mockReturnValue(false)
     document.dispatchEvent(new Event('visibilitychange'))
     await tick()
-    expect(packet()?.classList.contains('visible')).toBe(true)
-    intersect(false)
+    expect(visible()).toEqual([true, true])
+    for (const notify of observers) notify(false)
     await tick()
-    expect(packet()?.classList.contains('visible')).toBe(false)
+    expect(visible()).toEqual([false, false])
     await fireEvent.click(cloud)
-    expect(packet()).toBeFalsy()
-    expect(disconnect).toHaveBeenCalledOnce()
-    await fireEvent.click(cloud)
-    expect(packet()).toBeTruthy()
-    view.unmount()
+    expect(packets()).toHaveLength(0)
     expect(disconnect).toHaveBeenCalledTimes(2)
+    await fireEvent.click(cloud)
+    expect(packets()).toHaveLength(2)
+    expect(observers).toHaveLength(4)
+    view.unmount()
+    expect(disconnect).toHaveBeenCalledTimes(4)
   } finally {
     vi.unstubAllGlobals()
     hidden.mockRestore()

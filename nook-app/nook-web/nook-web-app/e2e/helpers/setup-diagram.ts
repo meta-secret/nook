@@ -239,6 +239,86 @@ export async function checkStaticDevices(
   }
 }
 
+/** Whether a flush diagram's device captions must fit on one line. */
+export enum DeviceCaptionLines {
+  One = 'one',
+  Wrapping = 'wrapping',
+}
+
+/** A static diagram spans its content column: each device block meets a
+ * column edge with its art centred over its caption, and the cloud holds the
+ * diagram's centreline. Each link runs from its device art to the cloud, so
+ * the two links differ whenever the device blocks do. */
+export async function checkFlushDiagram(
+  diagram: Locator,
+  column: { left: number; right: number },
+  captions: DeviceCaptionLines,
+) {
+  const layout = await diagram.evaluate((frame) => {
+    const locations = frame.querySelector('.locations')
+    if (!locations) throw new Error('Missing diagram locations')
+    const edges = (element: Element | null) => {
+      if (!element) throw new Error('Missing diagram part')
+      const { left, right } = element.getBoundingClientRect()
+      return { left, right }
+    }
+    const place = (side: string) => {
+      const location = locations.querySelector('.location.' + side)
+      const caption = location?.querySelector('.location-label')
+      if (!location || !caption) throw new Error('Missing diagram ' + side)
+      const range = document.createRange()
+      range.selectNodeContents(caption)
+      const lines = new Set(
+        [...range.getClientRects()].map((line) => Math.round(line.top)),
+      )
+      return {
+        block: edges(location),
+        art: edges(location.querySelector('.symbol > :first-child')),
+        caption: edges(caption),
+        lines: lines.size,
+      }
+    }
+    return {
+      box: edges(locations),
+      source: place('source'),
+      cloud: place('cloud'),
+      destination: place('destination'),
+      links: [...locations.querySelectorAll('.connector')].map(
+        (link) => link.getBoundingClientRect().width,
+      ),
+      overflow: [
+        document.documentElement.scrollWidth - window.innerWidth,
+        frame.scrollWidth - frame.clientWidth,
+        locations.scrollWidth - locations.clientWidth,
+      ],
+    }
+  })
+  const middle = ({ left, right }: { left: number; right: number }) =>
+    (left + right) / 2
+  const { box, source, cloud, destination, links, overflow } = layout
+  expect(overflow).toEqual([0, 0, 0])
+  expect(Math.abs(box.left - column.left)).toBeLessThanOrEqual(1)
+  expect(Math.abs(box.right - column.right)).toBeLessThanOrEqual(1)
+  expect(Math.abs(source.block.left - box.left)).toBeLessThanOrEqual(1)
+  expect(Math.abs(destination.block.right - box.right)).toBeLessThanOrEqual(1)
+  expect(Math.abs(middle(cloud.art) - middle(box))).toBeLessThanOrEqual(0.5)
+  for (const { art, caption } of [source, cloud, destination]) {
+    expect(Math.abs(middle(art) - middle(caption))).toBeLessThanOrEqual(1)
+    for (const part of [art, caption]) {
+      expect(part.left).toBeGreaterThanOrEqual(box.left - 0.5)
+      expect(part.right).toBeLessThanOrEqual(box.right + 0.5)
+    }
+  }
+  expect(source.art.right).toBeLessThan(cloud.art.left)
+  expect(cloud.art.right).toBeLessThan(destination.art.left)
+  // Each tick is spaced 8px apart. Leave room for more than two intervals.
+  expect(links).toHaveLength(2)
+  for (const link of links) expect(link).toBeGreaterThan(16)
+  if (captions === DeviceCaptionLines.One) {
+    expect([source.lines, destination.lines]).toEqual([1, 1])
+  }
+}
+
 export async function checkDiagramCaptions(
   diagram: Locator,
   guide: typeof enLocale.first_run.guide,

@@ -11,6 +11,8 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDiagramCaptions,
   checkCloudPreview,
+  checkFlushDiagram,
+  DeviceCaptionLines,
   checkPasswordlessHeading,
   checkWelcomePrinciples,
   checkWelcomeActionBar,
@@ -506,39 +508,16 @@ test('shows the phone diagram above the title, primary action and action bar', a
   )
   const middle = ({ left, right }: { left: number; right: number }) =>
     (left + right) / 2
-  // Each place centres its art over its caption, the cloud holds the
-  // centreline, and both links span the same distance to it.
-  const places = [
-    [device.getByRole('img'), device.locator('.location-label')],
-    [cloud.locator('.symbol'), cloud.locator('.location-label')],
-    [others.getByRole('img'), others.locator('.location-label')],
-  ] as const
-  const links = diagram.locator('.connector')
-  await expect(links).toHaveCount(2)
+  // The diagram spans the action bar's column with the cloud switch on the
+  // page centreline. At 320px "My other devices" wraps between its words.
   for (const width of [320, 360, 390, 430, 639]) {
     await page.setViewportSize({ width, height: 844 })
-    const edges = await bounds(launchers)
     expect(middle(await bounds(cloud))).toBeCloseTo(width / 2, 0)
-    for (const [art, label] of places) {
-      const [icon, caption] = await Promise.all([bounds(art), bounds(label)])
-      expect(Math.abs(middle(icon) - middle(caption))).toBeLessThanOrEqual(1)
-      for (const box of [icon, caption]) {
-        expect(box.left).toBeGreaterThanOrEqual(edges.left - 0.5)
-        expect(box.right).toBeLessThanOrEqual(edges.right + 0.5)
-      }
-    }
-    const [before, after] = await Promise.all([
-      bounds(links.first()),
-      bounds(links.last()),
-    ])
-    expect(before.right - before.left).toBeGreaterThan(16)
-    expect(after.right - after.left).toBeCloseTo(before.right - before.left, 0)
-    const overflow = await diagram.evaluate((figure) =>
-      [figure, ...figure.querySelectorAll('.locations')].map(
-        (element) => element.scrollWidth - element.clientWidth,
-      ),
+    await checkFlushDiagram(
+      diagram,
+      await bounds(launchers),
+      width < 360 ? DeviceCaptionLines.Wrapping : DeviceCaptionLines.One,
     )
-    expect(overflow).toEqual([0, 0])
   }
 })
 

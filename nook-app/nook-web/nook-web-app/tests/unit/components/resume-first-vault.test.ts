@@ -386,6 +386,43 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
       onUnlock,
     })
     const passkey = method === DeviceProtectionStatus.Passkey
+    expect(
+      view.getByRole('heading', { level: 1, name: en.first_run.title }),
+    ).toBeTruthy()
+    const principles = within(view.getByTestId('welcome-principles'))
+    expect(
+      principles.getByRole('heading', { name: en.first_run.device_keys_title }),
+    ).toBeTruthy()
+    expect(
+      principles.getByRole('heading', {
+        name: en.first_run.encrypted_sync_title,
+      }),
+    ).toBeTruthy()
+    if (passkey) {
+      const passwordless = within(view.getByTestId('welcome-passwordless'))
+      expect(
+        passwordless.getByRole('heading', {
+          name: en.first_run.passwordless_login,
+        }),
+      ).toBeTruthy()
+      expect(
+        passwordless.getByText(en.first_run.passwordless_description),
+      ).toBeTruthy()
+      expect(view.queryByTestId('welcome-word-pin')).toBeFalsy()
+    } else {
+      // Five remembered words are not described as passwordless.
+      const wordPin = within(view.getByTestId('welcome-word-pin'))
+      expect(
+        wordPin.getByRole('heading', {
+          name: en.device_protection.word_pin_title,
+        }),
+      ).toBeTruthy()
+      expect(wordPin.getByText(en.first_run.word_pin_hint)).toBeTruthy()
+      expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
+      expect(
+        principles.queryByText(en.first_run.passwordless_login),
+      ).toBeFalsy()
+    }
     const unlock = view.getByRole('button', { name: en.login.unlock_btn })
     expect(unlock.hasAttribute('aria-describedby')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(unlock))
@@ -452,6 +489,22 @@ test('holds a local setup private before its protection method is known and can 
   const screen = view.getByTestId('setup-locked-device')
   expect(view.queryByTestId('keyring-card')).toBeFalsy()
   expect(screen.querySelector('[role="status"]')).toBeTruthy()
+  const undetermined = () => {
+    expect(
+      within(screen).getByRole('heading', {
+        level: 1,
+        name: en.first_run.title,
+      }),
+    ).toBeTruthy()
+    const principles = within(view.getByTestId('welcome-principles'))
+    expect(principles.getAllByRole('heading')).toHaveLength(2)
+    expect(
+      principles.getByRole('heading', { name: en.first_run.device_keys_title }),
+    ).toBeTruthy()
+    expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
+    expect(view.queryByTestId('welcome-word-pin')).toBeFalsy()
+  }
+  undetermined()
   expect(view.queryByTestId('setup-unlock-device')).toBeFalsy()
   vault.isInitializing = false
   vault.deviceProtectionStatus = DeviceProtectionStatus.Error
@@ -462,6 +515,7 @@ test('holds a local setup private before its protection method is known and can 
     name: en.first_run.connect_retry,
   })
   expect(screen.querySelector('.lucide-fingerprint-pattern')).toBeFalsy()
+  undetermined()
   expect(retry).not.toHaveBeenCalled()
   await fireEvent.click(button)
   expect(retry).toHaveBeenCalledOnce()

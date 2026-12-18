@@ -1,5 +1,6 @@
 import type { StorageProvider } from '$app-wasm'
 import { expect, type Page } from '@playwright/test'
+import { en as enLocale } from '../../tests/fixtures/locales'
 import { deviceProtectionButtonReady } from './device-protection-readiness'
 import type { ProviderLoadOptions } from '$lib/vault/providers.svelte'
 import { E2E_OAUTH_ONBOARD_PROVIDER } from './auth-providers'
@@ -646,8 +647,9 @@ export async function expectSetupLocked(page: Page) {
   const gate = page.getByTestId('setup-locked-device')
   await expect(gate).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(page).toHaveURL(/\/setup$/)
+  // The unlock screen repeats the welcome title; the gate identifies it.
   await expect(gate.getByRole('heading', { level: 1 })).toHaveAccessibleName(
-    'Unlock this device',
+    enLocale.first_run.title,
   )
   await expect(gate.getByTestId('keyring-more-options')).toHaveAccessibleName(
     'More options',

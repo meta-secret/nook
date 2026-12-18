@@ -5,6 +5,7 @@ import {
   checkSetupIcon,
   checkSetupFocus,
 } from './helpers/setup-primary'
+import { checkFlushDiagram, DeviceCaptionLines } from './helpers/setup-diagram'
 import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
@@ -159,9 +160,9 @@ test.describe('persistent workspace routing', () => {
         'button, a, [role="switch"], [tabindex], .location-label svg',
       ),
     ).toHaveCount(0)
-    await expect(
-      locked.getByRole('heading', { level: 1 }).locator('svg'),
-    ).toHaveCount(0)
+    const lockedTitle = locked.getByRole('heading', { level: 1 })
+    await expect(lockedTitle).toHaveText(enLocale.first_run.title)
+    await expect(lockedTitle.locator('svg')).toHaveCount(0)
     await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
     const lockedMenu = locked.getByTestId('keyring-more-options')
     for (const colorScheme of ['light', 'dark'] as const) {
@@ -238,9 +239,18 @@ test.describe('persistent workspace routing', () => {
       await checkSetupPrimary(unlock)
       const art = await diagram.boundingBox()
       const action = await unlock.boundingBox()
-      if (!art || !action) throw new Error('Missing setup unlock controls')
+      const title = await lockedTitle.boundingBox()
+      if (!art || !action || !title)
+        throw new Error('Missing setup unlock controls')
       expect(art.width).toBeCloseTo(action.width, 0)
       expect(art.y + art.height).toBeLessThan(action.y)
+      // The diagram runs from the title's left edge to the action's right
+      // edge. At 320px "My other devices" wraps between its words.
+      await checkFlushDiagram(
+        diagram,
+        { left: title.x, right: action.x + action.width },
+        width < 390 ? DeviceCaptionLines.Wrapping : DeviceCaptionLines.One,
+      )
       if (width < 640) {
         expect(action.y + action.height).toBeGreaterThan(844 * 0.8)
       }
