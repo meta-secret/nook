@@ -48,9 +48,9 @@ Keeping it here creates the keyring and its first vault at once. -->
         {vault.t(I18N_KEYS.FirstRunStorageTitle)}
       </h2>
     </div>
-    <div class="grid w-full gap-3">
+    <div class="storage-choices grid w-full gap-3">
       <Button
-        variant="choice-path"
+        variant="setup"
         id="setup-start-cloud"
         data-testid="setup-start-cloud"
         aria-labelledby="setup-cloud-choice"
@@ -70,7 +70,8 @@ Keeping it here creates the keyring and its first vault at once. -->
         <ChevronRight size={16} aria-hidden="true" />
       </Button>
       <Button
-        variant="choice-path"
+        variant="plain"
+        class="local-choice"
         id="setup-open-vault"
         data-testid="setup-open-vault"
         aria-labelledby="setup-local-choice"
@@ -106,6 +107,32 @@ Keeping it here creates the keyring and its first vault at once. -->
 </LocalSetupStage>
 
 <style>
+  .storage-choices :global(button) {
+    display: grid;
+    grid-template-columns: 1.375rem minmax(0, 1fr) 1.375rem;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 1rem;
+    border-radius: 4px;
+    text-align: start;
+  }
+  .storage-choices :global(.local-choice) {
+    color: var(--setup-ink);
+    background: transparent;
+    border: 1px solid var(--setup-quiet);
+    padding: calc(1rem - 1px);
+  }
+  .storage-choices :global(.local-choice:enabled:hover) {
+    background: var(--setup-action);
+  }
+  .storage-choices :global(.local-choice:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  .storage-choices :global(button:disabled) {
+    opacity: 0.65;
+  }
   .choice-copy {
     display: grid;
     gap: 0.25rem;
@@ -115,7 +142,7 @@ Keeping it here creates the keyring and its first vault at once. -->
     overflow-wrap: anywhere;
   }
   .consequence {
-    color: var(--setup-quiet);
+    color: color-mix(in srgb, currentColor 85%, transparent);
     font-size: 0.9375rem;
     font-weight: 400;
     line-height: 1.4;
