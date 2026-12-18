@@ -1,6 +1,10 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
-import { DeviceProtectionStatus } from '$app-wasm'
+import {
+  DeviceProtectionStatus,
+  NookVaultManager,
+  NookWordPinSetup,
+} from '$app-wasm'
 import {
   DeviceProtectionActions,
   DeviceProtectionActionOutcome,
@@ -438,6 +442,27 @@ test('checking existing vault routes hides and restores retry without another pr
   expect(view.getByTestId('device-protection-use-existing-choice')).toBeTruthy()
   expect(create).toHaveBeenCalledOnce()
   expect(use).not.toHaveBeenCalled()
+})
+
+test('leaving the revealed words releases each setup once and refocuses its launcher', async () => {
+  const { vault, view, onCreate } = welcome(enLocale)
+  vault.openManager(new NookVaultManager())
+  VaultStateTestFixture.runStorageImmediately(vault)
+  const free = vi.spyOn(NookWordPinSetup.prototype, 'free')
+  for (const count of [1, 2]) {
+    await fireEvent.click(view.getByTestId('device-protection-word-pin-choice'))
+    await view.findByTestId('device-protection-word-pin-words')
+    const back = view.getByTestId('device-protection-word-pin-cancel')
+    back.focus()
+    await fireEvent.click(back)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByTestId('device-protection-word-pin-choice'),
+      ),
+    )
+    expect(free).toHaveBeenCalledTimes(count)
+  }
+  expect(onCreate).not.toHaveBeenCalled()
 })
 
 test('cancelling pending word generation restores focus to its choice', async () => {

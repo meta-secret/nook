@@ -58,24 +58,22 @@
     }
   }
 
+  // Teardown can still see the previous reactive stage during the same
+  // render that removes this form. Release the WASM handle exactly once.
+  let ownedSetup: NookWordPinSetup | false = false
+  let closed = false
   function close(): void {
+    if (closed) return
+    closed = true
     clearInput()
-    const previous = stage
     stage = { kind: WordPinStage.Closed }
-    switch (previous.kind) {
-      case WordPinStage.Revealing:
-      case WordPinStage.Confirming:
-        previous.setup.free()
-        return
-      case WordPinStage.Generating:
-      case WordPinStage.Submitting:
-      case WordPinStage.Unlocking:
-      case WordPinStage.Closed:
-        return
-    }
+    const setup = ownedSetup
+    ownedSetup = false
+    if (setup) setup.free()
   }
 
   function cancel(): void {
+    if (closed) return
     close()
     onCancel()
   }
@@ -101,8 +99,10 @@
   }
 
   function reveal(setup: NookWordPinSetup): void {
+    if (closed) return setup.free()
     switch (stage.kind) {
       case WordPinStage.Generating:
+        ownedSetup = setup
         stage = { kind: WordPinStage.Revealing, setup }
         return
       case WordPinStage.Closed:
@@ -115,6 +115,7 @@
   }
 
   function generationFailed(): void {
+    if (closed) return
     switch (stage.kind) {
       case WordPinStage.Generating:
         cancel()
@@ -238,6 +239,8 @@
       pin,
       initializeSession,
     }
+    // The enrollment request now owns the single-use setup.
+    ownedSetup = false
     stage = { kind: WordPinStage.Submitting }
     await onSubmit(request)
     finishEnrollment()
