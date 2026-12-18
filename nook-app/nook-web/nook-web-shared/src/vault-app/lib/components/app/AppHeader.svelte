@@ -137,12 +137,8 @@
   }
 
   function handleMobileToolsDocumentClick(event: MouseEvent): void {
-    const target = event.target
-    if (
-      !mobileToolsRoot ||
-      !(target instanceof Node) ||
-      !mobileToolsRoot.contains(target)
-    )
+    // A menu action can replace its own button before this click bubbles.
+    if (!mobileToolsRoot || !event.composedPath().includes(mobileToolsRoot))
       closeMobileTools()
   }
 

@@ -557,6 +557,10 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   ]) {
     await expect(menu.getByTestId(id)).toBeInViewport({ ratio: 1 })
   }
+  await menu.getByTestId('delete-local-vault-button').click()
+  await expect(menu.getByTestId('delete-local-vault-cancel')).toBeFocused()
+  await menu.getByTestId('delete-local-vault-cancel').click()
+  await expect(menu.getByTestId('delete-local-vault-button')).toBeFocused()
   await checkCleanupCancellation(menu)
   for (const [id, href] of Object.entries({
     about: '/',
