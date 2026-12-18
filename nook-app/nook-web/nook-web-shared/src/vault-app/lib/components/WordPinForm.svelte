@@ -337,10 +337,10 @@
       spellcheck={false}
       disabled={saving}
       required
-      oninvalid={(event) => {
+      oninvalid={(event: Event) => {
         event.preventDefault()
         missing = true
-        event.currentTarget.focus()
+        if (event.currentTarget instanceof HTMLInputElement) event.currentTarget.focus()
       }}
       oninput={() => {
         missing = false
