@@ -5,7 +5,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupStepMeter from './SetupStepMeter.svelte'
-  import { setupMeter, SetupMeterKind, type SetupMeter } from './setup-shell'
+  import { setupMeter, SetupMeterKind, type SetupMeter, type SetupMeterPosition } from './setup-shell'
 
   let {
     vault,
@@ -32,7 +32,10 @@
     /** Back control that shares the row with the sub-step progress. */
     navigation?: Snippet
   } = $props()
-  const progress = $derived(meter ?? setupMeter({ current, total: labels.length }))
+  const progress = $derived.by(() => {
+    const position: SetupMeterPosition = { current, total: labels.length }
+    return meter ?? setupMeter(position)
+  })
 </script>
 
 {#if navigation || pending}
