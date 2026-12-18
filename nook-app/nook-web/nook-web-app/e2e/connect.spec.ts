@@ -241,6 +241,8 @@ test.describe('vault connect flow', () => {
     await expect(manual).toHaveCSS('font-weight', '500')
     await page.keyboard.press('Shift+Tab')
     await expect(joinBack).toBeFocused()
+    // Drive invitation preparation temporarily removes this action from the tab order.
+    await expect(google).toBeEnabled()
     await page.keyboard.press('Tab')
     await expect(google).toBeFocused()
     await page.keyboard.press('Tab')
