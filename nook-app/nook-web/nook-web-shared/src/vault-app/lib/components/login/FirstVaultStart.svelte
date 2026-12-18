@@ -22,11 +22,7 @@
     WorkspaceRoute,
     WorkspaceRouteLookupKind,
   } from '$lib/app/workspace-route'
-  import {
-    FirstRunExtensionStage,
-    FirstRunStage,
-    WorkspaceSection,
-  } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   let {
     utilities,
@@ -87,8 +83,6 @@
     ) {
       vault.openSection(WorkspaceSection.Setup)
     }
-    if (vault.firstRun !== FirstRunStage.Welcome)
-      vault.firstRunExtension = FirstRunExtensionStage.Offered
   }
 
   // Stay on welcome until a user-initiated ceremony succeeds. A dismissed
@@ -126,6 +120,7 @@
     launcher="welcome-returning"
     label={vault.t(I18N_KEYS.FirstRunOpenVault)}
     title={vault.t(I18N_KEYS.FirstRunOpenYourVault)}
+    target={SetupDiagramTarget.Others}
     bind:open={returning}
     disabled={intentLocked}
   >
@@ -148,13 +143,15 @@
   />
 {:else}
   <section class="welcome device-setup-layout" class:nested data-testid="first-vault-start" {@attach header?.attach}>
-    <DeviceSetupArchitecture
-      welcome
-      {nested}
-      {vault}
-      target={returning ? SetupDiagramTarget.Others : SetupDiagramTarget.Device}
-      {...utilities && !header?.compact ? { utilities } : {}}
-    />
+    <!-- A nested step draws the same diagram in its own setup shell. -->
+    {#if !nested}
+      <DeviceSetupArchitecture
+        welcome
+        {vault}
+        target={SetupDiagramTarget.Device}
+        {...utilities && !header?.compact ? { utilities } : {}}
+      />
+    {/if}
     <div class="intent" class:nested data-testid="setup-actions">
       {#if deviceKeySetupNeeded(vault.deviceProtectionStatus)}
         <div {@attach showProtection}>
@@ -207,38 +204,23 @@
     padding-bottom: 2rem;
   }
   .intent {
-    width: min(100%, 24rem);
-    margin: 1rem auto 0;
-  }
-  .welcome.nested {
-    container: setup / inline-size;
-    display: flex;
-    flex-direction: column;
-  }
-  .welcome.nested :global(.locations) {
-    padding-bottom: 0.5rem;
+    width: 100%;
+    margin-top: 1.75rem;
   }
   .intent.nested {
-    width: 100%;
     margin-top: 0;
-    padding-top: 0.25rem;
   }
   @media (width < 40rem) {
-    .intent {
-      width: min(100%, 26rem);
-      margin-top: auto;
-    }
-    .welcome.nested {
-      width: min(100%, 26rem);
-    }
-    .welcome.nested :global(.locations) {
-      margin-top: 0.75rem;
-    }
     .welcome {
       display: flex;
       flex: 1 0 auto;
       flex-direction: column;
+      width: min(100%, 26rem);
       padding-bottom: 0.5rem;
+    }
+    .intent:not(.nested) {
+      margin-top: auto;
+      padding-top: 1.5rem;
     }
   }
 </style>

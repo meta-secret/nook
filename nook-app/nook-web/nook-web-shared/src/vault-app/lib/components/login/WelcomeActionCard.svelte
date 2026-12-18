@@ -24,7 +24,7 @@
 
 <Button
   variant="plain"
-  class="flex min-h-16 w-full items-center gap-3 rounded-[var(--button-radius-compact)] bg-[var(--recess)] px-4 py-4 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+  class="flex min-h-16 w-full items-center gap-3 rounded-[var(--button-radius-compact)] bg-[var(--recess)] px-4 py-4 text-start transition-shadow hover:enabled:shadow-[inset_0_0_0_1px_var(--dim)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
   {id}
   data-testid={testId}
   aria-labelledby={id + '-label'}

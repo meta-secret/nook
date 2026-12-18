@@ -2,6 +2,7 @@
   import { Fingerprint, KeyRound, SlidersHorizontal, TextCursorInput } from '@lucide/svelte'
   import { onMount, type Snippet } from 'svelte'
   import { focusAfterRender } from './focus-after-render'
+  import { SetupDiagramTarget } from './setup-detail'
   import WelcomeActionCard from './WelcomeActionCard.svelte'
   import WelcomeActionPanel from './WelcomeActionPanel.svelte'
   import { Button } from '$lib/components/ui/button'
@@ -58,7 +59,8 @@
     id="device-protection-options"
     launcher="device-protection-options-toggle"
     label={vault.t(I18N_KEYS.FirstRunMoreSetupOptions)}
-    title={vault.t(I18N_KEYS.FirstRunSetUpNewVault)}
+    title={vault.t(I18N_KEYS.FirstRunUnlockOptionsTitle)}
+    target={SetupDiagramTarget.Device}
     bind:open={optionsOpen}
     {disabled}
   >
@@ -68,7 +70,7 @@
       <WelcomeActionCard
         id="device-protection-word-pin-choice"
         title={vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
-        hint={vault.t(I18N_KEYS.FirstRunWordPinHint)}
+        hint={vault.t(I18N_KEYS.FirstRunWordPinTileHint)}
         {disabled}
         onclick={onWordPin}
       >
@@ -84,7 +86,7 @@
   {@render setupOptions()}
 {:else}
   <form
-    class="mx-auto grid w-full max-w-sm grid-cols-1 gap-1 max-sm:max-w-[26rem]"
+    class="grid w-full grid-cols-1 gap-1"
     aria-label={vault.t(I18N_KEYS.FirstRunNewVault)}
     data-testid="device-protection-enrollment-form"
     onsubmit={(event) => event.preventDefault()}

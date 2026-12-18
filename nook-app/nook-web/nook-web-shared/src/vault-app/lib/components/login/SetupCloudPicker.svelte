@@ -283,8 +283,11 @@
     height: 2rem;
     color: var(--foreground);
   }
+  /* Hover only outlines a tile: a tint would read as a selection. */
   .accounts :global(button:enabled:hover),
-  .services > :global(.service:enabled:not([aria-disabled='true']):hover),
+  .services > :global(.service:enabled:not([aria-disabled='true']):hover) {
+    box-shadow: inset 0 0 0 1px var(--setup-dim);
+  }
   .services > :global(.service[aria-current]),
   .services > :global(.service[aria-expanded='true']) {
     background: var(--setup-action);
