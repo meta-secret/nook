@@ -53,16 +53,20 @@ test.each([en, ru])(
     const question = section.getByRole('heading', {
       name: labels.storage_title,
     })
-    const benefit = section.getByText(labels.guide.discover_benefit)
+    const benefit = section.getByText(labels.storage_cloud_description)
     expect(
       question.compareDocumentPosition(benefit) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
       name: labels.guide.sync_with_cloud,
-      description: labels.guide.discover_benefit,
+      description: labels.storage_cloud_description,
     })
-    const local = view.getByRole('button', { name: labels.guide.use_local })
+    const local = view.getByRole('button', {
+      name: labels.guide.use_local,
+      description: labels.storage_local_description,
+    })
+    expect(view.queryByRole('switch')).toBeFalsy()
     expect(cloud.dataset.testid).toBe('setup-start-cloud')
     expect(local.dataset.testid).toBe('setup-open-vault')
     expect(section.getAllByRole('button')).toEqual([cloud, local])

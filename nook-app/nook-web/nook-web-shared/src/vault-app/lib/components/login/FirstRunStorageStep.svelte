@@ -2,7 +2,7 @@
 Keeping it here creates the keyring and its first vault at once. -->
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { Cloud, LoaderCircle, Smartphone } from '@lucide/svelte'
+  import { ChevronRight, Cloud, LoaderCircle, Smartphone } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage } from '$lib/vault/state/ui.svelte'
@@ -34,7 +34,7 @@ Keeping it here creates the keyring and its first vault at once. -->
   focusOnReturn="setup-start-cloud"
 >
   <section
-    class="sync-decision w-full text-start"
+    class="w-full text-start"
     aria-labelledby="choose-storage-heading"
     data-testid="first-run-storage-step"
   >
@@ -47,53 +47,77 @@ Keeping it here creates the keyring and its first vault at once. -->
       >
         {vault.t(I18N_KEYS.FirstRunStorageTitle)}
       </h2>
-      <p id="setup-cloud-benefit" class="setup-summary">
-        {vault.t(I18N_KEYS.FirstRunGuideDiscoverBenefit)}
-      </p>
     </div>
-    <div class="sync-actions grid w-full gap-2 pt-6">
+    <div class="grid w-full gap-3 pt-5">
       <Button
-        variant="setup"
+        variant="choice-path"
         id="setup-start-cloud"
         data-testid="setup-start-cloud"
-        class="setup-primary-lead flex w-full items-center justify-center gap-2.5"
+        aria-labelledby="setup-cloud-choice"
         aria-describedby="setup-cloud-benefit"
         disabled={busy || creating}
         onclick={() => (vault.firstRun = FirstRunStage.Discover)}
       >
         <Cloud size={20} aria-hidden="true" />
-        {vault.t(I18N_KEYS.FirstRunGuideSyncWithCloud)}
+        <span class="choice-copy">
+          <span id="setup-cloud-choice"
+            >{vault.t(I18N_KEYS.FirstRunGuideSyncWithCloud)}</span
+          >
+          <span id="setup-cloud-benefit" class="consequence">
+            {vault.t(I18N_KEYS.FirstRunStorageCloudDescription)}
+          </span>
+        </span>
+        <ChevronRight size={16} aria-hidden="true" />
       </Button>
       <Button
-        variant="setup-secondary"
+        variant="choice-path"
         id="setup-open-vault"
         data-testid="setup-open-vault"
-        class="setup-alternative"
+        aria-labelledby="setup-local-choice"
+        aria-describedby="setup-local-consequence"
         aria-busy={creating}
         disabled={busy || creating}
         onclick={() => void keepOnDevice()}
       >
         {#if creating}
-          <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
-          {vault.t(I18N_KEYS.LoginCreatingVault)}
+          <LoaderCircle
+            class="size-5 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         {:else}
-          <Smartphone size={18} aria-hidden="true" />
-          {vault.t(I18N_KEYS.FirstRunGuideUseLocal)}
+          <Smartphone size={20} aria-hidden="true" />
         {/if}
+        <span class="choice-copy">
+          <span id="setup-local-choice">
+            {vault.t(
+              creating
+                ? I18N_KEYS.LoginCreatingVault
+                : I18N_KEYS.FirstRunGuideUseLocal,
+            )}
+          </span>
+          <span id="setup-local-consequence" class="consequence">
+            {vault.t(I18N_KEYS.FirstRunStorageLocalDescription)}
+          </span>
+        </span>
+        <ChevronRight size={16} aria-hidden="true" />
       </Button>
     </div>
   </section>
 </LocalSetupStage>
 
 <style>
-  @media (width < 40rem) {
-    .sync-decision {
-      display: flex;
-      flex: 1 0 auto;
-      flex-direction: column;
-    }
-    .sync-actions {
-      margin-top: auto;
-    }
+  .choice-copy {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 1rem;
+    font-weight: 650;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .consequence {
+    color: var(--setup-quiet);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    line-height: 1.4;
   }
 </style>
