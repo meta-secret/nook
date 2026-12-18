@@ -56,7 +56,7 @@
   }
 </script>
 
-<div class="space-y-3" data-testid="login-vault-name-form">
+<div class="space-y-3" class:vault-name-form={onboarding} data-testid="login-vault-name-form">
   <div class="space-y-1.5">
     <Label
       variant={onboarding ? 'sr-only' : 'default'}
@@ -116,3 +116,16 @@
     {@render beside?.()}
   </div>
 </div>
+
+<style>
+  @media (width < 40rem) {
+    .vault-name-form {
+      display: flex;
+      flex-direction: column;
+      flex: 1 0 auto;
+    }
+    .vault-name-form > div:last-child {
+      margin-top: auto;
+    }
+  }
+</style>
