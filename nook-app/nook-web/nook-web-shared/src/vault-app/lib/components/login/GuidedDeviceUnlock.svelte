@@ -85,19 +85,11 @@
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
   >
     <DeviceLocations {vault} welcome staticDevices />
+    <div class="setup-divider" aria-hidden="true"></div>
   </figure>
-  <header>
-    <h1 id="setup-locked-heading">
-      {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
-    </h1>
-    {#if !discovering && !onRetry && !vault.deviceProtectionReady}
-      <p id="setup-unlock-method">
-        {vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-          ? I18N_KEYS.DeviceProtectionWordPinTitle
-          : I18N_KEYS.FirstRunUnlockDevicePasskey)}
-      </p>
-    {/if}
-  </header>
+  <h1 id="setup-locked-heading">
+    {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
+  </h1>
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
       <p role="status" data-testid="login-session-expired">
@@ -122,9 +114,6 @@
         id="setup-unlock-device"
         data-testid="setup-unlock-device"
         disabled={busy || isInitializing}
-        {...vault.deviceProtectionReady
-          ? {}
-          : { 'aria-describedby': 'setup-unlock-method' }}
         {@attach !busy && !isInitializing ? focusUnlock : () => {}}
         aria-live="polite"
         onclick={unlock}
@@ -156,24 +145,25 @@
     margin-inline: auto;
     padding-bottom: 1.5rem;
   }
+  /* Diagram, divider and heading read as one block like the welcome page. */
   figure {
-    margin-bottom: clamp(2rem, 7vh, 4rem);
+    margin-bottom: 1.5rem;
     --setup-signal: var(--setup-dim);
     --column: 1;
   }
-  figure :global(.source .symbol),
-  figure :global(.source .location-label) {
-    color: var(--foreground);
+  /* This device is the subject; the places it syncs with recede. */
+  figure :global(.source :is(.symbol, .location-label)) {
+    color: var(--setup-ink);
   }
-  figure :global(.cloud .symbol),
-  figure :global(.destination .symbol) {
+  figure :global(.source .location-label) {
+    font-weight: 600;
+  }
+  figure :global(:is(.cloud, .destination) :is(.symbol, .location-label)) {
     color: var(--setup-dim);
   }
+  figure :global(:is(.cloud, .destination) .symbol),
   figure :global(.connector) {
-    opacity: 0.35;
-  }
-  header {
-    margin-top: auto;
+    opacity: 0.45;
   }
   h1 {
     color: var(--setup-ink);
@@ -186,19 +176,23 @@
     color: var(--setup-quiet);
     line-height: 1.45;
   }
-  header p {
-    margin-top: 0.375rem;
-  }
   @media (width < 40rem) {
     .locked {
       width: min(100%, 26rem);
-      /* Give the heading's auto margin the available height even when
+      /* Give the docked action's auto margin the available height even when
          switching from the content-sized desktop gate. */
       min-block-size: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
       --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     }
+    h1 {
+      font-size: clamp(1.875rem, 8.5vw, 2.375rem);
+      font-weight: 700;
+      line-height: 1.1;
+    }
   }
+  /* The action docks in the thumb zone below the heading. */
   .controls {
+    margin-top: auto;
     padding-top: 1.25rem;
     display: grid;
     gap: 0.75rem;

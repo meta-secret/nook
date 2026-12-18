@@ -14,6 +14,11 @@
     column-gap: 2px;
   }
 }
+/* The header's stepped band belongs to the workspace page band. Setup pages
+   have none, so the band would read as a stray partial rule under the logo. */
+.nk-stage:has(> .app-shell-content .device-setup-layout) > .app-header::after {
+  content: none;
+}
 .nk-stage:has(.device-setup-layout) > .app-shell-content {
   padding-top: clamp(1.25rem, 2vw, 1.5rem);
 }
@@ -30,7 +35,6 @@
   --marker: 44px;
   --source-axis: calc(var(--device-width) / 2);
   --destination-inset: calc(var(--destination-width) / 2);
-  --sender-columns: repeat(3, minmax(0, 1fr));
   --setup-canvas: var(--background);
   --setup-ink: var(--foreground);
   --setup-quiet: var(--muted-foreground);
@@ -99,15 +103,15 @@
 .device-setup-layout button.device-setup-primary:enabled:active {
   background: color-mix(in srgb, var(--foreground) 82%, var(--background));
 }
+/* A ring separated by a strip of page canvas stays visible against both the
+   light face and the page. */
 .device-setup-layout button.device-setup-primary:focus-visible {
-  text-decoration: underline 3px;
-  text-underline-offset: 4px;
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
 }
 @media (forced-colors: active) {
   .device-setup-layout button.device-setup-primary:focus-visible {
-    text-decoration: none;
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
+    outline-color: Highlight;
   }
 }
 

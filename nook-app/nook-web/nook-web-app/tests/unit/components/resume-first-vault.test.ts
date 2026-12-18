@@ -386,12 +386,8 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
       onUnlock,
     })
     const passkey = method === DeviceProtectionStatus.Passkey
-    const unlock = view.getByRole('button', {
-      name: en.login.unlock_btn,
-      description: passkey
-        ? en.first_run.unlock_device_passkey
-        : en.device_protection.word_pin_title,
-    })
+    const unlock = view.getByRole('button', { name: en.login.unlock_btn })
+    expect(unlock.hasAttribute('aria-describedby')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(unlock))
     expect(view.getByTestId('login-session-expired').textContent).toContain(
       en.session.expired_idle,
@@ -448,7 +444,6 @@ test('holds a local setup private before its protection method is known and can 
   expect(view.queryByTestId('keyring-card')).toBeFalsy()
   expect(screen.querySelector('[role="status"]')).toBeTruthy()
   expect(view.queryByTestId('setup-unlock-device')).toBeFalsy()
-  expect(screen.querySelector('#setup-unlock-method')).toBeFalsy()
   vault.isInitializing = false
   vault.deviceProtectionStatus = DeviceProtectionStatus.Error
   const retry = vi.spyOn(vault, 'init').mockResolvedValue()

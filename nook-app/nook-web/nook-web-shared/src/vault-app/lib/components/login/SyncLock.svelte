@@ -31,7 +31,8 @@
 <style>
   .sync-track {
     position: relative;
-    grid-column: 1 / -1;
+    /* Both links and the cloud between them: the cloud sits at the middle. */
+    grid-column: 2 / 5;
     grid-row: 1;
     pointer-events: none;
   }
@@ -40,10 +41,10 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .packet {
-      --source: calc(var(--device-width) + 10px);
+      --source: calc(var(--connector-inset) + 6px);
       --before-cloud: calc(50% - var(--cloud-size) / 2 - 10px);
       --after-cloud: calc(50% + var(--cloud-size) / 2 + 10px);
-      --target: calc(100% - var(--destination-width) - 10px);
+      --target: calc(100% - var(--connector-inset) - 6px);
       display: grid;
       position: absolute;
       top: 50%;

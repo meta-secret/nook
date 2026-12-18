@@ -407,6 +407,15 @@ main .markdown-body a {
   height: 2rem;
 }
 
+/* The rotor is dark steel: a lit rim keeps it legible on the dark header. */
+.dark .app-header .nook-logo {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+.dark .app-header .nook-logo img {
+  filter: brightness(1.5);
+}
+
 .nk-stage.phone-welcome > .app-shell-content:has(.welcome, .setup-page) {
   width: 100%;
   padding-block: 0;

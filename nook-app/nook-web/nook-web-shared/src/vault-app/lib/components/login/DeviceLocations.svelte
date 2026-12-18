@@ -354,8 +354,13 @@
   .locations {
     --connector-inset: 14px;
     --cloud-size: calc(17 * var(--dot-pitch));
+    --link-min: 2.5rem;
     display: grid;
-    grid-template-columns: var(--sender-columns);
+    /* Each place sizes to its own art and label; the two links share the
+       rest equally, so the cloud sits midway between the devices. */
+    grid-template-columns:
+      auto minmax(var(--link-min), 1fr) auto minmax(var(--link-min), 1fr)
+      auto;
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -380,8 +385,8 @@
     grid-row: 2;
     align-self: start;
     justify-self: center;
-    width: max-content;
-    max-width: calc(100% - 0.25rem);
+    width: fit-content;
+    max-width: 100%;
     text-wrap: balance;
     overflow-wrap: anywhere;
     color: var(--setup-quiet);
@@ -419,24 +424,10 @@
     grid-column: 1;
   }
   .cloud {
-    grid-column: 2;
-  }
-  .destination {
     grid-column: 3;
   }
-  .source .location-label {
-    justify-self: start;
-    text-align: start;
-  }
-  .destination .location-label {
-    justify-self: end;
-    text-align: end;
-  }
-  .source .symbol {
-    justify-items: start;
-  }
-  .destination .symbol {
-    justify-items: end;
+  .destination {
+    grid-column: 5;
   }
   .additional {
     color: var(--setup-dim);
@@ -460,17 +451,15 @@
     align-self: center;
     display: flex;
     align-items: center;
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + 4px);
     gap: 2px;
+    margin-inline: var(--connector-inset);
     color: var(--setup-quiet);
   }
   .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + 4px) var(--cloud-gap);
-    grid-column: 1 / span 2;
+    grid-column: 2;
   }
   .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + 4px);
-    grid-column: 2 / span 2;
+    grid-column: 4;
   }
   .compact .connector::before,
   .compact .connector::after {
@@ -481,7 +470,6 @@
   }
   /* Paint one ruler per link so tick spacing never restarts at the midpoint. */
   .locations:not(.compact) .connector {
-    --cloud-gap: calc(25% + var(--cloud-size) / 2 + var(--connector-inset));
     --tick-spacing: 8px;
     height: 14px;
     background:
@@ -498,11 +486,7 @@
         )
         center / 100% 7px no-repeat;
   }
-  .locations:not(.compact) .connector:nth-child(2) {
-    margin-inline: calc(var(--device-width) + var(--connector-inset)) var(--cloud-gap);
-  }
   .locations:not(.compact) .connector:nth-child(4) {
-    margin-inline: var(--cloud-gap) calc(var(--destination-width) + var(--connector-inset));
     opacity: clamp(0.35, calc(var(--column, 3) - 1), 1);
   }
   @media (width < 40rem) {
@@ -533,7 +517,6 @@
     --dot-pitch: 2.2px;
     --device-width: calc(11 * var(--dot-pitch));
     --destination-width: calc(31 * var(--dot-pitch));
-    --sender-columns: repeat(3, minmax(0, 1fr));
     --setup-quiet: var(--muted-foreground);
     --setup-dim: var(--dim);
     --setup-rule: var(--border);
