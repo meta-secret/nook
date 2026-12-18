@@ -601,6 +601,19 @@
       display: block;
     }
   }
+  @media (360px <= width < 400px) {
+    /* Leave two full tick intervals and room for wider system fonts
+       when the device captions share a narrow row with the cloud. */
+    .locations.welcome-locations.flush {
+      --connector-inset: 2px;
+      --link-min: 1.125rem;
+      --caption-room: 5.75rem;
+    }
+
+    .welcome-locations .location-label {
+      letter-spacing: -0.01em;
+    }
+  }
   @media (max-width: 380px) {
     .locations .connector :global(svg) {
       width: 14px;
