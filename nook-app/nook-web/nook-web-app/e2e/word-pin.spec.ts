@@ -42,7 +42,12 @@ test.describe('local word PIN', () => {
         ).toBeVisible()
         await expect(input).toBeFocused()
         await expect(input).toHaveValue('')
-        await page.getByTestId('device-protection-word-pin-show-again').click()
+        const showAgain = page.getByTestId(
+          'device-protection-word-pin-show-again',
+        )
+        await expect(showAgain).toHaveCSS('border-top-style', 'dotted')
+        await expect(showAgain.locator('svg')).toBeVisible()
+        await showAgain.click()
         expect(await pin.shownAgain(words)).toBe(true)
         await written.click()
         await expect(

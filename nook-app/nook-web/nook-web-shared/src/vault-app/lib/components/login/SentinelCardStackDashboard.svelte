@@ -10,7 +10,7 @@
     Plus,
     RefreshCw,
   } from "@lucide/svelte";
-  import BackButton from "$lib/components/workspace/BackButton.svelte";
+  import SetupDockBack from "$lib/components/login/SetupDockBack.svelte";
   import SentinelCardSummary from "./SentinelCardSummary.svelte";
   import { SentinelCardOnboardingStage } from "$lib/components/login/sentinel-dashboard-state";
   import { Button } from "$lib/components/ui/button";
@@ -208,7 +208,7 @@
       </div>
 
       {#if status === SentinelGenesisPhase.Inactive}
-        <BackButton
+        <SetupDockBack
           label={t(I18N_KEYS.LoginSentinelDashboardChange)}
           testId="sentinel-dashboard-back"
           {onBack}
@@ -629,7 +629,7 @@
             </div>
 
             <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <BackButton
+              <SetupDockBack
                 label={t(I18N_KEYS.CommonBack)}
                 testId="sentinel-onboarding-policy-back"
                 onBack={() =>

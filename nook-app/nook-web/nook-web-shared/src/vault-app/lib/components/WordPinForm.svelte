@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { LoaderCircle } from '@lucide/svelte'
+  import { Eye, LoaderCircle } from '@lucide/svelte'
   import { focusAfterRender } from './login/focus-after-render'
   import SetupDockBack from './login/SetupDockBack.svelte'
   import SetupShell from './login/SetupShell.svelte'
@@ -404,12 +404,15 @@
       {/if}
     </Button>
     <Button
-      variant={shell ? 'setup-secondary' : 'ghost'}
-      class="show-again setup-alternative min-h-11"
+      variant="plain"
+      class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--button-radius-compact)] border-2 border-dotted border-foreground/60 px-3 py-2 text-sm font-medium text-foreground hover:border-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:opacity-55"
       disabled={saving}
       data-testid="device-protection-word-pin-show-again"
       onclick={showWordsAgain}
-    >{vault.t(I18N_KEYS.DeviceProtectionWordPinShowAgain)}</Button>
+    >
+      <Eye size={18} aria-hidden="true" />
+      {vault.t(I18N_KEYS.DeviceProtectionWordPinShowAgain)}
+    </Button>
   {/if}
 {/snippet}
 
@@ -517,9 +520,5 @@
   .word-pin h2 {
     padding-inline: var(--word-pin-heading-inset, 0);
     text-align: center;
-  }
-  .word-pin :global(.show-again) {
-    width: 100%;
-    text-decoration: none;
   }
 </style>

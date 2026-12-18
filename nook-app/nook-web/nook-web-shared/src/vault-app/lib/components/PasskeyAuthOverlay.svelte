@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
-  import BackButton from '$lib/components/workspace/BackButton.svelte'
+  import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
@@ -69,7 +69,7 @@
   >
     {#if onDismiss}
       <div class="absolute top-3 left-3 z-10">
-        <BackButton
+        <SetupDockBack
           label={vault.t(I18N_KEYS.CommonBack)}
           testId="passkey-auth-overlay-dismiss"
           disabled={vault.isVerifying}
