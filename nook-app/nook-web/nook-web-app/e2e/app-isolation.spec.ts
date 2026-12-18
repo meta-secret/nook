@@ -320,7 +320,12 @@ test('shows the phone diagram above the title, primary action and action bar', a
   expect(art.right).toBeCloseTo(actionBox.right, 0)
   const series = await bounds(others.getByRole('img'))
   expect(series.right - series.left).toBeGreaterThan(110)
-  expect(series.right).toBeCloseTo(art.right, 0)
+  // The caption can be wider than the artwork depending on the system font.
+  expect(destination.right).toBeCloseTo(art.right, 0)
+  expect((series.left + series.right) / 2).toBeCloseTo(
+    (destination.left + destination.right) / 2,
+    0,
+  )
   for (const box of [art, captionBox, primary, frame]) {
     expect((box.left + box.right) / 2).toBeCloseTo(220, 0)
   }
