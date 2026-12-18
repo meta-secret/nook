@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { Effect } from 'effect'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './helpers/environment'
+import { createArchivedLocalVault } from './helpers/historical-simple-release'
 import { countCommittedGenerationLocators } from './helpers/historical-storage'
 import { createAuthenticator } from './helpers/native-passkey'
 import { revealSecretValue } from './helpers/secret-operations'
@@ -14,11 +15,7 @@ import {
   unlockVaultOnLogin,
 } from './helpers/settings-auth'
 import { waitForVaultAppMount } from './helpers/vault-runtime'
-import {
-  answerPasskeyPrompt,
-  createFirstLocalVault,
-  expectStorageChoice,
-} from './helpers/vault-setup'
+import { answerPasskeyPrompt, expectStorageChoice } from './helpers/vault-setup'
 import { VaultWorkspace } from './helpers/vault-workspace'
 
 class SimpleV360 {
@@ -114,12 +111,13 @@ class MigrationVault {
         MigrationVault.wait,
       )
       await answerPasskeyPrompt(page)
-      await expectStorageChoice(page)
-      await createFirstLocalVault(
-        page,
-        'Migration vault',
-        MigrationVault.original,
+      // The v3.6.0 release offers the extension before storage.
+      await expect(page.getByTestId('first-run-extension-step')).toBeVisible(
+        MigrationVault.wait,
       )
+      await page.getByTestId('setup-extension-continue').click()
+      await expectStorageChoice(page)
+      await createArchivedLocalVault(page, 'Migration vault')
       await page.getByTestId('add-secret-btn').click(MigrationVault.wait)
       await page.getByTestId('item-type-api-key').click()
       await page.getByTestId('secret-label').fill(MigrationVault.label)

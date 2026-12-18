@@ -204,8 +204,8 @@ export async function nameFirstVault(
 export async function createFirstLocalVault(
   page: Page,
   vaultName: string,
-  workspace = VaultWorkspace.current,
 ): Promise<void> {
+  const workspace = VaultWorkspace.current
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, vaultName)
   await expect(page.locator(workspace.openRow)).toBeVisible({
