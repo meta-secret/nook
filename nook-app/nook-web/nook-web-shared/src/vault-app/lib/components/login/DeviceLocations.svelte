@@ -356,11 +356,13 @@
     --cloud-size: calc(17 * var(--dot-pitch));
     --link-min: 2.5rem;
     display: grid;
-    /* Each place sizes to its own art and label; the two links share the
-       rest equally, so the cloud sits midway between the devices. */
+    /* Mirrored tracks: both device columns share one size that always fits
+       the wider device art, the cloud column is its art, and the two links
+       share the rest. The cloud therefore sits on the centreline. */
     grid-template-columns:
-      auto minmax(var(--link-min), 1fr) auto minmax(var(--link-min), 1fr)
-      auto;
+      minmax(var(--destination-width), 2fr) minmax(var(--link-min), 1fr)
+      var(--cloud-size) minmax(var(--link-min), 1fr)
+      minmax(var(--destination-width), 2fr);
     grid-template-rows: auto auto;
     row-gap: 10px;
     margin-top: clamp(18px, 2.5vw, 28px);
@@ -388,7 +390,7 @@
     width: fit-content;
     max-width: 100%;
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     color: var(--setup-quiet);
     font-size: 0.875rem;
     font-weight: 500;
@@ -420,14 +422,28 @@
   .targeted .cloud :global(.art) {
     color: var(--node-ink);
   }
+  /* The cloud caption may spread under the links, which only occupy the
+     art row, but never closer than half a gap to the device captions. */
+  .cloud {
+    justify-items: center;
+  }
+  .cloud > .location-label,
+  .cloud > :global(.location-trigger) {
+    width: max-content;
+    max-width: calc(var(--cloud-size) + 2 * var(--link-min) - 0.5rem);
+  }
+  /* Each device hugs its link, its art centred over its caption, so the
+     gaps between art and ruler match on both sides. */
   .source {
     grid-column: 1;
+    justify-self: end;
   }
   .cloud {
     grid-column: 3;
   }
   .destination {
     grid-column: 5;
+    justify-self: start;
   }
   .additional {
     color: var(--setup-dim);
@@ -491,7 +507,8 @@
   }
   @media (width < 40rem) {
     .locations:not(.compact) {
-      --connector-inset: clamp(3px, 5vw - 13px, 7px);
+      --connector-inset: clamp(3px, 2.5vw - 5px, 6px);
+      --link-min: 1.25rem;
     }
     .welcome-locations .location-label {
       padding-inline-end: 0;
@@ -515,7 +532,7 @@
   }
   .locations.compact {
     --dot-pitch: 2.2px;
-    --device-width: calc(11 * var(--dot-pitch));
+    --connector-inset: 4px;
     --destination-width: calc(31 * var(--dot-pitch));
     --setup-quiet: var(--muted-foreground);
     --setup-dim: var(--dim);

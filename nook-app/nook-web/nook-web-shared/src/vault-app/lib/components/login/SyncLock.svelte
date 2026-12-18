@@ -42,8 +42,8 @@
   @media (prefers-reduced-motion: no-preference) {
     .packet {
       --source: calc(var(--connector-inset) + 6px);
-      --before-cloud: calc(50% - var(--cloud-size) / 2 - 10px);
-      --after-cloud: calc(50% + var(--cloud-size) / 2 + 10px);
+      --before-cloud: calc(50% - var(--cloud-size) / 2 - var(--connector-inset) - 6px);
+      --after-cloud: calc(50% + var(--cloud-size) / 2 + var(--connector-inset) + 6px);
       --target: calc(100% - var(--connector-inset) - 6px);
       display: grid;
       position: absolute;
