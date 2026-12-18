@@ -69,12 +69,12 @@
     "later": "Later"
   },
   "identity_protection": {
-    "row_title": "Secure your Nook",
+    "row_title": "Optional protection",
     "row_progress": "{done} of {total} done",
-    "row_benefit": "Keep access on every device",
-    "row_benefit_extension": "Keep access and turn on autologin",
-    "progress_label": "Setup progress",
-    "panel_title": "Secure your Nook",
+    "row_benefit": "Use your vault on another device",
+    "row_benefit_extension": "Add another device and set up autologin",
+    "progress_label": "Protection checklist progress",
+    "panel_title": "Optional protection",
     "hide_setup": "Hide setup",
     "risk_local": "Your vaults are only in this browser. Clearing its data can erase them.",
     "risk_one_device": "Only this device can open your Nook. Add a second device so you keep access if this one is lost.",
@@ -102,9 +102,9 @@
     "action_add_another_sync": "Add another provider",
     "done": "Done",
     "extension_connected": "Connected to Nook.",
-    "finish_title": "Nook fully working",
-    "finish_detail": "Synced and open on every device.",
-    "finish_detail_extension": "Synced, on every device, and signing you in on websites.",
+    "finish_title": "Protection checklist complete",
+    "finish_detail": "Your vaults sync across linked devices.",
+    "finish_detail_extension": "Your vaults sync across linked devices. Autologin is on.",
     "import_passwords": "Import passwords"
   },
   "identity_overview": {
