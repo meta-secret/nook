@@ -1,60 +1,32 @@
-import {
-  ExtensionSetupOfferKind,
-  type ExtensionSetupOffer,
-} from "$lib/app/extension-setup";
-
-/** The sub-steps a fresh device walks through its local setup. */
-export enum LocalSetupTrack {
-  /** Protect this device, then choose storage. */
-  Storage = "storage",
-  /** Protect this device, offer the browser extension, then choose storage. */
-  ExtensionStorage = "extension-storage",
-  /** Protect this device, create its vault, then it is ready. */
-  Vault = "vault",
-}
-
-/** The local setup step a screen shows once this device is protected. */
+/** A fresh device's local setup: protect this device, then keep its vault.
+ * Every path (a new passkey, a saved passkey, a word PIN, or resuming a
+ * keyring this browser already holds) walks the same two steps. */
 export enum LocalSetupStep {
-  /** Offer the browser extension before storage is chosen. */
-  Extension = "extension",
-  /** Choose storage where this browser is not offered the extension. */
+  /** Protect this device with a passkey or a word PIN. */
+  Protect = "protect",
+  /** Sync the new vault with a cloud, or keep it on this device. */
   Storage = "storage",
-  /** Choose storage after the browser extension step. */
-  StorageAfterExtension = "storage-after-extension",
-  /** Create the first vault. */
+  /** Create the first vault of a keyring this browser already holds. */
   Vault = "vault",
   /** The vault is saved on this device. */
   Ready = "ready",
 }
 
 export type LocalSetupPosition = {
-  readonly track: LocalSetupTrack;
-  /** The step's 1-based place on its track; protection is step 1. */
-  readonly current: 2 | 3;
+  /** The step's 1-based place; protection is step 1. */
+  readonly current: 1 | 2;
+  /** How many steps are done. */
+  readonly completedThrough: 0 | 1 | 2;
 };
 
 export function localSetupPosition(step: LocalSetupStep): LocalSetupPosition {
   switch (step) {
-    case LocalSetupStep.Extension:
-      return { track: LocalSetupTrack.ExtensionStorage, current: 2 };
-    case LocalSetupStep.StorageAfterExtension:
-      return { track: LocalSetupTrack.ExtensionStorage, current: 3 };
+    case LocalSetupStep.Protect:
+      return { current: 1, completedThrough: 0 };
     case LocalSetupStep.Storage:
-      return { track: LocalSetupTrack.Storage, current: 2 };
     case LocalSetupStep.Vault:
-      return { track: LocalSetupTrack.Vault, current: 2 };
+      return { current: 2, completedThrough: 1 };
     case LocalSetupStep.Ready:
-      return { track: LocalSetupTrack.Vault, current: 3 };
-  }
-}
-
-/** Storage is chosen right after protection unless this browser is offered
- * the extension first. */
-export function storageTrackFor(offer: ExtensionSetupOffer): LocalSetupTrack {
-  switch (offer.kind) {
-    case ExtensionSetupOfferKind.Hidden:
-      return LocalSetupTrack.Storage;
-    case ExtensionSetupOfferKind.Visible:
-      return LocalSetupTrack.ExtensionStorage;
+      return { current: 2, completedThrough: 2 };
   }
 }

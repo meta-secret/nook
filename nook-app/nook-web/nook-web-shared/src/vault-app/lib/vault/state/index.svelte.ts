@@ -44,7 +44,6 @@ const uiKeys = [
   "helpOpen",
   "accessCheckOpen",
   "firstRun",
-  "firstRunExtension",
   "firstRunEmptyDriveToken",
   "joinICloudSignIn",
   "inviteKeyRequest",
@@ -52,7 +51,6 @@ const uiKeys = [
   "keyringPage",
   "deviceInviteOrigin",
   "providerAddReturn",
-  "firstRunPlace",
   "firstRunSyncSource",
   "firstRunJoin",
   "newKeyring",
@@ -201,7 +199,6 @@ class VaultStateSlicesImplementation {
   declare helpOpen: VaultUiState["helpOpen"];
   declare accessCheckOpen: VaultUiState["accessCheckOpen"];
   declare firstRun: VaultUiState["firstRun"];
-  declare firstRunExtension: VaultUiState["firstRunExtension"];
   declare firstRunEmptyDriveToken: VaultUiState["firstRunEmptyDriveToken"];
   declare joinICloudSignIn: VaultUiState["joinICloudSignIn"];
   declare inviteKeyRequest: VaultUiState["inviteKeyRequest"];
@@ -209,7 +206,6 @@ class VaultStateSlicesImplementation {
   declare keyringPage: VaultUiState["keyringPage"];
   declare deviceInviteOrigin: VaultUiState["deviceInviteOrigin"];
   declare providerAddReturn: VaultUiState["providerAddReturn"];
-  declare firstRunPlace: VaultUiState["firstRunPlace"];
   declare firstRunSyncSource: VaultUiState["firstRunSyncSource"];
   declare firstRunJoin: VaultUiState["firstRunJoin"];
   declare newKeyring: VaultUiState["newKeyring"];

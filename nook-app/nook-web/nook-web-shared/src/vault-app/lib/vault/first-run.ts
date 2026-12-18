@@ -55,7 +55,6 @@ import { KeyringPages } from "$lib/vault/keyring-pages";
 import { KeyringDirectoryLoader } from "$lib/components/keyrings/keyring-directory-loader.svelte";
 import { KeyringDirectoryLoadKind } from "$lib/components/devices-access/keyring-directory-view";
 import {
-  FirstRunPlace,
   FirstRunStage,
   FirstRunSyncSource,
   WorkspaceSection,
@@ -255,7 +254,6 @@ export class FirstRunActions {
       case FirstRunStage.Storage:
       case FirstRunStage.Sync:
       case FirstRunStage.Name:
-      case FirstRunStage.Vault:
       case FirstRunStage.Joining:
         return;
       case FirstRunStage.Protect:
@@ -285,7 +283,7 @@ export class FirstRunActions {
       vault.cancelKeyringRecovery();
       vault.keyringRecoveryOpen = false;
       vault.firstRunSyncSource = FirstRunSyncSource.GoogleDrive;
-      this.nameNew(FirstRunPlace.SyncProvider);
+      this.nameNew();
       return;
     }
     // Keep the protected device key free to adopt an existing cloud keyring.
@@ -478,29 +476,20 @@ export class FirstRunActions {
     );
   }
 
-  /** Name a new keyring next: on the signed-in sync provider, or on this
-   * browser only. */
-  nameNew(place: FirstRunPlace): void {
-    const vault = this.vault;
-    if (place === FirstRunPlace.ThisBrowser) vault.cancelProviderSetup();
-    vault.firstRunPlace = place;
-    vault.firstRun = FirstRunStage.Name;
+  /** Name a new keyring on the signed-in sync provider next. */
+  nameNew(): void {
+    this.vault.firstRun = FirstRunStage.Name;
   }
 
-  /** Return to the storage decision for a local name, or to a staged provider. */
+  /** Return to the staged sync provider's keyrings. */
   backFromKeyring(): void {
     const vault = this.vault;
     vault.firstRunEmptyDriveToken = "";
     vault.firstRunJoin = { kind: FirstRunJoinKind.None };
-    vault.firstRun =
-      vault.firstRun === FirstRunStage.Name &&
-      vault.firstRunPlace === FirstRunPlace.ThisBrowser
-        ? FirstRunStage.Storage
-        : FirstRunStage.Sync;
+    vault.firstRun = FirstRunStage.Sync;
   }
 
-  /** Name the new keyring. Kept on this browser, it then asks whether to
-   * create a first vault. On the sync provider it creates that vault at
+  /** Name the new keyring on the sync provider and create its first vault at
    * once: the signed-in provider stays staged, so the vault connects it next
    * without another sign-in. */
   async createNamed(name: string): Promise<void> {
@@ -522,10 +511,6 @@ export class FirstRunActions {
       vault.errorMsg = vault.t(named.error.translationKey);
       return;
     }
-    if (vault.firstRunPlace === FirstRunPlace.ThisBrowser) {
-      vault.firstRun = FirstRunStage.Vault;
-      return;
-    }
     const staged: FirstRunStagedProvider = {
       source: this.syncSource(),
       draft: vault.providerDraft,
@@ -538,10 +523,7 @@ export class FirstRunActions {
     vault.cancelProviderSetup();
     await vault.createLocalVaultWithDeviceKeys(vaultName);
     if (!vault.isAuthenticated) return;
-    if (
-      vault.firstRunPlace === FirstRunPlace.SyncProvider &&
-      this.restage(staged) === FirstRunRestage.Staged
-    ) {
+    if (this.restage(staged) === FirstRunRestage.Staged) {
       vault.firstRun = FirstRunStage.Connect;
       return;
     }
@@ -569,31 +551,55 @@ export class FirstRunActions {
     return FirstRunRestage.Staged;
   }
 
-  /** The keyring kept on this browser gets its first vault, named here. */
-  async createFirstVault(name: string): Promise<void> {
+  /** Keep it on this device: name a keyring on this browser and create its
+   * first vault at once, with the default vault name. The vault can be
+   * renamed later from its panel. */
+  async createLocalVault(): Promise<void> {
     const vault = this.vault;
-    const label = name.trim();
-    if (!label) return;
-    const localOnly = vault.firstRun === FirstRunStage.LocalVault;
-    if (localOnly) {
-      if (!(await this.keyring.prepare()) || !this.keyring.current()) return;
-      if (!(await this.createFreshVault(label))) return;
-    } else {
-      await vault.createLocalVaultWithDeviceKeys(label);
-      if (!vault.isAuthenticated) return;
+    switch (vault.firstRun) {
+      case FirstRunStage.Storage:
+      case FirstRunStage.LocalVault:
+        break;
+      case FirstRunStage.Off:
+      case FirstRunStage.Welcome:
+      case FirstRunStage.Protect:
+      case FirstRunStage.Discover:
+      case FirstRunStage.Sync:
+      case FirstRunStage.Name:
+      case FirstRunStage.Joining:
+      case FirstRunStage.Connect:
+        return;
     }
+    vault.firstRun = FirstRunStage.LocalVault;
+    if (!(await this.keyring.prepare()) || !this.keyring.current()) return;
+    const label = vault.t(I18N_KEYS.FirstRunGuidePersonalVault);
+    if (!(await this.createFreshVault(label))) return;
+    this.finishFirstVault(WorkspaceSection.Keyrings);
+  }
+
+  /** A keyring already kept on this browser without a vault gets its first
+   * vault, with the default vault name. */
+  async createFirstVault(): Promise<void> {
+    const vault = this.vault;
+    await vault.createLocalVaultWithDeviceKeys(
+      vault.t(I18N_KEYS.FirstRunGuidePersonalVault),
+    );
+    if (!vault.isAuthenticated) return;
+    this.finishFirstVault(WorkspaceSection.Setup);
+  }
+
+  /** Leave setup for the first vault's page. Preserve other destinations,
+   * including the extension's pending consent request. */
+  private finishFirstVault(section: WorkspaceSection): void {
+    const vault = this.vault;
     vault.firstRun = FirstRunStage.Off;
-    // Show the keyring checklist after local-only setup. Preserve other
-    // destinations, including the extension's pending consent request.
     const current = new WorkspacePath(window.location.pathname).route;
     if (
       current.kind === WorkspaceRouteLookupKind.Workspace &&
       (current.route === WorkspaceRoute.Vault ||
         current.route === WorkspaceRoute.Setup)
     ) {
-      vault.openSection(
-        localOnly ? WorkspaceSection.Keyrings : WorkspaceSection.Setup,
-      );
+      vault.openSection(section);
     }
   }
 

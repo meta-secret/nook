@@ -8,16 +8,13 @@
   import { ActiveVaultKind } from '$lib/vault/state/provider.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { WorkspaceLocation, WorkspaceRoute } from '$lib/app/workspace-route'
-  import {
-    FirstRunExtensionStage,
-    FirstRunStage,
-  } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage } from '$lib/vault/state/ui.svelte'
   import { VaultWorkspaceActions } from '$lib/vault/ui'
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import LocalSetupProgress from './LocalSetupProgress.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import { focusAfterRender } from './focus-after-render'
-  import { LocalSetupStep, localSetupPosition } from './local-setup-step'
+  import { LocalSetupStep } from './local-setup-step'
 
   let {
     vault,
@@ -51,23 +48,14 @@
       vault.activeVault.kind === ActiveVaultKind.Open &&
       vault.activeVault.storeId === storeId,
   )
-  const position = $derived(localSetupPosition(step))
   const ready = $derived(step === LocalSetupStep.Ready)
-  const choosingSync = $derived(
-    step === LocalSetupStep.Storage || step === LocalSetupStep.StorageAfterExtension,
-  )
-  const visible = $derived(editingName ? 2 : position.current)
+  const choosingSync = $derived(step === LocalSetupStep.Storage)
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
   )
 
   function back(): void {
     if (busy) return
-    if (step === LocalSetupStep.StorageAfterExtension) {
-      vault.firstRunExtension = FirstRunExtensionStage.Offered
-      void focusAfterRender('setup-extension-continue')
-      return
-    }
     if (ready && !editingName) {
       nameDraft = saved?.label || ''
       editingName = true
@@ -76,7 +64,7 @@
     }
     // A completed protection step has no editable settings to revisit.
     if (
-      (choosingSync || step === LocalSetupStep.Extension) &&
+      choosingSync &&
       new GuidedSetupCatalog(vault).canReturnToWelcome
     ) {
       vault.firstRun = FirstRunStage.Welcome
@@ -123,16 +111,13 @@
 <DeviceSetupGuide
   {vault}
   step={1}
-  {choosingSync}
   localReady={ready}
   target={choosingSync ? SetupDiagramTarget.Cloud : SetupDiagramTarget.Device}
 >
   <LocalSetupProgress
     {vault}
     navigation={backControl}
-    track={position.track}
-    current={visible}
-    completedThrough={ready ? 3 : position.current - 1}
+    step={editingName ? LocalSetupStep.Vault : step}
     pending={!ready && vault.isVerifying}
     {pendingLabel}
   />

@@ -4,6 +4,7 @@
   import { LoaderCircle } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
+  import SetupStepMeter from './SetupStepMeter.svelte'
 
   let {
     vault,
@@ -31,7 +32,7 @@
 </script>
 
 {#if navigation || pending}
-  <div class="local-progress-row flex w-full items-center gap-3">
+  <div class="setup-nav-row local-progress-row">
     {#if navigation}
       <nav class="step-navigation" aria-label={label} data-testid="setup-navigation">
         {@render navigation()}
@@ -42,6 +43,8 @@
         <LoaderCircle class="shrink-0 motion-safe:animate-spin" size={16} />
         {pendingLabel}
       </span>
+    {:else}
+      <SetupStepMeter {vault} position={{ current, total: labels.length }} />
     {/if}
   </div>
 {/if}

@@ -755,7 +755,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    margin-top: auto;
   }
   .cloud-purpose {
     margin-top: 0.35rem;

@@ -1,6 +1,5 @@
 <!-- Set up or unlock protection before choosing storage. -->
 <script lang="ts">
-  import { untrack } from 'svelte'
   import SetupProtectionPurpose from './SetupProtectionPurpose.svelte'
   import { focusHeadingOnEntry } from './focus-after-render'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -11,8 +10,7 @@
   import DeviceSetupGuide from './DeviceSetupGuide.svelte'
   import SetupDockBack from './SetupDockBack.svelte'
   import type { VaultState } from '$lib/vault.svelte'
-  import { followBrowserExtension } from '$lib/app/extension-setup-offer.svelte'
-  import { storageTrackFor } from './local-setup-step'
+  import { LocalSetupStep } from './local-setup-step'
 
   let {
     vault,
@@ -25,7 +23,6 @@
   const showPasskeyChoices = $derived(
     deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
-  const extension = followBrowserExtension(untrack(() => vault))
 </script>
 
 {#snippet context()}
@@ -54,8 +51,7 @@
   {#if !vault.firstRunEmptyDriveToken}<LocalSetupProgress
       {vault}
       navigation={back}
-      track={storageTrackFor(extension.browser)}
-      current={1}
+      step={LocalSetupStep.Protect}
       pending={vault.isVerifying}
       pendingLabel={showPasskeyChoices
         ? vault.t(I18N_KEYS.DeviceProtectionAuthorizing)

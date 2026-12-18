@@ -20,7 +20,7 @@
   import { Button, buttonVariants } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   const welcomeHeader = WelcomeHeader.current()
   const phoneWelcome = $derived(welcomeHeader?.compact === true)
@@ -110,11 +110,7 @@
       vault.vaultArchitecture.vault_type !== VaultType.Simple
     )
       return ''
-    if (!vault.isAuthenticated) {
-      return vault.firstRun === FirstRunStage.Vault
-        ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault)
-        : ''
-    }
+    if (!vault.isAuthenticated) return ''
     const [entry] = vault.localVaults
     if (
       vault.localVaults.length !== 1 ||

@@ -189,7 +189,6 @@ export class ExtensionConnectPageSteps {
       case FirstRunStage.Storage:
       case FirstRunStage.Sync:
       case FirstRunStage.Name:
-      case FirstRunStage.Vault:
       case FirstRunStage.Joining:
       case FirstRunStage.Connect:
         return ExtensionConnectVaultCreation.Underway;

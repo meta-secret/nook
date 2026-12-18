@@ -481,7 +481,8 @@
     if (!vault.deviceProtectionReady) {
       await unlockKeyring()
     }
-    if (confirmedFirstVault) vault.firstRun = FirstRunStage.Vault
+    if (!confirmedFirstVault || !vault.deviceProtectionReady) return
+    await new FirstRunActions(vault).createFirstVault()
   }
 
   function newKeyring(): void {

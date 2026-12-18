@@ -4,10 +4,7 @@
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
-  import { WelcomeHeader } from '../app/welcome-header.svelte'
-  import DeviceSetupArchitecture from './DeviceSetupArchitecture.svelte'
-  import KeyringUtilities from '$lib/components/KeyringUtilities.svelte'
-  import { KeyringUtilitiesLayout } from '$lib/components/keyring-utilities-layout'
+  import SetupShell from './SetupShell.svelte'
 
   let {
     vault,
@@ -16,7 +13,6 @@
     target,
     step,
     complete = false,
-    choosingSync = false,
     localReady = false,
     receiving = false,
     fromInvite = false,
@@ -32,7 +28,6 @@
     target: SetupDiagramTarget
     step: 1 | 2 | 3 | 4 | 5
     complete?: boolean
-    choosingSync?: boolean
     localReady?: boolean
     receiving?: boolean
     fromInvite?: boolean
@@ -42,7 +37,6 @@
     children?: Snippet
     footer?: Snippet
   } = $props()
-  const header = WelcomeHeader.current()
   const guideId = $props.id()
   const first = $derived(receiving ? 4 : 1)
   const stageTitle = $derived.by(() => {
@@ -51,55 +45,36 @@
   })
 </script>
 
-<div
-  class="guide setup-page device-setup-layout"
-  {@attach header?.attach}
-  class:receiving
-  data-target={target}
-  data-testid={receiving ? 'receiver-setup-guide' : 'setup-guide'}
+<SetupShell
+  {vault}
+  {target}
+  {connected}
+  {receiving}
+  {fromInvite}
+  {stageTitle}
+  testId={receiving ? 'receiver-setup-guide' : 'setup-guide'}
+  {...navigation ? { back: navigation } : {}}
 >
-  {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
-  <DeviceSetupArchitecture
-    {...choosingSync ? { mobileHeadingId: 'choose-storage-heading' } : {}}
-    {target}
-    {connected}
-    {vault}
-    {receiving}
-    {fromInvite}
-    {stageTitle}
-    {...header?.compact ? {} : { utilities }}
-  />
-  <svelte:element
-    this={navigation ? 'nav' : 'div'}
-    class="setup-panel"
-    {...navigation ? { 'aria-labelledby': `${guideId}-step-${step}` } : {}}
+  <ol
+    class="steps sr-only"
+    start={first}
+    aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
+    {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
   >
-    <ol
-      class="steps sr-only"
-      start={first}
-      aria-label={vault.t(I18N_KEYS.FirstRunGuideProgress)}
-      {...receiving ? { 'data-testid': 'receiver-steps' } : {}}
-    >
-      {#each labels as label, index (index)}
-        {@const number = first + index}
-        {@const current = !complete && number === step}
-        {@const done =
-          complete || number < step || (number === 1 && localReady)}
-        <li class:done {...current ? { 'aria-current': 'step' } : {}}>
-          <span class="step-label" id="{guideId}-step-{number}">{label}</span>
-          {#if done}<span class="sr-only"
-              >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
-            >{/if}
-        </li>
-      {/each}
-    </ol>
-    {#if navigation}
-      <div class="step-navigation" data-testid="setup-navigation">
-        {@render navigation()}
-      </div>
-    {/if}
-    {#if complete}<h2>{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
-  </svelte:element>
+    {#each labels as label, index (index)}
+      {@const number = first + index}
+      {@const current = !complete && number === step}
+      {@const done =
+        complete || number < step || (number === 1 && localReady)}
+      <li class:done {...current ? { 'aria-current': 'step' } : {}}>
+        <span class="step-label" id="{guideId}-step-{number}">{label}</span>
+        {#if done}<span class="sr-only"
+            >{vault.t(I18N_KEYS.FirstRunGuideComplete)}</span
+          >{/if}
+      </li>
+    {/each}
+  </ol>
+  {#if complete}<h2 class="setup-heading">{vault.t(I18N_KEYS.FirstRunGuideSetupComplete)}</h2>{/if}
   {#if children || membership || vaultActions}
     <div
       class="actions"
@@ -125,43 +100,9 @@
   {#if footer}<div class="membership receiver-footer">
       {@render footer()}
     </div>{/if}
-</div>
+</SetupShell>
 
 <style>
-  .guide {
-    container: setup / inline-size;
-    position: relative;
-    isolation: isolate;
-    width: min(100%, var(--setup-max-width));
-    margin-inline: auto;
-    background: var(--setup-canvas);
-    display: flex;
-    flex-direction: column;
-  }
-  .setup-panel {
-    padding-top: 0.25rem;
-  }
-  .step-navigation {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-  }
-  .step-navigation :global(.setup-skip) {
-    margin-inline-start: auto;
-    padding-inline: 0.5rem;
-    border: 0;
-    text-decoration: none;
-  }
-  .step-navigation :global(.setup-skip:disabled) {
-    opacity: 0.55;
-  }
-  .setup-panel h2 {
-    margin-bottom: 1rem;
-    font-size: 1.375rem;
-    font-weight: 600;
-    line-height: 1.2;
-  }
   .vault-footer {
     display: grid;
     width: 100%;
@@ -225,8 +166,10 @@
     gap: 1rem;
     flex: 1 0 auto;
   }
-  .guide :global(.locations) {
-    padding-bottom: 0.5rem;
+  /* A step row passed in as content keeps the shell row's distance to the
+     heading below it. */
+  .actions > :global(.setup-nav-row) {
+    margin-bottom: -0.25rem;
   }
   @container setup (width < 32rem) {
     .vault-actions :global(.setup-vault-action) {
@@ -234,12 +177,6 @@
     }
   }
   @media (width < 40rem) {
-    .guide {
-      width: min(100%, 26rem);
-    }
-    .guide :global(.locations) {
-      margin-top: 0.75rem;
-    }
     .actions > :global(.setup-dock-row:last-child) {
       display: flex;
       flex-direction: column;

@@ -28,7 +28,6 @@
   import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
   import FirstRunSyncStep from '$lib/components/login/FirstRunSyncStep.svelte'
   import FirstRunNameStep from '$lib/components/login/FirstRunNameStep.svelte'
-  import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
   import FirstRunJoinStep from '$lib/components/login/FirstRunJoinStep.svelte'
   import FirstRunRecoverStep from '$lib/components/login/FirstRunRecoverStep.svelte'
   import { FirstRunJoinKind } from '$lib/vault/keyring-join-wait'
@@ -206,8 +205,7 @@
   /** The first vault stays here until its name and local catalog are saved,
    * including the interval after its manager has unlocked. */
   const firstRunSetup = $derived(
-    vault.firstRun === FirstRunStage.Vault ||
-      vault.firstRun === FirstRunStage.Discover ||
+    vault.firstRun === FirstRunStage.Discover ||
       vault.firstRun === FirstRunStage.LocalVault ||
       (!vault.isAuthenticated &&
         (vault.firstRun === FirstRunStage.Storage ||
@@ -278,8 +276,6 @@
         <div class="setup-page setup-name contents" {@attach header?.attach}>
           <FirstRunNameStep {vault} />
         </div>
-      {:else if vault.firstRun === FirstRunStage.Vault}
-        <FirstRunVaultStep {vault} />
       {:else if vault.firstRunJoin.kind === FirstRunJoinKind.Recovering}
         <FirstRunRecoverStep {vault} join={vault.firstRunJoin.join} />
       {:else}

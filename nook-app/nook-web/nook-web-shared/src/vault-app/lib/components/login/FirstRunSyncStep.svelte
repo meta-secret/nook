@@ -49,7 +49,6 @@
   } from '$lib/vault/first-run'
   import { VaultOAuthActions } from '$lib/vault/oauth'
   import {
-    FirstRunPlace,
     FirstRunStage,
     FirstRunSyncSource,
   } from '$lib/vault/state/ui.svelte'
@@ -172,7 +171,6 @@
         case FirstRunStage.Discover:
         case FirstRunStage.LocalVault:
         case FirstRunStage.Name:
-        case FirstRunStage.Vault:
         case FirstRunStage.Joining:
         case FirstRunStage.Connect:
           return
@@ -429,7 +427,7 @@
             class="min-h-11 justify-self-start whitespace-normal"
             data-testid="first-run-create-new-keyring"
             disabled={busy}
-            onclick={() => actions.nameNew(FirstRunPlace.SyncProvider)}
+            onclick={() => actions.nameNew()}
           >
             <Plus class="size-4" />
             {vault.t(I18N_KEYS.FirstRunSyncCreateTitle)}
@@ -444,7 +442,7 @@
             )}
             testId="first-run-create-new-keyring"
             disabled={busy}
-            onCreate={() => actions.nameNew(FirstRunPlace.SyncProvider)}
+            onCreate={() => actions.nameNew()}
           />
         {/if}
         {#if onS3 && vault.errorMsg}

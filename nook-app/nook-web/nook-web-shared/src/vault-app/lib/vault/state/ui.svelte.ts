@@ -62,29 +62,17 @@ export enum FirstRunStage {
   Storage = "storage",
   /** A protected but uncommitted browser checks a cloud for keyrings. */
   Discover = "discover",
-  /** Local-only was explicitly chosen, but no keyring or vault exists yet. */
+  /** Local-only was chosen: its keyring and first vault are being created. */
   LocalVault = "local-vault",
   /** The user chose sync: connect storage and choose a keyring there. */
   Sync = "sync",
-  /** A new keyring is being named, on the sync provider or this browser. */
+  /** A new keyring is being named on the sync provider. */
   Name = "name",
-  /** The new keyring exists on this browser: create its first vault, or
-   * leave it without one for now. */
-  Vault = "vault",
   /** This browser asked to join a keyring; one of its devices answers. */
   Joining = "joining",
   /** The new keyring's first vault exists; it connects the sync provider
    * signed in to during setup. */
   Connect = "connect",
-}
-
-/** Whether a fresh device's local setup still offers the browser extension
- * before storage is chosen. */
-export enum FirstRunExtensionStage {
-  /** Offer the extension next. */
-  Offered = "offered",
-  /** Installed, skipped or continued past: choose storage next. */
-  Passed = "passed",
 }
 
 /** Whether joining with an invite waits for an iCloud sign-in. */
@@ -93,12 +81,6 @@ export enum JoinICloudSignIn {
   NotNeeded = "not-needed",
   /** The invite is kept in iCloud and this browser is not signed in yet. */
   Needed = "needed",
-}
-
-/** Where a new keyring created during setup is kept. */
-export enum FirstRunPlace {
-  ThisBrowser = "this-browser",
-  SyncProvider = "sync-provider",
 }
 
 /** The sync provider first run lists keyrings from and connects. */
@@ -127,9 +109,6 @@ export class VaultUiState {
   /** The access check page is open, unlocked or not. */
   accessCheckOpen = $state(false);
   firstRun = $state<FirstRunStage>(FirstRunStage.Off);
-  firstRunExtension = $state<FirstRunExtensionStage>(
-    FirstRunExtensionStage.Offered,
-  );
   /** Sign-in that the recovery picker verified before starting protection. */
   firstRunEmptyDriveToken = $state("");
   /** An invite kept in iCloud asked this browser to sign in to iCloud. */
@@ -148,8 +127,6 @@ export class VaultUiState {
   >(WorkspaceSection.Overview);
   /** Where adding a sync provider returns once it adds one. */
   providerAddReturn = $state.raw<ProviderAddReturn>(ProviderAddReturns.STAY);
-  /** Where a new keyring created during setup is kept. */
-  firstRunPlace = $state<FirstRunPlace>(FirstRunPlace.ThisBrowser);
   /** The sync provider picked during setup. Saving it projects the saved
    * credentials back, so it is kept here, not read from the storage mode. */
   firstRunSyncSource = $state<FirstRunSyncSource>(

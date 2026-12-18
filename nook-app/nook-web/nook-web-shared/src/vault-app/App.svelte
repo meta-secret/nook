@@ -464,7 +464,6 @@
   {appVersion}
   extensionConnectRequestState={routeCoordinator.extensionConnectRequestState}
   preserveAccessGate={urlEnrollmentPending ||
-    vault.firstRun === FirstRunStage.Vault ||
     vault.firstRun === FirstRunStage.Discover ||
     vault.firstRun === FirstRunStage.LocalVault ||
     pendingVaultCreationState.kind ===
