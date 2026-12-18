@@ -161,19 +161,27 @@ test('only the current keyring renders, with distinct choices for matching label
   expect(chooser.getAttribute('aria-expanded')).toBe('false')
 })
 
-test('a locked keyring clears this browser from its menu in one action', async () => {
+test('a locked keyring requires confirmation before clearing this browser', async () => {
   const { view, props } = workspace()
   props.vault.isInitializing = false
   const erase = vi
     .spyOn(props.vault, 'deleteLocalBrowserData')
     .mockResolvedValue()
-  const name = en.settings.delete_local_confirm_button
+  const name = en.settings.delete_local_button
   expect(props.vault.isAuthenticated).toBe(false)
   expect(view.queryByRole('button', { name })).toBeFalsy()
   await fireEvent.click(view.getByTestId('keyring-switcher'))
   expect(view.queryByTestId('keyring-more-options')).toBeFalsy()
   expect(erase).not.toHaveBeenCalled()
   await fireEvent.click(view.getByRole('button', { name }))
+  expect(erase).not.toHaveBeenCalled()
+  const cancel = view.getByTestId('delete-local-vault-cancel')
+  expect(document.activeElement).toBe(cancel)
+  await fireEvent.click(cancel)
+  expect(document.activeElement).toBe(view.getByRole('button', { name }))
+  expect(erase).not.toHaveBeenCalled()
+  await fireEvent.click(view.getByRole('button', { name }))
+  await fireEvent.click(view.getByTestId('delete-local-vault-confirm'))
   expect(erase).toHaveBeenCalledOnce()
   expect(props.onUseKeyring).not.toHaveBeenCalled()
 })
