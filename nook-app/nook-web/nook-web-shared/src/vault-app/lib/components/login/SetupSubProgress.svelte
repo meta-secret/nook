@@ -35,8 +35,9 @@
     navigation?: Snippet
   } = $props()
   const progress = $derived.by(() => {
+    if (meter) return meter
     const position: SetupMeterPosition = { current, total: labels.length }
-    return meter ?? setupMeter(position)
+    return setupMeter(position)
   })
 </script>
 

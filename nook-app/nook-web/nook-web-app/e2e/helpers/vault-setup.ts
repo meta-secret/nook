@@ -194,8 +194,9 @@ export async function nameFirstVault(
     .toBe(true)
   await page.evaluate(async (label) => {
     const vault = (window as Window & { __nookVault?: Runtime }).__nookVault
-    const [entry] = vault?.localVaults ?? []
-    if (!vault || !entry) throw new Error('The first vault is missing')
+    if (!vault) throw new Error('The vault runtime is missing')
+    const [entry] = vault.localVaults
+    if (!entry) throw new Error('The first vault is missing')
     await vault.renameLocalVault({ storeId: entry.storeId, label })
     if (vault.errorMsg) throw new Error(vault.errorMsg)
   }, vaultName)
