@@ -22,8 +22,8 @@ export async function checkSetupBack(back: Locator, heading: Locator) {
       line: parseFloat(style.lineHeight),
     }
   })
-  const size = Math.min(32, Math.max(26, title.width * 0.07))
+  const size = Math.min(28, Math.max(24, 20 + title.width * 0.01))
   expect(title.size).toBeCloseTo(size, 1)
   expect(title.line).toBeCloseTo(size * 1.15, 1)
-  expect(title.top - rect.y - rect.height).toBeCloseTo(16, 0)
+  expect(title.top - rect.y - rect.height).toBeCloseTo(12, 0)
 }

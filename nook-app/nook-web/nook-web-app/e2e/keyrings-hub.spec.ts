@@ -136,6 +136,7 @@ test.describe('keyrings hub', () => {
     )
     await expect(panel.getByTestId('keyring-protection-import')).toBeEnabled()
     await panel.getByTestId('keyring-protection-close').click()
+    await expect(setup).toBeFocused()
     await expect(setup).toHaveAttribute('aria-expanded', 'false')
     await expect(panel).toHaveCount(0)
     await setup.click()

@@ -10,17 +10,6 @@ import {
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
 
-/** Open the setup panel without invoking a credential ceremony. */
-export async function openPasskeyOptions(page: Page): Promise<void> {
-  const form = page.getByTestId('device-protection-enrollment-form')
-  const options = form.getByTestId('device-protection-options-toggle')
-  await expect(options).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await options.click()
-  await expect(
-    page.getByTestId('setup-actions').getByTestId('device-protection-options'),
-  ).toBeVisible()
-}
-
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
   const routes = page.getByTestId('returning-vault-routes')
   if (await routes.isVisible()) return

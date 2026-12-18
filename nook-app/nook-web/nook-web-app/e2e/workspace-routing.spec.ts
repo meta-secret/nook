@@ -69,17 +69,22 @@ test.describe('persistent workspace routing', () => {
     await expect(
       storage.getByRole('heading', { name: labels.storage_title }),
     ).toBeVisible()
-    await expect(storage.getByText(labels.guide.discover_benefit)).toBeVisible()
+    await expect(
+      storage.getByText(labels.storage_cloud_description),
+    ).toBeVisible()
     await expect(
       guide
         .getByTestId('local-setup-progress')
         .locator('[aria-current="step"]'),
     ).toContainText(labels.guide.choose_storage)
-    await checkSetupPrimary(startCloud)
-    await checkSetupIcon(startCloud)
+    await expect(startCloud.locator('svg:visible')).toHaveCount(2)
+    await expect(open.locator('svg:visible')).toHaveCount(2)
+    await expect(open).toHaveAccessibleDescription(
+      labels.storage_local_description,
+    )
     await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      labels.guide.discover_benefit,
+      labels.storage_cloud_description,
     )
     await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
@@ -95,7 +100,17 @@ test.describe('persistent workspace routing', () => {
     // The landing leads with the new vault's panel beside its card; the
     // checklist is the card's one closed row until it is opened.
     await expect(page.getByTestId('keyring-card-vault')).toBeVisible()
-    await expect(page.getByTestId('vault-panel-open')).toBeVisible()
+    await expect(page.getByTestId('keyrings-hero')).toHaveCount(0)
+    await expect(page.getByTestId('vault-panel-local')).toBeVisible()
+    const details = page.getByTestId('vault-panel-details')
+    await expect(details).toBeVisible()
+    await expect(details).toHaveJSProperty('open', false)
+    const view = page.getByTestId('vault-panel-open')
+    await expect(view).toBeInViewport({ ratio: 1 })
+    const desktop = page.viewportSize()
+    if (!desktop) throw new Error('Missing dashboard viewport')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(view).toBeInViewport({ ratio: 1 })
     const toggle = page.getByTestId('keyring-protection-toggle')
     await expect(toggle).toHaveCount(1)
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -107,6 +122,12 @@ test.describe('persistent workspace routing', () => {
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
     await toggle.click()
     await expect(checklist).toBeVisible()
+    const closeChecklist = checklist.getByTestId('keyring-protection-close')
+    await expect(closeChecklist).toBeInViewport({ ratio: 1 })
+    await closeChecklist.click()
+    await expect(toggle).toBeFocused()
+    await page.setViewportSize(desktop)
+    await toggle.click()
     await checklist.getByTestId('keyring-protection-action').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
     await expect(guide.getByTestId('provider-option-oauth-file')).toBeEnabled()

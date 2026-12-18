@@ -4,7 +4,6 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  openPasskeyOptions,
   openStoreId,
   openVaultPage,
   openVaultPanelAndUnlock,
@@ -22,7 +21,6 @@ test.describe('local word PIN', () => {
     await Effect.runPromise(
       Effect.tryPromise(async () => {
         await page.goto('/app/')
-        await openPasskeyOptions(page)
         const choice = page.getByTestId('device-protection-word-pin-choice')
         await expect(choice).toBeVisible({
           timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -66,6 +64,9 @@ test.describe('local word PIN', () => {
         await openVaultPanelAndUnlock(page, originalStoreId)
         const unlock = page.getByTestId('device-protection-word-pin-unlock')
         await expect(input).toBeVisible(wait)
+        await expect(
+          page.locator('dialog[data-testid="passkey-auth-overlay"]:modal'),
+        ).toBeVisible()
         await pin.mistype(input)
         await unlock.click()
         await expect(page.getByTestId('device-protection-error')).toBeVisible(

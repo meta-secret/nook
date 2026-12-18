@@ -972,19 +972,15 @@ test.describe('vault architecture modes', () => {
       await expect(start.getByText(copy.passwordless_description)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
-      const toggle = form.getByTestId('device-protection-options-toggle')
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
       await expectButtonFits(open, copy.open_vault)
-      await expectButtonFits(toggle, copy.more_setup_options)
-      await toggle.click()
       const pin = page.getByTestId('device-protection-word-pin-choice')
       await expect(pin).toHaveAccessibleName(
         enLocale.device_protection.word_pin_choice,
       )
       await expect(pin).toHaveAccessibleDescription(copy.word_pin_tile_hint)
-      await page.getByTestId('device-protection-options-back').click()
-      await expect(toggle).toBeFocused()
+      await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

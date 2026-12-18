@@ -3,9 +3,8 @@ import { checkSetupBack } from './helpers/setup-back'
 import type { Locator, Page } from '@playwright/test'
 import { en as enLocale } from '../tests/fixtures/locales'
 import { expect, test } from './fixtures'
-import { checkSetupIcon, checkSetupPrimary } from './helpers/setup-primary'
+import { checkSetupPrimary } from './helpers/setup-primary'
 import {
-  checkCloudPreview,
   checkCurrentLocation,
   checkStaticDevices,
 } from './helpers/setup-diagram'
@@ -98,7 +97,9 @@ test.describe('vault connect flow', () => {
       await expect(context).toHaveCSS('width', '1px')
       await expect(context).toHaveCSS('height', '1px')
     }
-    const benefit = storage.getByText(enLocale.first_run.guide.discover_benefit)
+    const benefit = storage.getByText(
+      enLocale.first_run.storage_cloud_description,
+    )
     await expect(benefit).toBeVisible()
     const heading = storage.getByRole('heading', {
       name: enLocale.first_run.storage_title,
@@ -106,14 +107,18 @@ test.describe('vault connect flow', () => {
     await checkSetupBack(back, heading)
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
-    await checkSetupPrimary(cloud)
-    await checkSetupIcon(cloud)
+    await expect(cloud).toHaveAccessibleDescription(
+      enLocale.first_run.storage_cloud_description,
+    )
+    await expect(local).toHaveAccessibleDescription(
+      enLocale.first_run.storage_local_description,
+    )
+    await expect(cloud).toBeInViewport({ ratio: 1 })
     await expect(local).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(storage.getByRole('table')).toHaveCount(0)
-    await expect(local).toHaveCSS('border-top-width', '0px')
-    await expect(cloud.locator('svg:visible')).toHaveCount(1)
-    await expect(local.locator('svg:visible')).toHaveCount(1)
+    await expect(cloud.locator('svg:visible')).toHaveCount(2)
+    await expect(local.locator('svg:visible')).toHaveCount(2)
     await expect(cloud).toHaveAccessibleName(
       enLocale.first_run.guide.sync_with_cloud,
     )
@@ -136,20 +141,18 @@ test.describe('vault connect flow', () => {
     expect(navigation.top - architecture.bottom).toBeLessThan(48)
     await expect(benefit).toHaveCSS('text-align', /^(left|start)$/)
     expect(title.left).toBeCloseTo(section.left, 0)
-    expect(explanation.left).toBeCloseTo(title.left, 0)
-    expect(explanation.top).toBeGreaterThanOrEqual(title.bottom)
-    expect(explanation.bottom).toBeLessThanOrEqual(first.top)
-    expect(explanation.top - title.bottom).toBeLessThan(24)
-    expect(last.bottom).toBeGreaterThan(844 * 0.8)
+    expect(explanation.left).toBeGreaterThan(first.left)
+    expect(explanation.top).toBeGreaterThanOrEqual(first.top)
+    expect(explanation.bottom).toBeLessThanOrEqual(first.bottom)
+    expect(first.top - title.bottom).toBeCloseTo(20, 0)
     expect(first.width).toBeCloseTo(section.width, 0)
-    // The alternative is visibly smaller than the lead, at a full touch target.
+    expect(first.height).toBeGreaterThanOrEqual(44)
     expect(last.height).toBeGreaterThanOrEqual(44)
-    expect(last.height).toBeLessThan(first.height)
-    expect(last.top).toBeGreaterThan(first.bottom)
+    expect(last.top - first.bottom).toBeCloseTo(12, 0)
     expect(first.width).toBeCloseTo(last.width, 0)
     await expect(guide.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)
-    await checkCloudPreview(diagram)
+    await expect(diagram.getByRole('switch')).toHaveCount(0)
     await checkCurrentLocation(diagram, DiagramLocation.Cloud)
     await back.click()
     const resume = page.getByTestId('first-run-create-keyring-btn')
@@ -162,7 +165,7 @@ test.describe('vault connect flow', () => {
     await expect(resume.locator('svg.lucide-plus')).toBeVisible()
     await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
     await expect(
-      page.getByTestId('device-protection-options-toggle'),
+      page.getByTestId('device-protection-word-pin-choice'),
     ).toHaveCount(0)
     await expect(page.getByTestId('setup-local-review-title')).toHaveCount(0)
     await openReturningVaultRoutes(page)
@@ -183,7 +186,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
   })
 
-  test('narrowing setup closes device details and keeps the active sync decision', async ({
+  test('resizing setup keeps focus on the explicit sync choice without a preview toggle', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -191,19 +194,15 @@ test.describe('vault connect flow', () => {
     const guide = page.getByTestId('setup-guide')
     const diagram = guide.getByTestId('setup-diagram')
     const labels = enLocale.first_run.guide
-    const device = diagram.getByRole('button', { name: labels.my_device })
-    const close = diagram.getByRole('button', { name: labels.detail_close })
-    const cloud = diagram.getByRole('switch', { name: labels.detail_cloud })
-    await device.press('Enter')
-    await expect(close).toBeVisible()
-    await close.focus()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(cloud).toBeFocused()
-    await expect(close).toHaveCount(0)
-    await expect(device).toHaveCount(0)
-    await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await expect(device).toHaveAttribute('aria-expanded', 'false')
+    const cloud = guide.getByTestId('setup-start-cloud')
+    await cloud.focus()
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(cloud).toBeFocused()
+      await expect(diagram.getByRole('switch')).toHaveCount(0)
+      await expect(diagram.getByRole('button')).toHaveCount(0)
+      await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
+    }
     const progress = guide.getByTestId('local-setup-progress')
     await expect(progress).toContainText(labels.choose_storage)
     await expect(progress).toHaveCSS('width', '1px')
