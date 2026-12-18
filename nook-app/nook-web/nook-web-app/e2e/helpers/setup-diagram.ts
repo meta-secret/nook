@@ -257,7 +257,7 @@ export async function checkFlushDiagram(
   const layout = await diagram.evaluate((frame) => {
     const locations = frame.querySelector('.locations')
     if (!locations) throw new Error('Missing diagram locations')
-    const edges = (element: Element | null) => {
+    const edges = (element: Element | undefined) => {
       if (!element) throw new Error('Missing diagram part')
       const { left, right } = element.getBoundingClientRect()
       return { left, right }
@@ -273,7 +273,9 @@ export async function checkFlushDiagram(
       )
       return {
         block: edges(location),
-        art: edges(location.querySelector('.symbol > :first-child')),
+        art: edges(
+          location.querySelector('.symbol > :first-child') ?? undefined,
+        ),
         caption: edges(caption),
         lines: lines.size,
       }
