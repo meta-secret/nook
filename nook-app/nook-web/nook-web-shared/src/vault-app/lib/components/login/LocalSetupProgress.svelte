@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Shield, Flag } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -28,6 +29,7 @@
 </script>
 
 <SetupSubProgress
+  icons={[Shield, Flag]}
   {vault}
   label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
   {labels}

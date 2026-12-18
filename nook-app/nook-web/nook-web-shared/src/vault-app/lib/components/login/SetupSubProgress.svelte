@@ -1,7 +1,7 @@
 <!-- Sub-step progress for one setup stage, with the stage's back control. -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { LoaderCircle } from '@lucide/svelte'
+  import { LoaderCircle, type Flag } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupStepMeter from './SetupStepMeter.svelte'
@@ -11,6 +11,7 @@
     vault,
     label,
     labels,
+    icons,
     current,
     meter,
     testId,
@@ -23,6 +24,7 @@
     /** Accessible name of the stage these sub-steps belong to. */
     label: string
     labels: readonly string[]
+    icons: readonly (typeof Flag)[]
     current: number
     meter?: SetupMeter
     testId: string
@@ -51,7 +53,7 @@
         {pendingLabel}
       </span>
     {:else if progress.kind === SetupMeterKind.Shown}
-      <SetupStepMeter {vault} position={progress.position} />
+      <SetupStepMeter {vault} {icons} {completedThrough} position={progress.position} />
     {/if}
   </div>
 {/if}

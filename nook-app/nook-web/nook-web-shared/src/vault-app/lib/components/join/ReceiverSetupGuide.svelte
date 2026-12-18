@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Cloud, Link2, Shield, KeyRound, Flag } from '@lucide/svelte'
   import { SetupDiagramTarget } from '../login/setup-detail'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -81,6 +82,7 @@
 >
   {#if joinStep}
     <SetupSubProgress
+      icons={[driveInvite ? Cloud : Link2, Shield, KeyRound, ...(driveInvite ? [] : [Cloud]), Flag]}
       {vault}
       label={vault.t(I18N_KEYS.ReceiverProgress)}
       labels={joinLabels}

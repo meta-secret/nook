@@ -173,6 +173,9 @@ test.each([en, ru])(
         { current: 'step' },
       ).textContent,
     ).toContain(guide.device_ready)
+    const meter = view.getByTestId('setup-step-meter')
+    expect(meter.querySelectorAll('.done')).toHaveLength(2)
+    expect(meter.querySelector('.active')).toBeFalsy()
     const localProgress = within(view.getByTestId('local-setup-progress'))
     expect(
       localProgress.getByRole('listitem', { current: 'step' }).textContent,

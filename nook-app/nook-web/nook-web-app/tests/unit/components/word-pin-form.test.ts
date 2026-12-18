@@ -77,9 +77,14 @@ test('reveals the five words as numbered slots and confirms them on a second ste
       name: en.device_protection.word_pin_reveal_title,
     }),
   ).toBeTruthy()
-  expect(view.getByTestId('setup-step-meter').textContent?.trim()).toBe(
+  expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
     'Step 1 of 2',
   )
+  const meter = view.getByTestId('setup-step-meter')
+  expect(meter.textContent?.trim()).toBe('')
+  expect(meter.querySelectorAll('.milestone')).toHaveLength(2)
+  expect(meter.querySelectorAll('.active')).toHaveLength(1)
+  expect(meter.querySelectorAll('.done')).toHaveLength(0)
   expect(words.querySelectorAll('li')).toHaveLength(5)
   expect(shown.split(' ').filter(Boolean)).toHaveLength(5)
   expect(
@@ -91,9 +96,11 @@ test('reveals the five words as numbered slots and confirms them on a second ste
       name: en.device_protection.word_pin_confirm_title,
     }),
   ).toBeTruthy()
-  expect(view.getByTestId('setup-step-meter').textContent?.trim()).toBe(
+  expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
     'Step 2 of 2',
   )
+  expect(meter.querySelectorAll('.done')).toHaveLength(1)
+  expect(meter.querySelector('.milestone:last-child.active')).toBeTruthy()
   expect(view.getByLabelText(en.device_protection.word_pin_confirm_input)).toBe(
     input,
   )
