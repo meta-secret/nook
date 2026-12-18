@@ -161,7 +161,7 @@
   class:welcome-locations={welcome}
   class:targeted={Boolean(target)}
   class:compact
-  class:flush={staticDevices && !compact}
+  class:flush={(staticDevices || welcome) && !compact}
   class:cloud-switch={interactive}
   class:offline={interactive && offline}
   class:expanded
@@ -481,7 +481,7 @@
   .connector:nth-child(4) {
     grid-column: 4;
   }
-  /* A static diagram spans its content column edge to edge with the cloud
+  /* A flush diagram spans its content column edge to edge with the cloud
      on the panel's centreline. Each device sits centred over its caption
      between two auto tracks, so its block meets the column edge whichever
      of art or caption is wider. The cloud spans the row and centres itself;
@@ -536,6 +536,20 @@
     grid-column: 1 / 6;
     margin-inline: calc(50cqw + var(--cloud-size) / 2 + var(--connector-inset))
       var(--connector-inset);
+  }
+  /* On desktop, give both device groups the same width. The tracks on
+     either side of each drawing keep its centre on the group axis while
+     the connectors still start and end at the actual artwork. */
+  @media (width >= 40rem) {
+    .welcome-locations.flush {
+      --caption-room: 9rem;
+      --group-width: max(28%, var(--destination-width));
+      --source-gap: calc((var(--group-width) - var(--device-width)) / 2);
+      --destination-gap: calc((var(--group-width) - var(--destination-width)) / 2);
+      grid-template-columns:
+        var(--source-gap) var(--device-width) var(--source-gap) 1fr
+        var(--destination-gap) var(--destination-width) var(--destination-gap);
+    }
   }
   .compact .connector::before,
   .compact .connector::after {
