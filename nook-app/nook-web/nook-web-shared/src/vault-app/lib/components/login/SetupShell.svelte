@@ -18,6 +18,7 @@
     vault,
     target,
     connected = false,
+    cloudPreview = false,
     receiving = false,
     fromInvite = false,
     welcome = false,
@@ -35,6 +36,7 @@
     vault: VaultState
     target: SetupDiagramTarget
     connected?: SetupCloudBrand | false
+    cloudPreview?: boolean
     receiving?: boolean
     fromInvite?: boolean
     /** The diagram belongs to the welcome's setup choices. */
@@ -70,6 +72,7 @@
   <DeviceSetupArchitecture
     {target}
     {connected}
+    {cloudPreview}
     {vault}
     {welcome}
     nested={welcome}

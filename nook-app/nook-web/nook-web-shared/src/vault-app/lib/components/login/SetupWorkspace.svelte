@@ -49,6 +49,7 @@
   {vault}
   {target}
   {connected}
+  cloudPreview={!receiving && step > 1}
   {receiving}
   {fromInvite}
   {stageTitle}

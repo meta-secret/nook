@@ -48,7 +48,7 @@ Keeping it here creates the keyring and its first vault at once. -->
         {vault.t(I18N_KEYS.FirstRunStorageTitle)}
       </h2>
     </div>
-    <div class="grid w-full gap-3 pt-5">
+    <div class="grid w-full gap-3">
       <Button
         variant="choice-path"
         id="setup-start-cloud"

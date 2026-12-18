@@ -22,6 +22,7 @@
     receiving = false,
     fromInvite = false,
     connected = false,
+    cloudPreview = false,
   }: {
     utilities?: Snippet
     stageTitle?: string
@@ -32,6 +33,7 @@
     receiving?: boolean
     fromInvite?: boolean
     connected?: SetupCloudBrand | false
+    cloudPreview?: boolean
   } = $props()
   const header = WelcomeHeader.current()
   const phone = new MediaQuery('(width < 40rem)')
@@ -71,7 +73,7 @@
       {receiving}
       {connected}
       {detail}
-      {...hero ? { onDetail: (mode: SetupDetail) => { detail = mode } } : {}}
+      {...(hero || cloudPreview) ? { onDetail: (mode: SetupDetail) => { detail = mode } } : {}}
     />
     <div class="setup-divider" aria-hidden="true"></div>
   </div>
