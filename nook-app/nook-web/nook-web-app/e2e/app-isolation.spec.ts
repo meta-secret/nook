@@ -213,9 +213,12 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     await expect(popover).toBeHidden()
     await expect(more).toBeFocused()
     await more.click()
+    await expect(popover).toBeVisible()
+    // The open menu overlaps the center of the title. Click the exposed
+    // left side to exercise outside dismissal without hitting a menu item.
     await welcome
       .getByRole('heading', { name: 'Keys, not accounts', level: 1 })
-      .click()
+      .click({ position: { x: 4, y: 4 } })
     await expect(popover).toBeHidden()
   }
   await openReturningVaultRoutes(page)
@@ -321,6 +324,26 @@ test('centers the phone title above the diagram and offers word PIN directly', a
   await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(welcome.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
+  // Switching to the phone layout animates the two flex ancestors of the
+  // action dock. Measure the final bottom inset after those transitions.
+  await welcome.evaluate(async (element) => {
+    const transitions: Promise<Animation>[] = []
+    for (
+      let parent = element.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      for (const animation of parent.getAnimations()) {
+        if (
+          animation instanceof CSSTransition &&
+          animation.transitionProperty.startsWith('flex-')
+        ) {
+          transitions.push(animation.finished)
+        }
+      }
+    }
+    await Promise.all(transitions)
+  })
   const [source, sync, destination, heading, captionBox, primary, frame] =
     await Promise.all([
       bounds(device),

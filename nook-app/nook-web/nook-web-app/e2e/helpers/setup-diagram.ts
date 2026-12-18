@@ -126,14 +126,30 @@ export async function checkWelcomeActionBar(
   locale: typeof enLocale,
 ) {
   const bar = welcome.getByTestId('welcome-action-bar')
-  const primary = await box(welcome.getByTestId('device-protection-setup-btn'))
-  const frame = await box(bar)
-  const gap = frame.top - primary.bottom
+  // Both controls move together when the phone dock settles after resize.
+  // Sample them in one layout frame so motion cannot inflate their gap.
+  const { frame, gap, divider } = await bar.evaluate((element) => {
+    const primary = element
+      .closest('form')
+      ?.querySelector('[data-testid="device-protection-setup-btn"]')
+    if (!primary) throw new Error('Missing primary welcome action')
+    const separator = element.querySelector(':scope > span[aria-hidden="true"]')
+    if (!separator) throw new Error('Missing welcome divider')
+    const measure = (part: Element) => {
+      const { top, bottom, left, right } = part.getBoundingClientRect()
+      return { top, bottom, left, right }
+    }
+    const frame = measure(element)
+    return {
+      frame,
+      divider: measure(separator),
+      gap: frame.top - measure(primary).bottom,
+    }
+  })
   expect(gap).toBeGreaterThanOrEqual(10)
   expect(gap).toBeLessThanOrEqual(12)
   await expect(bar).toHaveCSS('border-width', '0px')
   await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  const divider = await box(bar.locator(':scope > span[aria-hidden="true"]'))
   expect(divider.right - divider.left).toBe(1)
   expect(divider.bottom - divider.top).toBe(20)
   expect((divider.bottom + divider.top) / 2).toBeCloseTo(
@@ -145,11 +161,6 @@ export async function checkWelcomeActionBar(
     await expect(button).not.toHaveAttribute('aria-haspopup', 'dialog')
     await expect(button).toHaveCSS('border-width', '0px')
     await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    const rect = await box(button)
-    expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48)
-    const icon = await box(button.locator('svg'))
-    expect(icon.right - icon.left).toBeGreaterThanOrEqual(17)
-    expect(icon.right - icon.left).toBeLessThanOrEqual(18)
     const text = button.getByText(name, { exact: true })
     await expect(text).toHaveCSS('font-weight', '500')
     const size = await text.evaluate((el) =>
@@ -157,12 +168,25 @@ export async function checkWelcomeActionBar(
     )
     expect(size).toBeGreaterThanOrEqual(14)
     expect(size).toBeLessThanOrEqual(15)
-    const label = await text.evaluate((el) => {
+    const { rect, icon, label } = await text.evaluate((el) => {
+      const button = el.closest('button')
+      const svg = button?.querySelector('svg')
+      if (!button || !svg) throw new Error('Missing welcome action or icon')
       const range = document.createRange()
       range.selectNodeContents(el)
-      const { top, left, bottom, right } = range.getBoundingClientRect()
-      return { top, left, bottom, right }
+      const measure = (part: Element | Range) => {
+        const { top, left, bottom, right } = part.getBoundingClientRect()
+        return { top, left, bottom, right }
+      }
+      return {
+        rect: measure(button),
+        icon: measure(svg),
+        label: measure(range),
+      }
     })
+    expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48)
+    expect(icon.right - icon.left).toBeGreaterThanOrEqual(17)
+    expect(icon.right - icon.left).toBeLessThanOrEqual(18)
     expect(icon.left).toBeGreaterThanOrEqual(rect.left)
     expect(icon.right).toBeLessThan(label.left)
     expect(icon.bottom).toBeGreaterThan(label.top)
