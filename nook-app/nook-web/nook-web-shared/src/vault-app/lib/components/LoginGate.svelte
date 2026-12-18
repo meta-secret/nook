@@ -544,6 +544,12 @@
     setupAvailable && vault.firstRun === FirstRunStage.Welcome && setupCatalog.canReturnToWelcome,
   )
   const choosingStorage = $derived(standaloneSetup && vault.deviceProtectionReady && setupCatalog.provisional)
+  // On reload the provisional key is restored, but the setup step is not.
+  // Enter Storage only for the active choice, just before local creation.
+  function resumeStorage(): void {
+    if (choosingStorage && vault.firstRun === FirstRunStage.Off)
+      vault.firstRun = FirstRunStage.Storage
+  }
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
   const lockedMethod = $derived(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
@@ -938,7 +944,7 @@
     (returningOnEntry || !showVaultSetup || choosingStorage || confirmedFirstVault || guidedUnlock)}
     {@render vaultSetupPanel()}
   {:else if choosingStorage}
-    <FirstRunStorageStep {vault} />
+    <FirstRunStorageStep {vault} {resumeStorage} />
   {:else if confirmedFirstVault}
     <LocalSetupStage {vault} step={LocalSetupStep.Vault} focusOnReturn="setup-resume-vault">
       <DeviceSetupVaultCopy {vault} />

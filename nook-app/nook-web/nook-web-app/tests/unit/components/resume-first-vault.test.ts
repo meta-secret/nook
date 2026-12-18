@@ -26,6 +26,7 @@ import {
 import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { DeviceProtectionActions } from '$lib/vault/device-protection.svelte'
 import { FirstRunActions } from '$lib/vault/first-run'
+import { FirstRunKeyring } from '$lib/vault/first-run-keyring.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 function renderReturningDevice(
@@ -111,6 +112,25 @@ test('a protected key with no committed keyring resumes at the storage choice', 
   expect(view.getByTestId('first-run-storage-step')).toBeTruthy()
   await fireEvent.click(view.getByTestId('setup-start-cloud'))
   expect(vault.firstRun).toBe(FirstRunStage.Discover)
+})
+
+test('a reloaded provisional device enters storage before creating its first local vault', async () => {
+  const { vault, view } = renderReturningDevice(
+    [],
+    WorkspaceSection.Setup,
+    NookKeyringSetupState.Provisional,
+  )
+  expect(vault.firstRun).toBe(FirstRunStage.Off)
+  const prepare = vi
+    .spyOn(FirstRunKeyring.prototype, 'prepare')
+    .mockResolvedValue(false)
+  try {
+    await fireEvent.click(view.getByTestId('setup-open-vault'))
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(vault.firstRun).toBe(FirstRunStage.LocalVault)
+  } finally {
+    prepare.mockRestore()
+  }
 })
 
 test('Back from storage returns to protected welcome and Create resumes without authentication', async () => {

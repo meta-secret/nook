@@ -11,7 +11,10 @@ Keeping it here creates the keyring and its first vault at once. -->
   import { LocalSetupStep } from './local-setup-step'
   import { focusHeadingOnEntry } from './focus-after-render'
 
-  let { vault }: { vault: VaultState } = $props()
+  let { vault, resumeStorage }: {
+    vault: VaultState
+    resumeStorage?: () => void
+  } = $props()
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
   )
@@ -21,6 +24,7 @@ Keeping it here creates the keyring and its first vault at once. -->
     if (busy || creating) return
     creating = true
     try {
+      resumeStorage?.()
       await new FirstRunActions(vault).createLocalVault()
     } finally {
       creating = false
