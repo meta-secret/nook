@@ -75,9 +75,7 @@ export async function checkWelcomePrinciples(
   ).toHaveText(copy.passwordless_description)
   await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
   await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
-  for (const text of [copy.guide.hosted_sync, copy.guide.nook_sync]) {
-    await expect(welcome.getByText(text, { exact: true })).toHaveCount(0)
-  }
+  await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
   const firstIcon = await box(icons.first())
   const firstHeading = await box(headings.first())
   let bottom = firstHeading.top
@@ -104,10 +102,10 @@ export async function checkPasswordlessHeading(
     level: 2,
     name: copy.passwordless_login,
   })
-  const lead = guide.getByText(copy.no_password, { exact: true })
+  const lead = guide.locator('#passwordless-login-hint')
   await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
   await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
-  await expect(guide.getByText(copy.passkey_explanation)).toBeVisible()
+  await expect(lead).toHaveText(copy.passwordless_description)
   await expect(heading).toBeVisible()
   await expect(lead).toBeVisible()
   const end = await guide.evaluate((el) => el.getBoundingClientRect().bottom)

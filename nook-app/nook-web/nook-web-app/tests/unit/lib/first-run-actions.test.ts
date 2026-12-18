@@ -49,7 +49,6 @@ import {
 import { ProviderSetupKinds } from '$lib/vault/provider-setup-kinds'
 import { ProviderSaveOutcome } from '$lib/vault/providers.svelte'
 import {
-  FirstRunPlace,
   FirstRunStage,
   FirstRunSyncSource,
   WorkspaceSection,
@@ -217,9 +216,9 @@ describe('first-run setup settles the keyring before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('explicit local creation names the keyring separately and opens the keyrings hub', async () => {
+  test('keeping it on this device names the keyring, creates the default vault and opens the keyrings hub', async () => {
     window.history.replaceState({}, '', '/setup')
-    const setup = new Setup().at(FirstRunStage.LocalVault)
+    const setup = new Setup().at(FirstRunStage.Storage)
     const { vault } = setup
     const names = setup.names()
     vault.translations = JSON.stringify(enLocale)
@@ -229,9 +228,9 @@ describe('first-run setup settles the keyring before any vault', () => {
         vault.isAuthenticated = true
       },
     )
-    await new FirstRunActions(vault).createFirstVault('  Custom Label  ')
+    await new FirstRunActions(vault).createLocalVault()
     expect(names).toEqual([enLocale.first_run.name_placeholder])
-    expect(setup.created).toEqual(['Custom Label'])
+    expect(setup.created).toEqual([enLocale.first_run.guide.personal_vault])
     expect(vault.firstRun).toBe(FirstRunStage.Off)
     expect(window.location.pathname).toBe('/identities')
     expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
@@ -320,7 +319,7 @@ describe('first-run setup settles the keyring before any vault', () => {
     vi.spyOn(manager, 'device_id', 'get').mockReturnValue('new-device')
     vi.spyOn(manager, 'device_public_key', 'get').mockReturnValue('new-public')
     const actions = new FirstRunActions(vault)
-    await actions.createFirstVault('Travel')
+    await actions.createLocalVault()
     expect(cancel).toHaveBeenCalledOnce()
     expect(vault.deviceId).toBe(original)
     expect(vault.deviceProtectionLockedStatus).toBe(
@@ -329,7 +328,7 @@ describe('first-run setup settles the keyring before any vault', () => {
     expect(names).toEqual([])
     expect(setup.created).toEqual([])
     expect(load).not.toHaveBeenCalled()
-    await actions.createFirstVault('Travel')
+    await actions.createLocalVault()
     expect(prepare).toHaveBeenCalledTimes(2)
     expect(protect).toHaveBeenCalledTimes(2)
     expect(protect).toHaveBeenLastCalledWith(location.hostname)
@@ -341,7 +340,7 @@ describe('first-run setup settles the keyring before any vault', () => {
       DeviceProtectionStatus.Passkey,
     )
     expect(names).toEqual([enLocale.first_run.name_placeholder])
-    expect(setup.created).toEqual(['Travel'])
+    expect(setup.created).toEqual([enLocale.first_run.guide.personal_vault])
   })
 
   test('explicit cloud creation restores the staged connection after saving locally', async () => {
@@ -385,7 +384,6 @@ describe('first-run setup settles the keyring before any vault', () => {
     await actions.createWithDeviceKeys('Personal')
 
     expect(vault.firstRun).toBe(FirstRunStage.Name)
-    expect(vault.firstRunPlace).toBe(FirstRunPlace.SyncProvider)
     expect(vault.keyringRecoveryOpen).toBe(false)
     expect(vault.providerDraft).toBe(draft)
     expect(names).toEqual([])
@@ -515,15 +513,6 @@ describe('first-run setup settles the keyring before any vault', () => {
     expect(setup.vault.firstRunJoin).toEqual({ kind: FirstRunJoinKind.None })
   })
 
-  test('a new keyring kept on this browser is named next', () => {
-    const setup = new Setup().at(FirstRunStage.Storage)
-
-    new FirstRunActions(setup.vault).nameNew(FirstRunPlace.ThisBrowser)
-
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Name)
-    expect(setup.vault.firstRunPlace).toBe(FirstRunPlace.ThisBrowser)
-  })
-
   test('a name the keyring cannot take creates no vault', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
     vi.spyOn(setup.manager, 'name_fresh_keyring').mockRejectedValue(
@@ -538,21 +527,8 @@ describe('first-run setup settles the keyring before any vault', () => {
     )
   })
 
-  test('a keyring kept on this browser is named, then asks about a vault', async () => {
-    const setup = new Setup().at(FirstRunStage.Name)
-    setup.vault.firstRunPlace = FirstRunPlace.ThisBrowser
-    const named = setup.names()
-
-    await new FirstRunActions(setup.vault).createNamed('  Family  ')
-
-    expect(named).toEqual(['Family'])
-    expect(setup.created).toEqual([])
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
-  })
-
   test('a new keyring on the sync provider gets its first vault at once', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
-    setup.vault.firstRunPlace = FirstRunPlace.SyncProvider
     setup.names()
 
     await new FirstRunActions(setup.vault).createNamed('Family')
@@ -566,7 +542,6 @@ describe('first-run setup settles the keyring before any vault', () => {
     // A staged sign-in would be saved with the vault as a Google Drive
     // provider without its Nook folder, which no sync can use.
     const setup = new Setup().at(FirstRunStage.Name)
-    setup.vault.firstRunPlace = FirstRunPlace.SyncProvider
     setup.names()
     new FirstRunActions(setup.vault).beginGoogleDrive()
     const stagedAtCreation: LoginSetupKind[] = []
@@ -608,9 +583,10 @@ describe('first-run setup settles the keyring before any vault', () => {
       '/extension-connect?connect_id=pending',
     ],
     ['/identity/keys', '/identity/keys'],
-  ])('first vault setup at %s continues at %s', async (entry, next) => {
+  ])('resuming a first vault at %s continues at %s', async (entry, next) => {
     window.history.replaceState({}, '', entry)
-    const setup = new Setup().at(FirstRunStage.Vault)
+    const setup = new Setup()
+    setup.vault.translations = JSON.stringify(enLocale)
     vi.spyOn(setup.vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
       (label) => {
         setup.created.push(label)
@@ -619,19 +595,39 @@ describe('first-run setup settles the keyring before any vault', () => {
       },
     )
 
-    await new FirstRunActions(setup.vault).createFirstVault(' Work ')
+    await new FirstRunActions(setup.vault).createFirstVault()
 
-    expect(setup.created).toEqual(['Work'])
+    expect(setup.created).toEqual([enLocale.first_run.guide.personal_vault])
     expect(setup.vault.firstRun).toBe(FirstRunStage.Off)
     expect(window.location.pathname + window.location.search).toBe(next)
   })
 
-  test('a failed vault creation leaves local setup available', async () => {
-    const setup = new Setup().at(FirstRunStage.Vault)
-    await new FirstRunActions(setup.vault).createFirstVault('Travel')
+  test('a failed local vault creation keeps the storage choice open for another try', async () => {
+    window.history.replaceState({}, '', '/setup')
+    const setup = new Setup().at(FirstRunStage.Storage)
+    setup.names()
+    const actions = new FirstRunActions(setup.vault)
+    await actions.createLocalVault()
 
-    expect(setup.vault.firstRun).toBe(FirstRunStage.Vault)
+    expect(setup.created).toHaveLength(1)
+    expect(setup.vault.firstRun).toBe(FirstRunStage.LocalVault)
+    expect(window.location.pathname).toBe('/setup')
+
+    await actions.createLocalVault()
+    expect(setup.created).toHaveLength(2)
   })
+
+  test.each([FirstRunStage.Off, FirstRunStage.Protect, FirstRunStage.Discover])(
+    'keeping it on this device does nothing outside the storage choice (%s)',
+    async (stage) => {
+      const setup = new Setup().at(stage)
+      const named = setup.names()
+      await new FirstRunActions(setup.vault).createLocalVault()
+      expect(named).toEqual([])
+      expect(setup.created).toEqual([])
+      expect(setup.vault.firstRun).toBe(stage)
+    },
+  )
 })
 
 describe('first-run provider inventory', () => {
@@ -736,7 +732,6 @@ describe('first-run setup on S3 storage', () => {
 
   test('a new keyring on S3 is made here first, then S3 connects with the same location', async () => {
     const setup = new Setup().at(FirstRunStage.Name)
-    setup.vault.firstRunPlace = FirstRunPlace.SyncProvider
     setup.names()
     const actions = new FirstRunActions(setup.vault)
     actions.beginS3()

@@ -51,7 +51,8 @@ test.describe('persistent workspace routing', () => {
   }) => {
     await page.goto('/app/')
     await createFirstRunKey(page)
-    const name = 'Local travel vault'
+    // Keeping it on this device creates the vault with the default name.
+    const name = enLocale.first_run.guide.personal_vault
     const guide = page.getByTestId('setup-guide')
     const open = guide.getByTestId('setup-open-vault')
     const startCloud = guide.getByTestId('setup-start-cloud')
@@ -76,7 +77,7 @@ test.describe('persistent workspace routing', () => {
     ).toContainText(labels.guide.choose_storage)
     await checkSetupPrimary(startCloud)
     await checkSetupIcon(startCloud)
-    await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
+    await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
       labels.guide.discover_benefit,
     )
@@ -89,14 +90,8 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('keyrings-hub')).toHaveCount(0)
     await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
     await open.click()
-    const draft = guide.getByTestId('login-vault-name-input')
-    await draft.fill(name)
-    await guide.getByTestId('setup-local-back').click()
-    await expect(startCloud).toBeEnabled()
-    await open.click()
-    await expect(draft).toHaveValue(name)
-    await guide.getByTestId('login-create-device-vault-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
     const checklist = page.getByTestId('keyring-protection')
     await expect(checklist).toBeVisible()
     await expect(page.getByTestId('keyring-vault-row')).toContainText(name)

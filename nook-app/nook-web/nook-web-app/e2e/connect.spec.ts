@@ -114,12 +114,10 @@ test.describe('vault connect flow', () => {
     await expect(local).toHaveCSS('border-top-width', '0px')
     await expect(cloud.locator('svg:visible')).toHaveCount(1)
     await expect(local.locator('svg:visible')).toHaveCount(1)
-    const caption = local.getByText(enLocale.first_run.guide.create_offline)
-    await expect(caption).toBeVisible()
-    await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
-    await expect(local).toHaveAccessibleDescription(
-      enLocale.first_run.guide.create_offline,
+    await expect(cloud).toHaveAccessibleName(
+      enLocale.first_run.guide.sync_with_cloud,
     )
+    await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
     await expect(
       storage.getByText(enLocale.first_run.or, { exact: true }),
     ).toHaveCount(0)
@@ -144,15 +142,12 @@ test.describe('vault connect flow', () => {
     expect(explanation.top - title.bottom).toBeLessThan(24)
     expect(last.bottom).toBeGreaterThan(844 * 0.8)
     expect(first.width).toBeCloseTo(section.width, 0)
-    expect(last.height).toBeGreaterThanOrEqual(48)
+    // The alternative is visibly smaller than the lead, at a full touch target.
+    expect(last.height).toBeGreaterThanOrEqual(44)
+    expect(last.height).toBeLessThan(first.height)
     expect(last.top).toBeGreaterThan(first.bottom)
     expect(first.width).toBeCloseTo(last.width, 0)
-    await expect(
-      guide.getByRole('button', { name: enLocale.first_run.how_it_works }),
-    ).toHaveCount(0)
-    await expect(
-      guide.getByText(enLocale.first_run.guide.faq_intro),
-    ).toHaveCount(0)
+    await expect(guide.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)
     await checkCloudPreview(diagram)
     await checkCurrentLocation(diagram, DiagramLocation.Cloud)
@@ -178,15 +173,13 @@ test.describe('vault connect flow', () => {
     await resume.press('Enter')
     await expect(heading).toBeFocused()
     await expect(page.getByTestId('passkey-auth-overlay')).toHaveCount(0)
-    await caption.click()
-    await page.setViewportSize({ width: 320, height: 480 })
-    const name = page.getByTestId('login-vault-name-input')
-    await name.fill('Travel')
-    const submit = page.getByTestId('login-create-device-vault-btn')
-    await checkSetupPrimary(submit)
-    await submit.scrollIntoViewIfNeeded()
-    await expect(submit).toBeInViewport({ ratio: 1 })
-    await expect(name).toHaveValue('Travel')
+    // Keeping it on this device creates the vault at once; nothing asks for
+    // a name.
+    await local.click()
+    await expect(page.getByTestId('keyring-protection')).toBeVisible({
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
   })
 
   test('narrowing setup closes device details and keeps the active sync decision', async ({
@@ -220,13 +213,6 @@ test.describe('vault connect flow', () => {
       guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
     )
     await expect(cloud).toBeFocused()
-    await guide
-      .getByRole('button', { name: enLocale.first_run.how_it_works })
-      .press('Enter')
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(
-      guide.getByRole('heading', { name: enLocale.first_run.storage_title }),
-    ).toBeFocused()
   })
 
   test('compact join and backup setup keep navigation and return focus to the selected route', async ({
@@ -263,10 +249,6 @@ test.describe('vault connect flow', () => {
     const guide = page.getByTestId('receiver-setup-guide')
     const diagram = guide.getByTestId('setup-diagram')
     const figure = guide.getByRole('figure')
-    const help = figure.getByRole('button', {
-      name: enLocale.first_run.how_it_works,
-    })
-    const explanation = figure.getByText(enLocale.first_run.guide.faq_intro)
     const current = guide
       .getByTestId('receiver-steps')
       .locator('[aria-current="step"]')
@@ -277,12 +259,8 @@ test.describe('vault connect flow', () => {
     await checkCurrentLocation(diagram, DiagramLocation.Others)
     await expect(diagram.getByRole('switch')).toHaveCount(0)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await help.press('Enter')
-    await expect(explanation).toBeVisible()
+    await expect(figure.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await page.setViewportSize({ width: 320, height: 640 })
-    await expect(figure.getByRole('heading', { level: 1 })).toBeFocused()
-    await expect(help).toHaveCount(0)
-    await expect(explanation).toHaveCount(0)
     await expect(current).toHaveText(step, { useInnerText: true })
     await checkCurrentLocation(diagram, DiagramLocation.Others)
     await joinBack.press('Enter')

@@ -157,7 +157,8 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   const status = page.getByTestId('vault-status-bar')
   await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
-  await expect(status).toBeVisible()
+  // A quiet status bar with nothing to say renders nothing.
+  await expect(status).toHaveCount(0)
   await checkDesktopSetup(
     welcome,
     welcome.getByTestId('device-protection-setup-btn'),
@@ -165,25 +166,21 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
-    const [panel, trigger, title, help, footer] = await Promise.all([
+    // Desktop uses the phone's order: the options row, the diagram, then the
+    // start-aligned title. No help toggle sits beside the title.
+    const [panel, trigger, art, title] = await Promise.all([
       bounds(welcome),
       bounds(more),
+      bounds(welcome.getByTestId('welcome-diagram')),
       bounds(
         welcome.getByRole('heading', { name: 'Keys, not accounts', level: 1 }),
       ),
-      bounds(welcome.getByRole('button', { name: 'How Nook works' })),
-      bounds(status),
     ])
+    await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
     expect(trigger.right).toBeCloseTo(panel.right, 0)
-    expect(title.right).toBeLessThanOrEqual(help.left)
-    expect(help.right).toBeLessThanOrEqual(trigger.left)
-    const triggerCenter = (trigger.top + trigger.bottom) / 2
-    for (const neighbor of [title, help]) {
-      const center = (neighbor.top + neighbor.bottom) / 2
-      expect(Math.abs(center - triggerCenter)).toBeLessThan(
-        (neighbor.bottom - neighbor.top) / 8,
-      )
-    }
+    expect(trigger.bottom).toBeLessThanOrEqual(art.top)
+    expect(art.bottom).toBeLessThanOrEqual(title.top)
+    expect(Math.abs(title.left - panel.left)).toBeLessThanOrEqual(2)
     await more.press('Enter')
     await expect(popover).toBeVisible()
     await expect(cleanup).toHaveAccessibleName('Delete all local data')
@@ -200,7 +197,6 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     expect(menu.left).toBeGreaterThanOrEqual(panel.left)
     expect(build.left).toBeGreaterThanOrEqual(label.right)
     expect(erase.top).toBeGreaterThanOrEqual(label.bottom)
-    expect(await bounds(status)).toEqual(footer)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width)
@@ -209,7 +205,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     await expect(popover).toBeHidden()
     await expect(more).toBeFocused()
     await more.click()
-    await status.click()
+    await welcome
+      .getByRole('heading', { name: 'Keys, not accounts', level: 1 })
+      .click()
     await expect(popover).toBeHidden()
   }
   await openReturningVaultRoutes(page)
@@ -239,7 +237,8 @@ async function checkWelcomePanel(panel: Locator, name: string) {
   })
   await checkSetupBack(back, heading)
   await expect(panel.page().getByTestId('welcome-passwordless')).toBeHidden()
-  await expect(panel.getByRole('button')).toHaveCount(3)
+  // Back and two choices; the shared diagram above has its own controls.
+  await expect(panel.locator('button:not(figure button)')).toHaveCount(3)
   return back
 }
 
@@ -273,9 +272,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   const welcome = page.getByTestId('first-vault-start')
   const diagram = welcome.getByTestId('welcome-diagram')
   const caption = welcome.getByTestId('welcome-principles')
-  const explanation = welcome.getByTestId('welcome-explanation')
   const title = welcome.getByRole('heading', { level: 1 })
-  const help = welcome.getByTestId('welcome-how-it-works')
   const create = welcome.getByTestId('device-protection-setup-btn')
   const toggle = welcome.getByTestId('device-protection-options-toggle')
   const launchers = welcome.getByTestId('welcome-action-bar')
@@ -296,8 +293,8 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await expect(create).toHaveAccessibleDescription(
     enLocale.first_run.passwordless_description,
   )
-  await expect(help).toHaveCount(0)
-  await expect(explanation).toHaveCount(0)
+  await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
+  await expect(welcome.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, guide)
   const [source, sync, destination, heading, captionBox, primary, frame] =
     await Promise.all([
@@ -382,7 +379,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   const panel = actions.getByTestId('device-protection-options')
   const setupBack = await checkWelcomePanel(
     panel,
-    enLocale.first_run.set_up_new_vault,
+    enLocale.first_run.unlock_options_title,
   )
   await expect(pin).toBeVisible()
   await expect(diagram).toBeVisible()
@@ -393,7 +390,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   )
   await checkCards(saved, pin, [
     enLocale.first_run.existing_passkey_hint,
-    enLocale.first_run.word_pin_hint,
+    enLocale.first_run.word_pin_tile_hint,
   ])
   await expect(
     panel.getByTestId('device-protection-settings-toggle'),
@@ -456,8 +453,8 @@ test('shows the phone diagram above the title, primary action and action bar', a
   expect((await bounds(create)).top).toBe(primary.top)
   await cloud.focus()
   await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(help).toHaveAccessibleName(enLocale.first_run.how_it_works)
-  await expect(caption).toHaveCount(0)
+  // Desktop keeps the phone's principles under the title.
+  await expect(caption).toBeVisible()
   await checkSetupPrimary(create)
   await checkSetupIcon(create)
   await expect(page.getByTestId('site-footer')).toBeVisible()
@@ -466,7 +463,7 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await checkWelcomeActionBar(welcome, enLocale.first_run)
   for (const [launcher, panelLocator, name] of [
     [returning, routes, enLocale.first_run.open_your_vault],
-    [toggle, panel, enLocale.first_run.set_up_new_vault],
+    [toggle, panel, enLocale.first_run.unlock_options_title],
   ] as const) {
     await launcher.press('Enter')
     const back = await checkWelcomePanel(panelLocator, name)
@@ -477,24 +474,10 @@ test('shows the phone diagram above the title, primary action and action bar', a
   }
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(create).toBeVisible()
-  expect((await bounds(cloud)).top).toBeGreaterThanOrEqual(
-    (await bounds(title)).bottom,
+  expect((await bounds(title)).top).toBeGreaterThanOrEqual(
+    (await bounds(cloud)).bottom,
   )
-  await expect(help).toHaveAttribute('aria-expanded', 'false')
-  await help.press('Enter')
-  await expect(help).toHaveAttribute('aria-expanded', 'true')
-  await expect(explanation).toBeVisible()
   await expect(cloud).toBeVisible()
-  await help.press('Space')
-  await expect(help).toBeFocused()
-  await expect(explanation).toBeHidden()
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(help).toHaveCount(0)
-  await expect(title).toBeVisible()
-  await expect(title).toBeFocused()
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(help).toBeVisible()
   for (const name of [guide.my_device, guide.another_device]) {
     const trigger = diagram.getByRole('button', { name })
     await trigger.press('Enter')
@@ -510,7 +493,6 @@ test('shows the phone diagram above the title, primary action and action bar', a
   await cloud.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(caption).toBeVisible()
-  await expect(help).toHaveCount(0)
   await expect(cloud).toBeFocused()
   expect((await bounds(diagram)).left).toBeCloseTo(
     (await bounds(actions)).left,
@@ -579,7 +561,9 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await header.click({ position: { x: 4, y: 4 } })
   await expect(menu).toBeHidden()
   await setup.press('Enter')
-  await expect(panel).toHaveAccessibleName(enLocale.first_run.set_up_new_vault)
+  await expect(panel).toHaveAccessibleName(
+    enLocale.first_run.unlock_options_title,
+  )
   await expect(menu).toBeHidden()
   await panel.getByRole('button', { name: enLocale.common.back }).click()
   await expect(setup).toBeFocused()

@@ -17,7 +17,7 @@ import { waitForVaultAppMount } from './helpers/vault-runtime'
 import {
   answerPasskeyPrompt,
   createFirstLocalVault,
-  passExtensionStep,
+  expectStorageChoice,
 } from './helpers/vault-setup'
 import { VaultWorkspace } from './helpers/vault-workspace'
 
@@ -114,7 +114,7 @@ class MigrationVault {
         MigrationVault.wait,
       )
       await answerPasskeyPrompt(page)
-      await passExtensionStep(page)
+      await expectStorageChoice(page)
       await createFirstLocalVault(
         page,
         'Migration vault',

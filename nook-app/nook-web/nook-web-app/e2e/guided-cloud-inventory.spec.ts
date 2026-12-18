@@ -4,7 +4,7 @@ import { en as enLocale } from '../tests/fixtures/locales'
 import {
   addSecret,
   createFirstRunKey,
-  passExtensionStep,
+  expectStorageChoice,
   nameFirstVault,
   reconnectSyncVault,
   createFirstCloudVault,
@@ -437,7 +437,7 @@ async function resumeStandardSetup(page: Page): Promise<void> {
   await disableLoginAutoUnlock(page)
   await page.goto('/setup')
   await (await expectSetupLocked(page)).click()
-  await passExtensionStep(page)
+  await expectStorageChoice(page)
   // Only the setup unlock is manual. Restore normal E2E reload behavior
   // without clearing an actual lock set by the app.
   await page.evaluate(() => {
@@ -599,7 +599,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await disableLoginAutoUnlock(reader)
     await reader.reload()
     await (await expectSetupLocked(reader)).click()
-    await passExtensionStep(reader)
+    await expectStorageChoice(reader)
     await discover()
     await use.click()
     await expect(reader.getByTestId('drive-invite-options')).toBeVisible(

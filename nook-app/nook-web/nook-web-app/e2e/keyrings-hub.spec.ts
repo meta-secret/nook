@@ -11,7 +11,7 @@ import {
   listVaultEntriesInDatabase,
   createIsolatedContext,
   createFirstRunKey,
-  passExtensionStep,
+  expectStorageChoice,
   createFirstCloudVault,
   createFirstLocalVault,
   expectSetupLocked,
@@ -343,7 +343,7 @@ test.describe('a keyring without a vault', () => {
     await installPasskeyMock(page)
   })
 
-  test('resumes a protected device at the extension step, then storage, after a reload', async ({
+  test('resumes a protected device at the storage choice after a reload', async ({
     page,
   }) => {
     await page.goto('/app/')
@@ -353,7 +353,7 @@ test.describe('a keyring without a vault', () => {
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
     await expect(page.getByTestId('setup-resume-vault')).toHaveCount(0)
     await unlock.click()
-    await passExtensionStep(page)
+    await expectStorageChoice(page)
     await createFirstLocalVault(page, 'Reopened vault')
   })
 

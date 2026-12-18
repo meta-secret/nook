@@ -3,6 +3,8 @@ import { expect, type Locator, type Page } from '@playwright/test'
 interface WordPinEntries {
   confirm(field: Locator): Promise<void>
   mistype(field: Locator): Promise<void>
+  /** Whether the display shows these same words again, without reporting them. */
+  shownAgain(display: Locator): Promise<boolean>
 }
 
 export enum WordPinAction {
@@ -30,6 +32,11 @@ export async function readWordPin(display: Locator): Promise<WordPinEntries> {
 
   return {
     confirm: (field: Locator) => enter(field, words.join(' ')),
+    shownAgain: async (display: Locator) => {
+      await expect(display).toBeVisible()
+      const shown = (await display.innerText()).trim().split(/\s+/)
+      return shown.join(' ') === words.join(' ')
+    },
     // Change one word, keeping the shape and vocabulary valid.
     mistype: (field: Locator) => {
       const replacement = ['abbey', 'abbot'].find((word) => word !== words[0])

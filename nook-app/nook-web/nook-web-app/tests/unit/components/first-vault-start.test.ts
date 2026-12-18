@@ -15,6 +15,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** A panel's own controls; the shared diagram above it has its own. */
+function panelControls(panel: HTMLElement): HTMLElement[] {
+  return within(panel)
+    .getAllByRole('button')
+    .filter((button) => !button.closest('figure'))
+}
+
 function welcome(locale: typeof enLocale) {
   const vault = VaultStateTestFixture.create()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
@@ -46,10 +53,7 @@ test.each([enLocale, ruLocale])(
     })
     const register = view.getByRole('button', {
       name: locale.first_run.create_my_vault,
-      description: [
-        locale.first_run.no_password,
-        locale.first_run.passkey_explanation,
-      ].join(' '),
+      description: locale.first_run.passwordless_description,
     })
     expect(view.queryByTestId('first-run-create-keyring-btn')).toBeFalsy()
     const enrollment = view.getByRole('form', {
@@ -66,10 +70,6 @@ test.each([enLocale, ruLocale])(
     expect(register.getAttribute('aria-describedby')).toBe(
       'passwordless-login-hint',
     )
-    expect(shared.getByText(locale.first_run.no_password).tagName).toBe(
-      'STRONG',
-    )
-    expect(shared.getByText(locale.first_run.passkey_explanation)).toBeTruthy()
     const settings = form.getByRole('button', {
       name: locale.first_run.more_setup_options,
     })
@@ -98,23 +98,14 @@ test.each([enLocale, ruLocale])(
     expect(diagram.getAllByRole('img')).toHaveLength(2)
     expect(diagram.getByText(guide.my_device)).toBeTruthy()
     expect(diagram.getByText(guide.another_device)).toBeTruthy()
-    const help = diagram.getByRole('button', {
-      name: locale.first_run.how_it_works,
-    })
-    expect(help.getAttribute('aria-expanded')).toBe('false')
-    await fireEvent.click(help)
-    expect(help.getAttribute('aria-expanded')).toBe('true')
-    expect(
-      diagram.getByText(guide.faq_encryption).closest('[hidden]'),
-    ).toBeFalsy()
-    await fireEvent.click(help)
-    expect(help.getAttribute('aria-expanded')).toBe('false')
+    // The principles explain Nook in place; no help toggle hides them.
+    expect(view.queryByTestId('welcome-how-it-works')).toBeFalsy()
+    expect(view.getByText(guide.faq_encryption).closest('[hidden]')).toBeFalsy()
     expect(view.queryByRole('list', { name: guide.progress })).toBeFalsy()
     expect(view.queryByText(guide.personal_vault)).toBeFalsy()
     expect(
       diagram.getByRole('switch', { name: guide.detail_cloud, checked: true }),
     ).toBeTruthy()
-    expect(view.queryByText(guide.create_offline)).toBeFalsy()
 
     expect(view.getAllByRole('figure')).toEqual([dataPath])
     expect(onCreate).not.toHaveBeenCalled()
@@ -188,13 +179,7 @@ test.each([enLocale, ruLocale])(
     expect(document.activeElement).toBe(others)
     expect(others.getAttribute('aria-expanded')).toBe('false')
     expect(diagram.queryByRole('region')).toBeFalsy()
-    const help = diagram.getByRole('button', {
-      name: locale.first_run.how_it_works,
-    })
-    await fireEvent.click(help)
-    expect(diagram.getByText(guide.nook_sync)).toBeTruthy()
     expect(diagram.getAllByRole('switch')).toHaveLength(1)
-    await fireEvent.click(help)
     expect(cloud.textContent?.trim()).toBe(guide.my_own_cloud)
     expect(onCreate).not.toHaveBeenCalled()
     expect(onConnectStorage).not.toHaveBeenCalled()
@@ -315,14 +300,10 @@ test('setup alternatives offer only existing passkey and word PIN', async () => 
   const options = view.getByTestId('device-protection-options-toggle')
   await fireEvent.click(options)
   const panel = await view.findByRole('region', {
-    name: enLocale.first_run.set_up_new_vault,
+    name: enLocale.first_run.unlock_options_title,
   })
   const back = within(panel).getByRole('button', { name: enLocale.common.back })
-  expect(
-    within(panel)
-      .getAllByRole('button')
-      .filter((button) => button !== back),
-  ).toEqual([
+  expect(panelControls(panel).filter((button) => button !== back)).toEqual([
     view.getByTestId('device-protection-use-existing-choice'),
     view.getByTestId('device-protection-word-pin-choice'),
   ])
@@ -379,7 +360,7 @@ test.each([enLocale, ruLocale])(
     expect(view.getByRole('button', savedChoice)).toBeTruthy()
     await fireEvent.click(options)
     const panel = await view.findByRole('region', {
-      name: locale.first_run.set_up_new_vault,
+      name: locale.first_run.unlock_options_title,
     })
     expect(
       view.getAllByTestId('device-protection-use-existing-choice'),
@@ -387,7 +368,7 @@ test.each([enLocale, ruLocale])(
     expect(
       view.getByRole('button', {
         name: locale.device_protection.word_pin_choice,
-        description: locale.first_run.word_pin_hint,
+        description: locale.first_run.word_pin_tile_hint,
       }),
     ).toBeTruthy()
     await fireEvent.click(
@@ -552,7 +533,7 @@ test.each([enLocale, ruLocale])(
       name: locale.first_run.open_your_vault,
     })
     expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
-    expect(within(panel).getAllByRole('button')).toEqual([
+    expect(panelControls(panel)).toEqual([
       within(panel).getByRole('button', { name: locale.common.back }),
       invite(),
       backup(),

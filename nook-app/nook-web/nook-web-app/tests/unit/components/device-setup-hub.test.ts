@@ -176,7 +176,7 @@ test.each([en, ru])(
     const localProgress = within(view.getByTestId('local-setup-progress'))
     expect(
       localProgress.getByRole('listitem', { current: 'step' }).textContent,
-    ).toContain(guide.ready_device)
+    ).toContain(guide.choose_storage)
     for (const part of localProgress.getAllByRole('listitem'))
       expect(part.textContent).toContain(guide.complete)
     const cloud = view.getByRole('button', {
@@ -392,13 +392,13 @@ test('one service tile offers explicit keyboard-accessible choices when two acco
   await fireEvent.keyDown(service, { key: 'Escape' })
   expect(service.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.click(service)
-  const help = view.getByRole('button', { name: 'How Nook works' })
-  help.focus()
+  const outside = view.getByTestId('keyring-more-options')
+  outside.focus()
   await tick()
   expect(service.getAttribute('aria-expanded')).toBe('false')
-  expect(document.activeElement).toBe(help)
+  expect(document.activeElement).toBe(outside)
   await fireEvent.click(service)
-  await fireEvent.pointerDown(help)
+  await fireEvent.pointerDown(outside)
   expect(service.getAttribute('aria-expanded')).toBe('false')
   await fireEvent.click(service)
   await fireEvent.click(picker.getByRole('button', { name: /team-drive/ }))

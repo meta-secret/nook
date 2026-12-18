@@ -31,9 +31,25 @@ test.describe('local word PIN', () => {
         await expect(words).toHaveCount(0)
         await choice.click()
         const pin = await readWordPin(words)
-        await page.getByTestId('device-protection-word-pin-continue').click()
+        const written = page.getByTestId('device-protection-word-pin-continue')
+        await written.click()
         await expect(words).toHaveCount(0)
         const input = page.getByTestId('device-protection-word-pin-input')
+        // A mistyped entry stays on this step with an inline error and keeps
+        // the setup, so the same words can be shown again.
+        await pin.mistype(input)
+        await page.getByTestId('device-protection-word-pin-confirm').click()
+        await expect(
+          page.getByTestId('device-protection-word-pin-mismatch'),
+        ).toBeVisible()
+        await expect(input).toBeFocused()
+        await expect(input).toHaveValue('')
+        await page.getByTestId('device-protection-word-pin-show-again').click()
+        expect(await pin.shownAgain(words)).toBe(true)
+        await written.click()
+        await expect(
+          page.getByTestId('device-protection-word-pin-mismatch'),
+        ).toHaveCount(0)
         await pin.confirm(input)
         const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
         await measureWordPin(page, WordPinAction.WebSetup, async () => {
