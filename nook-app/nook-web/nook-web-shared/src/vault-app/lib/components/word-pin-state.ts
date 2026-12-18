@@ -25,10 +25,21 @@ export enum WordPinStage {
   Closed,
 }
 
+/** Whether the confirmation field holds a checked entry that differs from
+ * the shown words. Rust compares the entry; the setup stays usable. */
+export enum WordPinCheck {
+  Unchecked,
+  Differs,
+}
+
 export type WordPinFormState =
   | { readonly kind: WordPinStage.Generating }
   | { readonly kind: WordPinStage.Revealing; readonly setup: NookWordPinSetup }
-  | { readonly kind: WordPinStage.Confirming; readonly setup: NookWordPinSetup }
+  | {
+      readonly kind: WordPinStage.Confirming;
+      readonly setup: NookWordPinSetup;
+      readonly check: WordPinCheck;
+    }
   | { readonly kind: WordPinStage.Submitting }
   | { readonly kind: WordPinStage.Unlocking }
   | { readonly kind: WordPinStage.Closed };
