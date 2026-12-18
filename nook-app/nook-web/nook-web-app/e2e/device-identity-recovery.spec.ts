@@ -5,7 +5,7 @@ import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   openFirstRunProtection,
-  openPasskeyOptions,
+  openReturningVaultRoutes,
   waitForVaultAppMount,
 } from './helpers'
 
@@ -357,7 +357,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       url.hostname = 'localhost'
       const authenticator = await createAuthenticator(page)
       await openProtection(page, url)
-      await openPasskeyOptions(page)
+      await openReturningVaultRoutes(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
       await expect(page.getByRole('alert')).toHaveText(
         "Your passkey wasn't used",
@@ -365,7 +365,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       expect(authenticator.registrations()).toBe(0)
 
       await page.getByTestId('device-protection-setup-btn').click()
-      await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
+      await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       const originalDevice = await readNativeDeviceId(page)
@@ -378,9 +378,9 @@ nativeTest.describe('native device passkey ceremonies', () => {
         storageTypes: 'all',
       })
       await openProtection(page, url)
-      await openPasskeyOptions(page)
+      await openReturningVaultRoutes(page)
       await page.getByTestId('device-protection-use-existing-choice').click()
-      await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
+      await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       expect((await readNativeDeviceId(page)) === originalDevice).toBe(false)
@@ -401,16 +401,14 @@ nativeTest.describe('native device passkey ceremonies', () => {
       ]) {
         await openProtection(page, url)
         if (action === 'device-protection-use-existing-choice')
-          await openPasskeyOptions(page)
+          await openReturningVaultRoutes(page)
         await expect(page.getByRole('alert')).toHaveCount(0)
         await page.getByTestId(action).click()
         await expect(page.getByRole('alert')).toHaveText(
           /blocked passkeys at this address.*localhost.*same port/i,
         )
         await expect(page.locator('input[type="password"]')).toHaveCount(0)
-        await expect(page.getByTestId('first-run-extension-step')).toHaveCount(
-          0,
-        )
+        await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0)
         expect(authenticator.registrations()).toBe(0)
       }
     },

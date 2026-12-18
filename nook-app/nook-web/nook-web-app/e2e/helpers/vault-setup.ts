@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import type { VaultState } from '$lib/vault.svelte'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
 import { unlockVaultOnLogin, waitForVaultInitialized } from './settings-auth'
 import {
@@ -8,17 +9,6 @@ import {
 } from './vault-runtime'
 import { openVaultPage, showKeyringCards } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
-
-/** Open the setup panel without invoking a credential ceremony. */
-export async function openPasskeyOptions(page: Page): Promise<void> {
-  const form = page.getByTestId('device-protection-enrollment-form')
-  const options = form.getByTestId('device-protection-options-toggle')
-  await expect(options).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await options.click()
-  await expect(
-    page.getByTestId('setup-actions').getByTestId('device-protection-options'),
-  ).toBeVisible()
-}
 
 export async function openReturningVaultRoutes(page: Page): Promise<void> {
   const routes = page.getByTestId('returning-vault-routes')
@@ -166,51 +156,57 @@ export async function answerPasskeyPrompt(page: Page): Promise<void> {
   }
 }
 
-/** Leave the browser extension step that follows protection: skip the
- * install, or continue past an installed extension. Storage comes next. */
-export async function passExtensionStep(page: Page): Promise<void> {
-  await expect(page.getByTestId('first-run-extension-step')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await page.getByTestId('setup-extension-continue').click()
+/** Protection leads straight to the storage choice: sync with a cloud, or
+ * keep the vault on this device. */
+export async function expectStorageChoice(page: Page): Promise<void> {
   await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
 }
 
-/** Protect a fresh browser and pass the extension step. Storage and vault
- * creation remain undecided. */
+/** Protect a fresh browser. Storage and vault creation remain undecided. */
 export async function createFirstRunKey(page: Page): Promise<void> {
   await openFirstRunProtection(page)
   await page.getByTestId('device-protection-setup-btn').click()
-  await passExtensionStep(page)
+  await expectStorageChoice(page)
 }
 
-/** Name the offline vault on a newly protected device. */
+/** Keep it on this device creates the first vault at once with the default
+ * name; give it the test's name afterwards, as the vault panel's rename does. */
 export async function nameFirstVault(
   page: Page,
   vaultName: string,
 ): Promise<void> {
-  const vaultStep = page.getByTestId('first-run-vault-step')
-  await expect(vaultStep).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await vaultStep
-    .getByTestId('login-vault-name-input')
-    .fill(vaultName, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const submit = vaultStep.getByTestId('login-create-device-vault-btn')
-  await submit.click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  // The valid form disables Create while its native save runs. Success leaves
-  // the form, while failure re-enables it. The test deadline bounds both paths.
-  await submit.and(page.locator(':disabled')).waitFor({
-    state: 'hidden',
-    timeout: 0,
+  await expect(page.getByTestId('first-run-storage-step')).toHaveCount(0, {
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  type Runtime = Pick<
+    VaultState,
+    'localVaults' | 'renameLocalVault' | 'errorMsg' | 'isAuthenticated'
+  >
+  const created = () =>
+    page.evaluate(() => {
+      const vault = (window as Window & { __nookVault?: Runtime }).__nookVault
+      return Boolean(vault?.isAuthenticated && vault.localVaults.length === 1)
+    })
+  await expect
+    .poll(created, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    .toBe(true)
+  await page.evaluate(async (label) => {
+    const vault = (window as Window & { __nookVault?: Runtime }).__nookVault
+    if (!vault) throw new Error('The vault runtime is missing')
+    const [entry] = vault.localVaults
+    if (!entry) throw new Error('The first vault is missing')
+    await vault.renameLocalVault({ storeId: entry.storeId, label })
+    if (vault.errorMsg) throw new Error(vault.errorMsg)
+  }, vaultName)
 }
 
 export async function createFirstLocalVault(
   page: Page,
   vaultName: string,
-  workspace = VaultWorkspace.current,
 ): Promise<void> {
+  const workspace = VaultWorkspace.current
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, vaultName)
   await expect(page.locator(workspace.openRow)).toBeVisible({
@@ -279,22 +275,13 @@ async function waitForFirstVault(
   vaultName: string,
   readySurface: Locator,
 ): Promise<void> {
-  const firstVault = page.getByTestId('first-run-vault-step')
   const storage = page.getByTestId('first-run-storage-step')
-  const extension = page.getByTestId('first-run-extension-step')
   await expect(
-    firstVault
-      .or(readySurface)
-      .or(storage)
-      .or(extension)
-      .filter({ visible: true })
-      .first(),
+    readySurface.or(storage).filter({ visible: true }).first(),
   ).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  if (await extension.isVisible()) await passExtensionStep(page)
   if (await storage.isVisible()) await createFirstLocalVault(page, vaultName)
-  else if (await firstVault.isVisible()) await nameFirstVault(page, vaultName)
   await expect(readySurface).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
@@ -354,14 +341,11 @@ export async function createLocalVaultOnLogin(
     .getByTestId('passkey-auth-overlay')
     .or(page.getByTestId('first-run-protect-step'))
   const readySurface = page.getByTestId(readyTestId)
-  const firstVault = page.getByTestId('first-run-vault-step')
   const vaultError = page.getByTestId('vault-error')
   await expect(
     passkeyOverlay
       .or(readySurface)
-      .or(firstVault)
       .or(page.getByTestId('first-run-storage-step'))
-      .or(page.getByTestId('first-run-extension-step'))
       .or(vaultError)
       .filter({ visible: true })
       .first(),

@@ -171,10 +171,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.device-setup-layout .setup-title {
+/* One heading size for every setup step. */
+.device-setup-layout {
+  --setup-heading-size: clamp(1.5rem, 1.25rem + 1vw, 1.75rem);
+}
+.device-setup-layout :is(.setup-heading, .setup-title, .setup-dock-context h2) {
   margin: 0;
   color: var(--setup-ink);
-  font-size: clamp(1.625rem, 7vw, 2rem);
+  font-size: var(--setup-heading-size);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -182,19 +186,34 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.device-setup-layout .setup-dock-context h2:not(.setup-title) {
-  margin: 0;
-  color: var(--setup-ink);
-  font-size: clamp(1.1rem, 3vw, 1.35rem);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
+.device-setup-layout :is(.setup-heading, .setup-title):focus-visible {
+  outline: none;
 }
-.device-setup-layout .setup-dock-context p {
-  margin: 0.35rem 0 0;
+.device-setup-layout :is(.setup-summary, .setup-dock-context p) {
+  margin: 0.375rem 0 0;
+  max-width: 46ch;
   color: var(--setup-quiet);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   line-height: 1.45;
+  text-wrap: pretty;
+}
+.device-setup-layout .setup-shell-head {
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 1.25rem;
+}
+.device-setup-layout .setup-shell-head .setup-summary {
+  margin: 0;
+}
+/* Back on the left, the step meter on the right, in the same row on every
+   step, directly under the diagram. */
+.device-setup-layout .setup-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0.75rem 0;
 }
 .device-setup-layout .setup-dock-controls {
   display: grid;
@@ -223,6 +242,11 @@
   clip-path: none;
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+/* The smaller alternative under a lead spans the column like the lead. */
+.device-setup-layout .device-setup-secondary.setup-alternative {
+  width: 100%;
+  text-decoration: none;
 }
 /* Keep progressive options aligned with the action they configure. */
 .device-setup-layout summary.device-setup-secondary {
@@ -290,22 +314,12 @@
     min-height: 3.25rem;
     width: 100%;
   }
-  .setup-page.device-setup-layout .setup-dock-context h2:not(.setup-title) {
-    font-size: 1.375rem;
-    line-height: 1.2;
-    letter-spacing: -0.02em;
-    text-wrap: pretty;
-  }
   .setup-page.device-setup-layout
     .setup-dock-context
     h2[tabindex="-1"]:focus-visible {
     border-inline-start: 0;
     padding-inline-start: 0;
     margin-inline-start: 0;
-  }
-  .setup-page.device-setup-layout .setup-dock-context p {
-    font-size: 1rem;
-    text-wrap: pretty;
   }
   .setup-page.device-setup-layout .setup-dock-row {
     grid-template-columns: minmax(0, 1fr);

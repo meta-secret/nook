@@ -43,7 +43,7 @@ import {
   unlockInviteForCloud,
   waitForVaultAppMount,
   answerPasskeyPrompt,
-  passExtensionStep,
+  expectStorageChoice,
   E2E_GOOGLE_ACCOUNT,
   e2eAccount,
   openManagePage,
@@ -471,14 +471,13 @@ test.describe('vault architecture modes', () => {
     const primary = start.getByTestId('device-protection-setup-btn')
     await expect(primary).toHaveAccessibleName(en.create_my_vault)
     await expect(primary).toHaveAccessibleDescription(
-      [en.no_password, en.passkey_explanation].join(' '),
+      en.passwordless_description,
     )
     const existing = start.getByTestId('welcome-returning')
     await expect(existing).toHaveAccessibleName(en.open_vault)
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     await expect(page.getByTestId('login-access-check-link')).toHaveCount(0)
-    const help = start.getByRole('button', { name: en.how_it_works })
-    await expect(help).toBeVisible()
+    await expect(start.getByTestId('welcome-how-it-works')).toHaveCount(0)
 
     await page.getByTestId('header-language-select').click()
     await page.getByTestId('header-language-option-ru').click()
@@ -584,20 +583,21 @@ test.describe('vault architecture modes', () => {
 
     // The passkey makes the key; no vault exists until the keyring is settled.
     await page.getByTestId('device-protection-setup-btn').click()
-    await passExtensionStep(page)
+    await expectStorageChoice(page)
     const storage = page.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
+    // Keep it on this device creates the vault at once, with no naming step,
+    // and lands on its panel. The checklist waits as the card's closed row.
     await storage.getByTestId('setup-open-vault').click()
-    const vaultStep = page.getByTestId('first-run-vault-step')
-    await expect(vaultStep.getByTestId('login-vault-name-input')).toHaveValue(
-      'citadel',
-    )
-    await vaultStep.getByTestId('login-vault-name-input').fill('Personal')
-    await vaultStep.getByTestId('login-create-device-vault-btn').click()
-    await expect(page.getByTestId('keyring-protection')).toBeVisible({
+    await expect(page.getByTestId('vault-panel-open')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await expect(page.getByTestId('keyring-protection-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    await expect(page.getByTestId('keyring-protection')).toHaveCount(0)
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
   })
 
@@ -972,19 +972,15 @@ test.describe('vault architecture modes', () => {
       await expect(start.getByText(copy.passwordless_description)).toBeVisible()
       const form = start.getByTestId('device-protection-enrollment-form')
       const create = form.getByTestId('device-protection-setup-btn')
-      const toggle = form.getByTestId('device-protection-options-toggle')
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
       await expectButtonFits(open, copy.open_vault)
-      await expectButtonFits(toggle, copy.more_setup_options)
-      await toggle.click()
       const pin = page.getByTestId('device-protection-word-pin-choice')
       await expect(pin).toHaveAccessibleName(
         enLocale.device_protection.word_pin_choice,
       )
-      await expect(pin).toHaveAccessibleDescription(copy.word_pin_hint)
-      await page.getByTestId('device-protection-options-back').click()
-      await expect(toggle).toBeFocused()
+      await expect(pin).toHaveAccessibleDescription(copy.word_pin_tile_hint)
+      await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

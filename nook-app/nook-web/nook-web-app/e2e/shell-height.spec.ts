@@ -1,3 +1,4 @@
+import type { VaultState } from '$lib/vault.svelte'
 import { expect, test } from './fixtures'
 import {
   addSecret,
@@ -233,6 +234,15 @@ test.describe('authenticated shell layout', () => {
     await openManagePage(page, ManagePage.Devices)
 
     const status = page.getByTestId('vault-status-bar')
+    // A quiet status line with nothing to report renders nothing; a message
+    // brings it back, and it must stay within reach.
+    await page.evaluate(() => {
+      const vault = (
+        window as Window & { __nookVault?: Pick<VaultState, 'successMsg'> }
+      ).__nookVault
+      if (!vault) throw new Error('Vault runtime is not exposed')
+      vault.successMsg = 'Saved'
+    })
     await status.scrollIntoViewIfNeeded()
     await expect(status).toBeInViewport()
   })

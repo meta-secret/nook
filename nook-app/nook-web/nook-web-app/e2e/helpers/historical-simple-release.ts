@@ -5,7 +5,8 @@ import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { ENROLLMENT_UNLOCK_TIMEOUT_MS } from './environment'
-import { answerPasskeyPrompt, createFirstLocalVault } from './vault-setup'
+import { answerPasskeyPrompt } from './vault-setup'
+import { openVaultPage } from './workspace-navigation'
 import { VaultWorkspace } from './vault-workspace'
 
 /** v3.0.1 goes straight from passkey enrollment to the storage choice. */
@@ -20,7 +21,29 @@ export async function createHistoricalSimpleVault(page: Page): Promise<void> {
   await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
     timeout,
   })
-  await createFirstLocalVault(page, 'Historical Simple vault', workspace)
+  await createArchivedLocalVault(page, 'Historical Simple vault')
+}
+
+/** The published bundles name the vault before creation. They do not
+ * expose the current application's test runtime or rename workflow. */
+export async function createArchivedLocalVault(
+  page: Page,
+  name: string,
+): Promise<void> {
+  const workspace = VaultWorkspace.simpleV301
+  const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await page.getByTestId('setup-open-vault').click(wait)
+  const form = page.getByTestId('first-run-vault-step')
+  await expect(form).toBeVisible(wait)
+  await form.getByTestId('login-vault-name-input').fill(name, wait)
+  const submit = form.getByTestId('login-create-device-vault-btn')
+  await submit.click(wait)
+  await submit.and(page.locator(':disabled')).waitFor({
+    state: 'hidden',
+    timeout: 0,
+  })
+  await expect(page.locator(workspace.openRow)).toBeVisible(wait)
+  await openVaultPage(page, workspace)
 }
 
 /** Mount the published baseline on its original same-origin path using native WebAuthn. */

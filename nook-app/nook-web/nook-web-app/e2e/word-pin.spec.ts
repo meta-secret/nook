@@ -4,7 +4,6 @@ import { expect, test } from './fixtures'
 import {
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
-  openPasskeyOptions,
   openStoreId,
   openVaultPage,
   openVaultPanelAndUnlock,
@@ -22,7 +21,6 @@ test.describe('local word PIN', () => {
     await Effect.runPromise(
       Effect.tryPromise(async () => {
         await page.goto('/app/')
-        await openPasskeyOptions(page)
         const choice = page.getByTestId('device-protection-word-pin-choice')
         await expect(choice).toBeVisible({
           timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -31,9 +29,30 @@ test.describe('local word PIN', () => {
         await expect(words).toHaveCount(0)
         await choice.click()
         const pin = await readWordPin(words)
-        await page.getByTestId('device-protection-word-pin-continue').click()
+        const written = page.getByTestId('device-protection-word-pin-continue')
+        await written.click()
         await expect(words).toHaveCount(0)
         const input = page.getByTestId('device-protection-word-pin-input')
+        // A mistyped entry stays on this step with an inline error and keeps
+        // the setup, so the same words can be shown again.
+        await pin.mistype(input)
+        await page.getByTestId('device-protection-word-pin-confirm').click()
+        await expect(
+          page.getByTestId('device-protection-word-pin-mismatch'),
+        ).toBeVisible()
+        await expect(input).toBeFocused()
+        await expect(input).toHaveValue('')
+        const showAgain = page.getByTestId(
+          'device-protection-word-pin-show-again',
+        )
+        await expect(showAgain).toHaveCSS('border-top-style', 'dotted')
+        await expect(showAgain.locator('svg')).toBeVisible()
+        await showAgain.click()
+        expect(await pin.shownAgain(words)).toBe(true)
+        await written.click()
+        await expect(
+          page.getByTestId('device-protection-word-pin-mismatch'),
+        ).toHaveCount(0)
         await pin.confirm(input)
         const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
         await measureWordPin(page, WordPinAction.WebSetup, async () => {
@@ -50,6 +69,9 @@ test.describe('local word PIN', () => {
         await openVaultPanelAndUnlock(page, originalStoreId)
         const unlock = page.getByTestId('device-protection-word-pin-unlock')
         await expect(input).toBeVisible(wait)
+        await expect(
+          page.locator('dialog[data-testid="passkey-auth-overlay"]:modal'),
+        ).toBeVisible()
         await pin.mistype(input)
         await unlock.click()
         await expect(page.getByTestId('device-protection-error')).toBeVisible(

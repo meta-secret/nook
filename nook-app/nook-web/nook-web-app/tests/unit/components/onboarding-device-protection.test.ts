@@ -4,7 +4,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { DeviceProtectionStatus } from '$app-wasm'
 import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
 import FirstRunProtectStep from '$lib/components/login/FirstRunProtectStep.svelte'
-import FirstRunVaultStep from '$lib/components/login/FirstRunVaultStep.svelte'
+import FirstRunStorageStep from '$lib/components/login/FirstRunStorageStep.svelte'
+import { FirstRunStage } from '$lib/vault/state/ui.svelte'
 import DeviceProtectionGate from '$lib/components/DeviceProtectionGate.svelte'
 import { DeviceProtectionGateFrame } from '$lib/components/device-protection-gate-state'
 import {
@@ -96,11 +97,10 @@ test.each([en, ru])(
     const upcoming = within(progress).getAllByRole('listitem', {
       current: false,
     })
-    expect(upcoming).toHaveLength(2)
+    expect(upcoming).toHaveLength(1)
     expect(first.getAttribute('aria-current')).toBe('step')
     expect(first.textContent).toContain(locale.first_run.guide.protect_device)
-    expect(upcoming[0]?.textContent).toContain(locale.first_run.guide.extension)
-    expect(upcoming[1]?.textContent).toContain(
+    expect(upcoming[0]?.textContent).toContain(
       locale.first_run.guide.choose_storage,
     )
     expect(
@@ -126,40 +126,31 @@ test.each([en, ru])(
     vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
     vault.isInitializing = false
     vault.errorMsg = ''
-    const naming = render(FirstRunVaultStep, { vault })
-    await fireEvent.input(naming.getByRole('textbox'), {
-      target: { value: 'My unfinished name' },
-    })
-    expect(naming.getByTestId('setup-local-back').textContent?.trim()).toBe(
+    vault.firstRun = FirstRunStage.Storage
+    const storage = render(FirstRunStorageStep, { vault })
+    expect(storage.getByTestId('setup-local-back').textContent?.trim()).toBe(
       locale.common.back,
     )
-    expect(naming.queryByTestId('device-protection-gate')).toBeFalsy()
-    const namedProgress = naming.getByRole('list', {
+    expect(storage.queryByTestId('device-protection-gate')).toBeFalsy()
+    const storageProgress = storage.getByRole('list', {
       name: locale.first_run.guide.local_access,
     })
-    const [done, next] = within(namedProgress).getAllByRole('listitem', {
+    const [done] = within(storageProgress).getAllByRole('listitem', {
       current: false,
     })
-    const current = within(namedProgress).getByRole('listitem', {
+    const current = within(storageProgress).getByRole('listitem', {
       current: 'step',
     })
+    expect(done?.textContent).toContain(locale.first_run.guide.protect_device)
     expect(done?.textContent).toContain(locale.first_run.guide.complete)
-    expect(next?.textContent).toContain(locale.first_run.guide.ready_device)
-    expect(next?.textContent).not.toContain(locale.first_run.guide.complete)
-    expect(current.getAttribute('aria-current')).toBe('step')
-    expect(current.textContent).toContain(locale.first_run.vault_create)
-    expect(
-      naming.getByRole('button', { name: locale.first_run.vault_create }),
-    ).toBeTruthy()
+    expect(current.textContent).toContain(locale.first_run.guide.choose_storage)
+    expect(current.textContent).not.toContain(locale.first_run.guide.complete)
     vault.isVerifying = true
     await waitFor(() =>
-      expect(current.textContent).toContain(locale.login.creating_vault),
+      expect(storage.getByTestId('setup-local-back').matches(':disabled')).toBe(
+        true,
+      ),
     )
-    expect(current.textContent).not.toContain(locale.first_run.guide.complete)
-    expect(naming.getByTestId('setup-local-back').matches(':disabled')).toBe(
-      true,
-    )
-    expect(naming.getByDisplayValue('My unfinished name')).toBeTruthy()
   },
 )
 

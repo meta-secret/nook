@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, ShieldAlert } from '@lucide/svelte'
+  import { ChevronRight, ShieldAlert, Shield } from '@lucide/svelte'
   import { NookKeyringNudge, type NookKeyringHealth } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
   import type { VaultState } from '$lib/vault.svelte'
@@ -29,7 +29,7 @@
 <section class="border-t border-border px-2 py-2">
   <Button
     variant="vault-row"
-    class={{ 'bg-destructive/5': urgent, 'setup-row': !urgent }}
+    class={{ 'bg-destructive/5': urgent, 'bg-muted': open && !urgent }}
     {id}
     data-testid="keyring-protection-toggle"
     data-nudge={nudge[health.nudge]}
@@ -41,11 +41,11 @@
     <span
       class={['nk-vault-icon', {
         'border-destructive/40 text-destructive': urgent,
-        'setup-shield': !urgent,
+        'text-muted-foreground': !urgent,
       }]}
       aria-hidden="true"
     >
-      <ShieldAlert class="size-4" />
+      {#if urgent}<ShieldAlert class="size-4" />{:else}<Shield class="size-4" />{/if}
     </span>
     <span class="flex min-w-0 flex-1 flex-col">
       <span class="wrap-anywhere whitespace-normal text-[0.9375rem] font-medium">
@@ -54,7 +54,7 @@
       <span
         class={['wrap-anywhere whitespace-normal text-xs', {
           'text-destructive': urgent,
-          'setup-progress': !urgent,
+          'text-muted-foreground': !urgent,
         }]}
         data-testid="keyring-protection-row-detail"
       >
@@ -69,28 +69,3 @@
     <ChevronRight class="size-4 flex-none text-muted-foreground" aria-hidden="true" />
   </Button>
 </section>
-
-<style>
-  section > :global(.setup-row) {
-    --setup-orange: #e75f00;
-    --setup-progress: #ad4100;
-    background: color-mix(in srgb, var(--setup-orange) 6%, var(--card));
-  }
-  :global(.dark) section > :global(.setup-row) {
-    --setup-orange: #ff7800;
-    --setup-progress: #ff9c48;
-  }
-  section > :global(.setup-row[aria-expanded='true']),
-  section > :global(.setup-row:hover:enabled) {
-    background: color-mix(in srgb, var(--setup-orange) 12%, var(--card));
-  }
-  section > :global(.setup-row[aria-expanded='true']) {
-    box-shadow: inset 2px 0 var(--setup-orange);
-  }
-  .setup-shield {
-    color: var(--setup-orange);
-  }
-  .setup-progress {
-    color: var(--setup-progress);
-  }
-</style>

@@ -486,7 +486,9 @@
   data-testid="keyrings-hub"
   aria-busy={busy}
 >
-  {#if !firstRun}
+  {#if !firstRun && displayed?.current && displayed.status === KeyringCardStatus.Unlocked && vault.syncProviderCount === 0}
+    <h1 class="sr-only">{vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}</h1>
+  {:else if !firstRun}
     <KeyringsHero
       {vault}
       totals={projection.totals}

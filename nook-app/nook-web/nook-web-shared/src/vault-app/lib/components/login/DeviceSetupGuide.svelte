@@ -11,7 +11,6 @@
     connected = false,
     step,
     target,
-    choosingSync = false,
     localReady = false,
     selectedCloud,
     deviceCount = 0,
@@ -26,7 +25,6 @@
     connected?: SetupCloudBrand | false
     step: 1 | 2 | 3
     target?: SetupDiagramTarget
-    choosingSync?: boolean
     localReady?: boolean
     selectedCloud?: string
     deviceCount?: number
@@ -90,7 +88,6 @@
   {labels}
   {step}
   {complete}
-  {choosingSync}
   {localReady}
   {...children ? { children } : {}}
   {...vaultActions ? { vaultActions } : {}}

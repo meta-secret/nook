@@ -32,3 +32,9 @@ export enum ImportChooser {
   Closed = "closed",
   Open = "open",
 }
+
+/** The checklist beside the card opens only from its row on the card. */
+export enum ProtectionGuide {
+  Closed = "closed",
+  Open = "open",
+}

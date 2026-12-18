@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Cloud, Link2, Flag } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
   import { onDestroy, setContext, tick, untrack } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -605,6 +606,7 @@
       deviceCount={configuring ? 0 : deviceCount}
     >
       <SetupSubProgress
+        icons={[Cloud, Link2, Flag]}
         {vault}
         label={vault.t(I18N_KEYS.FirstRunGuideCloudSync)}
         labels={[
@@ -755,7 +757,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    margin-top: auto;
   }
   .cloud-purpose {
     margin-top: 0.35rem;

@@ -75,9 +75,7 @@ export async function checkWelcomePrinciples(
   ).toHaveText(copy.passwordless_description)
   await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
   await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
-  for (const text of [copy.guide.hosted_sync, copy.guide.nook_sync]) {
-    await expect(welcome.getByText(text, { exact: true })).toHaveCount(0)
-  }
+  await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
   const firstIcon = await box(icons.first())
   const firstHeading = await box(headings.first())
   let bottom = firstHeading.top
@@ -104,10 +102,10 @@ export async function checkPasswordlessHeading(
     level: 2,
     name: copy.passwordless_login,
   })
-  const lead = guide.getByText(copy.no_password, { exact: true })
+  const lead = guide.locator('#passwordless-login-hint')
   await expect(welcome.locator('#passwordless-login-heading')).toHaveCount(1)
   await expect(welcome.locator('#passwordless-login-hint')).toHaveCount(1)
-  await expect(guide.getByText(copy.passkey_explanation)).toBeVisible()
+  await expect(lead).toHaveText(copy.passwordless_description)
   await expect(heading).toBeVisible()
   await expect(lead).toBeVisible()
   const end = await guide.evaluate((el) => el.getBoundingClientRect().bottom)
@@ -125,17 +123,33 @@ export async function checkPasswordlessHeading(
 
 export async function checkWelcomeActionBar(
   welcome: Locator,
-  copy: typeof enLocale.first_run,
+  locale: typeof enLocale,
 ) {
   const bar = welcome.getByTestId('welcome-action-bar')
-  const primary = await box(welcome.getByTestId('device-protection-setup-btn'))
-  const frame = await box(bar)
-  const gap = frame.top - primary.bottom
+  // Both controls move together when the phone dock settles after resize.
+  // Sample them in one layout frame so motion cannot inflate their gap.
+  const { frame, gap, divider } = await bar.evaluate((element) => {
+    const primary = element
+      .closest('form')
+      ?.querySelector('[data-testid="device-protection-setup-btn"]')
+    if (!primary) throw new Error('Missing primary welcome action')
+    const separator = element.querySelector(':scope > span[aria-hidden="true"]')
+    if (!separator) throw new Error('Missing welcome divider')
+    const measure = (part: Element) => {
+      const { top, bottom, left, right } = part.getBoundingClientRect()
+      return { top, bottom, left, right }
+    }
+    const frame = measure(element)
+    return {
+      frame,
+      divider: measure(separator),
+      gap: frame.top - measure(primary).bottom,
+    }
+  })
   expect(gap).toBeGreaterThanOrEqual(10)
   expect(gap).toBeLessThanOrEqual(12)
   await expect(bar).toHaveCSS('border-width', '0px')
   await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  const divider = await box(bar.locator(':scope > span[aria-hidden="true"]'))
   expect(divider.right - divider.left).toBe(1)
   expect(divider.bottom - divider.top).toBe(20)
   expect((divider.bottom + divider.top) / 2).toBeCloseTo(
@@ -147,11 +161,6 @@ export async function checkWelcomeActionBar(
     await expect(button).not.toHaveAttribute('aria-haspopup', 'dialog')
     await expect(button).toHaveCSS('border-width', '0px')
     await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    const rect = await box(button)
-    expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48)
-    const icon = await box(button.locator('svg'))
-    expect(icon.right - icon.left).toBeGreaterThanOrEqual(17)
-    expect(icon.right - icon.left).toBeLessThanOrEqual(18)
     const text = button.getByText(name, { exact: true })
     await expect(text).toHaveCSS('font-weight', '500')
     const size = await text.evaluate((el) =>
@@ -159,12 +168,25 @@ export async function checkWelcomeActionBar(
     )
     expect(size).toBeGreaterThanOrEqual(14)
     expect(size).toBeLessThanOrEqual(15)
-    const label = await text.evaluate((el) => {
+    const { rect, icon, label } = await text.evaluate((el) => {
+      const button = el.closest('button')
+      const svg = button?.querySelector('svg')
+      if (!button || !svg) throw new Error('Missing welcome action or icon')
       const range = document.createRange()
       range.selectNodeContents(el)
-      const { top, left, bottom, right } = range.getBoundingClientRect()
-      return { top, left, bottom, right }
+      const measure = (part: Element | Range) => {
+        const { top, left, bottom, right } = part.getBoundingClientRect()
+        return { top, left, bottom, right }
+      }
+      return {
+        rect: measure(button),
+        icon: measure(svg),
+        label: measure(range),
+      }
     })
+    expect(rect.bottom - rect.top).toBeGreaterThanOrEqual(48)
+    expect(icon.right - icon.left).toBeGreaterThanOrEqual(17)
+    expect(icon.right - icon.left).toBeLessThanOrEqual(18)
     expect(icon.left).toBeGreaterThanOrEqual(rect.left)
     expect(icon.right).toBeLessThan(label.left)
     expect(icon.bottom).toBeGreaterThan(label.top)
@@ -174,8 +196,8 @@ export async function checkWelcomeActionBar(
     expect(label.bottom).toBeLessThanOrEqual(rect.bottom)
     return rect
   }
-  const first = await action(copy.open_vault)
-  const second = await action(copy.more_setup_options)
+  const first = await action(locale.first_run.open_vault)
+  const second = await action(locale.device_protection.word_pin_choice)
   expect(first.right).toBeLessThanOrEqual(divider.left)
   expect(second.left).toBeGreaterThanOrEqual(divider.right)
   expect(first.left).toBeGreaterThanOrEqual(frame.left)
@@ -187,7 +209,7 @@ export async function checkRussianDiagram(diagram: Locator) {
   await checkPasswordlessHeading(welcome, ruLocale.first_run)
   await diagram.page().setViewportSize({ width: 320, height: 640 })
   await checkWelcomePrinciples(welcome, ruLocale.first_run)
-  await checkWelcomeActionBar(welcome, ruLocale.first_run)
+  await checkWelcomeActionBar(welcome, ruLocale)
   await expect(diagram.getByTestId('welcome-how-it-works')).toHaveCount(0)
   await expect(diagram.getByTestId('welcome-explanation')).toHaveCount(0)
   await checkDiagramCaptions(diagram, ruLocale.first_run.guide)

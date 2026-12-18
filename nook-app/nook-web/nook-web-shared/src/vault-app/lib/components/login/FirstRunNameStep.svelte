@@ -1,6 +1,6 @@
 <!--
-Setup names the new keyring and explains who can read that name if it syncs.
-A keyring kept on this browser asks next whether to create a first vault.
+Setup names the new keyring on the sync provider and explains who can read
+that name there.
 -->
 <script lang="ts">
   import { Input } from '$lib/components/ui/input'
@@ -12,7 +12,7 @@ A keyring kept on this browser asks next whether to create a first vault.
   import FirstRunMilestone from './FirstRunMilestone.svelte'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunActions } from '$lib/vault/first-run'
-  import { FirstRunPlace, FirstRunSyncSource } from '$lib/vault/state/ui.svelte'
+  import { FirstRunSyncSource } from '$lib/vault/state/ui.svelte'
 
   let { vault }: { vault: VaultState } = $props()
 
@@ -22,22 +22,9 @@ A keyring kept on this browser asks next whether to create a first vault.
   const label = $derived(
     name.trim() || vault.t(I18N_KEYS.FirstRunNamePlaceholder),
   )
-  const onProvider = $derived(
-    vault.firstRunPlace === FirstRunPlace.SyncProvider,
-  )
-  const syncSource = $derived(actions.syncSource())
-  const where = $derived.by(() => {
-    switch (vault.firstRunPlace) {
-      case FirstRunPlace.ThisBrowser:
-        return vault.t(I18N_KEYS.FirstRunNameOnBrowser)
-      case FirstRunPlace.SyncProvider:
-        return providerPlace()
-    }
-  })
-
   /** The sync provider the keyring is kept on, as the line names it. */
-  function providerPlace(): string {
-    switch (syncSource) {
+  const where = $derived.by(() => {
+    switch (actions.syncSource()) {
       case FirstRunSyncSource.GoogleDrive:
         return vault.t(I18N_KEYS.FirstRunNameOnProvider)
       case FirstRunSyncSource.S3: {
@@ -48,7 +35,7 @@ A keyring kept on this browser asks next whether to create a first vault.
         return vault.t(request)
       }
     }
-  }
+  })
 </script>
 
 <section
@@ -76,11 +63,7 @@ A keyring kept on this browser asks next whether to create a first vault.
       id="first-run-keyring-name-visibility"
       class="text-sm text-pretty text-muted-foreground"
     >
-      {vault.t(
-        onProvider
-          ? I18N_KEYS.FirstRunNameBody
-          : I18N_KEYS.FirstRunLocalNameVisibility,
-      )}
+      {vault.t(I18N_KEYS.FirstRunNameBody)}
     </p>
   </div>
 

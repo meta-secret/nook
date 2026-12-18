@@ -57,6 +57,8 @@
     "vault_panel_manage_locked": "Доступно после разблокировки",
     "vault_panel_manage_soon": "Будет доступно через мгновение",
     "vault_panel_key_dormant": "Переключитесь на «{identity}», чтобы использовать её ключ.",
+    "vault_panel_details": "Сведения о сейфе",
+    "vault_panel_local_only": "Сохранено только в этом браузере",
     "vault_panel_getting_access": "Получаем доступ к сейфу…",
     "vault_panel_getting_access_hint": "Расшифровываем его ключом этого устройства. Большой сейф — несколько секунд.",
     "vault_activity_working": "Работаем…",

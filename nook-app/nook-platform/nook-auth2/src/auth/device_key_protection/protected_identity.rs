@@ -27,7 +27,9 @@ pub enum WrappedDeviceIdentityV2 {
 }
 
 mod word_pin;
-pub use word_pin::{ConfirmedWordPin, GeneratedWordPin, WordPinEnvelope, WordPinUnlock};
+pub use word_pin::{
+    ConfirmedWordPin, GeneratedWordPin, WordPinEntry, WordPinEnvelope, WordPinUnlock,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "protection", rename_all = "kebab-case")]

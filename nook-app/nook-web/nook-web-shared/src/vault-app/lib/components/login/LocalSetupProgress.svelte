@@ -1,56 +1,42 @@
 <script lang="ts">
+  import { Shield, Flag } from '@lucide/svelte'
   import type { Snippet } from 'svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import SetupSubProgress from './SetupSubProgress.svelte'
-  import { LocalSetupTrack } from './local-setup-step'
+  import { localSetupPosition, LocalSetupStep } from './local-setup-step'
+  import { NO_SETUP_METER } from './setup-shell'
 
   let {
     vault,
-    track,
-    current,
-    completedThrough = 0,
+    step,
     pending = false,
     pendingLabel = '',
     navigation,
   }: {
     vault: VaultState
-    track: LocalSetupTrack
-    current: 1 | 2 | 3
-    completedThrough?: number
+    step: LocalSetupStep
     pending?: boolean
     pendingLabel?: string
     /** Back control that shares the row with the sub-step progress. */
     navigation?: Snippet
   } = $props()
-  const labels = $derived.by(() => {
-    const protect = vault.t(I18N_KEYS.FirstRunGuideProtectDevice)
-    switch (track) {
-      case LocalSetupTrack.Storage:
-        return [protect, vault.t(I18N_KEYS.FirstRunGuideChooseStorage)]
-      case LocalSetupTrack.ExtensionStorage:
-        return [
-          protect,
-          vault.t(I18N_KEYS.FirstRunGuideExtension),
-          vault.t(I18N_KEYS.FirstRunGuideChooseStorage),
-        ]
-      case LocalSetupTrack.Vault:
-        return [
-          protect,
-          vault.t(I18N_KEYS.FirstRunVaultCreate),
-          vault.t(I18N_KEYS.FirstRunGuideReadyDevice),
-        ]
-    }
-  })
+  const position = $derived(localSetupPosition(step))
+  const labels = $derived([
+    vault.t(I18N_KEYS.FirstRunGuideProtectDevice),
+    vault.t(I18N_KEYS.FirstRunGuideChooseStorage),
+  ])
 </script>
 
 <SetupSubProgress
+  icons={[Shield, Flag]}
   {vault}
   label={vault.t(I18N_KEYS.FirstRunGuideLocalAccess)}
   {labels}
-  {current}
+  current={position.current}
+  {...step === LocalSetupStep.Storage ? { meter: NO_SETUP_METER } : {}}
   testId="local-setup-progress"
-  {completedThrough}
+  completedThrough={position.completedThrough}
   {pending}
   {pendingLabel}
   {...navigation ? { navigation } : {}}

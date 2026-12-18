@@ -126,6 +126,18 @@
     p {
     display: none;
   }
+  @media (width < 40rem) {
+    /* Keep the name and its field together, with only Submit at the bottom. */
+    .setup-dock-row > .setup-dock-controls:last-child:has(:global(.vault-name-form)) {
+      margin-top: 0;
+      flex: 1 0 auto;
+      grid-template-rows: 1fr;
+    }
+    .setup-dock-controls > div:not([hidden]):has(:global(.vault-name-form)) {
+      display: flex;
+      flex-direction: column;
+    }
+  }
   .cloud p {
     overflow-wrap: anywhere;
   }

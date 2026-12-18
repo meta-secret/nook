@@ -6,6 +6,7 @@ import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
 function renderUtilities(layout: KeyringUtilitiesLayout) {
   const vault = VaultStateTestFixture.create()
+  vault.isInitializing = false
   return render(KeyringUtilities, { vault, layout })
 }
 
@@ -29,7 +30,7 @@ function expectLayout(view: ReturnType<typeof renderUtilities>) {
   const cleanup = view.getByTestId('keyring-data-cleanup')
   expect(row.contains(cleanup)).toBe(false)
   expect(follows({ earlier: row, later: cleanup })).toBe(true)
-  expect(cleanup.contains(view.getByTestId('delete-local-vault-confirm'))).toBe(
+  expect(cleanup.contains(view.getByTestId('delete-local-vault-button'))).toBe(
     true,
   )
 }
@@ -44,6 +45,14 @@ describe('keyring utilities', () => {
 
     await fireEvent.click(view.getByTestId('keyring-more-options'))
 
+    expectLayout(view)
+    await fireEvent.click(view.getByTestId('delete-local-vault-button'))
+    expect(document.activeElement).toBe(
+      view.getByTestId('delete-local-vault-cancel'),
+    )
+    await fireEvent.keyDown(document, { key: 'Escape' })
+    await fireEvent.click(view.getByTestId('keyring-more-options'))
+    expect(view.queryByTestId('delete-local-vault-confirmation')).toBeFalsy()
     expectLayout(view)
   })
 })

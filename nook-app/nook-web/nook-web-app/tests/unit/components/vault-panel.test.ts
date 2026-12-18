@@ -56,6 +56,17 @@ class VaultPanelScenario {
 }
 
 describe('vault panel', () => {
+  test('waits for the provider list before identifying an open vault as local', () => {
+    const options: PanelOptions = { state: KeyringVaultRowState.Open }
+    const { vault, view } = VaultPanelScenario.render(options)
+    expect(view.queryByTestId('vault-panel-local')).toBeFalsy()
+    vault.providersLoaded = true
+    flushSync()
+    expect(view.getByTestId('vault-panel-local').textContent).toContain(
+      I18N_KEYS.WorkspaceVaultPanelLocalOnly,
+    )
+  })
+
   test('keeps the unlock path for a vault stored here', () => {
     const panelOptions: PanelOptions = {
       state: KeyringVaultRowState.Available,

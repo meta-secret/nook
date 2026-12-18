@@ -105,7 +105,7 @@ async function expectWorkspaceDevices(
   const toggle = page.getByTestId('keyring-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
-  // Returning from an explicitly selected vault can leave its panel active.
+  // The card keeps the checklist as one closed row until it is opened.
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
     await toggle.click()
   }
@@ -156,14 +156,9 @@ test('hands the same invitation to a second device and counts it only after join
   await shared.install(sender, drive)
   await sender.goto('/app/')
   await waitForVaultInitialized(sender)
-  const help = sender.getByRole('button', { name: 'How Nook works' })
-  await expect(help).toHaveAttribute('aria-expanded', 'false')
-  await help.click()
-  await expect(help).toHaveAttribute('aria-expanded', 'true')
   await expect(
     sender.getByText('Your vault is encrypted before it leaves your browser.'),
   ).toBeVisible()
-  await help.click()
   await createFirstRunKey(sender)
   const vaultName = 'Travel vault'
   const guide = sender.getByTestId('setup-guide')

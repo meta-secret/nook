@@ -179,6 +179,10 @@ test('protected receiver decrypts only after entering the phrase and submits onl
   const { vault, view, decrypt, use } = receiving()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   await tick()
+  const meter = view.getByTestId('setup-step-meter')
+  expect(meter.querySelectorAll('.milestone')).toHaveLength(5)
+  expect(meter.querySelectorAll('.done')).toHaveLength(2)
+  expect(meter.querySelectorAll('.trail')).toHaveLength(4)
   const currentStep = () =>
     view
       .getByTestId('receiver-join-progress')

@@ -410,8 +410,10 @@
   .segment[data-place='done'] {
     background: var(--success);
   }
+  /* The current step is one whole segment in a lighter tint: a half-filled
+     segment read as two, so the rail no longer matched its count. */
   .segment[data-place='current'] {
-    background: linear-gradient(to right, var(--primary) 50%, var(--border) 50%);
+    background: color-mix(in srgb, var(--primary) 45%, var(--border));
   }
   .progress-count {
     color: var(--muted-foreground);

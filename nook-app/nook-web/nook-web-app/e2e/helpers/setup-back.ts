@@ -5,10 +5,12 @@ export async function checkSetupBack(back: Locator, heading: Locator) {
   await expect(back).toHaveAccessibleName(enLocale.common.back)
   await expect(back.locator('svg')).toBeVisible()
   await expect(back).toHaveCSS('border-radius', '4px')
-  await expect(back).toHaveCSS('border-top-width', '0px')
+  await expect(back).toHaveCSS('border-top-width', '2px')
+  await expect(back).toHaveCSS('border-top-style', 'dotted')
   await expect(back).toHaveCSS('box-shadow', 'none')
   const rect = await back.boundingBox()
   if (!rect) throw new Error('Missing setup Back button')
+  expect(rect.width).toBeGreaterThanOrEqual(44)
   expect(rect.height).toBeGreaterThanOrEqual(44)
   await expect(heading).toHaveRole('heading')
   await expect(heading).toHaveCSS('font-weight', '600')
@@ -22,8 +24,8 @@ export async function checkSetupBack(back: Locator, heading: Locator) {
       line: parseFloat(style.lineHeight),
     }
   })
-  const size = Math.min(32, Math.max(26, title.width * 0.07))
+  const size = Math.min(28, Math.max(24, 20 + title.width * 0.01))
   expect(title.size).toBeCloseTo(size, 1)
   expect(title.line).toBeCloseTo(size * 1.15, 1)
-  expect(title.top - rect.y - rect.height).toBeCloseTo(16, 0)
+  expect(title.top - rect.y - rect.height).toBeCloseTo(12, 0)
 }

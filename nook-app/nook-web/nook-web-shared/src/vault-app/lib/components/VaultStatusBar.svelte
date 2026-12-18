@@ -205,10 +205,19 @@
   })
 
   const showRefresh = $derived(Boolean(onRefresh && isAuthenticatedVault))
+  /** A quiet bar with nothing to report leaves no empty rule behind. */
+  const hasContent = $derived(
+    !isQuiet ||
+      showSyncStatus ||
+      showRefresh ||
+      Boolean(successMsg || errorMsg) ||
+      reserveSuccessRow,
+  )
 </script>
 
 <svelte:document bind:visibilityState />
 
+{#if hasContent}
 <div
   class="border-t border-border px-1 py-2.5 font-mono"
   class:quiet-vault-status={isQuiet}
@@ -393,3 +402,4 @@
     {/if}
   </div>
 </div>
+{/if}

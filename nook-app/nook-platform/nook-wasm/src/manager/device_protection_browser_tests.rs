@@ -227,6 +227,16 @@ async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), cr
     let setup = manager.begin_word_pin_setup().await?;
     let words = zeroize::Zeroizing::new(setup.words());
     assert_eq!(words.split_whitespace().count(), 5);
+    let first_word_only = words.split(' ').next().unwrap_or_default().to_owned();
+    assert_eq!(
+        setup.check_entry(first_word_only),
+        crate::NookWordPinEntry::Differs
+    );
+    assert_eq!(setup.words(), words.as_str());
+    assert_eq!(
+        setup.check_entry(words.to_uppercase()),
+        crate::NookWordPinEntry::Matches
+    );
     manager
         .setup_device_protection_with_word_pin(setup, words.to_string())
         .await?;

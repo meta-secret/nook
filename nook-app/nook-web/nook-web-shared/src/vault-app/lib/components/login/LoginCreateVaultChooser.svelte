@@ -17,7 +17,7 @@
   } from "@lucide/svelte";
   import PasskeyAuthOverlay from "$lib/components/PasskeyAuthOverlay.svelte";
   import { focusAfterRender } from "./focus-after-render";
-  import BackButton from "$lib/components/workspace/BackButton.svelte";
+  import SetupDockBack from "$lib/components/login/SetupDockBack.svelte";
   import LoginExistingKeyringPaths from "$lib/components/login/LoginExistingKeyringPaths.svelte";
   import FirstVaultStart from "$lib/components/login/FirstVaultStart.svelte";
   import SentinelUnlockParticipantHelper from "$lib/components/login/SentinelUnlockParticipantHelper.svelte";
@@ -631,7 +631,7 @@
 
         {#if canGoBack}
           <div class="mt-8">
-            <BackButton
+            <SetupDockBack
               label={vault.t(I18N_KEYS.CommonBack)}
               testId="create-vault-wizard-back"
               disabled={isBusy || sentinelActionBusy}

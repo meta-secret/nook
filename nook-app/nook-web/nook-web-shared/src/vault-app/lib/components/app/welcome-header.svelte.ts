@@ -1,4 +1,5 @@
 import { getContext, hasContext, setContext } from "svelte";
+import type { Snippet } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import { MediaQuery, SvelteSet } from "svelte/reactivity";
 
@@ -6,6 +7,17 @@ import { MediaQuery, SvelteSet } from "svelte/reactivity";
 export class WelcomeHeader {
   private readonly phone = new MediaQuery("(width < 40rem)");
   private readonly pages = new SvelteSet<HTMLElement>();
+
+  utilities = $state.raw<Snippet | false>(false);
+
+  showUtilities(content: Snippet): Attachment<HTMLElement> {
+    return () => {
+      this.utilities = content;
+      return () => {
+        if (this.utilities === content) this.utilities = false;
+      };
+    };
+  }
 
   static install(): WelcomeHeader {
     return setContext(WelcomeHeader, new WelcomeHeader());

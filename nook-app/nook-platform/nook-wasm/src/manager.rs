@@ -44,7 +44,7 @@ mod authenticator_fill;
 mod companion_pairing;
 mod connect;
 mod device_protection;
-pub use device_protection::word_pin::NookWordPinSetup;
+pub use device_protection::word_pin::{NookWordPinEntry, NookWordPinSetup};
 mod diagnostics;
 mod event_log;
 mod genesis;

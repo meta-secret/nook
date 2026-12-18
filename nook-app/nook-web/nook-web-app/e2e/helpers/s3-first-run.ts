@@ -98,14 +98,17 @@ export async function connectS3OnRecoveryScreen(
 }
 
 /** On an unlocked keyring that keeps its vaults on this browser only, add
- * S3 from its card's protection checklist: the copy step opens the provider
- * picker, and S3 connects the local server with the location's key. */
+ * S3 from its card's protection checklist: the card keeps it as one closed
+ * row, its copy step opens the provider picker, and S3 connects the local
+ * server with the location's key. */
 export async function addS3FromProtection(
   page: Page,
   location: E2eS3Location,
 ): Promise<void> {
   const protection = page.getByTestId('keyring-protection-toggle')
   await expect(protection).toContainText('0 of 3 done')
+  await expect(protection).toHaveAttribute('aria-expanded', 'false')
+  await protection.click()
   await expect(protection).toHaveAttribute('aria-expanded', 'true')
   await page.getByTestId('keyring-protection-action').click()
   await page.getByTestId('provider-option-s3').click()

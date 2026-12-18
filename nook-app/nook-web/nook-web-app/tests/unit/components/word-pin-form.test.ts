@@ -1,0 +1,202 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte'
+import { afterEach, expect, test, vi } from 'vitest'
+import { NookVaultManager, NookWordPinSetup } from '$app-wasm'
+import WordPinForm from '$lib/components/WordPinForm.svelte'
+import {
+  WordPinOperation,
+  type WordPinRequest,
+} from '$lib/vault/device-protection.svelte'
+import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import { en } from '../../fixtures/locales'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function enroll() {
+  const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(en)
+  vault.openManager(new NookVaultManager())
+  VaultStateTestFixture.runStorageImmediately(vault)
+  // The real single-use setup from WASM generates and checks the words.
+  const free = vi.spyOn(NookWordPinSetup.prototype, 'free')
+  const checkEntry = vi.spyOn(NookWordPinSetup.prototype, 'check_entry')
+  const submitted: WordPinRequest[] = []
+  const onSubmit = vi.fn(async (request: WordPinRequest) => {
+    submitted.push(request)
+  })
+  const onCancel = vi.fn()
+  const view = render(WordPinForm, {
+    vault,
+    operation: WordPinOperation.Enroll,
+    initializeSession: true,
+    welcome: true,
+    onSubmit,
+    onCancel,
+  })
+  const words = await view.findByTestId('device-protection-word-pin-words')
+  const shown = slotWords(words)
+  return {
+    view,
+    words,
+    onSubmit,
+    onCancel,
+    submitted,
+    free,
+    checkEntry,
+    shown,
+  }
+}
+
+/** The shown words with the first one swapped for another valid word. */
+function mistyped(shown: string): string {
+  const [first, ...rest] = shown.split(' ')
+  const replacement = ['abbey', 'abbot'].find((word) => word !== first)
+  return [replacement, ...rest].join(' ')
+}
+
+/** The words in their slots, in order. */
+function slotWords(list: HTMLElement): string {
+  return [...list.querySelectorAll('li')]
+    .map((slot) => slot.textContent?.trim())
+    .join(' ')
+}
+
+async function confirmStep(view: Awaited<ReturnType<typeof enroll>>['view']) {
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-continue'))
+  const input = view.getByTestId('device-protection-word-pin-input')
+  if (!(input instanceof HTMLInputElement))
+    throw new Error('Expected the PIN input')
+  return input
+}
+
+test('reveals the five words as numbered slots and confirms them on a second step', async () => {
+  const { view, words, shown } = await enroll()
+  expect(
+    view.getByRole('heading', {
+      name: en.device_protection.word_pin_reveal_title,
+    }),
+  ).toBeTruthy()
+  expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
+    'Step 1 of 2',
+  )
+  const meter = view.getByTestId('setup-step-meter')
+  expect(meter.textContent?.trim()).toBe('')
+  expect(meter.querySelectorAll('.milestone')).toHaveLength(2)
+  expect(meter.querySelectorAll('.active')).toHaveLength(1)
+  expect(meter.querySelectorAll('.done')).toHaveLength(0)
+  expect(words.querySelectorAll('li')).toHaveLength(5)
+  expect(shown.split(' ').filter(Boolean)).toHaveLength(5)
+  expect(
+    view.getByTestId('device-protection-word-pin-continue').textContent?.trim(),
+  ).toBe(en.device_protection.word_pin_written)
+  const input = await confirmStep(view)
+  expect(
+    view.getByRole('heading', {
+      name: en.device_protection.word_pin_confirm_title,
+    }),
+  ).toBeTruthy()
+  expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
+    'Step 2 of 2',
+  )
+  expect(meter.querySelectorAll('.done')).toHaveLength(1)
+  expect(meter.querySelector('.milestone:last-child.active')).toBeTruthy()
+  expect(view.getByLabelText(en.device_protection.word_pin_confirm_input)).toBe(
+    input,
+  )
+  expect(
+    view.getByTestId('device-protection-word-pin-confirm').textContent?.trim(),
+  ).toBe(en.device_protection.word_pin_turn_on)
+  expect(view.queryByTestId('device-protection-word-pin-words')).toBeFalsy()
+})
+
+test('a mistyped entry keeps the setup, says so inline and keeps focus in the field', async () => {
+  const { view, onSubmit, free, checkEntry, shown } = await enroll()
+  const input = await confirmStep(view)
+  const wrong = mistyped(shown)
+  input.value = wrong
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+
+  const mismatch = await view.findByTestId(
+    'device-protection-word-pin-mismatch',
+  )
+  expect(mismatch.textContent?.trim()).toBe(
+    en.device_protection.word_pin_mismatch,
+  )
+  expect(mismatch.getAttribute('role')).toBe('alert')
+  expect(checkEntry).toHaveBeenCalledExactlyOnceWith(wrong)
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(free).not.toHaveBeenCalled()
+  expect(input.value).toBe('')
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(input))
+
+  input.value = shown
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+})
+
+test('Show the words again returns the same words from the same setup', async () => {
+  const { view, free, onSubmit, submitted, checkEntry, shown } = await enroll()
+  const input = await confirmStep(view)
+  input.value = mistyped(shown)
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await view.findByTestId('device-protection-word-pin-mismatch')
+
+  await fireEvent.click(
+    view.getByTestId('device-protection-word-pin-show-again'),
+  )
+  const again = view.getByTestId('device-protection-word-pin-words')
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByRole('heading', {
+        name: en.device_protection.word_pin_reveal_title,
+      }),
+    ),
+  )
+  expect(slotWords(again)).toBe(shown)
+  expect(free).not.toHaveBeenCalled()
+
+  const retyped = await confirmStep(view)
+  expect(retyped.value).toBe('')
+  expect(view.queryByTestId('device-protection-word-pin-mismatch')).toBeFalsy()
+  retyped.value = shown
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+  expect(submitted[0]?.operation).toBe(WordPinOperation.Enroll)
+  if (submitted[0]?.operation !== WordPinOperation.Enroll)
+    throw new Error('enroll')
+  // Both checks ran on the one setup that was finally submitted.
+  expect(checkEntry).toHaveBeenCalledTimes(2)
+  expect(new Set(checkEntry.mock.contexts)).toEqual(
+    new Set([submitted[0].setup]),
+  )
+  expect(submitted[0].pin).toBe(shown)
+})
+
+test('Back from confirming shows the words; Back from the words frees the setup and leaves', async () => {
+  const { view, free, onCancel } = await enroll()
+  await confirmStep(view)
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-back'))
+  expect(view.getByTestId('device-protection-word-pin-words')).toBeTruthy()
+  expect(free).not.toHaveBeenCalled()
+  expect(onCancel).not.toHaveBeenCalled()
+
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-cancel'))
+  expect(free).toHaveBeenCalledOnce()
+  expect(onCancel).toHaveBeenCalledOnce()
+})
+
+test('empty confirmation explains what is required without checking the setup', async () => {
+  const { view, onSubmit, checkEntry } = await enroll()
+  const input = await confirmStep(view)
+  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  const error = await view.findByTestId('device-protection-word-pin-required')
+  expect(error.textContent?.trim()).toBe(en.device_protection.word_pin_required)
+  expect(input.getAttribute('aria-describedby')).toBe(error.id)
+  expect(document.activeElement).toBe(input)
+  expect(checkEntry).not.toHaveBeenCalled()
+  expect(onSubmit).not.toHaveBeenCalled()
+  await fireEvent.input(input, { target: { value: 'x' } })
+  expect(input.getAttribute('aria-invalid')).toBe('false')
+})

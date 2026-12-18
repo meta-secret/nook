@@ -51,7 +51,8 @@ test.describe('persistent workspace routing', () => {
   }) => {
     await page.goto('/app/')
     await createFirstRunKey(page)
-    const name = 'Local travel vault'
+    // Keeping it on this device creates the vault with the default name.
+    const name = enLocale.first_run.guide.personal_vault
     const guide = page.getByTestId('setup-guide')
     const open = guide.getByTestId('setup-open-vault')
     const startCloud = guide.getByTestId('setup-start-cloud')
@@ -68,17 +69,22 @@ test.describe('persistent workspace routing', () => {
     await expect(
       storage.getByRole('heading', { name: labels.storage_title }),
     ).toBeVisible()
-    await expect(storage.getByText(labels.guide.discover_benefit)).toBeVisible()
+    await expect(
+      storage.getByText(labels.storage_cloud_description),
+    ).toBeVisible()
     await expect(
       guide
         .getByTestId('local-setup-progress')
         .locator('[aria-current="step"]'),
     ).toContainText(labels.guide.choose_storage)
-    await checkSetupPrimary(startCloud)
-    await checkSetupIcon(startCloud)
-    await expect(startCloud).toHaveAccessibleName(labels.guide.connect_cloud)
+    await expect(startCloud.locator('svg:visible')).toHaveCount(2)
+    await expect(open.locator('svg:visible')).toHaveCount(2)
+    await expect(open).toHaveAccessibleDescription(
+      labels.storage_local_description,
+    )
+    await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      labels.guide.discover_benefit,
+      labels.storage_cloud_description,
     )
     await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
@@ -89,30 +95,51 @@ test.describe('persistent workspace routing', () => {
     await expect(page.getByTestId('keyrings-hub')).toHaveCount(0)
     await expect(page.getByTestId('setup-manage-vaults')).toHaveCount(0)
     await open.click()
-    const draft = guide.getByTestId('login-vault-name-input')
-    await draft.fill(name)
-    await guide.getByTestId('setup-local-back').click()
-    await expect(startCloud).toBeEnabled()
-    await open.click()
-    await expect(draft).toHaveValue(name)
-    await guide.getByTestId('login-create-device-vault-btn').click()
     await expect(page).toHaveURL(/\/identities$/)
+    await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
+    // The landing leads with the new vault's panel beside its card; the
+    // checklist is the card's one closed row until it is opened.
+    await expect(page.getByTestId('keyring-card-vault')).toBeVisible()
+    await expect(page.getByTestId('keyrings-hero')).toHaveCount(0)
+    await expect(page.getByTestId('vault-panel-local')).toBeVisible()
+    const details = page.getByTestId('vault-panel-details')
+    await expect(details).toBeVisible()
+    await expect(details).toHaveJSProperty('open', false)
+    const view = page.getByTestId('vault-panel-open')
+    await expect(view).toBeInViewport({ ratio: 1 })
+    const desktop = page.viewportSize()
+    if (!desktop) throw new Error('Missing dashboard viewport')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(view).toBeInViewport({ ratio: 1 })
+    const toggle = page.getByTestId('keyring-protection-toggle')
+    await expect(toggle).toHaveCount(1)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     const checklist = page.getByTestId('keyring-protection')
-    await expect(checklist).toBeVisible()
+    await expect(checklist).toHaveCount(0)
     await expect(page.getByTestId('keyring-vault-row')).toContainText(name)
     await expect(page.getByTestId('vault-panel')).toHaveCount(0)
     const row = page.getByTestId('keyring-vault-row')
     const storeId = storeIdOfVaultYaml(await readLocalVaultYamlFromIdb(page))
+    await toggle.click()
+    await expect(checklist).toBeVisible()
+    const closeChecklist = checklist.getByTestId('keyring-protection-close')
+    await expect(closeChecklist).toBeInViewport({ ratio: 1 })
+    await closeChecklist.click()
+    await expect(toggle).toBeFocused()
+    await page.setViewportSize(desktop)
+    await toggle.click()
     await checklist.getByTestId('keyring-protection-action').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
     await expect(guide.getByTestId('provider-option-oauth-file')).toBeEnabled()
     await expect(page.getByTestId('storage-providers-section')).toHaveCount(0)
     await guide.getByTestId('setup-back-to-ready').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(checklist).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(row).toHaveAttribute('data-store-id', storeId)
+    await toggle.click()
     await checklist.getByTestId('keyring-protection-close').click()
     await expect(checklist).toHaveCount(0)
+    await expect(toggle).toBeFocused()
     await openVaultPage(page)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     const secret = { label: 'Offline access', value: 'synthetic-local-value' }
@@ -275,9 +302,12 @@ test.describe('persistent workspace routing', () => {
       expect(cloud).toBe(others)
     }
     await page.setViewportSize({ width: 1280, height: 844 })
-    // The menu clears this browser in one click; only its offer is checked.
+    // Opening the menu must never offer a one-click destructive action.
     await lockedMenu.click()
-    await expect(locked.getByTestId('delete-local-vault-confirm')).toBeVisible()
+    await expect(locked.getByTestId('delete-local-vault-button')).toBeVisible()
+    await expect(locked.getByTestId('delete-local-vault-confirm')).toHaveCount(
+      0,
+    )
     await lockedMenu.click()
     await unlock.hover()
     const hoverFill = await unlock.evaluate(

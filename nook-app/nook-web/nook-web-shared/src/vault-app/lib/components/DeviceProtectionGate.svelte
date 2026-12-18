@@ -44,7 +44,6 @@
     openExistingVault,
     returning = false,
     choosingWordPin = $bindable(false),
-    optionsOpen = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -56,10 +55,9 @@
     recoveryAppId: string
     firstRunContext?: Snippet
     welcome?: boolean
-    openExistingVault?: Snippet
+    openExistingVault?: Snippet<[savedPasskey?: Snippet]>
     returning?: boolean
     choosingWordPin?: boolean
-    optionsOpen?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -202,7 +200,7 @@
   }
   const welcomeReuse: WelcomePasskeyAttempt = {
     action: useExisting,
-    control: 'device-protection-options-toggle',
+    control: 'welcome-returning',
   }
 
   async function welcomePasskey(attempt: WelcomePasskeyAttempt): Promise<void> {
@@ -451,7 +449,6 @@
                 onCreate={() => void welcomePasskey(welcomeCreation)}
                 onExisting={() => void welcomePasskey(welcomeReuse)}
                 onWordPin={chooseWordPin}
-                bind:optionsOpen
                 {restoreWordPinFocus}
               />
             {:else if firstRunChoices}

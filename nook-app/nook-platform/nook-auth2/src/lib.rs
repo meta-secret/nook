@@ -59,8 +59,8 @@ pub use auth::device_key_protection::{
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
     PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinUnlock,
-    WrappedDeviceIdentity, WrappedDeviceIdentityV2, WrappedDeviceIdentityV3,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinEntry,
+    WordPinUnlock, WrappedDeviceIdentity, WrappedDeviceIdentityV2, WrappedDeviceIdentityV3,
     WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };
 pub use auth::enrollment::{

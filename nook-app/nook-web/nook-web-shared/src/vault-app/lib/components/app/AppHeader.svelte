@@ -20,7 +20,7 @@
   import { Button, buttonVariants } from '$lib/components/ui/button'
   import { ColorMode } from '$lib/app/theme'
   import type { VaultState } from '$lib/vault.svelte'
-  import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
+  import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
   const welcomeHeader = WelcomeHeader.current()
   const phoneWelcome = $derived(welcomeHeader?.compact === true)
@@ -110,11 +110,7 @@
       vault.vaultArchitecture.vault_type !== VaultType.Simple
     )
       return ''
-    if (!vault.isAuthenticated) {
-      return vault.firstRun === FirstRunStage.Vault
-        ? vault.t(I18N_KEYS.FirstRunGuidePersonalVault)
-        : ''
-    }
+    if (!vault.isAuthenticated) return ''
     const [entry] = vault.localVaults
     if (
       vault.localVaults.length !== 1 ||
@@ -141,12 +137,8 @@
   }
 
   function handleMobileToolsDocumentClick(event: MouseEvent): void {
-    const target = event.target
-    if (
-      !mobileToolsRoot ||
-      !(target instanceof Node) ||
-      !mobileToolsRoot.contains(target)
-    )
+    // A menu action can replace its own button before this click bubbles.
+    if (!mobileToolsRoot || !event.composedPath().includes(mobileToolsRoot))
       closeMobileTools()
   }
 
@@ -421,6 +413,11 @@
           <BookOpen class="size-4" />
           <span class="hidden sm:inline">{vault.t(I18N_KEYS.AppHelp)}</span>
         </Button>
+      {/if}
+      {#if !phoneWelcome && welcomeHeader?.utilities}
+        <div class="[--keyring-popover-max-width:calc(100vw-2rem)] [&_summary]:border-0 [&_summary]:text-muted-foreground">
+          {@render welcomeHeader.utilities()}
+        </div>
       {/if}
     </div>
 </AppHeaderFrame>

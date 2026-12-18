@@ -26,11 +26,7 @@ import {
 } from '$lib/components/devices-access/keyring-directory-view'
 import type { VaultState } from '$lib/vault.svelte'
 import { en as enLocale, ru as ruLocale } from '../../fixtures/locales'
-import {
-  FirstRunExtensionStage,
-  FirstRunStage,
-  WorkspaceSection,
-} from '$lib/vault/state/ui.svelte'
+import { FirstRunStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import VaultAccessGate from '../../../../nook-web-shared/src/vault-app/lib/components/app/VaultAccessGate.svelte'
 
@@ -71,7 +67,7 @@ describe('vault access gate', () => {
     { code: 'en', locale: enLocale },
     { code: 'ru', locale: ruLocale },
   ])(
-    'storage choices let a protected browser discover before naming',
+    'storage choices let a protected browser discover before creating',
     async ({ code, locale }) => {
       const vault = VaultStateTestFixture.create()
       vault.translations = get_translation_catalog(code)
@@ -88,22 +84,14 @@ describe('vault access gate', () => {
         expect(current).toHaveLength(1)
         expect(current[0]).toBe(diagram.querySelector('.location.' + target))
       }
-      expectCurrent(DiagramLocation.Device)
-      expect(
-        view.getByRole('heading', { name: locale.first_run.extension_title }),
-      ).toBeTruthy()
-      await fireEvent.click(view.getByTestId('setup-extension-continue'))
       expectCurrent(DiagramLocation.Cloud)
       expect(
-        view.getByText(locale.first_run.guide.discover_benefit),
+        view.getByRole('heading', { name: locale.first_run.storage_title }),
+      ).toBeTruthy()
+      expect(
+        view.getByText(locale.first_run.storage_cloud_description),
       ).toBeTruthy()
       expect(view.queryByRole('textbox')).toBeFalsy()
-      await fireEvent.click(view.getByTestId('setup-open-vault'))
-      expect(view.getByDisplayValue('citadel')).toBeTruthy()
-      expectCurrent(DiagramLocation.Device)
-      await fireEvent.click(view.getByTestId('setup-local-back'))
-      expect(document.activeElement).toBe(view.getByTestId('setup-open-vault'))
-      expectCurrent(DiagramLocation.Cloud)
       await fireEvent.click(view.getByTestId('setup-start-cloud'))
       expect(vault.firstRun).toBe(FirstRunStage.Discover)
       expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
@@ -115,36 +103,6 @@ describe('vault access gate', () => {
       expect(create).not.toHaveBeenCalled()
     },
   )
-
-  test.each([
-    { change: 'Back', expected: 'My Draft' },
-    { change: 'another device key', expected: 'citadel' },
-    { change: 'another session', expected: 'citadel' },
-    { change: 'choosing cloud', expected: 'citadel' },
-  ])('local vault name after $change', async ({ change, expected }) => {
-    const vault = VaultStateTestFixture.create()
-    vault.translations = JSON.stringify(enLocale)
-    vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-    vault.firstRun = FirstRunStage.Storage
-    vault.firstRunExtension = FirstRunExtensionStage.Passed
-    vault.isInitializing = false
-    const view = gate(vault, true)
-    const local = () => fireEvent.click(view.getByTestId('setup-open-vault'))
-    await local()
-    await fireEvent.input(view.getByRole('textbox'), {
-      target: { value: 'My Draft' },
-    })
-    await fireEvent.click(view.getByTestId('setup-local-back'))
-    if (change === 'another device key') vault.deviceId = 'different-device'
-    if (change === 'another session') vault.sessionEpoch += 1
-    if (change === 'choosing cloud') {
-      await fireEvent.click(view.getByTestId('setup-start-cloud'))
-      vault.firstRun = FirstRunStage.Storage
-    }
-    await tick()
-    await local()
-    expect(view.getByDisplayValue(expected)).toBeTruthy()
-  })
 
   test.each(['session', 'workspace', 'route', 'lock'] as const)(
     'drops protected welcome after a %s change',
@@ -169,19 +127,16 @@ describe('vault access gate', () => {
     },
   )
 
-  test('keeps the first vault form while an unlocked manager is still saving it', () => {
+  test('keeps the storage choice while an unlocked manager is still saving the local vault', () => {
     const vault = VaultStateTestFixture.create()
-    vault.firstRun = FirstRunStage.Vault
+    vault.firstRun = FirstRunStage.LocalVault
     vault.isAuthenticated = true
     vault.isVerifying = true
     const view = gate(vault, true)
 
-    expect(view.queryByTestId('first-run-vault-step')).toBeTruthy()
-    expect(
-      view
-        .getByTestId('login-create-device-vault-btn')
-        .hasAttribute('disabled'),
-    ).toBe(true)
+    expect(view.queryByTestId('first-run-storage-step')).toBeTruthy()
+    for (const id of ['setup-start-cloud', 'setup-open-vault'])
+      expect(view.getByTestId(id).hasAttribute('disabled')).toBe(true)
   })
 
   test.each([enLocale, ruLocale])(
@@ -407,34 +362,6 @@ describe('vault access gate', () => {
     ).toContain(vault.errorMsg)
   })
 
-  test.each([enLocale, ruLocale])(
-    'labels the suggested vault name and requires a nonblank name',
-    async (locale) => {
-      const vault = VaultStateTestFixture.create()
-      vault.translations = JSON.stringify(locale)
-      vault.isInitializing = false
-      vault.firstRun = FirstRunStage.Vault
-      const view = gate(vault, true)
-
-      const step = within(
-        view.getByRole('region', { name: locale.first_run.guide.name_vault }),
-      )
-      const field = step.getByRole('textbox', {
-        name: locale.login.vault_name_label,
-      })
-      const submit = step.getByRole('button', {
-        name: locale.first_run.vault_create,
-      })
-      expect(step.getByDisplayValue('citadel')).toBe(field)
-      expect(field.getAttribute('placeholder')).toContain('citadel')
-      await fireEvent.input(field, { target: { value: '  ' } })
-      expect(submit.matches(':disabled')).toBe(true)
-      await fireEvent.input(field, { target: { value: 'Family' } })
-      expect(step.getByDisplayValue('Family')).toBe(field)
-      expect(submit.matches(':disabled')).toBe(false)
-    },
-  )
-
   test('shows a startup failure before provider loading makes login available', () => {
     const vault = VaultStateTestFixture.create()
     vault.errorMsg = 'Provider startup failed'
@@ -471,6 +398,15 @@ describe('vault access gate', () => {
     )
     const view = gate(vault, false)
     await fireEvent.click(view.getByTestId('keyring-more-options'))
+    expect(view.queryByTestId('delete-local-vault-confirm')).toBeFalsy()
+    await fireEvent.click(
+      view.getByRole('button', { name: enLocale.settings.delete_local_button }),
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByTestId('delete-local-vault-cancel'),
+      ),
+    )
     expect(erase).not.toHaveBeenCalled()
     await fireEvent.click(
       view.getByRole('button', {

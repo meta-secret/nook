@@ -1,4 +1,3 @@
-import { configured_vault_application_supports_extension } from "$app-wasm";
 import type { VaultState } from "$lib/vault.svelte";
 import { I18N_KEYS } from "../../../generated/i18n-keys";
 import {
@@ -68,19 +67,4 @@ export class ExtensionSetupOfferModel {
 export async function showExtensionSidePanel(vault: VaultState): Promise<void> {
   if (await extensionSetupBrowser.openExtensionSidePanel()) return;
   vault.errorMsg = vault.t(I18N_KEYS.ExtensionSetupVaultPanelFailed);
-}
-
-/** The extension in this browser for a component that offers it before any
- * vault is open: read at once, then followed while the component is mounted. */
-export function followBrowserExtension(
-  vault: VaultState,
-): ExtensionSetupOfferModel {
-  const source: ExtensionSetupOfferSource = {
-    vault,
-    supported: configured_vault_application_supports_extension(),
-  };
-  const model = new ExtensionSetupOfferModel(source);
-  model.refresh();
-  $effect(() => model.follow());
-  return model;
 }
