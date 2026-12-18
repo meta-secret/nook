@@ -302,9 +302,12 @@ test.describe('persistent workspace routing', () => {
       expect(cloud).toBe(others)
     }
     await page.setViewportSize({ width: 1280, height: 844 })
-    // The menu clears this browser in one click; only its offer is checked.
+    // Opening the menu must never offer a one-click destructive action.
     await lockedMenu.click()
-    await expect(locked.getByTestId('delete-local-vault-confirm')).toBeVisible()
+    await expect(locked.getByTestId('delete-local-vault-button')).toBeVisible()
+    await expect(locked.getByTestId('delete-local-vault-confirm')).toHaveCount(
+      0,
+    )
     await lockedMenu.click()
     await unlock.hover()
     const hoverFill = await unlock.evaluate(

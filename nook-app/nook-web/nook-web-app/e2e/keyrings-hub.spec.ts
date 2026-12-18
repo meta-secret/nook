@@ -91,6 +91,17 @@ test.describe('keyrings hub', () => {
     const vaults = await listVaultEntriesInDatabase(page, database)
     expect(vaults.length).toBeGreaterThan(0)
     await page.getByTestId('keyring-switcher').click()
+    const cleanup = page.getByTestId('delete-local-vault-button')
+    await expect(page.getByTestId('delete-local-vault-confirm')).toHaveCount(0)
+    await cleanup.click()
+    const cancel = page.getByTestId('delete-local-vault-cancel')
+    await expect(cancel).toBeFocused()
+    await cancel.press('Enter')
+    await expect(cleanup).toBeFocused()
+    await cleanup.click()
+    await expect(
+      page.getByTestId('delete-local-vault-confirmation'),
+    ).toBeVisible()
     expect(await listVaultEntriesInDatabase(page, database)).toEqual(vaults)
     await Promise.all([
       page.waitForURL((url) => url.pathname === '/setup'),
