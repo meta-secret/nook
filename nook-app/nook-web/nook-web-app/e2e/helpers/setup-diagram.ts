@@ -257,15 +257,16 @@ export async function checkFlushDiagram(
   const layout = await diagram.evaluate((frame) => {
     const locations = frame.querySelector('.locations')
     if (!locations) throw new Error('Missing diagram locations')
-    const edges = (element: Element | undefined) => {
-      if (!element) throw new Error('Missing diagram part')
+    const edges = (element: Element) => {
       const { left, right } = element.getBoundingClientRect()
       return { left, right }
     }
     const place = (side: string) => {
       const location = locations.querySelector('.location.' + side)
       const caption = location?.querySelector('.location-label')
-      if (!location || !caption) throw new Error('Missing diagram ' + side)
+      const art = location?.querySelector('.symbol > :first-child')
+      if (!location || !caption || !art)
+        throw new Error('Missing diagram ' + side)
       const range = document.createRange()
       range.selectNodeContents(caption)
       const lines = new Set(
@@ -273,9 +274,7 @@ export async function checkFlushDiagram(
       )
       return {
         block: edges(location),
-        art: edges(
-          location.querySelector('.symbol > :first-child') ?? undefined,
-        ),
+        art: edges(art),
         caption: edges(caption),
         lines: lines.size,
       }
@@ -370,8 +369,8 @@ export async function checkDiagramCaptions(
         }
       }
       return (
-        start !== undefined &&
-        end !== undefined &&
+        typeof start === 'number' &&
+        typeof end === 'number' &&
         text.left >= Math.max(0, start) &&
         text.right <= Math.min(window.innerWidth, end)
       )
