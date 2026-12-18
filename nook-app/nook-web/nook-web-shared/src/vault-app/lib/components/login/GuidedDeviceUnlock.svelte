@@ -9,6 +9,8 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import DeviceLocations from './DeviceLocations.svelte'
+  import WelcomePrinciples from './WelcomePrinciples.svelte'
+  import { PrincipleAccess } from './welcome-principles'
   import './device-setup-layout.css'
 
   const header = WelcomeHeader.current()
@@ -34,6 +36,20 @@
   let pending = $state(false)
   let attempted = $state(false)
   const busy = $derived(isVerifying || pending)
+  // The first principle names the unlock method only once it is known.
+  const access = $derived.by(() => {
+    switch (vault.deviceProtectionStatus) {
+      case DeviceProtectionStatus.Passkey:
+        return PrincipleAccess.Passkey
+      case DeviceProtectionStatus.WordPin:
+        return PrincipleAccess.WordPin
+      case DeviceProtectionStatus.Loading:
+      case DeviceProtectionStatus.Missing:
+      case DeviceProtectionStatus.Unlocked:
+      case DeviceProtectionStatus.Error:
+        return PrincipleAccess.Undetermined
+    }
+  })
 
   // Keyboard and screen-reader users land on the action, but pointer and
   // touch users should not see a keyboard ring before they interact.
@@ -83,6 +99,9 @@
   {#if !header?.compact}
     <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
   {/if}
+  <h1 id="setup-locked-heading" class="welcome-title">
+    {vault.t(I18N_KEYS.FirstRunTitle)}
+  </h1>
   <figure
     data-testid="setup-unlock-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
@@ -90,9 +109,7 @@
     <DeviceLocations {vault} welcome staticDevices />
     <div class="setup-divider" aria-hidden="true"></div>
   </figure>
-  <h1 id="setup-locked-heading">
-    {vault.t(I18N_KEYS.FirstRunUnlockDevice)}
-  </h1>
+  <WelcomePrinciples {vault} {access} />
   <div class="controls">
     {#if vault.sessionExpiredByIdle}
       <p role="status" data-testid="login-session-expired">
@@ -148,9 +165,15 @@
     margin-inline: auto;
     padding-bottom: 1.5rem;
   }
-  /* Diagram, divider and heading read as one block like the welcome page. */
+  /* The welcome page's title, diagram and principles explain what unlocking
+     opens; the principles add their own gap under the divider. */
+  h1 {
+    margin-block: 1.5rem 0.25rem;
+    color: var(--setup-ink);
+    text-align: center;
+  }
   figure {
-    margin-bottom: 1.5rem;
+    margin-bottom: 0.75rem;
     --setup-signal: var(--setup-dim);
     --column: 1;
   }
@@ -168,12 +191,6 @@
   figure :global(.connector) {
     opacity: 0.45;
   }
-  h1 {
-    color: var(--setup-ink);
-    font-size: clamp(1.6rem, 4vw, 2.25rem);
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-  }
   p {
     font-size: 0.9375rem;
     color: var(--setup-quiet);
@@ -187,13 +204,8 @@
       min-block-size: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom));
       --dot-pitch: clamp(2.6px, 1vw - 0.6px, 3.8px);
     }
-    h1 {
-      font-size: clamp(1.875rem, 8.5vw, 2.375rem);
-      font-weight: 700;
-      line-height: 1.1;
-    }
   }
-  /* The action docks in the thumb zone below the heading. */
+  /* The action docks in the thumb zone below the principles. */
   .controls {
     margin-top: auto;
     padding-top: 1.25rem;

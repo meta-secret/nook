@@ -56,6 +56,35 @@
     transparent
   );
 }
+/* Under a diagram that spans the content column, the rule spans it too.
+   A short centred rule would point at the page centre, which the cloud
+   leaves whenever the two device blocks differ in width. */
+.device-setup-layout .locations.flush + .setup-divider {
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--setup-dim) 20%,
+    var(--setup-dim) 80%,
+    transparent
+  );
+}
+/* The welcome title's type, which the unlock screen repeats. */
+.device-setup-layout .welcome-title {
+  font-size: clamp(1.6rem, 4.1vw, 2.7rem);
+  font-weight: 440;
+  letter-spacing: -0.052em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+@media (width < 40rem) {
+  .device-setup-layout .welcome-title {
+    font-size: clamp(1.875rem, 8.5vw, 2.375rem);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+}
 .device-setup-layout.receiving {
   --receiver-device: max(var(--marker), var(--device-width));
   --receiver-cloud: max(var(--marker), calc(17 * var(--dot-pitch)));

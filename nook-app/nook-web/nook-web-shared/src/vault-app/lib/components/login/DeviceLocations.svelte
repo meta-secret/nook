@@ -10,6 +10,7 @@
   import { PictogramKind } from './pictogram-kind'
   import CloudIllustration from './CloudIllustration.svelte'
   import SyncLock from './SyncLock.svelte'
+  import { SyncLeg } from './sync-leg'
   import LocationDetails from './LocationDetails.svelte'
   import { SetupDiagramTarget, SetupDetail, type LocationTopic } from './setup-detail'
   import { SetupCloudBrand } from './setup-cloud-service'
@@ -160,13 +161,17 @@
   class:welcome-locations={welcome}
   class:targeted={Boolean(target)}
   class:compact
+  class:flush={staticDevices && !compact}
+  class:cloud-switch={interactive}
   class:offline={interactive && offline}
   class:expanded
 >
-  {#snippet connector()}
+  {#snippet connector(leg: SyncLeg)}
     <span class="connector" aria-hidden="true">
       {#if compact}
         <ArrowRightLeft size={24} strokeWidth={2} />
+      {:else if welcome && interactive && !offline}
+        <SyncLock {leg} />
       {/if}
     </span>
   {/snippet}
@@ -177,7 +182,7 @@
       device,
     )}
   </div>
-  {@render connector()}
+  {@render connector(SyncLeg.ToCloud)}
   {#if interactive}
     <div class="location cloud" {...target === SetupDiagramTarget.Cloud ? { 'aria-current': 'step' } : {}}>
       <Button
@@ -210,7 +215,7 @@
       <span class="symbol"><VaultPictogram kind={PictogramKind.Cloud} /></span>
     </div>
   {/if}
-  {@render connector()}
+  {@render connector(SyncLeg.FromCloud)}
   <div class="location destination" {...target === SetupDiagramTarget.Others ? { 'aria-current': 'step' } : {}}>
     {@render location(
       SetupDetail.Others,
@@ -218,9 +223,6 @@
       others,
     )}
   </div>
-  {#if welcome && interactive && !offline}
-    <SyncLock />
-  {/if}
 </div>
 
 {#if interactive && !staticDevices}
@@ -328,7 +330,8 @@
       display: block;
     }
   }
-  .locations:not(.compact) {
+  /* The switch draws a wider cloud with its brand marks. */
+  .locations.cloud-switch {
     --cloud-size: calc(24 * var(--dot-pitch));
   }
   .offline .destination .symbol {
@@ -462,6 +465,7 @@
     display: flex;
   }
   .connector {
+    position: relative;
     pointer-events: none;
     grid-row: 1;
     align-self: center;
@@ -476,6 +480,62 @@
   }
   .connector:nth-child(4) {
     grid-column: 4;
+  }
+  /* A static diagram spans its content column edge to edge with the cloud
+     on the panel's centreline. Each device sits centred over its caption
+     between two auto tracks, so its block meets the column edge whichever
+     of art or caption is wider. The cloud spans the row and centres itself;
+     each link runs from its device's art to the cloud, so the links differ
+     when the device blocks do. */
+  .locations.flush {
+    --caption-room: 6rem;
+    --link-room: calc(
+      var(--cloud-size) + 4 * var(--connector-inset) + 2 * var(--link-min)
+    );
+    grid-template-columns:
+      auto calc(11 * var(--dot-pitch)) auto minmax(0, 1fr)
+      auto var(--destination-width) auto;
+  }
+  /* Captions keep whole words: a device block never shrinks below its
+     longest word, and it wraps before crowding the cloud's caption or
+     shortening its link below the minimum. */
+  .flush .source,
+  .flush .destination {
+    min-width: auto;
+    justify-self: stretch;
+    grid-template-columns: auto;
+  }
+  .flush .source {
+    grid-column: 1 / 4;
+    max-width: min(
+      100cqw - var(--link-room) - 11 * var(--dot-pitch),
+      50cqw - var(--caption-room) / 2
+    );
+  }
+  .flush .destination {
+    grid-column: 5 / 8;
+    max-width: min(
+      100cqw - var(--link-room) - var(--destination-width),
+      50cqw - var(--caption-room) / 2
+    );
+  }
+  .flush .cloud {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .flush .cloud > .location-label,
+  .flush .cloud > :global(.location-trigger) {
+    max-width: var(--caption-room);
+  }
+  .flush .connector:nth-child(2) {
+    grid-column: 3 / -1;
+    margin-inline: var(--connector-inset)
+      calc(50cqw + var(--cloud-size) / 2 + var(--connector-inset));
+  }
+  .flush .connector:nth-child(4) {
+    grid-column: 1 / 6;
+    margin-inline: calc(50cqw + var(--cloud-size) / 2 + var(--connector-inset))
+      var(--connector-inset);
   }
   .compact .connector::before,
   .compact .connector::after {
@@ -510,9 +570,11 @@
       --connector-inset: clamp(3px, 2.5vw - 5px, 6px);
       --link-min: 1.25rem;
     }
+    /* One step under the body size leaves room for longer captions, such
+       as Russian, on one line beside each other. */
     .welcome-locations .location-label {
       padding-inline-end: 0;
-      font-size: clamp(0.8125rem, 3.6vw, 0.9375rem);
+      font-size: clamp(0.8125rem, 3.6vw - 1px, 0.9375rem);
     }
     .welcome-locations .location-label > :global(svg),
     .welcome-locations .location-label > .toggle {
