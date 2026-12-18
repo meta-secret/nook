@@ -105,7 +105,7 @@ async function expectWorkspaceDevices(
   const toggle = page.getByTestId('keyring-protection-toggle')
   await expect(toggle).toBeEnabled({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
   await expect(toggle).toContainText(expected.checklist)
-  // Returning from an explicitly selected vault can leave its panel active.
+  // The card keeps the checklist as one closed row until it is opened.
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
     await toggle.click()
   }

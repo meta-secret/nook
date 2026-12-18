@@ -261,6 +261,7 @@ describe('cloud setup with two local vaults', () => {
     const { vault, view } = setupWorkspace()
     const original = vault.activeVault
     expect(view.queryByTestId('setup-workspace')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('keyring-protection-toggle'))
     await fireEvent.click(view.getByTestId('keyring-protection-action'))
     expect(window.location.search).toBe('?step=cloud&from=keyring')
     expect(view.getByTestId('setup-cloud-overview')).toBeTruthy()
@@ -271,16 +272,23 @@ describe('cloud setup with two local vaults', () => {
     )
     flushSync()
     expect(view.queryByTestId('setup-workspace')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('keyring-protection-toggle'))
     await fireEvent.click(view.getByTestId('keyring-protection-action'))
     await fireEvent.click(view.getByTestId('setup-back-to-ready'))
     expect(window.location.pathname).toBe('/identities')
     expect(window.location.search).toBe('')
-    expect(view.getByTestId('keyring-protection')).toBeTruthy()
+    // The hub comes back with its checklist as the card's closed row.
+    expect(
+      view
+        .getByTestId('keyring-protection-toggle')
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
     expect(vault.activeVault).toEqual(original)
   })
 
   test('keeping a synced provider retains the device step only until leaving setup', async () => {
     const { vault, view } = setupWorkspace()
+    await fireEvent.click(view.getByTestId('keyring-protection-toggle'))
     await fireEvent.click(view.getByTestId('keyring-protection-action'))
     const provider = ProviderRowFixture.s3(
       ProviderRowFixture.unscoped('bucket'),
@@ -334,6 +342,8 @@ async function protectionPicker({
       NookBrowserExtensionMembership.NotJoined,
     ),
   })
+  // The checklist opens only from its row on the card.
+  await fireEvent.click(view.getByTestId('keyring-protection-toggle'))
   return { view, open, onManageSection, vault: props.vault }
 }
 

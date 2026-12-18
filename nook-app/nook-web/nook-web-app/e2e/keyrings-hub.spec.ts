@@ -117,7 +117,8 @@ test.describe('keyrings hub', () => {
       0,
     )
 
-    // Unlock shows unfinished setup without opening a vault.
+    // Unlock shows unfinished setup as one closed row, without opening a
+    // vault; the row opens the checklist.
     await current.getByTestId('keyring-unlock').click()
     await expect(current).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -125,8 +126,11 @@ test.describe('keyrings hub', () => {
     await expect(page.getByTestId('login-gate')).toBeVisible()
     const setup = current.getByTestId('keyring-protection-toggle')
     await expect(setup).toContainText('0 of 3 done')
-    await expect(setup).toHaveAttribute('aria-expanded', 'true')
+    await expect(setup).toHaveAttribute('aria-expanded', 'false')
     const panel = current.getByTestId('keyring-protection')
+    await expect(panel).toHaveCount(0)
+    await setup.click()
+    await expect(setup).toHaveAttribute('aria-expanded', 'true')
     await expect(panel.getByTestId('keyring-protection-risk')).toHaveText(
       enLocale.identity_protection.risk_local,
     )
@@ -151,7 +155,9 @@ test.describe('keyrings hub', () => {
     await expect(current).toHaveAttribute('data-status', 'unlocked', {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await expect(setup).toHaveAttribute('aria-expanded', 'true')
+    await expect(setup).toHaveAttribute('aria-expanded', 'false')
+    await setup.click()
+    await expect(panel).toBeVisible()
     await current.getByTestId('keyring-overview-toggle').click()
     await expect(panel).toHaveCount(0)
     await expect(page.getByTestId('keyring-overview')).toBeVisible({
@@ -169,12 +175,13 @@ test.describe('keyrings hub', () => {
     const card = page.getByTestId('keyring-card')
     await expect(card).toHaveAttribute('data-status', 'locked')
     await card.getByTestId('keyring-unlock').click()
+    await card.getByTestId('keyring-protection-toggle').click()
     await card.getByTestId('keyring-protection-action').click()
     await expect(page.getByTestId('setup-cloud-overview')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
     await page.getByTestId('setup-back-to-ready').click()
-    await expect(card.getByTestId('keyring-protection')).toBeVisible()
+    await expect(card.getByTestId('keyring-protection-toggle')).toBeVisible()
     expect(await openStoreId(page)).toBe(savedId)
   })
 
@@ -187,13 +194,12 @@ test.describe('keyrings hub', () => {
     const card = page.getByTestId('keyring-card')
     await expect(card).toHaveAttribute('data-status', 'locked')
     await card.getByTestId('keyring-unlock').click()
-    await expect(card.getByTestId('keyring-protection-toggle')).toHaveAttribute(
-      'aria-expanded',
-      'true',
-      {
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-      },
-    )
+    const setup = card.getByTestId('keyring-protection-toggle')
+    await expect(setup).toHaveAttribute('aria-expanded', 'false', {
+      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+    })
+    await setup.click()
+    await expect(setup).toHaveAttribute('aria-expanded', 'true')
     await card.getByTestId('keyring-protection-import').click()
     await expect(page.getByTestId('vault-import-export-section')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -202,7 +208,7 @@ test.describe('keyrings hub', () => {
     await expect(page).toHaveURL(/\/vault\/import\?from=keyring$/)
     await page.getByTestId('page-bar-back').click()
     await expect(page).toHaveURL(/\/identities$/)
-    await expect(card.getByTestId('keyring-protection')).toBeVisible()
+    await expect(setup).toBeVisible()
   })
 
   test('switches between same-name keyrings using their fingerprints and separate keys', async ({

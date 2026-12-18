@@ -289,6 +289,7 @@ test('cloud setup unlocks the current keyring’s only local vault even when ano
   await tick()
   const previous = window.location.href
   try {
+    await fireEvent.click(view.getByTestId('keyring-protection-toggle'))
     await fireEvent.click(view.getByTestId('keyring-protection-action'))
     await waitFor(() => expect(onUnlockOnCard).toHaveBeenCalledOnce())
     expect(select).toHaveBeenCalledExactlyOnceWith('mine')
@@ -316,7 +317,7 @@ test('a receiver sees its granted vault before the first local download', () => 
   expect(view.getByTestId('keyring-vault-row')).toBeTruthy()
 })
 
-test('an open management checklist survives unlock and the signed vault list arriving', async () => {
+test('an opened management checklist survives the signed vault list arriving', async () => {
   const { view, vault } = renderReturningDevice([])
   const signed = vault.keyringControl.view
   vault.deviceProtectionStatus = DeviceProtectionStatus.Passkey
@@ -327,9 +328,11 @@ test('an open management checklist survives unlock and the signed vault list arr
 
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
   await tick()
-  expect(
-    view.getByTestId('keyring-protection-toggle').getAttribute('aria-expanded'),
-  ).toBe('true')
+  const toggle = view.getByTestId('keyring-protection-toggle')
+  // Unlocking keeps the checklist as the card's closed row.
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
   const action = view.getByTestId('keyring-protection-action')
   vault.keyringControl.view = signed
   await tick()

@@ -337,7 +337,7 @@ export type ExpectedJourney = {
   readonly lead: string
 }
 
-/** Open the guide unless it already expanded after unlock. */
+/** Open the guide from its row: the card keeps it closed until asked. */
 async function openJourney(
   page: Page,
   expected: Pick<ExpectedJourney, 'keyringName' | 'progress'>,
@@ -346,7 +346,6 @@ async function openJourney(
   const card = page.getByRole('article', { name: expected.keyringName })
   const toggle = card.getByTestId('keyring-protection-toggle')
   await expect(toggle).toContainText(expected.progress, { timeout: 90_000 })
-  // An explicitly selected vault takes precedence over automatic setup.
   if ((await toggle.getAttribute('aria-expanded')) === 'false') {
     await toggle.click()
   }

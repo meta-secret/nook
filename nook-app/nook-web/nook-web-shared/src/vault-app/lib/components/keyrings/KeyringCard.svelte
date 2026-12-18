@@ -8,7 +8,11 @@ panel sits inside the card, which then spans the full row.
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
   import type { Snippet } from 'svelte'
-  import { CardPanel, type KeyringCardPanel } from './keyring-card-panel'
+  import {
+    CardPanel,
+    ProtectionGuide,
+    type KeyringCardPanel,
+  } from './keyring-card-panel'
   import type { ProtectionSelection } from './protection-step'
   import KeyringProtectionToggle from './KeyringProtectionToggle.svelte'
   import KeyringProtectionGuide from './KeyringProtectionGuide.svelte'
@@ -146,12 +150,16 @@ panel sits inside the card, which then spans the full row.
     if (vault.workspaceSection === WorkspaceSection.Setup)
       vault.firstRun = FirstRunStage.Discover
   }
-  let guideDismissed = $state(false)
+  /** The checklist opens only from its row. It never takes the place beside
+   * the card by itself, so a landing leads with the vault, not with offers
+   * setup has just made. */
+  let guide = $state<ProtectionGuide>(ProtectionGuide.Closed)
   const toggleId = $props.id()
-  // A dismissal belongs to this unlock. The hub keys each card by keyring.
+  // An opened checklist belongs to this unlock. The hub keys each card by
+  // keyring.
   $effect(() => {
     if (!live || !card.current) {
-      guideDismissed = false
+      guide = ProtectionGuide.Closed
     }
   })
   /** The checklist row shows while the unlocked keyring has a step left,
@@ -169,14 +177,14 @@ panel sits inside the card, which then spans the full row.
   )
 
   function closeGuide(): void {
-    guideDismissed = true
+    guide = ProtectionGuide.Closed
     void focusAfterRender(toggleId)
   }
 
   /** One panel beside the card at a time: opening one closes the rest,
    * including what the page opened there (New vault, an import). */
   function closeOthers(): void {
-    guideDismissed = live
+    guide = ProtectionGuide.Closed
     vault.vaultPanelStoreId = ''
     if (overviewOpen) onManageSection?.(WorkspaceSection.Keyrings)
     onClosePanels()
@@ -191,7 +199,7 @@ panel sits inside the card, which then spans the full row.
   function toggleProtection(): void {
     const wasOpen = protectionOpen
     closeOthers()
-    guideDismissed = wasOpen
+    guide = wasOpen ? ProtectionGuide.Closed : ProtectionGuide.Open
   }
 
   const setupTargets = $derived.by(() => {
@@ -260,7 +268,7 @@ panel sits inside the card, which then spans the full row.
         row.state !== KeyringVaultRowState.Unavailable,
     ),
   )
-  // Page panels take priority over automatic guidance. Keep a selected vault
+  // Page panels take priority over the opened checklist. Keep a selected vault
   // in vault state across unlock, even when a page temporarily covers it.
   const panel = $derived<KeyringCardPanel>(
     (versionsPanel && { kind: CardPanel.Versions, content: versionsPanel }) ||
@@ -269,7 +277,7 @@ panel sits inside the card, which then spans the full row.
     (overviewPanel && { kind: CardPanel.Overview, content: overviewPanel }) ||
     (requestPanel && { kind: CardPanel.Request, content: requestPanel }) ||
     (overviewOpen && { kind: CardPanel.None }) ||
-    (protection && !guideDismissed && {
+    (protection && guide === ProtectionGuide.Open && {
       kind: CardPanel.Protection,
       health: protection,
     }) ||

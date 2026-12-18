@@ -393,33 +393,80 @@ describe('setup guide on the active keyring', () => {
     }
   }
 
-  test('dismissal lasts through a health refresh until the next unlock', async () => {
+  /** The checklist never opens by itself: only its row on the card does. */
+  async function openGuide(view: {
+    readonly getByTestId: (testId: string) => HTMLElement
+  }): Promise<HTMLElement> {
+    const toggle = view.getByTestId('keyring-protection-toggle')
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    return toggle
+  }
+
+  test('the checklist stays one closed row until the person opens it', async () => {
     const props = guide()
     const view = render(KeyringCard, props)
     const toggle = view.getByTestId('keyring-protection-toggle')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
+    expect(view.getByTestId('keyring-card').dataset.spread).toBe('false')
+
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getAllByTestId('keyring-card-protection')).toHaveLength(1)
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
+  })
+
+  test('landing on a new vault leads with its panel and keeps the checklist one closed row', () => {
+    const base = guide()
+    const props: Props = {
+      ...base,
+      card: {
+        ...base.card,
+        vaults: [
+          {
+            storeId: 'store-qwe',
+            label: 'qwe',
+            state: KeyringVaultRowState.Open,
+          },
+        ],
+      },
+    }
+    props.vault.vaultPanelStoreId = 'store-qwe'
+    const view = render(KeyringCard, props)
+    expect(view.getByTestId('keyring-card-vault')).toBeTruthy()
+    expect(view.getByTestId('vault-panel-open')).toBeTruthy()
+    expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
+    const toggles = view.getAllByTestId('keyring-protection-toggle')
+    expect(toggles).toHaveLength(1)
+    expect(toggles[0]?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  test('an opened checklist lasts through a health refresh and closes on the next unlock', async () => {
+    const props = guide()
+    const view = render(KeyringCard, props)
+    const toggle = await openGuide(view)
+    const refreshed: Props = { ...guide(), vault: props.vault }
+    await view.rerender(refreshed)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     await fireEvent.click(view.getByTestId('keyring-protection-close'))
     await tick()
     expect(document.activeElement).toBe(toggle)
-    const refreshed: Props = { ...guide(), vault: props.vault }
-    await view.rerender(refreshed)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    await openGuide(view)
     const locked: Props = { ...props, card: card(KeyringCardStatus.Locked) }
     await view.rerender(locked)
     expect(view.queryByTestId('keyring-protection-toggle')).toBeFalsy()
     await view.rerender(props)
-    expect(view.getByTestId('keyring-card-protection')).toBeTruthy()
-  })
-
-  test('viewing vault details while locked does not dismiss the next unlock guide', async () => {
-    const props = guide()
-    const locked: Props = { ...props, card: card(KeyringCardStatus.Locked) }
-    const view = render(KeyringCard, locked)
-    await fireEvent.click(view.getByTestId('keyring-vault-row'))
-    await fireEvent.click(view.getByTestId('vault-panel-close'))
-    expect(view.getByTestId('keyring-card-locked')).toBeTruthy()
-    await view.rerender(props)
-    expect(view.getByTestId('keyring-card-protection')).toBeTruthy()
+    expect(
+      view
+        .getByTestId('keyring-protection-toggle')
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
   })
 
   test('a complete keyring has no guide or toggle', () => {
@@ -495,9 +542,12 @@ describe('setup guide on the active keyring', () => {
 
   test('a vault panel takes priority, while another keyring’s stale selection does not', async () => {
     const props = guide()
-    props.vault.vaultPanelStoreId = 'store-qwe'
     const view = render(KeyringCard, props)
+    await openGuide(view)
+    props.vault.vaultPanelStoreId = 'store-qwe'
+    await tick()
     expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
+    expect(view.getByTestId('keyring-card-vault')).toBeTruthy()
     props.vault.vaultPanelStoreId = 'store-other'
     await tick()
     expect(view.getByTestId('keyring-card-protection')).toBeTruthy()
@@ -520,7 +570,7 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(KeyringCard, props)
-    const toggle = view.getByTestId('keyring-protection-toggle')
+    const toggle = await openGuide(view)
     const importAction = view.getByTestId('keyring-protection-import')
     await fireEvent.click(importAction)
     await tick()
@@ -555,7 +605,7 @@ describe('setup guide on the active keyring', () => {
     const props = guide()
     const view = render(KeyringCard, props)
     const cardView = view.getByTestId('keyring-card')
-    const toggle = view.getByTestId('keyring-protection-toggle')
+    const toggle = await openGuide(view)
     expect(cardView.dataset.spread).toBe('true')
     const opening: Partial<ComponentProps<typeof KeyringCard>> = {
       overviewOpen: true,
@@ -576,6 +626,7 @@ describe('setup guide on the active keyring', () => {
   test('a checklist action that stays on the dashboard keeps the guide visible', async () => {
     const props = guide()
     const view = render(KeyringCard, props)
+    await openGuide(view)
     await fireEvent.click(view.getByTestId('keyring-protection-action'))
     expect(props.onProtect).toHaveBeenCalledOnce()
     expect(view.getByTestId('keyring-card-protection')).toBeTruthy()
@@ -598,6 +649,7 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(KeyringCard, props)
+    await openGuide(view)
     const button = view.getByRole('button', { description: /Work/ })
     await fireEvent.click(button)
     expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
@@ -624,6 +676,7 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(KeyringCard, props)
+    await openGuide(view)
     const button = view.getByTestId('keyring-protection-import')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     await fireEvent.click(button)
@@ -655,6 +708,7 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(KeyringCard, props)
+    await openGuide(view)
     await fireEvent.click(view.getByTestId('keyring-protection-import'))
     expect(props.onManageVault).toHaveBeenCalledExactlyOnceWith({
       keyringId: props.card.keyringId,
@@ -663,7 +717,7 @@ describe('setup guide on the active keyring', () => {
     })
   })
 
-  test('an unlocked keyring offers import into a vault that is only in its cloud', () => {
+  test('an unlocked keyring offers import into a vault that is only in its cloud', async () => {
     const base = guide()
     const props: Props = {
       ...base,
@@ -679,15 +733,18 @@ describe('setup guide on the active keyring', () => {
       },
     }
     const view = render(KeyringCard, props)
+    await openGuide(view)
     expect(view.getByTestId('keyring-protection-import').textContent).toContain(
       'Cloud',
     )
   })
 
-  test('without a local vault there is no import destination', () => {
+  test('without a local vault there is no import destination', async () => {
     const base = guide()
     const props: Props = { ...base, card: { ...base.card, vaults: [] } }
     const view = render(KeyringCard, props)
+    await openGuide(view)
+    expect(view.getByTestId('keyring-card-protection')).toBeTruthy()
     expect(view.queryByTestId('keyring-protection-import')).toBeFalsy()
   })
 })

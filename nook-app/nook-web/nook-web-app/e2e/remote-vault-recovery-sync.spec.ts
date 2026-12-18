@@ -36,6 +36,7 @@ async function connectBackup(page: Page, target: LocalFileSyncE2eTarget) {
   await createFirstRunKey(page)
   await page.getByTestId('setup-open-vault').click()
   await nameFirstVault(page, 'Local recovery')
+  await page.getByTestId('keyring-protection-toggle').click()
   await page.getByTestId('keyring-protection-action').click()
   const guide = page.getByTestId('setup-guide')
   await guide.getByTestId('provider-option-oauth-file').click()
