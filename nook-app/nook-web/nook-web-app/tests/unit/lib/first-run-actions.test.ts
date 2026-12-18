@@ -216,7 +216,7 @@ describe('first-run setup settles the keyring before any vault', () => {
     expect(setup.created).toEqual([])
   })
 
-  test('keeping it on this device names the keyring, creates the default vault and opens the keyrings hub', async () => {
+  test('keeping it on this device names the keyring, creates the default vault and lands on its panel in the keyrings hub', async () => {
     window.history.replaceState({}, '', '/setup')
     const setup = new Setup().at(FirstRunStage.Storage)
     const { vault } = setup
@@ -225,15 +225,19 @@ describe('first-run setup settles the keyring before any vault', () => {
     vi.spyOn(vault, 'createLocalVaultWithDeviceKeys').mockImplementation(
       async (name) => {
         setup.created.push(name)
+        vault.openActiveVault('store_personal')
         vault.isAuthenticated = true
       },
     )
+    expect(vault.vaultPanelStoreId).toBe('')
     await new FirstRunActions(vault).createLocalVault()
     expect(names).toEqual([enLocale.first_run.name_placeholder])
     expect(setup.created).toEqual([enLocale.first_run.guide.personal_vault])
     expect(vault.firstRun).toBe(FirstRunStage.Off)
     expect(window.location.pathname).toBe('/identities')
     expect(vault.workspaceSection).toBe(WorkspaceSection.Keyrings)
+    // The new vault leads the landing; the checklist waits on its card row.
+    expect(vault.vaultPanelStoreId).toBe('store_personal')
   })
 
   test('a cancelled separate passkey leaves the applicant and name available for retry', async () => {

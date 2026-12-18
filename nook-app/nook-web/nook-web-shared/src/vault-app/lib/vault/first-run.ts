@@ -47,7 +47,10 @@ import {
 } from "$lib/vault/keyring-plan-actions";
 import { VaultOAuthActions } from "$lib/vault/oauth";
 import { DeviceProtectionActions } from "$lib/vault/device-protection.svelte";
-import { LoginSetupKind } from "$lib/vault/state/provider.svelte";
+import {
+  ActiveVaultKind,
+  LoginSetupKind,
+} from "$lib/vault/state/provider.svelte";
 import { ReceiverAccessSource } from "$lib/vault/state/session.svelte";
 import type { ProviderKind } from "$lib/auth/providers";
 import { ProviderPersistenceActions } from "$lib/vault/provider-persistence.svelte";
@@ -552,8 +555,9 @@ export class FirstRunActions {
   }
 
   /** Keep it on this device: name a keyring on this browser and create its
-   * first vault at once, with the default vault name. The vault can be
-   * renamed later from its panel. */
+   * first vault at once, with the default vault name. Setup then ends on the
+   * keyrings page with the new vault's panel beside its card, as a cloud
+   * setup does: its actions lead, and the vault can be renamed there. */
   async createLocalVault(): Promise<void> {
     const vault = this.vault;
     switch (vault.firstRun) {
@@ -575,6 +579,9 @@ export class FirstRunActions {
     const label = vault.t(I18N_KEYS.FirstRunGuidePersonalVault);
     if (!(await this.createFreshVault(label))) return;
     this.finishFirstVault(WorkspaceSection.Keyrings);
+    const created = vault.activeVault;
+    if (created.kind === ActiveVaultKind.Open)
+      vault.vaultPanelStoreId = created.storeId;
   }
 
   /** A keyring already kept on this browser without a vault gets its first

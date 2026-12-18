@@ -587,11 +587,17 @@ test.describe('vault architecture modes', () => {
     const storage = page.getByTestId('first-run-storage-step')
     await expect(storage).toBeVisible({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
-    // Keep it on this device creates the vault at once, with no naming step.
+    // Keep it on this device creates the vault at once, with no naming step,
+    // and lands on its panel. The checklist waits as the card's closed row.
     await storage.getByTestId('setup-open-vault').click()
-    await expect(page.getByTestId('keyring-protection')).toBeVisible({
+    await expect(page.getByTestId('vault-panel-open')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
+    await expect(page.getByTestId('keyring-protection-toggle')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    await expect(page.getByTestId('keyring-protection')).toHaveCount(0)
     await expect(page.getByTestId('setup-prepare-invite')).toHaveCount(0)
   })
 

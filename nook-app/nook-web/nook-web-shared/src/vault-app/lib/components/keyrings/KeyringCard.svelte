@@ -318,6 +318,16 @@ panel sits inside the card, which then spans the full row.
     return busy || (row.state === KeyringVaultRowState.Unavailable && !live)
   }
 
+  /** On a phone the vault's panel sits under the card, below the fold:
+   * opening it brings its top under the header, where it has room to grow
+   * as the vault's details arrive. Beside the card it is already in view. */
+  function revealPanel(panel: HTMLElement): void {
+    const box = panel.getBoundingClientRect()
+    if (box.top >= 0 && box.bottom <= window.innerHeight) return
+    const scrollOptions: ScrollIntoViewOptions = { block: 'start' }
+    panel.scrollIntoView?.(scrollOptions)
+  }
+
   /** A vault of the unlocked keyring this browser does not hold opens from
    * its sync provider, with the key the keyring granted this browser, in
    * place: the keyrings page stays, with the open vault's panel beside its
@@ -630,8 +640,9 @@ panel sits inside the card, which then spans the full row.
   {:else if panel.kind === CardPanel.Vault}
     {@const row = panel.row}
     <div
-      class="nk-keyring-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
+      class="nk-keyring-card-panel nk-frame-tab min-w-0 scroll-mt-18 p-5 sm:p-6 lg:px-7"
       data-testid="keyring-card-vault"
+      {@attach revealPanel}
     >
       {#if vaultImport && row.state === KeyringVaultRowState.Open}
         {@render vaultImport()}

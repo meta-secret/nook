@@ -314,10 +314,10 @@ extension), usable once it is open.
     {/if}
   <div class="vault-action-bar">
     {#if open}
+      <!-- The open vault's one lead: going in, where its secrets are added. -->
       <Button
         type="button"
-        variant="outline"
-        class="min-h-12 max-w-full gap-3 px-4 font-mono text-[0.9375rem] font-semibold"
+        class="min-h-11 max-w-full gap-3 px-4 font-mono text-[0.9375rem] font-semibold"
         disabled={busy}
         onclick={onOpen}
         data-testid="vault-panel-open"
@@ -328,7 +328,7 @@ extension), usable once it is open.
           <path d="M10 10v3" stroke-linecap="round" />
         </svg>
         {vault.t(I18N_KEYS.WorkspaceVaultPanelViewSecrets)}
-        <span class="grid size-6 shrink-0 place-items-center rounded-full border border-muted-foreground" aria-hidden="true">
+        <span class="grid size-6 shrink-0 place-items-center rounded-full border border-current" aria-hidden="true">
           <ArrowRight class="size-4" />
         </span>
       </Button>

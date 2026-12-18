@@ -123,6 +123,11 @@ test('backs up the first local vault from its checklist and reopens the same vau
   await nameFirstVault(page, label)
 
   const card = page.getByTestId('keyring-card')
+  // The landing leads with the new vault; the checklist opens from its row.
+  await expect(card.getByTestId('vault-panel-open')).toBeVisible(timeout)
+  const toggle = card.getByTestId('keyring-protection-toggle')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
   const checklist = card.getByTestId('keyring-protection')
   await expect(checklist).toBeVisible(timeout)
   const storeId = await openStoreId(page)
