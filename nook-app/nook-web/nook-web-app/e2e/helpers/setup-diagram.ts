@@ -377,3 +377,58 @@ export async function checkDiagramCaptions(
     expect(fits, caption).toBe(true)
   }
 }
+
+/** The outer drawings differ in width. Their centres mirror each other,
+ * while each connector sits midway between the facing edges of its drawings. */
+export async function checkDesktopSetup(panel: Locator, primary: Locator) {
+  await expect(primary).toHaveCSS('outline-style', 'none')
+  const page = panel.page()
+  const original = page.viewportSize()
+  if (!original) throw new Error('Missing setup viewport')
+  const measure = (part: Locator) =>
+    part.evaluate((element) => {
+      const { left, right } = element.getBoundingClientRect()
+      return { left, right, center: (left + right) / 2 }
+    })
+  const art = (side: string) =>
+    measure(panel.locator('.locations .' + side + ' .symbol > :first-child'))
+  const links = panel.locator('.locations .connector')
+  for (const viewport of [
+    { width: 758, height: 696 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await expect(links).toHaveCount(2)
+    await page.evaluate(async () => {
+      await document.fonts.ready
+    })
+    const [box, title, action, device, cloud, others, first, second] =
+      await Promise.all([
+        measure(panel),
+        measure(panel.getByRole('heading', { level: 1 })),
+        measure(primary),
+        art('source'),
+        art('cloud'),
+        art('destination'),
+        measure(links.first()),
+        measure(links.last()),
+      ])
+    for (const part of [box, title, action, cloud]) {
+      expect(Math.abs(part.center - viewport.width / 2)).toBeLessThanOrEqual(1)
+    }
+    expect(
+      Math.abs((device.center + others.center) / 2 - cloud.center),
+    ).toBeLessThanOrEqual(1)
+    for (const [left, link, right] of [
+      [device, first, cloud],
+      [cloud, second, others],
+    ] as const) {
+      expect(link.left).toBeGreaterThan(left.right)
+      expect(link.right).toBeLessThan(right.left)
+      expect(
+        Math.abs(link.center - (left.right + right.left) / 2),
+      ).toBeLessThanOrEqual(1)
+    }
+  }
+  await page.setViewportSize(original)
+}

@@ -5,7 +5,11 @@ import {
   checkSetupIcon,
   checkSetupFocus,
 } from './helpers/setup-primary'
-import { checkFlushDiagram, DeviceCaptionLines } from './helpers/setup-diagram'
+import {
+  checkDesktopSetup,
+  checkFlushDiagram,
+  DeviceCaptionLines,
+} from './helpers/setup-diagram'
 import {
   authorizeDeviceProtection,
   unlockSetupWorkspace,
@@ -164,6 +168,7 @@ test.describe('persistent workspace routing', () => {
     await expect(lockedTitle).toHaveText(enLocale.first_run.title)
     await expect(lockedTitle.locator('svg')).toHaveCount(0)
     await expect(unlock.locator('svg.lucide-fingerprint-pattern')).toBeVisible()
+    await checkDesktopSetup(locked, unlock)
     const lockedMenu = locked.getByTestId('keyring-more-options')
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })

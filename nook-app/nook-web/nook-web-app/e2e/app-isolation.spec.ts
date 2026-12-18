@@ -9,6 +9,7 @@ import {
 } from './helpers/setup-primary'
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
+  checkDesktopSetup,
   checkDiagramCaptions,
   checkCloudPreview,
   checkFlushDiagram,
@@ -157,6 +158,10 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   await expect(more).toHaveAccessibleName(enLocale.settings.more_options)
   await expect(more).toHaveText('')
   await expect(status).toBeVisible()
+  await checkDesktopSetup(
+    welcome,
+    welcome.getByTestId('device-protection-setup-btn'),
+  )
   for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
