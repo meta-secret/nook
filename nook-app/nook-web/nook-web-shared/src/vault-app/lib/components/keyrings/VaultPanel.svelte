@@ -213,13 +213,10 @@ extension), usable once it is open.
             />
           </span>
         {/if}
-        {#if (keyringOpen || open) && !dormant && snapshot && snapshot.creation.state === 'Verified'}
-          <VaultRegistration {vault} registrations={snapshot.creation.registrations} storeId={row.storeId} />
-        {/if}
-        {#if label !== row.storeId}
-          <span class="truncate font-mono text-[11px] text-muted-foreground">
-            {row.storeId}
-          </span>
+        {#if open && vault.providersLoaded && vault.syncProviderCount === 0}
+          <p class="text-sm text-muted-foreground" data-testid="vault-panel-local">
+            {vault.t(I18N_KEYS.WorkspaceVaultPanelLocalOnly)}
+          </p>
         {/if}
       </div>
     </div>
@@ -344,4 +341,19 @@ extension), usable once it is open.
       {/if}
     </div>
   </div>
+  {#if label !== row.storeId || ((keyringOpen || open) && !dormant && snapshot && snapshot.creation.state === 'Verified')}
+    <details class="min-w-0 border-t border-border text-sm text-muted-foreground" data-testid="vault-panel-details">
+      <summary class="cursor-pointer py-3 font-medium">{vault.t(I18N_KEYS.WorkspaceVaultPanelDetails)}</summary>
+      <div class="grid min-w-0 gap-2">
+        {#if (keyringOpen || open) && !dormant && snapshot && snapshot.creation.state === 'Verified'}
+          <VaultRegistration {vault} registrations={snapshot.creation.registrations} storeId={row.storeId} />
+        {/if}
+        {#if label !== row.storeId}
+          <span class="break-all font-mono text-[11px] text-muted-foreground">
+            {row.storeId}
+          </span>
+        {/if}
+      </div>
+    </details>
+  {/if}
 </div>

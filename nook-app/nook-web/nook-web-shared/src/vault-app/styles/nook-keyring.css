@@ -789,8 +789,9 @@
       flex-direction: column;
       align-items: stretch;
     }
-    .vault-action-bar > button {
-      align-self: start;
+    .vault-action-bar > button,
+    .vault-action-bar > .vault-actions > .vault-action {
+      width: 100%;
     }
     .vault-action-bar > .vault-actions {
       justify-content: start;

@@ -318,10 +318,16 @@ panel sits inside the card, which then spans the full row.
     return busy || (row.state === KeyringVaultRowState.Unavailable && !live)
   }
 
-  /** On a phone the vault's panel sits under the card, below the fold:
-   * opening it brings its top under the header, where it has room to grow
-   * as the vault's details arrive. Beside the card it is already in view. */
+  const rowPrefix = toggleId + '-vault-'
+
+  function closeVault(storeId: string): void {
+    vault.vaultPanelStoreId = ''
+    void focusAfterRender(rowPrefix + storeId)
+  }
+
   function revealPanel(panel: HTMLElement): void {
+    const options: FocusOptions = { preventScroll: true }
+    panel.focus(options)
     const box = panel.getBoundingClientRect()
     if (box.top >= 0 && box.bottom <= window.innerHeight) return
     const scrollOptions: ScrollIntoViewOptions = { block: 'start' }
@@ -389,6 +395,68 @@ panel sits inside the card, which then spans the full row.
   data-status={card.status}
   data-unlocking={unlockPanel ? 'true' : 'false'}
 >
+  {#if panel.kind === CardPanel.Vault}
+    {@const row = panel.row}
+    {#key row.storeId}
+      <div
+        class="nk-keyring-card-panel nk-frame-tab min-w-0 scroll-mt-18 p-5 sm:p-6 lg:px-7"
+        tabindex="-1"
+        role="group"
+        aria-label={row.label || vault.t(I18N_KEYS.WorkspaceVaultFallback)}
+        data-testid="keyring-card-vault"
+        {@attach revealPanel}
+      >
+        {#if vaultImport && row.state === KeyringVaultRowState.Open}
+          {@render vaultImport()}
+        {:else}
+          <VaultPanel
+            {vault}
+            {row}
+            keyringName={card.label}
+            unlockLabel={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+              ? I18N_KEYS.DeviceProtectionWordPinUnlock
+              : I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
+            keyringOpen={live}
+            {busy}
+            {...vaultExtension ? { extension: vaultExtension } : {}}
+            onOpen={() => onOpenVault(row.storeId)}
+            onUnlock={() => onUnlockVault?.(row.storeId)}
+            onUseKeyring={() => onUseKeyring(card.keyringId)}
+            onManage={(section: WorkspaceSection) => {
+              const target: KeyringSectionTarget = {
+                keyringId: card.keyringId,
+                storeId: row.storeId,
+                section,
+              }
+              onManageVault?.(target)
+            }}
+            onClose={() => closeVault(row.storeId)}
+          />
+        {/if}
+      </div>
+    {/key}
+  {:else if panel.kind === CardPanel.Protection}
+    <div
+      class="nk-keyring-card-panel nk-frame-tab min-w-0 scroll-mt-18 p-5 sm:p-6 lg:px-7"
+      tabindex="-1"
+      role="group"
+      aria-label={vault.t(I18N_KEYS.IdentityProtectionRowTitle)}
+      data-testid="keyring-card-protection"
+      {@attach revealPanel}
+    >
+      <KeyringProtectionGuide
+        {vault}
+        {card}
+        health={panel.health}
+        {busy}
+        canImport={Boolean(onManageVault)}
+        {importTargets}
+        onAction={protect}
+        onImport={importInto}
+        onClose={closeGuide}
+      />
+    </div>
+  {/if}
   <div
     class="nk-keyring-card-frame nk-frame-keytag nk-frame-interactive flex min-w-0 flex-col {spread
       ? ''
@@ -440,6 +508,7 @@ panel sits inside the card, which then spans the full row.
             <Button
               variant="vault-row"
               class="min-w-0 flex-1"
+              id={rowPrefix + row.storeId}
               data-testid="keyring-vault-row"
               data-store-id={row.storeId}
               data-state={row.state}
@@ -636,58 +705,6 @@ panel sits inside the card, which then spans the full row.
       data-testid="keyring-card-unlock"
     >
       {@render panel.content()}
-    </div>
-  {:else if panel.kind === CardPanel.Vault}
-    {@const row = panel.row}
-    <div
-      class="nk-keyring-card-panel nk-frame-tab min-w-0 scroll-mt-18 p-5 sm:p-6 lg:px-7"
-      data-testid="keyring-card-vault"
-      {@attach revealPanel}
-    >
-      {#if vaultImport && row.state === KeyringVaultRowState.Open}
-        {@render vaultImport()}
-      {:else}
-        <VaultPanel
-          {vault}
-          {row}
-          keyringName={card.label}
-          unlockLabel={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-            ? I18N_KEYS.DeviceProtectionWordPinUnlock
-            : I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
-          keyringOpen={live}
-          {busy}
-          {...vaultExtension ? { extension: vaultExtension } : {}}
-          onOpen={() => onOpenVault(row.storeId)}
-          onUnlock={() => onUnlockVault?.(row.storeId)}
-          onUseKeyring={() => onUseKeyring(card.keyringId)}
-          onManage={(section: WorkspaceSection) => {
-            const target: KeyringSectionTarget = {
-              keyringId: card.keyringId,
-              storeId: row.storeId,
-              section,
-            }
-            onManageVault?.(target)
-          }}
-          onClose={() => (vault.vaultPanelStoreId = '')}
-        />
-      {/if}
-    </div>
-  {:else if panel.kind === CardPanel.Protection}
-    <div
-      class="nk-keyring-card-panel nk-frame-tab min-w-0 p-5 sm:p-6 lg:px-7"
-      data-testid="keyring-card-protection"
-    >
-      <KeyringProtectionGuide
-        {vault}
-        {card}
-        health={panel.health}
-        {busy}
-        canImport={Boolean(onManageVault)}
-        {importTargets}
-        onAction={protect}
-        onImport={importInto}
-        onClose={closeGuide}
-      />
     </div>
   {:else if panel.kind === CardPanel.Overview}
     <div

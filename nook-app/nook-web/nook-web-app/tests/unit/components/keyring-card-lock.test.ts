@@ -413,13 +413,15 @@ describe('setup guide on the active keyring', () => {
 
     await fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(view.getAllByTestId('keyring-card-protection')).toHaveLength(1)
+    expect(view.getByTestId('keyring-card-protection')).toBe(
+      document.activeElement,
+    )
     await fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(view.queryByTestId('keyring-card-protection')).toBeFalsy()
   })
 
-  test('landing on a new vault leads with its panel and keeps the checklist one closed row', () => {
+  test('landing on a new vault leads with its panel and keeps the checklist one closed row', async () => {
     const base = guide()
     const props: Props = {
       ...base,
@@ -442,6 +444,12 @@ describe('setup guide on the active keyring', () => {
     const toggles = view.getAllByTestId('keyring-protection-toggle')
     expect(toggles).toHaveLength(1)
     expect(toggles[0]?.getAttribute('aria-expanded')).toBe('false')
+    const details = view.getByTestId('vault-panel-details')
+    expect(details.hasAttribute('open')).toBe(false)
+    expect(details.textContent).toContain('store-qwe')
+    await fireEvent.click(view.getByTestId('vault-panel-close'))
+    await tick()
+    expect(view.getByTestId('keyring-vault-row')).toBe(document.activeElement)
   })
 
   test('an opened checklist lasts through a health refresh and closes on the next unlock', async () => {

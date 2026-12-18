@@ -22,23 +22,49 @@
 
   function handleBeforeProtectionAction(): void {}
 
+  function showPrompt(node: HTMLDialogElement) {
+    node.showModal()
+    return () => node.close()
+  }
+
   function portal(node: HTMLElement) {
     getTarget().appendChild(node)
     return () => node.remove()
   }
 </script>
 
-<div
-  class="fixed top-16 right-4 z-50 w-[min(100vw-2rem,22rem)] font-sans text-foreground animate-in fade-in slide-in-from-top-2 duration-200"
-  data-testid="passkey-auth-overlay"
-  role="dialog"
-  aria-label={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-    ? I18N_KEYS.DeviceProtectionWordPinTitle
-    : I18N_KEYS.DeviceProtectionTitle)}
-  data-passkey-overlay
-  {@attach portal}
->
+{#if onDismiss && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin}
+  <dialog
+    class="fixed inset-0 m-auto w-[min(100vw-2rem,22rem)] max-w-none overflow-visible rounded-xl border-0 bg-transparent p-0 font-sans text-foreground backdrop:bg-black/50"
+    data-testid="passkey-auth-overlay"
+    aria-label={vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}
+    data-passkey-overlay
+    oncancel={(event) => {
+      event.preventDefault()
+      if (!vault.isVerifying) onDismiss?.()
+    }}
+    {@attach showPrompt}
+  >
+    {@render prompt()}
+  </dialog>
+{:else}
   <div
+    class="fixed top-16 right-4 z-50 w-[min(100vw-2rem,22rem)] font-sans text-foreground animate-in fade-in slide-in-from-top-2 duration-200"
+    data-testid="passkey-auth-overlay"
+    role="dialog"
+    aria-label={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+      ? I18N_KEYS.DeviceProtectionWordPinTitle
+      : I18N_KEYS.DeviceProtectionTitle)}
+    data-passkey-overlay
+    {@attach portal}
+  >
+    {@render prompt()}
+  </div>
+{/if}
+
+{#snippet prompt()}
+  <div
+    style:--word-pin-heading-inset={onDismiss ? '2.5rem' : '0px'}
     class="relative max-h-[calc(100svh-5rem)] overflow-y-auto rounded-xl border border-border/60 bg-background/95 shadow-xl shadow-black/25 backdrop-blur-md"
   >
     {#if onDismiss}
@@ -46,6 +72,7 @@
         <BackButton
           label={vault.t(I18N_KEYS.CommonBack)}
           testId="passkey-auth-overlay-dismiss"
+          disabled={vault.isVerifying}
           onBack={onDismiss}
         />
       </div>
@@ -60,4 +87,4 @@
       {onProtectionReady}
     />
   </div>
-</div>
+{/snippet}
