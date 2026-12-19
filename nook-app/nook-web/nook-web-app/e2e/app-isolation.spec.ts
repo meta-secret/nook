@@ -1,3 +1,8 @@
+import {
+  checkMobileChoicePage,
+  checkLockedVaultOptions,
+  checkOpenVaultOptions,
+} from './helpers/mobile-vault-options'
 import { checkSetupBack } from './helpers/setup-back'
 import type { Locator } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
@@ -621,6 +626,81 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await cancelPin.click()
   await expect(setup).toBeFocused()
   await openReturningVaultRoutes(page)
+})
+
+test('shows vault options as phone pages without exposing the locked or open vault underneath', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await page.setViewportSize({ width: 440, height: 956 })
+  await page.getByTestId('device-protection-setup-btn').click()
+  await page
+    .getByTestId('setup-open-vault')
+    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  const vaultName = page.getByTestId('mobile-vault-name')
+  const original = (await vaultName.innerText()).trim()
+  for (const width of [440, 390, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    await checkOpenVaultOptions(page)
+    const actions = page.getByTestId('mobile-vault-actions-btn')
+    await actions.click()
+    const back = await checkMobileChoicePage(
+      page.getByTestId('mobile-vault-actions-sheet'),
+    )
+    await back.click()
+    await expect(actions).toBeFocused()
+  }
+  await page.getByTestId('mobile-lock-btn').click()
+  const lockedTitle = page
+    .getByTestId('mobile-returning-vault')
+    .getByRole('heading', { level: 1 })
+  await expect(lockedTitle).toHaveText(original)
+  for (const width of [320, 390, 440]) {
+    await page.setViewportSize({ width, height: 700 })
+    await checkLockedVaultOptions(page)
+  }
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await expect(page.getByTestId('mobile-returning-switch')).toBeHidden()
+  await expect(page.getByTestId('keyring-card')).toHaveAttribute(
+    'data-status',
+    'locked',
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('mobile-returning-unlock').click()
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await expect(vaultName).toHaveText(original)
+
+  // Switching the selection must not start authentication.
+  const second = 'Travel'
+  await page.getByTestId('mobile-keyring-switcher').click()
+  await page.getByTestId('mobile-switcher-new-vault').click()
+  await page.getByTestId('login-vault-name-input').fill(second)
+  await page.getByTestId('login-create-additional-vault-btn').click()
+  await expect(vaultName).toHaveText(second)
+  await page.getByTestId('mobile-keyring-switcher').click()
+  const openChoices = page.getByTestId('mobile-open-vault')
+  await expect(openChoices).toHaveCount(2)
+  await expect(openChoices.filter({ hasText: second })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByTestId('mobile-page-back').click()
+  await expect(vaultName).toHaveText(second)
+  await page.getByTestId('mobile-lock-btn').click()
+  await page.getByTestId('mobile-returning-switch').click()
+  const choices = page.getByTestId('mobile-returning-vault-option')
+  await expect(choices).toHaveCount(2)
+  await choices.filter({ hasText: original }).click()
+  await expect(lockedTitle).toHaveText(original)
+  await expect(lockedTitle).toBeFocused()
+  await expect(page.getByTestId('vault-panel')).toBeHidden()
+  await page.getByTestId('mobile-returning-unlock').click()
+  await expect(vaultName).toHaveText(original)
 })
 
 test('keeps the local-only warning above the phone tabs with and without secrets', async ({

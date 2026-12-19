@@ -547,8 +547,12 @@ test.describe('persistent workspace routing', () => {
       await expect(switcherButton).toBeInViewport()
       await expect(page.getByTestId('mobile-lock-btn')).toBeInViewport()
       await switcherButton.click()
-      const keyrings = page.getByTestId('mobile-keyring-list')
-      await expect(keyrings).toBeVisible()
+      const keyrings = page.getByTestId('mobile-keyrings-sheet')
+      await expect(
+        keyrings.getByTestId('mobile-switcher-new-vault'),
+      ).toBeVisible()
+      await keyrings.getByTestId('mobile-separate-keys').click()
+      await expect(keyrings.getByTestId('mobile-keyring-list')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(keyrings).toBeHidden()
       await expect(switcherButton).toBeFocused()
