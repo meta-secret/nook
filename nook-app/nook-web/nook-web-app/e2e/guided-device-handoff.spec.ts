@@ -1,5 +1,5 @@
 import { DiagramLocation } from '../tests/fixtures/diagram-location'
-import { ru as ruLocale } from '../tests/fixtures/locales'
+import { en as enLocale, ru as ruLocale } from '../tests/fixtures/locales'
 import {
   checkCurrentLocation,
   checkDiagramTitle,
@@ -207,6 +207,28 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(accountPicker).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  await expect(accountPicker.locator('details')).toHaveJSProperty('open', false)
+  const description =
+    E2E_GOOGLE_ACCOUNT_EMAIL + ' ' + enLocale.add_device.drive_replacement
+  await expect(
+    accountPicker.getByTestId('drive-add-my-device'),
+  ).toHaveAccessibleDescription(description)
+  // Chromium can omit collapsed details even when the DOM computation includes them.
+  const session = await sender.context().newCDPSession(sender)
+  try {
+    const { root } = await session.send('DOM.getDocument')
+    const { nodeId } = await session.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: '[data-testid="drive-add-my-device"]',
+    })
+    const { nodes } = await session.send('Accessibility.getPartialAXTree', {
+      nodeId,
+      fetchRelatives: false,
+    })
+    expect(nodes[0]?.description?.value).toBe(description)
+  } finally {
+    await session.detach()
+  }
   await waitForSyncRemoteVaultState(
     shared,
     (snapshot) => snapshot.secretIds.length > 0,
