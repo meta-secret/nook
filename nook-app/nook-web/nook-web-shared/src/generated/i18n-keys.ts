@@ -2957,6 +2957,7 @@ export const I18N_KEYS = {
   WorkspaceMobileSyncLocalTitle: 'workspace.mobile_sync_local_title',
   WorkspaceMobileSyncSharedBody: 'workspace.mobile_sync_shared_body',
   WorkspaceMobileSyncSharedTitle: 'workspace.mobile_sync_shared_title',
+  WorkspaceMobileSyncShort: 'workspace.mobile_sync_short',
   WorkspaceMobileTabSecrets: 'workspace.mobile_tab_secrets',
   WorkspaceMobileTabs: 'workspace.mobile_tabs',
   WorkspaceMobileTheme: 'workspace.mobile_theme',

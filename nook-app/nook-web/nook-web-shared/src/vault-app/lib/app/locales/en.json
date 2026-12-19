@@ -147,6 +147,7 @@
     "mobile_close_sheet": "Close sheet",
     "mobile_import": "Import",
     "mobile_tabs": "Sections",
+    "mobile_sync_short": "Sync",
     "mobile_tab_secrets": "Secrets",
     "mobile_attention": "needs attention",
     "mobile_switch_keyring": "Keyring {name}, switch keyring",
