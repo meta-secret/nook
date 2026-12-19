@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte'
   import { Eye, LoaderCircle } from '@lucide/svelte'
   import { focusAfterRender } from './login/focus-after-render'
+  import GeneratedPassphrase from './GeneratedPassphrase.svelte'
   import SetupDockBack from './login/SetupDockBack.svelte'
   import SetupShell from './login/SetupShell.svelte'
   import { SetupDiagramTarget } from './login/setup-detail'
@@ -305,18 +306,12 @@
 
 <svelte:document onvisibilitychange={hide} />
 
-{#snippet wordSlots(setup: NookDevicePassphraseSetup)}
-  <ol
-    class="word-slots"
-    aria-label={vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseWordList)}
-    data-testid="device-protection-device-passphrase-words"
-    translate="no"
-    dir="ltr"
-  >
-    {#each setup.words().split(' ') as word, index (index)}
-      <li>{word}</li>
-    {/each}
-  </ol>
+{#snippet revealPassphrase(setup: NookDevicePassphraseSetup)}
+  <GeneratedPassphrase
+    words={setup.display_words()}
+    label={vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseWordList)}
+    testId="device-protection-device-passphrase-words"
+  />
   <p class="disclosure">{vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseRevealDisclosure)}</p>
 {/snippet}
 
@@ -423,7 +418,7 @@
   {#if stage.kind === DevicePassphraseStage.Generating}
     <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
   {:else if stage.kind === DevicePassphraseStage.Revealing}
-    {@render wordSlots(stage.setup)}
+    {@render revealPassphrase(stage.setup)}
   {:else if confirming || stage.kind === DevicePassphraseStage.Unlocking}
     {@render entryForm()}
   {/if}
@@ -478,37 +473,6 @@
 {/if}
 
 <style>
-  .word-slots {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.25rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    counter-reset: word;
-  }
-  .word-slots li {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    min-width: 0;
-    padding: 0.5rem 0.875rem;
-    border-radius: var(--button-radius-compact);
-    background: var(--recess);
-    color: var(--foreground);
-    font-size: 1.0625rem;
-    font-weight: 600;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-    counter-increment: word;
-  }
-  .word-slots li::before {
-    content: counter(word);
-    flex: none;
-    min-width: 2ch;
-    color: var(--muted-foreground);
-    font: 500 0.75rem/1 var(--font-mono);
-  }
   .disclosure {
     color: var(--muted-foreground);
     font-size: 0.8125rem;
