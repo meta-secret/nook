@@ -409,9 +409,14 @@ test.each([
       onUnlock,
     })
     const passkey = method === DeviceProtectionStatus.Passkey
-    expect(
-      view.getByRole('heading', { level: 1, name: en.first_run.title }),
-    ).toBeTruthy()
+    const title = view.getByRole('heading', {
+      level: 1,
+      name: en.first_run.title,
+    })
+    const menu = view.getByTestId('keyring-more-options')
+    expect(title.closest('.welcome-title-row')?.contains(menu)).toBe(true)
+    expect(title.contains(menu)).toBe(false)
+    expect(menu.getAttribute('aria-label')).toBe(en.settings.more_options)
     const principles = within(view.getByTestId('welcome-principles'))
     expect(
       principles.getByRole('heading', { name: en.first_run.device_keys_title }),

@@ -425,10 +425,28 @@ export async function checkDesktopSetup(panel: Locator, primary: Locator) {
     await page.evaluate(async () => {
       await document.fonts.ready
     })
+    const menu = panel.getByTestId('keyring-more-options')
+    await expect(menu).toBeVisible()
+    const heading = panel.getByRole('heading', { level: 1 })
+    const text = await heading.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const { left, right, top, bottom } = range.getBoundingClientRect()
+      return { left, right, top, bottom }
+    })
+    const trigger = await menu.boundingBox()
+    if (!trigger) throw new Error('Missing title menu')
+    expect(
+      Math.abs((text.left + text.right) / 2 - viewport.width / 2),
+    ).toBeLessThanOrEqual(1)
+    expect(text.right).toBeLessThan(trigger.x)
+    expect(
+      Math.abs((text.top + text.bottom) / 2 - (trigger.y + trigger.height / 2)),
+    ).toBeLessThanOrEqual(4)
     const [box, title, action, device, cloud, others, first, second] =
       await Promise.all([
         measure(panel),
-        measure(panel.getByRole('heading', { level: 1 })),
+        measure(heading),
         measure(primary),
         art('source'),
         art('cloud'),
@@ -436,6 +454,7 @@ export async function checkDesktopSetup(panel: Locator, primary: Locator) {
         measure(links.first()),
         measure(links.last()),
       ])
+    expect(trigger.x + trigger.width).toBeCloseTo(box.right, 0)
     for (const part of [box, title, action, cloud]) {
       expect(Math.abs(part.center - viewport.width / 2)).toBeLessThanOrEqual(1)
     }

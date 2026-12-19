@@ -150,8 +150,8 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   const welcome = page.getByTestId('first-vault-start')
   const header = page.locator('.app-header:visible')
-  const more = header.getByTestId('keyring-more-options')
-  const popover = header.getByTestId('keyring-options-popover')
+  const more = welcome.getByTestId('keyring-more-options')
+  const popover = welcome.getByTestId('keyring-options-popover')
   const versions = popover.getByTestId('dashboard-nook-versions')
   const cleanup = popover.getByTestId('delete-local-vault-button')
   const status = page.getByTestId('vault-status-bar')
@@ -166,7 +166,7 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
-    // Keep utilities in the header and center the title over the diagram.
+    // The title owns its menu. The app header must not duplicate it.
     const [panel, trigger, art, title] = await Promise.all([
       bounds(welcome),
       bounds(more),
@@ -176,7 +176,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
       ),
     ])
     await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
-    expect(trigger.bottom).toBeLessThanOrEqual((await bounds(header)).bottom)
+    await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+    expect(trigger.right).toBeCloseTo(panel.right, 0)
+    expect(trigger.bottom).toBeLessThanOrEqual(art.top)
     expect(title.bottom).toBeLessThanOrEqual(art.top)
     expect((title.left + title.right) / 2).toBeCloseTo(
       (panel.left + panel.right) / 2,
@@ -214,11 +216,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     await expect(more).toBeFocused()
     await more.click()
     await expect(popover).toBeVisible()
-    // The open menu overlaps the center of the title. Click the exposed
-    // left side to exercise outside dismissal without hitting a menu item.
     await welcome
       .getByRole('heading', { name: 'Keys, not accounts', level: 1 })
-      .click({ position: { x: 4, y: 4 } })
+      .click()
     await expect(popover).toBeHidden()
   }
   await openReturningVaultRoutes(page)
@@ -507,7 +507,12 @@ test('centers the phone title above the diagram and offers device passphrase dir
   await expect(title).toHaveCSS('width', '1px')
   await expect(diagram).toBeVisible()
   await expect(cloud).toHaveCount(0)
+  // A nested step has no visible welcome title. The header owns utilities.
+  await expect(header.getByTestId('keyring-more-options')).toBeVisible()
+  await expect(welcome.getByTestId('keyring-more-options')).toHaveCount(0)
   await desktopBack.click()
+  await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+  await expect(welcome.getByTestId('keyring-more-options')).toBeVisible()
   await expect(returning).toBeFocused()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(create).toBeVisible()
@@ -530,6 +535,11 @@ test('centers the phone title above the diagram and offers device passphrase dir
   await cloud.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(caption).toBeVisible()
+  // Wait for the compact controls to replace the desktop menu and device
+  // buttons before measuring captions. Their desktop chevrons have boxes too.
+  await expect(header.getByTestId('header-mobile-tools-btn')).toBeVisible()
+  await expect(welcome.getByTestId('keyring-more-options')).toHaveCount(0)
+  await expect(diagram.getByRole('button')).toHaveCount(0)
   await expect(cloud).toBeFocused()
   expect((await bounds(diagram)).left).toBeCloseTo(
     (await bounds(actions)).left,
