@@ -98,10 +98,13 @@ test.each([en, ru])(
     expect(view.getByTestId('onboard-passphrase-guidance').textContent).toBe(
       issued.driveAccount,
     )
-    expect(
-      view.getByRole('heading', { name: copy.drive_enter_and_save }),
-    ).toBeTruthy()
+    expect(view.getByRole('heading', { name: copy.drive_words })).toBeTruthy()
     const words = view.getByRole('list', { name: copy.drive_words })
+    const finish = view.getByText(copy.drive_accept)
+    expect(finish.tagName).toBe('P')
+    expect(
+      words.compareDocumentPosition(finish) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(
       Array.from(words.querySelectorAll('li'), (item) =>
         item.textContent?.trim(),

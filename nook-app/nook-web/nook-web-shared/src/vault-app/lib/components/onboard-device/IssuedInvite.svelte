@@ -211,9 +211,9 @@
 
 {#snippet driveWords()}
   <div class="drive-phrase">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex min-w-0 items-center justify-between gap-2">
       <h4 class="min-w-0 text-base font-semibold text-pretty">
-        {vault.t(joinSteps ? I18N_KEYS.AddDeviceDriveEnterAndSave : I18N_KEYS.AddDeviceDriveWords)}
+        {vault.t(I18N_KEYS.AddDeviceDriveWords)}
       </h4>
       {@render copyControl()}
     </div>
@@ -228,6 +228,11 @@
         <li><b>{word}</b></li>
       {/each}
     </ol>
+    {#if joinSteps}
+      <p class="text-sm leading-relaxed font-normal text-pretty">
+        {vault.t(I18N_KEYS.AddDeviceDriveAccept)}
+      </p>
+    {/if}
   </div>
   {#if issued.cleanupWarning}
     <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
@@ -451,6 +456,7 @@
   .drive-phrase {
     container-type: inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border);
