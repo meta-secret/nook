@@ -54,6 +54,10 @@ different layout or visual direction.
   a member continues and syncs events; otherwise it sends a join request, or
   a new named keyring is created there. Passkeys and Drive are
   simulated.
+- **`mobile-shell`** — three clickable phone shells at 390 px (four tabs,
+  three tabs with More as a page, vault picker without tabs). They share seed
+  data, the shell state owner and every common page from `_shared/`; each
+  `Experiment.svelte` only arranges the chrome.
 - **`inspiration`** — sketches frozen for an interaction or visual idea rather
   than as candidates. Borrow from them; do not iterate on them. They may read
   older fixtures, kept beside them.
