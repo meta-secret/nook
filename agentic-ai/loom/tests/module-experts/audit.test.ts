@@ -377,7 +377,10 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(90);
+    ).toHaveLength(91);
+    expect(discoveredConsumerPaths).toContain(
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/FirstVaultStart.svelte',
+    );
     const mobileShellConsumers = [
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/MobileMore.svelte',
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/MobileShellChrome.svelte',
