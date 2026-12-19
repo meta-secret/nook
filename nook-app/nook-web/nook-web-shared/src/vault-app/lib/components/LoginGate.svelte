@@ -38,6 +38,8 @@
   import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
   import KeyringUtilities from './KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
+  import MobileReturningVault from './login/MobileReturningVault.svelte'
+  import { ReturningVault, ReturningVaultDestination } from './login/returning-vault'
   import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
   import ExtensionRequestPanel from '$lib/components/keyrings/ExtensionRequestPanel.svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
@@ -83,7 +85,7 @@
     type UnlockPage,
   } from '$lib/components/keyrings/card-unlock'
   import { LockedKeyringSwitch } from '$lib/components/keyrings/keyring-switch'
-  import { DeviceProtectionActions } from '$lib/vault/device-protection.svelte'
+  import { DeviceProtectionActions, DeviceProtectionActionOutcome } from '$lib/vault/device-protection.svelte'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import SentinelCeremonyPanel from '$lib/components/login/SentinelCeremonyPanel.svelte'
   import { SentinelCeremonyVisibility } from '$lib/vault/sentinel-unlock'
@@ -378,12 +380,13 @@
     const keyringOnly: Parameters<
       DeviceProtectionActions['unlockDeviceProtection']
     >[0] = { initializeSession: false }
-    await new DeviceProtectionActions(vault).unlockDeviceProtection(
-      keyringOnly,
-    )
+    const epoch = vault.sessionEpoch
+    const result = await new DeviceProtectionActions(vault).unlockDeviceProtection(keyringOnly)
+    if (vault.sessionEpoch !== epoch || result !== DeviceProtectionActionOutcome.Ready) return
     await keyringSwitch.loadProvidersOnceUnlocked()
   }
 
+  const mobile = new ReturningVault(untrack(() => vault))
   const keyringSwitch = new LockedKeyringSwitch(untrack(() => vault))
 
   /** Lock on a card whose keyring is unlocked without an open vault. */
@@ -452,13 +455,14 @@
       if (selectBeforeUnlock) return onUnlockOnCard()
     }
     if (!vault.deviceProtectionReady && !setupNeeded) {
-      if (destination.storeId !== selectedCardStoreId) {
+      if (destination instanceof ReturningVaultDestination || destination.storeId !== selectedCardStoreId) {
         if (vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase) {
           devicePassphrasePrompt = { kind: DevicePassphrasePromptKind.Vault, epoch: vault.sessionEpoch, destination }
           return
         }
+        const epoch = vault.sessionEpoch
         await unlockKeyring()
-        if (!vault.deviceProtectionReady) return
+        if (vault.sessionEpoch !== epoch || !vault.deviceProtectionReady || vault.errorMsg) return
       }
     }
     await openSelectedVault(destination)
@@ -468,7 +472,12 @@
   async function openSelectedVault(
     destination: UnlockDestination,
   ): Promise<void> {
-    if (destination.storeId !== selectedCardStoreId) {
+    if (destination instanceof ReturningVaultDestination) {
+      const epoch = vault.sessionEpoch
+      if (!(await keyringPages.selectCardVault(destination.storeId))) return
+      await tick()
+      if (vault.sessionEpoch !== epoch || !vault.deviceProtectionReady) return
+    } else if (destination.storeId !== selectedCardStoreId) {
       await openVaultFromCard(destination.storeId)
       await tick()
     }
@@ -530,13 +539,15 @@
     }
     void unlockTo(destination)
   }
-  const setupAvailable = $derived(
+  const setupContext = $derived(
     appKind !== VaultApplication.Sentinel &&
       !showQrOnboarding && !storageOpen &&
-      !newVaultOpen && !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
+      !sentinelInvitationRequest && !sentinelParticipantResponsePending &&
       !sentinelOnboardingPackage && vault.keyringPage === WorkspaceSection.Keyrings &&
       extensionConnectRequest.kind === ExtensionConnectIntentKind.Absent,
   )
+  const setupAvailable = $derived(setupContext && !newVaultOpen)
+  const mobileHome = $derived(setupContext && mobile.home && !showSentinelCeremony)
   const standaloneSetup = $derived(
     setupAvailable && (setupRoute || vault.workspaceSection === WorkspaceSection.Setup),
   )
@@ -962,6 +973,23 @@
         : discovering && vault.keyringDirectory.kind === KeyringDirectoryLoadKind.Failed
           ? { onRetry: () => setupDirectory.reload() } : {}}
       onUnlock={unlockStandalone}
+      {...onLockScreen ? { onVisibility: onLockScreen } : {}}
+    />
+  {:else if mobileHome && newVaultOpen}
+    {@render newVaultPanel()}
+  {:else if mobileHome && (lockedMethod || vault.deviceProtectionReady) && hasKnownLocalVault}
+    <MobileReturningVault
+      {vault}
+      selectedStoreId={mobile.selectedStoreId}
+      busy={isVerifying || isInitializing || vault.keyringControl.busy || vault.keyringTransitionPending}
+      passphrase={vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase}
+      onOpenVault={(storeId: string) => void unlockTo(mobile.destination(storeId))}
+      onNewVault={openNewVault}
+      onUnlock={unlockKeyring}
+      onLock={lockKeyring}
+      onNewKeyring={newKeyring}
+      onJoinKeyring={recoverKeyring}
+      onUseKeyring={(keyringId: string) => void keyringSwitch.use(keyringId)}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}
     />
   {:else}
