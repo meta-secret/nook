@@ -18,7 +18,7 @@ pub enum ExtensionSessionDeviceProtectionStatusWire {
     Error = 7,
     #[default]
     Unknown = 8,
-    WordPin = 9,
+    DevicePassphrase = 9,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -41,7 +41,7 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
             3 => Ok(Self::Passkey),
             6 => Ok(Self::Unlocked),
             7 => Ok(Self::Error),
-            9 => Ok(Self::WordPin),
+            9 => Ok(Self::DevicePassphrase),
             _ => Err(InvalidSessionDeviceProtectionStatus),
         }
     }
@@ -108,7 +108,7 @@ impl ExtensionSessionStatusAvailability {
         match response.status {
             ExtensionSessionDeviceProtectionStatusWire::Missing
             | ExtensionSessionDeviceProtectionStatusWire::Passkey
-            | ExtensionSessionDeviceProtectionStatusWire::WordPin => {
+            | ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase => {
                 ExtensionSessionStatusAvailability::Locked
             }
             ExtensionSessionDeviceProtectionStatusWire::Unlocked

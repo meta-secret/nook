@@ -119,7 +119,7 @@ impl InviteJoinOperation<'_> {
 
 impl NookVaultManager {
     /// Bind and join both recheck the unlocked app and its stored protection.
-    /// A session reporting "unlocked" alone can also be a word PIN session.
+    /// A session reporting "unlocked" alone can also be a device passphrase session.
     pub(in crate::manager) async fn require_drive_invite_passkey(&self) -> Result<(), NookError> {
         let app = self.unlocked_app_key()?;
         if self.device.authentication == DeviceAuthentication::Passkey

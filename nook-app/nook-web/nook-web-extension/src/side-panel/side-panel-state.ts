@@ -28,7 +28,7 @@ import {
 export enum SidePanelViewKind {
   /** No key yet: the shared ceremony sets it up in place. */
   Setup = 'setup',
-  WordPinLocked = 'word-pin-locked',
+  DevicePassphraseLocked = 'device-passphrase-locked',
   PasskeyLocked = 'passkey-locked',
   Unlocked = 'unlocked',
   /** Reading the extension's state failed: nothing else is offered. */
@@ -73,7 +73,8 @@ export type SidePanelView =
     }
   | {
       readonly kind:
-        SidePanelViewKind.PasskeyLocked | SidePanelViewKind.WordPinLocked
+        | SidePanelViewKind.PasskeyLocked
+        | SidePanelViewKind.DevicePassphraseLocked
       readonly reason: SidePanelLockReasonKind
     }
   | {
@@ -175,8 +176,8 @@ export class SidePanelViews {
     switch (status) {
       case DeviceProtectionStatus.Missing:
         return SidePanelViewKind.Setup
-      case DeviceProtectionStatus.WordPin:
-        return SidePanelViewKind.WordPinLocked
+      case DeviceProtectionStatus.DevicePassphrase:
+        return SidePanelViewKind.DevicePassphraseLocked
       case DeviceProtectionStatus.Passkey:
         return SidePanelViewKind.PasskeyLocked
       case DeviceProtectionStatus.Unlocked:
@@ -198,8 +199,8 @@ export class SidePanelViews {
           kind: SidePanelViewKind.Setup,
           status,
         }
-      case SidePanelViewKind.WordPinLocked:
-        return { kind: SidePanelViewKind.WordPinLocked, reason }
+      case SidePanelViewKind.DevicePassphraseLocked:
+        return { kind: SidePanelViewKind.DevicePassphraseLocked, reason }
       case SidePanelViewKind.PasskeyLocked:
         return { kind: SidePanelViewKind.PasskeyLocked, reason }
       case SidePanelViewKind.Unlocked:
@@ -240,7 +241,7 @@ export class SidePanelViews {
           state: SidePanelChipState.Setup,
           label: I18N_KEYS.ExtensionActionStateSetup,
         }
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
       case SidePanelViewKind.PasskeyLocked:
         return {
           kind: SidePanelChipKind.Shown,
@@ -264,7 +265,7 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return SidePanelSessionControls.Shown
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
@@ -281,11 +282,11 @@ export class SidePanelViews {
           status: view.status,
           reason: SidePanelLockReasonKind.None,
         }
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
         return {
           kind: SidePanelCeremonyKind.Shown,
-          icon: SidePanelGateIcon.WordPinLocked,
-          status: DeviceProtectionStatus.WordPin,
+          icon: SidePanelGateIcon.DevicePassphraseLocked,
+          status: DeviceProtectionStatus.DevicePassphrase,
           reason: view.reason,
         }
       case SidePanelViewKind.PasskeyLocked:
@@ -315,7 +316,7 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelSessionControls.Hidden
@@ -344,7 +345,7 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         break
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return SidePanelPageKind.Site
@@ -365,7 +366,7 @@ export class SidePanelViews {
       case SidePanelViewKind.Unlocked:
         return view.vaults
       case SidePanelViewKind.Setup:
-      case SidePanelViewKind.WordPinLocked:
+      case SidePanelViewKind.DevicePassphraseLocked:
       case SidePanelViewKind.PasskeyLocked:
       case SidePanelViewKind.Failure:
         return { kind: SidePanelVaultsKind.Loading }
@@ -527,7 +528,7 @@ export enum SidePanelGateIcon {
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   Setup = 'setup',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
-  WordPinLocked = 'word-pin-locked',
+  DevicePassphraseLocked = 'device-passphrase-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */
   PasskeyLocked = 'passkey-locked',
   /** @public Used from Svelte templates; Knip cannot trace enum members there. */

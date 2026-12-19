@@ -5,6 +5,7 @@ import {
   type NookKeyringHealth,
 } from "$app-wasm";
 import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
+import { I18N_KEYS, type I18nKey } from "../../../../generated/i18n-keys";
 import { extensionSetupBrowser } from "$lib/app/extension-setup";
 import { showExtensionSidePanel } from "$lib/app/extension-setup-offer.svelte";
 import type { VaultState } from "$lib/vault.svelte";
@@ -70,6 +71,24 @@ export function protectionStepPage(
       return { kind: ProtectionStepPageKind.ExtensionPanel };
     case NookKeyringNextStep.Done:
       return { kind: ProtectionStepPageKind.Done };
+  }
+}
+
+/** What a checklist step's button says. */
+export function protectionActionLabel(action: NookKeyringNextStep): I18nKey {
+  switch (action) {
+    case NookKeyringNextStep.AddSyncProvider:
+      return I18N_KEYS.IdentityProtectionActionAddSync;
+    case NookKeyringNextStep.AddCloudProvider:
+      return I18N_KEYS.IdentityProtectionActionAddCloud;
+    case NookKeyringNextStep.AddDevice:
+      return I18N_KEYS.IdentityProtectionActionAddDevice;
+    case NookKeyringNextStep.InstallExtension:
+      return I18N_KEYS.IdentityProtectionActionInstallExtension;
+    case NookKeyringNextStep.ConnectExtension:
+      return I18N_KEYS.IdentityProtectionActionConnectExtension;
+    case NookKeyringNextStep.Done:
+      return I18N_KEYS.IdentityProtectionDone;
   }
 }
 

@@ -2,12 +2,10 @@
 
 ## Product statement
 
-Keyrings and vaults share one workspace. A keyring is the account: its
-own passkey, its vaults, where they are copied, and the devices that open
-them. A vault holds items. Vault pages never show keyring management, and
-keyring management never shows a vault's items. There is no separate
-Devices & access page, no header vault switcher, and no
-Vault/Admin/Onboard/Settings bottom navigation.
+Keyrings and vaults share one workspace. A keyring groups its keys, vaults,
+sync providers and devices. A vault holds items. Keep the vault's items
+separate from keyring management. The [phone workspace](#phone-workspace)
+groups the same destinations into four tabs.
 
 Use **keyring** (Russian «связка ключей») for the
 [logical account](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#normative-vocabulary).
@@ -34,6 +32,37 @@ and address items.
 - Every route has a static shell alias in Simple, Sentinel, and unified builds
   so hosting serves the app for direct loads.
 
+## Phone workspace
+
+Below 48rem, open **Secrets** when local setup finishes with an unlocked
+vault. Show one page at a time. A single header offers the keyring name
+and **Lock**. Tapping the name opens a sheet listing the current keyring,
+other keyrings on this browser, **Create keyring** and **Join keyring**.
+Switching keyrings follows the existing unlock checks.
+
+Keep four labelled tabs above the bottom safe area.
+
+- **Secrets** lets the user switch vaults, search, add a secret and
+  import items. When this browser holds the only copy, show a short
+  warning that leads to **Sync**.
+- **Sync** shows where copies exist, which devices have access and the
+  next step to connect a provider or add a device.
+- **Keys** identifies the actual unlock method on this browser and
+  offers access checks and key enrollment.
+- **More** groups vault creation and renaming, language, theme, help,
+  versions, logs and legal links. Clearing browser data requires a
+  separate confirmation with initial focus on **Cancel**.
+
+Opening a task such as editing a secret or inviting a device replaces
+the tab content and navigation with a full page. Its dotted **Back**
+button returns to the originating page. Use bottom sheets for short
+choices. Dismissing a sheet returns focus to its trigger.
+
+Locking or changing keyrings closes the previous keyring's tasks and
+sheets. Resizing preserves the active task and the
+[vault's privacy rules](#vault-page). At desktop widths keep the
+keyring hub, rail and vault layout.
+
 ## Keyrings hub
 
 - The hub shows one keyring card. **Switch keyring** on the card
@@ -47,6 +76,9 @@ and address items.
   active session. Select the active keyring to leave the preview.
 - The selected card groups its vaults and actions under the name, status,
   and three-word identifier. The badge on the monogram shows the key kind.
+  Rust reports that kind from the key this browser stores: a passkey, a
+  device passphrase or none here. The badge icon, its key summary and the
+  overview's key details all name that kind.
 - Status is projected from the keyring directory: **Unlocked** (the current
   keyring with its device key unlocked, with or without an open vault),
   **Locked** (current keyring), **Not active here** (stored on this
@@ -93,7 +125,7 @@ and address items.
   desktop space. Omit the extra device pictogram beside the heading.
 - Give **Unlock** the [primary setup button style](#visual-language).
   Keep its default, hover and focus states neutral in both themes.
-- Show the fingerprint icon only for passkey unlock. Preserve word PIN
+- Show the fingerprint icon only for passkey unlock. Preserve device passphrase
   entry, discovery, retry, idle and busy states. Opening the screen or
   focusing the button never
   starts authentication. Prevent repeated submissions while busy.
@@ -193,10 +225,10 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **Already have Nook?** opens **Open your vault**. Offer invitation access where
   supported, then recovery from a cloud or backup folder. Each starts at 04.
 - **More options** opens **Set up a new vault**. Explain that using
-  an existing passkey protects a new vault. Offer word PIN setup below it
+  an existing passkey protects a new vault. Offer device passphrase setup below it
   where supported. Neither action starts a passkey prompt.
 - On phones and desktops, keep the diagram and hide the welcome benefits
-  while either action group or word PIN setup is open.
+  while either action group or device passphrase setup is open.
   Render the group inline, without a dialog, overlay or portal. Let the page
   scroll naturally so the choices stay reachable above the phone safe area.
 - Place the shared [Back button](#setup-after-welcome) above the localized
@@ -206,8 +238,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - Move focus into the group. Keep the normal page tab order without trapping
   focus. Show keyboard focus clearly. **Back** restores the primary button
   and action bar. Return focus to the action that opened the group.
-- **Back** from word PIN setup restores **Set up a new vault** with focus
-  on the word PIN card. Choosing the saved passkey restores the welcome
+- **Back** from device passphrase setup restores **Set up a new vault** with focus
+  on the device passphrase card. Choosing the saved passkey restores the welcome
   actions before authentication. On failure, focus **More options**
   and keep the error visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
@@ -337,7 +369,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    your other device** shows a full-width QR code with a four-module white
    margin. **Copy join link** and **Show join link** appear below it. If the
    URL is too long for a QR code, use the link. If copying fails, Nook selects
-   the URL for manual copying. The read-only **One-time passphrase** appears
+   the URL for manual copying. The read-only **Invite code** appears
    immediately below the link actions with its own **Copy** button. Share it
    separately from the link. The device count increases when the other device
    joins. The completed setup offers **Open vault**.
@@ -365,7 +397,7 @@ diagnostic. The diagnostic is also available in storage settings.
 
 The sender’s stepper ends at **03**. When an invite opens in a fresh
 browser, **Set up this device** starts step **04**. Choose how to protect
-this installation before entering the invite passphrase.
+this installation before entering the invite code.
 
 - **Add as a new device** uses a saved Nook passkey to protect a new,
   random device key. Joining adds a separate device to the keyring.
@@ -380,7 +412,7 @@ A configured browser uses its existing device key. The receiver shows
 two milestones.
 
 - **04 · Connect this device.** The receiver diagram describes the invitation source when known. The user protects this device, unlocks the invitation
-  with its one-time passphrase, and connects the cloud account or key the
+  with its invite code, and connects the cloud account or key the
   grant specifies. A malformed link stays at 04 and offers another attempt.
   Backup discovery, passkey or recovery-word verification, and pending access
   requests also belong to 04. Admission comes from the signed keyring log.
@@ -418,7 +450,7 @@ to its passkey choices.
 
 ## Vault page
 
-- The page band shows the vault's name with Import and the browser extension
+- On desktop, the page band shows the vault's name with Import and the browser extension
   control. The extension fills passwords from vaults, so it lives here:
   **Install extension** when it is missing, **Use with extension** when it
   is installed but this vault is not connected (it serves several vaults),
@@ -445,12 +477,10 @@ to its passkey choices.
 
 ## Keyring management
 
-- The keyring rail uses the same [destinations](#pages-and-routes) at
-  every width. The keyring opens the hub. Keep **Overview**, **Vaults**,
-  **Sync**, **Devices**, **Keys** and **Settings** in that order.
-  Use a left rail when it fits. When it no longer fits, switch to a compact
-  bottom bar above the safe area. Keep the bar visible as the page scrolls
-  so every destination stays reachable. Preserve the current page on resize.
+- The desktop rail links to the [keyring hub](#keyrings-hub), then
+  **Overview**, **Vaults**, **Sync**, **Devices**, **Keys** and
+  **Settings** in that order. On phones use the
+  [four tabs](#phone-workspace) for these destinations.
 - Sync shows a dot while the keyring is kept only here. Devices shows the
   pending join count or a dot when a second device is the next step.
 - **Overview** reads the keyring as one system. A header carries the

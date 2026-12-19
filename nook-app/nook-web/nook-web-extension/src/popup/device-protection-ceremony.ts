@@ -22,27 +22,27 @@ import { DeviceActionFollowUp } from './popup-app-state'
 
 /**
  * The extension's device-protection ceremony: set up its key with an
- * existing or new passkey, or a generated word PIN for a new key.
+ * existing or new passkey, or a generated device passphrase for a new key.
  * The Nook tab and side panel render the same ceremony.
  */
 export enum DeviceProtectionStage {
   /** No key yet: authenticate with an existing passkey or create one. */
   Setup = 'setup',
-  WordPinUnlock = 'word-pin-unlock',
+  DevicePassphraseUnlock = 'device-passphrase-unlock',
   PasskeyUnlock = 'passkey-unlock',
 }
 
-export enum WordPinPage {
+export enum DevicePassphrasePage {
   Active = 'active',
   Disposed = 'disposed',
 }
 
-export enum WordPinFieldKind {
+export enum DevicePassphraseFieldKind {
   Detached = 'detached',
   Mounted = 'mounted',
 }
 
-export enum WordPinStep {
+export enum DevicePassphraseStep {
   Inactive = 'inactive',
   Display = 'display',
   Confirm = 'confirm',
@@ -96,8 +96,8 @@ export class DeviceProtectionStageMap {
 
   static from(status: DeviceProtectionStatus): DeviceProtectionStage {
     switch (status) {
-      case DeviceProtectionStatus.WordPin:
-        return DeviceProtectionStage.WordPinUnlock
+      case DeviceProtectionStatus.DevicePassphrase:
+        return DeviceProtectionStage.DevicePassphraseUnlock
       case DeviceProtectionStatus.Missing:
         return DeviceProtectionStage.Setup
       // A status the ceremony cannot set up asks for the connected passkey,
@@ -116,7 +116,7 @@ export class DeviceProtectionStageMap {
     switch (stage) {
       case DeviceProtectionStage.Setup:
         return DeviceProtectionPhase.Setup
-      case DeviceProtectionStage.WordPinUnlock:
+      case DeviceProtectionStage.DevicePassphraseUnlock:
       case DeviceProtectionStage.PasskeyUnlock:
         return DeviceProtectionPhase.Unlock
     }
@@ -149,8 +149,8 @@ export class DeviceProtectionCopy {
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.WordPinUnlock:
-        return I18N_KEYS.DeviceProtectionWordPinTitle
+      case DeviceProtectionStage.DevicePassphraseUnlock:
+        return I18N_KEYS.DeviceProtectionDevicePassphraseTitle
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockTitle
       case DeviceProtectionStage.Setup:
@@ -167,8 +167,8 @@ export class DeviceProtectionCopy {
         break
     }
     switch (stage) {
-      case DeviceProtectionStage.WordPinUnlock:
-        return I18N_KEYS.DeviceProtectionWordPinDescription
+      case DeviceProtectionStage.DevicePassphraseUnlock:
+        return I18N_KEYS.DeviceProtectionDevicePassphraseDescription
       case DeviceProtectionStage.PasskeyUnlock:
         return I18N_KEYS.ExtensionDeviceSetupUnlockDescription
       case DeviceProtectionStage.Setup:

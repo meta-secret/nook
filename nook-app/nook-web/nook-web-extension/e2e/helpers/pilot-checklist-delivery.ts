@@ -172,10 +172,10 @@ function installFilledProjectionHold(install: FilledProjectionInstall): void {
         case install.session.ClassifyGrantAuthority:
         case install.session.ExportVaultEventLog:
         case install.session.Reset:
-        case install.session.BeginWordPinSetup:
-        case install.session.CancelWordPinSetup:
-        case install.session.FinishWordPinSetup:
-        case install.session.UnlockWordPin:
+        case install.session.BeginDevicePassphraseSetup:
+        case install.session.CancelDevicePassphraseSetup:
+        case install.session.FinishDevicePassphraseSetup:
+        case install.session.UnlockDevicePassphrase:
         case install.session.BeginPasskeySetup:
         case install.session.FinishPasskeySetup:
         case install.session.RecoverPasskey:

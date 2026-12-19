@@ -264,7 +264,7 @@ test.each([2, 4, 5])(
   },
 )
 
-test('word PIN requests release their message copies on success and refusal', async () => {
+test('device passphrase requests release their message copies on success and refusal', async () => {
   const device = {
     deviceId: 'device',
     devicePublicKey: 'public',
@@ -272,7 +272,7 @@ test('word PIN requests release their message copies on success and refusal', as
   }
   const replies: StatusReply[] = [
     [{ ok: true }],
-    [{ ok: true, status: DeviceProtectionStatus.WordPin }],
+    [{ ok: true, status: DeviceProtectionStatus.DevicePassphrase }],
     [{ ok: true }],
     [{ ok: false, error: SessionOperationFailureKind.Failed }],
     [{ ok: true }],
@@ -280,21 +280,21 @@ test('word PIN requests release their message copies on success and refusal', as
   ]
   const runtime = observeStatusHost(replies, [])
   expect(await extensionWasmRuntime.extensionDeviceProtectionStatus()).toBe(
-    DeviceProtectionStatus.WordPin,
+    DeviceProtectionStatus.DevicePassphrase,
   )
   const rejected = await extensionWasmRuntime
-    .unlockWordPin('wrong')
+    .unlockDevicePassphrase('wrong')
     .catch((failure: unknown) => failure)
   expect(rejected).toBeInstanceOf(Error)
   expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
-    type: ExtensionSessionMessageType.UnlockWordPin,
+    type: ExtensionSessionMessageType.UnlockDevicePassphrase,
     payload: { pin: '' },
   })
-  expect(await extensionWasmRuntime.finishWordPinSetup('fixture')).toEqual(
-    device,
-  )
+  expect(
+    await extensionWasmRuntime.finishDevicePassphraseSetup('fixture'),
+  ).toEqual(device)
   expect(runtime.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
-    type: ExtensionSessionMessageType.FinishWordPinSetup,
+    type: ExtensionSessionMessageType.FinishDevicePassphraseSetup,
     payload: { pin: '' },
   })
 })

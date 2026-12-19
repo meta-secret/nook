@@ -237,12 +237,12 @@ const sensitiveSessionFields: Readonly<
   ],
   [ExtensionSessionMessageType.Reset]: [],
   [ExtensionSessionMessageType.Status]: [],
-  [ExtensionSessionMessageType.BeginWordPinSetup]: [],
-  [ExtensionSessionMessageType.CancelWordPinSetup]: [],
-  [ExtensionSessionMessageType.FinishWordPinSetup]: [
+  [ExtensionSessionMessageType.BeginDevicePassphraseSetup]: [],
+  [ExtensionSessionMessageType.CancelDevicePassphraseSetup]: [],
+  [ExtensionSessionMessageType.FinishDevicePassphraseSetup]: [
     ExtensionSessionSensitiveField.Pin,
   ],
-  [ExtensionSessionMessageType.UnlockWordPin]: [
+  [ExtensionSessionMessageType.UnlockDevicePassphrase]: [
     ExtensionSessionSensitiveField.Pin,
   ],
   [ExtensionSessionMessageType.BeginPasskeySetup]: [],

@@ -1,6 +1,6 @@
 import type { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import {
-  DeviceAccessProtectionKind,
+  type KeyringKeyKind,
   NookKeyringLocalAccessKind,
   type ProviderVaultName,
 } from "$app-wasm";
@@ -16,12 +16,6 @@ export enum KeyringCardStatus {
   Inactive = "inactive",
   /** Known from another installation; it cannot be used here. */
   Elsewhere = "elsewhere",
-}
-
-export enum KeyringKeyKind {
-  None = "none",
-  Passkey = "passkey",
-  WordPin = "word-pin",
 }
 
 export enum KeyringVaultRowState {
@@ -54,6 +48,12 @@ export type KeyringCardView = {
   readonly current: boolean;
   readonly vaults: readonly KeyringVaultRow[];
 };
+
+/** The letter that stands for a keyring beside its name. */
+export function keyringMonogram(label: string): string {
+  const name = label.trim();
+  return (name.length > 0 ? name.charAt(0) : "?").toUpperCase();
+}
 
 /** A keyring card action (Unlock, Manage) with the vault it opens on this
  * browser ("" when it opens none), so a locked keyring can be unlocked. */
@@ -126,22 +126,6 @@ export class KeyringCardProjection {
 
   constructor(private readonly source: KeyringCardSource) {
     this.owners = this.vaultOwners();
-  }
-
-  private keyKind(entry: KeyringDirectoryEntry): KeyringKeyKind {
-    for (const member of entry.members) {
-      switch (member.localProtection) {
-        case DeviceAccessProtectionKind.PasskeyStandard:
-        case DeviceAccessProtectionKind.PasskeyAntiHacker:
-          return KeyringKeyKind.Passkey;
-        case DeviceAccessProtectionKind.WordPin:
-          return KeyringKeyKind.WordPin;
-        case DeviceAccessProtectionKind.Missing:
-        case DeviceAccessProtectionKind.CompanionSession:
-          break;
-      }
-    }
-    return KeyringKeyKind.None;
   }
 
   private vaultOwners(): Map<string, string> {
@@ -364,11 +348,11 @@ export class KeyringCardProjection {
     return {
       keyringId: entry.keyringId,
       label,
-      monogram: (label.length > 0 ? label.charAt(0) : "?").toUpperCase(),
+      monogram: keyringMonogram(label),
       fingerprint: entry.words,
       setupState: entry.setupState,
       keyCount: entry.members.length,
-      keyKind: this.keyKind(entry),
+      keyKind: entry.keyKind,
       status: this.status(entry),
       current,
       vaults: this.vaultRows(rowsRequest),

@@ -1,5 +1,5 @@
 import './session-message-dispatch-test-support'
-import { ExtensionWordPin } from '../src/offscreen/extension-word-pin'
+import { ExtensionDevicePassphrase } from '../src/offscreen/extension-device-passphrase'
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 import {
   configure_vault_application,
@@ -188,14 +188,14 @@ test('generated recorder rejects an unprotected manager with a JavaScript error'
   }
 })
 
-test('word PIN setup expires even when its timer has not fired', async () => {
+test('device passphrase setup expires even when its timer has not fired', async () => {
   const released: string[] = []
   const handle = {
     words: () => 'fixture',
     free: () => released.push('released'),
   }
-  const manager = { begin_word_pin_setup: async () => handle }
-  const pending = new ExtensionWordPin<typeof handle>()
+  const manager = { begin_device_passphrase_setup: async () => handle }
+  const pending = new ExtensionDevicePassphrase<typeof handle>()
   let now = 1_000
   const clock = spyOn(Date, 'now').mockImplementation(() => now)
   try {
@@ -217,11 +217,11 @@ test('word PIN setup expires even when its timer has not fired', async () => {
   }
 })
 
-test('only a successful Rust word PIN unlock activates the extension session', async () => {
+test('only a successful Rust device passphrase unlock activates the extension session', async () => {
   const fixture = new ExtensionPasskeySetupFixture()
   const unlock = spyOn(
     fixture.manager,
-    'unlock_device_protection_with_word_pin',
+    'unlock_device_protection_with_device_passphrase',
   )
     .mockRejectedValueOnce(new Error('Rejected'))
     .mockImplementationOnce(async () => {
@@ -229,7 +229,7 @@ test('only a successful Rust word PIN unlock activates the extension session', a
     })
   const request: HandleSessionMessageArgs = {
     message: {
-      type: ExtensionSessionMessageType.UnlockWordPin,
+      type: ExtensionSessionMessageType.UnlockDevicePassphrase,
       payload: {
         pin: 'fixture',
         queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE,

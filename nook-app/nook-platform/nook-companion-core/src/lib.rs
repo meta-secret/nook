@@ -198,15 +198,14 @@ pub use extension_persistence::{
     ExtensionPersistenceStoreState, InvalidExtensionPersistenceArea,
 };
 pub use extension_session_protocol::{
-    ExtensionEventLogRecord, ExtensionSessionRequest, ExtensionSessionRequestValidation,
-    ExtensionSessionRequestWire, ExtensionVaultEventLogFailure,
+    DevicePassphraseSetupResponse, ExtensionEventLogRecord, ExtensionSessionRequest,
+    ExtensionSessionRequestValidation, ExtensionSessionRequestWire, ExtensionVaultEventLogFailure,
     ExtensionVaultEventLogGrantDecision, ExtensionVaultEventLogGrantDecodeRequest,
     ExtensionVaultEventLogRequest, ExtensionVaultEventLogRequestMessage,
     ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseAdmission,
     ExtensionVaultEventLogResponseDecodeRequest, ExtensionVaultEventLogResponseError,
     LoginPickerOpenResponse, LoginPickerOpenResponseDecodeError, LoginPickerOpenResponseWire,
     SessionSecretText, SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
-    WordPinSetupResponse,
 };
 pub use extension_session_status_response::{
     ExtensionSessionDeviceProtectionStatusWire, ExtensionSessionDeviceResponse,

@@ -499,6 +499,7 @@
       </span>
     </Label>
     <MarkdownEditor
+      {vault}
       bind:value={state.noteBody}
       placeholder={vault.t(I18N_KEYS.AddSecretPlaceholderNote)}
     />

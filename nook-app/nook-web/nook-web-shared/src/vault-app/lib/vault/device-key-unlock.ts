@@ -33,7 +33,7 @@ export function deviceKeySheetShown({
 }: DeviceKeySheetRequest): boolean {
   return (
     presentation === DeviceKeyUnlockPresentation.Sheet ||
-    status === DeviceProtectionStatus.WordPin ||
+    status === DeviceProtectionStatus.DevicePassphrase ||
     deviceKeySetupNeeded(status)
   );
 }

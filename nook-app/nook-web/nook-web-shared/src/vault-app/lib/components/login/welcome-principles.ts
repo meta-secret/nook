@@ -2,6 +2,6 @@
  *  Until the method is known, no method principle is shown. */
 export enum PrincipleAccess {
   Passkey = "passkey",
-  WordPin = "word-pin",
+  DevicePassphrase = "device-passphrase",
   Undetermined = "undetermined",
 }

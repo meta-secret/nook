@@ -63,7 +63,7 @@ async function pickAccountIn(
 }
 
 /**
- * Issue a keyring enrollment code with a one-time passphrase and return the
+ * Issue a keyring enrollment code with an invite code and return the
  * onboarding link input locator. The joining app enters the same passphrase.
  */
 export async function submitOnboardEnrollmentCode(

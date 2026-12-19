@@ -1,12 +1,13 @@
 //! Compatibility exports for device identity protection.
 
 pub use nook_auth2::{
-    AwaitingPasskeyAssertion, ConfirmedWordPin, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, GeneratedWordPin, PasskeyAssertionRequest,
+    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, DeviceIdentityProtection,
+    DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseEntry,
+    DevicePassphraseUnlock, GeneratedDevicePassphrase, PasskeyAssertionRequest,
     PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
     PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinEntry,
-    WordPinUnlock, WrappedDeviceIdentity,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+    WrappedDeviceIdentity,
 };

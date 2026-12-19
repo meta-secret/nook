@@ -80,9 +80,7 @@ test.describe('keyrings hub', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await openKeyringsPage(page)
-    await page.getByTestId('header-mobile-tools-btn').click()
-    await page.getByTestId('header-mobile-lock-vault-btn').click()
+    await page.getByTestId('mobile-lock-btn').click()
     await expect(page.getByTestId('keyring-card')).toHaveAttribute(
       'data-status',
       'locked',

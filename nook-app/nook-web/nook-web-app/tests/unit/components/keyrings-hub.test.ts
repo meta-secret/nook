@@ -20,6 +20,7 @@ import {
   NookKeyringLocalAccessKind,
   NookKeyringSetupState,
   NookLocalVaultUnlockState,
+  KeyringKeyKind,
 } from '$app-wasm'
 import {
   KeyringActionOutcome,
@@ -84,6 +85,7 @@ function workspaceState() {
     keyringId: 'idn_personal_01234567',
     setupState: NookKeyringSetupState.Established,
     pendingJoin: false,
+    keyKind: KeyringKeyKind.NotOnThisBrowser,
     localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
     words: ['lake', 'ice', 'star'],
     label: 'Personal',

@@ -7,7 +7,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { tick } from 'svelte'
-  import { Check, ChevronDown } from '@lucide/svelte'
+  import { Check, ChevronDown, ListFilter } from '@lucide/svelte'
   import type { NookSecretTypeFilter } from '$app-wasm'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
@@ -130,6 +130,8 @@ never an OS dropdown; arrows move through it and Escape closes it.
     type="button"
     class="nk-type-menu-trigger"
     aria-haspopup="listbox"
+    title={chosen ? chosen.label : ''}
+    data-filtered={vault.secretTypeFilter !== definition.allFilter}
     aria-expanded={open}
     aria-label={vault.t(definition.copy.filterGroupKey)}
     data-testid="secret-type-filter"
@@ -144,6 +146,7 @@ never an OS dropdown; arrows move through it and Escape closes it.
       }
     }}
   >
+    <ListFilter class="nk-filter-icon size-5" aria-hidden="true" />
     <span class="min-w-0 truncate">{chosen ? chosen.label : ''}</span>
     <ChevronDown class="size-4 flex-none" aria-hidden="true" />
   </Button>

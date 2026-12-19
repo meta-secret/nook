@@ -86,6 +86,7 @@
   import { Button } from '$lib/components/ui/button'
   import type { VaultEditRestriction, VaultState } from '$lib/vault.svelte'
   import AddSecretForm from './AddSecretForm.svelte'
+  import { MobileShellPresence } from './mobile-shell/mobile-shell-presence.svelte'
   import SecretDetailRow from './SecretDetailRow.svelte'
   import VaultListPagination from './vault/VaultListPagination.svelte'
   import VaultListToolbar from './vault/VaultListToolbar.svelte'
@@ -133,6 +134,7 @@
     onAddModeChange,
     onImport,
     onListEmptyChange,
+    onDetailChange = () => {},
     addEntry,
   }: {
     vault: VaultState
@@ -153,10 +155,15 @@
     onImport: () => void
     /** Whether the open section is empty, for the header to hide its Add. */
     onListEmptyChange: (empty: boolean) => void
+    /** Whether one secret's detail fills the list's place, for the phone
+     * shell to give it the whole screen. */
+    onDetailChange?: (open: boolean) => void
     /** The header's Add, which opens this list's type picker. */
     addEntry: SecretAddEntry
   } = $props()
 
+  const phoneShell = MobileShellPresence.current()
+  const phone = $derived(phoneShell && phoneShell.shown)
   const editsBlocked = $derived(
     editRestriction.decision !== VaultEditDecision.Allowed,
   )
@@ -208,7 +215,10 @@
 
   const filteredItems = $derived(secrets)
 
-  const detailOpen = $derived(filteredItems.some((item) => isSelected(item.id)))
+  const detailOpen = $derived(
+    selection.kind === SecretSelectionKind.Selected &&
+      filteredItems.some((item) => isSelected(item.id)),
+  )
   const visibleItemCount = $derived(secrets.length)
   const sectionDefinition = $derived(
     VaultSections.definition(vault.secretSection),
@@ -278,6 +288,13 @@
   )
   $effect(() => {
     onListEmptyChange(sectionEmpty)
+  })
+  // The page owner may already have released the WASM rows at teardown.
+  // Remember what the shell saw instead of looking up the selection again.
+  let reportedDetail = false
+  $effect(() => {
+    reportedDetail = detailOpen
+    untrack(() => onDetailChange(reportedDetail))
   })
   $effect(() => {
     if (addEntry.take()) untrack(openAddSecret)
@@ -673,6 +690,7 @@
   })
 
   onDestroy(() => {
+    if (reportedDetail) onDetailChange(false)
     editLoadSequence += 1
     releaseEditingItem()
     secretExposure.free()
@@ -697,6 +715,7 @@
 
       <AddSecretForm
         {vault}
+        {addEntry}
         {isSaving}
         section={vault.secretSection}
         bind:selectedTypeState={formSelectedType}
@@ -758,10 +777,12 @@
           {#if sectionEmpty}
             <!-- The page's one lead: the first item. Importing is the
                  smaller alternative, for secrets kept elsewhere. -->
-            <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <div class="nk-empty-actions mt-2 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
-                class="min-h-11"
+                class={phone
+                  ? 'h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal font-semibold'
+                  : 'min-h-11'}
                 data-testid="add-secret-btn"
                 disabled={editsBlocked}
                 onclick={openAddSecret}
@@ -774,12 +795,12 @@
                   type="button"
                   size="sm"
                   variant="outline"
-                  class="min-h-11"
+                  class={phone ? 'h-auto min-h-11 px-2 text-[13px]' : 'min-h-11'}
                   data-testid="vault-empty-import"
                   onclick={onImport}
                 >
                   <Import class="size-3.5" aria-hidden="true" />
-                  {vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}
+                  {vault.t(phone ? I18N_KEYS.WorkspaceMobileImport : I18N_KEYS.WorkspaceVaultPanelImport)}
                 </Button>
               {/if}
             </div>

@@ -123,6 +123,7 @@ impl TryFrom<String> for PasskeyKind {
 enum ProtectionKind {
     PasskeyWrappedLocal,
     PasskeyDerived,
+    // The V3 envelope discriminator remains `word-pin`.
     WordPin,
 }
 

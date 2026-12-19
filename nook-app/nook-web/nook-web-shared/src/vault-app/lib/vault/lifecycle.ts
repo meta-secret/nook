@@ -163,7 +163,8 @@ export class VaultInitializationActions {
         }
         if (
           state.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
-          state.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+          state.deviceProtectionStatus ===
+            DeviceProtectionStatus.DevicePassphrase
         ) {
           state.deviceProtectionLockedStatus = state.deviceProtectionStatus;
         }

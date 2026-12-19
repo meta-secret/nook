@@ -1,10 +1,10 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
-import { NookVaultManager, NookWordPinSetup } from '$app-wasm'
-import WordPinForm from '$lib/components/WordPinForm.svelte'
+import { NookVaultManager, NookDevicePassphraseSetup } from '$app-wasm'
+import DevicePassphraseForm from '$lib/components/DevicePassphraseForm.svelte'
 import {
-  WordPinOperation,
-  type WordPinRequest,
+  DevicePassphraseOperation,
+  type DevicePassphraseRequest,
 } from '$lib/vault/device-protection.svelte'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 import { en } from '../../fixtures/locales'
@@ -19,22 +19,27 @@ async function enroll() {
   vault.openManager(new NookVaultManager())
   VaultStateTestFixture.runStorageImmediately(vault)
   // The real single-use setup from WASM generates and checks the words.
-  const free = vi.spyOn(NookWordPinSetup.prototype, 'free')
-  const checkEntry = vi.spyOn(NookWordPinSetup.prototype, 'check_entry')
-  const submitted: WordPinRequest[] = []
-  const onSubmit = vi.fn(async (request: WordPinRequest) => {
+  const free = vi.spyOn(NookDevicePassphraseSetup.prototype, 'free')
+  const checkEntry = vi.spyOn(
+    NookDevicePassphraseSetup.prototype,
+    'check_entry',
+  )
+  const submitted: DevicePassphraseRequest[] = []
+  const onSubmit = vi.fn(async (request: DevicePassphraseRequest) => {
     submitted.push(request)
   })
   const onCancel = vi.fn()
-  const view = render(WordPinForm, {
+  const view = render(DevicePassphraseForm, {
     vault,
-    operation: WordPinOperation.Enroll,
+    operation: DevicePassphraseOperation.Enroll,
     initializeSession: true,
     welcome: true,
     onSubmit,
     onCancel,
   })
-  const words = await view.findByTestId('device-protection-word-pin-words')
+  const words = await view.findByTestId(
+    'device-protection-device-passphrase-words',
+  )
   const shown = slotWords(words)
   return {
     view,
@@ -63,8 +68,10 @@ function slotWords(list: HTMLElement): string {
 }
 
 async function confirmStep(view: Awaited<ReturnType<typeof enroll>>['view']) {
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-continue'))
-  const input = view.getByTestId('device-protection-word-pin-input')
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-continue'),
+  )
+  const input = view.getByTestId('device-protection-device-passphrase-input')
   if (!(input instanceof HTMLInputElement))
     throw new Error('Expected the PIN input')
   return input
@@ -74,7 +81,7 @@ test('reveals the five words as numbered slots and confirms them on a second ste
   const { view, words, shown } = await enroll()
   expect(
     view.getByRole('heading', {
-      name: en.device_protection.word_pin_reveal_title,
+      name: en.device_protection.device_passphrase_reveal_title,
     }),
   ).toBeTruthy()
   expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
@@ -88,12 +95,14 @@ test('reveals the five words as numbered slots and confirms them on a second ste
   expect(words.querySelectorAll('li')).toHaveLength(5)
   expect(shown.split(' ').filter(Boolean)).toHaveLength(5)
   expect(
-    view.getByTestId('device-protection-word-pin-continue').textContent?.trim(),
-  ).toBe(en.device_protection.word_pin_written)
+    view
+      .getByTestId('device-protection-device-passphrase-continue')
+      .textContent?.trim(),
+  ).toBe(en.device_protection.device_passphrase_written)
   const input = await confirmStep(view)
   expect(
     view.getByRole('heading', {
-      name: en.device_protection.word_pin_confirm_title,
+      name: en.device_protection.device_passphrase_confirm_title,
     }),
   ).toBeTruthy()
   expect(view.getByTestId('setup-step-meter').getAttribute('aria-label')).toBe(
@@ -101,13 +110,17 @@ test('reveals the five words as numbered slots and confirms them on a second ste
   )
   expect(meter.querySelectorAll('.done')).toHaveLength(1)
   expect(meter.querySelector('.milestone:last-child.active')).toBeTruthy()
-  expect(view.getByLabelText(en.device_protection.word_pin_confirm_input)).toBe(
-    input,
-  )
   expect(
-    view.getByTestId('device-protection-word-pin-confirm').textContent?.trim(),
-  ).toBe(en.device_protection.word_pin_turn_on)
-  expect(view.queryByTestId('device-protection-word-pin-words')).toBeFalsy()
+    view.getByLabelText(en.device_protection.device_passphrase_confirm_input),
+  ).toBe(input)
+  expect(
+    view
+      .getByTestId('device-protection-device-passphrase-confirm')
+      .textContent?.trim(),
+  ).toBe(en.device_protection.device_passphrase_turn_on)
+  expect(
+    view.queryByTestId('device-protection-device-passphrase-words'),
+  ).toBeFalsy()
 })
 
 test('a mistyped entry keeps the setup, says so inline and keeps focus in the field', async () => {
@@ -115,13 +128,15 @@ test('a mistyped entry keeps the setup, says so inline and keeps focus in the fi
   const input = await confirmStep(view)
   const wrong = mistyped(shown)
   input.value = wrong
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-confirm'),
+  )
 
   const mismatch = await view.findByTestId(
-    'device-protection-word-pin-mismatch',
+    'device-protection-device-passphrase-mismatch',
   )
   expect(mismatch.textContent?.trim()).toBe(
-    en.device_protection.word_pin_mismatch,
+    en.device_protection.device_passphrase_mismatch,
   )
   expect(mismatch.getAttribute('role')).toBe('alert')
   expect(checkEntry).toHaveBeenCalledExactlyOnceWith(wrong)
@@ -132,7 +147,9 @@ test('a mistyped entry keeps the setup, says so inline and keeps focus in the fi
   await waitFor(() => expect(document.activeElement).toBe(input))
 
   input.value = shown
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-confirm'),
+  )
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
 })
 
@@ -140,17 +157,19 @@ test('Show the words again returns the same words from the same setup', async ()
   const { view, free, onSubmit, submitted, checkEntry, shown } = await enroll()
   const input = await confirmStep(view)
   input.value = mistyped(shown)
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
-  await view.findByTestId('device-protection-word-pin-mismatch')
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-confirm'),
+  )
+  await view.findByTestId('device-protection-device-passphrase-mismatch')
 
   await fireEvent.click(
-    view.getByTestId('device-protection-word-pin-show-again'),
+    view.getByTestId('device-protection-device-passphrase-show-again'),
   )
-  const again = view.getByTestId('device-protection-word-pin-words')
+  const again = view.getByTestId('device-protection-device-passphrase-words')
   await waitFor(() =>
     expect(document.activeElement).toBe(
       view.getByRole('heading', {
-        name: en.device_protection.word_pin_reveal_title,
+        name: en.device_protection.device_passphrase_reveal_title,
       }),
     ),
   )
@@ -159,12 +178,16 @@ test('Show the words again returns the same words from the same setup', async ()
 
   const retyped = await confirmStep(view)
   expect(retyped.value).toBe('')
-  expect(view.queryByTestId('device-protection-word-pin-mismatch')).toBeFalsy()
+  expect(
+    view.queryByTestId('device-protection-device-passphrase-mismatch'),
+  ).toBeFalsy()
   retyped.value = shown
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-confirm'),
+  )
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
-  expect(submitted[0]?.operation).toBe(WordPinOperation.Enroll)
-  if (submitted[0]?.operation !== WordPinOperation.Enroll)
+  expect(submitted[0]?.operation).toBe(DevicePassphraseOperation.Enroll)
+  if (submitted[0]?.operation !== DevicePassphraseOperation.Enroll)
     throw new Error('enroll')
   // Both checks ran on the one setup that was finally submitted.
   expect(checkEntry).toHaveBeenCalledTimes(2)
@@ -177,12 +200,18 @@ test('Show the words again returns the same words from the same setup', async ()
 test('Back from confirming shows the words; Back from the words frees the setup and leaves', async () => {
   const { view, free, onCancel } = await enroll()
   await confirmStep(view)
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-back'))
-  expect(view.getByTestId('device-protection-word-pin-words')).toBeTruthy()
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-back'),
+  )
+  expect(
+    view.getByTestId('device-protection-device-passphrase-words'),
+  ).toBeTruthy()
   expect(free).not.toHaveBeenCalled()
   expect(onCancel).not.toHaveBeenCalled()
 
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-cancel'))
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-cancel'),
+  )
   expect(free).toHaveBeenCalledOnce()
   expect(onCancel).toHaveBeenCalledOnce()
 })
@@ -190,9 +219,15 @@ test('Back from confirming shows the words; Back from the words frees the setup 
 test('empty confirmation explains what is required without checking the setup', async () => {
   const { view, onSubmit, checkEntry } = await enroll()
   const input = await confirmStep(view)
-  await fireEvent.click(view.getByTestId('device-protection-word-pin-confirm'))
-  const error = await view.findByTestId('device-protection-word-pin-required')
-  expect(error.textContent?.trim()).toBe(en.device_protection.word_pin_required)
+  await fireEvent.click(
+    view.getByTestId('device-protection-device-passphrase-confirm'),
+  )
+  const error = await view.findByTestId(
+    'device-protection-device-passphrase-required',
+  )
+  expect(error.textContent?.trim()).toBe(
+    en.device_protection.device_passphrase_required,
+  )
   expect(input.getAttribute('aria-describedby')).toBe(error.id)
   expect(document.activeElement).toBe(input)
   expect(checkEntry).not.toHaveBeenCalled()

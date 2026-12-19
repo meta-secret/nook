@@ -7,6 +7,7 @@ import {
   answerPasskeyPromptBeforeJoin,
   authorizeDeviceProtection,
   connectLocalVault,
+  expectLoginGateAfterLoad,
   keepKeyringWithoutVault,
   unlockVaultlessKeyring,
   UI_TIMEOUT_MS,
@@ -224,11 +225,7 @@ class VaultAppsInventoryScenario {
 
     // After a reload the keyring unlocks again and still lists both apps.
     yield* Effect.promise(() => page.reload())
-    yield* Effect.promise(() =>
-      expect(page.getByTestId('login-gate')).toBeVisible({
-        timeout: UI_TIMEOUT_MS,
-      }),
-    )
+    yield* Effect.promise(() => expectLoginGateAfterLoad(page))
     yield* this.unlockAfterReload()
     yield* Effect.promise(() => openKeysPage(page))
     yield* Effect.promise(() => expect(keys).toContainText(this.browserAppName))

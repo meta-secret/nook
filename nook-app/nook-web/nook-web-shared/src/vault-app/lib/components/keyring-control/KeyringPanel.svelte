@@ -8,7 +8,12 @@ and tagged with what comes first. Then the other management actions (its
 vaults, this browser), then the details (sign-in keys). Each action says what it leads to; nothing hides behind a menu.
 -->
 <script lang="ts">
-  import { VaultCountMessage, vault_count_message_key } from "$app-wasm";
+  import {
+    KeyringKeyKind,
+    NookKeyringLocalAccessKind,
+    VaultCountMessage,
+    vault_count_message_key,
+  } from "$app-wasm";
   import { onMount, type Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import {
@@ -39,6 +44,8 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   } from "$lib/components/add-device/device-join-mounts";
   import type { VaultState } from "$lib/vault.svelte";
   import { WorkspaceSection } from "$lib/vault/state/ui.svelte";
+  import { KeyringDirectoryLoadKind } from "$lib/components/devices-access/keyring-directory-view";
+  import { KeyringCardLabels } from "$lib/components/keyrings/keyring-card-labels";
 
   let {
     vault,
@@ -65,12 +72,19 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
   const deviceCount = $derived(
     Math.max(control.snapshot === false ? 0 : control.snapshot.deviceCount, 1),
   );
-  const keyCountText = $derived.by(() => {
-    const request: Parameters<typeof vault.t>[0] = {
-      key: vault_count_message_key(VaultCountMessage.KeyringKeys, keyCount),
-      replacements: { count: String(keyCount) },
-    };
-    return vault.t(request);
+  const labels = $derived(new KeyringCardLabels(vault));
+  const keyCountText = $derived(labels.keyCount(keyCount));
+  /** The kind of key this browser holds for the keyring it uses, as Rust
+   * reads it from the stored key; the generic heading until it loads. */
+  const keyKind = $derived.by(() => {
+    const directory = vault.keyringDirectory;
+    if (directory.kind !== KeyringDirectoryLoadKind.Ready)
+      return KeyringKeyKind.NotOnThisBrowser;
+    const current = directory.view.keyrings.find(
+      (entry) =>
+        entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser,
+    );
+    return current ? current.keyKind : KeyringKeyKind.NotOnThisBrowser;
   });
 
   /** A device joins through a cloud sync provider: until the keyring has
@@ -551,7 +565,7 @@ vaults, this browser), then the details (sign-in keys). Each action says what it
     <ul class="divide-y divide-border/60">
       {@render detailRow(
         "overview-keys",
-        vault.t(I18N_KEYS.IdentityOverviewKeysLink),
+        labels.keyHeading(keyKind),
         keyCountText,
         "",
         WorkspaceSection.Keys,

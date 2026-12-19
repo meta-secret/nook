@@ -1,6 +1,6 @@
 <script lang="ts">
   import WelcomeProtectionActions from './login/WelcomeProtectionActions.svelte'
-  import WordPinForm from './WordPinForm.svelte'
+  import DevicePassphraseForm from './DevicePassphraseForm.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
@@ -43,7 +43,7 @@
     welcome = false,
     openExistingVault,
     returning = false,
-    choosingWordPin = $bindable(false),
+    choosingDevicePassphrase = $bindable(false),
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -57,7 +57,7 @@
     welcome?: boolean
     openExistingVault?: Snippet<[savedPasskey?: Snippet]>
     returning?: boolean
-    choosingWordPin?: boolean
+    choosingDevicePassphrase?: boolean
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -85,9 +85,9 @@
   const needsSetup = $derived(
     creationOnly || deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
-  let restoreWordPinFocus = $state(false)
-  const wordPinUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
-  const wordPinActive = $derived(!driveInvitation && ((needsSetup && choosingWordPin) || wordPinUnlock))
+  let restoreDevicePassphraseFocus = $state(false)
+  const devicePassphraseUnlock = $derived(!creationOnly && vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase)
+  const devicePassphraseActive = $derived(!driveInvitation && ((needsSetup && choosingDevicePassphrase) || devicePassphraseUnlock))
 
   // Retry belongs to one welcome screen and session until a new action supersedes it.
   let incompleteEpoch = $state<number | false>(false)
@@ -97,21 +97,21 @@
   let mounted = true
   onDestroy(() => { mounted = false })
 
-  function chooseWordPin(): void {
+  function chooseDevicePassphrase(): void {
     incompleteEpoch = false
     vault.dismissError()
-    restoreWordPinFocus = false
-    choosingWordPin = true
+    restoreDevicePassphraseFocus = false
+    choosingDevicePassphrase = true
   }
 
-  function cancelWordPin(): void {
-    choosingWordPin = false
-    restoreWordPinFocus = welcome
+  function cancelDevicePassphrase(): void {
+    choosingDevicePassphrase = false
+    restoreDevicePassphraseFocus = welcome
   }
 
-  function submitWordPin(request: deviceProtectionActions.WordPinRequest): Promise<void> {
+  function submitDevicePassphrase(request: deviceProtectionActions.DevicePassphraseRequest): Promise<void> {
     return completeProtectionAction(() =>
-      new deviceProtectionActions.DeviceProtectionActions(vault).authorizeWordPin(request),
+      new deviceProtectionActions.DeviceProtectionActions(vault).authorizeDevicePassphrase(request),
     )
   }
 
@@ -142,7 +142,7 @@
         : attempt
     const epoch = vault.sessionEpoch
     incompleteEpoch = false
-    restoreWordPinFocus = false
+    restoreDevicePassphraseFocus = false
     onBeforeProtectionAction()
     try {
       const outcome = await action()
@@ -257,7 +257,7 @@
   data-frame={frame}
   data-testid="device-protection-gate"
 >
-  {#if !wordPinActive && !onboarding && frame !== DeviceProtectionGateFrame.Embedded}
+  {#if !devicePassphraseActive && !onboarding && frame !== DeviceProtectionGateFrame.Embedded}
     <CardHeader class="gap-2 text-center">
       <!-- The step counter belongs to the two-step vault setup flow; a host that
          already frames this gate in its own narrative shows no step. -->
@@ -297,17 +297,17 @@
       ? 'px-0'
       : ''}"
   >
-    {#if wordPinActive}
+    {#if devicePassphraseActive}
       {#key vault.sessionEpoch}
-        <WordPinForm
+        <DevicePassphraseForm
           {vault}
-          operation={wordPinUnlock
-            ? deviceProtectionActions.WordPinOperation.Unlock
-            : deviceProtectionActions.WordPinOperation.Enroll}
+          operation={devicePassphraseUnlock
+            ? deviceProtectionActions.DevicePassphraseOperation.Unlock
+            : deviceProtectionActions.DevicePassphraseOperation.Enroll}
           initializeSession={initializeSession && !creationOnly}
-          onSubmit={submitWordPin}
+          onSubmit={submitDevicePassphrase}
           {welcome}
-          onCancel={cancelWordPin}
+          onCancel={cancelDevicePassphrase}
         />
       {/key}
     {:else if needsSetup}
@@ -448,8 +448,8 @@
                 disabled={vault.isVerifying || vault.isInitializing}
                 onCreate={() => void welcomePasskey(welcomeCreation)}
                 onExisting={() => void welcomePasskey(welcomeReuse)}
-                onWordPin={chooseWordPin}
-                {restoreWordPinFocus}
+                onDevicePassphrase={chooseDevicePassphrase}
+                {restoreDevicePassphraseFocus}
               />
             {:else if firstRunChoices}
               {@render firstRunContext?.()}
@@ -625,10 +625,10 @@
               class="w-full whitespace-normal"
               variant="ghost"
               disabled={vault.isVerifying}
-              data-testid="device-protection-word-pin-choice"
-              onclick={chooseWordPin}
+              data-testid="device-protection-device-passphrase-choice"
+              onclick={chooseDevicePassphrase}
             >
-              {vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}
+              {vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseChoice)}
             </Button>
           {/if}
           {#if !creationOnly && !onboarding}

@@ -1,7 +1,10 @@
 <script lang="ts">
   import { ApplicationRoutePresentation } from '$lib/content/legal'
 
-  let { menu = false }: { menu?: boolean } = $props()
+  import type { VaultState } from '$lib/vault.svelte'
+  import { I18N_KEYS } from '../../../generated/i18n-keys'
+
+  let { vault, menu = false }: { vault: VaultState; menu?: boolean } = $props()
   const linkClass = $derived(menu
     ? 'flex min-h-11 items-center justify-center rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
     : 'underline-offset-4 hover:text-foreground hover:underline')
@@ -13,7 +16,7 @@
     class={linkClass}
     data-testid="footer-about-link"
   >
-    About
+    {vault.t(I18N_KEYS.WorkspaceMobileAbout)}
   </a>
   {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a
@@ -21,7 +24,7 @@
     class={linkClass}
     data-testid="footer-privacy-link"
   >
-    Privacy
+    {vault.t(I18N_KEYS.WorkspaceMobilePrivacy)}
   </a>
   {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a
@@ -29,7 +32,7 @@
     class={linkClass}
     data-testid="footer-terms-link"
   >
-    Terms
+    {vault.t(I18N_KEYS.WorkspaceMobileTerms)}
   </a>
   {#if !menu}<span aria-hidden="true">·</span>{/if}
   <a

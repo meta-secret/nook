@@ -311,7 +311,7 @@
               {#if phoneWelcome}
                 <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
                 {#if !extensionConnectRoute}
-                  <SiteFooter menu />
+                  <SiteFooter {vault} menu />
                 {/if}
               {/if}
               {#if authenticatedSessionControlsVisible && !guidedSetup}

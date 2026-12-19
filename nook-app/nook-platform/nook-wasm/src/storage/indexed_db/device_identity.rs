@@ -42,7 +42,7 @@ impl NookDatabase {
                     nook_core::WrappedDeviceIdentity::WordPin(_)
                 ) =>
             {
-                DeviceProtectionStatus::WordPin
+                DeviceProtectionStatus::DevicePassphrase
             }
             ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
             ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,
@@ -56,7 +56,7 @@ pub enum DeviceProtectionDeviceModeState {
     Missing = 0,
     Standard = 2,
     AntiHacker = 3,
-    WordPin = 4,
+    DevicePassphrase = 4,
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -72,7 +72,7 @@ impl NookDatabase {
             ..
         } = *identity;
         Ok(match wrapped {
-            WrappedDeviceIdentity::WordPin(_) => DeviceProtectionDeviceModeState::WordPin,
+            WrappedDeviceIdentity::WordPin(_) => DeviceProtectionDeviceModeState::DevicePassphrase,
             WrappedDeviceIdentity::PasskeyDerived(_) => DeviceProtectionDeviceModeState::Standard,
             WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
                 DeviceProtectionDeviceModeState::AntiHacker

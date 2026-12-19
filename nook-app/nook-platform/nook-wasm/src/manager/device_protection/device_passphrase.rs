@@ -8,37 +8,38 @@ use crate::storage::keyring::{
     KeyringDbSaveProtectedMember, MemberSigner, NewKeyringScope, ProtectedKeyringTarget,
 };
 use nook_core::{
-    AppKey, DeviceProtectionStatus, GeneratedWordPin, Refusal, WordPinEntry, WordPinUnlock,
+    AppKey, DevicePassphraseEntry, DevicePassphraseUnlock, DeviceProtectionStatus,
+    GeneratedDevicePassphrase, Refusal,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 /// The browser can display the generated words but cannot construct a setup.
 #[wasm_bindgen]
-pub struct NookWordPinSetup {
-    generated: GeneratedWordPin,
+pub struct NookDevicePassphraseSetup {
+    generated: GeneratedDevicePassphrase,
     target: LocalKeyringCreation,
 }
 
 /// Whether typed words are the displayed setup words.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NookWordPinEntry {
+pub enum NookDevicePassphraseEntry {
     Matches,
     Differs,
 }
 
-impl From<WordPinEntry> for NookWordPinEntry {
-    fn from(entry: WordPinEntry) -> Self {
+impl From<DevicePassphraseEntry> for NookDevicePassphraseEntry {
+    fn from(entry: DevicePassphraseEntry) -> Self {
         match entry {
-            WordPinEntry::Matches => Self::Matches,
-            WordPinEntry::Differs => Self::Differs,
+            DevicePassphraseEntry::Matches => Self::Matches,
+            DevicePassphraseEntry::Differs => Self::Differs,
         }
     }
 }
 
 #[wasm_bindgen]
-impl NookWordPinSetup {
+impl NookDevicePassphraseSetup {
     #[wasm_bindgen]
     #[must_use]
     pub fn words(&self) -> String {
@@ -49,14 +50,14 @@ impl NookWordPinSetup {
     /// mistyped entry can be corrected or the words shown again.
     #[wasm_bindgen]
     #[must_use]
-    pub fn check_entry(&self, entry: String) -> NookWordPinEntry {
+    pub fn check_entry(&self, entry: String) -> NookDevicePassphraseEntry {
         let entry = Zeroizing::new(entry);
         self.generated.check(&entry).into()
     }
 }
 
 impl NookVaultManager {
-    async fn require_new_word_pin_target(&self) -> Result<(), crate::NookRejection> {
+    async fn require_new_device_passphrase_target(&self) -> Result<(), crate::NookRejection> {
         if !self.is_creating_local_keyring()
             && self.device_protection_status().await? != DeviceProtectionStatus::Missing
         {
@@ -69,10 +70,12 @@ impl NookVaultManager {
 #[wasm_bindgen]
 impl NookVaultManager {
     #[wasm_bindgen]
-    pub async fn begin_word_pin_setup(&self) -> Result<NookWordPinSetup, crate::NookRejection> {
-        self.require_new_word_pin_target().await?;
-        Ok(NookWordPinSetup {
-            generated: GeneratedWordPin::generate()?,
+    pub async fn begin_device_passphrase_setup(
+        &self,
+    ) -> Result<NookDevicePassphraseSetup, crate::NookRejection> {
+        self.require_new_device_passphrase_target().await?;
+        Ok(NookDevicePassphraseSetup {
+            generated: GeneratedDevicePassphrase::generate()?,
             target: self.device.pending_local_keyring_label.clone(),
         })
     }
@@ -80,16 +83,16 @@ impl NookVaultManager {
     /// Submitting spends the setup on every attempt, including mismatch.
     /// Check the entry with `check_entry` first to keep the setup on a typo.
     #[wasm_bindgen]
-    pub async fn setup_device_protection_with_word_pin(
+    pub async fn setup_device_protection_with_device_passphrase(
         &mut self,
-        setup: NookWordPinSetup,
+        setup: NookDevicePassphraseSetup,
         confirmation: String,
     ) -> Result<(), crate::NookRejection> {
         let confirmation = Zeroizing::new(confirmation);
         if setup.target != self.device.pending_local_keyring_label {
             return Err(NookError::Refusal(Refusal::DeviceProtectionAuthorizationRequired).into());
         }
-        self.require_new_word_pin_target().await?;
+        self.require_new_device_passphrase_target().await?;
         let confirmed = setup.generated.confirm(&confirmation)?;
         drop(confirmation);
         let (app_key, record) = confirmed.protect()?;
@@ -111,7 +114,7 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    pub async fn unlock_device_protection_with_word_pin(
+    pub async fn unlock_device_protection_with_device_passphrase(
         &mut self,
         pin: String,
     ) -> Result<(), crate::NookRejection> {
@@ -122,10 +125,13 @@ impl NookVaultManager {
             return Err(NookError::Refusal(Refusal::DeviceProtectionAuthorizationRequired).into());
         };
         let app_key = {
-            let secret = identity.wrapped_identity.unlock_word_pin(&WordPinUnlock {
-                stored_device_id: identity.app_id.as_str(),
-                pin: &pin,
-            })?;
+            let secret =
+                identity
+                    .wrapped_identity
+                    .unlock_device_passphrase(&DevicePassphraseUnlock {
+                        stored_device_id: identity.app_id.as_str(),
+                        pin: &pin,
+                    })?;
             AppKey::from_secret_str(&secret)?
         };
         drop(pin);

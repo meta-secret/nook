@@ -5,6 +5,7 @@ import {
   NookKeyringLocalAccessKind,
   NookKeyringSetupState,
   PasskeyKeeperKind,
+  KeyringKeyKind,
 } from '$app-wasm'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import {
@@ -155,6 +156,7 @@ describe('keyring key inventory', () => {
       label: 'Personal',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.Passkey,
       localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -217,6 +219,7 @@ describe('keyring key inventory', () => {
       label: 'Work',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.NotOnThisBrowser,
       localAccess: NookKeyringLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -254,6 +257,7 @@ describe('keyring key inventory', () => {
       label: 'Work',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.NotOnThisBrowser,
       localAccess: NookKeyringLocalAccessKind.OtherInstallation,
       members: [
         {
@@ -294,6 +298,7 @@ describe('keyring key inventory', () => {
       label: 'Home',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.Passkey,
       localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -349,6 +354,7 @@ describe('keyring key inventory', () => {
       label: 'Work',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.NotOnThisBrowser,
       localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
       members: [
         {
@@ -385,6 +391,7 @@ describe('keyring key inventory', () => {
       label: 'Personal',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.NotOnThisBrowser,
       localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
       members: [
         {

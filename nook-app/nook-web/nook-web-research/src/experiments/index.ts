@@ -22,6 +22,9 @@ import FrozenAccessTerminal from './inspiration/access-terminal/Experiment.svelt
 import FrozenKeyringBridge from './inspiration/keyring-bridge/Experiment.svelte'
 import FrozenKeyringAndKeys from './inspiration/keyring-and-keys/Experiment.svelte'
 import HandoffStory from './inspiration/handoff-story/Experiment.svelte'
+import MobileShellFourTabs from './mobile-shell/four-tabs/Experiment.svelte'
+import MobileShellThreeTabs from './mobile-shell/three-tabs/Experiment.svelte'
+import MobileShellVaultPicker from './mobile-shell/vault-picker/Experiment.svelte'
 
 export interface ExperimentProps {
   navigate: (path: string) => void
@@ -91,6 +94,12 @@ const keyringOnboarding: ExperimentCategory = {
   description:
     'Key management before vaults: create an identity on this browser or import one from a sync provider, then manage the keys that open it.',
 }
+const mobileShell: ExperimentCategory = {
+  slug: 'mobile-shell',
+  title: 'Mobile Shell',
+  description:
+    "How the phone app is organised around secrets: tabs, a vault picker, sync and protection, keys, settings, and deleting this browser's data. All three share one keyring, two vaults, and the same pages.",
+}
 const inspiration: ExperimentCategory = {
   slug: 'inspiration',
   title: 'Inspiration',
@@ -105,6 +114,7 @@ export const categories: ExperimentCategory[] = [
   keys,
   keyringManagement,
   keyringOnboarding,
+  mobileShell,
   inspiration,
 ]
 
@@ -182,6 +192,13 @@ const keyringOnboardingV1: ExperimentSubcategory = {
   description:
     'Create an identity: passkey, Google Drive, then the identities Nook finds there — continue as a member, ask to join, or create one.',
 }
+const mobileShellV1: ExperimentSubcategory = {
+  categorySlug: 'mobile-shell',
+  slug: ExperimentVersion.V1,
+  title: 'V1 · Three shells at 390 px',
+  description:
+    'Click through home → Sync → Add secret → More → keyring switcher → Delete data in each. Best viewed at phone width.',
+}
 const inspirationV1: ExperimentSubcategory = {
   categorySlug: 'inspiration',
   slug: ExperimentVersion.V1,
@@ -202,6 +219,7 @@ export const subcategories: ExperimentSubcategory[] = [
   keyringManagementV1,
   keyringManagementV2,
   keyringOnboardingV1,
+  mobileShellV1,
   inspirationV1,
 ]
 
@@ -376,6 +394,33 @@ export const experiments: Experiment[] = [
     description:
       'Identity-first: device evidence flows into one identity, then authorization grants flow out to vaults.',
     component: KeyringBridge,
+  },
+  {
+    slug: 'mobile-shell-four-tabs',
+    category: mobileShell,
+    subcategory: mobileShellV1,
+    title: 'A · Four tabs',
+    description:
+      'Secrets · Sync · Keys · More tabs under a keyring-switcher header. The local-only banner opens the sync journey.',
+    component: MobileShellFourTabs,
+  },
+  {
+    slug: 'mobile-shell-three-tabs',
+    category: mobileShell,
+    subcategory: mobileShellV1,
+    title: 'B · Three tabs',
+    description:
+      'Secrets · Sync · Keys tabs; More becomes a full page behind the header menu.',
+    component: MobileShellThreeTabs,
+  },
+  {
+    slug: 'mobile-shell-vault-picker',
+    category: mobileShell,
+    subcategory: mobileShellV1,
+    title: 'C · Vault picker',
+    description:
+      'No tab bar. Home picks a vault, a vault opens full-screen with its dock, and Sync, Keys and More sit in the header.',
+    component: MobileShellVaultPicker,
   },
   {
     slug: 'frozen-identity-bridge',

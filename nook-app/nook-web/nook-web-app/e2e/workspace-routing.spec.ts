@@ -110,6 +110,13 @@ test.describe('persistent workspace routing', () => {
     const desktop = page.viewportSize()
     if (!desktop) throw new Error('Missing dashboard viewport')
     await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('mobile-tab-secrets')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(page.getByTestId('mobile-local-banner')).toBeInViewport()
+    await expect(page.getByTestId('keyring-card-vault')).toBeHidden()
+    await page.setViewportSize(desktop)
     await expect(view).toBeInViewport({ ratio: 1 })
     const toggle = page.getByTestId('keyring-protection-toggle')
     await expect(toggle).toHaveCount(1)
@@ -126,7 +133,6 @@ test.describe('persistent workspace routing', () => {
     await expect(closeChecklist).toBeInViewport({ ratio: 1 })
     await closeChecklist.click()
     await expect(toggle).toBeFocused()
-    await page.setViewportSize(desktop)
     await toggle.click()
     await checklist.getByTestId('keyring-protection-action').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
@@ -517,45 +523,41 @@ test.describe('persistent workspace routing', () => {
     await connectLocalVault(page)
 
     const headerKeyrings = page.getByTestId('header-keyrings-btn')
-    const mobileToolsButton = page.getByTestId('header-mobile-tools-btn')
+    const switcherButton = page.getByTestId('mobile-keyring-switcher')
+    const moreTab = page.getByTestId('mobile-tab-more')
+    const more = page.getByTestId('mobile-more')
+    const help = more.getByTestId('mobile-help')
 
     for (const width of [320, 390, 640, 708]) {
       await page.setViewportSize({ width, height: 844 })
-
-      await expect(headerKeyrings).toBeVisible()
-      await expect(headerKeyrings).toBeInViewport()
+      await expect(headerKeyrings).toBeHidden()
+      await expect(page.getByTestId('header-mobile-tools-btn')).toBeHidden()
       await expect(page.getByTestId('header-lock-vault-btn')).toBeHidden()
       await expect(page.getByTestId('header-language-select')).toBeHidden()
       await expect(page.getByTestId('theme-toggle-btn')).toBeHidden()
       await expect(page.getByTestId('help-open-btn')).toBeHidden()
-      await expect(mobileToolsButton).toBeVisible()
-      await mobileToolsButton.click()
+      await expect(switcherButton).toBeInViewport()
+      await expect(page.getByTestId('mobile-lock-btn')).toBeInViewport()
+      await switcherButton.click()
+      const keyrings = page.getByTestId('mobile-keyring-list')
+      await expect(keyrings).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(keyrings).toBeHidden()
+      await expect(switcherButton).toBeFocused()
 
-      const mobileTools = page.getByTestId('header-mobile-tools')
-      await expect(mobileTools).toBeVisible()
-      await expect(
-        mobileTools.getByTestId('header-language-select'),
-      ).toBeVisible()
-      await expect(
-        mobileTools.getByTestId('header-mobile-theme-toggle-btn'),
-      ).toBeVisible()
-      await expect(
-        mobileTools.getByTestId('header-mobile-help-open-btn'),
-      ).toBeVisible()
-      await expect(
-        mobileTools.getByTestId('header-mobile-lock-vault-btn'),
-      ).toBeVisible()
+      await moreTab.click()
+      await expect(more.getByTestId('header-language-select')).toBeVisible()
+      await expect(more.getByTestId('mobile-theme')).toBeVisible()
+      await expect(help).toBeVisible()
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width)
-
-      await page.keyboard.press('Escape')
-      await expect(mobileTools).toBeHidden()
-      await expect(mobileToolsButton).toBeFocused()
+      await page.getByTestId('mobile-tab-secrets').click()
+      await expect(page.getByTestId('vault-panel')).toBeVisible()
     }
 
-    await mobileToolsButton.click()
-    await page.getByTestId('header-mobile-help-open-btn').click()
+    await moreTab.click()
+    await help.click()
     await expect(page.getByTestId('help-page')).toBeVisible()
     await expect(page).toHaveURL(/\/help$/)
     await expect(page.getByTestId('help-header-close')).toHaveCount(0)
@@ -575,8 +577,11 @@ test.describe('persistent workspace routing', () => {
     ).toBeFocused()
     await page.getByTestId('help-close-btn').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible()
-    await expect(mobileToolsButton).toBeFocused()
+    await expect(moreTab).toBeFocused()
 
+    await page.setViewportSize({ width: 1280, height: 844 })
+    await expect(moreTab).toBeHidden()
+    await expect(headerKeyrings).toBeInViewport()
     await headerKeyrings.click()
     await expect(page.getByTestId('keyrings-workspace')).toBeVisible({
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
@@ -588,8 +593,13 @@ test.describe('persistent workspace routing', () => {
     await switcher.press('Enter')
     await expect(page.getByTestId('keyring-more-options')).toHaveCount(0)
     if (await versions.count()) {
+      // Native Vite serves an unstamped document. The assembled preview
+      // supplies the release build that the picker must display.
+      const catalog = enLocale.release_catalog
       await expect(versions).toHaveAccessibleName(
-        /Nook versions v\d+\.\d+\.\d+/,
+        process.env.NOOK_E2E_ASSEMBLED_PREVIEW === 'true'
+          ? /Nook versions v\d+\.\d+\.\d+/
+          : catalog.versions + ' ' + catalog.version_unavailable,
       )
       await expect(versions).toHaveAttribute('href', '/releases/')
       await page.getByTestId('access-check-open-btn').focus()
@@ -682,7 +692,7 @@ test.describe('persistent workspace routing', () => {
 
     await expect(page).toHaveURL(/\/vault$/)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
-    await expect(page.getByTestId('header-keyrings-btn')).toBeVisible()
+    await expect(page.getByTestId('mobile-keyring-switcher')).toBeVisible()
     await expect(page.getByTestId('keyring-keys')).toHaveCount(0)
   })
 

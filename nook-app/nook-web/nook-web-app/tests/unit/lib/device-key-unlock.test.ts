@@ -32,10 +32,10 @@ describe('device key unlock presentation', () => {
     expect(sheet(request)).toBe(true)
   })
 
-  test('a locked word PIN opens the entry sheet from a vault card', () => {
+  test('a locked device passphrase opens the entry sheet from a vault card', () => {
     const request: DeviceKeySheetRequest = {
       presentation: DeviceKeyUnlockPresentation.Card,
-      status: DeviceProtectionStatus.WordPin,
+      status: DeviceProtectionStatus.DevicePassphrase,
     }
     expect(sheet(request)).toBe(true)
   })

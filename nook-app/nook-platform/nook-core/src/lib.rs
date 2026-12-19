@@ -58,7 +58,7 @@ pub use device_access::{
     DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileTransitionError,
     DeviceAccessProfileV1, DeviceAccessProfileVersion, DeviceAccessProfileVersions,
     DeviceAccessProtectionKind, DeviceAccessProviderLabelError, DeviceCredentialProfile,
-    KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind,
+    KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind, KeyringKeyKind,
     KeyringVaultAppGrant, KeyringVaultAppGrantKind, KeyringVaultAppInventoryRequest,
     KeyringVaultLinks, KeyringVaultLinksRequest, PasskeyAccessProfile,
     PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyBrowserObservation,
@@ -145,14 +145,15 @@ pub use credit_card::{CreditCardFields, CreditCardSecret};
 pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPlan};
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
-    AwaitingPasskeyAssertion, ConfirmedWordPin, DeviceIdentityProtection, DeviceKeyProtectionSetup,
-    DeviceKeyProtectionVersion, GeneratedWordPin, PasskeyAssertionRequest,
+    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, DeviceIdentityProtection,
+    DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseEntry,
+    DevicePassphraseUnlock, GeneratedDevicePassphrase, PasskeyAssertionRequest,
     PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
     PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WordPinEntry,
-    WordPinUnlock, WrappedDeviceIdentity,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+    WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload, DriveInvite,

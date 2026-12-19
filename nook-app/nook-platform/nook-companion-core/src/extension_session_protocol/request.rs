@@ -174,25 +174,25 @@ pub struct ClassifyGrantAuthorityPayload {
 
 #[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct WordPinSetupPayload {
+pub struct DevicePassphraseSetupPayload {
     queue: MessageDefaultQueueDisposition,
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields)]
-pub struct WordPinPayload {
+pub struct DevicePassphrasePayload {
     pin: SessionSecretText,
     queue: MessageDefaultQueueDisposition,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct WordPinSetupResponse {
+pub struct DevicePassphraseSetupResponse {
     ok: bool,
     words: SessionSecretText,
 }
 
-impl WordPinSetupResponse {
+impl DevicePassphraseSetupResponse {
     #[must_use]
     pub fn into_words(self) -> Option<SessionSecretText> {
         (self.ok && !self.words.as_str().trim().is_empty()).then_some(self.words)
@@ -414,13 +414,13 @@ pub enum ExtensionSessionRequest {
     #[serde(rename = "nook:extension-session-begin-passkey-setup")]
     BeginPasskeySetup(EmptyPayload),
     #[serde(rename = "nook:extension-session-begin-word-pin-setup")]
-    BeginWordPinSetup(WordPinSetupPayload),
+    BeginDevicePassphraseSetup(DevicePassphraseSetupPayload),
     #[serde(rename = "nook:extension-session-cancel-word-pin-setup")]
-    CancelWordPinSetup(WordPinSetupPayload),
+    CancelDevicePassphraseSetup(DevicePassphraseSetupPayload),
     #[serde(rename = "nook:extension-session-finish-word-pin-setup")]
-    FinishWordPinSetup(WordPinPayload),
+    FinishDevicePassphraseSetup(DevicePassphrasePayload),
     #[serde(rename = "nook:extension-session-unlock-word-pin")]
-    UnlockWordPin(WordPinPayload),
+    UnlockDevicePassphrase(DevicePassphrasePayload),
     #[serde(rename = "nook:extension-session-finish-passkey-setup")]
     FinishPasskeySetup(FinishPasskeySetupPayload),
     #[serde(rename = "nook:extension-session-recover-passkey")]
@@ -636,12 +636,13 @@ mod tests {
     }
 
     #[test]
-    fn word_pin_setup_and_unlock_keep_secrets_in_explicit_messages() -> anyhow::Result<()> {
+    fn device_passphrase_setup_and_unlock_keep_secrets_in_explicit_messages() -> anyhow::Result<()>
+    {
         for request in [
-            ExtensionSessionRequest::BeginWordPinSetup(WordPinSetupPayload {
+            ExtensionSessionRequest::BeginDevicePassphraseSetup(DevicePassphraseSetupPayload {
                 queue: MessageDefaultQueueDisposition::MessageDefault {},
             }),
-            ExtensionSessionRequest::CancelWordPinSetup(WordPinSetupPayload {
+            ExtensionSessionRequest::CancelDevicePassphraseSetup(DevicePassphraseSetupPayload {
                 queue: MessageDefaultQueueDisposition::MessageDefault {},
             }),
         ] {
@@ -657,14 +658,14 @@ mod tests {
             );
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
             assert!(!format!("{wire:?}").contains("one two"));
-            let (ExtensionSessionRequest::FinishWordPinSetup(payload)
-            | ExtensionSessionRequest::UnlockWordPin(payload)) = wire.decoded()
+            let (ExtensionSessionRequest::FinishDevicePassphraseSetup(payload)
+            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) = wire.decoded()
             else {
                 anyhow::bail!("unexpected PIN operation");
             };
             assert_eq!(payload.pin.as_str(), "one two three four five");
         }
-        let response: WordPinSetupResponse =
+        let response: DevicePassphraseSetupResponse =
             serde_json::from_str(r#"{"ok":true,"words":"one two three four five"}"#)?;
         assert!(!format!("{response:?}").contains("one two"));
         assert!(response.into_words().is_some());
@@ -672,10 +673,10 @@ mod tests {
             r#"{"ok":false,"words":"one two three four five"}"#,
             r#"{"ok":true,"words":" "}"#,
         ] {
-            let rejected: WordPinSetupResponse = serde_json::from_str(invalid)?;
+            let rejected: DevicePassphraseSetupResponse = serde_json::from_str(invalid)?;
             assert!(rejected.into_words().is_none());
         }
-        assert!(serde_json::from_str::<WordPinSetupResponse>(r#"{"ok":true}"#).is_err());
+        assert!(serde_json::from_str::<DevicePassphraseSetupResponse>(r#"{"ok":true}"#).is_err());
         Ok(())
     }
 

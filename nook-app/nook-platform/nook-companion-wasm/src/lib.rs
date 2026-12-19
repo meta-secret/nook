@@ -665,7 +665,7 @@ mod wasm_tests {
                 ExtensionSessionStatusAvailability::Locked,
             ),
             (
-                ExtensionSessionDeviceProtectionStatusWire::WordPin,
+                ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase,
                 ExtensionSessionStatusAvailability::Locked,
             ),
             (

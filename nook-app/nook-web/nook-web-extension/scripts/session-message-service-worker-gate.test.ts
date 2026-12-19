@@ -147,13 +147,13 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Status]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.BeginWordPinSetup]:
+  [ExtensionSessionMessageType.BeginDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.CancelWordPinSetup]:
+  [ExtensionSessionMessageType.CancelDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.FinishWordPinSetup]:
+  [ExtensionSessionMessageType.FinishDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.UnlockWordPin]:
+  [ExtensionSessionMessageType.UnlockDevicePassphrase]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.BeginPasskeySetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
@@ -347,6 +347,20 @@ beforeAll(async () => {
 })
 
 describe('offscreen session sender policy', () => {
+  test('device passphrase operations keep their published session identifiers', () => {
+    expect([
+      ExtensionSessionMessageType.BeginDevicePassphraseSetup,
+      ExtensionSessionMessageType.CancelDevicePassphraseSetup,
+      ExtensionSessionMessageType.FinishDevicePassphraseSetup,
+      ExtensionSessionMessageType.UnlockDevicePassphrase,
+    ]).toEqual([
+      'nook:extension-session-begin-word-pin-setup',
+      'nook:extension-session-cancel-word-pin-setup',
+      'nook:extension-session-finish-word-pin-setup',
+      'nook:extension-session-unlock-word-pin',
+    ])
+  })
+
   test('recognizes the worker, extension pages and content scripts', () => {
     SessionSenders.install()
     const kind = (sender: chrome.runtime.MessageSender) =>

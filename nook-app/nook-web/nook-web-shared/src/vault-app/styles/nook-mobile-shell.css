@@ -1,0 +1,203 @@
+/* Nook phone shell — below the workspace's md breakpoint after unlock: its
+ * own header, a labelled tab bar and a docked lead fixed to the bottom, short
+ * notes under the header and bottom sheets. The page between keeps clear
+ * of whatever is docked below it. */
+@layer components {
+  .nk-stage {
+    --nk-phone-tabs-height: calc(4rem + 1px + env(safe-area-inset-bottom));
+    --nk-phone-dock-height: 4.25rem;
+    --nk-phone-bottom: 0px;
+  }
+  .nk-stage:has(.nk-phone-tabs) {
+    --nk-phone-bottom: var(--nk-phone-tabs-height);
+  }
+  .nk-stage:has(.nk-phone-tabs):has(.nk-phone-dock) {
+    --nk-phone-bottom: calc(
+      var(--nk-phone-tabs-height) + var(--nk-phone-dock-height)
+    );
+  }
+
+  .nk-phone-surface {
+    padding-bottom: max(var(--nk-phone-bottom), env(safe-area-inset-bottom));
+    min-width: 0;
+  }
+
+  /* One bar for a tab's own page and for a page pushed over it, so the
+   * editor's height and sticky offsets keep the app header's measure. */
+  .nk-phone-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: var(--app-header-height);
+    padding: env(safe-area-inset-top) max(0.5rem, env(safe-area-inset-right)) 0
+      max(0.75rem, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  .nk-phone-tabs {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    border-top: 1px solid var(--border);
+    background: var(--card);
+  }
+  .nk-phone-tab {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    height: 4rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .nk-phone-tab:hover {
+    color: var(--foreground);
+  }
+  .nk-phone-tab[aria-current="page"] {
+    color: var(--foreground);
+    box-shadow: inset 0 2px var(--primary);
+  }
+  .nk-phone-tab:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .nk-phone-mark {
+    position: absolute;
+    top: -0.125rem;
+    right: -0.375rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: var(--warning);
+  }
+
+  .nk-phone-dock {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--nk-phone-tabs-height);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: var(--nk-phone-dock-height);
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
+
+  .nk-phone-toast .nk-banner button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .nk-phone-toast .nk-banner > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .nk-phone-toast {
+    min-width: 0;
+    flex: none;
+  }
+  .nk-phone-toast .nk-banner {
+    min-height: 2.75rem;
+    background-color: var(--card);
+    padding-block: 0;
+  }
+
+  .nk-phone-sheet {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 85dvh;
+    gap: 0.75rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+  }
+  .nk-phone-sheet input,
+  .nk-phone-sheet .nk-go {
+    min-height: 2.75rem;
+  }
+  .nk-phone-sheet-grab {
+    justify-self: center;
+    width: 2.5rem;
+    height: 0.25rem;
+    background: var(--border);
+  }
+
+  /* A row of a list page (More, a sheet's choices): the whole row acts. */
+  .nk-phone-row {
+    display: flex;
+    min-height: 3rem;
+    width: 100%;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    background: var(--card);
+    text-align: start;
+    font-size: 0.9375rem;
+    color: var(--foreground);
+  }
+  .nk-phone-row:disabled,
+  .nk-phone-chip:disabled {
+    opacity: 0.55;
+  }
+  .nk-phone-row:hover {
+    background: var(--accent);
+  }
+  .nk-phone-row:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .nk-phone-row + .nk-phone-row {
+    border-top: 0;
+  }
+
+  .nk-phone-chip {
+    display: inline-flex;
+    min-height: 2.75rem;
+    flex: none;
+    align-items: center;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--border);
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  .nk-phone-chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .nk-phone-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    color: var(--foreground);
+    box-shadow: inset 0 -2px var(--primary);
+  }
+}
+
+@layer utilities {
+  /* Fit the workspace below the header, risk notice and vault switcher.
+   * The editor owns its viewport height while its keyboard is up. */
+  .nk-phone-surface.authenticated-shell:not(.authenticated-shell-editor) {
+    min-height: 0;
+    height: auto;
+    flex: 1 0 auto;
+  }
+}

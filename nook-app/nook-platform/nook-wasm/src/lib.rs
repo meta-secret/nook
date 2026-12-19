@@ -174,12 +174,12 @@ pub use logger::{NookLogEntries, log_count, log_dump_page};
 pub use manager::{
     NookCompanionPairingApprovalAuthority, NookCompanionPairingCandidateFailure,
     NookCompanionPairingCandidateOutcome, NookCompanionPairingCandidateOutcomeState,
-    NookCompanionPairingExtensionEndpoint, NookEventLogRecords, NookEventLogStorageRecord,
-    NookExtensionEventLogImportStatus, NookExternalEventLogRecords,
-    NookPreparedCompanionPairingActivation, NookPrevalidatedCompanionPairingApproval,
-    NookSentinelStoredDeliveriesRequest, NookStoredCompanionPairingActivationCandidate,
-    NookVaultManager, NookVaultNameState, NookVaultStatusBatch, NookVaultStatusMessage,
-    NookVaultStatusReceiver, NookWordPinEntry, NookWordPinSetup,
+    NookCompanionPairingExtensionEndpoint, NookDevicePassphraseEntry, NookDevicePassphraseSetup,
+    NookEventLogRecords, NookEventLogStorageRecord, NookExtensionEventLogImportStatus,
+    NookExternalEventLogRecords, NookPreparedCompanionPairingActivation,
+    NookPrevalidatedCompanionPairingApproval, NookSentinelStoredDeliveriesRequest,
+    NookStoredCompanionPairingActivationCandidate, NookVaultManager, NookVaultNameState,
+    NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver,
 };
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;

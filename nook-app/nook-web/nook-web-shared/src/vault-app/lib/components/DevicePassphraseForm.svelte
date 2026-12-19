@@ -6,14 +6,14 @@
   import SetupShell from './login/SetupShell.svelte'
   import { SetupDiagramTarget } from './login/setup-detail'
   import { setupMeter, type SetupMeterPosition } from './login/setup-shell'
-  import { NookWordPinEntry, type NookWordPinSetup } from '$app-wasm'
+  import { NookDevicePassphraseEntry, type NookDevicePassphraseSetup } from '$app-wasm'
   import {
-    WordPinCheck,
-    WordPinStage,
-    WordPinFieldKind,
-    type WordPinField,
-    type WordPinFormState,
-  } from './word-pin-state'
+    DevicePassphraseCheck,
+    DevicePassphraseStage,
+    DevicePassphraseFieldKind,
+    type DevicePassphraseField,
+    type DevicePassphraseFormState,
+  } from './device-passphrase-state'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
@@ -22,51 +22,51 @@
   import type { VaultState } from '$lib/vault.svelte'
   import {
     DeviceProtectionActions,
-    WordPinOperation,
-    type WordPinRequest,
+    DevicePassphraseOperation,
+    type DevicePassphraseRequest,
   } from '$lib/vault/device-protection.svelte'
 
   let { vault, operation, initializeSession, onSubmit, onCancel, welcome = false }: {
     welcome?: boolean
     vault: VaultState
-    operation: WordPinOperation
+    operation: DevicePassphraseOperation
     initializeSession: boolean
-    onSubmit: (request: WordPinRequest) => Promise<void>
+    onSubmit: (request: DevicePassphraseRequest) => Promise<void>
     onCancel: () => void
   } = $props()
 
   const field = $props.id()
   const formId = field + '-form'
   const mismatchId = field + '-mismatch'
-  let input: WordPinField = { kind: WordPinFieldKind.Detached }
-  const enrolling = $derived(operation === WordPinOperation.Enroll)
+  let input: DevicePassphraseField = { kind: DevicePassphraseFieldKind.Detached }
+  const enrolling = $derived(operation === DevicePassphraseOperation.Enroll)
   const shell = $derived(welcome && enrolling)
-  let stage = $state.raw<WordPinFormState>({ kind: WordPinStage.Generating })
+  let stage = $state.raw<DevicePassphraseFormState>({ kind: DevicePassphraseStage.Generating })
   let missing = $state(false)
   const mismatch = $derived(
-    stage.kind === WordPinStage.Confirming && stage.check === WordPinCheck.Differs,
+    stage.kind === DevicePassphraseStage.Confirming && stage.check === DevicePassphraseCheck.Differs,
   )
-  const saving = $derived(stage.kind === WordPinStage.Submitting || vault.isVerifying)
+  const saving = $derived(stage.kind === DevicePassphraseStage.Submitting || vault.isVerifying)
 
   function clearInput(): void {
     switch (input.kind) {
-      case WordPinFieldKind.Mounted:
+      case DevicePassphraseFieldKind.Mounted:
         input.node.value = ''
         return
-      case WordPinFieldKind.Detached:
+      case DevicePassphraseFieldKind.Detached:
         return
     }
   }
 
   // Teardown can still see the previous reactive stage during the same
   // render that removes this form. Release the WASM handle exactly once.
-  let ownedSetup: NookWordPinSetup | false = false
+  let ownedSetup: NookDevicePassphraseSetup | false = false
   let closed = false
   function close(): void {
     if (closed) return
     closed = true
     clearInput()
-    stage = { kind: WordPinStage.Closed }
+    stage = { kind: DevicePassphraseStage.Closed }
     const setup = ownedSetup
     ownedSetup = false
     if (setup) setup.free()
@@ -86,30 +86,30 @@
         break
     }
     switch (stage.kind) {
-      case WordPinStage.Generating:
-      case WordPinStage.Revealing:
-      case WordPinStage.Confirming:
+      case DevicePassphraseStage.Generating:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Confirming:
         return cancel()
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Unlocking:
         return clearInput()
-      case WordPinStage.Submitting:
-      case WordPinStage.Closed:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Closed:
         return
     }
   }
 
-  function reveal(setup: NookWordPinSetup): void {
+  function reveal(setup: NookDevicePassphraseSetup): void {
     if (closed) return setup.free()
     switch (stage.kind) {
-      case WordPinStage.Generating:
+      case DevicePassphraseStage.Generating:
         ownedSetup = setup
-        stage = { kind: WordPinStage.Revealing, setup }
+        stage = { kind: DevicePassphraseStage.Revealing, setup }
         return
-      case WordPinStage.Closed:
-      case WordPinStage.Revealing:
-      case WordPinStage.Confirming:
-      case WordPinStage.Submitting:
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Closed:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Confirming:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Unlocking:
         setup.free()
     }
   }
@@ -117,22 +117,22 @@
   function generationFailed(): void {
     if (closed) return
     switch (stage.kind) {
-      case WordPinStage.Generating:
+      case DevicePassphraseStage.Generating:
         cancel()
-        vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionWordPinSetupFailed)
+        vault.errorMsg = vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseSetupFailed)
         return
-      case WordPinStage.Closed:
-      case WordPinStage.Revealing:
-      case WordPinStage.Confirming:
-      case WordPinStage.Submitting:
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Closed:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Confirming:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Unlocking:
         return
     }
   }
 
   async function generate(): Promise<void> {
     try {
-      const result = await new DeviceProtectionActions(vault).beginWordPin()
+      const result = await new DeviceProtectionActions(vault).beginDevicePassphrase()
       result.match(reveal, generationFailed)
     } catch {
       generationFailed()
@@ -141,11 +141,11 @@
 
   onMount(() => {
     switch (operation) {
-      case WordPinOperation.Enroll:
+      case DevicePassphraseOperation.Enroll:
         void generate()
         break
-      case WordPinOperation.Unlock:
-        stage = { kind: WordPinStage.Unlocking }
+      case DevicePassphraseOperation.Unlock:
+        stage = { kind: DevicePassphraseStage.Unlocking }
         break
     }
     return close
@@ -153,18 +153,18 @@
 
   function confirmWords(): void {
     switch (stage.kind) {
-      case WordPinStage.Revealing:
+      case DevicePassphraseStage.Revealing:
         stage = {
-          kind: WordPinStage.Confirming,
+          kind: DevicePassphraseStage.Confirming,
           setup: stage.setup,
-          check: WordPinCheck.Unchecked,
+          check: DevicePassphraseCheck.Unchecked,
         }
         return
-      case WordPinStage.Closed:
-      case WordPinStage.Generating:
-      case WordPinStage.Confirming:
-      case WordPinStage.Submitting:
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Closed:
+      case DevicePassphraseStage.Generating:
+      case DevicePassphraseStage.Confirming:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Unlocking:
         return
     }
   }
@@ -172,43 +172,43 @@
   /** Show the same words again; the setup is kept, only the entry is cleared. */
   function showWordsAgain(): void {
     switch (stage.kind) {
-      case WordPinStage.Confirming:
+      case DevicePassphraseStage.Confirming:
         clearInput()
         missing = false
-        stage = { kind: WordPinStage.Revealing, setup: stage.setup }
+        stage = { kind: DevicePassphraseStage.Revealing, setup: stage.setup }
         void focusAfterRender(field + '-heading')
         return
-      case WordPinStage.Closed:
-      case WordPinStage.Generating:
-      case WordPinStage.Revealing:
-      case WordPinStage.Submitting:
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Closed:
+      case DevicePassphraseStage.Generating:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Unlocking:
         return
     }
   }
 
   function finishEnrollment(): void {
     switch (stage.kind) {
-      case WordPinStage.Submitting:
+      case DevicePassphraseStage.Submitting:
         return cancel()
-      case WordPinStage.Closed:
-      case WordPinStage.Generating:
-      case WordPinStage.Revealing:
-      case WordPinStage.Confirming:
-      case WordPinStage.Unlocking:
+      case DevicePassphraseStage.Closed:
+      case DevicePassphraseStage.Generating:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Confirming:
+      case DevicePassphraseStage.Unlocking:
         return
     }
   }
 
   function attachInput(node: HTMLInputElement) {
-    const mounted: WordPinField = { kind: WordPinFieldKind.Mounted, node }
+    const mounted: DevicePassphraseField = { kind: DevicePassphraseFieldKind.Mounted, node }
     input = mounted
     node.focus()
     return () => {
       node.value = ''
       switch (input) {
         case mounted:
-          input = { kind: WordPinFieldKind.Detached }
+          input = { kind: DevicePassphraseFieldKind.Detached }
       }
     }
   }
@@ -216,7 +216,7 @@
   /** The typed words and the setup they are checked against. */
   type TypedEntry = {
     readonly node: HTMLInputElement
-    readonly setup: NookWordPinSetup
+    readonly setup: NookDevicePassphraseSetup
   }
 
   /** A typed entry that differs keeps the setup and the field's focus; only
@@ -225,23 +225,23 @@
     const pin = node.value
     node.value = ''
     switch (setup.check_entry(pin)) {
-      case NookWordPinEntry.Differs:
-        stage = { kind: WordPinStage.Confirming, setup, check: WordPinCheck.Differs }
+      case NookDevicePassphraseEntry.Differs:
+        stage = { kind: DevicePassphraseStage.Confirming, setup, check: DevicePassphraseCheck.Differs }
         await tick()
         node.focus()
         return
-      case NookWordPinEntry.Matches:
+      case NookDevicePassphraseEntry.Matches:
         break
     }
-    const request: WordPinRequest = {
-      operation: WordPinOperation.Enroll,
+    const request: DevicePassphraseRequest = {
+      operation: DevicePassphraseOperation.Enroll,
       setup,
       pin,
       initializeSession,
     }
     // The enrollment request now owns the single-use setup.
     ownedSetup = false
-    stage = { kind: WordPinStage.Submitting }
+    stage = { kind: DevicePassphraseStage.Submitting }
     await onSubmit(request)
     finishEnrollment()
   }
@@ -249,22 +249,22 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault()
     switch (input.kind) {
-      case WordPinFieldKind.Detached:
+      case DevicePassphraseFieldKind.Detached:
         return
-      case WordPinFieldKind.Mounted:
+      case DevicePassphraseFieldKind.Mounted:
         break
     }
     const node = input.node
     switch (stage.kind) {
-      case WordPinStage.Confirming: {
+      case DevicePassphraseStage.Confirming: {
         const entry: TypedEntry = { node, setup: stage.setup }
         return confirmEntry(entry)
       }
-      case WordPinStage.Unlocking: {
+      case DevicePassphraseStage.Unlocking: {
         const pin = node.value
         node.value = ''
-        const request: WordPinRequest = {
-          operation: WordPinOperation.Unlock,
+        const request: DevicePassphraseRequest = {
+          operation: DevicePassphraseOperation.Unlock,
           pin,
           initializeSession,
         }
@@ -272,10 +272,10 @@
         node.focus()
         return
       }
-      case WordPinStage.Generating:
-      case WordPinStage.Revealing:
-      case WordPinStage.Submitting:
-      case WordPinStage.Closed:
+      case DevicePassphraseStage.Generating:
+      case DevicePassphraseStage.Revealing:
+      case DevicePassphraseStage.Submitting:
+      case DevicePassphraseStage.Closed:
         return
     }
   }
@@ -283,19 +283,19 @@
   const heading = $derived(
     vault.t(
       !enrolling
-        ? I18N_KEYS.DeviceProtectionWordPinTitle
-        : stage.kind === WordPinStage.Revealing || stage.kind === WordPinStage.Generating
-          ? I18N_KEYS.DeviceProtectionWordPinRevealTitle
-          : I18N_KEYS.DeviceProtectionWordPinConfirmTitle,
+        ? I18N_KEYS.DeviceProtectionDevicePassphraseTitle
+        : stage.kind === DevicePassphraseStage.Revealing || stage.kind === DevicePassphraseStage.Generating
+          ? I18N_KEYS.DeviceProtectionDevicePassphraseRevealTitle
+          : I18N_KEYS.DeviceProtectionDevicePassphraseConfirmTitle,
     ),
   )
   const summary = $derived(
-    enrolling && stage.kind === WordPinStage.Revealing
-      ? vault.t(I18N_KEYS.DeviceProtectionWordPinRevealInstruction)
+    enrolling && stage.kind === DevicePassphraseStage.Revealing
+      ? vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseRevealInstruction)
       : '',
   )
   const confirming = $derived(
-    stage.kind === WordPinStage.Confirming || stage.kind === WordPinStage.Submitting,
+    stage.kind === DevicePassphraseStage.Confirming || stage.kind === DevicePassphraseStage.Submitting,
   )
   const meter = $derived.by(() => {
     const position: SetupMeterPosition = { current: confirming ? 2 : 1, total: 2 }
@@ -305,11 +305,11 @@
 
 <svelte:document onvisibilitychange={hide} />
 
-{#snippet wordSlots(setup: NookWordPinSetup)}
+{#snippet wordSlots(setup: NookDevicePassphraseSetup)}
   <ol
     class="word-slots"
-    aria-label={vault.t(I18N_KEYS.DeviceProtectionWordPinWordList)}
-    data-testid="device-protection-word-pin-words"
+    aria-label={vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseWordList)}
+    data-testid="device-protection-device-passphrase-words"
     translate="no"
     dir="ltr"
   >
@@ -317,7 +317,7 @@
       <li>{word}</li>
     {/each}
   </ol>
-  <p class="disclosure">{vault.t(I18N_KEYS.DeviceProtectionWordPinRevealDisclosure)}</p>
+  <p class="disclosure">{vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseRevealDisclosure)}</p>
 {/snippet}
 
 {#snippet entryForm()}
@@ -325,8 +325,8 @@
     <Label for={field} variant="block">
       {vault.t(
         enrolling
-          ? I18N_KEYS.DeviceProtectionWordPinConfirmInput
-          : I18N_KEYS.DeviceProtectionWordPinInput,
+          ? I18N_KEYS.DeviceProtectionDevicePassphraseConfirmInput
+          : I18N_KEYS.DeviceProtectionDevicePassphraseInput,
       )}
     </Label>
     <Input
@@ -347,21 +347,21 @@
       }}
       oninput={() => {
         missing = false
-        if (stage.kind === WordPinStage.Confirming && mismatch)
-          stage = { ...stage, check: WordPinCheck.Unchecked }
+        if (stage.kind === DevicePassphraseStage.Confirming && mismatch)
+          stage = { ...stage, check: DevicePassphraseCheck.Unchecked }
       }}
       aria-invalid={missing || mismatch}
       {...missing || mismatch ? { 'aria-describedby': mismatchId } : {}}
-      data-testid="device-protection-word-pin-input"
+      data-testid="device-protection-device-passphrase-input"
     />
     {#if missing || mismatch}
       <p
         id={mismatchId}
         class="mismatch"
         role="alert"
-        data-testid={missing ? 'device-protection-word-pin-required' : 'device-protection-word-pin-mismatch'}
+        data-testid={missing ? 'device-protection-device-passphrase-required' : 'device-protection-device-passphrase-mismatch'}
       >
-        {vault.t(missing ? I18N_KEYS.DeviceProtectionWordPinRequired : I18N_KEYS.DeviceProtectionWordPinMismatch)}
+        {vault.t(missing ? I18N_KEYS.DeviceProtectionDevicePassphraseRequired : I18N_KEYS.DeviceProtectionDevicePassphraseMismatch)}
       </p>
     {/if}
     {#if !enrolling}
@@ -369,12 +369,12 @@
         class="h-auto min-h-12 whitespace-normal py-2"
         type="submit"
         disabled={vault.isVerifying}
-        data-testid="device-protection-word-pin-unlock"
+        data-testid="device-protection-device-passphrase-unlock"
       >
         {vault.t(
           vault.isVerifying
-            ? I18N_KEYS.DeviceProtectionWordPinBusy
-            : I18N_KEYS.DeviceProtectionWordPinUnlock,
+            ? I18N_KEYS.DeviceProtectionDevicePassphraseBusy
+            : I18N_KEYS.DeviceProtectionDevicePassphraseUnlock,
         )}
       </Button>
     {/if}
@@ -382,13 +382,13 @@
 {/snippet}
 
 {#snippet lead()}
-  {#if stage.kind === WordPinStage.Revealing}
+  {#if stage.kind === DevicePassphraseStage.Revealing}
     <Button
       variant={shell ? 'setup' : 'default'}
       class="setup-primary-lead flex h-auto min-h-12 w-full items-center justify-center gap-2.5 whitespace-normal"
-      data-testid="device-protection-word-pin-continue"
+      data-testid="device-protection-device-passphrase-continue"
       onclick={confirmWords}
-    >{vault.t(I18N_KEYS.DeviceProtectionWordPinWritten)}</Button>
+    >{vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseWritten)}</Button>
   {:else if confirming}
     <Button
       variant={shell ? 'setup' : 'default'}
@@ -397,34 +397,34 @@
       form={formId}
       disabled={saving}
       aria-live="polite"
-      data-testid="device-protection-word-pin-confirm"
+      data-testid="device-protection-device-passphrase-confirm"
     >
       {#if saving}
         <LoaderCircle class="shrink-0 motion-safe:animate-spin" size={20} aria-hidden="true" />
-        {vault.t(I18N_KEYS.DeviceProtectionWordPinTurningOn)}
+        {vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseTurningOn)}
       {:else}
-        {vault.t(I18N_KEYS.DeviceProtectionWordPinTurnOn)}
+        {vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseTurnOn)}
       {/if}
     </Button>
     <Button
       variant="plain"
       class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--button-radius-compact)] border-2 border-dotted border-foreground/60 px-3 py-2 text-sm font-medium text-foreground hover:border-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:opacity-55"
       disabled={saving}
-      data-testid="device-protection-word-pin-show-again"
+      data-testid="device-protection-device-passphrase-show-again"
       onclick={showWordsAgain}
     >
       <Eye size={18} aria-hidden="true" />
-      {vault.t(I18N_KEYS.DeviceProtectionWordPinShowAgain)}
+      {vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseShowAgain)}
     </Button>
   {/if}
 {/snippet}
 
 {#snippet content()}
-  {#if stage.kind === WordPinStage.Generating}
+  {#if stage.kind === DevicePassphraseStage.Generating}
     <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
-  {:else if stage.kind === WordPinStage.Revealing}
+  {:else if stage.kind === DevicePassphraseStage.Revealing}
     {@render wordSlots(stage.setup)}
-  {:else if confirming || stage.kind === WordPinStage.Unlocking}
+  {:else if confirming || stage.kind === DevicePassphraseStage.Unlocking}
     {@render entryForm()}
   {/if}
 {/snippet}
@@ -434,7 +434,7 @@
     {vault}
     target={SetupDiagramTarget.Device}
     welcome
-    testId="device-protection-word-pin"
+    testId="device-protection-device-passphrase"
     titleId={field + '-heading'}
     title={heading}
     {summary}
@@ -444,14 +444,14 @@
       {#if confirming}
         <SetupDockBack
           label={vault.t(I18N_KEYS.CommonBack)}
-          testId="device-protection-word-pin-back"
+          testId="device-protection-device-passphrase-back"
           disabled={saving}
           onBack={showWordsAgain}
         />
       {:else}
         <SetupDockBack
           label={vault.t(I18N_KEYS.CommonBack)}
-          testId="device-protection-word-pin-cancel"
+          testId="device-protection-device-passphrase-cancel"
           disabled={vault.isVerifying}
           onBack={cancel}
         />
@@ -461,7 +461,7 @@
     {#snippet dock()}{@render lead()}{/snippet}
   </SetupShell>
 {:else}
-  <div class="word-pin grid min-w-0 gap-4 text-start">
+  <div class="device-passphrase grid min-w-0 gap-4 text-start">
     <h2 id={field + '-heading'} tabindex="-1" class="text-xl font-semibold leading-tight">{heading}</h2>
     {#if summary}<p class="text-sm text-muted-foreground">{summary}</p>{/if}
     {@render content()}
@@ -469,8 +469,8 @@
       <div class="grid gap-1">
         {@render lead()}
         <Button class="min-h-12" variant="ghost" disabled={vault.isVerifying} onclick={cancel}
-          data-testid="device-protection-word-pin-cancel">
-          {vault.t(I18N_KEYS.DeviceProtectionWordPinCancel)}
+          data-testid="device-protection-device-passphrase-cancel">
+          {vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseCancel)}
         </Button>
       </div>
     {/if}
@@ -520,8 +520,8 @@
     font-size: 0.875rem;
     line-height: 1.4;
   }
-  .word-pin h2 {
-    padding-inline: var(--word-pin-heading-inset, 0);
+  .device-passphrase h2 {
+    padding-inline: var(--device-passphrase-heading-inset, 0);
     text-align: center;
   }
 </style>

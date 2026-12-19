@@ -9,7 +9,7 @@ export { ExtensionSessionRuntimeClosed } from './extension-session-document'
 import { ExtensionSessionMessageType } from './extension-session-message-type'
 import {
   default as initNookWasm,
-  decode_word_pin_setup_response,
+  decode_device_passphrase_setup_response,
   decode_passkey_setup_material_response,
   decode_passkey_unlock_material_response,
   build_passkey_creation_options,
@@ -136,14 +136,16 @@ type ExtensionActivateKeyringRequest = {
   payload: { appId: string; queue: ExtensionSessionQueue }
 }
 
-type WordPinRequest<Type extends ExtensionSessionMessageType> = Extract<
-  ExtensionSessionNonImportRequest,
-  { type: Type }
->
+type DevicePassphraseRequest<Type extends ExtensionSessionMessageType> =
+  Extract<ExtensionSessionNonImportRequest, { type: Type }>
 
 type DeviceProtectionRequest =
-  | WordPinRequest<typeof ExtensionSessionMessageType.FinishWordPinSetup>
-  | WordPinRequest<typeof ExtensionSessionMessageType.UnlockWordPin>
+  | DevicePassphraseRequest<
+      typeof ExtensionSessionMessageType.FinishDevicePassphraseSetup
+    >
+  | DevicePassphraseRequest<
+      typeof ExtensionSessionMessageType.UnlockDevicePassphrase
+    >
   | ExtensionFinishPasskeySetupRequest
   | ExtensionRecoverPasskeyRequest
   | ExtensionUnlockPasskeyRequest
@@ -153,8 +155,12 @@ type ExtensionSessionRequest =
   | ExtensionCancelKeyringConnectionRequest
   | ExtensionActivateKeyringRequest
   | ExtensionStatusRequest
-  | WordPinRequest<typeof ExtensionSessionMessageType.BeginWordPinSetup>
-  | WordPinRequest<typeof ExtensionSessionMessageType.CancelWordPinSetup>
+  | DevicePassphraseRequest<
+      typeof ExtensionSessionMessageType.BeginDevicePassphraseSetup
+    >
+  | DevicePassphraseRequest<
+      typeof ExtensionSessionMessageType.CancelDevicePassphraseSetup
+    >
   | ExtensionBeginPasskeySetupRequest
   | DeviceProtectionRequest
   | ExtensionUnlockOptionsRequest
@@ -450,7 +456,8 @@ class ExtensionWasmRuntime {
 
     if (
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Missing ||
-      deviceStatus === ExtensionSessionDeviceProtectionStatusWire.WordPin ||
+      deviceStatus ===
+        ExtensionSessionDeviceProtectionStatusWire.DevicePassphrase ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Passkey ||
       deviceStatus === ExtensionSessionDeviceProtectionStatusWire.Unlocked
     ) {
@@ -535,21 +542,21 @@ class ExtensionWasmRuntime {
     }
   }
 
-  async beginWordPinSetup(): Promise<string> {
+  async beginDevicePassphraseSetup(): Promise<string> {
     const request: ExtensionSessionResponseRequest<string> = {
       message: {
-        type: ExtensionSessionMessageType.BeginWordPinSetup,
+        type: ExtensionSessionMessageType.BeginDevicePassphraseSetup,
         payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
       },
-      decode: (response) => decode_word_pin_setup_response(response),
+      decode: (response) => decode_device_passphrase_setup_response(response),
     }
     return this.sessionResponse(request)
   }
 
-  async cancelWordPinSetup(): Promise<void> {
+  async cancelDevicePassphraseSetup(): Promise<void> {
     const request: ExtensionSessionResponseRequest<void> = {
       message: {
-        type: ExtensionSessionMessageType.CancelWordPinSetup,
+        type: ExtensionSessionMessageType.CancelDevicePassphraseSetup,
         payload: { queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
       },
       decode: (response) => this.acknowledged(response),
@@ -557,17 +564,21 @@ class ExtensionWasmRuntime {
     return this.sessionResponse(request)
   }
 
-  async finishWordPinSetup(pin: string): Promise<ExtensionSessionDeviceWire> {
+  async finishDevicePassphraseSetup(
+    pin: string,
+  ): Promise<ExtensionSessionDeviceWire> {
     const message: DeviceProtectionRequest = {
-      type: ExtensionSessionMessageType.FinishWordPinSetup,
+      type: ExtensionSessionMessageType.FinishDevicePassphraseSetup,
       payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
     return this.protectedDevice(message)
   }
 
-  async unlockWordPin(pin: string): Promise<ExtensionSessionDeviceWire> {
+  async unlockDevicePassphrase(
+    pin: string,
+  ): Promise<ExtensionSessionDeviceWire> {
     const message: DeviceProtectionRequest = {
-      type: ExtensionSessionMessageType.UnlockWordPin,
+      type: ExtensionSessionMessageType.UnlockDevicePassphrase,
       payload: { pin, queue: MESSAGE_DEFAULT_EXTENSION_SESSION_QUEUE },
     }
     return this.protectedDevice(message)

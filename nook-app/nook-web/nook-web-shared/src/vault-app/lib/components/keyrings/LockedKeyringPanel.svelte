@@ -14,8 +14,8 @@
     switch (vault.deviceProtectionStatus) {
       case DeviceProtectionStatus.Passkey:
         return { title: I18N_KEYS.WorkspaceTipPasskeyTitle, body: I18N_KEYS.WorkspaceTipPasskey }
-      case DeviceProtectionStatus.WordPin:
-        return { title: I18N_KEYS.DeviceProtectionWordPinTitle, body: I18N_KEYS.DeviceProtectionWordPinDescription }
+      case DeviceProtectionStatus.DevicePassphrase:
+        return { title: I18N_KEYS.DeviceProtectionDevicePassphraseTitle, body: I18N_KEYS.DeviceProtectionDevicePassphraseDescription }
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Unlocked:

@@ -27,6 +27,8 @@ pub use app_protection_association::*;
 mod actions;
 mod credential_profile;
 pub use credential_profile::*;
+mod keyring_key_kind;
+pub use keyring_key_kind::KeyringKeyKind;
 mod keyring_app_inventory;
 pub use keyring_app_inventory::{
     KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind,
@@ -107,7 +109,7 @@ pub enum DeviceAccessProtectionKind {
     CompanionSession,
     PasskeyStandard,
     PasskeyAntiHacker,
-    WordPin,
+    DevicePassphrase,
 }
 
 #[wasm_bindgen]
@@ -116,7 +118,7 @@ pub enum DeviceAccessCredentialKind {
     Unavailable,
     CompanionSession,
     Passkey,
-    WordPin,
+    DevicePassphrase,
 }
 
 impl DeviceAccessProtectionKind {
@@ -125,7 +127,7 @@ impl DeviceAccessProtectionKind {
         match self {
             Self::Missing => DeviceAccessCredentialKind::Unavailable,
             Self::CompanionSession => DeviceAccessCredentialKind::CompanionSession,
-            Self::WordPin => DeviceAccessCredentialKind::WordPin,
+            Self::DevicePassphrase => DeviceAccessCredentialKind::DevicePassphrase,
             Self::PasskeyStandard | Self::PasskeyAntiHacker => DeviceAccessCredentialKind::Passkey,
         }
     }

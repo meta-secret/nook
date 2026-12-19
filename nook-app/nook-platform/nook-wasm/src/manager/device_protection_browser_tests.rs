@@ -185,14 +185,14 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
 }
 
 #[wasm_bindgen_test]
-async fn word_pin_setup_is_single_use_and_never_replaces_a_passkey()
+async fn device_passphrase_setup_is_single_use_and_never_replaces_a_passkey()
 -> Result<(), crate::NookRejection> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
-    let setup = manager.begin_word_pin_setup().await?;
+    let setup = manager.begin_device_passphrase_setup().await?;
     assert!(
         manager
-            .setup_device_protection_with_word_pin(setup, String::new())
+            .setup_device_protection_with_device_passphrase(setup, String::new())
             .await
             .is_err()
     );
@@ -200,16 +200,16 @@ async fn word_pin_setup_is_single_use_and_never_replaces_a_passkey()
         manager.device_protection_status().await?,
         DeviceProtectionStatus::Missing
     );
-    let setup = manager.begin_word_pin_setup().await?;
+    let setup = manager.begin_device_passphrase_setup().await?;
     let words = zeroize::Zeroizing::new(setup.words());
     manager.protect_passkey_fixture().await?;
     let app_id = manager.device_id();
-    assert!(manager.begin_word_pin_setup().await.is_err());
+    assert!(manager.begin_device_passphrase_setup().await.is_err());
     manager.lock_device_identity();
-    assert!(manager.begin_word_pin_setup().await.is_err());
+    assert!(manager.begin_device_passphrase_setup().await.is_err());
     assert!(
         manager
-            .setup_device_protection_with_word_pin(setup, words.to_string())
+            .setup_device_protection_with_device_passphrase(setup, words.to_string())
             .await
             .is_err()
     );
@@ -220,25 +220,25 @@ async fn word_pin_setup_is_single_use_and_never_replaces_a_passkey()
 }
 
 #[wasm_bindgen_test]
-async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), crate::NookRejection>
-{
+async fn device_passphrase_reopens_only_the_protected_app_after_reload()
+-> Result<(), crate::NookRejection> {
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
-    let setup = manager.begin_word_pin_setup().await?;
+    let setup = manager.begin_device_passphrase_setup().await?;
     let words = zeroize::Zeroizing::new(setup.words());
     assert_eq!(words.split_whitespace().count(), 5);
     let first_word_only = words.split(' ').next().unwrap_or_default().to_owned();
     assert_eq!(
         setup.check_entry(first_word_only),
-        crate::NookWordPinEntry::Differs
+        crate::NookDevicePassphraseEntry::Differs
     );
     assert_eq!(setup.words(), words.as_str());
     assert_eq!(
         setup.check_entry(words.to_uppercase()),
-        crate::NookWordPinEntry::Matches
+        crate::NookDevicePassphraseEntry::Matches
     );
     manager
-        .setup_device_protection_with_word_pin(setup, words.to_string())
+        .setup_device_protection_with_device_passphrase(setup, words.to_string())
         .await?;
     let app_id = manager.device_id();
     manager.lock_device_identity();
@@ -249,31 +249,31 @@ async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), cr
     let mut reopened = NookVaultManager::new();
     assert_eq!(
         reopened.device_protection_status().await?,
-        DeviceProtectionStatus::WordPin
+        DeviceProtectionStatus::DevicePassphrase
     );
     assert_eq!(
         reopened.device_protection_device_mode().await?,
-        DeviceProtectionDeviceModeState::WordPin
+        DeviceProtectionDeviceModeState::DevicePassphrase
     );
     assert!(reopened.begin_device_protection().await.is_err());
     assert!(reopened.passkey_unlock_options().await.is_err());
     assert!(
         reopened
-            .unlock_device_protection_with_word_pin(String::new())
+            .unlock_device_protection_with_device_passphrase(String::new())
             .await
             .is_err()
     );
     assert_eq!(
         reopened.device_protection_status().await?,
-        DeviceProtectionStatus::WordPin
+        DeviceProtectionStatus::DevicePassphrase
     );
     reopened
-        .unlock_device_protection_with_word_pin(words.to_string())
+        .unlock_device_protection_with_device_passphrase(words.to_string())
         .await?;
     assert_eq!(reopened.device_id(), app_id);
     assert_eq!(
         reopened.device.authentication,
-        DeviceAuthentication::WordPin
+        DeviceAuthentication::DevicePassphrase
     );
     let invited = nook_core::KeyringId::generate()?;
     assert!(
@@ -285,7 +285,7 @@ async fn word_pin_reopens_only_the_protected_app_after_reload() -> Result<(), cr
     // Stale in-memory authentication cannot override a persisted PIN record.
     reopened.device.authentication = DeviceAuthentication::Passkey;
     assert!(reopened.require_drive_invite_passkey().await.is_err());
-    reopened.device.authentication = DeviceAuthentication::WordPin;
+    reopened.device.authentication = DeviceAuthentication::DevicePassphrase;
     assert_eq!(
         reopened.device_protection_status().await?,
         DeviceProtectionStatus::Unlocked

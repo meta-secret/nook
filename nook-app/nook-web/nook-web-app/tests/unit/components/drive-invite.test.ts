@@ -78,7 +78,7 @@ test('a single explicit Drive sign-in carries the invitation through protection 
   await fireEvent.click(protection.getByTestId('receiver-protect-device'))
   expect(protection.getByTestId('receiver-add-new-device')).toBeTruthy()
   expect(
-    protection.queryByTestId('device-protection-word-pin-choice'),
+    protection.queryByTestId('device-protection-device-passphrase-choice'),
   ).toBeFalsy()
   expect(use).not.toHaveBeenCalled()
   protection.unmount()
@@ -168,12 +168,15 @@ test('locking drops the pending envelope and authorization', async () => {
   expect(vault.prefillEnrollmentCode).toBe('')
 })
 
-test.each([DeviceProtectionStatus.WordPin, DeviceProtectionStatus.Unlocked])(
+test.each([
+  DeviceProtectionStatus.DevicePassphrase,
+  DeviceProtectionStatus.Unlocked,
+])(
   'a PIN profile shows passkey guidance without starting Drive authorization (%s)',
   (status) => {
     const vault = VaultStateTestFixture.create()
     vault.translations = JSON.stringify(en)
-    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.WordPin
+    vault.deviceProtectionLockedStatus = DeviceProtectionStatus.DevicePassphrase
     vault.deviceProtectionStatus = status
     const prepare = vi.spyOn(googleOAuthSession, 'prepareGoogleVaultFolderAuth')
     const props = { vault, isVerifying: false, onUseEnrollmentCode: vi.fn() }

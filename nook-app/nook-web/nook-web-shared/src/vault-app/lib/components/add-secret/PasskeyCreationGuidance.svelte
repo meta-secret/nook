@@ -7,10 +7,12 @@
 
   let {
     vault,
+    phone = false,
     onBack,
     onDone,
   }: {
     vault: VaultState
+    phone?: boolean
     onBack: () => void
     onDone: () => void
   } = $props()
@@ -21,11 +23,13 @@
     class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/40 pb-3"
   >
     <div class="flex min-w-0 items-center gap-3">
-      <BackButton
-        label={vault.t(I18N_KEYS.AddSecretChangeType)}
-        testId="change-secret-type-btn"
-        {onBack}
-      />
+      {#if !phone}
+        <BackButton
+          label={vault.t(I18N_KEYS.AddSecretChangeType)}
+          testId="change-secret-type-btn"
+          {onBack}
+        />
+      {/if}
       <h3 class="text-sm font-semibold text-foreground">
         {vault.t(I18N_KEYS.AddSecretTitleNewPasskey)}
       </h3>

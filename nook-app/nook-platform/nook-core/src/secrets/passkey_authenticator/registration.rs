@@ -199,14 +199,14 @@ mod tests {
     }
 
     #[test]
-    fn word_pin_registration_refuses_required_and_omits_uv() -> anyhow::Result<()> {
+    fn device_passphrase_registration_refuses_required_and_omits_uv() -> anyhow::Result<()> {
         let mut request = PasskeyRegistrationRequest::fixture();
         assert_eq!(
-            request.user_verification.for_word_pin(),
+            request.user_verification.for_device_passphrase(),
             Err(crate::PasskeyRefusal::CeremonyNotAllowed)
         );
         request.user_verification = PasskeyUserVerification::default()
-            .for_word_pin()
+            .for_device_passphrase()
             .map_err(|_| anyhow::anyhow!("preferred registration refused"))?;
         let result = request.prepare(&[])?.generate()?;
         let attestation = Engine::decode(&URL_SAFE_NO_PAD, result.attestation_object)?;

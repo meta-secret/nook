@@ -162,6 +162,11 @@
     return build.kind === simpleReleaseArchive.kinds.tagged ? build.tag : ''
   })
   const isQuiet = $derived(variant === VaultStatusBarVariant.Quiet)
+  const isToast = $derived(variant === VaultStatusBarVariant.Toast)
+  /** A cleared mobile notice leaves no row. */
+  const successShown = $derived(
+    Boolean(successMsg) || (reserveSuccessRow && !isToast),
+  )
 
   const statusLabel = $derived(
     ((
@@ -207,199 +212,209 @@
   const showRefresh = $derived(Boolean(onRefresh && isAuthenticatedVault))
   /** A quiet bar with nothing to report leaves no empty rule behind. */
   const hasContent = $derived(
-    !isQuiet ||
-      showSyncStatus ||
-      showRefresh ||
-      Boolean(successMsg || errorMsg) ||
-      reserveSuccessRow,
+    isToast
+      ? Boolean(successMsg || errorMsg)
+      : !isQuiet ||
+          showSyncStatus ||
+          showRefresh ||
+          Boolean(successMsg || errorMsg) ||
+          reserveSuccessRow,
   )
 </script>
 
 <svelte:document bind:visibilityState />
 
 {#if hasContent}
-<div
-  class="border-t border-border px-1 py-2.5 font-mono"
-  class:quiet-vault-status={isQuiet}
-  data-testid="vault-status-bar"
->
-  <div class="flex flex-col gap-2">
-    <div
-      class={isQuiet
-        ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-[11px]'
-        : 'flex items-center justify-between gap-x-3 gap-y-2 text-[11px] sm:flex-wrap'}
-    >
-      <div class="flex min-w-0 items-center gap-2 text-muted-foreground">
-        {#if showStorageIcon}
-          {#if isAuthenticatedVault}
-            <HardDrive
-              class="size-3.5 shrink-0 text-primary/80"
-              aria-hidden="true"
-            />
-          {:else}
-            <HardDrive
-              class="size-3.5 shrink-0 text-primary/80"
-              aria-hidden="true"
-            />
-          {/if}
-        {/if}
-        <span class="truncate font-medium text-foreground">{statusLabel}</span>
-        {#if versionLabel}
-          <span
-            class="hidden text-muted-foreground sm:inline"
-            aria-hidden="true">·</span
-          >
-          <span class="hidden shrink-0 text-muted-foreground/80 sm:inline">
-            {versionLabel}
-          </span>
-        {/if}
-        {#if showSyncStatus && isAuthenticatedVault}
-          <span
-            class="hidden text-muted-foreground sm:inline"
-            aria-hidden="true">·</span
-          >
-          <span
-            class="shrink-0 text-muted-foreground"
-            data-testid="vault-last-sync"
-          >
-            {vault ? vault.t(I18N_KEYS.StatusBarSaved) : 'Saved'}
-            {formatLastSync(lastSync)}
-          </span>
-          {#if syncDetail}
-            <span
-              class="hidden text-muted-foreground sm:inline"
-              aria-hidden="true">·</span
+  <div
+    class={isToast
+      ? 'nk-phone-toast font-mono'
+      : 'border-t border-border px-1 py-2.5 font-mono'}
+    class:quiet-vault-status={isQuiet}
+    data-testid={isToast ? 'mobile-toast' : 'vault-status-bar'}
+  >
+    <div class="flex flex-col gap-2">
+      {#if !isToast}
+        <div
+          class={isQuiet
+            ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-[11px]'
+            : 'flex items-center justify-between gap-x-3 gap-y-2 text-[11px] sm:flex-wrap'}
+        >
+          <div class="flex min-w-0 items-center gap-2 text-muted-foreground">
+            {#if showStorageIcon}
+              {#if isAuthenticatedVault}
+                <HardDrive
+                  class="size-3.5 shrink-0 text-primary/80"
+                  aria-hidden="true"
+                />
+              {:else}
+                <HardDrive
+                  class="size-3.5 shrink-0 text-primary/80"
+                  aria-hidden="true"
+                />
+              {/if}
+            {/if}
+            <span class="truncate font-medium text-foreground"
+              >{statusLabel}</span
             >
-            <span
-              class="min-w-0 truncate text-muted-foreground sm:shrink-0"
-              data-testid="vault-sync-out-status"
-              class:animate-pulse={vault?.isSyncActivityVisible}
-            >
-              {syncDetail}
-            </span>
-          {/if}
-        {:else if showSyncStatus}
-          <span
-            class="hidden text-muted-foreground sm:inline"
-            aria-hidden="true">·</span
-          >
-          <span
-            class="shrink-0 text-muted-foreground"
-            data-testid="vault-last-sync"
-          >
-            {vault ? vault.t(I18N_KEYS.StatusBarSaved) : 'Saved'}
-            {formatLastSync(lastSync)}
-          </span>
-        {/if}
-      </div>
-
-      {#if showRefresh}
-        <div class="group relative inline-block">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
-            disabled={isSyncing}
-            data-testid="vault-sync-refresh-btn"
-            aria-label={isAuthenticatedVault
-              ? vault
-                ? vault.t(I18N_KEYS.StatusBarSyncAllAria)
-                : 'Synchronize vault'
-              : vault
-                ? vault.t(I18N_KEYS.StatusBarRefreshAriaLocal)
-                : 'Refresh vault from browser storage'}
-            onclick={() => void onRefresh?.()}
-          >
-            <RefreshCw class="size-3.5 {isSyncing ? 'animate-spin' : ''}" />
-            <span class="ml-1 hidden sm:inline"
-              >{isAuthenticatedVault
-                ? vault
-                  ? vault.t(I18N_KEYS.StatusBarSyncAll)
-                  : 'Sync'
-                : vault
-                  ? vault.t(I18N_KEYS.StatusBarRefresh)
-                  : 'Refresh'}</span
-            >
-          </Button>
-          <div
-            class="pointer-events-none absolute bottom-full right-0 z-50 mb-2 rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 whitespace-nowrap"
-            role="tooltip"
-          >
-            {isAuthenticatedVault
-              ? vault
-                ? vault.t(I18N_KEYS.StatusBarSyncAllTooltip)
-                : 'Synchronize vault'
-              : vault
-                ? vault.t(I18N_KEYS.StatusBarRefreshTooltipLocal)
-                : 'Reload latest changes from browser storage'}
+            {#if versionLabel}
+              <span
+                class="hidden text-muted-foreground sm:inline"
+                aria-hidden="true">·</span
+              >
+              <span class="hidden shrink-0 text-muted-foreground/80 sm:inline">
+                {versionLabel}
+              </span>
+            {/if}
+            {#if showSyncStatus && isAuthenticatedVault}
+              <span
+                class="hidden text-muted-foreground sm:inline"
+                aria-hidden="true">·</span
+              >
+              <span
+                class="shrink-0 text-muted-foreground"
+                data-testid="vault-last-sync"
+              >
+                {vault ? vault.t(I18N_KEYS.StatusBarSaved) : 'Saved'}
+                {formatLastSync(lastSync)}
+              </span>
+              {#if syncDetail}
+                <span
+                  class="hidden text-muted-foreground sm:inline"
+                  aria-hidden="true">·</span
+                >
+                <span
+                  class="min-w-0 truncate text-muted-foreground sm:shrink-0"
+                  data-testid="vault-sync-out-status"
+                  class:animate-pulse={vault?.isSyncActivityVisible}
+                >
+                  {syncDetail}
+                </span>
+              {/if}
+            {:else if showSyncStatus}
+              <span
+                class="hidden text-muted-foreground sm:inline"
+                aria-hidden="true">·</span
+              >
+              <span
+                class="shrink-0 text-muted-foreground"
+                data-testid="vault-last-sync"
+              >
+                {vault ? vault.t(I18N_KEYS.StatusBarSaved) : 'Saved'}
+                {formatLastSync(lastSync)}
+              </span>
+            {/if}
           </div>
+
+          {#if showRefresh}
+            <div class="group relative inline-block">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+                disabled={isSyncing}
+                data-testid="vault-sync-refresh-btn"
+                aria-label={isAuthenticatedVault
+                  ? vault
+                    ? vault.t(I18N_KEYS.StatusBarSyncAllAria)
+                    : 'Synchronize vault'
+                  : vault
+                    ? vault.t(I18N_KEYS.StatusBarRefreshAriaLocal)
+                    : 'Refresh vault from browser storage'}
+                onclick={() => void onRefresh?.()}
+              >
+                <RefreshCw class="size-3.5 {isSyncing ? 'animate-spin' : ''}" />
+                <span class="ml-1 hidden sm:inline"
+                  >{isAuthenticatedVault
+                    ? vault
+                      ? vault.t(I18N_KEYS.StatusBarSyncAll)
+                      : 'Sync'
+                    : vault
+                      ? vault.t(I18N_KEYS.StatusBarRefresh)
+                      : 'Refresh'}</span
+                >
+              </Button>
+              <div
+                class="pointer-events-none absolute bottom-full right-0 z-50 mb-2 rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity duration-200 group-hover:opacity-100 whitespace-nowrap"
+                role="tooltip"
+              >
+                {isAuthenticatedVault
+                  ? vault
+                    ? vault.t(I18N_KEYS.StatusBarSyncAllTooltip)
+                    : 'Synchronize vault'
+                  : vault
+                    ? vault.t(I18N_KEYS.StatusBarRefreshTooltipLocal)
+                    : 'Reload latest changes from browser storage'}
+              </div>
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if successShown}
+        <div
+          class:invisible={!successMsg}
+          inert={!successMsg}
+          class="nk-banner nk-banner-success flex items-center gap-2 px-2.5 py-1.5 font-sans text-xs text-foreground"
+          role="status"
+          data-testid="app-success"
+        >
+          <ShieldCheck class="size-3.5 shrink-0 text-success" />
+          <span class="min-h-lh min-w-0 flex-1 truncate">{successMsg}</span>
+          {#if onDismissSuccess}
+            <Button
+              variant="plain"
+              class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              aria-label={vault
+                ? vault.t(I18N_KEYS.CommonDismissSuccess)
+                : 'Dismiss success message'}
+              data-testid="dismiss-success-btn"
+              onclick={onDismissSuccess}
+            >
+              ×
+            </Button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if errorMsg}
+        <div
+          class="nk-banner flex items-center gap-2 border-l-destructive bg-destructive/5 px-2.5 py-1.5 font-sans text-xs text-destructive"
+          role="alert"
+          data-testid="vault-error"
+        >
+          <TriangleAlert class="size-3.5 shrink-0" />
+          <span class="min-w-0 flex-1" class:truncate={!isToast}
+            >{errorMsg}</span
+          >
+          {#if vault?.driveSignInExpired}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              class="h-7 shrink-0 px-2 text-xs"
+              disabled={renewingSignIn}
+              data-testid="vault-error-google-sign-in"
+              onclick={renewDriveSignIn}
+            >
+              {vault.t(I18N_KEYS.ProviderSetupSignInWithGoogle)}
+            </Button>
+          {/if}
+          {#if onDismissError}
+            <Button
+              variant="plain"
+              class="shrink-0 rounded p-0.5 text-destructive/70 hover:text-destructive"
+              aria-label={vault
+                ? vault.t(I18N_KEYS.CommonDismissError)
+                : 'Dismiss error message'}
+              data-testid="dismiss-error-btn"
+              onclick={onDismissError}
+            >
+              ×
+            </Button>
+          {/if}
         </div>
       {/if}
     </div>
-
-    {#if successMsg || reserveSuccessRow}
-      <div
-        class:invisible={!successMsg}
-        inert={!successMsg}
-        class="nk-banner nk-banner-success flex items-center gap-2 px-2.5 py-1.5 font-sans text-xs text-foreground"
-        role="status"
-        data-testid="app-success"
-      >
-        <ShieldCheck class="size-3.5 shrink-0 text-success" />
-        <span class="min-h-lh min-w-0 flex-1 truncate">{successMsg}</span>
-        {#if onDismissSuccess}
-          <Button
-            variant="plain"
-            class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
-            aria-label={vault
-              ? vault.t(I18N_KEYS.CommonDismissSuccess)
-              : 'Dismiss success message'}
-            data-testid="dismiss-success-btn"
-            onclick={onDismissSuccess}
-          >
-            ×
-          </Button>
-        {/if}
-      </div>
-    {/if}
-
-    {#if errorMsg}
-      <div
-        class="nk-banner flex items-center gap-2 border-l-destructive bg-destructive/5 px-2.5 py-1.5 font-sans text-xs text-destructive"
-        role="alert"
-        data-testid="vault-error"
-      >
-        <TriangleAlert class="size-3.5 shrink-0" />
-        <span class="min-w-0 flex-1 truncate">{errorMsg}</span>
-        {#if vault?.driveSignInExpired}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            class="h-7 shrink-0 px-2 text-xs"
-            disabled={renewingSignIn}
-            data-testid="vault-error-google-sign-in"
-            onclick={renewDriveSignIn}
-          >
-            {vault.t(I18N_KEYS.ProviderSetupSignInWithGoogle)}
-          </Button>
-        {/if}
-        {#if onDismissError}
-          <Button
-            variant="plain"
-            class="shrink-0 rounded p-0.5 text-destructive/70 hover:text-destructive"
-            aria-label={vault
-              ? vault.t(I18N_KEYS.CommonDismissError)
-              : 'Dismiss error message'}
-            data-testid="dismiss-error-btn"
-            onclick={onDismissError}
-          >
-            ×
-          </Button>
-        {/if}
-      </div>
-    {/if}
   </div>
-</div>
 {/if}

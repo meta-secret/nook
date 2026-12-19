@@ -26,6 +26,7 @@
   import AppPersistentChrome from '$lib/components/app/AppPersistentChrome.svelte'
   import InvalidExtensionConnectWorkspace from '$lib/components/app/InvalidExtensionConnectWorkspace.svelte'
   import SimpleReleasesPage from './SimpleReleasesPage.svelte'
+  import { MobileShellPresence, type MobileShellTheme } from '../mobile-shell/mobile-shell-presence.svelte'
   import { WelcomeHeader } from './welcome-header.svelte'
   import AppHeader from '$lib/components/app/AppHeader.svelte'
   import AuthenticatedVaultWorkspace from '$lib/components/app/AuthenticatedVaultWorkspace.svelte'
@@ -85,6 +86,11 @@
     onFinishExtensionConnect: (outcome: ExtensionConsentCloseOutcome) => void
   } = $props()
 
+  const theme: MobileShellTheme = {
+    colorMode: () => colorMode,
+    toggle: () => onToggleColorMode(),
+  }
+  const phone = MobileShellPresence.install(theme)
   const welcomeHeader = WelcomeHeader.install()
   const keyringInvite = $derived(new GuidedKeyringInviteActions(vault))
   function restoreSetupStep(): void {
@@ -173,23 +179,24 @@
     class:phone-welcome={welcomeHeader.compact}
     class:dark={colorMode === ColorMode.Dark}
   >
-    <AppHeader
-      {vault}
-      {colorMode}
-      {shellWidth}
-      legalPageOpen={legalPageState.kind === LegalRouteKind.Legal}
-      {logsPage}
-      {extensionConnectRoute}
-      workspaceAvailable={!preserveAccessGate &&
-        !vault.receivedVaultAccess &&
-        !vault.guidedKeyringJoin &&
-        !vault.guidedKeyringInvite}
-      {onNavigateHome}
-      {onToggleColorMode}
-    />
-
+    {#if !phone.shown}
+      <AppHeader
+        {vault}
+        {colorMode}
+        {shellWidth}
+        legalPageOpen={legalPageState.kind === LegalRouteKind.Legal}
+        {logsPage}
+        {extensionConnectRoute}
+        workspaceAvailable={!preserveAccessGate &&
+          !vault.receivedVaultAccess &&
+          !vault.guidedKeyringJoin &&
+          !vault.guidedKeyringInvite}
+        {onNavigateHome}
+        {onToggleColorMode}
+      />
+    {/if}
     <div
-      class="app-shell-content mx-auto px-4 sm:px-6 {shellWidth} {shellSpacing}"
+      class={phone.shown ? 'flex min-h-svh min-w-0 flex-col' : `app-shell-content mx-auto px-4 sm:px-6 ${shellWidth} ${shellSpacing}`}
       data-testid="app-shell-content"
     >
       {#if logsPage}
@@ -235,7 +242,7 @@
 
     <AppPersistentChrome
       {vault}
-      showFooter={!welcomeHeader.compact &&
+      showFooter={!phone.shown && !welcomeHeader.compact &&
         legalPageState.kind === LegalRouteKind.Application &&
         !logsPage &&
         !extensionConnectRoute}

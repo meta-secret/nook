@@ -36,7 +36,7 @@ tile, then the view's own heading and controls.
         </span>
       {:else}
         <span class="side-panel-gate-icon" aria-hidden="true">
-          {#if icon === SidePanelGateIcon.Setup || icon === SidePanelGateIcon.WordPinLocked}
+          {#if icon === SidePanelGateIcon.Setup || icon === SidePanelGateIcon.DevicePassphraseLocked}
             <KeyRound size={20} />
           {:else if icon === SidePanelGateIcon.PasskeyLocked}
             <Fingerprint size={20} />

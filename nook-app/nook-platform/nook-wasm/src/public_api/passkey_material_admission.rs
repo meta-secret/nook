@@ -135,21 +135,21 @@ pub fn admit_extension_storage_providers(
 #[derive(Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "unknown")]
-pub struct WordPinSetupAdmission(nook_companion_core::WordPinSetupResponse);
+pub struct DevicePassphraseSetupAdmission(nook_companion_core::DevicePassphraseSetupResponse);
 
 #[wasm_bindgen]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn decode_word_pin_setup_response(
-    value: &tsify::Ts<WordPinSetupAdmission>,
+pub fn decode_device_passphrase_setup_response(
+    value: &tsify::Ts<DevicePassphraseSetupAdmission>,
 ) -> Result<String, crate::NookRejection> {
-    let WordPinSetupAdmission(response) = value.decode()?;
-    let words = response
-        .into_words()
-        .ok_or_else(|| NookError::invariant("Extension session rejected word PIN setup."))?;
-    nook_core::GeneratedWordPin::validate_display(words.as_str())?;
+    let DevicePassphraseSetupAdmission(response) = value.decode()?;
+    let words = response.into_words().ok_or_else(|| {
+        NookError::invariant("Extension session rejected device passphrase setup.")
+    })?;
+    nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?;
     Ok(words.as_str().to_owned())
 }
 

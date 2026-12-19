@@ -197,7 +197,7 @@ export async function checkWelcomeActionBar(
     return rect
   }
   const first = await action(locale.first_run.open_vault)
-  const second = await action(locale.device_protection.word_pin_choice)
+  const second = await action(locale.device_protection.device_passphrase_choice)
   expect(first.right).toBeLessThanOrEqual(divider.left)
   expect(second.left).toBeGreaterThanOrEqual(divider.right)
   expect(first.left).toBeGreaterThanOrEqual(frame.left)

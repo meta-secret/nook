@@ -1,13 +1,13 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-interface WordPinEntries {
+interface DevicePassphraseEntries {
   confirm(field: Locator): Promise<void>
   mistype(field: Locator): Promise<void>
   /** Whether the display shows these same words again, without reporting them. */
   shownAgain(display: Locator): Promise<boolean>
 }
 
-export enum WordPinAction {
+export enum DevicePassphraseAction {
   WebSetup = 'web setup',
   WebUnlock = 'web unlock',
   ExtensionSetup = 'extension setup',
@@ -16,7 +16,9 @@ export enum WordPinAction {
 
 // Playwright includes fill arguments in its action log. Keep generated words
 // inside this interaction and report only the word count on failure.
-export async function readWordPin(display: Locator): Promise<WordPinEntries> {
+export async function readDevicePassphrase(
+  display: Locator,
+): Promise<DevicePassphraseEntries> {
   await expect(display).toBeVisible()
   const words = (await display.innerText()).trim().split(/\s+/)
   expect(words.length).toBe(5)
@@ -47,9 +49,9 @@ export async function readWordPin(display: Locator): Promise<WordPinEntries> {
 
 // Measure the visible page only while the test is submitting the PIN and
 // waiting for the result. Include a stall ending before the next paint.
-export async function measureWordPin(
+export async function measureDevicePassphrase(
   page: Page,
-  action: WordPinAction,
+  action: DevicePassphraseAction,
   submit: () => Promise<void>,
 ) {
   const stop = await page.evaluateHandle(() => {
@@ -77,7 +79,7 @@ export async function measureWordPin(
   } finally {
     try {
       const timing = await stop.evaluate((finish) => finish())
-      console.log('[word PIN]', action, timing)
+      console.log('[device passphrase]', action, timing)
     } finally {
       await stop.dispose()
     }

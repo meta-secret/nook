@@ -68,7 +68,7 @@
   )
   let checkingDrive = $state(false)
   const pinProtected = $derived(
-    vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin ||
+    vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase ||
       (vault.deviceProtectionReady &&
         vault.deviceProtectionLockedStatus !== DeviceProtectionStatus.Passkey),
   )
@@ -350,7 +350,7 @@
                 onBeforeProtectionAction={() => {
                   alreadyConfigured =
                     vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
-                    vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
+                    vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase
                 }}
                 onProtectionReady={() => {
                   offerProtection = false

@@ -125,7 +125,7 @@ administer vault items.
    [device passkey enrollment rules](../../../../../.cortex/docs/spec/devices-and-access.md#device-passkey-enrollment).
    In the side panel and authentication tab, show the storage loss warning
    before the passkey setup actions. For a new extension key,
-   the user can choose a word PIN. Show the five generated words,
+   the user can choose a device passphrase. Show the five generated words,
    hide them and require confirmation. [Unlock](#device-protection-failures)
    uses the method recorded for that extension key.
 3. When the person unlocks or sets up the extension in the side panel with
@@ -366,7 +366,7 @@ intact.
     authenticates with an existing passkey. The explicit "No passkey yet?
     Create one" action creates a new passkey instead. A cancelled prompt never
     establishes credential absence.
-  - **Word PIN locked:** Ask for the five words in place.
+  - **Device passphrase locked:** Ask for the five words in place.
   - **Passkey locked:** Unlock with passkey, run in place.
   - **Unlocked with a paired vault:** This site leads, with one section for
     each connected keyring and vault. The keyring sync status and Connect

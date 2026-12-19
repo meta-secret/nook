@@ -6,6 +6,14 @@ adds its rail. Every page is one framed sheet: a page
 band, the scrolling page and the status line.
 -->
 <script lang="ts">
+  import MobileShellChrome from '../mobile-shell/MobileShellChrome.svelte'
+  import MobileSync from '../mobile-shell/MobileSync.svelte'
+  import MobileKeys from '../mobile-shell/MobileKeys.svelte'
+  import MobileMore from '../mobile-shell/MobileMore.svelte'
+  import {
+    MobileShell, MobileViewport, MobilePage, MobileTab, MobileLocalPage, tabSection,
+    type MobileRouteState, type MobileLocalPageChange, type MobilePageFocus,
+  } from '../mobile-shell/mobile-shell.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import type { Snippet } from 'svelte'
   import {
@@ -251,8 +259,11 @@ band, the scrolling page and the status line.
   })
   /** Sync opened to add a provider ("Add a sync provider" in Manage): the
    * page is that task, and its Back leaves it. */
+  const viewport = new MobileViewport()
+  const phone = $derived(viewport.compact && Boolean(activeStoreId) && !consentPending &&
+    !guidedVault && vault.firstRun !== FirstRunStage.Connect)
   const addingProvider = $derived(
-    section === WorkspaceSection.Sync &&
+    (section === WorkspaceSection.Sync || (phone && section === WorkspaceSection.Devices)) &&
       (vault.addProviderOpen ||
         vault.loginSetup.kind === LoginSetupKind.Active),
   )
@@ -311,7 +322,7 @@ band, the scrolling page and the status line.
 
   /** Adding a secret is a step inside the vault: Back returns to its list. */
   const addingSecret = $derived<boolean>(
-    section === WorkspaceSection.Vault && secretsAddOpen,
+    secretsAddOpen,
   )
 
   const backLabel = $derived.by(() => {
@@ -469,6 +480,80 @@ band, the scrolling page and the status line.
     const pageTop: ScrollToOptions = { top: 0 }
     window.scrollTo(pageTop)
   }
+
+  const shell = new MobileShell()
+  const place = $derived.by(() => {
+    const route: MobileRouteState = { section, addingSecret: secretsAddOpen, addingProvider }
+    return shell.place(route)
+  })
+  const pushedTitle = $derived.by(() => {
+    switch (place.page) {
+      case MobilePage.AddSecret: return vaultAddLabel
+      case MobilePage.Versions: return vault.t(I18N_KEYS.ReleaseCatalogVersions)
+      case MobilePage.Advanced: return vault.t(I18N_KEYS.WorkspaceMobileAdvanced)
+      case MobilePage.Import: return vault.t(I18N_KEYS.WorkspaceSectionImport)
+      case MobilePage.Vaults: return vault.t(I18N_KEYS.WorkspaceSectionVaults)
+      case MobilePage.AddDevice:
+      case MobilePage.AddProvider:
+      case MobilePage.Root:
+      case MobilePage.SecretDetail: return barTitle
+    }
+  })
+  let inviteOrigin = $state(MobileTab.Sync)
+
+  $effect(() => {
+    if (!phone) untrack(() => {
+      shell.close()
+      if (shell.local !== MobileLocalPage.SecretDetail) shell.back()
+    })
+  })
+
+  $effect(() => {
+    const focus: MobilePageFocus = { compact: phone, place }
+    shell.focusPage(focus)
+  })
+
+  function openTab(tab: MobileTab) {
+    shell.leave()
+    openSection(tabSection(tab))
+  }
+
+  function openInvite() {
+    inviteOrigin = place.tab
+    openSection(WorkspaceSection.AddDevice)
+  }
+
+  function phoneBack() {
+    if (place.page === MobilePage.AddSecret) {
+      if (secretsAddFormType.kind === SecretEditorModeKind.Adding)
+        return secretAddEntry.requestTypePicker()
+      return leaveSecretsEditor()
+    }
+    if (place.page === MobilePage.AddDevice) return openTab(inviteOrigin)
+    if (place.page === MobilePage.AddProvider) {
+      vault.providerAddReturn = ProviderAddReturns.STAY
+      vault.cancelProviderSetup()
+      vault.cancelAddProvider()
+    }
+    if (shell.local !== MobileLocalPage.None) return shell.back()
+    openTab(place.tab)
+  }
+
+  function reportDetail(open: boolean) {
+    const change: MobileLocalPageChange = { page: MobileLocalPage.SecretDetail, open }
+    shell.report(change)
+  }
+
+  // Route and vault changes end a task. A breakpoint change only replaces
+  // chrome, leaving the mounted editor and its unsaved draft intact.
+  $effect(() => {
+    void section
+    void activeStoreId
+    return () => {
+      shell.leave()
+      if (secretsAddOpen) leaveSecretsEditor()
+    }
+  })
 
   onDestroy(() => {
     onEditorOpenChange(false)
@@ -675,6 +760,26 @@ band, the scrolling page and the status line.
   />
 {/snippet}
 
+{#if phone}
+  <MobileShellChrome
+    {vault} {shell} {place} {keyringName}
+    health={keyringHealth}
+    pageTitle={pushedTitle}
+    backLabel={vault.t(I18N_KEYS.CommonBack)}
+    listEmpty={vaultListEmpty}
+    addLabel={vaultAddLabel}
+    addBlockedReason={'title' in vaultAddTitle ? vaultAddTitle.title : ''}
+    onOpenTab={openTab}
+    onBack={phoneBack}
+    onLock={lockKeyring}
+    onAddSecret={() => secretAddEntry.request()}
+    onImport={() => openSection(WorkspaceSection.Import)}
+    onNewKeyring={newKeyring}
+    onJoinKeyring={recoverKeyringFromProvider}
+    onManageVaults={() => openSection(WorkspaceSection.Vaults)}
+  />
+{/if}
+
 {#if vault.firstRun === FirstRunStage.Connect}
   <FirstRunConnectStep
     {vault}
@@ -703,7 +808,24 @@ band, the scrolling page and the status line.
     {/if}
     {#if !cloudDockOpen}{@render quietStatus()}{/if}
   </div>
-{:else if consentPending || section === WorkspaceSection.Keyrings || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup || scope === WorkspacePageScope.Keyring}
+{:else if phone && place.tab !== MobileTab.Secrets}
+  <div class="nk-phone-surface flex min-w-0 flex-col" data-testid="mobile-shell-body" data-tab={place.tab} data-page={place.page}>
+    {#if place.page === MobilePage.AddDevice}
+      <AddDeviceFlow {vault} {keyringName}
+        {...simpleVault ? { vaultName: vaultLabel } : {}}
+        backLabel={vault.t(I18N_KEYS.CommonBack)} onBack={phoneBack}
+        onOpenSync={addSyncProvider} onManageAccounts={() => openTab(MobileTab.Sync)} />
+    {:else if place.tab === MobileTab.Sync}
+      <MobileSync {vault} {place} health={keyringHealth} {keyringName} onAddDevice={openInvite}>
+        {#snippet providers()}{@render vaultAdmin(WorkspaceSection.Sync)}{/snippet}
+      </MobileSync>
+    {:else if place.tab === MobileTab.Keys}
+      <MobileKeys {vault} {keyringName} onAddDevice={openInvite} />
+    {:else if place.tab === MobileTab.More}
+      <MobileMore {vault} {shell} {place} />
+    {/if}
+  </div>
+{:else if consentPending || (!phone && !secretsAddOpen && (section === WorkspaceSection.Keyrings || section === WorkspaceSection.Overview || section === WorkspaceSection.Setup || scope === WorkspacePageScope.Keyring))}
   {@const navigation = !consentPending && !addingProvider && !newVaultOpen && !importPanelOpen &&
     (section === WorkspaceSection.Overview || scope === WorkspacePageScope.Keyring)}
   <div class:nk-keyring-workspace={navigation}>
@@ -765,50 +887,55 @@ band, the scrolling page and the status line.
   <div
     class:authenticated-shell-import={section === WorkspaceSection.Import}
     class:authenticated-shell-editor={secretsAddOpen}
-    class="authenticated-shell nk-shell -mx-4 -mt-4 w-auto min-w-0 max-w-none sm:mt-0 sm:w-full {section === WorkspaceSection.Import ? 'sm:mx-auto sm:max-w-[45rem]' : 'sm:mx-0 sm:max-w-full'} [touch-action:pan-y_pinch-zoom]"
+    class="authenticated-shell nk-shell [touch-action:pan-y_pinch-zoom] {phone ? 'nk-phone-surface' : '-mx-4 -mt-4 w-auto min-w-0 max-w-none sm:mt-0 sm:w-full'} {section === WorkspaceSection.Import ? 'sm:mx-auto sm:max-w-[45rem]' : 'sm:mx-0 sm:max-w-full'}"
     data-testid="authenticated-shell"
     data-section={section}
   >
-    <div class="nk-shell-bar min-w-0">
-      <PageBar
-        {vault}
-        band
-        eyebrow={barEyebrow}
-        title={barTitle}
-        testId={section === WorkspaceSection.Vault
-          ? 'vault-page-bar'
-          : 'manage-page-bar'}
-        {backLabel}
-        onBack={goBack}
-      >
-        {#snippet actions()}
-          {#if section === WorkspaceSection.Vault && !secretsAddOpen && !vaultListEmpty}
-            <!-- The vault's lead: adding to the open section. -->
-            <Button
-              type="button"
-              class="min-h-11"
-              data-testid="add-secret-btn"
-              disabled={vaultAddBlocked}
-              {...vaultAddTitle}
-              onclick={() => secretAddEntry.request()}
-            >
-              <Plus class="size-4" aria-hidden="true" />
-              {vaultAddLabel}
-            </Button>
-          {/if}
-        {/snippet}
-        {#snippet tags()}
-          <StatusTag
-            tone={StatusTone.Success}
-            label={vault.t(I18N_KEYS.WorkspaceStatusUnlocked)}
-            title={vault.t(I18N_KEYS.WorkspaceStatusUnlockedTitle)}
-            testId="session-status-tag"
-          />
-        {/snippet}
-      </PageBar>
-    </div>
+    {#if !phone}
+      <div class="nk-shell-bar min-w-0">
+        <PageBar
+          {vault}
+          band
+          eyebrow={barEyebrow}
+          title={barTitle}
+          testId={section === WorkspaceSection.Vault
+            ? 'vault-page-bar'
+            : 'manage-page-bar'}
+          {backLabel}
+          onBack={goBack}
+        >
+          {#snippet actions()}
+            {#if section === WorkspaceSection.Vault && !secretsAddOpen && !vaultListEmpty}
+              <!-- The vault's lead: adding to the open section. -->
+              <Button
+                type="button"
+                class="min-h-11"
+                data-testid="add-secret-btn"
+                disabled={vaultAddBlocked}
+                {...vaultAddTitle}
+                onclick={() => secretAddEntry.request()}
+              >
+                <Plus class="size-4" aria-hidden="true" />
+                {vaultAddLabel}
+              </Button>
+            {/if}
+          {/snippet}
+          {#snippet tags()}
+            <StatusTag
+              tone={StatusTone.Success}
+              label={vault.t(I18N_KEYS.WorkspaceStatusUnlocked)}
+              title={vault.t(I18N_KEYS.WorkspaceStatusUnlockedTitle)}
+              testId="session-status-tag"
+            />
+          {/snippet}
+        </PageBar>
+      </div>
+    {/if}
 
     <div
+      data-testid={phone ? 'mobile-shell-body' : 'workspace-body'}
+      data-tab={place.tab}
+      data-page={place.page}
       class="nk-shell-main shell-scroll flex min-h-0 min-w-0 flex-col {secretsNoteEditorOpen
         ? 'overflow-hidden'
         : 'overflow-y-auto'}"
@@ -818,10 +945,11 @@ band, the scrolling page and the status line.
           ? 'grid min-w-0 grid-cols-1 content-start gap-6 p-4 md:p-6'
           : 'flex min-h-0 flex-1 flex-col'}
       >
-        {#if section === WorkspaceSection.Vault}
+        {#if section !== WorkspaceSection.Import}
           <div class="flex min-h-0 flex-1 flex-col px-4 pt-2 pb-4 md:px-5 md:pt-3 md:pb-5">
-            {#key secretsEditorResetKey}
+            {#key activeStoreId + ":" + secretsEditorResetKey}
               <SecretVault
+                onDetailChange={reportDetail}
                 addEntry={secretAddEntry}
                 onListEmptyChange={(empty: boolean) => (vaultListEmpty = empty)}
                 {vault}
@@ -851,18 +979,20 @@ band, the scrolling page and the status line.
       </div>
     </div>
 
-    <div class="nk-shell-status min-w-0 px-3 md:px-5">
-      <VaultStatusBar
-        {vault}
-        lastSync={vault.lastSync}
-        isSyncing={vault.isSyncActivityVisible}
-        successMsg={vault.successMsg}
-        errorMsg={vault.errorMsg}
-        {appVersion}
-        onRefresh={syncAll}
-        onDismissSuccess={() => vault.dismissSuccess()}
-        onDismissError={() => vault.dismissError()}
-      />
-    </div>
+    {#if !phone}
+      <div class="nk-shell-status min-w-0 px-3 md:px-5">
+        <VaultStatusBar
+          {vault}
+          lastSync={vault.lastSync}
+          isSyncing={vault.isSyncActivityVisible}
+          successMsg={vault.successMsg}
+          errorMsg={vault.errorMsg}
+          {appVersion}
+          onRefresh={syncAll}
+          onDismissSuccess={() => vault.dismissSuccess()}
+          onDismissError={() => vault.dismissError()}
+        />
+      </div>
+    {/if}
   </div>
 {/if}

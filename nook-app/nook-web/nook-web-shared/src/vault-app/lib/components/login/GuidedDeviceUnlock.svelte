@@ -41,8 +41,8 @@
     switch (vault.deviceProtectionStatus) {
       case DeviceProtectionStatus.Passkey:
         return PrincipleAccess.Passkey
-      case DeviceProtectionStatus.WordPin:
-        return PrincipleAccess.WordPin
+      case DeviceProtectionStatus.DevicePassphrase:
+        return PrincipleAccess.DevicePassphrase
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Unlocked:

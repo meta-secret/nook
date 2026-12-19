@@ -1,8 +1,8 @@
 /** A fresh device's local setup: protect this device, then keep its vault.
- * Every path (a new passkey, a saved passkey, a word PIN, or resuming a
+ * Every path (a new passkey, a saved passkey, a device passphrase, or resuming a
  * keyring this browser already holds) walks the same two steps. */
 export enum LocalSetupStep {
-  /** Protect this device with a passkey or a word PIN. */
+  /** Protect this device with a passkey or a device passphrase. */
   Protect = "protect",
   /** Sync the new vault with a cloud, or keep it on this device. */
   Storage = "storage",

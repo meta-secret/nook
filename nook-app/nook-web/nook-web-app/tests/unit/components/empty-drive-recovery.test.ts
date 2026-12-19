@@ -7,6 +7,7 @@ import {
   type NookGoogleDriveVaultListing,
   type ProviderDraft,
   type ProviderVaultSummary,
+  KeyringKeyKind,
 } from '$app-wasm'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import {
@@ -221,6 +222,7 @@ test('recovery beside a local keyring does not offer first-run creation', async 
           label: 'Personal',
           setupState: NookKeyringSetupState.Established,
           pendingJoin: false,
+          keyKind: KeyringKeyKind.NotOnThisBrowser,
           localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
           members: [],
           vaults: [],

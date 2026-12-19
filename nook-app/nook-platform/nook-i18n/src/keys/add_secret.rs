@@ -25,8 +25,11 @@ pub enum AddSecretKey {
     InternationalAccountDesc,
     Length,
     Lowercase,
+    MarkdownEditor,
     MarkdownSupport,
+    NotePreview,
     NotesLabel,
+    NothingToPreview,
     Numbers,
     PasskeyCreationDescription,
     PasskeyCreationHint,
@@ -103,6 +106,7 @@ pub enum AddSecretKey {
 }
 
 impl AddSecretKey {
+    #[allow(clippy::too_many_lines)] // Exhaustive generated catalog mapping.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -127,8 +131,11 @@ impl AddSecretKey {
             Self::InternationalAccountDesc => "add_secret.international_account_desc",
             Self::Length => "add_secret.length",
             Self::Lowercase => "add_secret.lowercase",
+            Self::MarkdownEditor => "add_secret.markdown_editor",
             Self::MarkdownSupport => "add_secret.markdown_support",
+            Self::NotePreview => "add_secret.note_preview",
             Self::NotesLabel => "add_secret.notes_label",
+            Self::NothingToPreview => "add_secret.nothing_to_preview",
             Self::Numbers => "add_secret.numbers",
             Self::PasskeyCreationDescription => "add_secret.passkey_creation_description",
             Self::PasskeyCreationHint => "add_secret.passkey_creation_hint",

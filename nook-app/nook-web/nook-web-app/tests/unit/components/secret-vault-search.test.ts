@@ -50,6 +50,7 @@ class SecretVaultSearchFixture {
   readonly loadPage = vi.spyOn(this.vault, 'loadSecretPage')
   readonly decrypt = vi.spyOn(this.vault, 'decryptSecret')
   readonly listEmpty = vi.fn()
+  readonly detailChange = vi.fn()
 
   private deferred<Value>(): DeferredSecretOperation<Value> {
     let resolver: SecretOperationResolver<Value> = {
@@ -131,6 +132,7 @@ class SecretVaultSearchFixture {
       onGeneratePassword: vi.fn().mockReturnValue('generated-password'),
       onImport: vi.fn(),
       onListEmptyChange: this.listEmpty,
+      onDetailChange: this.detailChange,
       addEntry: new SecretAddEntry(),
     }
     return render(SecretVault, props)
@@ -234,6 +236,21 @@ test('frees an in-flight reveal when the search changes and never renders the st
   expect(view.getByTestId('revealed-secret').textContent).toContain('••••')
   expect(fixture.record.free).toHaveBeenCalledTimes(1)
   expect(view.queryByText('revealed-password')).toBeFalsy()
+})
+
+test('the phone shell follows detail navigation and clears it on unmount', async () => {
+  const fixture = new SecretVaultSearchFixture()
+  const view = fixture.render()
+  await tick()
+  expect(fixture.detailChange).toHaveBeenLastCalledWith(false)
+  await fireEvent.click(view.getByTestId('secret-row-toggle'))
+  expect(fixture.detailChange).toHaveBeenLastCalledWith(true)
+  await fireEvent.click(view.getByTestId('secret-detail-back'))
+  expect(fixture.detailChange).toHaveBeenLastCalledWith(false)
+  await fireEvent.click(view.getByTestId('secret-row-toggle'))
+  expect(fixture.detailChange).toHaveBeenLastCalledWith(true)
+  view.unmount()
+  expect(fixture.detailChange).toHaveBeenLastCalledWith(false)
 })
 
 test('going back during a reveal releases the late record without reopening details', async () => {

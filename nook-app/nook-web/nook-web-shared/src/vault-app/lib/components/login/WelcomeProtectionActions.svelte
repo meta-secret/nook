@@ -15,8 +15,8 @@
     returning = false,
     onCreate,
     onExisting,
-    onWordPin,
-    restoreWordPinFocus = false,
+    onDevicePassphrase,
+    restoreDevicePassphraseFocus = false,
   }: {
     vault: VaultState
     disabled: boolean
@@ -25,12 +25,12 @@
     returning?: boolean
     onCreate: () => void
     onExisting: () => void
-    onWordPin: () => void
-    restoreWordPinFocus?: boolean
+    onDevicePassphrase: () => void
+    restoreDevicePassphraseFocus?: boolean
   } = $props()
 
   onMount(() => {
-    if (restoreWordPinFocus) void focusAfterRender('device-protection-word-pin-choice')
+    if (restoreDevicePassphraseFocus) void focusAfterRender('device-protection-device-passphrase-choice')
   })
 </script>
 
@@ -82,17 +82,17 @@
       <Button
         variant="plain"
         type="button"
-        id="device-protection-word-pin-choice"
-        data-testid="device-protection-word-pin-choice"
+        id="device-protection-device-passphrase-choice"
+        data-testid="device-protection-device-passphrase-choice"
         class="flex min-h-12 min-w-0 flex-auto items-center justify-center gap-1.5 rounded-[var(--button-radius-compact)] px-1.5 py-2 text-start text-[clamp(0.875rem,3.7vw,0.9375rem)] font-medium leading-tight text-balance hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-        aria-describedby="word-pin-choice-hint"
+        aria-describedby="device-passphrase-choice-hint"
         {disabled}
-        onclick={onWordPin}
+        onclick={onDevicePassphrase}
       >
         <TextCursorInput size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span class="min-w-0 [overflow-wrap:anywhere]">{vault.t(I18N_KEYS.DeviceProtectionWordPinChoice)}</span>
+        <span class="min-w-0 [overflow-wrap:anywhere]">{vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseChoice)}</span>
       </Button>
-      <span id="word-pin-choice-hint" class="sr-only">{vault.t(I18N_KEYS.FirstRunWordPinTileHint)}</span>
+      <span id="device-passphrase-choice-hint" class="sr-only">{vault.t(I18N_KEYS.FirstRunDevicePassphraseTileHint)}</span>
     </div>
     {#if registrationIncomplete}
       {@render savedPasskey()}

@@ -284,7 +284,7 @@ test('a private Drive invitation cannot use a PIN-unlocked device key', async ()
   const manager = new NookVaultManager()
   state.openManager(manager)
   state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked
-  state.deviceProtectionLockedStatus = DeviceProtectionStatus.WordPin
+  state.deviceProtectionLockedStatus = DeviceProtectionStatus.DevicePassphrase
   state.prefillEnrollmentCode = 'code'
   state.pendingDriveInvite = { code: 'code', drive }
   try {

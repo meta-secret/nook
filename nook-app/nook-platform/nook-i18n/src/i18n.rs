@@ -394,22 +394,22 @@ mod tests {
     }
 
     #[test]
-    fn word_pin_notice_distinguishes_recovery_and_warns_about_offline_guessing() {
+    fn device_passphrase_notice_distinguishes_recovery_and_warns_about_offline_guessing() {
         for (locale, recovery, risk) in [
             (
                 "en",
                 "separate from your recovery phrase",
-                "guess the PIN offline",
+                "guess the passphrase offline",
             ),
             (
                 "ru",
                 "отдельно от фразы восстановления",
-                "без подключения к сети",
+                "подбирать парольную фразу без подключения к сети",
             ),
         ] {
             let notice = TranslationCatalog::translate(TranslateRequest {
                 locale,
-                key: DeviceProtectionKey::WordPinDescription,
+                key: DeviceProtectionKey::DevicePassphraseDescription,
             });
             assert!(notice.contains(recovery));
             assert!(notice.contains(risk));
