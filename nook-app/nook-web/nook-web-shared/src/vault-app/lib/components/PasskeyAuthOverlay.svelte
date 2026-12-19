@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { MobileViewport } from './mobile-shell/mobile-shell.svelte'
+  import MobileLoginPage from './login/MobileLoginPage.svelte'
   import { DeviceProtectionStatus } from '$app-wasm'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
   import SetupDockBack from '$lib/components/login/SetupDockBack.svelte'
@@ -20,6 +22,8 @@
     onDismiss?: () => void
   } = $props()
 
+  const viewport = new MobileViewport()
+
   function handleBeforeProtectionAction(): void {}
 
   function showPrompt(node: HTMLDialogElement) {
@@ -33,7 +37,27 @@
   }
 </script>
 
-{#if onDismiss && vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase}
+{#if viewport.compact}
+  <MobileLoginPage>
+    <section
+      class="mx-auto w-full max-w-md px-4 py-4"
+      data-testid="passkey-auth-overlay"
+      aria-label={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase
+        ? I18N_KEYS.DeviceProtectionDevicePassphraseTitle
+        : I18N_KEYS.DeviceProtectionTitle)}
+    >
+      {#if onDismiss}
+        <SetupDockBack
+          label={vault.t(I18N_KEYS.CommonBack)}
+          testId="passkey-auth-overlay-dismiss"
+          disabled={vault.isVerifying}
+          onBack={onDismiss}
+        />
+      {/if}
+      {@render gate()}
+    </section>
+  </MobileLoginPage>
+{:else if onDismiss && vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase}
   <dialog
     class="fixed inset-0 m-auto w-[min(100vw-2rem,22rem)] max-w-none overflow-visible rounded-xl border-0 bg-transparent p-0 font-sans text-foreground backdrop:bg-black/50"
     data-testid="passkey-auth-overlay"
@@ -77,14 +101,18 @@
         />
       </div>
     {/if}
-    <DeviceProtectionGate
-      {vault}
-      frame={DeviceProtectionGateFrame.SetupStep}
-      creationOnly={false}
-      {initializeSession}
-      recoveryAppId={vault.deviceId}
-      onBeforeProtectionAction={handleBeforeProtectionAction}
-      {onProtectionReady}
-    />
+    {@render gate()}
   </div>
+{/snippet}
+
+{#snippet gate()}
+  <DeviceProtectionGate
+    {vault}
+    frame={DeviceProtectionGateFrame.SetupStep}
+    creationOnly={false}
+    {initializeSession}
+    recoveryAppId={vault.deviceId}
+    onBeforeProtectionAction={handleBeforeProtectionAction}
+    {onProtectionReady}
+  />
 {/snippet}

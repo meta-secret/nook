@@ -7,6 +7,8 @@
   import { I18N_KEYS } from "../../../../generated/i18n-keys";
   import { getContext, type ComponentProps } from "svelte";
   import type { Attachment } from "svelte/attachments";
+  import { MobileViewport } from "../mobile-shell/mobile-shell.svelte";
+  import MobileLoginPage from "./MobileLoginPage.svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import {
     ArrowRight,
@@ -132,6 +134,7 @@
   let sentinelDashboardState = $state<SentinelDashboardChoice>({
     kind: SentinelDashboardChoiceKind.NotChosen,
   });
+  const viewport = new MobileViewport();
   const hostPasskeyPrompt = getContext<Attachment<HTMLElement>>(PasskeyAuthOverlay);
 
   function finishSentinelInvitation(): void {
@@ -384,43 +387,58 @@
 
 {#if !quickStart && activeDashboard.kind === SentinelDashboardChoiceKind.Chosen}
   {@const dashboard = activeDashboard.dashboard}
-  <Dialog.Root open>
-    <Dialog.Content
-      class={[
-        dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
-        dashboard === SentinelDashboard.CardStack && "[background-image:var(--stack-light)]",
-      ]}
-      data-testid="login-create-vault-chooser"
-      data-sentinel-dashboard={dashboard}
-      aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
-      escapeKeydownBehavior="ignore"
-      interactOutsideBehavior="ignore"
-      {@attach hostPasskeyPrompt}
-      {@attach isolateDashboard}
-    >
-      {@render dashboardUtilities()}
-      <SentinelDashboardSurface
-        {vault}
-        {dashboard}
-        bind:name={sentinelName}
-        bind:participantCount={sentinelParticipantCount}
-        bind:threshold={sentinelThreshold}
-        status={sentinelGenesisPhase}
-        request={sentinelGenesisInvitationLink}
-        participantResponse={sentinelParticipantResponse}
-        participants={sentinelGenesisParticipants}
-        deliveries={sentinelGenesisDeliveries}
-        {isBusy}
-        bind:actionBusy={sentinelActionBusy}
-        {initiatorFingerprint}
-        initiatorKeyLoading={initiatorKeyLoading || isBusy}
-        onPrepareInitiator={prepareInitiatorDeviceKeys}
-        onBack={goBack}
-        onStart={onStartSentinelGenesis}
-        {...dashboardOptionalProps}
-      />
-    </Dialog.Content>
-  </Dialog.Root>
+  {#snippet dashboardBody()}
+    {@render dashboardUtilities()}
+    <SentinelDashboardSurface
+      {vault}
+      {dashboard}
+      bind:name={sentinelName}
+      bind:participantCount={sentinelParticipantCount}
+      bind:threshold={sentinelThreshold}
+      status={sentinelGenesisPhase}
+      request={sentinelGenesisInvitationLink}
+      participantResponse={sentinelParticipantResponse}
+      participants={sentinelGenesisParticipants}
+      deliveries={sentinelGenesisDeliveries}
+      {isBusy}
+      bind:actionBusy={sentinelActionBusy}
+      {initiatorFingerprint}
+      initiatorKeyLoading={initiatorKeyLoading || isBusy}
+      onPrepareInitiator={prepareInitiatorDeviceKeys}
+      onBack={goBack}
+      onStart={onStartSentinelGenesis}
+      {...dashboardOptionalProps}
+    />
+  {/snippet}
+  {#if viewport.compact}
+    <MobileLoginPage>
+      <section
+        data-testid="login-create-vault-chooser"
+        data-sentinel-dashboard={dashboard}
+        aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+      >
+        {@render dashboardBody()}
+      </section>
+    </MobileLoginPage>
+  {:else}
+    <Dialog.Root open>
+      <Dialog.Content
+        class={[
+          dashboard === SentinelDashboard.Terminal && "font-mono text-terminal",
+          dashboard === SentinelDashboard.CardStack && "[background-image:var(--stack-light)]",
+        ]}
+        data-testid="login-create-vault-chooser"
+        data-sentinel-dashboard={dashboard}
+        aria-label={vault.t(I18N_KEYS.LoginSentinelDashboardWorkspaceEyebrow)}
+        escapeKeydownBehavior="ignore"
+        interactOutsideBehavior="ignore"
+        {@attach hostPasskeyPrompt}
+        {@attach isolateDashboard}
+      >
+        {@render dashboardBody()}
+      </Dialog.Content>
+    </Dialog.Root>
+  {/if}
 {:else}
   <div class="w-full animate-in fade-in duration-300" data-testid="login-create-vault-chooser">
     {#if quickStart}

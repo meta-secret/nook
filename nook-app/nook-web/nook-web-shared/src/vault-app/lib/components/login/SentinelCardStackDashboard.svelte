@@ -184,13 +184,13 @@
 </script>
 
 <div
-  class="min-h-screen overflow-hidden bg-background text-foreground [background-image:var(--stack-light)]"
+  class="relative min-h-screen overflow-hidden bg-background text-foreground [background-image:var(--stack-light)]"
   data-testid="sentinel-card-stack-dashboard"
   data-sentinel-dashboard-focus
   tabindex="-1"
 >
   <div
-    class="pointer-events-none fixed inset-0 opacity-45 [background-image:radial-gradient(var(--dim)_1px,transparent_1px)] [background-size:22px_22px]"
+    class="pointer-events-none absolute inset-0 md:fixed opacity-45 [background-image:radial-gradient(var(--dim)_1px,transparent_1px)] [background-size:22px_22px]"
   ></div>
 
   <section class="relative mx-auto max-w-7xl px-6 pt-8 pb-12 sm:px-10 sm:pt-10">

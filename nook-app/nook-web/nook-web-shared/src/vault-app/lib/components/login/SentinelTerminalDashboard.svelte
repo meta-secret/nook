@@ -11,6 +11,8 @@
     RefreshCw,
     Terminal,
   } from "@lucide/svelte";
+  import { MobileViewport } from "../mobile-shell/mobile-shell.svelte";
+  import SetupDockBack from "./SetupDockBack.svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
   import SentinelCopyButton from "./SentinelCopyButton.svelte";
   import SentinelMemberDeliveries from "./SentinelMemberDeliveries.svelte";
@@ -26,6 +28,7 @@
     sentinel_terminal_phase_label,
   } from "$app-wasm";
 
+  const viewport = new MobileViewport();
   type Line = { text: string; tone: SentinelTerminalLineTone };
 
   let {
@@ -149,19 +152,29 @@
 </script>
 
 <div
-  class="min-h-screen bg-background p-4 pt-20 font-mono text-terminal sm:p-10 sm:pt-24"
+  class="min-h-screen bg-background p-4 font-mono text-terminal md:p-10 md:pt-24"
   data-testid="sentinel-terminal-dashboard"
   data-sentinel-dashboard-focus
   tabindex="-1"
 >
   {#if status === SentinelGenesisPhase.Inactive}
-    <div class="fixed top-5 left-5 z-50 sm:left-10">
-      <BackButton
-        label={vault.t(I18N_KEYS.LoginSentinelDashboardChange)}
-        testId="sentinel-dashboard-back"
-        {onBack}
-      />
-    </div>
+    {#if viewport.compact}
+      <div class="mb-4">
+        <SetupDockBack
+          label={vault.t(I18N_KEYS.LoginSentinelDashboardChange)}
+          testId="sentinel-dashboard-back"
+          {onBack}
+        />
+      </div>
+    {:else}
+      <div class="fixed top-5 left-10 z-50">
+        <BackButton
+          label={vault.t(I18N_KEYS.LoginSentinelDashboardChange)}
+          testId="sentinel-dashboard-back"
+          {onBack}
+        />
+      </div>
+    {/if}
   {/if}
 
   <section
