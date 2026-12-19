@@ -128,18 +128,26 @@
 
   function prepareExisting(): Promise<DeviceProtectionActionOutcome> {
     abandoned = false
-    return new DeviceProtectionActions(vault).prepareFirstDevice((handle) => {
-      if (!current()) return handle.free()
-      pending = handle
-      choosingStorage = true
-    }, current)
+    const request: Parameters<DeviceProtectionActions['prepareFirstDevice']>[0] = {
+      isCurrent: current,
+      onPrepared: (handle) => {
+        if (!current()) return handle.free()
+        pending = handle
+        choosingStorage = true
+      },
+    }
+    return new DeviceProtectionActions(vault).prepareFirstDevice(request)
   }
 
   async function commitProtection(): Promise<boolean> {
     if (!pending || !current()) return false
     const handle = pending
     pending = false
-    const outcome = await new DeviceProtectionActions(vault).commitFirstDevice(handle, current)
+    const request: Parameters<DeviceProtectionActions['commitFirstDevice']>[0] = {
+      pending: handle,
+      isCurrent: current,
+    }
+    const outcome = await new DeviceProtectionActions(vault).commitFirstDevice(request)
     if (outcome !== DeviceProtectionActionOutcome.Ready || !current()) {
       if (mounted) backFromStorage()
       return false
