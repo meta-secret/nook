@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
 use scrypt::{Params, scrypt};
+use secrecy::SecretString;
 use std::str;
 
 const SALT_LEN: usize = 32;
@@ -50,11 +51,23 @@ impl GeneratedDevicePassphrase {
         &self.0
     }
 
-    pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<()> {
+    /// Show a single phrase without changing the space-delimited scrypt input.
+    #[must_use]
+    pub fn display(&self) -> SecretString {
+        Self::format_words(self.expose())
+    }
+
+    fn format_words(canonical: &str) -> SecretString {
+        canonical.replace(' ', "-").into()
+    }
+
+    /// Keep the extension's space-delimited wire format strict. Only format
+    /// the phrase for display after the session response has been admitted.
+    pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<SecretString> {
         if Self::canonical(text)?.as_str() != text {
             return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
         }
-        Ok(())
+        Ok(Self::format_words(text))
     }
 
     fn canonical(text: &str) -> DeviceKeyProtectionResult<Zeroizing<String>> {
@@ -241,12 +254,28 @@ mod tests {
         WrappedDeviceIdentityVersions,
     };
     use nook_app_common::VersionFamily;
+    use secrecy::ExposeSecret;
 
     #[test]
     fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
         let challenge = GeneratedDevicePassphrase::generate()?;
         assert_eq!(challenge.expose().split_whitespace().count(), 5);
-        GeneratedDevicePassphrase::validate_display(challenge.expose())?;
+        let shown = challenge.display();
+        let display = shown.expose_secret();
+        assert!(display.split('-').eq(challenge.expose().split(' ')));
+        let admitted = GeneratedDevicePassphrase::validate_display(challenge.expose())?;
+        assert!(admitted.expose_secret() == display);
+        assert!(GeneratedDevicePassphrase::validate_display(display).is_err());
+        for spelling in [challenge.expose(), display] {
+            assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);
+        }
+        for invalid in [
+            Zeroizing::new(display.replacen('-', " ", 1)),
+            Zeroizing::new(display.replace('-', "--")),
+            Zeroizing::new(display.to_uppercase()),
+        ] {
+            assert!(GeneratedDevicePassphrase::validate_display(&invalid).is_err());
+        }
         assert!(challenge.confirm("123456").is_err());
         let another = GeneratedDevicePassphrase::generate()?;
         let different = GeneratedDevicePassphrase::generate()?;
@@ -298,7 +327,8 @@ mod tests {
     fn sealed_app_and_signer_require_the_correct_words_and_app() -> anyhow::Result<()> {
         let challenge = GeneratedDevicePassphrase::generate()?;
         let words = Zeroizing::new(challenge.expose().to_owned());
-        let (app, wrapped) = challenge.confirm(&words)?.protect()?;
+        let display = challenge.display();
+        let (app, wrapped) = challenge.confirm(display.expose_secret())?.protect()?;
         assert!(wrapped.device_mode().is_none());
         assert!(wrapped.assertion_request().is_err());
         let id = KeyringId::generate()?;
@@ -307,6 +337,7 @@ mod tests {
         let store = LocalKeyStore::from_entries(vec![entry])?;
         let wire = serde_json::to_string(&LocalKeyStoreVersions::from(store))?;
         assert!(!wire.contains(words.as_str()));
+        assert!(!wire.contains(display.expose_secret()));
         assert!(!wire.contains(seed.as_str()));
         assert!(!wire.contains(app.secret_string().as_str()));
         let loaded = serde_json::from_str::<LocalKeyStoreVersions>(&wire)?.curr();
@@ -318,6 +349,11 @@ mod tests {
             pin: &words,
         };
         let opened = wrapped.unlock_device_passphrase(&input)?;
+        let displayed = wrapped.unlock_device_passphrase(&DevicePassphraseUnlock {
+            pin: display.expose_secret(),
+            ..input
+        })?;
+        assert!(opened == displayed);
         let unlocked = AppKey::from_secret_str(&opened)?;
         let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
         assert!(seed_matches);
