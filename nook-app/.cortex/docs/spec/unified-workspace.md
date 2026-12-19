@@ -412,8 +412,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
         string. **Copy** preserves that exact code.
 
      Ask the sender to keep the screen open until the other device joins.
-     Place the ellipsis beside the exit action. Expand **Other ways to
-     connect** and **Make a new invite** inline. Only an explicit choice
+     Place the ellipsis beside the exit action. Expand **QR code or link**
+     and **Make a new invite** inline. Only an explicit choice
      to view the private join link or QR code reveals invitation material
      in a link or QR code. Opening the menu never issues a new invite.
 
