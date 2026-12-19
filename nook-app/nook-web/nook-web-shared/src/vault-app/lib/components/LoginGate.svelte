@@ -33,6 +33,7 @@
   import KeyringUtilities from './KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
   import { WelcomeHeader } from './app/welcome-header.svelte'
+  import { RecoveryReturn } from './login/recovery-return.svelte'
   import MobileReturningVault from './login/MobileReturningVault.svelte'
   import { ReturningVault, ReturningVaultDestination } from './login/returning-vault'
   import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
@@ -214,8 +215,8 @@
     vault.cancelKeyringRecovery()
     vault.keyringRecoveryOpen = false
     if (returning) void focusAfterRender('welcome-backup-route')
-    else if (header && mobileRecovery && mobile.home && hasKnownLocalVault)
-      header.returningAction = 'mobile-returning-recover'
+    else if (header && mobileRecovery && hasKnownLocalVault)
+      recoveryReturn.restore(header)
   }
 
   function pickRecoveryProvider(cloud: ProviderKind): void {
@@ -372,6 +373,7 @@
   }
 
   const mobile = new ReturningVault(untrack(() => vault))
+  const recoveryReturn = new RecoveryReturn(mobile)
   let managingEpoch = $state<number | false>(false)
   const mobileRecovery = $derived(mobile.viewport.compact && managingEpoch !== vault.sessionEpoch && !returning)
   function backToVault(): void {
