@@ -62,37 +62,76 @@ test.each([en, ru])(
         text.includes(ProviderFixtureCredentials.ACCOUNT),
     })
     expect(view.getByText(copy.drive_badge)).toBeTruthy()
+    const account = view.getByText(ProviderFixtureCredentials.ACCOUNT)
     const summary = view.getByText(copy.drive_limit).closest('summary')
     if (!summary) throw new Error('Missing invitation limit disclosure')
     const disclosure = summary.closest('details')
     expect(disclosure?.open).toBe(false)
+    expect(
+      account.compareDocumentPosition(primary) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    for (const action of [
+      primary,
+      view.getByRole('button', { name: copy.share_person }),
+      view.getByRole('button', { name: copy.other_ways }),
+    ]) {
+      expect(
+        action.compareDocumentPosition(summary) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+    summary.focus()
     await fireEvent.click(summary)
+    expect(document.activeElement).toBe(summary)
     expect(disclosure?.open).toBe(true)
     expect(disclosure?.textContent).toContain(copy.drive_replacement)
+    await fireEvent.click(summary)
+    expect(disclosure?.open).toBe(false)
+    expect(document.activeElement).toBe(summary)
     expect(props.issueDrive).not.toHaveBeenCalled()
     expect(props.chooseLink).not.toHaveBeenCalled()
     expect(access).not.toHaveBeenCalled()
     expect(list).not.toHaveBeenCalled()
     expect(grant).not.toHaveBeenCalled()
+    primary.focus()
+    expect(document.activeElement).toBe(primary)
     await fireEvent.click(primary)
     expect(props.issueDrive).toHaveBeenCalledExactlyOnceWith('personal')
   },
 )
 
-test('multiple Drive accounts require a choice before issuing from one primary action', async () => {
-  const { view, props } = show(en)
-  const work = mount('work')
-  const email = 'work@example.test'
-  work.provider.account = { state: 'email', email }
-  await view.rerender({ ...props, driveMounts: [...props.driveMounts, work] })
-  const primary = view.getByRole('button', { name: en.add_device.my_device })
-  expect(primary.matches(':disabled')).toBe(true)
-  await fireEvent.click(view.getByRole('radio', { name: email }))
-  expect(primary.matches(':disabled')).toBe(false)
-  expect(props.issueDrive).not.toHaveBeenCalled()
-  await fireEvent.click(primary)
-  expect(props.issueDrive).toHaveBeenCalledExactlyOnceWith('work')
-})
+test.each([en, ru])(
+  'multiple Drive accounts describe only the selected account before issuing',
+  async (locale) => {
+    const { view, props } = show(locale)
+    const work = mount('work')
+    const email = 'work@example.test'
+    work.provider.account = { state: 'email', email }
+    await view.rerender({ ...props, driveMounts: [...props.driveMounts, work] })
+    const primary = view.getByRole('button', {
+      name: locale.add_device.my_device,
+      description: locale.add_device.drive_replacement,
+    })
+    expect(primary.matches(':disabled')).toBe(true)
+    for (const account of [ProviderFixtureCredentials.ACCOUNT, email]) {
+      const choice = view.getByRole('radio', { name: account })
+      choice.focus()
+      await fireEvent.click(choice)
+      expect(document.activeElement).toBe(choice)
+      expect(
+        view.getByRole('button', {
+          name: locale.add_device.my_device,
+          description: account + ' ' + locale.add_device.drive_replacement,
+        }),
+      ).toBe(primary)
+    }
+    expect(primary.matches(':disabled')).toBe(false)
+    expect(props.issueDrive).not.toHaveBeenCalled()
+    await fireEvent.click(primary)
+    expect(props.issueDrive).toHaveBeenCalledExactlyOnceWith('work')
+  },
+)
 
 test('sharing and manual connection remain separate user choices', async () => {
   const { view, props } = show(en)
