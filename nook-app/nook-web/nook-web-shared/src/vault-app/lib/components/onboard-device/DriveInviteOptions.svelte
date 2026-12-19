@@ -35,6 +35,7 @@
   } = $props()
 
   const panelId = $props.id()
+  const replacement = $derived(vault.t(I18N_KEYS.AddDeviceDriveReplacement))
   let selectedId = $state('')
   const selected = $derived(
     driveMounts.length === 1
@@ -155,8 +156,9 @@
         aria-hidden="true"
       />
     </summary>
-    <div id="{panelId}-replacement" class="pl-6 leading-relaxed">
-      {vault.t(I18N_KEYS.AddDeviceDriveReplacement)}
-    </div>
+    <div aria-hidden="true" class="pl-6 leading-relaxed">{replacement}</div>
   </details>
+  <!-- Chromium excludes descendants of collapsed details from the button's
+       description. Keep one accessible copy in the same reading order. -->
+  <span id="{panelId}-replacement" class="sr-only">{replacement}</span>
 </div>
