@@ -24,7 +24,8 @@ adopting the new keyring ends the current keyring's session midway.
     type FirstRunKeyDiagramRequest,
   } from "$lib/components/login/first-run-diagram";
   import type { VaultState } from "$lib/vault.svelte";
-  import { NewKeyringStage } from "$lib/vault/state/ui.svelte";
+  import { MobileViewport } from "../mobile-shell/mobile-shell.svelte";
+  import { NewKeyringStage, WorkspaceSection } from "$lib/vault/state/ui.svelte";
   import { untrack } from "svelte";
   import { KeyringJoinWaitKind } from "$lib/vault/keyring-join-wait";
   import { localKeyringAction, KeyringJoinActions } from "$lib/vault/keyring-plan-actions";
@@ -33,6 +34,7 @@ adopting the new keyring ends the current keyring's session midway.
 
   let { vault }: { vault: VaultState } = $props();
 
+  const viewport = new MobileViewport();
   let nameInput = $state("");
   let vaultInput = $state("");
   let confirmedName = "";
@@ -221,7 +223,10 @@ adopting the new keyring ends the current keyring's session midway.
     await vault.createLocalVaultWithDeviceKeys(
       vaultInput.trim() || firstVaultName,
     );
-    if (!vault.errorMsg) close();
+    if (vault.errorMsg) return;
+    if (viewport.compact && vault.isAuthenticated)
+      vault.openSection(WorkspaceSection.Vault);
+    close();
   }
 </script>
 
