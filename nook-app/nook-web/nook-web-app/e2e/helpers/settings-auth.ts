@@ -618,7 +618,11 @@ export async function openVaultPanelAndUnlock(
     '[data-testid="extension-connect-consent"]',
     `${panel}[data-testid="vault-panel-open"]:enabled`,
   ].join(', ')
+  // A phone can return directly to its selected vault. A requested store
+  // still requires the matching row, never an arbitrary selected vault.
+  const returning = '[data-testid="mobile-returning-unlock"]:enabled'
   const selectors = [continued, unlock, setupUnlock, row]
+  if (!storeId) selectors.push(returning)
   const request: WorkspaceControls = { page, selectors }
   let control = await visibleWorkspaceControl(request)
   if (control === row) {

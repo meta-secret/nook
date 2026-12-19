@@ -76,19 +76,42 @@ test.describe('keyrings hub', () => {
     await connectLocalVault(page)
   })
 
+  test('keeps the returning vault locked across phone and desktop layouts', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 708, height: 844 })
+    await page.getByTestId('mobile-lock-btn').click()
+    const unlock = page.getByTestId('mobile-returning-unlock')
+    await expect(unlock).toBeInViewport()
+    await page.getByTestId('header-mobile-tools-btn').click()
+    await expect(page.getByTestId('delete-local-vault-button')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByTestId('mobile-returning-switch').click()
+    await expect(page.getByTestId('mobile-returning-sheet')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('mobile-returning-sheet')).toBeHidden()
+    await page.setViewportSize({ width: 1280, height: 844 })
+    await expect(unlock).toBeHidden()
+    await expect(page.getByTestId('keyring-card')).toHaveAttribute(
+      'data-status',
+      'locked',
+    )
+    await page.setViewportSize({ width: 320, height: 700 })
+    await expect(unlock).toBeInViewport()
+    await expect(page.getByTestId('keyring-card')).toBeHidden()
+    await expect(page.getByTestId('vault-panel')).toBeHidden()
+  })
+
   test('cleans this browser from the locked keyring menu on a phone', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByTestId('mobile-lock-btn').click()
-    await expect(page.getByTestId('keyring-card')).toHaveAttribute(
-      'data-status',
-      'locked',
-    )
+    await expect(page.getByTestId('mobile-returning-unlock')).toBeVisible()
     const database = await activeVaultDatabase(page)
     const vaults = await listVaultEntriesInDatabase(page, database)
     expect(vaults.length).toBeGreaterThan(0)
-    await page.getByTestId('keyring-switcher').click()
+    await page.getByTestId('header-mobile-tools-btn').click()
     const cleanup = page.getByTestId('delete-local-vault-button')
     await expect(page.getByTestId('delete-local-vault-confirm')).toHaveCount(0)
     await cleanup.click()
