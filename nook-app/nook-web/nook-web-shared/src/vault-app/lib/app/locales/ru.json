@@ -182,13 +182,13 @@
     "mobile_create_keys": "Настроить отдельные ключи",
     "mobile_keyring_explanation": "Связка ключей открывает ваши сейфы. У каждого сейфа свой ID.",
     "mobile_open_vault": "Открыть сейф",
-    "mobile_separate_hint": "Для другой группы сейфов можно использовать отдельные ключи.",
+    "mobile_separate_hint": "Для отдельного сейфа можно выбрать свой способ разблокировки.",
     "mobile_separate_keys": "Отдельные ключи",
     "mobile_switch_vault": "Сменить сейф · {name}",
     "returning_empty": "Разблокируйте ключи, чтобы создать или найти сейф",
     "returning_keys": "Использовать другие ключи",
-    "returning_manage": "Найти облачные сейфы и приглашения",
-    "returning_recover": "Восстановить из облака",
+    "returning_manage": "Другие сейфы и приглашения",
+    "returning_recover": "Восстановить из резервной копии",
     "mobile_vault_id": "ID сейфа"
   },
   "status_bar": {

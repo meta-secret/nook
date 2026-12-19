@@ -182,13 +182,13 @@
     "mobile_create_keys": "Set up separate keys",
     "mobile_keyring_explanation": "A keyring is a set of keys that opens your vaults. Each vault has its own ID.",
     "mobile_open_vault": "Open a vault",
-    "mobile_separate_hint": "Use separate keys for a different group of vaults.",
+    "mobile_separate_hint": "Keep another vault separate with its own unlock method.",
     "mobile_separate_keys": "Separate keys",
     "mobile_switch_vault": "Switch vault · {name}",
     "returning_empty": "Unlock to create or find a vault",
     "returning_keys": "Use different keys",
-    "returning_manage": "Find remote vaults and pending invitations",
-    "returning_recover": "Recover from cloud storage",
+    "returning_manage": "Other vaults and invitations",
+    "returning_recover": "Recover from a backup",
     "mobile_vault_id": "Vault ID"
   },
   "status_bar": {
