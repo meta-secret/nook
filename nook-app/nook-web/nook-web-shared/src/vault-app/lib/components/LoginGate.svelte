@@ -212,10 +212,9 @@
     vault.keyringRecoveryOpen = false
     if (returning) void focusAfterRender('welcome-backup-route')
     else if (mobileRecovery) {
-      picking = true
+      pickingEpoch = vault.sessionEpoch
       void focusAfterRender('mobile-returning-recover')
     }
-    recoveryEpoch = false
   }
 
   function pickRecoveryProvider(cloud: ProviderKind): void {
@@ -260,6 +259,7 @@
   onMount(() => {
     if (vault.keyringRecoveryOpen && !vault.keyringRecoveryActive)
       vault.beginKeyringRecovery()
+    if (vault.keyringRecoveryOpen && mobileRecovery) void focusAfterRender('login-access-heading')
   })
 
   /** Opening a locked vault's row selects that vault without unlocking it. */
@@ -364,10 +364,12 @@
   }
 
   const mobile = new ReturningVault(untrack(() => vault))
-  let picking = $state(false)
-  let recoveryEpoch = $state<number | false>(false)
-  const mobileRecovery = $derived(recoveryEpoch === vault.sessionEpoch && mobile.home)
+  let pickingEpoch = $state<number | false>(false)
   let managingEpoch = $state<number | false>(false)
+  const mobileRecovery = $derived(mobile.viewport.compact && managingEpoch !== vault.sessionEpoch && !returning)
+  $effect(() => {
+    if (!mobileHome) pickingEpoch = false
+  })
   function backToVault(): void {
     managingEpoch = false
     void focusAfterRender('mobile-returning-switch')
@@ -978,11 +980,10 @@
       onUnlock={unlockKeyring}
       onLock={lockKeyring}
       onNewKeyring={newKeyring}
-      bind:picking
-      onJoinKeyring={() => {
-        recoveryEpoch = vault.sessionEpoch
-        recoverKeyring()
+      bind:picking={() => pickingEpoch === vault.sessionEpoch, (open) => {
+        pickingEpoch = open ? vault.sessionEpoch : false
       }}
+      onJoinKeyring={recoverKeyring}
       onManageAll={() => (managingEpoch = vault.sessionEpoch)}
       onUseKeyring={(keyringId: string) => void keyringSwitch.use(keyringId)}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}

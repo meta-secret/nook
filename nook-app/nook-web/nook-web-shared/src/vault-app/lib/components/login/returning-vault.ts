@@ -29,7 +29,7 @@ export class ReturningVaultDestination implements UnlockDestination {
 }
 
 export class ReturningVault {
-  private readonly viewport = new MobileViewport();
+  readonly viewport = new MobileViewport();
 
   constructor(private readonly vault: VaultState) {}
 
