@@ -377,7 +377,17 @@ describe('module expert audit', () => {
     }
     expect(
       discoveredConsumerPaths.filter((path) => path.endsWith('.svelte')),
-    ).toHaveLength(87);
+    ).toHaveLength(90);
+    const mobileShellConsumers = [
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/MobileMore.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/MobileShellChrome.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/MobileSync.svelte',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/mobile-shell.svelte.ts',
+      'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/mobile-shell/mobile-sync-journey.ts',
+    ] as const;
+    for (const consumerPath of mobileShellConsumers) {
+      expect(discoveredConsumerPaths).toContain(consumerPath);
+    }
     const providerKeyringConsumers = [
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/join/DriveInviteSignIn.svelte',
       'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/DeviceEvidence.svelte',
