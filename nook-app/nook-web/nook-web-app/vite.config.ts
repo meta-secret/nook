@@ -51,6 +51,7 @@ const APP_SHELL_ALIASES = [
   ...VAULT_WORKSPACE_OUTPUT_ALIASES,
   'app-logs',
   'extension-connect',
+  'join',
   'logs',
 ]
 const STATIC_NOT_FOUND_DOCUMENT = `<!doctype html>
@@ -120,7 +121,7 @@ function routeSpaRequestsToApp(
 
     const appSpaPaths =
       appKind === 'unified-development'
-        ? new Set([...COMMON_APP_SPA_PATHS, '/extension-connect'])
+        ? new Set([...COMMON_APP_SPA_PATHS, '/extension-connect', '/join'])
         : new Set<string>()
     const devReleaseChooser =
       appKind === 'unified-development' &&

@@ -84,15 +84,48 @@ class EnrollmentBrowser {
     return configuredUrl || `${servingOrigin}${basePath}`;
   }
 
-  getEnrollmentLinkBase(): string {
-    if (!("window" in this.browser)) {
-      return "";
+  /** The Drive rendezvous contains no invite material or current-page parameters. */
+  joinAddress(sources: EnrollmentSiteRootSources): string | false {
+    if (sources.appKind === VaultApplication.Sentinel) return false;
+    const serving = this.publicSite(sources.servingOrigin);
+    if (!serving) return false;
+    if (sources.appKind === VaultApplication.Simple) {
+      const route = new ApplicationPath(sources.pathname);
+      return serving.origin + route.link("join");
     }
-    const appKind = configured_vault_application();
-    const enrollmentSiteRootArgs: Parameters<
-      typeof this.enrollmentSiteRoot
-    >[0] = {
-      appKind,
+    const site = this.publicSite(this.enrollmentSiteRoot(sources));
+    if (!site) return false;
+    const mount = site.pathname.replace(/\/$/, "").replace(/\/app$/, "");
+    return `${site.origin}${mount}/join`;
+  }
+
+  private publicSite(root: string): URL | false {
+    if (!URL.canParse(root)) return false;
+    const site = new URL(root);
+    const host = site.hostname.replace(/\.$/, "");
+    if (
+      site.protocol !== "https:" ||
+      site.username ||
+      site.password ||
+      site.search ||
+      site.hash ||
+      !host.includes(".") ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      /^[\d.]+$/.test(host)
+    )
+      return false;
+    return site;
+  }
+
+  getJoinAddress(): string | false {
+    if (!("window" in this.browser)) return false;
+    return this.joinAddress(this.siteSources());
+  }
+
+  private siteSources(): EnrollmentSiteRootSources {
+    return {
+      appKind: configured_vault_application(),
       configuredUrl: ((...[v = ""]) => v)(
         import.meta.env.VITE_PUBLIC_APP_URL,
       ).trim(),
@@ -103,11 +136,16 @@ class EnrollmentBrowser {
         "",
       ),
     };
+  }
+
+  getEnrollmentLinkBase(): string {
+    if (!("window" in this.browser)) return "";
+    const sources = this.siteSources();
     const enrollmentAppRootUrlArgs: Parameters<
       typeof this.enrollmentAppRootUrl
     >[0] = {
-      siteRoot: this.enrollmentSiteRoot(enrollmentSiteRootArgs),
-      appKind,
+      siteRoot: this.enrollmentSiteRoot(sources),
+      appKind: sources.appKind,
     };
     return this.enrollmentAppRootUrl(enrollmentAppRootUrlArgs);
   }
