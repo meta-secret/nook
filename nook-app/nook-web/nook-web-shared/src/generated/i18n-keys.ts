@@ -1434,6 +1434,7 @@ export const I18N_KEYS = {
   FirstRunStorageCloudDescription: 'first_run.storage_cloud_description',
   FirstRunStorageLocalDescription: 'first_run.storage_local_description',
   FirstRunStorageTitle: 'first_run.storage_title',
+  FirstRunStorageWarning: 'first_run.storage_warning',
   FirstRunSyncChooseBody: 'first_run.sync_choose_body',
   FirstRunSyncChooseTitle: 'first_run.sync_choose_title',
   FirstRunSyncCreateBody: 'first_run.sync_create_body',
