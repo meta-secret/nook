@@ -62,6 +62,7 @@ export const I18N_KEYS = {
   AddDeviceDriveCleanupWarning: 'add_device.drive_cleanup_warning',
   AddDeviceDriveContinue: 'add_device.drive_continue',
   AddDeviceDriveCopyAddress: 'add_device.drive_copy_address',
+  AddDeviceDriveCopyAddressFailed: 'add_device.drive_copy_address_failed',
   AddDeviceDriveLimit: 'add_device.drive_limit',
   AddDeviceDriveOpenNook: 'add_device.drive_open_nook',
   AddDeviceDriveOpenVault: 'add_device.drive_open_vault',
