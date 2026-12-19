@@ -86,6 +86,7 @@
   import { Button } from '$lib/components/ui/button'
   import type { VaultEditRestriction, VaultState } from '$lib/vault.svelte'
   import AddSecretForm from './AddSecretForm.svelte'
+  import { MobileShellPresence } from './mobile-shell/mobile-shell-presence.svelte'
   import SecretDetailRow from './SecretDetailRow.svelte'
   import VaultListPagination from './vault/VaultListPagination.svelte'
   import VaultListToolbar from './vault/VaultListToolbar.svelte'
@@ -161,6 +162,8 @@
     addEntry: SecretAddEntry
   } = $props()
 
+  const phoneShell = MobileShellPresence.current()
+  const phone = $derived(phoneShell && phoneShell.shown)
   const editsBlocked = $derived(
     editRestriction.decision !== VaultEditDecision.Allowed,
   )
@@ -770,7 +773,9 @@
             <div class="nk-empty-actions mt-2 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
-                class="min-h-11"
+                class={phone
+                  ? 'h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal font-semibold'
+                  : 'min-h-11'}
                 data-testid="add-secret-btn"
                 disabled={editsBlocked}
                 onclick={openAddSecret}
@@ -783,12 +788,12 @@
                   type="button"
                   size="sm"
                   variant="outline"
-                  class="min-h-11"
+                  class={phone ? 'h-auto min-h-11 px-2 text-[13px]' : 'min-h-11'}
                   data-testid="vault-empty-import"
                   onclick={onImport}
                 >
                   <Import class="size-3.5" aria-hidden="true" />
-                  {vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}
+                  {vault.t(phone ? I18N_KEYS.WorkspaceMobileImport : I18N_KEYS.WorkspaceVaultPanelImport)}
                 </Button>
               {/if}
             </div>

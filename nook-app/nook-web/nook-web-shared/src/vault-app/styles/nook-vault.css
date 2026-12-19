@@ -483,6 +483,15 @@
   /* In the phone shell, keep search and its filter on one line. A chosen
    * type keeps its visible label so reduced results are easy to explain. */
   .nk-phone-surface .nk-vault-browser {
+    .nk-section-tab {
+      font-family: inherit;
+      font-size: 0.875rem;
+      letter-spacing: normal;
+      text-transform: none;
+    }
+    .nk-section-tab[aria-selected="true"] {
+      font-weight: 600;
+    }
     .nk-filter-bar {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -531,13 +540,12 @@
       height: 1px;
       overflow: hidden;
     }
+    .nk-empty {
+      padding-inline: 0;
+    }
     .nk-empty-actions {
       width: 100%;
-      max-width: 22rem;
-    }
-    .nk-empty-actions button {
-      width: 100%;
-      white-space: normal;
+      max-width: 32rem;
     }
   }
   /* Leading frame of a list row: the type glyph, as in the new-secret picker. */
