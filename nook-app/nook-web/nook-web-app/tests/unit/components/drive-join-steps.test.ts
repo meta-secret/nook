@@ -238,3 +238,36 @@ test('a new invitation removes the old code and QR before another issue is reque
   expect(issue).not.toHaveBeenCalled()
   expect(onBack).not.toHaveBeenCalled()
 })
+
+test.each([en, ru])(
+  'the private QR control hides the invite and resets link visibility when closed',
+  async (locale) => {
+    vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(
+      'https://nook.example.test/app/join',
+    )
+    const { view, writeText } = handoff(locale, false)
+    await fireEvent.click(await view.findByTestId('drive-invite-more'))
+    const toggle = view.getByRole('button', {
+      name: locale.add_device.drive_qr_link,
+      expanded: false,
+    })
+    expect(toggle).toBe(view.getByTestId('issued-other-ways'))
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('enrollment-qr')).toBeTruthy()
+    await fireEvent.click(view.getByTestId('onboard-show-link'))
+    expect(
+      view.getByTestId('onboard-show-link').getAttribute('aria-expanded'),
+    ).toBe('true')
+    await fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
+    expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
+    expect(view.getByTestId('drive-join-qr')).toBeTruthy()
+    await fireEvent.click(toggle)
+    expect(
+      view.getByTestId('onboard-show-link').getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(writeText).not.toHaveBeenCalled()
+  },
+)
