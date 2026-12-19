@@ -37,6 +37,7 @@
     "file-sync-provider.spec.ts",
     "onboarding-file-provider.spec.ts",
     "guided-device-handoff.spec.ts",
+    "private-drive-invite.spec.ts",
     "guided-cloud-inventory.spec.ts",
     "provider-vault-choice.spec.ts",
     "sync-fanout.spec.ts",

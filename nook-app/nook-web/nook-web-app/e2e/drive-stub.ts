@@ -1,3 +1,4 @@
+import type { DriveInviteStub } from './drive-invite-stub'
 import {
   driveEventChecksum,
   driveEventPage,
@@ -245,6 +246,7 @@ export function createLocalE2eGoogleDriveVaultStub(
         /** The Google account this page is signed in as. */
         accountEmail?: string
         sharedPermissionStatus?: number
+        privateInvites?: DriveInviteStub
       },
     ) {
       if (typeof opts?.vaultYaml === 'string') {
@@ -318,6 +320,7 @@ export function createLocalE2eGoogleDriveVaultStub(
           accountEmail,
           permissionStatus,
         }
+        if (await opts?.privateInvites?.handle(folderRequest)) return
         if (await vaultFolders.handle(folderRequest)) return
 
         // Event-log namespace folders below a vault folder.
