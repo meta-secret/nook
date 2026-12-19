@@ -396,11 +396,13 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    Check the selected keyring before continuing.
    - **Add my device** is the Google Drive default. Show the signed-in
      account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
-     for that account. Show the five words in order in a compact group.
+     for that account. Omit the previous-invitation disclosure and its
+     explanation. Keep the existing Drive replacement and cleanup rules.
+     Show the five words as one hyphenated invite code.
      **Copy** preserves the exact hyphenated invite code. Keep the QR
      code and join link behind **Other ways to connect**.
      - **Show join steps** opens **On your other device** on the sender.
-       Show the same Google account and five words with the same copy
+       Show the same Google account and invite code with the same copy
        action. The dotted **Back** button restores the original receipt
        without issuing another invitation.
      - For Simple and unified, **Copy address** copies only the public
@@ -454,6 +456,17 @@ from managing an existing keyring.
 
 **Check access** on the keyrings hub opens the standalone passkey
 diagnostic. The diagnostic is also available in storage settings.
+
+### Generated phrases in the web app
+
+Display each Nook-generated invite code, device passphrase and recovery
+phrase as one hyphenated string. Allow wrapping without numbering the
+words or splitting them into separate controls. Keep accepting spaces
+where the entry form supports them. Keep **Copy** for invite codes only.
+Leave device and recovery phrase clipboard behavior unchanged.
+
+This display rule excludes custom secrets and BIP39 phrases. Preserve
+the existing authentication, protocol and storage formats.
 
 ### Join (add this device)
 
