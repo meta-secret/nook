@@ -327,7 +327,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    Place **Back** below the diagram, followed by the left-aligned heading
    **Set up cloud sync?** and two full-width actions. Center the localized
    word **or** between the actions in a separator 48 CSS pixels tall.
-   - **Choose a cloud provider** is the filled primary action. Show
+   - **Sync with my cloud** is the filled primary action. Place a compact
+     **Recommended** badge beside the label. Show
      “Sync your encrypted vault across devices.” beneath its label and a
      trailing chevron. Continue to provider selection without asking for
      a vault name.
@@ -602,7 +603,7 @@ to its passkey choices.
 ## Visual language
 
 - **Unlock** and primary setup buttons, including **Create my vault**
-  and **Choose a cloud provider**, use 4px corners and bold labels (700 weight,
+  and **Sync with my cloud**, use 4px corners and bold labels (700 weight,
   1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
   Use the theme’s neutral foreground for the fill and its background for
   text and icons. Keep every state flat, without shadows or edge stripes.
