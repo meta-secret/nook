@@ -29,7 +29,11 @@
     type PlannedDecision,
   } from './keyring-plan.svelte'
   import { InventoryStandingKind } from './inventory-tag-status'
-  import { recoverableWithPassphrase } from './setup-keyring-offer'
+  import {
+    recoverableWithPassphrase,
+    SetupKeyringOffer,
+    setupKeyringOffer,
+  } from './setup-keyring-offer'
   import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
   import KeyringJoinKeyGate from './KeyringJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
@@ -116,7 +120,7 @@
   let requestedId = $state('')
   const pendingRequest = $derived(
     discovering &&
-      (listed.some((choice) => choice.setup.kind === 'waiting') ||
+      (listed.some((choice) => setupKeyringOffer(choice) === SetupKeyringOffer.Check) ||
         (Boolean(requestedId) &&
           !listed.some(
             (choice) =>
@@ -521,7 +525,7 @@
         {#if listed.some((choice) => choice.standing.kind !== InventoryStandingKind.DeviceKeyNotMember && needsApproval(choice))}
           <span class="sr-only" id={requestGuidanceId}>{vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}</span>
         {/if}
-      {:else if listed.some((choice) => choice.setup.kind === 'waiting' || choice.decisions.includes('askToJoin'))}
+      {:else if listed.some((choice) => setupKeyringOffer(choice) === SetupKeyringOffer.Check || choice.decisions.includes('askToJoin'))}
         <p class="access-notice" id={requestGuidanceId} data-testid="guided-inventory-request-guidance">
           {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
         </p>
