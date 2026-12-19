@@ -141,7 +141,8 @@ keyring hub, rail and vault layout.
 - Follow the [mobile navigation rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#no-modals-on-mobile).
   Move keyboard focus into the chooser or task. The dotted **Back** button
   restores focus to its launcher. After a selection, focus **Unlock**.
-- At the top of the unlock screen, match the welcome diagram’s width.
+- When guided unlock shows the [architecture diagram](#architecture-diagram),
+  match its width to the welcome diagram.
   Keep the diagram monochrome in both themes. Use the theme’s neutral
   foreground (off-white in dark mode) for the **My device** icon and
   label. Show the generic cloud and other devices in muted gray.
@@ -158,6 +159,19 @@ keyring hub, rail and vault layout.
   focusing the button never
   starts authentication. Prevent repeated submissions while busy.
 
+### Architecture diagram
+
+Whenever the **My device** → **My cloud** → **My other devices** diagram
+appears, center the localized **Keys, not accounts** title (`FirstRunTitle`)
+once above it. Apply this to welcome, nested setup, connection and provider
+progress, joining, receiving and guided unlock. Keep the utilities menu
+on the right on desktop without shifting the title. On phones, keep the
+menu in the compact header.
+
+Preserve each task's accessible heading and focus target. Add no extra
+copy. Screens without this diagram, including plain unlock, retain their
+own headings.
+
 ### First run
 
 Simple and unified open with **Keys, not accounts**. Each device opens its encrypted vault
@@ -165,10 +179,10 @@ offline. Only authorized devices can open it. Online, devices exchange
 encrypted changes through storage the user chooses.
 
 - On compact screens, use a slim branded header with one menu for utilities.
-  Keep the Nook emblem in the header. Above **Keys, not accounts**, show
-  the architecture diagram in place of the large logo. It shows
+  Keep the Nook emblem in the header. Use the [architecture diagram](#architecture-diagram)
+  in place of the large logo. It shows
   how Nook connects devices through storage the user controls.
-- On phones, center the diagram 24 CSS pixels below the header. Match its
+- On phones, place the title 24 CSS pixels below the header. Match the diagram’s
   width to the vault actions. Use that space for larger device and cloud
   icons with generous spacing around each caption. Keep every connector
   visible and every caption legible down to 320 CSS pixels.
@@ -180,8 +194,8 @@ encrypted changes through storage the user chooses.
 - Desktop retains its diagram disclosures. When resizing to phone width,
   close any open diagram panel. If focus would disappear, move it to a
   visible control in the same step.
-- On phones, left-align **Keys, not accounts** below the diagram. Replace
-  **How Nook works** with three rows above the vault actions. Align the
+- On phones, replace **How Nook works** with three rows between the
+  diagram and the vault actions. Align the
   mint icons in one column without
   a dotted line. Give each row a bold title with muted text beneath it.
   - Fingerprint — **Passwordless authentication**
@@ -292,7 +306,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   review returns to **Keyrings**.
 - On phones, reuse the compact Nook header with the **More options**
   ellipsis and footer links in its menu. Omit the separate footer.
-- Keep the full-width device diagram at the top. Wherever a nested setup
+- Keep the full-width device diagram below its title. Wherever a nested setup
   step offers **Back**, show a left arrow and the visible localized label
   in one target at least 44 CSS pixels tall. Align it with the left edge
   of the content below the diagram. Give the task heading its own line
