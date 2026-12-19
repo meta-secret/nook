@@ -1,3 +1,4 @@
+import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
 import { cleanup, render } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -107,4 +108,30 @@ test('a clock rollback cannot schedule a timer beyond the browser limit', async 
     en.status_bar.just_now,
   )
   view.unmount()
+})
+
+test('mobile notices leave no status row or timer after dismissal', async () => {
+  using lastSync = NookVaultLastSync.synced(Date.now())
+  const props: ComponentProps<typeof VaultStatusBar> = {
+    lastSync,
+    variant: VaultStatusBarVariant.Toast,
+    showSyncStatus: false,
+    onDismissSuccess: vi.fn(),
+    successMsg: en.status_bar.just_now,
+  }
+  const view = render(VaultStatusBar, props)
+  expect(view.getByTestId('app-success').textContent).toContain(
+    en.status_bar.just_now,
+  )
+  expect(view.queryByTestId('vault-last-sync')).toBeFalsy()
+  view.getByTestId('dismiss-success-btn').click()
+  expect(props.onDismissSuccess).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(0)
+  const cleared: ComponentProps<typeof VaultStatusBar> = {
+    ...props,
+    successMsg: '',
+  }
+  await view.rerender(cleared)
+  expect(view.queryByTestId('mobile-toast')).toBeFalsy()
+  expect(vi.getTimerCount()).toBe(0)
 })

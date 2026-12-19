@@ -1,0 +1,373 @@
+<!--
+The phone shell around whichever page is current: the keyring header (or a
+pushed page's Back), short notes under it, the Secrets home's banner and
+vault chips, the docked Add secret, the tab bar and the bottom sheets. It
+stays mounted while the tabs change below it.
+-->
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
+  import {
+    ChevronRight,
+    FolderPlus,
+    Import,
+    Plus,
+    ShieldQuestion,
+    TriangleAlert,
+    Vault as VaultIcon,
+  } from '@lucide/svelte'
+  import { NookKeyringHealthStage, type NookKeyringHealth } from '$app-wasm'
+  import { I18N_KEYS } from '../../../../generated/i18n-keys'
+  import type { VaultState } from '$lib/vault.svelte'
+  import { VaultWorkspaceActions } from '$lib/vault/ui'
+  import { Button } from '$lib/components/ui/button'
+  import VaultStatusBar from '$lib/components/VaultStatusBar.svelte'
+  import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
+  import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
+  import { KeyringCards } from '$lib/components/keyrings/keyring-cards.svelte'
+  import { KeyringVaultRowState } from '$lib/components/keyrings/keyring-card-model'
+  import MobileHeader from './MobileHeader.svelte'
+  import MobilePageHeader from './MobilePageHeader.svelte'
+  import MobileTabBar from './MobileTabBar.svelte'
+  import MobileBottomSheet from './MobileBottomSheet.svelte'
+  import MobileKeyringList from './MobileKeyringList.svelte'
+  import { MobileShellPresence } from './mobile-shell-presence.svelte'
+  import {
+    MobileAttention,
+    MobilePage,
+    MobileSheet,
+    MobileTab,
+    type MobileAttentionSource,
+    type MobilePlace,
+    type MobileShell,
+  } from './mobile-shell.svelte'
+
+  let {
+    vault,
+    shell,
+    place,
+    health,
+    keyringName,
+    pageTitle,
+    backLabel,
+    listEmpty,
+    addLabel,
+    addBlockedReason,
+    onOpenTab,
+    onBack,
+    onLock,
+    onAddSecret,
+    onImport,
+    onNewKeyring,
+    onJoinKeyring,
+    onManageVaults,
+  }: {
+    vault: VaultState
+    shell: MobileShell
+    place: MobilePlace
+    /** Day-2 health of the keyring, assessed by nook-core. */
+    health: NookKeyringHealth
+    keyringName: string
+    /** The title of a page pushed over a tab. */
+    pageTitle: string
+    backLabel: string
+    /** The open vault's section is empty: its own empty state leads. */
+    listEmpty: boolean
+    addLabel: string
+    /** Why adding is blocked; empty while it is allowed. */
+    addBlockedReason: string
+    onOpenTab: (tab: MobileTab) => void
+    onBack: () => void
+    onLock: () => void
+    onAddSecret: () => void
+    onImport: () => void
+    onNewKeyring: () => void
+    onJoinKeyring: () => void
+    onManageVaults: () => void
+  } = $props()
+
+  const syncHint = $props.id()
+  const presence = MobileShellPresence.current()
+  const present: Attachment<HTMLElement> = (element) => {
+    if (presence) return presence.attach(element)
+  }
+
+  const keyringCards = new KeyringCards(untrack(() => vault))
+  const cards = $derived(keyringCards.projection.cards)
+  const busy = $derived(
+    vault.isVerifying ||
+      vault.isInitializing ||
+      vault.isSaving ||
+      vault.keyringTransitionPending,
+  )
+  /** The current keyring's vaults this browser can open, for the chips. */
+  const vaultRows = $derived.by(() => {
+    const current = cards.find((card) => card.current)
+    if (!current) return []
+    return current.vaults.filter(
+      (row) =>
+        row.state === KeyringVaultRowState.Open ||
+        row.state === KeyringVaultRowState.Available,
+    )
+  })
+  const singleVault = $derived.by(() => {
+    const [row] = vaultRows
+    if (
+      vaultRows.length !== 1 ||
+      !row ||
+      row.state !== KeyringVaultRowState.Open
+    )
+      return ''
+    return row.label
+  })
+  const attention = $derived.by(() => {
+    const source: MobileAttentionSource = {
+      stage: health.stage,
+      keyCount: vault.keyringControl.memberCount(vault.vaultMembers.length),
+      snapshot: vault.keyringControl.snapshot,
+    }
+    return new MobileAttention(source)
+  })
+
+  const root = $derived(place.page === MobilePage.Root)
+  /** A secret's detail and adding a device bring their own Back. */
+  const pushed = $derived(
+    !root &&
+      place.page !== MobilePage.SecretDetail &&
+      place.page !== MobilePage.AddDevice,
+  )
+  const secretsHome = $derived(root && place.tab === MobileTab.Secrets)
+  const localOnly = $derived(health.stage === NookKeyringHealthStage.LocalOnly)
+  const chipsLabel = $derived.by(() => {
+    const request: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.WorkspaceMobileVaultChips,
+      replacements: { name: keyringName },
+    }
+    return vault.t(request)
+  })
+
+  async function createVault(label: string): Promise<void> {
+    await vault.createLocalVaultWithDeviceKeys(label)
+    if (!vault.errorMsg) shell.close()
+  }
+
+  function openTab(tab: MobileTab): void {
+    if (tab !== place.tab && vault.successMsg) vault.dismissSuccess()
+    onOpenTab(tab)
+  }
+
+  function act(action: () => void): void {
+    shell.close()
+    action()
+  }
+</script>
+
+<div class="contents" data-testid="mobile-shell" {@attach present}>
+  {#if root}
+    <MobileHeader
+      {vault}
+      {keyringName}
+      vaultName={secretsHome ? singleVault : ''}
+      onKeyrings={() => shell.show(MobileSheet.Keyrings)}
+      {onLock}
+      onVaultActions={() => shell.show(MobileSheet.VaultActions)}
+    />
+  {:else if pushed}
+    <MobilePageHeader title={pageTitle} {backLabel} {onBack} />
+  {/if}
+
+  <VaultStatusBar
+    {vault}
+    lastSync={vault.lastSync}
+    successMsg={vault.successMsg}
+    errorMsg={vault.errorMsg}
+    showSyncStatus={false}
+    showStorageIcon={false}
+    variant={VaultStatusBarVariant.Toast}
+    onDismissSuccess={() => vault.dismissSuccess()}
+    onDismissError={() => vault.dismissError()}
+  />
+
+  {#if secretsHome}
+    {#if localOnly}
+      <Button
+        variant="plain"
+        class="nk-banner nk-banner-warning flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left text-xs text-foreground"
+        data-testid="mobile-local-banner"
+        aria-describedby={syncHint}
+        onclick={() => openTab(MobileTab.Sync)}
+      >
+        <TriangleAlert
+          class="size-3.5 shrink-0 text-warning"
+          aria-hidden="true"
+        />
+        <span class="min-w-0 flex-1"
+          >{vault.t(I18N_KEYS.WorkspaceMobileLocalBanner)}</span
+        >
+        <span class="sr-only" id={syncHint}
+          >{vault.t(I18N_KEYS.WorkspaceSectionSync)}</span
+        >
+        <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+      </Button>
+    {/if}
+    {#if vaultRows.length > 1}
+      <div
+        class="flex gap-2 overflow-x-auto px-4 pt-3 [scrollbar-width:none]"
+        role="group"
+        aria-label={chipsLabel}
+        data-testid="mobile-vault-chips"
+      >
+        {#each vaultRows as row (row.storeId)}
+          {@const open = row.state === KeyringVaultRowState.Open}
+          <Button
+            variant="plain"
+            class="nk-phone-chip"
+            aria-pressed={open}
+            data-testid="mobile-vault-chip"
+            data-store-id={row.storeId}
+            disabled={busy}
+            onclick={() => {
+              if (!open) void vault.switchToVault(row.storeId)
+            }}
+          >
+            {row.label}
+          </Button>
+        {/each}
+        <Button
+          variant="plain"
+          class="nk-phone-chip gap-1.5"
+          data-testid="mobile-new-vault-chip"
+          disabled={busy}
+          onclick={() => shell.show(MobileSheet.NewVault)}
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          {vault.t(I18N_KEYS.WorkspaceNewVault)}
+        </Button>
+      </div>
+    {/if}
+    {#if !listEmpty}
+      <!-- The home's one lead: adding to the open vault. Import is the
+           smaller boxed alternative beside it. -->
+      <div class="nk-phone-dock" data-testid="mobile-secrets-dock">
+        <Button
+          class="h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal"
+          data-testid="add-secret-btn"
+          disabled={Boolean(addBlockedReason)}
+          {...addBlockedReason ? { title: addBlockedReason } : {}}
+          onclick={onAddSecret}
+        >
+          <Plus class="size-4" aria-hidden="true" />
+          {addLabel}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          class="h-auto min-h-11 px-2 whitespace-normal"
+          data-testid="mobile-import-btn"
+          onclick={onImport}
+        >
+          <Import class="size-3.5" aria-hidden="true" />
+          {vault.t(I18N_KEYS.WorkspaceMobileImport)}
+        </Button>
+      </div>
+    {/if}
+  {/if}
+
+  {#if root}
+    <MobileTabBar {vault} current={place.tab} {attention} onOpen={openTab} />
+  {/if}
+</div>
+
+<MobileBottomSheet
+  closeLabel={vault.t(I18N_KEYS.WorkspaceMobileCloseSheet)}
+  open={shell.sheet === MobileSheet.Keyrings}
+  title={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+  testId="mobile-keyrings-sheet"
+  onClose={() => shell.close()}
+>
+  <MobileKeyringList
+    {vault}
+    {cards}
+    onNewKeyring={() => act(onNewKeyring)}
+    onJoinKeyring={() => act(onJoinKeyring)}
+    onClose={() => shell.close()}
+  />
+</MobileBottomSheet>
+
+<MobileBottomSheet
+  closeLabel={vault.t(I18N_KEYS.WorkspaceMobileCloseSheet)}
+  open={shell.sheet === MobileSheet.VaultActions}
+  title={vault.t(I18N_KEYS.WorkspaceMobileVaultActions)}
+  testId="mobile-vault-actions-sheet"
+  onClose={() => shell.close()}
+>
+  <div class="grid">
+    <Button
+      variant="plain"
+      class="nk-phone-row"
+      data-testid="mobile-action-new-vault"
+      disabled={busy}
+      onclick={() => shell.show(MobileSheet.NewVault)}
+    >
+      <FolderPlus
+        class="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.WorkspaceNewVault)}
+    </Button>
+    <Button
+      variant="plain"
+      class="nk-phone-row"
+      data-testid="mobile-action-import"
+      onclick={() => act(onImport)}
+    >
+      <Import
+        class="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.WorkspaceVaultPanelImport)}
+    </Button>
+    <Button
+      variant="plain"
+      class="nk-phone-row"
+      data-testid="mobile-action-vaults"
+      onclick={() => act(onManageVaults)}
+    >
+      <VaultIcon
+        class="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.WorkspaceSectionVaults)}
+    </Button>
+    <Button
+      variant="plain"
+      class="nk-phone-row"
+      data-testid="mobile-action-access-check"
+      onclick={() =>
+        act(() => new VaultWorkspaceActions(vault).openAccessCheck())}
+    >
+      <ShieldQuestion
+        class="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      {vault.t(I18N_KEYS.AccessCheckOpen)}
+    </Button>
+  </div>
+</MobileBottomSheet>
+
+<MobileBottomSheet
+  closeLabel={vault.t(I18N_KEYS.WorkspaceMobileCloseSheet)}
+  open={shell.sheet === MobileSheet.NewVault}
+  title={vault.t(I18N_KEYS.WorkspaceNewVault)}
+  testId="mobile-new-vault-sheet"
+  ownHeader
+  onClose={() => shell.close()}
+>
+  <LoginNewVaultPanel
+    {vault}
+    isVerifying={vault.isVerifying}
+    isInitializing={vault.isInitializing}
+    onCreateVault={createVault}
+    onClose={() => shell.close()}
+  />
+</MobileBottomSheet>

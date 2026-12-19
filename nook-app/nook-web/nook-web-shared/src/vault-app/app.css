@@ -5,6 +5,7 @@
 @import "./styles/nook-keyring-layout.css";
 @import "./styles/nook-finish.css";
 @import "./styles/nook-vault.css";
+@import "./styles/nook-mobile-shell.css";
 
 /* Split-app builds run Tailwind from sibling project roots, so explicitly scan
  * the shared vault UI that owns their authored utility classes. */
