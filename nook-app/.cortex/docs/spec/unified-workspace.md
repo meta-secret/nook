@@ -2,12 +2,10 @@
 
 ## Product statement
 
-Keyrings and vaults share one workspace. A keyring is the account: its
-own passkey, its vaults, where they are copied, and the devices that open
-them. A vault holds items. Vault pages never show keyring management, and
-keyring management never shows a vault's items. There is no separate
-Devices & access page, no header vault switcher, and no
-Vault/Admin/Onboard/Settings bottom navigation.
+Keyrings and vaults share one workspace. A keyring groups its keys, vaults,
+sync providers and devices. A vault holds items. Keep the vault's items
+separate from keyring management. The [phone workspace](#phone-workspace)
+groups the same destinations into four tabs.
 
 Use **keyring** (Russian «связка ключей») for the
 [logical account](../../../nook-platform/.cortex/docs/architecture/keyring-vault-architecture.md#normative-vocabulary).
@@ -33,6 +31,37 @@ and address items.
   canonical path. Query strings and fragments are discarded as before.
 - Every route has a static shell alias in Simple, Sentinel, and unified builds
   so hosting serves the app for direct loads.
+
+## Phone workspace
+
+Below 48rem, open **Secrets** when local setup finishes with an unlocked
+vault. Show one page at a time. A single header offers the keyring name
+and **Lock**. Tapping the name opens a sheet listing the current keyring,
+other keyrings on this browser, **Create keyring** and **Join keyring**.
+Switching keyrings follows the existing unlock checks.
+
+Keep four labelled tabs above the bottom safe area.
+
+- **Secrets** lets the user switch vaults, search, add a secret and
+  import items. When this browser holds the only copy, show a short
+  warning that leads to **Sync**.
+- **Sync** shows where copies exist, which devices have access and the
+  next step to connect a provider or add a device.
+- **Keys** identifies the actual unlock method on this browser and
+  offers access checks and key enrollment.
+- **More** groups vault creation and renaming, language, theme, help,
+  versions, logs and legal links. Clearing browser data requires a
+  separate confirmation with initial focus on **Cancel**.
+
+Opening a task such as editing a secret or inviting a device replaces
+the tab content and navigation with a full page. Its dotted **Back**
+button returns to the originating page. Use bottom sheets for short
+choices. Dismissing a sheet returns focus to its trigger.
+
+Locking or changing keyrings closes the previous keyring's tasks and
+sheets. Resizing preserves the active task and the
+[vault's privacy rules](#vault-page). At desktop widths keep the
+keyring hub, rail and vault layout.
 
 ## Keyrings hub
 
@@ -421,7 +450,7 @@ to its passkey choices.
 
 ## Vault page
 
-- The page band shows the vault's name with Import and the browser extension
+- On desktop, the page band shows the vault's name with Import and the browser extension
   control. The extension fills passwords from vaults, so it lives here:
   **Install extension** when it is missing, **Use with extension** when it
   is installed but this vault is not connected (it serves several vaults),
@@ -448,12 +477,10 @@ to its passkey choices.
 
 ## Keyring management
 
-- The keyring rail uses the same [destinations](#pages-and-routes) at
-  every width. The keyring opens the hub. Keep **Overview**, **Vaults**,
-  **Sync**, **Devices**, **Keys** and **Settings** in that order.
-  Use a left rail when it fits. When it no longer fits, switch to a compact
-  bottom bar above the safe area. Keep the bar visible as the page scrolls
-  so every destination stays reachable. Preserve the current page on resize.
+- The desktop rail links to the [keyring hub](#keyrings-hub), then
+  **Overview**, **Vaults**, **Sync**, **Devices**, **Keys** and
+  **Settings** in that order. On phones use the
+  [four tabs](#phone-workspace) for these destinations.
 - Sync shows a dot while the keyring is kept only here. Devices shows the
   pending join count or a dot when a second device is the next step.
 - **Overview** reads the keyring as one system. A header carries the
