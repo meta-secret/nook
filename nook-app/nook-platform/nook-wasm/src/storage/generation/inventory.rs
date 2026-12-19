@@ -862,6 +862,10 @@ mod tests {
                 SimpleKeyringHeader::Unknown,
             ),
             (
+                r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V3","data":{"protection":"device-passphrase"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
+                SimpleKeyringHeader::Unknown,
+            ),
+            (
                 r#"{"data":{"entries":[{"identityId":"a","appId":"b","wrappedAppKey":{"version":"V3","data":{"protection":"pin"}},"signingSeedEnvelope":"opaque"}]},"version":"V2"}"#,
                 SimpleKeyringHeader::Unknown,
             ),

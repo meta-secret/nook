@@ -46,6 +46,9 @@ pub enum DeviceProtectionStatus {
     Passkey = 3,
     Unlocked = 6,
     Error = 7,
+    // The persisted status uses the published V3 protection tag.
+    #[serde(rename = "word-pin")]
+    #[strum(serialize = "word-pin")]
     DevicePassphrase = 9,
 }
 
@@ -449,8 +452,16 @@ mod tests {
     #[test]
     fn persisted_device_protection_status_is_parsed_once_in_core() {
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("device-passphrase"),
+            DeviceProtectionStatus::from_persisted("word-pin"),
             Ok(DeviceProtectionStatus::DevicePassphrase)
+        );
+        assert_eq!(
+            DeviceProtectionStatus::DevicePassphrase.as_str(),
+            "word-pin"
+        );
+        assert_eq!(
+            DeviceProtectionStatus::from_persisted("device-passphrase"),
+            Err(InvalidDeviceProtectionStatus)
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("passkey"),
