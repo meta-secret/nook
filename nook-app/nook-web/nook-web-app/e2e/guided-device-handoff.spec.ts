@@ -1,5 +1,5 @@
 import { DiagramLocation } from '../tests/fixtures/diagram-location'
-import { en as enLocale, ru as ruLocale } from '../tests/fixtures/locales'
+import { ru as ruLocale } from '../tests/fixtures/locales'
 import {
   checkCurrentLocation,
   checkDiagramTitle,
@@ -207,13 +207,11 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(accountPicker).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
-  await expect(accountPicker.locator('details')).toHaveJSProperty('open', false)
-  const description =
-    E2E_GOOGLE_ACCOUNT_EMAIL + ' ' + enLocale.add_device.drive_replacement
+  await expect(accountPicker.locator('details')).toHaveCount(0)
   await expect(
     accountPicker.getByTestId('drive-add-my-device'),
-  ).toHaveAccessibleDescription(description)
-  // Chromium can omit collapsed details even when the DOM computation includes them.
+  ).toHaveAccessibleDescription(E2E_GOOGLE_ACCOUNT_EMAIL)
+  // Verify Chromium exposes the selected account as the entire description.
   const session = await sender.context().newCDPSession(sender)
   try {
     const { root } = await session.send('DOM.getDocument')
@@ -225,7 +223,7 @@ test('hands the same invitation to a second device and counts it only after join
       nodeId,
       fetchRelatives: false,
     })
-    expect(nodes[0]?.description?.value).toBe(description)
+    expect(nodes[0]?.description?.value === E2E_GOOGLE_ACCOUNT_EMAIL).toBe(true)
   } finally {
     await session.detach()
   }

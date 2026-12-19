@@ -7,7 +7,7 @@ import {
   listLocalVaultEntries,
   openStoreId,
 } from './helpers'
-import type { Locator } from '@playwright/test'
+import type { Browser, Locator } from '@playwright/test'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { DriveInviteStub } from './drive-invite-stub'
 
@@ -47,24 +47,48 @@ async function expectSecrets(page: Page) {
     .toBe(true)
 }
 
-async function inviteWords(display: Locator) {
+type Entry = 'hyphenated paste' | 'spaced typing'
+
+async function inviteCode(display: Locator) {
   await expect.poll(() => display.isVisible(), wait).toBe(true)
-  const items = display.getByRole('listitem')
-  const words = await items.allTextContents()
-  expect(words.length).toBe(5)
-  const phrase = words.join(' ')
+  expect(
+    await display.evaluate(
+      (node) => node.matches('code') && !node.childElementCount,
+    ),
+  ).toBe(true)
+  const code = await display.innerText()
+  expect(/^[a-z]+(?:-[a-z]+){4}$/u.test(code)).toBe(true)
   return {
     shownAgain: async () =>
-      (await display.isVisible()) &&
-      (await items.allTextContents()).join(' ') === phrase,
-    confirm: async (field: Locator) => {
-      // Playwright includes fill() arguments in failure logs.
-      await field.evaluate((node, text) => {
-        if (!(node instanceof HTMLInputElement))
-          throw new Error('Expected the invite input')
-        node.value = text
-        node.dispatchEvent(new Event('input', { bubbles: true }))
-      }, phrase)
+      (await display.isVisible()) && (await display.innerText()) === code,
+    confirm: async (field: Locator, entry: Entry) => {
+      // Keep the code out of Playwright fill/keyboard action logs. Simulate
+      // one paste or individual input events for the legacy spaced form.
+      await field.evaluate(
+        (node, { code, entry }) => {
+          if (!(node instanceof HTMLInputElement) || node.type !== 'password')
+            throw new Error('Expected the masked invite input')
+          node.focus()
+          const paste = entry === 'hyphenated paste'
+          const parts = paste ? [code] : Array.from(code.replaceAll('-', ' '))
+          for (const data of parts) {
+            node.setRangeText(
+              data,
+              node.selectionStart ?? 0,
+              node.selectionEnd ?? 0,
+              'end',
+            )
+            node.dispatchEvent(
+              new InputEvent('input', {
+                bubbles: true,
+                data,
+                inputType: paste ? 'insertFromPaste' : 'insertText',
+              }),
+            )
+          }
+        },
+        { code, entry },
+      )
     },
   }
 }
@@ -75,9 +99,15 @@ function authorizationCount(page: Page) {
   )
 }
 
-test('a private Drive invite hands off five words without a credential in the URL', async ({
-  browser,
-}) => {
+for (const entry of ['hyphenated paste', 'spaced typing'] as const) {
+  test(`a private Drive invite opens the same vault via ${entry} without a credential in the URL`, async ({
+    browser,
+  }) => {
+    await handOffInvite(browser, entry)
+  })
+}
+
+async function handOffInvite(browser: Browser, entry: Entry) {
   test.setTimeout(120_000)
   const first = await createIsolatedContext(browser)
   const second = await createIsolatedContext(browser)
@@ -102,7 +132,7 @@ test('a private Drive invite hands off five words without a credential in the UR
     await expect.poll(() => issue.isEnabled(), wait).toBe(true)
     await issue.click()
     const display = sender.getByTestId('onboard-passphrase-display')
-    const words = await inviteWords(display)
+    const invite = await inviteCode(display)
     expect(privateInvites.published).toBe(1)
     const next = sender.getByTestId('drive-show-join-steps')
     const done = sender.getByTestId('add-device-done')
@@ -111,12 +141,10 @@ test('a private Drive invite hands off five words without a credential in the UR
     const steps = sender.getByTestId('drive-join-steps')
     await expect.poll(() => steps.isVisible(), wait).toBe(true)
     await expectFocused(sender.getByTestId('drive-join-steps-title'))
-    expect(await words.shownAgain()).toBe(true)
+    expect(await invite.shownAgain()).toBe(true)
     // Keep generated words off the host clipboard, including on failure.
     const copied = await display.evaluateHandle((element) => {
-      const expected = Array.from(element.querySelectorAll('li'), (item) =>
-        item.textContent?.trim(),
-      ).join('-')
+      const expected = element.textContent
       let matched = false
       Object.defineProperty(navigator.clipboard, 'writeText', {
         configurable: true,
@@ -138,7 +166,7 @@ test('a private Drive invite hands off five words without a credential in the UR
     await expectAbsent(sender.getByTestId('onboarding-link-url'))
     await sender.getByTestId('drive-join-back').click()
     await expectFocused(next)
-    expect(await words.shownAgain()).toBe(true)
+    expect(await invite.shownAgain()).toBe(true)
     await next.click()
     await expect.poll(() => steps.isVisible(), wait).toBe(true)
     expect(privateInvites.published).toBe(1)
@@ -186,7 +214,7 @@ test('a private Drive invite hands off five words without a credential in the UR
       new URL(receiver.url()).hash.length +
         new URL(receiver.url()).search.length,
     ).toBe(0)
-    await words.confirm(field)
+    await invite.confirm(field, entry)
     await receiver.getByTestId('submit-enrollment-code-btn').click()
     await expect.poll(() => save.isEnabled(), wait).toBe(true)
     await expectAbsent(enter)
@@ -207,4 +235,4 @@ test('a private Drive invite hands off five words without a credential in the UR
   } finally {
     await Promise.all([first.close(), second.close()])
   }
-})
+}
