@@ -160,7 +160,7 @@
     "mobile_switch_keyring": "Keyring {name}, switch keyring",
     "mobile_vault_actions": "Vault actions",
     "mobile_local_title": "Protect your vault",
-    "mobile_local_warning": "Sync a copy so you don’t lose it if you clear browser data.",
+    "mobile_local_warning": "Sync now to avoid losing your vault if you clear browser data.",
     "mobile_set_up_sync": "Set up sync",
     "mobile_vault_chips": "Vaults in {name}",
     "mobile_sync_local_title": "Only in this browser",
