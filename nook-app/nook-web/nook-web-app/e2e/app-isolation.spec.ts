@@ -757,7 +757,9 @@ test('keeps the local-only warning above the phone tabs with and without secrets
   const action = banner.getByTestId('mobile-local-action')
   const warning = banner.getByTestId('mobile-local-warning')
   const dock = page.getByTestId('mobile-secrets-dock')
-  const checkWarning = async () => {
+  const checkWarning = async (
+    importId: 'vault-empty-import' | 'mobile-import-btn',
+  ) => {
     await expect(banner).toHaveRole('button')
     await expect(banner.locator('button, a')).toHaveCount(0)
     await expect(title).toHaveText(copy.mobile_local_title)
@@ -765,6 +767,9 @@ test('keeps the local-only warning above the phone tabs with and without secrets
       await expect(part).toBeInViewport({ ratio: 1 })
     }
     await expect(warning).toHaveText(copy.mobile_local_warning)
+    expect(
+      (await bounds(warning)).top - (await bounds(title)).bottom,
+    ).toBeCloseTo(4, 0)
     await expect(action).toHaveText(copy.mobile_set_up_sync)
     await expect(action).toHaveCSS('border-width', '1px')
     await expect(banner).toBeInViewport({ ratio: 1 })
@@ -774,12 +779,17 @@ test('keeps the local-only warning above the phone tabs with and without secrets
     )
     expect(Math.abs(bottomInset)).toBeLessThanOrEqual(1)
     const frame = await bounds(banner)
-    const gap = (await bounds(tabs)).top - frame.bottom
-    expect(gap).toBeGreaterThanOrEqual(0)
-    expect(gap).toBeLessThanOrEqual(1)
-    expect(
-      (await bounds(page.getByTestId('add-secret-btn'))).bottom,
-    ).toBeLessThanOrEqual(frame.top)
+    expect((await bounds(tabs)).top - frame.bottom).toBeCloseTo(12, 0)
+    await expect(banner).toHaveCSS('border-bottom-width', '1px')
+    // Empty-state actions sit in the centered list. The populated dock
+    // places its actions immediately above the warning.
+    for (const id of ['add-secret-btn', importId]) {
+      const control = page.getByTestId(id)
+      await expect(control).toBeInViewport({ ratio: 1 })
+      const gap = frame.top - (await bounds(control)).bottom
+      if (importId === 'mobile-import-btn') expect(gap).toBeCloseTo(12, 0)
+      else expect(gap).toBeGreaterThanOrEqual(12)
+    }
   }
   const checkSync = async (target: Locator) => {
     await target.click()
@@ -792,13 +802,13 @@ test('keeps the local-only warning above the phone tabs with and without secrets
     await page.getByTestId('mobile-tab-secrets').click()
   }
   await expect(dock).toBeHidden()
-  await checkWarning()
+  await checkWarning('vault-empty-import')
   await checkSync(warning)
   await saveApiKeyInVault(page, 'Local test', 'synthetic-test-value')
   await expect(page.getByTestId('secret-row')).toHaveText(/Local test/)
   await expect(dock).toBeVisible()
   await page.setViewportSize({ width: 320, height: 640 })
-  await checkWarning()
+  await checkWarning('mobile-import-btn')
   await checkSync(action)
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(tabs).toBeHidden()
