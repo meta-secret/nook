@@ -187,6 +187,7 @@
       <MobileHeader
         {vault}
         {vaultName}
+        {canSwitchVault}
         onKeyrings={() => shell.show(MobileSheet.Keyrings)}
         {onLock}
         onVaultActions={() => shell.show(MobileSheet.VaultActions)}

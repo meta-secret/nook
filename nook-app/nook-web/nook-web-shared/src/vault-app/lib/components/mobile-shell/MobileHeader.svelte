@@ -8,18 +8,21 @@
   let {
     vault,
     vaultName,
+    canSwitchVault,
     onKeyrings,
     onLock,
     onVaultActions,
   }: {
     vault: VaultState
     vaultName: string
+    canSwitchVault: boolean
     onKeyrings: () => void
     onLock: () => void
     onVaultActions: () => void
   } = $props()
 
   const switchLabel = $derived.by(() => {
+    if (!canSwitchVault) return `${vaultName} · ${vault.t(I18N_KEYS.SettingsMoreOptions)}`
     const request: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.WorkspaceMobileSwitchVault,
       replacements: { name: vaultName },
