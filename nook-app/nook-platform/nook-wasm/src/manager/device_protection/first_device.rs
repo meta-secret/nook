@@ -42,7 +42,7 @@ impl FirstDeviceSlot {
         NookPendingFirstDevice(Rc::downgrade(&self.0))
     }
 
-    fn consume(&self, pending: NookPendingFirstDevice) -> Result<FirstDevice, NookError> {
+    fn consume(&self, pending: &NookPendingFirstDevice) -> Result<FirstDevice, NookError> {
         if !pending.0.ptr_eq(&Rc::downgrade(&self.0)) {
             return Err(NookError::Refusal(
                 Refusal::DeviceProtectionAuthorizationRequired,
@@ -91,7 +91,8 @@ impl NookVaultManager {
         &mut self,
         pending: NookPendingFirstDevice,
     ) -> Result<(), crate::NookRejection> {
-        let device = self.first_device.consume(pending)?;
+        let device = self.first_device.consume(&pending)?;
+        drop(pending);
         self.require_empty_device_for_setup().await?;
         self.save_first_device_material(&device.material).await?;
         self.device.ceremony_rp = device.rp;
