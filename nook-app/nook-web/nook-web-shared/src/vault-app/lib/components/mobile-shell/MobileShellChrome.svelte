@@ -8,13 +8,13 @@ stays mounted while the tabs change below it.
   import { untrack } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
   import {
-    ChevronRight,
+    ArrowRight,
     FolderPlus,
     Import,
     Lock,
     Plus,
     ShieldQuestion,
-    TriangleAlert,
+    ShieldAlert,
     Vault as VaultIcon,
   } from '@lucide/svelte'
   import { NookKeyringHealthStage, type NookKeyringHealth } from '$app-wasm'
@@ -88,7 +88,6 @@ stays mounted while the tabs change below it.
     onManageVaults: () => void
   } = $props()
 
-  const syncHint = $props.id()
   const presence = MobileShellPresence.current()
   const present: Attachment<HTMLElement> = (element) => {
     if (presence) return presence.attach(element)
@@ -191,27 +190,6 @@ stays mounted while the tabs change below it.
   />
 
   {#if secretsHome}
-    {#if localOnly}
-      <Button
-        variant="plain"
-        class="nk-banner nk-banner-warning flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left text-xs text-foreground"
-        data-testid="mobile-local-banner"
-        aria-describedby={syncHint}
-        onclick={() => openTab(MobileTab.Sync)}
-      >
-        <TriangleAlert
-          class="size-3.5 shrink-0 text-warning"
-          aria-hidden="true"
-        />
-        <span class="min-w-0 flex-1"
-          >{vault.t(I18N_KEYS.WorkspaceMobileLocalBanner)}</span
-        >
-        <span class="sr-only" id={syncHint}
-          >{vault.t(I18N_KEYS.WorkspaceSectionSync)}</span
-        >
-        <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
-      </Button>
-    {/if}
     {#if vaultRows.length > 1}
       <div
         class="flex gap-2 overflow-x-auto px-4 pt-3 [scrollbar-width:none]"
@@ -253,30 +231,56 @@ stays mounted while the tabs change below it.
         </Button>
       </div>
     {/if}
-    {#if !listEmpty}
-      <!-- The home's one lead: adding to the open vault. Import is the
-           smaller boxed alternative beside it. -->
-      <div class="nk-phone-dock" data-testid="mobile-secrets-dock">
-        <Button
-          class="h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal"
-          data-testid="add-secret-btn"
-          disabled={Boolean(addBlockedReason)}
-          {...addBlockedReason ? { title: addBlockedReason } : {}}
-          onclick={onAddSecret}
-        >
-          <Plus class="size-4" aria-hidden="true" />
-          {addLabel}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          class="h-auto min-h-11 px-2 whitespace-normal"
-          data-testid="mobile-import-btn"
-          onclick={onImport}
-        >
-          <Import class="size-3.5" aria-hidden="true" />
-          {vault.t(I18N_KEYS.WorkspaceMobileImport)}
-        </Button>
+    {#if localOnly || !listEmpty}
+      <div class={localOnly ? 'nk-phone-actions' : 'contents'}>
+        {#if !listEmpty}
+          <!-- The home's one lead: adding to the open vault. Import is the
+               smaller boxed alternative beside it. -->
+          <div class="nk-phone-dock" data-testid="mobile-secrets-dock">
+            <Button
+              class="h-auto min-h-11 min-w-0 flex-1 px-2 whitespace-normal"
+              data-testid="add-secret-btn"
+              disabled={Boolean(addBlockedReason)}
+              {...addBlockedReason ? { title: addBlockedReason } : {}}
+              onclick={onAddSecret}
+            >
+              <Plus class="size-4" aria-hidden="true" />
+              {addLabel}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-auto min-h-11 px-2 whitespace-normal"
+              data-testid="mobile-import-btn"
+              onclick={onImport}
+            >
+              <Import class="size-3.5" aria-hidden="true" />
+              {vault.t(I18N_KEYS.WorkspaceMobileImport)}
+            </Button>
+          </div>
+        {/if}
+        {#if localOnly}
+          <Button
+            variant="plain"
+            class="nk-phone-protection"
+            data-testid="mobile-local-banner"
+            onclick={() => openTab(MobileTab.Sync)}
+          >
+            <span class="nk-phone-protection-copy">
+              <ShieldAlert class="row-span-2 size-6 self-center text-warning" aria-hidden="true" />
+              <strong data-testid="mobile-local-title">
+                {vault.t(I18N_KEYS.WorkspaceMobileLocalTitle)}
+              </strong>
+              <span class="text-muted-foreground" data-testid="mobile-local-warning">
+                {vault.t(I18N_KEYS.WorkspaceMobileLocalWarning)}
+              </span>
+            </span>
+            <span class="nk-phone-sync-link" data-testid="mobile-local-action">
+              {vault.t(I18N_KEYS.WorkspaceMobileSetUpSync)}
+              <ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+            </span>
+          </Button>
+        {/if}
       </div>
     {/if}
   {/if}
