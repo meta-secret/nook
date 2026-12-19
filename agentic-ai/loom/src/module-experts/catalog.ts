@@ -391,6 +391,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/LoginProviderManagement.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/LoginVaultCard.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/LoginVaultPicker.svelte',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/MobileReturningVault.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/RemoteVaultChoice.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SentinelCardStackDashboard.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SentinelCardSummary.svelte',
