@@ -1,6 +1,6 @@
 <!--
 Creating another keyring, in the same guided shape as the first run: name
-it, give it its own passkey (the card shows what is being made), then offer
+it, choose how to unlock it (the card shows what is being made), then offer
 its first vault. It stands above the workspace and the locked screen, since
 adopting the new keyring ends the current keyring's session midway.
 -->
@@ -35,10 +35,11 @@ adopting the new keyring ends the current keyring's session midway.
   let { vault }: { vault: VaultState } = $props();
 
   const viewport = new MobileViewport();
+  let choosingDevicePassphrase = $state(false);
   let nameInput = $state("");
   let vaultInput = $state("");
   let confirmedName = "";
-  /** Rust holds a prepared keyring until its passkey commits it. A join to
+  /** Rust holds a prepared keyring until its protection commits it. A join to
    * another keyring that waits for this keyring's key arrives prepared:
    * Rust staged it, and the key asks to join once it exists. */
   const joinWait = untrack(() => vault.keyringJoin);
@@ -148,6 +149,7 @@ adopting the new keyring ends the current keyring's session midway.
       close();
       return;
     }
+    choosingDevicePassphrase = false;
     nameInput = vault.newKeyringName;
     confirmedName = "";
     vault.newKeyringName = "";
@@ -163,7 +165,7 @@ adopting the new keyring ends the current keyring's session midway.
     if (cancelRequested) void cancelPrepared();
   }
 
-  /** The passkey committed the keyring: adopt it as this browser's own. */
+  /** The device key committed the keyring: adopt it as this browser's own. */
   async function adopt(): Promise<void> {
     creationPending = false;
     new KeyringSessionTransition(vault).clearPriorKeyring();
@@ -299,14 +301,19 @@ adopting the new keyring ends the current keyring's session midway.
       >
         {withKeyring(I18N_KEYS.NewIdentityKeyTitle)}
       </h1>
-      <p class="text-sm text-pretty text-muted-foreground">
-        {vault.t(I18N_KEYS.NewIdentityKeyBody)}
-      </p>
+      {#if !choosingDevicePassphrase}
+        <p class="text-sm text-pretty text-muted-foreground">
+          {vault.t(I18N_KEYS.NewIdentityKeyBody)}
+        </p>
+      {/if}
     </div>
-    <FirstRunDiagram diagram={keyDiagram} />
+    {#if !choosingDevicePassphrase}
+      <FirstRunDiagram diagram={keyDiagram} />
+    {/if}
     <DeviceProtectionGate
       {vault}
       frame={DeviceProtectionGateFrame.Embedded}
+      bind:choosingDevicePassphrase
       creationOnly={true}
       initializeSession={false}
       recoveryAppId=""
