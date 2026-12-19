@@ -196,7 +196,7 @@
       />
     {/if}
     <div
-      class={phone.shown ? 'min-w-0' : `app-shell-content mx-auto px-4 sm:px-6 ${shellWidth} ${shellSpacing}`}
+      class={phone.shown ? 'flex min-h-svh min-w-0 flex-col' : `app-shell-content mx-auto px-4 sm:px-6 ${shellWidth} ${shellSpacing}`}
       data-testid="app-shell-content"
     >
       {#if logsPage}

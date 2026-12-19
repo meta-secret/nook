@@ -508,6 +508,8 @@ band, the scrolling page and the status line.
     })
   })
 
+  $effect(() => shell.focusPage(phone, place))
+
   function openTab(tab: MobileTab) {
     shell.leave()
     openSection(tabSection(tab))
@@ -519,7 +521,11 @@ band, the scrolling page and the status line.
   }
 
   function phoneBack() {
-    if (place.page === MobilePage.AddSecret) return leaveSecretsEditor()
+    if (place.page === MobilePage.AddSecret) {
+      if (secretsAddFormType.kind === SecretEditorModeKind.Adding)
+        return secretAddEntry.requestTypePicker()
+      return leaveSecretsEditor()
+    }
     if (place.page === MobilePage.AddDevice) return openTab(inviteOrigin)
     if (place.page === MobilePage.AddProvider) {
       vault.providerAddReturn = ProviderAddReturns.STAY

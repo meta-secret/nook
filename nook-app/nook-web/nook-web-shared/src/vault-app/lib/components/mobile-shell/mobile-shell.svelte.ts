@@ -158,6 +158,37 @@ export type MobileLocalPageChange = {
 /** One owner for the phone shell's own state: the sheet that is open and
  * the page with no route. Everything else is read from the workspace. */
 export class MobileShell {
+  private previous: MobilePlace | false = false;
+
+  /** The More page replaces its launcher. Follow the new heading and
+   * restore the corresponding button when that page closes. Detail and
+   * editor navigation own their own focus and scroll restoration. */
+  focusPage(compact: boolean, place: MobilePlace): void {
+    const before = this.previous;
+    this.previous = compact ? place : false;
+    if (!compact || !before) return;
+    if (before.tab !== place.tab) {
+      document.documentElement.scrollTop = 0;
+      return;
+    }
+    if (place.tab !== MobileTab.More || before.page === place.page) return;
+    if (place.page !== MobilePage.Root) {
+      document.documentElement.scrollTop = 0;
+      document
+        .querySelector<HTMLElement>('[data-testid="mobile-page-title"]')
+        ?.focus();
+      return;
+    }
+    const buttons: Partial<Record<MobilePage, string>> = {
+      [MobilePage.Vaults]: "mobile-manage-vaults",
+      [MobilePage.Advanced]: "mobile-advanced",
+      [MobilePage.Versions]: "dashboard-nook-versions",
+    };
+    const id = buttons[before.page];
+    if (id)
+      document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus();
+  }
+
   sheet = $state<MobileSheet>(MobileSheet.Closed);
   local = $state<MobileLocalPage>(MobileLocalPage.None);
 
