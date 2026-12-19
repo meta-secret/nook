@@ -101,7 +101,13 @@
     bottom: var(--nk-phone-tabs-height);
     z-index: 30;
     margin-bottom: var(--nk-phone-tabs-height);
+    /* Keep the gap opaque as the list scrolls behind the sticky actions.
+     * The dock already supplies the space above the warning when present. */
+    padding-bottom: 0.75rem;
     background: var(--background);
+  }
+  .nk-phone-actions:not(:has(.nk-phone-dock)) {
+    padding-top: 0.75rem;
   }
   /* Leave the whole list available when a short viewport or a software
    * keyboard would pin the actions over most of the results. */
@@ -140,7 +146,7 @@
     align-items: center;
     padding: 0.75rem max(1rem, env(safe-area-inset-right)) 0.75rem
       max(0.8125rem, env(safe-area-inset-left));
-    border-block-start: 1px solid
+    border-block: 1px solid
       color-mix(in srgb, var(--warning) 42%, var(--border));
     border-inline-start: 3px solid var(--warning);
     background: color-mix(in srgb, var(--warning) 9%, var(--card));
