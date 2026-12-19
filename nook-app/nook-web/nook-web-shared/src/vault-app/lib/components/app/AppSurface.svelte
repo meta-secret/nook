@@ -198,6 +198,8 @@
     {/if}
     <div
       class={phone.shown ? 'flex min-h-svh min-w-0 flex-col' : `app-shell-content mx-auto px-4 sm:px-6 ${shellWidth} ${shellSpacing}`}
+      hidden={welcomeHeader.returningToolsOpen}
+      inert={welcomeHeader.returningToolsOpen}
       data-testid="app-shell-content"
       data-page-content
     >

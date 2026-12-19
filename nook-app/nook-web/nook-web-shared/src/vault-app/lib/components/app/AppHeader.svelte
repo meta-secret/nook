@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import MobileChoicePage from '../mobile-shell/MobileChoicePage.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { WelcomeHeader } from './welcome-header.svelte'
   import SiteFooter from '$lib/components/SiteFooter.svelte'
@@ -131,7 +133,27 @@
   let mobileToolsRoot = $state<HTMLDivElement>()
   const mobileToolsTrigger = new FormControlFocus<HTMLButtonElement>()
 
+  // A lock or account transition may reuse the mounted returning screen.
+  // Actions and pending focus belong only to the session that opened them.
+  let returningEpoch: number | false = false
+  $effect(() => {
+    if (returningEpoch !== false && vault.sessionEpoch !== returningEpoch)
+      welcomeHeader?.closeReturningTools()
+    returningEpoch = vault.sessionEpoch
+  })
+
+  async function backToReturningVault(): Promise<void> {
+    welcomeHeader?.closeReturningTools()
+    await tick()
+    mobileToolsTrigger.focus()
+  }
+
   function closeMobileTools(restoreFocus = false): void {
+    if (welcomeHeader?.returningToolsOpen) {
+      if (restoreFocus) void backToReturningVault()
+      else welcomeHeader.closeReturningTools()
+      return
+    }
     mobileToolsOpen = false
     if (restoreFocus) mobileToolsTrigger.focus()
   }
@@ -151,8 +173,8 @@
 
   $effect(() => {
     if (!mobileToolsOpen) return
-    if (!phoneWelcome && !authenticatedSessionControlsVisible) {
-      closeMobileTools()
+    if (welcomeHeader?.returningTools || (!phoneWelcome && !authenticatedSessionControlsVisible)) {
+      mobileToolsOpen = false
       return
     }
     document.addEventListener('click', handleMobileToolsDocumentClick)
@@ -187,7 +209,84 @@
         </svg>
 {/snippet}
 
-<AppHeaderFrame {shellWidth}>
+{#snippet tools()}
+  <div
+    class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
+  >
+    <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
+    <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
+  </div>
+  <Button
+    variant="menu-action"
+    data-testid="header-mobile-theme-toggle-btn"
+    onclick={() => {
+      closeMobileTools(phoneWelcome)
+      onToggleColorMode()
+    }}
+  >
+    {@render themeIcon()}
+    <span>{themeLabel}</span>
+  </Button>
+  <Button
+    variant="menu-action"
+    data-testid="header-mobile-help-open-btn"
+    onclick={() => {
+      closeMobileTools()
+      vault.openHelp()
+    }}
+  >
+    <BookOpen class="size-4 shrink-0" />
+    <span>{vault.t(I18N_KEYS.AppHelp)}</span>
+  </Button>
+  {#if !phoneWelcome || extensionConnectRoute}
+    <a
+      href="https://github.com/meta-secret/nook"
+      {...phoneWelcome ? { 'data-testid': 'github-source-link' } : {}}
+      target="_blank"
+      rel="noreferrer"
+      class="flex min-h-11 items-center gap-2.5 rounded-[var(--button-radius)] px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+      aria-label={vault.t(I18N_KEYS.AppGithubAria)}
+    >
+      {@render githubMark()}
+      {vault.t(I18N_KEYS.AppGithubTitle)}
+    </a>
+  {/if}
+  {#if phoneWelcome}
+    <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
+    {#if !extensionConnectRoute}
+      <SiteFooter {vault} menu />
+    {/if}
+  {/if}
+  {#if authenticatedSessionControlsVisible && !guidedSetup && !welcomeHeader?.returningTools}
+    <Button
+      variant="menu-action"
+      data-testid="header-mobile-lock-vault-btn"
+      disabled={vault.isVerifying || vault.isInitializing}
+      onclick={() => {
+        closeMobileTools()
+        vault.lockKeyring()
+      }}
+    >
+      <Lock class="size-4 shrink-0" />
+      <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
+    </Button>
+  {/if}
+{/snippet}
+
+{#if welcomeHeader?.returningTools && welcomeHeader.returningToolsOpen}
+  <MobileChoicePage
+    title={toolsLabel}
+    backLabel={vault.t(I18N_KEYS.CommonBack)}
+    testId="header-mobile-tools"
+    onClose={backToReturningVault}
+  >
+    {@render welcomeHeader.returningTools(() => closeMobileTools())}
+    <div class="app-header-tools min-w-0 space-y-1 border-t border-dotted pt-2">
+      {@render tools()}
+    </div>
+  </MobileChoicePage>
+{:else}
+  <AppHeaderFrame {shellWidth}>
     <div class="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-1">
       {#snippet brand()}
         <NookLogo />
@@ -246,13 +345,17 @@
             variant="header-tool"
             class="inline-flex"
             data-help-return
+            id="header-mobile-tools-btn"
             data-testid="header-mobile-tools-btn"
             aria-label={toolsLabel}
-            aria-haspopup="true"
-            aria-expanded={mobileToolsOpen}
-            aria-controls="header-mobile-tools"
+            {...welcomeHeader?.returningTools ? {} : {
+              'aria-haspopup': 'true',
+              'aria-expanded': mobileToolsOpen,
+              'aria-controls': 'header-mobile-tools',
+            }}
             onclick={() => {
-              mobileToolsOpen = !mobileToolsOpen
+              if (welcomeHeader?.returningTools) welcomeHeader.openReturningTools()
+              else mobileToolsOpen = !mobileToolsOpen
             }}
           >
             {#if phoneWelcome}
@@ -262,7 +365,7 @@
             {/if}
           </Button>
 
-          {#if mobileToolsOpen}
+          {#if mobileToolsOpen && !welcomeHeader?.returningTools}
             <div
               id="header-mobile-tools"
               role="group"
@@ -270,67 +373,7 @@
               data-testid="header-mobile-tools"
               class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] {phoneWelcome ? 'w-80' : 'w-60'} max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
             >
-              <div
-                class="flex min-h-11 items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground"
-              >
-                <span>{vault.t(I18N_KEYS.SettingsSelectLanguage)}</span>
-                <HeaderLanguageSelect locale={vault.locale} label={vault.t(I18N_KEYS.SettingsSelectLanguage)} onselect={selectLocale} />
-              </div>
-              <Button
-                variant="menu-action"
-                data-testid="header-mobile-theme-toggle-btn"
-                onclick={() => {
-                  closeMobileTools(phoneWelcome)
-                  onToggleColorMode()
-                }}
-              >
-                {@render themeIcon()}
-                <span>{themeLabel}</span>
-              </Button>
-              <Button
-                variant="menu-action"
-                data-testid="header-mobile-help-open-btn"
-                onclick={() => {
-                  closeMobileTools()
-                  vault.openHelp()
-                }}
-              >
-                <BookOpen class="size-4 shrink-0" />
-                <span>{vault.t(I18N_KEYS.AppHelp)}</span>
-              </Button>
-              {#if !phoneWelcome || extensionConnectRoute}
-                <a
-                  href="https://github.com/meta-secret/nook"
-                  {...phoneWelcome ? { 'data-testid': 'github-source-link' } : {}}
-                  target="_blank"
-                  rel="noreferrer"
-                  class="flex min-h-11 items-center gap-2.5 rounded-[var(--button-radius)] px-3 text-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                  aria-label={vault.t(I18N_KEYS.AppGithubAria)}
-                >
-                  {@render githubMark()}
-                  {vault.t(I18N_KEYS.AppGithubTitle)}
-                </a>
-              {/if}
-              {#if phoneWelcome}
-                <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Inline} />
-                {#if !extensionConnectRoute}
-                  <SiteFooter {vault} menu />
-                {/if}
-              {/if}
-              {#if authenticatedSessionControlsVisible && !guidedSetup}
-                <Button
-                  variant="menu-action"
-                  data-testid="header-mobile-lock-vault-btn"
-                  disabled={vault.isVerifying || vault.isInitializing}
-                  onclick={() => {
-                    closeMobileTools()
-                    vault.lockKeyring()
-                  }}
-                >
-                  <Lock class="size-4 shrink-0" />
-                  <span>{vault.t(I18N_KEYS.WorkspaceLock)}</span>
-                </Button>
-              {/if}
+              {@render tools()}
             </div>
           {/if}
         </div>
@@ -423,4 +466,5 @@
         </div>
       {/if}
     </div>
-</AppHeaderFrame>
+  </AppHeaderFrame>
+{/if}
