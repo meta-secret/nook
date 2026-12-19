@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { VaultState } from '$lib/vault.svelte'
+  import { I18N_KEYS } from '../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import { Textarea } from '$lib/components/ui/textarea'
   import { markdownRenderer } from '$lib/content/markdown'
@@ -6,9 +8,11 @@
   import { MarkdownEditorTab } from './markdown-editor-state'
 
   let {
+    vault,
     value = $bindable(''),
     placeholder = '',
   }: {
+    vault: VaultState
     value?: string
     placeholder?: string
   } = $props()
@@ -28,7 +32,7 @@
   <div
     class="flex shrink-0 items-center gap-1 border-b border-border bg-muted/25 px-2 py-1.5"
     role="tablist"
-    aria-label="Markdown editor"
+    aria-label={vault.t(I18N_KEYS.AddSecretMarkdownEditor)}
   >
     <Button
       variant="plain"
@@ -39,7 +43,7 @@
       class={tabClass}
       onclick={() => (tab = MarkdownEditorTab.Write)}
     >
-      Edit
+      {vault.t(I18N_KEYS.CommonEdit)}
     </Button>
     <Button
       variant="plain"
@@ -50,7 +54,7 @@
       class={tabClass}
       onclick={() => (tab = MarkdownEditorTab.Preview)}
     >
-      Preview
+      {vault.t(I18N_KEYS.AddSecretNotePreview)}
     </Button>
   </div>
 
@@ -69,7 +73,7 @@
         {#if value.trim()}
           <MarkdownBody html={previewHtml} testId="markdown-preview" />
         {:else}
-          <p class="text-sm text-muted-foreground">Nothing to preview</p>
+          <p class="text-sm text-muted-foreground">{vault.t(I18N_KEYS.AddSecretNothingToPreview)}</p>
         {/if}
       </div>
     {/if}

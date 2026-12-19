@@ -1,3 +1,4 @@
+import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import type { ComponentProps } from 'svelte'
 import { describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/svelte'
@@ -187,6 +188,18 @@ describe('AddSecretForm password generation', () => {
 })
 
 describe('AddSecretForm note editing', () => {
+  test('uses translated labels for both modes and an empty preview', async () => {
+    const view = new SecretFormFixture().renderNewSecret()
+    await fireEvent.click(view.getByTestId('item-type-secure-note'))
+    expect(view.getByTestId('markdown-tab-write').textContent).toContain(
+      I18N_KEYS.CommonEdit,
+    )
+    const preview = view.getByTestId('markdown-tab-preview')
+    expect(preview.textContent).toContain(I18N_KEYS.AddSecretNotePreview)
+    await fireEvent.click(preview)
+    expect(view.getByText(I18N_KEYS.AddSecretNothingToPreview)).toBeTruthy()
+  })
+
   test('preserves Markdown source when returning to the editor from preview', async () => {
     const view = new SecretFormFixture().renderNewSecret()
     await fireEvent.click(view.getByTestId('item-type-secure-note'))
