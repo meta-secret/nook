@@ -412,9 +412,9 @@ describe('add a device', () => {
       })
     expect(view.queryByTestId('guided-account-picker')).toBeFalsy()
     expect(view.queryByTestId('onboard-customize-passphrase')).toBeFalsy()
-    expect(view.getByTestId('drive-invite-options').textContent).toContain(
-      vault.t(I18N_KEYS.AddDeviceDriveReplacement),
-    )
+    expect(
+      view.getByTestId('drive-invite-options').querySelector('details'),
+    ).toBeFalsy()
     const submit = view.getByTestId('drive-add-my-device')
     await fireEvent.click(submit)
     expect(await view.findByTestId('onboard-error')).toBeTruthy()
@@ -422,17 +422,16 @@ describe('add a device', () => {
     await fireEvent.click(submit)
     expect(issue).toHaveBeenCalledWith(mount.id)
     const display = await view.findByTestId('onboard-passphrase-display')
-    expect(
-      within(display)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent?.trim()),
-    ).toEqual(['maple', 'frost', 'pebble', 'river', 'moon'])
+    expect(display.tagName).toBe('CODE')
+    const issued = vault.issuedEnrollment
+    expect(issued && display.textContent === issued.passphrase).toBe(true)
     expect(view.getByTestId('drive-cleanup-warning').textContent).toContain(
       vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning),
     )
     expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
     expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
     expect(view.queryByTestId('copy-onboard-link-btn')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('drive-invite-more'))
     await fireEvent.click(view.getByTestId('issued-other-ways'))
     expect(view.getByTestId('enrollment-qr')).toBeTruthy()
     expect(view.getByTestId('copy-onboard-link-btn')).toBeTruthy()

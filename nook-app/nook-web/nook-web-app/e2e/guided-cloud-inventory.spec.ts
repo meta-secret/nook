@@ -1,3 +1,11 @@
+import {
+  keepRemoteSecret,
+  keepTwoVaults,
+  localStoreIds,
+} from './helpers/remote-vaults'
+import { watchDriveSetup, watchDriveWrites } from './incremental-sync-requests'
+import { checkDiagramTitle } from './helpers/setup-diagram'
+import type { Route } from '@playwright/test'
 import { ok } from 'node:assert/strict'
 import { test, expect, type Page } from './fixtures'
 import { en as enLocale } from '../tests/fixtures/locales'
@@ -12,9 +20,6 @@ import {
   seedStandardDevice,
   expectSetupLocked,
   disableLoginAutoUnlock,
-  addRecoveryPassphrase,
-  openLoginProviderSetup,
-  recoverListedKeyringWithWords,
   connectGoogleDriveGenesisDevice,
   createIsolatedContext,
   createLocalVaultOnLogin,
@@ -46,55 +51,6 @@ function localBackupName(label: string): string {
   )
 }
 
-async function keepRemoteSecret(page: Page, label: string) {
-  await disableVaultIdleLock(page)
-  await expect(page.getByTestId('vault-panel')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await addSecret(page, label, 'Remote fixture secret ' + label)
-  return openStoreId(page)
-}
-
-/** Both stores are created and filed under one keyring through the ordinary UI. */
-async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
-  await connectGoogleDriveGenesisDevice(
-    page,
-    target.pat,
-    target.repoName,
-    target.stub,
-  )
-  const first = await keepRemoteSecret(page, 'North')
-  await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 1)
-  await openKeyringsPage(page)
-  await page.getByTestId('keyring-new-vault').click()
-  const secondName = 'Reference library'
-  await page.getByTestId('login-vault-name-input').fill(secondName)
-  await page.getByTestId('login-create-additional-vault-btn').click()
-  await expect
-    .poll(
-      async () => {
-        const open = await openStoreId(page)
-        const entries = await listLocalVaultEntries(page)
-        return entries.find((entry) => entry.store_id === open)?.label
-      },
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe(secondName)
-  const second = await openStoreId(page)
-  expect(second).not.toBe(first)
-  await expect(page.getByTestId('login-new-vault-panel')).toBeHidden({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await switchToVaultFromKeyrings(page, second)
-  await expect(
-    page.getByRole('heading', { name: secondName, exact: true }),
-  ).toBeVisible()
-  expect(await keepRemoteSecret(page, 'East')).toBe(second)
-  await syncKeyringNow(page)
-  await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 2)
-  return { first, second }
-}
-
 /** All three store IDs and both keyring logs come from signed records. */
 async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   const { first, second } = await keepTwoVaults(page, target)
@@ -110,11 +66,34 @@ async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   return { first, second, third }
 }
 
+test('creates a fresh Drive vault and reaches the invite without redundant pulls', async ({
+  page,
+}) => {
+  const target = createSyncTarget('', 'first-cloud', E2eSyncProviderId.File)
+  await page.clock.install()
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-start-cloud').click()
+  const checkSetup = await watchDriveSetup(page)
+  await page.getByTestId('provider-option-oauth-file').click()
+  await expect(page.getByTestId('guided-inventory-empty')).toBeVisible()
+  expect(target.stub.getSharedFolders()).toHaveLength(0)
+  await createFirstCloudVault(page, 'Citadel')
+  await checkSetup({ total: 74, folderLists: 10 })
+  await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
+  expect(target.stub.getSharedFolders()).toHaveLength(1)
+  expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
+  expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
+  expect(await listLocalVaultEntries(page)).toHaveLength(1)
+})
+
 test('backs up the first local vault from its checklist and reopens the same vault after reload', async ({
   page,
 }) => {
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   const target = createSyncTarget('', 'local-checklist', E2eSyncProviderId.File)
+  await page.clock.install()
   await target.stub.install(page, { accessToken: target.pat })
   await page.goto('/app/')
   await createFirstRunKey(page)
@@ -141,14 +120,56 @@ test('backs up the first local vault from its checklist and reopens the same vau
   await checklist.getByTestId('keyring-protection-action').click()
   await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
   const guide = page.getByTestId('setup-guide')
+  const checkSetup = await watchDriveSetup(page)
   await guide.getByTestId('provider-option-oauth-file').click()
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible(timeout)
   expect(writes).toEqual([])
   const backup = guide.getByTestId('guided-inventory-backup')
   await expect(backup).toHaveAccessibleName(localBackupName(label))
   await expect(backup).toBeEnabled()
-  await backup.click()
+  // Hold the local Drive fixture's sync response while checking the live
+  // progress frame. Release it even if a layout assertion fails.
+  const diagram = guide.getByTestId('setup-diagram')
+  await checkDiagramTitle(diagram)
+  const status = guide.getByTestId('guided-cloud-status')
+  const drive = 'https://www.googleapis.com/**'
+  const release = Promise.withResolvers<void>()
+  const holdSync = async (route: Route) => {
+    if (
+      await guide
+        .locator('[data-testid="guided-cloud-status"][data-phase="syncing"]')
+        .count()
+    )
+      await release.promise
+    await route.fallback()
+  }
+  await page.route(drive, holdSync)
+  try {
+    await backup.click()
+    await expect(status).toHaveAttribute('data-phase', 'syncing', timeout)
+    for (const width of [440, 640, 700, 767, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await checkDiagramTitle(diagram)
+      await expect(
+        guide
+          .getByTestId('guided-cloud-provider')
+          .getByRole('heading', { level: 2 }),
+      ).toHaveText(enLocale.provider_picker.google_drive)
+      await expect(status).toHaveText(
+        enLocale.auth_storage.connect_progress_syncing_title,
+      )
+      await expect(guide.getByTestId('setup-local-status')).toHaveText(
+        enLocale.first_run.guide.local_status,
+      )
+    }
+  } finally {
+    release.resolve()
+    await page.unroute(drive, holdSync)
+  }
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
+  // Naming the local vault adds a signed rename event to this first upload.
+  await checkSetup({ total: 75, folderLists: 8 })
+  await checkDiagramTitle(diagram)
   expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
   await guide.getByTestId('add-device-skip').click()
@@ -273,9 +294,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
     await expect(backup).toBeEnabled()
     await expect(backup).toHaveAccessibleName(localBackupName('Local notebook'))
     expect(writes).toEqual([])
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([localId])
+    expect(await localStoreIds(reader)).toEqual([localId])
 
     const joiningContext = await createIsolatedContext(browser)
     try {
@@ -299,9 +318,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
       await expect(joining.getByTestId('new-keyring-key')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      expect(
-        (await listLocalVaultEntries(joining)).map((entry) => entry.store_id),
-      ).toEqual([joiningLocal])
+      expect(await localStoreIds(joining)).toEqual([joiningLocal])
     } finally {
       await joiningContext.close()
     }
@@ -327,9 +344,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
     })
     await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 4)
     expect(writes.length).toBeGreaterThan(0)
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([localId])
+    expect(await localStoreIds(reader)).toEqual([localId])
   } finally {
     await recipient.close()
   }
@@ -368,71 +383,8 @@ test('keeps a failed account check separate from an empty cloud location and can
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible()
   await expect(guide.getByTestId('guided-inventory-backup')).toBeEnabled()
   expect(target.stub.getSharedFolders()).toHaveLength(0)
-  expect(
-    (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
-  ).toEqual([localId])
+  expect(await localStoreIds(page)).toEqual([localId])
 })
-
-test('the ordinary keyring workspace opens a granted store through its saved cloud after recovery', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(180_000)
-  const target = createSyncTarget(
-    '',
-    'granted-cloud-vault',
-    E2eSyncProviderId.File,
-  )
-  const { first, second } = await keepTwoVaults(page, target)
-  const words = await addRecoveryPassphrase(page)
-  await syncKeyringNow(page)
-  await page.goto('about:blank')
-
-  const context = await createIsolatedContext(browser)
-  try {
-    const reader = await context.newPage()
-    await target.stub.install(reader, { accessToken: target.pat })
-    await reader.goto('/app/')
-    await openLoginProviderSetup(reader)
-    await reader.getByTestId('provider-option-oauth-file').click()
-    await reader.getByTestId('google-sign-in-btn').click()
-    await recoverListedKeyringWithWords(
-      reader,
-      { storeId: first, key: 'North', value: 'Remote fixture secret North' },
-      words,
-    )
-    await disableVaultIdleLock(reader)
-    expect(await openStoreId(reader)).toBe(first)
-    const localIds = async () =>
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id)
-    expect(await localIds()).toEqual([first])
-
-    await openKeyringsPage(reader)
-    await switchToVaultFromKeyrings(reader, second)
-    expect(await openStoreId(reader)).toBe(second)
-    expect(await revealSecretValue(reader, 'East')).toBe(
-      'Remote fixture secret East',
-    )
-    expect((await localIds()).sort()).toEqual([first, second].sort())
-  } finally {
-    await context.close()
-  }
-})
-
-function watchDriveWrites(reader: Page) {
-  const writes: string[] = []
-  reader.on('request', (request) => {
-    const url = new URL(request.url())
-    if (
-      url.hostname === 'www.googleapis.com' &&
-      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
-    ) {
-      writes.push(request.method() + ' ' + url.pathname)
-    }
-  })
-
-  return writes
-}
 
 // Both browsers recover the same existing Standard member with the default
 // mock credential. A new High enrollment would instead require an invitation.
@@ -592,6 +544,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
       await expect(row).toHaveCount(1, timeout)
       await row.getByTestId('inventory-keyring-toggle').click()
       await expect(use).toBeEnabled()
+      await expect(use).toHaveAccessibleName(enLocale.cloud_inventory.open)
+      await expect(row.getByTestId('setup-keyring-join')).toHaveCount(0)
       expect(await listLocalVaultEntries(reader)).toHaveLength(0)
       expect(writes).toEqual([])
     }
@@ -643,9 +597,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await expect(reader.getByTestId('keyring-switch-option')).toHaveCount(0)
     await reader.getByTestId('keyring-switcher').click()
     await switchToVaultFromKeyrings(reader, original.store_id)
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([original.store_id])
+    expect(await openStoreId(reader)).toBe(original.store_id)
+    expect(await localStoreIds(reader)).toEqual([original.store_id])
   } finally {
     await context.close()
   }

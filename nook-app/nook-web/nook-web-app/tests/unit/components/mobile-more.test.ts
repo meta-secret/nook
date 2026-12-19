@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte'
 import { expect, test, vi } from 'vitest'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
+import MobileHeader from '$lib/components/mobile-shell/MobileHeader.svelte'
 import MobileMore from '$lib/components/mobile-shell/MobileMore.svelte'
 import {
   MobilePage,
@@ -14,12 +15,12 @@ import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
 import { en, ru } from '../../fixtures/locales'
 
-function openMore(locale = en) {
+function openMore(locale = en, page: MobilePage = MobilePage.Root) {
   const vault = VaultStateTestFixture.create()
   vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
   const shell = new MobileShell()
-  const place: MobilePlace = { tab: MobileTab.More, page: MobilePage.Root }
+  const place: MobilePlace = { tab: MobileTab.More, page }
   return { vault, shell, view: render(MobileMore, { vault, shell, place }) }
 }
 
@@ -52,7 +53,7 @@ test('More requires confirmation before clearing data and starts with Cancel foc
   expect(remove).not.toHaveBeenCalled()
 })
 
-test('mobile vault management sends creation to the shell sheet', async () => {
+test('mobile vault management sends creation to the shell page', async () => {
   const vault = VaultStateTestFixture.create()
   vault.isInitializing = false
   const shell = new MobileShell()
@@ -76,5 +77,55 @@ test.each([en, ru])(
       expect(link.textContent?.trim()).toBe(label)
       expect(link.getAttribute('href')).toBe(path)
     }
+  },
+)
+
+test.each([en, ru])(
+  'More leads with vaults and explains the keyring in Advanced',
+  (locale) => {
+    const { view } = openMore(locale)
+    expect(
+      view.getByRole('heading', { name: locale.workspace.section_vaults }),
+    ).toBeTruthy()
+    expect(
+      view.queryByText(locale.workspace.mobile_keyring_explanation),
+    ).toBeFalsy()
+    view.unmount()
+    const advanced = openMore(locale, MobilePage.Advanced)
+    expect(
+      advanced.view.getByText(locale.workspace.mobile_keyring_explanation),
+    ).toBeTruthy()
+  },
+)
+
+test.each([true, false])(
+  'the unlocked header identifies the vault and separates actions with switching %s',
+  async (canSwitchVault) => {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    const onKeyrings = vi.fn()
+    const onLock = vi.fn()
+    const onVaultActions = vi.fn()
+    const view = render(MobileHeader, {
+      vault,
+      vaultName: 'Work',
+      canSwitchVault,
+      onKeyrings,
+      onLock,
+      onVaultActions,
+    })
+    expect(view.getByTestId('mobile-vault-name').textContent).toBe('Work')
+    const options = view.getByRole('button', { name: /Work/ })
+    expect(
+      options.getAttribute('aria-label')?.includes(en.settings.more_options),
+    ).toBe(!canSwitchVault)
+    await fireEvent.click(options)
+    expect(onKeyrings).toHaveBeenCalledOnce()
+    expect(onLock).not.toHaveBeenCalled()
+    expect(onVaultActions).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByTestId('mobile-vault-actions-btn'))
+    expect(onVaultActions).toHaveBeenCalledOnce()
+    await fireEvent.click(view.getByTestId('mobile-lock-btn'))
+    expect(onLock).toHaveBeenCalledOnce()
   },
 )

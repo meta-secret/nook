@@ -24,6 +24,7 @@ use nook_event_log::{
     KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringNaming,
     KeyringRecoveryAddition, KeyringRecoveryApproval, SigningIdentity,
 };
+use secrecy::SecretString;
 use zeroize::ZeroizeOnDrop;
 
 use super::keyring_join::KeyringJoinProgress;
@@ -85,7 +86,14 @@ impl PendingRecoveryPassphrase {
         })
     }
 
-    /// The words to show once.
+    /// The single phrase shown during enrollment. The recovery secret is
+    /// always sealed with the canonical words, independent of presentation.
+    #[must_use]
+    pub fn display(&self) -> SecretString {
+        self.words().join("-").into()
+    }
+
+    /// The individual words in their original order.
     #[must_use]
     pub fn words(&self) -> Vec<&'static str> {
         self.phrase.words()
@@ -357,6 +365,7 @@ mod tests {
     use nook_auth2::{StoreId, VaultKeys};
     use nook_event_log::KeyringMemberApprover;
     use nook_event_log::{EventId, KeyringVaultDekLookup, OpenedVaultDek};
+    use secrecy::ExposeSecret;
 
     struct Device {
         app: AppKey,
@@ -532,7 +541,10 @@ mod tests {
             )),
             Err(RecoveryPassphraseError::WordCount { .. })
         ));
-        pending.confirm(&typed(&words.join("-").to_uppercase()))?;
+        let display = pending.display();
+        assert!(display.expose_secret().split('-').eq(words.iter().copied()));
+        pending.confirm(&typed(&words.join(" ")))?;
+        pending.confirm(&typed(&display.expose_secret().to_uppercase()))?;
 
         let operations = pending.recording(&RecoveryPassphraseRecording {
             state: &keyring.state()?,
@@ -719,7 +731,7 @@ mod tests {
                 RecoveryPassphraseError::WrongWords
             ))
         ));
-        let recovered = attempt(&pending.words().join(" "))?;
+        let recovered = attempt(pending.display().expose_secret())?;
         let RecoveredKeyring::AlreadyMember { label } = &recovered else {
             anyhow::bail!("a member recovers without a new approval: {recovered:?}");
         };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronDown } from '@lucide/svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Input, InputOwnership } from '$lib/components/ui/input'
@@ -38,6 +39,7 @@
     isVerifying,
     code = '',
     fromLink = false,
+    publicJoin = false,
     onUseEnrollmentCode,
     onBack,
   }: {
@@ -45,6 +47,7 @@
     isVerifying: boolean
     code?: string
     fromLink?: boolean
+    publicJoin?: boolean
     onUseEnrollmentCode: (request: EnrollmentCodeUnlock) => void | Promise<void>
     onBack?: () => void
   } = $props()
@@ -146,10 +149,12 @@
   onDestroy(() => {
     mounted = false
     releaseCredentials()
-    if (!vault.receivedVaultAccess) {
-      vault.enrollmentJoinRevision += 1
-      vault.inviteKeyRequest = InviteKeyRequests.NONE
+    if (vault.enrollmentHandoffRevision === vault.enrollmentJoinRevision) {
+      vault.enrollmentHandoffRevision = false
+      return
     }
+    vault.enrollmentJoinRevision += 1
+    vault.inviteKeyRequest = InviteKeyRequests.NONE
   })
 
   async function dismissProtection(): Promise<void> {
@@ -405,117 +410,162 @@
           <DriveInviteSignIn {vault} disabled={busy} bind:checking={checkingDrive} />
         {/if}
       {/if}
-      <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
-        <div class="setup-dock-context">
-          <h2 class:setup-title={direct} id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
-            {vault.t(heading)}
-          </h2>
-          {#if direct}
-            {#if invitation}
-              <p id="drive-words-hint">{vault.t(I18N_KEYS.LoginEmailInviteHint)}</p>
-            {:else}
-              <p>{vault.t(I18N_KEYS.JoinPassphraseHint)}</p>
-            {/if}
-            {#if alreadyConfigured}
-              <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
-            {/if}
-          {:else}
-            <p>{vault.t(I18N_KEYS.JoinInstruction)}</p>
+      {#snippet enrollmentForm()}
+        <form class="setup-dock-row join-step" data-testid="join-form" onsubmit={unlock}>
+          {#if !publicJoin || !manualWithGoogle}
+            <div class="setup-dock-context">
+              <h2 class:setup-title={direct} id={direct ? 'join-route-heading' : 'manual-invite-heading'} tabindex="-1">
+                {vault.t(heading)}
+              </h2>
+              {#if direct}
+                {#if invitation}
+                  <p id="drive-words-hint">{vault.t(I18N_KEYS.LoginEmailInviteHint)}</p>
+                {:else}
+                  <p>{vault.t(I18N_KEYS.JoinPassphraseHint)}</p>
+                {/if}
+                {#if alreadyConfigured}
+                  <p>{vault.t(I18N_KEYS.ReceiverConfiguredDeviceHint)}</p>
+                {/if}
+              {:else}
+                <p>{vault.t(I18N_KEYS.JoinInstruction)}</p>
+              {/if}
+            </div>
           {/if}
-        </div>
-        <div class="setup-dock-controls">
-          {#if direct}
-            <Label variant="plain" for="join-passphrase-input"
-              >{vault.t(invitation ? I18N_KEYS.LoginEmailInvitePassphrase : I18N_KEYS.JoinPassphraseLabel)}</Label
-            >
-            {#if invitation}
+          <div class="setup-dock-controls">
+            {#if direct}
+              <Label variant="plain" for="join-passphrase-input"
+                >{vault.t(invitation ? I18N_KEYS.LoginEmailInvitePassphrase : I18N_KEYS.JoinPassphraseLabel)}</Label
+              >
+              {#if invitation}
+                <Input
+                  variant="setup"
+                  id="join-passphrase-input"
+                  type="password"
+                  ownership={InputOwnership.DOM}
+                  {@attach phraseInput.attach}
+                  {@attach clearOnDetach}
+                  readonly={opening}
+                  aria-describedby="drive-words-hint"
+                  oninput={updateDriveWordsPresence}
+                  autocomplete="one-time-code"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck={false}
+                  enterkeyhint="done"
+                  data-testid="enrollment-password-input"
+                />
+              {:else}
+                <Input
+                  variant="setup"
+                  id="join-passphrase-input"
+                  type="password"
+                  bind:value={passphrase}
+                  {@attach phraseInput.attach}
+                  readonly={opening}
+                  aria-invalid={Boolean(localError)}
+                  {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
+                  oninput={() => (localError = '')}
+                  autocomplete="one-time-code"
+                  data-testid="enrollment-password-input"
+                />
+              {/if}
+            {:else}
+              <Label variant="plain" for="join-link-input"
+                >{vault.t(I18N_KEYS.JoinLinkLabel)}</Label
+              >
               <Input
                 variant="setup"
-                id="join-passphrase-input"
-                type="password"
-                ownership={InputOwnership.DOM}
-                {@attach phraseInput.attach}
-                {@attach clearOnDetach}
-                readonly={opening}
-                aria-describedby="drive-words-hint"
-                oninput={updateDriveWordsPresence}
-                autocomplete="one-time-code"
+                id="join-link-input"
+                disabled={checkingDrive}
+                bind:value={linkInput}
+                {@attach linkField.attach}
+                aria-invalid={attempted && !valid}
+                {...attempted && !valid
+                  ? { 'aria-describedby': 'join-unavailable-hint' }
+                  : {}}
+                oninput={() => (attempted = false)}
+                placeholder={vault.t(I18N_KEYS.JoinLinkPlaceholder)}
+                spellcheck="false"
                 autocapitalize="none"
-                autocorrect="off"
-                spellcheck={false}
-                enterkeyhint="done"
-                data-testid="enrollment-password-input"
-              />
-            {:else}
-              <Input
-                variant="setup"
-                id="join-passphrase-input"
-                type="password"
-                bind:value={passphrase}
-                {@attach phraseInput.attach}
-                readonly={opening}
-                aria-invalid={Boolean(localError)}
-                {...localError ? { 'aria-describedby': 'join-phrase-error' } : {}}
-                oninput={() => (localError = '')}
-                autocomplete="one-time-code"
-                data-testid="enrollment-password-input"
+                autocomplete="off"
+                data-testid="enrollment-code-input"
               />
             {/if}
-          {:else}
-            <Label variant="plain" for="join-link-input"
-              >{vault.t(I18N_KEYS.JoinLinkLabel)}</Label
+            <Button
+              variant={manualWithGoogle ? 'plain' : 'setup'}
+              class={manualWithGoogle
+                ? 'join-submit min-h-12 rounded-[var(--button-radius-compact)] border border-input bg-transparent font-medium text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50'
+                : 'join-submit'}
+              type="submit"
+              disabled={busy ||
+                !joinCode ||
+                (direct && valid && !phraseEntered)}
+              data-testid="submit-enrollment-code-btn"
             >
-            <Input
-              variant="setup"
-              id="join-link-input"
-              disabled={checkingDrive}
-              bind:value={linkInput}
-              {@attach linkField.attach}
-              aria-invalid={attempted && !valid}
-              {...attempted && !valid
-                ? { 'aria-describedby': 'join-unavailable-hint' }
-                : {}}
-              oninput={() => (attempted = false)}
-              placeholder={vault.t(I18N_KEYS.JoinLinkPlaceholder)}
-              spellcheck="false"
-              autocapitalize="none"
-              autocomplete="off"
-              data-testid="enrollment-code-input"
-            />
-          {/if}
-          <Button
-            variant={manualWithGoogle ? 'plain' : 'setup'}
-            class={manualWithGoogle
-              ? 'join-submit min-h-12 rounded-[var(--button-radius-compact)] border border-input bg-transparent font-medium text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50'
-              : 'join-submit'}
-            type="submit"
-            disabled={busy ||
-              !joinCode ||
-              (direct && valid && !phraseEntered)}
-            data-testid="submit-enrollment-code-btn"
-          >
-            {vault.t(submitLabel)}
-          </Button>
-          {#if opening}
-            <ReceiverConnectionStatus
-              message={vault.t(I18N_KEYS.LoginUnlocking)}
-              testId="receiver-unlock-status"
-            />
-          {/if}
-          {#if localError}<p
-              id="join-phrase-error"
-              role="alert"
-              data-testid="vault-error"
-            >
-              {localError}
-            </p>{/if}
-        </div>
-      </form>
+              {vault.t(submitLabel)}
+            </Button>
+            {#if opening}
+              <ReceiverConnectionStatus
+                message={vault.t(I18N_KEYS.LoginUnlocking)}
+                testId="receiver-unlock-status"
+              />
+            {/if}
+            {#if localError}<p
+                id="join-phrase-error"
+                role="alert"
+                data-testid="vault-error"
+              >
+                {localError}
+              </p>{/if}
+          </div>
+        </form>
+      {/snippet}
+      {#if publicJoin && manualWithGoogle}
+        <details class="manual-link">
+          <summary data-testid="join-use-link">
+            {vault.t(I18N_KEYS.ReceiverUseInviteLink)}
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          {@render enrollmentForm()}
+        </details>
+      {:else}
+        {@render enrollmentForm()}
+      {/if}
     {/if}
   </ReceiverSetupGuide>
 </section>
 
 <style>
+  .manual-link summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed var(--setup-dim);
+    border-radius: var(--button-radius-compact);
+    text-align: center;
+    overflow-wrap: anywhere;
+    font-size: 0.9375rem;
+    font-weight: 550;
+    cursor: pointer;
+    list-style: none;
+  }
+  .manual-link summary::-webkit-details-marker {
+    display: none;
+  }
+  .manual-link summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .manual-link[open] summary :global(svg) {
+    transform: rotate(180deg);
+  }
+  .manual-link[open] summary {
+    margin-bottom: 0.75rem;
+  }
+
   /* The link and passphrase read like the sender's passphrase field: one
      strong field with a titanium edge, then the step's action at its side. */
   .join-step :global(label) {

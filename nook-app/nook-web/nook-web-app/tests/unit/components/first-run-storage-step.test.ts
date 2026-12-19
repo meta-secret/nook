@@ -58,12 +58,31 @@ test.each([en, ru])(
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
       name: labels.guide.sync_with_cloud,
-      description: labels.storage_cloud_description,
+      description:
+        labels.storage_recommended + ' ' + labels.storage_cloud_description,
     })
+    expect(section.getByText(labels.storage_recommended)).toBe(
+      within(cloud).getByTestId('setup-cloud-recommended'),
+    )
+    expect(cloud.contains(benefit)).toBe(true)
     const local = view.getByRole('button', {
       name: labels.guide.use_local,
-      description: labels.storage_local_description,
+      description:
+        labels.storage_local_description + ' ' + labels.storage_warning,
     })
+    const divider = section.getByTestId('setup-storage-or')
+    expect(divider.textContent?.trim()).toBe(labels.or)
+    expect(divider.getAttribute('aria-hidden')).toBe('true')
+    expect(cloud.nextElementSibling).toBe(divider)
+    expect(divider.nextElementSibling).toBe(local)
+    const warning = section.getByTestId('setup-local-warning')
+    expect(local.contains(warning)).toBe(true)
+    expect(section.getByText(labels.storage_warning).closest('[id]')).toBe(
+      warning,
+    )
+    expect(warning.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    )
     expect(view.queryByRole('switch')).toBeFalsy()
     expect(cloud.dataset.testid).toBe('setup-start-cloud')
     expect(local.dataset.testid).toBe('setup-open-vault')
@@ -72,6 +91,37 @@ test.each([en, ru])(
     expect(vault.providerDraft.type).toBe('local')
     expect(beginProvider).not.toHaveBeenCalled()
     expect(view.queryByRole('textbox')).toBeFalsy()
+  },
+)
+
+test.each([en, ru])(
+  'Back leaves without committing either choice and stays unavailable while verifying',
+  async (locale) => {
+    const vault = storageChoice(locale)
+    vault.isVerifying = true
+    const onBack = vi.fn()
+    const commitProtection = vi.fn(async () => true)
+    const view = render(FirstRunStorageStep, {
+      vault,
+      onBack,
+      commitProtection,
+    })
+    const back = view.getByRole('button', { name: locale.common.back })
+    for (const choice of [
+      back,
+      view.getByTestId('setup-start-cloud'),
+      view.getByTestId('setup-open-vault'),
+    ]) {
+      expect(choice.matches(':disabled')).toBe(true)
+      await fireEvent.click(choice)
+    }
+    expect(onBack).not.toHaveBeenCalled()
+    vault.isVerifying = false
+    await vi.waitFor(() => expect(back.matches(':disabled')).toBe(false))
+    await fireEvent.click(back)
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(commitProtection).not.toHaveBeenCalled()
+    expect(vault.firstRun).toBe(FirstRunStage.Storage)
   },
 )
 
@@ -96,6 +146,15 @@ test('keeping it on this device creates the vault at once, without a naming step
   const local = view.getByTestId('setup-open-vault')
   expect(local.textContent).toContain(en.login.creating_vault)
   expect(local.getAttribute('aria-busy')).toBe('true')
+  expect(
+    view.getByRole('button', {
+      name: en.login.creating_vault,
+      description:
+        en.first_run.storage_local_description +
+        ' ' +
+        en.first_run.storage_warning,
+    }),
+  ).toBe(local)
   expect(local.matches(':disabled')).toBe(true)
   expect(view.getByTestId('setup-start-cloud').matches(':disabled')).toBe(true)
   expect(view.queryByRole('textbox')).toBeFalsy()

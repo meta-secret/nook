@@ -63,7 +63,9 @@
   </div>
 
   {#if !addingProvider && !guidedBackup}
-    <FirstRunDiagram diagram={firstRunRecoveryDiagram(vault)} />
+    <div class="recovery-steps">
+      <FirstRunDiagram diagram={firstRunRecoveryDiagram(vault)} />
+    </div>
   {/if}
 
   <ProviderPicker
@@ -76,3 +78,19 @@
     <p class="text-sm text-pretty text-muted-foreground">{vault.t(I18N_KEYS.ExistingBackupIcloudInviteHint)}</p>
   {/if}
 </div>
+
+<style>
+  @media (width < 48rem) {
+    .recovery-steps {
+      container-type: inline-size;
+      padding-block: 0.5rem;
+    }
+    .recovery-steps :global(figure) {
+      padding-inline: min(2rem, 8cqw);
+    }
+    .recovery-steps :global(figure > div > span:last-child) {
+      width: min(6rem, 31cqw);
+      overflow-wrap: anywhere;
+    }
+  }
+</style>

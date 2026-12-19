@@ -1,3 +1,5 @@
+import type { Request } from '@playwright/test'
+import { NAMESPACE_CHILDREN_PATTERN } from './drive-stub'
 import {
   disableLoginAutoUnlock,
   unlockVaultOnLogin,
@@ -149,4 +151,81 @@ export async function restartAndSync(page: Page) {
     'fresh account check on restart',
   ).toBeGreaterThan(0)
   return requests
+}
+
+export function watchDriveWrites(reader: Page) {
+  const writes: string[] = []
+  reader.on('request', (request) => {
+    const url = new URL(request.url())
+    if (
+      url.hostname === 'www.googleapis.com' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
+    ) {
+      writes.push(request.method())
+    }
+  })
+
+  return writes
+}
+
+/** From choosing Drive through the first invite. Keep aggregate counts only. */
+export async function watchDriveSetup(page: Page) {
+  // Freeze just before discovery so the test server's 500 ms periodic sync
+  // cannot overlap the initial connection and its invite mount.
+  await page.clock.pauseAt(new Date(Date.now() + 1_000))
+  const counts = {
+    total: 0,
+    account: 0,
+    changes: 0,
+    folderLists: 0,
+    bodies: 0,
+    uploads: 0,
+  }
+  const count = (request: Request) => {
+    const url = new URL(request.url())
+    if (url.hostname !== 'www.googleapis.com' || request.method() === 'OPTIONS')
+      return
+    counts.total++
+    if (url.pathname === '/drive/v3/about') counts.account++
+    if (url.pathname === '/drive/v3/changes') counts.changes++
+    if (url.pathname === '/drive/v3/files' && request.method() === 'GET') {
+      const [query = ''] = url.searchParams.getAll('q')
+      if (NAMESPACE_CHILDREN_PATTERN.test(query)) counts.folderLists++
+    }
+    if (url.searchParams.get('alt') === 'media') counts.bodies++
+    if (url.pathname === '/upload/drive/v3/files') counts.uploads++
+  }
+  page.on('request', count)
+  return async ({
+    total,
+    folderLists,
+  }: {
+    total: number
+    folderLists: number
+  }) => {
+    try {
+      await expect(page.getByTestId('drive-add-my-device')).toBeEnabled({
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      // Allow the invite to mount and drain the current storage queue.
+      await page.clock.runFor(32)
+      await page.evaluate(async () => {
+        const vault = window.__nookVault
+        if (!vault) throw new Error('Missing vault session')
+        await vault.waitForStorageChain()
+      })
+    } finally {
+      page.off('request', count)
+      await page.clock.resume()
+    }
+    // A duplicate roster pull lists two more child folders before the invite.
+    // Its mandatory mount revalidation only looks up folders by name, so
+    // its timing cannot mask those extra listings.
+    expect(counts.folderLists).toBeGreaterThan(0)
+    expect(counts.folderLists).toBeLessThanOrEqual(folderLists)
+    expect(counts.total, JSON.stringify(counts)).toBeLessThanOrEqual(total)
+    expect(counts.account).toBeGreaterThan(0)
+    expect(counts.account).toBeLessThanOrEqual(7)
+    expect(counts.uploads).toBeGreaterThan(0)
+  }
 }

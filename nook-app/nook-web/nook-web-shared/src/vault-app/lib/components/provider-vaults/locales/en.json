@@ -161,7 +161,10 @@
     "failed_because": "{failure} Reason: {reason}"
   },
   "cloud_inventory": {
-    "request_guidance": "Approve it on a device that has this keyring.",
+    "device_access_notice": "Clearing site data removes this browser’s keys. A passkey alone can’t restore them. Approve a request on another device that still has access.",
+    "device_recovery_notice": "Clearing site data removes this browser’s keys. A passkey alone can’t restore them. Approve a request on another device that still has access. Or use a recovery phrase where available.",
+    "open": "Open",
+    "request_guidance": "Approve join requests on a device that already has access.",
     "invite_navigation_failed": "Couldn’t open the invitation form. Try again.",
     "reselect_keyring": "Choose the keyring again to prepare an invitation.",
     "opening_keyring": "Opening keyring…",

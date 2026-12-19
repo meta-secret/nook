@@ -176,7 +176,7 @@ pub use manager::{
     NookCompanionPairingCandidateOutcome, NookCompanionPairingCandidateOutcomeState,
     NookCompanionPairingExtensionEndpoint, NookDevicePassphraseEntry, NookDevicePassphraseSetup,
     NookEventLogRecords, NookEventLogStorageRecord, NookExtensionEventLogImportStatus,
-    NookExternalEventLogRecords, NookPreparedCompanionPairingActivation,
+    NookExternalEventLogRecords, NookPendingFirstDevice, NookPreparedCompanionPairingActivation,
     NookPrevalidatedCompanionPairingApproval, NookSentinelStoredDeliveriesRequest,
     NookStoredCompanionPairingActivationCandidate, NookVaultManager, NookVaultNameState,
     NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver,

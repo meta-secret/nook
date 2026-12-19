@@ -47,6 +47,7 @@ pub enum ReceiverKey {
     UnlockFailed,
     UnlockInvite,
     UseAccount,
+    UseInviteLink,
     WaitingGoogle,
 }
 
@@ -97,6 +98,7 @@ impl ReceiverKey {
             Self::UnlockFailed => "receiver.unlock_failed",
             Self::UnlockInvite => "receiver.unlock_invite",
             Self::UseAccount => "receiver.use_account",
+            Self::UseInviteLink => "receiver.use_invite_link",
             Self::WaitingGoogle => "receiver.waiting_google",
         }
     }

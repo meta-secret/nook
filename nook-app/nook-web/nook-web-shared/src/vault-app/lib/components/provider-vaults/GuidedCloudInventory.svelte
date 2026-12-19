@@ -28,6 +28,12 @@
     type KeyringChoicesRequest,
     type PlannedDecision,
   } from './keyring-plan.svelte'
+  import { InventoryStandingKind } from './inventory-tag-status'
+  import {
+    recoverableWithPassphrase,
+    SetupKeyringOffer,
+    setupKeyringOffer,
+  } from './setup-keyring-offer'
   import GuidedInventoryKeyring from './GuidedInventoryKeyring.svelte'
   import KeyringJoinKeyGate from './KeyringJoinKeyGate.svelte'
   import KeyringRecoveryWords from './KeyringRecoveryWords.svelte'
@@ -114,7 +120,7 @@
   let requestedId = $state('')
   const pendingRequest = $derived(
     discovering &&
-      (listed.some((choice) => choice.setup.kind === 'waiting') ||
+      (listed.some((choice) => setupKeyringOffer(choice) === SetupKeyringOffer.Check) ||
         (Boolean(requestedId) &&
           !listed.some(
             (choice) =>
@@ -131,6 +137,20 @@
       choice.standing.kind !== 'joinDenied'
     )
   }
+
+  const requestGuidanceId = $props.id()
+  const deviceGuidanceId = requestGuidanceId + '-device'
+  function needsApproval(choice: ProviderKeyringChoice): boolean {
+    return choice.decisions.includes('askToJoin') && !justRequested(choice)
+  }
+  const missingDeviceKeys = $derived(
+    discovering
+      ? listed.filter((choice) =>
+          choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember &&
+          needsApproval(choice),
+        )
+      : [],
+  )
 
   const localKeyring = $derived.by(() => {
     if (discovering) return 'new'
@@ -495,12 +515,31 @@
       {vault.t(I18N_KEYS.CloudInventoryIcloudScope)}
     </p>
   {:else if choices && choices.isOk() && choices.value.length}
+    {#if discovering}
+      {#if missingDeviceKeys.length}
+        <p class="access-notice" id={deviceGuidanceId} data-testid="guided-inventory-access-notice">
+          {vault.t(missingDeviceKeys.some(recoverableWithPassphrase)
+            ? I18N_KEYS.CloudInventoryDeviceRecoveryNotice
+            : I18N_KEYS.CloudInventoryDeviceAccessNotice)}
+        </p>
+        {#if listed.some((choice) => choice.standing.kind !== InventoryStandingKind.DeviceKeyNotMember && needsApproval(choice))}
+          <span class="sr-only" id={requestGuidanceId}>{vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}</span>
+        {/if}
+      {:else if listed.some((choice) => setupKeyringOffer(choice) === SetupKeyringOffer.Check || choice.decisions.includes('askToJoin'))}
+        <p class="access-notice" id={requestGuidanceId} data-testid="guided-inventory-request-guidance">
+          {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
+        </p>
+      {/if}
+    {/if}
     <div class="keyrings" data-testid="setup-keyring-list">
         {#each choices.value as choice (choice.keyring.keyringId)}
           <GuidedInventoryKeyring
             {vault}
             {choice}
             {discovering}
+            requestGuidanceId={choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember
+              ? deviceGuidanceId
+              : requestGuidanceId}
             justRequested={justRequested(choice)}
             usable={source.canUse(choice)}
             repeatedName={choice.keyring.name.state === 'named' &&
@@ -570,6 +609,12 @@
     font: 500 0.6875rem/1.4 var(--font-mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
+  }
+  .access-notice {
+    color: var(--setup-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
   }
   .inventory-count {
     color: var(--setup-ink);

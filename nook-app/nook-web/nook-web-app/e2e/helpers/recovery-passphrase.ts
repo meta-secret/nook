@@ -1,3 +1,4 @@
+import { enterPassphrase, readGeneratedPassphrase } from './device-passphrase'
 import { listLocalVaultEntries } from './local-vault-registry'
 import { expect, type Page } from '@playwright/test'
 import type { VaultDebugWindow } from '$lib/app/browser-lifecycle'
@@ -29,20 +30,29 @@ export async function addRecoveryPassphrase(page: Page): Promise<string> {
     .fill(RECOVERY_PASSPHRASE_LABEL)
   await page.getByTestId('recovery-passphrase-strength-choice-standard').click()
   await page.getByTestId('recovery-passphrase-generate').click()
-  const words = page.getByTestId('recovery-passphrase-word')
-  await expect(words).toHaveCount(4, { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  const written = (await words.allTextContents()).map((word) => word.trim())
+  const words = page.getByTestId('recovery-passphrase-words')
+  await expect
+    .poll(() => words.isVisible(), { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+    .toBe(true)
+  const written = await readGeneratedPassphrase(words)
+  expect(written.split('-').length).toBe(4)
   await page.getByTestId('recovery-passphrase-written').click()
-  await expect(words).toHaveCount(0)
-  await page
-    .getByTestId('recovery-passphrase-confirm-words')
-    .fill(written.join(' '))
-  await page.getByTestId('recovery-passphrase-confirm').click()
-  await expect(page.getByTestId('recovery-passphrase')).toContainText(
-    RECOVERY_PASSPHRASE_LABEL,
-    { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+  await expect.poll(() => words.count()).toBe(0)
+  await enterPassphrase(
+    page.getByTestId('recovery-passphrase-confirm-words'),
+    written,
   )
-  return written.join(' ')
+  await page.getByTestId('recovery-passphrase-confirm').click()
+  await expect
+    .poll(
+      async () =>
+        (await page.getByTestId('recovery-passphrase').innerText()).includes(
+          RECOVERY_PASSPHRASE_LABEL,
+        ),
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    .toBe(true)
+  return written
 }
 
 /** Sync now on the Devices page puts the keyring's log, the passphrase in
@@ -189,7 +199,7 @@ export async function reportRecoveredDevice(
     })
   })
   console.log(`[${step}] recovered device: ${state}`)
-  console.log(await device.locator('body').ariaSnapshot())
+  // Recovery inputs may still contain the generated passphrase.
   await dumpNookLogs(device, step)
 }
 
@@ -256,11 +266,13 @@ export async function recoverListedKeyringWithWords(
     ).toContainText(RECOVERY_PASSPHRASE_LABEL, {
       timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
     })
-    await device.getByTestId('first-run-recover-words').fill(words)
+    await enterPassphrase(device.getByTestId('first-run-recover-words'), words)
     await device.getByTestId('first-run-recover-submit').click()
-    await expect(recovery).toHaveCount(0, {
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await expect
+      .poll(() => recovery.count(), {
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      .toBe(0)
     await openGrantedBackup(device, kept.storeId)
   } catch (error) {
     await reportRecoveredDevice(device, 'recoverListedKeyringWithWords')

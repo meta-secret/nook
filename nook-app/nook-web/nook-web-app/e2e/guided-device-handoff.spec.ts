@@ -1,5 +1,9 @@
 import { DiagramLocation } from '../tests/fixtures/diagram-location'
-import { checkCurrentLocation } from './helpers/setup-diagram'
+import { ru as ruLocale } from '../tests/fixtures/locales'
+import {
+  checkCurrentLocation,
+  checkDiagramTitle,
+} from './helpers/setup-diagram'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
@@ -203,6 +207,26 @@ test('hands the same invitation to a second device and counts it only after join
   await expect(accountPicker).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+  await expect(accountPicker.locator('details')).toHaveCount(0)
+  await expect(
+    accountPicker.getByTestId('drive-add-my-device'),
+  ).toHaveAccessibleDescription(E2E_GOOGLE_ACCOUNT_EMAIL)
+  // Verify Chromium exposes the selected account as the entire description.
+  const session = await sender.context().newCDPSession(sender)
+  try {
+    const { root } = await session.send('DOM.getDocument')
+    const { nodeId } = await session.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: '[data-testid="drive-add-my-device"]',
+    })
+    const { nodes } = await session.send('Accessibility.getPartialAXTree', {
+      nodeId,
+      fetchRelatives: false,
+    })
+    expect(nodes[0]?.description?.value === E2E_GOOGLE_ACCOUNT_EMAIL).toBe(true)
+  } finally {
+    await session.detach()
+  }
   await waitForSyncRemoteVaultState(
     shared,
     (snapshot) => snapshot.secretIds.length > 0,
@@ -606,6 +630,8 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   await page.goto('/app/#enroll=invalid-invitation')
   await waitForVaultInitialized(page)
   const receiving = page.getByTestId('receiver-setup-guide')
+  const diagram = receiving.getByTestId('setup-diagram')
+  await checkDiagramTitle(diagram)
   const steps = receiving.getByTestId('receiver-steps')
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Connect this device',
@@ -621,6 +647,7 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
     .getByTestId('header-language-select')
     .click()
   await page.getByTestId('header-language-option-ru').click()
+  await checkDiagramTitle(diagram, ruLocale)
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Подключить устройство',
   )

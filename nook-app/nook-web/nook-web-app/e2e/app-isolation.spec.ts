@@ -1,5 +1,11 @@
+import {
+  checkMobileChoicePage,
+  checkLockedVaultOptions,
+  checkLockedVaultPicker,
+  checkOpenVaultOptions,
+} from './helpers/mobile-vault-options'
 import { checkSetupBack } from './helpers/setup-back'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
 import {
@@ -10,6 +16,7 @@ import {
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDesktopSetup,
+  checkDiagramTitle,
   checkDiagramCaptions,
   checkCloudPreview,
   checkFlushDiagram,
@@ -20,6 +27,7 @@ import {
 } from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
+  saveApiKeyInVault,
   openReturningVaultRoutes,
   UI_TIMEOUT_MS,
   waitForVaultAppMount,
@@ -150,8 +158,8 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
   const welcome = page.getByTestId('first-vault-start')
   const header = page.locator('.app-header:visible')
-  const more = header.getByTestId('keyring-more-options')
-  const popover = header.getByTestId('keyring-options-popover')
+  const more = welcome.getByTestId('keyring-more-options')
+  const popover = welcome.getByTestId('keyring-options-popover')
   const versions = popover.getByTestId('dashboard-nook-versions')
   const cleanup = popover.getByTestId('delete-local-vault-button')
   const status = page.getByTestId('vault-status-bar')
@@ -166,7 +174,7 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
   for (const width of [1280, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(popover).toBeHidden()
-    // Keep utilities in the header and center the title over the diagram.
+    // The title owns its menu. The app header must not duplicate it.
     const [panel, trigger, art, title] = await Promise.all([
       bounds(welcome),
       bounds(more),
@@ -176,7 +184,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
       ),
     ])
     await expect(welcome.getByTestId('welcome-how-it-works')).toHaveCount(0)
-    expect(trigger.bottom).toBeLessThanOrEqual((await bounds(header)).bottom)
+    await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+    expect(trigger.right).toBeCloseTo(panel.right, 0)
+    expect(trigger.bottom).toBeLessThanOrEqual(art.top)
     expect(title.bottom).toBeLessThanOrEqual(art.top)
     expect((title.left + title.right) / 2).toBeCloseTo(
       (panel.left + panel.right) / 2,
@@ -214,11 +224,9 @@ test('opens and dismisses the onboarding options popover on desktop', async ({
     await expect(more).toBeFocused()
     await more.click()
     await expect(popover).toBeVisible()
-    // The open menu overlaps the center of the title. Click the exposed
-    // left side to exercise outside dismissal without hitting a menu item.
     await welcome
       .getByRole('heading', { name: 'Keys, not accounts', level: 1 })
-      .click({ position: { x: 4, y: 4 } })
+      .click()
     await expect(popover).toBeHidden()
   }
   await openReturningVaultRoutes(page)
@@ -442,7 +450,7 @@ test('centers the phone title above the diagram and offers device passphrase dir
     enLocale.first_run.open_your_vault,
   )
   await expect(diagram).toBeVisible()
-  await expect(title).toHaveCSS('width', '1px')
+  await checkDiagramTitle(diagram)
   const saved = routes.getByTestId('device-protection-use-existing-choice')
   await expect(saved).toHaveAccessibleName(
     enLocale.device_protection.existing_passkey_alternative_action,
@@ -504,10 +512,12 @@ test('centers the phone title above the diagram and offers device passphrase dir
     routes,
     enLocale.first_run.open_your_vault,
   )
-  await expect(title).toHaveCSS('width', '1px')
+  await checkDiagramTitle(diagram)
   await expect(diagram).toBeVisible()
   await expect(cloud).toHaveCount(0)
   await desktopBack.click()
+  await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+  await expect(welcome.getByTestId('keyring-more-options')).toBeVisible()
   await expect(returning).toBeFocused()
   await checkPasswordlessHeading(welcome, enLocale.first_run)
   await expect(create).toBeVisible()
@@ -530,6 +540,11 @@ test('centers the phone title above the diagram and offers device passphrase dir
   await cloud.focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(caption).toBeVisible()
+  // Wait for the compact controls to replace the desktop menu and device
+  // buttons before measuring captions. Their desktop chevrons have boxes too.
+  await expect(header.getByTestId('header-mobile-tools-btn')).toBeVisible()
+  await expect(welcome.getByTestId('keyring-more-options')).toHaveCount(0)
+  await expect(diagram.getByRole('button')).toHaveCount(0)
   await expect(cloud).toBeFocused()
   expect((await bounds(diagram)).left).toBeCloseTo(
     (await bounds(actions)).left,
@@ -610,6 +625,216 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await cancelPin.click()
   await expect(setup).toBeFocused()
   await openReturningVaultRoutes(page)
+})
+
+async function openPhoneVault(page: Page) {
+  await page.setViewportSize({ width: 440, height: 956 })
+  await page.getByTestId('device-protection-setup-btn').click()
+  await page
+    .getByTestId('setup-open-vault')
+    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+}
+
+for (const entry of ['locked', 'unlocked'] as const) {
+  test(`recovery from ${entry} vault options shows only backup providers and returns locked`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'simple-isolation',
+      'Simple local vault',
+    )
+    await openPhoneVault(page)
+    const name = (
+      await page.getByTestId('mobile-vault-name').innerText()
+    ).trim()
+    const tools = page.getByTestId('header-mobile-tools-btn')
+    if (entry === 'locked') {
+      await page.setViewportSize({ width: 700, height: 844 })
+      await page.getByTestId('mobile-lock-btn').click()
+      await tools.click()
+    } else {
+      await page.getByTestId('mobile-keyring-switcher').click()
+      await page.getByTestId('mobile-separate-keys').click()
+    }
+    const recover = page.getByTestId('mobile-keyring-join')
+    await expect(recover).toHaveAccessibleName(
+      enLocale.workspace.returning_recover,
+    )
+    await recover.click()
+    const recovery = page.getByTestId('login-access-sheet')
+    await expect(recovery.getByTestId('provider-picker-list')).toBeVisible()
+    await expect(recovery.locator('#login-access-heading')).toBeFocused()
+    await expect(page.getByTestId('keyrings-hub')).toBeHidden()
+    await expect(page.getByTestId('keyring-card')).toBeHidden()
+    await expect(page.getByTestId('vault-panel')).toBeHidden()
+    await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const back = recovery.getByTestId('login-back-to-get-started')
+    await expect(back).toBeInViewport({ ratio: 1 })
+    await expect(back).toHaveCSS('border-top-style', 'dotted')
+    await back.click()
+    await expect(recovery).toBeHidden()
+    await expect(recover).toBeEnabled()
+    await expect(recover).toBeFocused()
+    const optionsBack = await checkMobileChoicePage(
+      page.getByTestId('header-mobile-tools'),
+    )
+    await optionsBack.click()
+    await expect(tools).toBeFocused()
+    const locked = page.getByTestId('mobile-returning-vault')
+    await expect(locked.getByRole('heading', { level: 1 })).toHaveText(name)
+    await expect(locked.getByTestId('mobile-returning-unlock')).toBeEnabled()
+    await expect(page.getByTestId('vault-panel')).toBeHidden()
+  })
+}
+
+test('shows vault options as phone pages without exposing the locked or open vault underneath', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await openPhoneVault(page)
+  const vaultName = page.getByTestId('mobile-vault-name')
+  const original = (await vaultName.innerText()).trim()
+  for (const width of [440, 390, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    await checkOpenVaultOptions(page)
+    const actions = page.getByTestId('mobile-vault-actions-btn')
+    await actions.click()
+    const back = await checkMobileChoicePage(
+      page.getByTestId('mobile-vault-actions-sheet'),
+    )
+    await back.click()
+    await expect(actions).toBeFocused()
+  }
+  await page.getByTestId('mobile-lock-btn').click()
+  const lockedTitle = page
+    .getByTestId('mobile-returning-vault')
+    .getByRole('heading', { level: 1 })
+  await expect(lockedTitle).toHaveText(original)
+  for (const width of [320, 390, 440, 640, 700, 767]) {
+    await page.setViewportSize({ width, height: 700 })
+    await checkLockedVaultOptions(page)
+  }
+  const tools = page.getByTestId('header-mobile-tools-btn')
+  await tools.click()
+  await page.getByTestId('mobile-returning-separate').click()
+  const separateKeys = page.getByTestId('mobile-keyring-create')
+  await separateKeys.click()
+  await expect(page.getByTestId('new-keyring-name-input')).toBeEditable()
+  await page.getByTestId('new-keyring-cancel').click()
+  await expect(separateKeys).toBeFocused()
+  await page.getByTestId('mobile-page-back').click()
+  await expect(tools).toBeFocused()
+  await expect(lockedTitle).toHaveText(original)
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await expect(page.getByTestId('mobile-returning-switch')).toBeHidden()
+  await expect(page.getByTestId('keyring-card')).toHaveAttribute(
+    'data-status',
+    'locked',
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('mobile-returning-unlock').click()
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  await expect(vaultName).toHaveText(original)
+
+  // Switching the selection must not start authentication.
+  const second = 'Travel'
+  await page.getByTestId('mobile-keyring-switcher').click()
+  await page.getByTestId('mobile-switcher-new-vault').click()
+  await page.getByTestId('login-vault-name-input').fill(second)
+  await page.getByTestId('login-create-additional-vault-btn').click()
+  await expect(vaultName).toHaveText(second)
+  await page.getByTestId('mobile-keyring-switcher').click()
+  const openChoices = page.getByTestId('mobile-open-vault')
+  await expect(openChoices).toHaveCount(2)
+  await expect(openChoices.filter({ hasText: second })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByTestId('mobile-page-back').click()
+  await expect(vaultName).toHaveText(second)
+  await page.getByTestId('mobile-lock-btn').click()
+  const choices = await checkLockedVaultPicker(page)
+  await choices.filter({ hasText: original }).click()
+  await expect(lockedTitle).toHaveText(original)
+  await expect(page.getByTestId('mobile-returning-unlock')).toBeFocused()
+  await expect(page.getByTestId('vault-panel')).toBeHidden()
+  await page.getByTestId('mobile-returning-unlock').click()
+  await expect(vaultName).toHaveText(original)
+})
+
+test('keeps the local-only warning above the phone tabs with and without secrets', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await openPhoneVault(page)
+  const copy = enLocale.workspace
+  const banner = page.getByTestId('mobile-local-banner')
+  const tabs = page.getByTestId('mobile-tab-bar')
+  const title = banner.getByTestId('mobile-local-title')
+  const action = banner.getByTestId('mobile-local-action')
+  const warning = banner.getByTestId('mobile-local-warning')
+  const dock = page.getByTestId('mobile-secrets-dock')
+  const checkWarning = async (importButton: Locator) => {
+    await expect(banner).toHaveRole('button')
+    await expect(banner.locator('button, a')).toHaveCount(0)
+    await expect(title).toHaveText(copy.mobile_local_title)
+    for (const part of [title, warning, action]) {
+      await expect(part).toBeInViewport({ ratio: 1 })
+    }
+    await expect(warning).toHaveText(copy.mobile_local_warning)
+    expect(
+      (await bounds(warning)).top - (await bounds(title)).bottom,
+    ).toBeCloseTo(4, 0)
+    await expect(action).toHaveText(copy.mobile_set_up_sync)
+    await expect(action).toHaveCSS('border-width', '1px')
+    await expect(banner).toBeInViewport({ ratio: 1 })
+    await expect(tabs).toBeInViewport({ ratio: 1 })
+    const bottomInset = await tabs.evaluate(
+      (element) => window.innerHeight - element.getBoundingClientRect().bottom,
+    )
+    expect(Math.abs(bottomInset)).toBeLessThanOrEqual(1)
+    const frame = await bounds(banner)
+    expect((await bounds(tabs)).top - frame.bottom).toBeCloseTo(12, 0)
+    await expect(banner).toHaveCSS('border-bottom-width', '1px')
+    // Empty-state actions sit in the centered list. The populated dock
+    // places its actions immediately above the warning.
+    const inDock = await dock.isVisible()
+    for (const control of [page.getByTestId('add-secret-btn'), importButton]) {
+      await expect(control).toBeInViewport({ ratio: 1 })
+      const gap = frame.top - (await bounds(control)).bottom
+      if (inDock) expect(gap).toBeCloseTo(12, 0)
+      else expect(gap).toBeGreaterThanOrEqual(12)
+    }
+  }
+  const checkSync = async (target: Locator) => {
+    await target.click()
+    await expect(page.getByTestId('mobile-tab-sync')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(page.getByTestId('mobile-sync')).toBeVisible()
+    await expect(banner).toBeHidden()
+    await page.getByTestId('mobile-tab-secrets').click()
+  }
+  await expect(dock).toBeHidden()
+  await checkWarning(page.getByTestId('vault-empty-import'))
+  await checkSync(warning)
+  await saveApiKeyInVault(page, 'Local test', 'synthetic-test-value')
+  await expect(page.getByTestId('secret-row')).toHaveText(/Local test/)
+  await expect(dock).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await checkWarning(page.getByTestId('mobile-import-btn'))
+  await checkSync(action)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(tabs).toBeHidden()
+  await expect(banner).toBeHidden()
+  await expect(page.getByTestId('secret-row')).toBeVisible()
 })
 
 test('keeps extension routing and local session behavior app-specific', async ({

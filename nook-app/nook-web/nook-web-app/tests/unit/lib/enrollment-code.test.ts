@@ -16,6 +16,76 @@ await initNookWasm()
 // value is enough to exercise the link helpers.
 const RAW_CODE = 'eyJlbnRyeV9pZCI6ImVudHJ5LTEifQ'
 
+describe('private Drive join address', () => {
+  const simple = {
+    appKind: VaultApplication.Simple,
+    configuredUrl: 'https://unused.example',
+    servingOrigin: 'https://simple.nokey.sh',
+    pathname: '/identity/devices/add',
+    basePath: '.',
+  }
+  const unified = {
+    ...simple,
+    appKind: VaultApplication.UnifiedDevelopment,
+    configuredUrl: 'https://preview.example/app/',
+    basePath: '',
+  }
+
+  test('links to the plain receiver on the serving Simple deployment', () => {
+    expect(enrollmentBrowser.joinAddress(simple)).toBe(
+      'https://simple.nokey.sh/join',
+    )
+    expect(
+      enrollmentBrowser.joinAddress({
+        ...simple,
+        pathname: '/releases/v3.2.1/identity/devices/add',
+      }),
+    ).toBe('https://simple.nokey.sh/releases/v3.2.1/join')
+  })
+
+  test('uses the unified deployment root without carrying app or invite state', () => {
+    expect(enrollmentBrowser.joinAddress(unified)).toBe(
+      'https://preview.example/join',
+    )
+    expect(
+      enrollmentBrowser.joinAddress({
+        ...unified,
+        configuredUrl: '',
+        servingOrigin: 'https://dev.example',
+        basePath: '/preview',
+      }),
+    ).toBe('https://dev.example/preview/join')
+  })
+
+  test.each([
+    'https://localhost:5173',
+    'https://dev.localhost.',
+    'https://127.1',
+    'https://[::1]',
+    'http://simple.nokey.sh',
+    'https://user@host.example',
+    'https://host.example/?enroll=private',
+    'https://host.example/#enroll=private',
+    'invalid',
+  ])('does not share an unusable or unsafe address (%s)', (url) => {
+    expect(
+      enrollmentBrowser.joinAddress({ ...unified, servingOrigin: url }),
+    ).toBe(false)
+    expect(
+      enrollmentBrowser.joinAddress({ ...unified, configuredUrl: url }),
+    ).toBe(false)
+  })
+
+  test('does not advertise the Simple receiver from Sentinel', () => {
+    expect(
+      enrollmentBrowser.joinAddress({
+        ...simple,
+        appKind: VaultApplication.Sentinel,
+      }),
+    ).toBe(false)
+  })
+})
+
 describe('enrollment-code links', () => {
   test.each([
     '#enroll=%E0%A4',

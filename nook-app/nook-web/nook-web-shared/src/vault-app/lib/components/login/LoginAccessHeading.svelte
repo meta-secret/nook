@@ -27,7 +27,7 @@
     <h2
       id="login-access-heading"
       tabindex="-1"
-      class="text-lg font-semibold tracking-tight text-foreground"
+      class="text-lg font-semibold tracking-tight text-foreground {access.kind === LoginAccessKind.Recovery ? 'max-md:outline-none' : ''}"
     >
       {#if access.kind === LoginAccessKind.Ceremony}
         {vault.t(I18N_KEYS.LoginUnlockVault)}

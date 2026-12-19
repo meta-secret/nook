@@ -1,3 +1,7 @@
+import {
+  checkMobileChoicePage,
+  checkOpenVaultOptions,
+} from './helpers/mobile-vault-options'
 import type { VaultState } from '$lib/vault.svelte'
 import { expect, test } from './fixtures'
 import {
@@ -70,13 +74,9 @@ test.describe('authenticated shell layout', () => {
 
     await expect(page.getByTestId('header-mobile-tools-btn')).toBeHidden()
     await expect(page.getByTestId('mobile-lock-btn')).toBeInViewport()
-    const switcher = page.getByTestId('mobile-keyring-switcher')
-    await switcher.click()
-    await expect(page.getByTestId('mobile-keyring-create')).toBeVisible()
-    await expect(page.getByTestId('mobile-keyring-join')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(switcher).toBeFocused()
+    await checkOpenVaultOptions(page)
     await page.getByTestId('mobile-vault-actions-btn').click()
+    await checkMobileChoicePage(page.getByTestId('mobile-vault-actions-sheet'))
     await page.getByTestId('mobile-action-import').click()
     await expect(page.getByTestId('import-category-managers')).toBeVisible()
     await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()

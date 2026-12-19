@@ -33,6 +33,7 @@
     choice,
     repeatedName,
     discovering,
+    requestGuidanceId,
     usable,
     justRequested,
     disabled,
@@ -43,6 +44,7 @@
     vault: VaultState
     repeatedName: boolean
     discovering: boolean
+    requestGuidanceId: string
     usable: boolean
     justRequested: boolean
     choice: PlannedDecision['choice']
@@ -98,6 +100,10 @@
   )
 
   const recovery = $derived(recoverableWithPassphrase(choice))
+  const showRecovery = $derived(
+    discovering && recovery && !justRequested &&
+      choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember,
+  )
   const checkPasskey = $derived(
     !discovering && choice.passkey_check === 'Available',
   )
@@ -116,6 +122,8 @@
   const tagStatus = $derived.by((): InventoryTagStatus => {
     if (usable || (continuation && !discovering)) return InventoryTagStatus.Ready
     if (waiting) return InventoryTagStatus.Requested
+    if (discovering && choice.standing.kind === InventoryStandingKind.Unchecked)
+      return InventoryTagStatus.Unchecked
     if (canRequest) return InventoryTagStatus.NotJoined
     return InventoryTagStatus.None
   })
@@ -125,6 +133,7 @@
   > = {
     [InventoryTagStatus.Ready]: I18N_KEYS.CloudInventoryStatusReady,
     [InventoryTagStatus.Requested]: I18N_KEYS.CloudInventoryStatusRequested,
+    [InventoryTagStatus.Unchecked]: I18N_KEYS.CloudInventoryUnchecked,
     [InventoryTagStatus.NotJoined]: I18N_KEYS.CloudInventoryStatusNotJoined,
   }
   const monogram = $derived(
@@ -182,7 +191,9 @@
         aria-hidden="true"
       />
     {:else}
-      <span>{vault.t(I18N_KEYS.CloudInventoryAddKeyring)}</span>
+      <span>{vault.t(discovering && continuation && continuation.decision === 'finishJoining'
+        ? I18N_KEYS.CloudInventoryOpen
+        : I18N_KEYS.CloudInventoryAddKeyring)}</span>
       <ArrowRight size={16} aria-hidden="true" />
     {/if}
   </Button>
@@ -262,11 +273,7 @@
       site={choice.details.site}
       createdAt={choice.details.created_at}
     />
-    {#if discovering && canRequest}
-      <p class="standing" id={headingId}>
-        {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
-      </p>
-    {:else if explainStanding || choice.standing.kind === InventoryStandingKind.OpenedByPasskey}
+    {#if explainStanding || choice.standing.kind === InventoryStandingKind.OpenedByPasskey}
       <p
         class="standing"
         id={headingId}
@@ -289,7 +296,7 @@
       <KeyringDetails {vault} devices={choice.details.devices} />
     {/if}
     {#if options}
-      {#if continuation || canRequest || waiting}
+      {#if !showRecovery && (continuation || canRequest || waiting)}
         <details class="keyring-options">
           <summary data-testid="inventory-keyring-options"
             >{vault.t(I18N_KEYS.CloudInventoryKeyringOptions)}</summary
@@ -340,7 +347,7 @@
           variant="plain"
           class="tag-action"
           {disabled}
-          {...discovering ? { 'aria-describedby': headingId } : {}}
+          {...discovering ? { 'aria-describedby': requestGuidanceId } : {}}
           data-testid="setup-keyring-join"
           onclick={() => decide('askToJoin')}
         >

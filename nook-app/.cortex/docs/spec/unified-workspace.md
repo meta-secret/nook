@@ -35,10 +35,23 @@ and address items.
 ## Phone workspace
 
 Below 48rem, open **Secrets** when local setup finishes with an unlocked
-vault. Show one page at a time. A single header offers the keyring name
-and **Lock**. Tapping the name opens a sheet listing the current keyring,
-other keyrings on this browser, **Create keyring** and **Join keyring**.
-Switching keyrings follows the existing unlock checks.
+vault. Show the active vault name and **Lock** in one header. Use the
+same vault terminology on unlock and in the switcher. Keep “keyring”
+out of these everyday controls. Explain shared access in **Keys** when
+needed. Lock still protects every vault that uses those keys.
+
+In the unlocked workspace with multiple available vaults, label the
+header action **Switch vault**
+and the chooser **Choose a vault**. Identify the active vault. With only
+one available vault, use **More options**. Distinguish these choices
+before the user acts.
+
+- **New vault** adds a vault using the current keys.
+- Creating a vault with separate keys starts [new keyring setup](#new-keyring).
+  Explain that it has its own unlock method.
+- Joining an existing vault starts the invitation or [recovery](#recovery)
+  flow. Switching to a vault with different keys still requires the
+  existing authorization checks.
 
 Keep four labelled tabs above the bottom safe area.
 
@@ -53,13 +66,15 @@ Keep four labelled tabs above the bottom safe area.
   versions, logs and legal links. Clearing browser data requires a
   separate confirmation with initial focus on **Cancel**.
 
-Opening a task such as editing a secret or inviting a device replaces
-the tab content and navigation with a full page. Its dotted **Back**
-button returns to the originating page. Use bottom sheets for short
-choices. Dismissing a sheet returns focus to its trigger.
+Apply [mobile navigation rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#no-modals-on-mobile)
+to the chooser, unlock and all four tabs. Short choices can expand
+inline. Editing a secret or inviting a device replaces the tab content
+and navigation with a full page. The dotted **Back** button restores
+the originating page and focus. Keep destructive confirmations explicit
+and preserve native passkey prompts.
 
-Locking or changing keyrings closes the previous keyring's tasks and
-sheets. Resizing preserves the active task and the
+Locking or changing keyrings closes the previous keyring's tasks.
+Resizing preserves the active task and the
 [vault's privacy rules](#vault-page). At desktop widths keep the
 keyring hub, rail and vault layout.
 
@@ -113,7 +128,21 @@ keyring hub, rail and vault layout.
 
 ### Returning device unlock
 
-- At the top of the unlock screen, match the welcome diagram’s width.
+- On a locked phone with one selected vault, show only **Unlock** in the
+  action area. Never put **More options** beneath it. With several available
+  vaults, offer **Switch vault** alongside **Unlock**. If there is no
+  selection, ask the user to **Choose a vault** before unlocking.
+- Keep the chooser for switching only. Preserve inactive keys, remote
+  vaults and pending requests with their existing access restrictions.
+  Choosing a vault never grants access or starts authentication.
+- Offer **Recover from a backup** directly in the existing header ellipsis
+  menu. Put **Set up separate keys** under **Advanced options** in that
+  same menu. Keep both routes out of the chooser and the unlock action area.
+- Follow the [mobile navigation rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#no-modals-on-mobile).
+  Move keyboard focus into the chooser or task. The dotted **Back** button
+  restores focus to its launcher. After a selection, focus **Unlock**.
+- When guided unlock shows the [architecture diagram](#architecture-diagram),
+  match its width to the welcome diagram.
   Keep the diagram monochrome in both themes. Use the theme’s neutral
   foreground (off-white in dark mode) for the **My device** icon and
   label. Show the generic cloud and other devices in muted gray.
@@ -130,6 +159,19 @@ keyring hub, rail and vault layout.
   focusing the button never
   starts authentication. Prevent repeated submissions while busy.
 
+### Architecture diagram
+
+Whenever the **My device** → **My cloud** → **My other devices** diagram
+appears, center the localized **Keys, not accounts** title (`FirstRunTitle`)
+once above it. Apply this to welcome, nested setup, connection and provider
+progress, joining, receiving and guided unlock. Keep the utilities menu
+on the right on desktop without shifting the title. On phones, keep the
+menu in the compact header.
+
+Preserve each task's accessible heading and focus target. Add no extra
+copy. Screens without this diagram, including plain unlock, retain their
+own headings.
+
 ### First run
 
 Simple and unified open with **Keys, not accounts**. Each device opens its encrypted vault
@@ -137,10 +179,10 @@ offline. Only authorized devices can open it. Online, devices exchange
 encrypted changes through storage the user chooses.
 
 - On compact screens, use a slim branded header with one menu for utilities.
-  Keep the Nook emblem in the header. Above **Keys, not accounts**, show
-  the architecture diagram in place of the large logo. It shows
+  Keep the Nook emblem in the header. Use the [architecture diagram](#architecture-diagram)
+  in place of the large logo. It shows
   how Nook connects devices through storage the user controls.
-- On phones, center the diagram 24 CSS pixels below the header. Match its
+- On phones, place the title 24 CSS pixels below the header. Match the diagram’s
   width to the vault actions. Use that space for larger device and cloud
   icons with generous spacing around each caption. Keep every connector
   visible and every caption legible down to 320 CSS pixels.
@@ -152,8 +194,8 @@ encrypted changes through storage the user chooses.
 - Desktop retains its diagram disclosures. When resizing to phone width,
   close any open diagram panel. If focus would disappear, move it to a
   visible control in the same step.
-- On phones, left-align **Keys, not accounts** below the diagram. Replace
-  **How Nook works** with three rows above the vault actions. Align the
+- On phones, replace **How Nook works** with three rows between the
+  diagram and the vault actions. Align the
   mint icons in one column without
   a dotted line. Give each row a bold title with muted text beneath it.
   - Fingerprint — **Passwordless authentication**
@@ -222,40 +264,38 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   14–15 pixel label. Size columns to their content. Balance wrapped labels
   on narrow screens, including in Russian. Keep hover feedback subtle and
   keyboard focus easy to see.
-- **Already have Nook?** opens **Open your vault**. Offer invitation access where
-  supported, then recovery from a cloud or backup folder. Each starts at 04.
-- **More options** opens **Set up a new vault**. Explain that using
-  an existing passkey protects a new vault. Offer device passphrase setup below it
-  where supported. Neither action starts a passkey prompt.
+- **Already have Nook?** opens **Open your vault**. On a fresh browser,
+  offer **Use existing passkey**, then invitation access where supported
+  and recovery from a cloud or backup folder. Only selecting the passkey
+  action starts authentication. Using a saved passkey can protect a new vault.
+- **Set up a passphrase** opens device passphrase setup directly from the
+  welcome action bar where supported. **More options**
+  opens the browser utilities menu.
 - On phones and desktops, keep the diagram and hide the welcome benefits
-  while either action group or device passphrase setup is open.
-  Render the group inline, without a dialog, overlay or portal. Let the page
-  scroll naturally so the choices stay reachable above the phone safe area.
+  while the returning choices or device passphrase setup are open.
+  Render these inline and allow scrolling above the phone safe area.
 - Place the shared [Back button](#setup-after-welcome) above the localized
-  heading. Below it, separate two borderless action cards with space.
-  Give each a short title
-  and a helpful description. Omit table lines and the close button.
+  heading. Give each returning action a short title and description.
 - Move focus into the group. Keep the normal page tab order without trapping
-  focus. Show keyboard focus clearly. **Back** restores the primary button
-  and action bar. Return focus to the action that opened the group.
-- **Back** from device passphrase setup restores **Set up a new vault** with focus
-  on the device passphrase card. Choosing the saved passkey restores the welcome
-  actions before authentication. On failure, focus **More options**
-  and keep the error visible.
+  focus. **Back** restores the welcome actions and returns focus to the
+  launcher. Cancelling passphrase setup returns focus to **Set up a
+  passphrase**. Keep authentication errors visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the group
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- Keep any selected provider or cloud context. When a protected device
-  has a provisional keyring and no vault, resume at extension setup if
-  offered, otherwise at **Vault sync**. **Back** from that first step
-  returns to welcome with protection intact. Skip the protection review.
-  Show **Create my vault** with a plus icon and keep the inline
-  **Already have Nook?** choices. Omit enrollment hints and the
-  **More options** setup action. **Create my vault** resumes setup
-  without registering a passkey, authenticating or creating a vault.
+- On a fresh browser, after **Already have Nook?** → **Use existing
+  passkey** reaches the sync choice, **Back** returns to the full welcome
+  screen. The fingerprint **Create my vault** starts new passkey registration,
+  **Already have Nook?** reopens the returning choices, and **Set up a
+  passphrase** starts passphrase setup. Wait for an explicit choice.
+  Returning never prompts for authentication or deletes existing user data.
+- Keep protection intact for a newly registered passkey or an established
+  provisional keyring. In that flow, **Back** from the sync choice shows
+  the plus-icon **Create my vault** and **Already have Nook?**. Creating
+  resumes setup without registering another passkey or authenticating again.
 
 ### Setup after welcome
 
@@ -266,7 +306,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   review returns to **Keyrings**.
 - On phones, reuse the compact Nook header with the **More options**
   ellipsis and footer links in its menu. Omit the separate footer.
-- Keep the full-width device diagram at the top. Wherever a nested setup
+- Keep the full-width device diagram below its title. Wherever a nested setup
   step offers **Back**, show a left arrow and the visible localized label
   in one target at least 44 CSS pixels tall. Align it with the left edge
   of the content below the diagram. Give the task heading its own line
@@ -276,31 +316,28 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   busy indicators and choices such as retry and skip visible. Keep account
   and provider switching separate from **Back**.
 - Use flat monochrome setup controls and cards with 4px corners. Preserve
-  provider logo colors. Omit **or** dividers, table lines and dashed boxes.
+  provider logo colors. Omit table lines and dashed boxes. Reserve the
+  **or** divider for the storage choice.
   Let long forms and short screens scroll naturally so the last action
   clears the safe area.
 
 1. **Set up my device.** After device protection succeeds, the progress
    indicator moves from **Protect device** to **Vault sync**.
    The device key is ready. No vault or keyring has been created yet.
-   Place **Back** just below the diagram. Follow it with the prominent,
-   left-aligned heading **Keep your vault in sync** and the explanation
-   “Choose your cloud provider next. Nook encrypts your vault before it
-   leaves this device.” Group the actions above the bottom safe area.
-   On desktop, keep the explanation and actions together. Omit chevrons,
-   **or** dividers, popups and table lines.
-   - **Set up cloud sync** is the flat, full-width primary button. It continues
-     to 02 without asking for a vault name.
-   - **Use this device only** is a borderless secondary action below it
-     with a neutral phone icon. Include the caption “You can set up sync
-     later.” in the same tap target, at least 48px tall.
-     It asks for a vault name. Keep **citadel** or
-     enter another name. **Create vault** shows the keyring setup checklist
-     on the hub. The new vault stays open and is available in the sidebar.
-     The checklist warns that clearing browser data can erase local-only
-     vaults. It guides users to make an external copy and add a second
-     device for continued access. Users can dismiss it and set up sync later
-     from the keyring’s **Sync** page.
+   Place **Back** below the diagram, followed by the left-aligned heading
+   **Set up cloud sync?** and two full-width actions. Center the localized
+   word **or** between the actions in a separator 48 CSS pixels tall.
+   - **Sync with my cloud** is the filled primary action. Place a compact
+     **Recommended** badge beside the label. Show
+     “Sync your encrypted vault across devices.” beneath its label and a
+     trailing chevron. Continue to provider selection without asking for
+     a vault name.
+   - **Create vault without sync** has a 2px dotted outline.
+     Show “You can add sync later.” beneath its label. Inset the warning
+     “All your vault data is in this browser. Clearing Nook’s site data deletes your only copy.”
+     within the action and include it in the accessible description.
+     Choosing this action creates the local vault immediately. Users can
+     add sync later from **Sync**.
 2. **Cloud sync.** Choose Google Drive, iCloud, GitHub or S3-compatible
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
@@ -311,9 +348,16 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    - **Choose an existing keyring.** Compare the
      [site and passkey hints](devices-and-access.md#recognizing-a-keyring-in-a-backup)
      beside the keyring’s creation date when available. Expand a row
-     to inspect its vaults. **Use this keyring** adopts a
-     matching keyring and its grants. **Request to join** asks a member
-     for access when approval is needed. Neither action creates a vault.
+     to inspect its vaults. **Open** finishes joining when the signed log
+     confirms membership or approval. **Request to join** asks a member
+     for access. Neither action creates a vault.
+   - Show **Access not checked** for an unchecked row. If the signed log
+     shows this device's key is not a member and a request is available,
+     show one notice for all such rows. Clearing site data removes the
+     browser's keys. The same passkey alone cannot recreate a lost
+     [High security key](devices-and-access.md#device-passkey-enrollment).
+     Explain how to approve the request on a device that still has access.
+     Offer recovery words only for keyrings with that recovery option.
    - **Create new keyring** stays available as a separate action while a request
      is pending. Name the first vault (default **citadel**) and choose
      **Create vault & sync**. Confirm the passkey when
@@ -324,7 +368,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
      **Pending join**. Unlock it, select **Continue setup** and return
      to the same cloud location. Expand the original keyring. **Check
      join request** collects approval without sending a new request.
-     If the listing already shows access, choose **Use this keyring**.
+     If the listing already shows access, choose **Open**.
      Both keyrings remain available separately in the switcher.
    - Once the chosen keyring is connected, the guide advances to 03.
      Opening a vault and issuing an invitation are separate actions.
@@ -352,9 +396,31 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    Check the selected keyring before continuing.
    - **Add my device** is the Google Drive default. Show the signed-in
      account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
-     for that account. Show the five words in order in a compact group.
-     **Copy** preserves the exact hyphenated passphrase. Keep the QR
-     code and join link behind **Other ways to connect**.
+     for that account. Omit the previous-invitation disclosure and its
+     explanation. Keep the existing Drive replacement and cleanup rules.
+     Show **Invite ready** and **On your other device** together on the
+     sender. Display three numbered steps immediately.
+     1. **Open Nook.** When `getJoinAddress` supplies a public address,
+        display it with **Copy address** and a QR code. Both use only
+        that HTTPS address ending in `/join` under the app's mount.
+        Exclude credentials, account details, invitation material, query
+        and fragment. On localhost or without a safe address, show
+        **Already have Nook?** → **Join with an invitation** instead.
+        Omit the address, its copy button and the public QR code.
+     2. **Sign in with Google.** Show the same account used for the invite.
+     3. **Enter this invite code.** Show the five words as one hyphenated
+        string. **Copy** preserves that exact code.
+
+     Ask the sender to keep the screen open until the other device joins.
+     Place the ellipsis beside the exit action. Expand **Private QR code or link**
+     and **Make a new invite** inline. Only an explicit choice
+     to view the private join link or QR code reveals invitation material
+     in a link or QR code. Opening the menu never issues a new invite.
+
+     **Back to vault** returns to the active vault. Without an active vault,
+     **Done** returns to the previous keyring page. Both exits clear the
+     sender's temporary invitation state, including the words. Neither
+     exit confirms a join. Show success only after verified admission.
    - **Share with someone** asks for another Google account. Select a
      writable account or enter an email address. Confirm the
      [scope of access](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
@@ -392,6 +458,17 @@ from managing an existing keyring.
 
 **Check access** on the keyrings hub opens the standalone passkey
 diagnostic. The diagnostic is also available in storage settings.
+
+### Generated phrases in the web app
+
+Display each Nook-generated invite code, device passphrase and recovery
+phrase as one hyphenated string. Allow wrapping without numbering the
+words or splitting them into separate controls. Keep accepting spaces
+where the entry form supports them. Keep **Copy** for invite codes only.
+Leave device and recovery phrase clipboard behavior unchanged.
+
+This display rule excludes custom secrets and BIP39 phrases. Preserve
+the existing authentication, protocol and storage formats.
 
 ### Join (add this device)
 
@@ -438,8 +515,9 @@ for this installation unlocks the explicit offline save in 05.
 
 ### New keyring
 
-The new-keyring flow opens above the workspace or locked screen because
-adopting the keyring ends the current session midway. After **Name** and
+On desktop the new-keyring flow opens above the workspace or locked
+screen. On phones it replaces the current page. Adopting the keyring
+ends the current session midway. After **Name** and
 **Key**, “*keyring* is ready” offers to name a first vault or choose Later. Key is one centred column like the
 Passkey step: a short title, one line that each keyring has its own
 passkey, the diagram Your passkey → *keyring* → Your vaults, and Create
@@ -546,9 +624,11 @@ to its passkey choices.
 
 ## Visual language
 
-- **Unlock** and primary setup buttons, including **Create my vault**
-  and **Set up cloud sync**, use 4px corners and bold labels (700 weight,
+- **Unlock** and primary setup buttons, including **Create my vault**,
+  use 4px corners and bold labels (700 weight,
   1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
+  For **Sync with my cloud**, use a 16px label at weight 650, a 23px cloud
+  and an 18px chevron. Both icons use a stroke width of 1.8.
   Use the theme’s neutral foreground for the fill and its background for
   text and icons. Keep every state flat, without shadows or edge stripes.
   Use distinct solid fills for hover and press. For `:focus-visible`,

@@ -621,12 +621,15 @@ mod tests {
             first.local_entry(&input)?,
             second.local_entry(&input)?,
         ])?;
-        let mut check = first.check(&legacy.app_key);
-        for named in [&second, &legacy] {
-            check.keyring_logs.extend(named.keyring_logs.clone());
-            check.vaults.extend(named.checked_vaults());
-        }
-        let report = check.report_with_local_keys(&input.local_access_keys(&store)?)?;
+        let inventory = || {
+            let mut check = first.check(&legacy.app_key);
+            for named in [&second, &legacy] {
+                check.keyring_logs.extend(named.keyring_logs.clone());
+                check.vaults.extend(named.checked_vaults());
+            }
+            check
+        };
+        let report = inventory().report_with_local_keys(&input.local_access_keys(&store)?)?;
         assert_eq!(report.keyrings.len(), 3);
         for keyring in report.keyrings {
             assert_eq!(keyring.outcome, KeyringCheckOutcome::Opens);
@@ -640,17 +643,26 @@ mod tests {
         // Losing the wrappers leaves only the legacy identity recoverable.
         let lost = input.local_access_keys(&LocalKeyStore::empty())?;
         assert!(lost.is_empty());
-        assert!(
-            first
-                .check(&legacy.app_key)
-                .report_with_local_keys(&lost)?
-                .opened_keyring()
-                .is_none()
-        );
-        assert_eq!(
-            legacy.check(&legacy.app_key).report()?.opened_keyring(),
-            Some(&legacy.keyring_id)
-        );
+        let reset = inventory().report_with_local_keys(&lost)?;
+        assert_eq!(reset.keyrings.len(), 3);
+        assert_eq!(reset.opened_keyring(), Some(&legacy.keyring_id));
+        for local in [&first, &second] {
+            let Some(row) = reset
+                .keyrings
+                .iter()
+                .find(|row| row.keyring_id == local.keyring_id)
+            else {
+                anyhow::bail!("the provider must still list both protected keyrings");
+            };
+            assert_eq!(row.outcome, KeyringCheckOutcome::DoesNotOpen);
+            assert_eq!(row.name, ProviderVaultName::Unknown);
+            assert_eq!(row.devices, ProviderKeyringDevices::Locked);
+            let [vault] = row.vaults.as_slice() else {
+                anyhow::bail!("one vault per keyring");
+            };
+            assert_eq!(vault.store_id, local.store_id);
+            assert_eq!(vault.outcome, VaultCheckOutcome::DoesNotOpen);
+        }
         Ok(())
     }
 

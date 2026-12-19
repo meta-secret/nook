@@ -92,6 +92,9 @@ describe('secret conflict choices', () => {
     const { view, resolve, publish, success, dispose } = mount(observed)
     try {
       const keep = view.getByRole('button', { name: 'Keep survivor' })
+      const notice = view.getByRole('status')
+      expect(notice.contains(keep)).toBe(true)
+      expect(view.queryByRole('dialog')).toBeFalsy()
       expect(resolve).not.toHaveBeenCalled()
       expect(observed.snapshot).not.toHaveBeenCalled()
       await fireEvent.click(keep)

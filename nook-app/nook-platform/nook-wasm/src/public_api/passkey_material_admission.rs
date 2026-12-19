@@ -6,6 +6,7 @@ use nook_companion_core::{
     PasskeySetupMaterialResponse, PasskeyUnlockAvailability, PasskeyUnlockMaterial,
     PasskeyUnlockMaterialResponse,
 };
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -149,8 +150,11 @@ pub fn decode_device_passphrase_setup_response(
     let words = response.into_words().ok_or_else(|| {
         NookError::invariant("Extension session rejected device passphrase setup.")
     })?;
-    nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?;
-    Ok(words.as_str().to_owned())
+    Ok(
+        nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?
+            .expose_secret()
+            .to_owned(),
+    )
 }
 
 #[cfg(test)]

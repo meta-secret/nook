@@ -3,7 +3,10 @@
   import { SetupDiagramTarget } from './setup-detail'
   import { Button } from '$lib/components/ui/button'
   import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
-  import type { Snippet } from 'svelte'
+  import { onDestroy, type Snippet } from 'svelte'
+  import type { NookPendingFirstDevice } from '$app-wasm'
+  import { DeviceProtectionActions, DeviceProtectionActionOutcome } from '$lib/vault/device-protection.svelte'
+  import FirstRunStorageStep from './FirstRunStorageStep.svelte'
   import WelcomeActionPanel from './WelcomeActionPanel.svelte'
   import DeviceProtectionGate from '../DeviceProtectionGate.svelte'
   import { DeviceProtectionGateFrame } from '../device-protection-gate-state'
@@ -18,6 +21,8 @@
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
   import {
+    WorkspaceHistoryMethod,
+    WorkspaceLocation,
     WorkspacePath,
     WorkspaceRoute,
     WorkspaceRouteLookupKind,
@@ -51,6 +56,14 @@
 
   /** Joining a keyring this person already has replaces the screen. */
   let joining = $state(false)
+  const publicJoin = $derived(
+    WorkspaceLocation.joinRequested && !returning && !vault.isAuthenticated &&
+      !vault.enrollmentFromUrlPending && !vault.localVaultPresent && !vault.localVaults.length &&
+      deviceKeySetupNeeded(vault.deviceProtectionStatus),
+  )
+  $effect(() => {
+    if (publicJoin && onUseEnrollmentCode) void focusAfterRender('join-route-heading')
+  })
 
   // The gate owns the inline alert while these controls are mounted.
   function showProtection(): () => void {
@@ -69,6 +82,15 @@
   }
 
   async function returnFromInvite(): Promise<void> {
+    if (publicJoin) {
+      const result = new WorkspaceLocation(WorkspaceRoute.Vault).navigate(WorkspaceHistoryMethod.Replace)
+      if (result.isErr()) {
+        vault.errorMsg = vault.t(result.error.translationKey)
+        return
+      }
+      await focusAfterRender('welcome-returning')
+      return
+    }
     joining = false
     await focusAfterRender('welcome-invite-route')
   }
@@ -87,8 +109,75 @@
   // Stay on welcome until a user-initiated ceremony succeeds. A dismissed
   // picker leaves no queued creation for a later unlock to complete.
   let protectionEpoch: number
-  function finishProtection(): void {
+  // A saved passkey can protect a new device. Keep its unpublished handle
+  // here until a storage action takes ownership, or navigation releases it.
+  let pending: NookPendingFirstDevice | false = false
+  let choosingStorage = $state(false)
+  let mounted = true
+  let abandoned = false
+  function current(): boolean {
+    return mounted && !abandoned && protectionEpoch === vault.sessionEpoch &&
+      !vault.enrollmentFromUrlPending && vault.firstRun === FirstRunStage.Off
+  }
+
+  function discard(): void {
+    const handle = pending
+    pending = false
+    choosingStorage = false
+    if (handle) handle.free()
+  }
+
+  function leavePage(): void {
+    abandoned = true
+    discard()
+  }
+
+  onDestroy(() => {
+    mounted = false
+    leavePage()
+  })
+  $effect(() => {
+    if (choosingStorage && (!current() || (pending && !deviceKeySetupNeeded(vault.deviceProtectionStatus)))) discard()
+  })
+
+  function backFromStorage(): void {
+    discard()
+    void focusAfterRender('device-protection-setup-btn')
+  }
+
+  function prepareExisting(): Promise<DeviceProtectionActionOutcome> {
+    abandoned = false
+    const request: Parameters<DeviceProtectionActions['prepareFirstDevice']>[0] = {
+      isCurrent: current,
+      onPrepared: (handle) => {
+        if (!current()) return handle.free()
+        pending = handle
+        choosingStorage = true
+      },
+    }
+    return new DeviceProtectionActions(vault).prepareFirstDevice(request)
+  }
+
+  async function commitProtection(): Promise<boolean> {
+    if (!pending || !current()) return false
+    const handle = pending
+    pending = false
+    const request: Parameters<DeviceProtectionActions['commitFirstDevice']>[0] = {
+      pending: handle,
+      isCurrent: current,
+    }
+    const outcome = await new DeviceProtectionActions(vault).commitFirstDevice(request)
+    if (outcome !== DeviceProtectionActionOutcome.Ready || !current()) {
+      if (mounted) backFromStorage()
+      return false
+    }
+    await finishProtection()
+    return protectionEpoch === vault.sessionEpoch && vault.firstRun === FirstRunStage.Storage
+  }
+
+  async function finishProtection(): Promise<void> {
     if (
+      pending ||
       vault.sessionEpoch !== protectionEpoch ||
       !vault.deviceProtectionReady ||
       vault.enrollmentFromUrlPending ||
@@ -96,7 +185,7 @@
     ) return
     enterSetup()
     vault.firstRun = FirstRunStage.Protect
-    void onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
+    await onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }
 
   async function resume(): Promise<void> {
@@ -111,6 +200,8 @@
     await onCreate(vault.t(I18N_KEYS.FirstRunNamePlaceholder))
   }
 </script>
+
+<svelte:window onpagehide={leavePage} />
 
 {#snippet openExistingVault(savedPasskey?: Snippet)}
   <WelcomeActionPanel
@@ -134,8 +225,11 @@
   </WelcomeActionPanel>
 {/snippet}
 
-{#if joining && onUseEnrollmentCode}
+{#if choosingStorage}
+  <FirstRunStorageStep {vault} {commitProtection} onBack={backFromStorage} />
+{:else if (publicJoin || joining) && onUseEnrollmentCode}
   <JoinThisDevice
+    {publicJoin}
     {vault}
     {isVerifying}
     {onUseEnrollmentCode}
@@ -163,6 +257,7 @@
             recoveryAppId={vault.deviceId}
             welcome
             {openExistingVault}
+            {prepareExisting}
             {returning}
             bind:choosingDevicePassphrase
             onBeforeProtectionAction={() => {

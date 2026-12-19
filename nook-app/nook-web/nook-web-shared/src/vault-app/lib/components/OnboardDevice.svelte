@@ -495,16 +495,18 @@
   class:guided-editor={Boolean(setupLabel)}
   data-testid="onboard-device-panel"
 >
-  <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
-    <h2
-      bind:this={heading}
-      tabindex="-1"
-      data-testid="onboard-settings-heading"
-      class="text-xl font-semibold tracking-tight text-foreground"
-    >
-      {inviteTitle}
-    </h2>
-  </header>
+  {#if !issued || !issued.driveAccount}
+    <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
+      <h2
+        bind:this={heading}
+        tabindex="-1"
+        data-testid="onboard-settings-heading"
+        class="text-xl font-semibold tracking-tight text-foreground"
+      >
+        {inviteTitle}
+      </h2>
+    </header>
+  {/if}
   {#each issued ? [issued] : [] as receipt (receipt)}
     <IssuedInvite
       {vault}

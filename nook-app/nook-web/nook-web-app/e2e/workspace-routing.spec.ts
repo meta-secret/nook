@@ -7,6 +7,7 @@ import {
 } from './helpers/setup-primary'
 import {
   checkDesktopSetup,
+  checkDiagramTitle,
   checkFlushDiagram,
   DeviceCaptionLines,
 } from './helpers/setup-diagram'
@@ -80,11 +81,14 @@ test.describe('persistent workspace routing', () => {
     await expect(startCloud.locator('svg:visible')).toHaveCount(2)
     await expect(open.locator('svg:visible')).toHaveCount(2)
     await expect(open).toHaveAccessibleDescription(
-      labels.storage_local_description,
+      labels.storage_local_description + ' ' + labels.storage_warning,
+    )
+    await expect(open.getByTestId('setup-local-warning')).toHaveText(
+      labels.storage_warning,
     )
     await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      labels.storage_cloud_description,
+      labels.storage_recommended + ' ' + labels.storage_cloud_description,
     )
     await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)
@@ -271,7 +275,11 @@ test.describe('persistent workspace routing', () => {
     await unlock.blur()
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
-      if (width < 640) await expect(lockedMenu).toHaveCount(0)
+      if (width < 640) {
+        await expect(lockedMenu).toHaveCount(0)
+        await expect(page.getByTestId('header-mobile-tools-btn')).toBeVisible()
+      }
+      await checkDiagramTitle(diagram)
       await expect(diagram).toBeInViewport()
       await expect(unlock).toBeInViewport({ ratio: 1 })
       await checkSetupPrimary(unlock)
@@ -282,11 +290,16 @@ test.describe('persistent workspace routing', () => {
         throw new Error('Missing setup unlock controls')
       expect(art.width).toBeCloseTo(action.width, 0)
       expect(art.y + art.height).toBeLessThan(action.y)
-      // The diagram runs from the title's left edge to the action's right
-      // edge. At 320px "My other devices" wraps between its words.
+      // The title has symmetric desktop gutters for the menu. The diagram
+      // still spans the whole action column at every viewport width.
+      expect(title.x + title.width / 2).toBeCloseTo(
+        action.x + action.width / 2,
+        0,
+      )
+      expect(title.y + title.height).toBeLessThanOrEqual(art.y)
       await checkFlushDiagram(
         diagram,
-        { left: title.x, right: action.x + action.width },
+        { left: action.x, right: action.x + action.width },
         width < 390 ? DeviceCaptionLines.Wrapping : DeviceCaptionLines.One,
       )
       if (width < 640) {
@@ -539,8 +552,12 @@ test.describe('persistent workspace routing', () => {
       await expect(switcherButton).toBeInViewport()
       await expect(page.getByTestId('mobile-lock-btn')).toBeInViewport()
       await switcherButton.click()
-      const keyrings = page.getByTestId('mobile-keyring-list')
-      await expect(keyrings).toBeVisible()
+      const keyrings = page.getByTestId('mobile-keyrings-sheet')
+      await expect(
+        keyrings.getByTestId('mobile-switcher-new-vault'),
+      ).toBeVisible()
+      await keyrings.getByTestId('mobile-separate-keys').click()
+      await expect(keyrings.getByTestId('mobile-keyring-list')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(keyrings).toBeHidden()
       await expect(switcherButton).toBeFocused()

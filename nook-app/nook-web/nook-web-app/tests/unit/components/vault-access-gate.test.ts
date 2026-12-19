@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import { DiagramLocation } from '../../fixtures/diagram-location'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
@@ -78,6 +79,7 @@ describe('vault access gate', () => {
       const view = gate(vault, true)
       function expectCurrent(target: DiagramLocation) {
         const diagram = view.getByTestId('setup-diagram')
+        expectDiagramTitle(diagram, locale.first_run.title)
         const current = diagram.querySelectorAll(
           '.location[aria-current="step"]',
         )
@@ -148,6 +150,10 @@ describe('vault access gate', () => {
       vault.firstRun = FirstRunStage.Protect
       const view = gate(vault, true, true)
 
+      expectDiagramTitle(
+        view.getByTestId('setup-diagram'),
+        locale.first_run.title,
+      )
       const progress = within(
         view.getByRole('list', { name: locale.first_run.guide.progress }),
       )

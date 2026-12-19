@@ -39,6 +39,7 @@ Every place that offers "Add a device" opens this.
     keyringId,
     vaultName,
     onBack,
+    onOpenVault,
     backLabel,
     onOpenSync,
     onBackToCloud,
@@ -57,6 +58,7 @@ Every place that offers "Add a device" opens this.
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
+    onOpenVault?: () => void
     backLabel?: string
     /** Add a sync provider so the keyring has a cloud copy. */
     onOpenSync: () => void
@@ -73,6 +75,7 @@ Every place that offers "Add a device" opens this.
   } = $props()
 
   let preparing = $state(false)
+  const privateDrive = $derived(Boolean(vault.issuedEnrollment && vault.issuedEnrollment.driveAccount))
   let surface: HTMLElement
   const guideLabel = $derived(keyringId ? keyringName : vaultName)
   const header = WelcomeHeader.current()
@@ -218,17 +221,29 @@ Every place that offers "Add a device" opens this.
 {/snippet}
 
 {#snippet done()}
-  <Button
-    type="button"
-    variant={guidedMount ? 'ghost' : 'default'}
-    class={guidedMount
-      ? 'device-setup-primary min-h-11 px-6'
-      : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
-    data-testid="add-device-done"
-    onclick={() => leave(onBack)}
-  >
-    {vault.t(I18N_KEYS.AddDeviceDone)}
-  </Button>
+  {#if privateDrive}
+    <Button
+      type="button"
+      variant="outline"
+      class="h-auto min-h-12 w-full whitespace-normal"
+      data-testid="add-device-done"
+      onclick={() => onOpenVault ? leave(onOpenVault) : leave(onBack)}
+    >
+      {vault.t(onOpenVault ? I18N_KEYS.WorkspaceBackToVault : I18N_KEYS.AddDeviceDone)}
+    </Button>
+  {:else}
+    <Button
+      type="button"
+      variant={guidedMount ? 'ghost' : 'default'}
+      class={guidedMount
+        ? 'device-setup-primary min-h-11 px-6'
+        : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
+      data-testid="add-device-done"
+      onclick={() => leave(onBack)}
+    >
+      {vault.t(I18N_KEYS.AddDeviceDone)}
+    </Button>
+  {/if}
 {/snippet}
 
 {#snippet legacyHeader()}

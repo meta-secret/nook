@@ -70,12 +70,20 @@ test('sets up the extension device first and sends its public keys to Simple Vau
   const userDataDir = testInfo.outputPath('chromium-profile')
   const context = await launchExtensionContext(userDataDir)
 
+  // Only the pairing tab is synthetic. The side panel must open the real
+  // application so its engine can initialize and canonicalize the vault URL.
+  const connectUrl = new URL(
+    simple_vault_url(simpleVaultBaseUrl, 'extension-connect'),
+  )
   await context.route('**/*', (route) => {
     const url = route.request().url()
     if (route.request().resourceType() !== 'document') {
       return route.continue()
     }
-    if (belongs_to_simple_vault(simpleVaultBaseUrl, url)) {
+    if (
+      belongs_to_simple_vault(simpleVaultBaseUrl, url) &&
+      new URL(url).pathname === connectUrl.pathname
+    ) {
       return route.fulfill({
         contentType: 'text/html',
         body: '<!doctype html><html><body><h1>Simple Vault</h1></body></html>',
@@ -151,12 +159,9 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     expect(pairingReply).toEqual({ ok: true, tabId: expect.any(Number) })
     const simplePage = await openedConnectPage
     await expect(simplePage).toHaveURL((url) => {
-      const expected = new URL(
-        simple_vault_url(simpleVaultBaseUrl, 'extension-connect'),
-      )
       return (
-        url.origin === expected.origin &&
-        url.pathname === expected.pathname &&
+        url.origin === connectUrl.origin &&
+        url.pathname === connectUrl.pathname &&
         url.searchParams.get('extension_id') === extensionId &&
         url.searchParams.get('device_id') === 'device-popup-e2e' &&
         url.searchParams.get('device_public_key') === 'age1popup' &&

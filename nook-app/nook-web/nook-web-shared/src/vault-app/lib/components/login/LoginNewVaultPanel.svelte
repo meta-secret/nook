@@ -4,6 +4,7 @@ keyring card. Keyrings, not vaults, come from a sync provider: that is the
 keyrings page's own Recover keyring.
 -->
 <script lang="ts">
+  import SetupDockBack from './SetupDockBack.svelte'
   import { Button } from '$lib/components/ui/button'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { X } from '@lucide/svelte'
@@ -16,12 +17,14 @@ keyrings page's own Recover keyring.
     isInitializing,
     onCreateVault,
     onClose,
+    returningPage = false,
   }: {
     vault: VaultState
     isVerifying: boolean
     isInitializing: boolean
     onCreateVault: (label: string) => void | Promise<void>
     onClose: () => void
+    returningPage?: boolean
   } = $props()
 </script>
 
@@ -30,6 +33,14 @@ keyrings page's own Recover keyring.
   aria-labelledby="login-new-vault-title"
   data-testid="login-new-vault-panel"
 >
+  {#if returningPage}
+    <SetupDockBack
+      label={vault.t(I18N_KEYS.CommonBack)}
+      testId="login-new-vault-close"
+      disabled={isInitializing || isVerifying}
+      onBack={onClose}
+    />
+  {/if}
   <header class="flex items-start justify-between gap-4">
     <div class="grid gap-1">
       <h2
@@ -42,15 +53,17 @@ keyrings page's own Recover keyring.
         {vault.t(I18N_KEYS.LoginNewVaultDescriptionCreate)}
       </p>
     </div>
-    <Button
-      variant="icon-action"
-      aria-label={vault.t(I18N_KEYS.LoginNewVaultClose)}
-      title={vault.t(I18N_KEYS.LoginNewVaultClose)}
-      data-testid="login-new-vault-close"
-      onclick={onClose}
-    >
-      <X class="size-4" />
-    </Button>
+    {#if !returningPage}
+      <Button
+        variant="icon-action"
+        aria-label={vault.t(I18N_KEYS.LoginNewVaultClose)}
+        title={vault.t(I18N_KEYS.LoginNewVaultClose)}
+        data-testid="login-new-vault-close"
+        onclick={onClose}
+      >
+        <X class="size-4" />
+      </Button>
+    {/if}
   </header>
 
   <div data-testid="login-vault-create-workflow">

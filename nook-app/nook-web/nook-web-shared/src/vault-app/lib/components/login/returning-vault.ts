@@ -29,9 +29,9 @@ export class ReturningVaultDestination implements UnlockDestination {
 }
 
 export class ReturningVault {
-  private readonly viewport = new MobileViewport();
+  readonly viewport = new MobileViewport();
 
-  constructor(private readonly vault: VaultState) {}
+  constructor(readonly vault: VaultState) {}
 
   /** Only the active join or an explicit cloud target owns the page.
    * Other keyrings and grants remain reachable through Manage all. */
@@ -42,19 +42,35 @@ export class ReturningVault {
       !vault.localVaults.some((row) => row.storeId === vault.vaultPanelStoreId)
     )
       return false;
-    const directory = vault.keyringDirectory;
-    if (directory.kind !== KeyringDirectoryLoadKind.Ready) return true;
-    const active = directory.view.keyrings.find(
-      (entry) =>
-        entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser,
-    );
+    const active = this.current;
     return (
       !active?.pendingJoin &&
       active?.setupState !== NookKeyringSetupState.Provisional
     );
   }
 
+  get current() {
+    const directory = this.vault.keyringDirectory;
+    if (directory.kind !== KeyringDirectoryLoadKind.Ready) return;
+    return directory.view.keyrings.find(
+      (entry) =>
+        entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser,
+    );
+  }
+
+  get provisionalKeyring(): string {
+    const current = this.current;
+    return current?.setupState === NookKeyringSetupState.Provisional &&
+      !current.pendingJoin
+      ? current.keyringId
+      : "";
+  }
+
   get home(): boolean {
+    return this.homeRoute && this.localTarget;
+  }
+
+  get homeRoute(): boolean {
     const vault = this.vault;
     if (
       !this.viewport.compact ||
@@ -67,7 +83,6 @@ export class ReturningVault {
       return false;
     const current = new WorkspacePath(window.location.pathname).route;
     return (
-      this.localTarget &&
       current.kind === WorkspaceRouteLookupKind.Workspace &&
       (current.route === WorkspaceRoute.Vault ||
         current.route === WorkspaceRoute.Keyrings)

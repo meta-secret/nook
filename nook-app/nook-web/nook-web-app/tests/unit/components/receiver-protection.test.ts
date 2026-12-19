@@ -160,6 +160,24 @@ test('cancelled protection holds no invitation phrase or authorization to replay
   expect(use).not.toHaveBeenCalled()
 })
 
+test('only the committed join can hand off without invalidating its cleanup', () => {
+  const { vault, view } = receiving()
+  const revision = vault.enrollmentJoinRevision
+  vault.enrollmentHandoffRevision = revision
+  view.unmount()
+  expect(vault.enrollmentJoinRevision).toBe(revision)
+  expect(vault.enrollmentHandoffRevision).toBe(false)
+})
+
+test('a stale handoff cannot keep a later abandoned invitation alive', () => {
+  const { vault, view } = receiving()
+  vault.enrollmentHandoffRevision = vault.enrollmentJoinRevision
+  vault.enrollmentJoinRevision++
+  const next = vault.enrollmentJoinRevision
+  view.unmount()
+  expect(vault.enrollmentJoinRevision).toBeGreaterThan(next)
+})
+
 test('Back releases an unsubmitted phrase without decrypting the invitation', async () => {
   const { vault, view, decrypt, use } = receiving()
   vault.deviceProtectionStatus = DeviceProtectionStatus.Unlocked

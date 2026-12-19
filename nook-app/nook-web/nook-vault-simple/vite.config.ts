@@ -103,6 +103,7 @@ const simpleSpaOptions: VaultSpaOptions = {
     ...VAULT_WORKSPACE_SPA_PATHS,
     "/app-logs",
     "/extension-connect",
+    "/join",
     "/logs",
     "/privacy",
     "/terms",
@@ -114,6 +115,7 @@ const simpleSpaOptions: VaultSpaOptions = {
     ),
     "app-logs",
     "extension-connect",
+    "join",
     "logs",
   ],
 };

@@ -1,3 +1,4 @@
+import type { DriveInviteStub } from './drive-invite-stub'
 import {
   driveEventChecksum,
   driveEventPage,
@@ -40,7 +41,7 @@ const NAMESPACE_FOLDER_NAME = /^(idn_[A-Za-z0-9_-]+|store_[A-Za-z0-9_-]+|log)$/
 const NAMESPACE_LOOKUP_PATTERN =
   /^name = '((?:[^'\\]|\\.)*)' and mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
 /** Listing every child folder of one parent. */
-const NAMESPACE_CHILDREN_PATTERN =
+export const NAMESPACE_CHILDREN_PATTERN =
   /^mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
 
 function unescapeDriveQueryValue(value: string): string {
@@ -245,6 +246,7 @@ export function createLocalE2eGoogleDriveVaultStub(
         /** The Google account this page is signed in as. */
         accountEmail?: string
         sharedPermissionStatus?: number
+        privateInvites?: DriveInviteStub
       },
     ) {
       if (typeof opts?.vaultYaml === 'string') {
@@ -318,6 +320,7 @@ export function createLocalE2eGoogleDriveVaultStub(
           accountEmail,
           permissionStatus,
         }
+        if (await opts?.privateInvites?.handle(folderRequest)) return
         if (await vaultFolders.handle(folderRequest)) return
 
         // Event-log namespace folders below a vault folder.

@@ -6,6 +6,7 @@ import { expect, test } from './fixtures'
 import { checkSetupPrimary } from './helpers/setup-primary'
 import {
   checkCurrentLocation,
+  checkDiagramTitle,
   checkStaticDevices,
 } from './helpers/setup-diagram'
 import { ExtensionConnectStepKind } from '../../nook-web-shared/src/extension/extension-connect-progress'
@@ -85,7 +86,11 @@ test.describe('vault connect flow', () => {
     const storage = guide.getByTestId('first-run-storage-step')
     const diagram = guide.getByTestId('setup-diagram')
     await expect(diagram).toBeVisible()
-    const stage = guide.getByRole('heading', { level: 1 })
+    const stage = guide.getByRole('heading', {
+      level: 2,
+      name: enLocale.first_run.guide.local_access,
+      exact: true,
+    })
     await expect(stage).toHaveText(enLocale.first_run.guide.local_access)
     const back = guide.getByTestId('setup-local-back')
     const progress = guide.getByTestId('local-setup-progress')
@@ -93,6 +98,7 @@ test.describe('vault connect flow', () => {
     await expect(progress.locator('[aria-current="step"]')).toContainText(
       enLocale.first_run.guide.choose_storage,
     )
+    await checkDiagramTitle(diagram)
     for (const context of [stage, progress]) {
       await expect(context).toHaveCSS('width', '1px')
       await expect(context).toHaveCSS('height', '1px')
@@ -108,10 +114,14 @@ test.describe('vault connect flow', () => {
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
     await expect(cloud).toHaveAccessibleDescription(
-      enLocale.first_run.storage_cloud_description,
+      enLocale.first_run.storage_recommended +
+        ' ' +
+        enLocale.first_run.storage_cloud_description,
     )
     await expect(local).toHaveAccessibleDescription(
-      enLocale.first_run.storage_local_description,
+      enLocale.first_run.storage_local_description +
+        ' ' +
+        enLocale.first_run.storage_warning,
     )
     await expect(cloud).toBeInViewport({ ratio: 1 })
     await expect(local).toBeInViewport({ ratio: 1 })
@@ -119,13 +129,34 @@ test.describe('vault connect flow', () => {
     await expect(storage.getByRole('table')).toHaveCount(0)
     await expect(cloud.locator('svg:visible')).toHaveCount(2)
     await expect(local.locator('svg:visible')).toHaveCount(2)
+    await expect(cloud.locator('svg.lucide-chevron-right')).toBeVisible()
+    await expect(local.locator('svg.lucide-chevron-right')).toHaveCount(0)
+    const warning = local.getByTestId('setup-local-warning')
+    await expect(warning).toHaveText(enLocale.first_run.storage_warning)
+    await expect(warning.locator('svg[aria-hidden="true"]')).toBeVisible()
+    await expect(warning).toBeInViewport({ ratio: 1 })
+    for (const edge of ['top', 'right', 'bottom', 'left']) {
+      await expect(local).toHaveCSS(`border-${edge}-style`, 'dotted')
+      await expect(local).toHaveCSS(`border-${edge}-width`, '2px')
+    }
+    await expect(cloud).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(cloud).toHaveAccessibleName(
       enLocale.first_run.guide.sync_with_cloud,
     )
     await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
-    await expect(
-      storage.getByText(enLocale.first_run.or, { exact: true }),
-    ).toHaveCount(0)
+    const divider = storage.getByTestId('setup-storage-or')
+    await expect(divider).toHaveText(enLocale.first_run.or)
+    const separator = await setupBounds(divider)
+    const rules = await divider.evaluate((node) =>
+      ['::before', '::after'].map((pseudo) => {
+        const style = getComputedStyle(node, pseudo)
+        return { width: parseFloat(style.width), height: style.height }
+      }),
+    )
+    for (const rule of rules) {
+      expect(rule.width).toBeGreaterThan(0)
+      expect(rule.height).toBe('1px')
+    }
     const [architecture, navigation, title, explanation, first, last, section] =
       await Promise.all([
         setupBounds(diagram),
@@ -148,7 +179,11 @@ test.describe('vault connect flow', () => {
     expect(first.width).toBeCloseTo(section.width, 0)
     expect(first.height).toBeGreaterThanOrEqual(44)
     expect(last.height).toBeGreaterThanOrEqual(44)
-    expect(last.top - first.bottom).toBeCloseTo(12, 0)
+    expect(last.top - first.bottom).toBeCloseTo(48, 0)
+    expect(separator.width).toBeCloseTo(first.width * 0.6, 0)
+    expect(separator.left).toBeCloseTo(first.left + first.width * 0.2, 0)
+    expect(separator.top).toBeCloseTo(first.bottom, 0)
+    expect(separator.bottom).toBeCloseTo(last.top, 0)
     expect(first.width).toBeCloseTo(last.width, 0)
     await expect(guide.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)
@@ -201,9 +236,28 @@ test.describe('vault connect flow', () => {
     const labels = enLocale.first_run.guide
     const cloud = guide.getByTestId('setup-start-cloud')
     await cloud.focus()
-    for (const width of [390, 1280]) {
+    const badge = cloud.getByTestId('setup-cloud-recommended')
+    await expect(badge).toHaveText(enLocale.first_run.storage_recommended)
+    for (const width of [320, 390, 440, 640, 700, 767, 1280]) {
       await page.setViewportSize({ width, height: 844 })
+      await checkDiagramTitle(diagram)
       await expect(cloud).toBeFocused()
+      const [button, icon, recommendation, chevron] = await Promise.all([
+        setupBounds(cloud),
+        setupBounds(cloud.locator('svg.lucide-cloud')),
+        setupBounds(badge),
+        setupBounds(cloud.locator('svg.lucide-chevron-right')),
+      ])
+      expect(icon.left).toBeGreaterThan(button.left)
+      expect(icon.width).toBeCloseTo(23, 0)
+      expect(icon.left + icon.width).toBeLessThan(recommendation.left)
+      expect(recommendation.left + recommendation.width).toBeLessThan(
+        chevron.left,
+      )
+      expect(chevron.width).toBeCloseTo(18, 0)
+      expect(chevron.left + chevron.width).toBeLessThan(
+        button.left + button.width,
+      )
       await expect(diagram.getByRole('switch')).toHaveCount(0)
       await expect(diagram.getByRole('button')).toHaveCount(0)
       await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
@@ -211,7 +265,12 @@ test.describe('vault connect flow', () => {
     const progress = guide.getByTestId('local-setup-progress')
     await expect(progress).toContainText(labels.choose_storage)
     await expect(progress).toHaveCSS('width', '1px')
-    const stage = guide.getByRole('heading', { level: 1 })
+    const stage = guide.getByRole('heading', {
+      level: 2,
+      name: enLocale.first_run.guide.local_access,
+      exact: true,
+    })
+    await expect(stage).toBeAttached()
     await expect(stage).toHaveCSS('width', '1px')
     await checkSetupBack(
       guide.getByTestId('setup-local-back'),
@@ -263,12 +322,15 @@ test.describe('vault connect flow', () => {
     await expect(current).toBeAttached()
     const step = await current.innerText()
     await checkStaticDevices(diagram, enLocale.first_run.guide)
+    await checkDiagramTitle(diagram)
     await checkCurrentLocation(diagram, DiagramLocation.Others)
     await expect(diagram.getByRole('switch')).toHaveCount(0)
     await page.setViewportSize({ width: 1280, height: 800 })
+    await checkDiagramTitle(diagram)
     await expect(figure.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await page.setViewportSize({ width: 320, height: 640 })
     await expect(current).toHaveText(step, { useInnerText: true })
+    await checkDiagramTitle(diagram)
     await checkCurrentLocation(diagram, DiagramLocation.Others)
     await joinBack.press('Enter')
     await expect(invite).toBeFocused()
@@ -282,6 +344,7 @@ test.describe('vault connect flow', () => {
     await expect(recoveryBack).toBeFocused()
     await expect(page.getByTestId('login-provider-setup')).toBeVisible()
     await expectCompactSetup(page)
+    await checkDiagramTitle(page.getByTestId('setup-diagram'))
     await checkCurrentLocation(
       page.getByTestId('setup-diagram'),
       DiagramLocation.Cloud,
@@ -295,6 +358,7 @@ test.describe('vault connect flow', () => {
     await backup.click()
     await page.getByTestId('provider-option-github').click()
     await expect(page.getByTestId('github-setup-connection-step')).toBeVisible()
+    await checkDiagramTitle(page.getByTestId('setup-diagram'))
     await checkCurrentLocation(
       page.getByTestId('setup-diagram'),
       DiagramLocation.Cloud,
@@ -383,6 +447,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('device-protection-setup-btn')).toBeEnabled()
     await expect(page.getByTestId('login-paths')).toHaveCount(0)
     const welcomeDiagram = page.getByTestId('welcome-diagram')
+    await checkDiagramTitle(welcomeDiagram)
     await checkCurrentLocation(welcomeDiagram, DiagramLocation.Device)
     const previous = page.getByTestId('welcome-returning')
     await expect(previous).toBeVisible()
@@ -425,6 +490,7 @@ test.describe('vault connect flow', () => {
     await expect(page.getByTestId('welcome-existing-routes')).toBeVisible()
     await page.getByTestId('welcome-existing-routes-back').press('Enter')
     await expect(returning).toBeHidden()
+    await checkDiagramTitle(welcomeDiagram)
     await checkCurrentLocation(welcomeDiagram, DiagramLocation.Device)
     await expect(previous).toBeFocused()
     await expect(page.getByTestId('device-protection-setup-btn')).toBeVisible()

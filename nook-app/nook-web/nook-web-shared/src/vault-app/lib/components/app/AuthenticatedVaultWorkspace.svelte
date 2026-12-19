@@ -1,21 +1,15 @@
-<!--
-Unified keyring and vault workspace. Keyrings are the hub. A vault page
-holds only the vault: its items and imports, with a chip that opens the
-keyring. Keyring management (keys, vaults, devices, sync, settings)
-adds its rail. Every page is one framed sheet: a page
-band, the scrolling page and the status line.
--->
+<!-- Desktop uses the keyring hub and vault pages. On phones the same
+     workspace routes open in a vault-first shell with one active task. -->
 <script lang="ts">
   import MobileShellChrome from '../mobile-shell/MobileShellChrome.svelte'
   import MobileSync from '../mobile-shell/MobileSync.svelte'
   import MobileKeys from '../mobile-shell/MobileKeys.svelte'
   import MobileMore from '../mobile-shell/MobileMore.svelte'
   import {
-    MobileShell, MobileViewport, MobilePage, MobileTab, MobileLocalPage, tabSection,
+    MobileShell, MobileSheet, MobileViewport, MobilePage, MobileTab, MobileLocalPage, tabSection,
     type MobileRouteState, type MobileLocalPageChange, type MobilePageFocus,
   } from '../mobile-shell/mobile-shell.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
-  import type { Snippet } from 'svelte'
   import {
     ProviderAddReturns,
     ProviderAddStep,
@@ -29,7 +23,7 @@ band, the scrolling page and the status line.
   }
 
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
-  import { onDestroy, tick, untrack, type ComponentProps } from 'svelte'
+  import { onDestroy, tick, untrack, type Snippet, type ComponentProps } from 'svelte'
   import ExtensionConnectConsent from '$lib/components/ExtensionConnectConsent.svelte'
   import type { ExtensionConsentCloseOutcome } from '$lib/components/extension-connect-consent-outcome'
   import {
@@ -482,6 +476,7 @@ band, the scrolling page and the status line.
   }
 
   const shell = new MobileShell()
+  const choosing = $derived(phone && shell.sheet !== MobileSheet.Closed)
   const place = $derived.by(() => {
     const route: MobileRouteState = { section, addingSecret: secretsAddOpen, addingProvider }
     return shell.place(route)
@@ -573,6 +568,7 @@ band, the scrolling page and the status line.
 
 {#snippet vaultAdmin(adminSection: WorkspaceSection = section, vaultBack?: Snippet)}
   <VaultAdmin
+    {phone}
     {...vaultBack ? { vaultBack } : {}}
     {vault}
     section={adminSection}
@@ -762,7 +758,7 @@ band, the scrolling page and the status line.
 
 {#if phone}
   <MobileShellChrome
-    {vault} {shell} {place} {keyringName}
+    {vault} {shell} {place} {keyringName} vaultName={vaultLabel}
     health={keyringHealth}
     pageTitle={pushedTitle}
     backLabel={vault.t(I18N_KEYS.CommonBack)}
@@ -809,10 +805,11 @@ band, the scrolling page and the status line.
     {#if !cloudDockOpen}{@render quietStatus()}{/if}
   </div>
 {:else if phone && place.tab !== MobileTab.Secrets}
-  <div class="nk-phone-surface flex min-w-0 flex-col" data-testid="mobile-shell-body" data-tab={place.tab} data-page={place.page}>
+  <div inert={choosing} hidden={choosing} class="nk-phone-surface flex min-w-0 flex-col" data-testid="mobile-shell-body" data-tab={place.tab} data-page={place.page}>
     {#if place.page === MobilePage.AddDevice}
       <AddDeviceFlow {vault} {keyringName}
         {...simpleVault ? { vaultName: vaultLabel } : {}}
+        {...activeStoreId ? { onOpenVault: () => openTab(MobileTab.Secrets) } : {}}
         backLabel={vault.t(I18N_KEYS.CommonBack)} onBack={phoneBack}
         onOpenSync={addSyncProvider} onManageAccounts={() => openTab(MobileTab.Sync)} />
     {:else if place.tab === MobileTab.Sync}
@@ -878,6 +875,7 @@ band, the scrolling page and the status line.
     {vault}
     {keyringName}
     {...simpleVault ? { vaultName: vaultLabel } : {}}
+    {...activeStoreId ? { onOpenVault: () => openSection(WorkspaceSection.Vault) } : {}}
     {backLabel}
     onBack={() => openSection(backDestination.section)}
     onOpenSync={addSyncProvider}
@@ -885,6 +883,7 @@ band, the scrolling page and the status line.
   />
 {:else}
   <div
+    inert={choosing} hidden={choosing}
     class:authenticated-shell-import={section === WorkspaceSection.Import}
     class:authenticated-shell-editor={secretsAddOpen}
     class="authenticated-shell nk-shell [touch-action:pan-y_pinch-zoom] {phone ? 'nk-phone-surface' : '-mx-4 -mt-4 w-auto min-w-0 max-w-none sm:mt-0 sm:w-full'} {section === WorkspaceSection.Import ? 'sm:mx-auto sm:max-w-[45rem]' : 'sm:mx-0 sm:max-w-full'}"

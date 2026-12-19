@@ -1,3 +1,5 @@
+import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
+import { enterPassphrase } from './helpers/device-passphrase'
 import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
 import {
@@ -89,6 +91,8 @@ async function listKeyringOnNewDevice(
 
 // Every test keeps its objects under its own key prefix in the shared local
 // bucket, so the tests run in parallel and never see each other's keyrings.
+// Never include generated passphrases in recorded browser artifacts.
+protectPassphraseArtifacts(test)
 test.describe('keyring recovery passphrase', () => {
   test('with every device lost, the words bring the keyring and all its vaults back', async ({
     page,
@@ -119,22 +123,33 @@ test.describe('keyring recovery passphrase', () => {
 
       // Words of the list that are not this passphrase's are refused, and
       // nothing joins.
-      const typed = words.split(' ')
+      const typed = words.split('-')
       const wrong = [...typed.slice(1), ...typed.slice(0, 1)].join(' ')
-      await device.getByTestId('first-run-recover-words').fill(wrong)
+      await enterPassphrase(
+        device.getByTestId('first-run-recover-words'),
+        wrong,
+      )
       await device.getByTestId('first-run-recover-submit').click()
-      await expect(
-        device.getByTestId('first-run-recover-words-message'),
-      ).not.toBeEmpty({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-      await expect(step).toBeVisible()
+      const message = device.getByTestId('first-run-recover-words-message')
+      await expect
+        .poll(async () => Boolean((await message.innerText()).trim()), {
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        })
+        .toBe(true)
+      await expect.poll(() => step.isVisible()).toBe(true)
 
       // The words written down join this device. Both Simple vaults open,
       // the one added after the passphrase too, each with its secret.
-      await device.getByTestId('first-run-recover-words').fill(words)
+      await enterPassphrase(
+        device.getByTestId('first-run-recover-words'),
+        typed.join(' '),
+      )
       await device.getByTestId('first-run-recover-submit').click()
-      await expect(step).toHaveCount(0, {
-        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-      })
+      await expect
+        .poll(() => step.count(), {
+          timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+        })
+        .toBe(0)
       await openGrantedBackup(device, first.storeId)
       expect(await readSecretOfVault(device, first)).toBe(first.value)
       expect(await readSecretOfVault(device, later)).toBe(later.value)

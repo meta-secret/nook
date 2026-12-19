@@ -1,8 +1,18 @@
+import {
+  IDBDatabase,
+  IDBFactory,
+  IDBKeyRange,
+  IDBOpenDBRequest,
+  IDBRequest,
+  IDBTransaction,
+} from 'fake-indexeddb'
 import './session-message-dispatch-test-support'
 import { ExtensionDevicePassphrase } from '../src/offscreen/extension-device-passphrase'
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 import {
   configure_vault_application,
+  NookDevicePassphraseEntry,
+  NookDevicePassphraseSetup,
   DeviceMode,
   NookVaultManager,
   VaultApplication,
@@ -185,6 +195,70 @@ test('generated recorder rejects an unprotected manager with a JavaScript error'
     ).rejects.toBeInstanceOf(Error)
   } finally {
     manager.free()
+  }
+})
+
+test('offscreen words stay spaced while the popup displays a hyphenated passphrase', async () => {
+  // The WASM module retains connections by database name across manager
+  // instances. Give this first-install test its own module and database.
+  const runtime =
+    await import('../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js?passphrase-setup')
+  expect(runtime.NookVaultManager).not.toBe(NookVaultManager)
+  const browser = {
+    IDBDatabase,
+    IDBFactory,
+    IDBKeyRange,
+    IDBOpenDBRequest,
+    IDBRequest,
+    IDBTransaction,
+    indexedDB: new IDBFactory(),
+  }
+  const previous = Object.keys(browser).map((name) => ({
+    name,
+    descriptor: Object.getOwnPropertyDescriptor(globalThis, name),
+  }))
+  try {
+    for (const [name, value] of Object.entries(browser)) {
+      const property: PropertyDescriptor = { configurable: true, value }
+      Object.defineProperty(globalThis, name, property)
+    }
+    const initializer: Parameters<typeof runtime.default>[0] = {
+      module_or_path: await Bun.file(
+        new URL(
+          '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm_bg.wasm',
+          import.meta.url,
+        ),
+      ).arrayBuffer(),
+    }
+    await runtime.default(initializer)
+    runtime.configure_vault_application(VaultApplication.Extension)
+    const manager = new runtime.NookVaultManager()
+    const pending = new ExtensionDevicePassphrase<NookDevicePassphraseSetup>()
+    try {
+      const words = await pending.begin(manager)
+      expect(/^[a-z]+(?: [a-z]+){4}$/.test(words)).toBe(true)
+      const response = { ok: true, words }
+      const display = runtime.decode_device_passphrase_setup_response(response)
+      expect(display === words.replaceAll(' ', '-')).toBe(true)
+      const setup = pending.take()
+      try {
+        for (const entry of [words, display]) {
+          expect(setup.check_entry(entry)).toBe(
+            NookDevicePassphraseEntry.Matches,
+          )
+        }
+      } finally {
+        setup.free()
+      }
+    } finally {
+      pending.cancel()
+      manager.free()
+    }
+  } finally {
+    for (const { name, descriptor } of previous) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else Reflect.deleteProperty(globalThis, name)
+    }
   }
 })
 

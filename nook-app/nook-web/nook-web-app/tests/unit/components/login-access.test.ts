@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import { fireEvent, render } from '@testing-library/svelte'
 import type { ComponentProps } from 'svelte'
 import { expect, test, vi } from 'vitest'
@@ -94,11 +95,13 @@ test('guided restore goes back through provider selection to the returning user 
   const login = new LoginFixture(LoginEntry.Returning)
   const { view, vault, props } = login
   await fireEvent.click(view.getByTestId('login-connect-storage-btn'))
+  expectDiagramTitle(view.getByTestId('setup-diagram'), en.first_run.title)
   await fireEvent.click(view.getByTestId('provider-option-oauth-file'))
   expect(props.onBeginSetup).toHaveBeenCalledWith(
     ProviderSetupKinds.GOOGLE_DRIVE,
   )
   await login.openDrive()
+  expectDiagramTitle(view.getByTestId('setup-diagram'), en.first_run.title)
   expect(view.queryByTestId('login-provider-setup')).toBeFalsy()
   await fireEvent.click(view.getByTestId('cancel-provider-setup'))
   expect(props.onCancelSetup).toHaveBeenCalledOnce()

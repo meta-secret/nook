@@ -1,3 +1,5 @@
+import { keepTwoVaults, localStoreIds } from './helpers/remote-vaults'
+import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
 import { expect, test, type Page } from './fixtures'
 import {
   addRecoveryPassphrase,
@@ -12,6 +14,9 @@ import {
   installPasskeyMock,
   keepSecretOnS3,
   openLoginProviderSetup,
+  openKeyringsPage,
+  switchToVaultFromKeyrings,
+  revealSecretValue,
   openStoreId,
   openVaultPage,
   readSecretOfVault,
@@ -73,8 +78,56 @@ function keyringLogEvents(records: readonly LocalFolderRecord[]): number {
 // when a recovery passphrase can open it, and its words let a fresh browser
 // in: Google Drive through its Nook folder list, the others through the
 // keyring choice their discovery shows.
+// Never include generated passphrases in recorded browser artifacts.
+protectPassphraseArtifacts(test)
 test.describe('recovering a keyring with its passphrase on every sync provider', () => {
   test.setTimeout(240_000)
+
+  test('the ordinary keyring workspace opens a granted store through its saved cloud after recovery', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(180_000)
+    const target = createSyncTarget(
+      '',
+      'granted-cloud-vault',
+      E2eSyncProviderId.File,
+    )
+    const { first, second } = await keepTwoVaults(page, target)
+    const words = await addRecoveryPassphrase(page)
+    await syncKeyringNow(page)
+    await page.goto('about:blank')
+
+    const context = await createIsolatedContext(browser)
+    try {
+      const reader = await context.newPage()
+      await target.stub.install(reader, { accessToken: target.pat })
+      await reader.goto('/app/')
+      await openLoginProviderSetup(reader)
+      await reader.getByTestId('provider-option-oauth-file').click()
+      await reader.getByTestId('google-sign-in-btn').click()
+      await recoverListedKeyringWithWords(
+        reader,
+        { storeId: first, key: 'North', value: 'Remote fixture secret North' },
+        words,
+      )
+      await disableVaultIdleLock(reader)
+      expect(await openStoreId(reader)).toBe(first)
+      expect(await localStoreIds(reader)).toEqual([first])
+
+      await openKeyringsPage(reader)
+      await switchToVaultFromKeyrings(reader, second)
+      expect(await openStoreId(reader)).toBe(second)
+      expect(await revealSecretValue(reader, 'East')).toBe(
+        'Remote fixture secret East',
+      )
+      expect((await localStoreIds(reader)).sort()).toEqual(
+        [first, second].sort(),
+      )
+    } finally {
+      await context.close()
+    }
+  })
 
   test('Google Drive', async ({ page, browser }) => {
     const target = createSyncTarget(

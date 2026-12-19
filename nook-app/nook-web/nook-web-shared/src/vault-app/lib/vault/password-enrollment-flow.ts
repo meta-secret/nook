@@ -815,6 +815,7 @@ export class PasswordEnrollmentActions {
             fail(savedOthers.error);
             return;
           }
+          state.enrollmentHandoffRevision = revision;
           state.receivedVaultAccess = {
             source: ReceiverAccessSource.Invitation,
             keyringId,
@@ -856,6 +857,8 @@ export class PasswordEnrollmentActions {
     } catch (cause) {
       if (current()) fail(OperationFailure.caught(cause));
     } finally {
+      if (state.enrollmentHandoffRevision === revision)
+        state.enrollmentHandoffRevision = false;
       state.isInviteBusy = false;
       state.isVerifying = false;
     }

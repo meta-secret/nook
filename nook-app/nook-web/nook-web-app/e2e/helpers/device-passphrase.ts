@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 
 interface DevicePassphraseEntries {
   confirm(field: Locator): Promise<void>
+  confirmSpaced(field: Locator): Promise<void>
   mistype(field: Locator): Promise<void>
   /** Whether the display shows these same words again, without reporting them. */
   shownAgain(display: Locator): Promise<boolean>
@@ -14,35 +15,53 @@ export enum DevicePassphraseAction {
   ExtensionUnlock = 'extension unlock',
 }
 
-// Playwright includes fill arguments in its action log. Keep generated words
-// inside this interaction and report only the word count on failure.
+/** Check a single unnumbered, untranslated code without logging its contents. */
+export async function readGeneratedPassphrase(
+  display: Locator,
+): Promise<string> {
+  await expect.poll(() => display.isVisible()).toBe(true)
+  const code = await display.evaluate((element) => {
+    if (
+      element.tagName !== 'CODE' ||
+      element.childElementCount ||
+      element.getAttribute('translate') !== 'no' ||
+      element.getAttribute('dir') !== 'ltr' ||
+      element.closest('[role="group"]')?.querySelector('button')
+    )
+      throw new Error('Expected one plain passphrase without a copy action')
+    return element.textContent
+  })
+  if (!code || !/^[a-z]+(?:-[a-z]+)+$/.test(code))
+    throw new Error('Expected hyphenated words')
+  return code
+}
+
+// Playwright includes fill arguments in its action log.
+export async function enterPassphrase(field: Locator, value: string) {
+  await expect.poll(() => field.isEditable()).toBe(true)
+  await field.evaluate((input, text) => {
+    if (!(input instanceof HTMLInputElement))
+      throw new Error('Expected a passphrase input')
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value)
+}
+
 export async function readDevicePassphrase(
   display: Locator,
 ): Promise<DevicePassphraseEntries> {
-  await expect(display).toBeVisible()
-  const words = (await display.innerText()).trim().split(/\s+/)
+  const code = await readGeneratedPassphrase(display)
+  const words = code.split('-')
   expect(words.length).toBe(5)
-  const enter = async (field: Locator, value: string) => {
-    await expect(field).toBeEditable()
-    await field.evaluate((input, text) => {
-      if (!(input instanceof HTMLInputElement))
-        throw new Error('Expected a PIN input')
-      input.value = text
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    }, value)
-  }
-
   return {
-    confirm: (field: Locator) => enter(field, words.join(' ')),
-    shownAgain: async (display: Locator) => {
-      await expect(display).toBeVisible()
-      const shown = (await display.innerText()).trim().split(/\s+/)
-      return shown.join(' ') === words.join(' ')
-    },
+    confirm: (field: Locator) => enterPassphrase(field, code),
+    confirmSpaced: (field: Locator) => enterPassphrase(field, words.join(' ')),
+    shownAgain: async (display: Locator) =>
+      (await readGeneratedPassphrase(display)) === code,
     // Change one word, keeping the shape and vocabulary valid.
     mistype: (field: Locator) => {
       const replacement = ['abbey', 'abbot'].find((word) => word !== words[0])
-      return enter(field, [replacement, ...words.slice(1)].join(' '))
+      return enterPassphrase(field, [replacement, ...words.slice(1)].join('-'))
     },
   }
 }

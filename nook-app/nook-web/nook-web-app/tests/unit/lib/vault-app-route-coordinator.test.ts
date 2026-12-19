@@ -62,3 +62,21 @@ test('public chooser preserves the language of historical Russian bookmarks', ()
     window.history.replaceState({}, '', original)
   }
 })
+
+test.each(['/join', '/releases/v3.2.1/join'])(
+  'route synchronization preserves the public join address %s without a payload',
+  (path) => {
+    const original = window.location.href
+    try {
+      window.history.replaceState({}, '', path + '?panel=versions')
+      const { routes, vault } = coordinator()
+      routes.syncRoute()
+      expect(window.location.pathname).toBe(path)
+      expect(window.location.search + window.location.hash).toBe('')
+      expect(vault.enrollmentFromUrlPending).toBe(false)
+      expect(vault.prefillEnrollmentCode).toBe('')
+    } finally {
+      window.history.replaceState({}, '', original)
+    }
+  },
+)

@@ -18,6 +18,7 @@ use nook_core::{
     RecoveryPassphraseUse, RecoveryStrength, RecoveryWordCount, RecoveryWordPosition,
     TypedRecoveryWords, VaultError,
 };
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tsify::Tsify;
@@ -34,7 +35,7 @@ use crate::{NookDatabase, NookError};
 #[derive(Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct NookRecoveryWords {
-    pub words: Vec<String>,
+    pub words: String,
 }
 
 impl Drop for NookRecoveryWords {
@@ -170,7 +171,7 @@ impl NookVaultManager {
             strength,
         })?;
         let words = NookRecoveryWords {
-            words: pending.words().into_iter().map(str::to_owned).collect(),
+            words: pending.display().expose_secret().to_owned(),
         };
         let displayed = words.encode()?;
         self.recovery_passphrase = CeremonyState::Active(pending);

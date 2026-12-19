@@ -5,8 +5,8 @@
   import { onMount, tick, type Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
-  import { copySelectedPhrase } from './copy-selected-phrase'
-  import DriveInviteIdentity from './DriveInviteIdentity.svelte'
+  import GeneratedPassphrase from '$lib/components/GeneratedPassphrase.svelte'
+  import DriveJoinSteps from './DriveJoinSteps.svelte'
   import InviteRow from './InviteRow.svelte'
   import {
     ArrowRight,
@@ -47,6 +47,7 @@
     onNewInvite: () => void
   } = $props()
 
+  let moreOpen = $state(false)
   let showOtherWays = $state(false)
   const showHandoff = $derived(!issued.driveAccount || showOtherWays)
   const linkStep = $derived(issued.accounts.length ? 2 : 1)
@@ -68,7 +69,7 @@
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
   const field = new FormControlFocus<HTMLInputElement>()
-  let phrase = $state<HTMLElement>()
+  const phrase = new FormControlFocus<HTMLElement>()
 
   let handoff = $state<HTMLDivElement>()
 
@@ -135,8 +136,22 @@
     }
   }
 
+  async function copyAddress(address: string): Promise<void> {
+    const display = phrase.ref
+    if (!display?.isConnected) return
+    const revision = ++copyRevision
+    copied = CopiedInviteField.None
+    const current = () => display.isConnected && revision === copyRevision
+    try {
+      await navigator.clipboard.writeText(address)
+      if (current()) copied = CopiedInviteField.Address
+    } catch {
+      if (current()) copied = CopiedInviteField.AddressFailed
+    }
+  }
+
   async function copyPhrase() {
-    const display = phrase
+    const display = phrase.ref
     if (!display?.isConnected) return
     const revision = ++copyRevision
     copied = CopiedInviteField.None
@@ -181,14 +196,14 @@
 
 {#snippet issuedPhrase()}
   <div class="phrase-field">
-    <div class="min-w-0">
-      <span
-        bind:this={phrase}
-        class="nk-passphrase min-w-0 whitespace-pre-wrap"
-        data-testid="onboard-passphrase-display">{issued.passphrase}</span
-      >
-    </div>
-    {@render copyControl()}
+    <GeneratedPassphrase
+      words={issued.passphrase}
+      label={vault.t(issued.driveAccount ? I18N_KEYS.AddDeviceDriveWords : I18N_KEYS.AddDevicePassphraseLabel)}
+      testId="onboard-passphrase-display"
+      attachCode={phrase.attach}
+    >
+      {@render copyControl()}
+    </GeneratedPassphrase>
   </div>
 {/snippet}
 
@@ -197,6 +212,60 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
+  {#if issued.driveAccount}
+    <li>
+      <DriveJoinSteps
+        {vault}
+        account={issued.driveAccount}
+        inviteCode={issuedPhrase}
+        {done}
+        {copied}
+        {copyAddress}
+        {moreOpen}
+        toggleMore={() => {
+          moreOpen = !moreOpen
+          showOtherWays = false
+          revealLink = false
+        }}
+      >
+        {#snippet notice()}
+          {#if issued.cleanupWarning}
+            <p role="alert" class="mb-3 text-sm" data-testid="drive-cleanup-warning">
+              {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
+            </p>
+          {/if}
+        {/snippet}
+      </DriveJoinSteps>
+      {#if moreOpen}
+        <div class="mt-3 grid grid-cols-1 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            class="h-auto min-h-11 whitespace-normal"
+            aria-expanded={showOtherWays}
+            data-testid="issued-other-ways"
+            onclick={() => {
+              showOtherWays = !showOtherWays
+              revealLink = false
+            }}
+          >
+            <QrCode size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="onboard-clear-code-btn"
+            class="h-auto min-h-11 whitespace-normal"
+            onclick={onNewInvite}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AddDeviceNewInvite)}
+          </Button>
+        </div>
+      {/if}
+    </li>
+  {/if}
   {#if showHandoff}
     {#if issued.accounts.length}
       <InviteRow
@@ -313,88 +382,33 @@
       </div>
     </InviteRow>
   {/if}
-  <InviteRow
-    step={linkStep + 1}
-    numbered={!issued.driveAccount}
-    label={vault.t(
-      issued.driveAccount
-        ? I18N_KEYS.AddDeviceDriveContinue
-        : I18N_KEYS.AddDevicePassphraseLabel,
-    )}
-    testId="invite-row-passphrase"
-    state={showHandoff ? InviteRowState.Ready : InviteRowState.Active}
-    focusOnEntry={!showHandoff}
-  >
-    {#if issued.driveAccount}
-      <div
-        class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
-        data-testid="onboard-passphrase-guidance"
-      >
-        <DriveInviteIdentity email={issued.driveAccount} />
-      </div>
-      <div class="drive-phrase">
-        <div class="flex items-center justify-between gap-2">
-          <h4 class="text-base font-semibold">
-            {vault.t(I18N_KEYS.AddDeviceDriveWords)}
-          </h4>
-          {@render copyControl()}
-        </div>
-        <ol
-          bind:this={phrase}
-          class="nk-words drive-words"
-          oncopy={copySelectedPhrase(issued.passphrase)}
-          aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
-          data-testid="onboard-passphrase-display"
-        >
-          {#each issued.passphrase.split('-') as word, index (index)}
-            <li><b>{word}</b></li>
-          {/each}
-        </ol>
-      </div>
-    {:else}
+  {#if !issued.driveAccount}
+    <InviteRow
+      step={linkStep + 1}
+      label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+      testId="invite-row-passphrase"
+      state={InviteRowState.Ready}
+    >
       <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
         {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
       </p>
       {@render issuedPhrase()}
-    {/if}
-    {#if issued.cleanupWarning}
-      <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
-        {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
-      </p>
-    {/if}
-    <div
-      class:drive-actions={!!issued.driveAccount}
-      class:invite-finish={!issued.driveAccount}
-    >
-      {@render done()}
-      {#if issued.driveAccount}
+      <div class="invite-finish">
+        {@render done()}
         <Button
           type="button"
-          variant="outline"
-          class="h-auto min-h-11 whitespace-normal"
-          aria-expanded={showOtherWays}
-          data-testid="issued-other-ways"
-          onclick={() => (showOtherWays = !showOtherWays)}
+          variant="ghost"
+          data-testid="onboard-clear-code-btn"
+          class="new-invite"
+          onclick={onNewInvite}
         >
-          <QrCode size={16} aria-hidden="true" />
-          {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
+          <RefreshCw size={16} aria-hidden="true" />{vault.t(
+            I18N_KEYS.AddDeviceNewInvite,
+          )}
         </Button>
-      {/if}
-      <Button
-        type="button"
-        variant={issued.driveAccount ? 'outline' : 'ghost'}
-        data-testid="onboard-clear-code-btn"
-        class={issued.driveAccount
-          ? 'h-auto min-h-11 whitespace-normal'
-          : 'new-invite'}
-        onclick={onNewInvite}
-      >
-        <RefreshCw size={16} aria-hidden="true" />{vault.t(
-          I18N_KEYS.AddDeviceNewInvite,
-        )}
-      </Button>
-    </div>
-  </InviteRow>
+      </div>
+    </InviteRow>
+  {/if}
 </ol>
 
 <style>
@@ -403,80 +417,12 @@
     color: var(--setup-quiet, var(--muted-foreground));
   }
   .phrase-field {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.375rem 0.75rem;
-    padding: 0.375rem 0.375rem 0.375rem 1rem;
-    border-left: 2px solid var(--primary);
-    background: var(--card);
+    min-width: 0;
   }
-  .phrase-field :global(.nk-passphrase) {
-    font-size: 1rem;
-    letter-spacing: 0.01em;
-  }
-  .drive-phrase {
-    container-type: inline-size;
-    display: grid;
-    gap: 0.5rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border);
-  }
-  .drive-words {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    font-size: 0.9375rem;
-    counter-reset: word;
-  }
-  .drive-words li {
-    flex: 1 0 auto;
-    flex-direction: column;
-    gap: 0.25rem;
-    max-width: 100%;
-    padding: 0.5rem 0.625rem 0.625rem;
-    border-bottom: 2px solid var(--primary);
-    background: var(--accent);
-    color: var(--accent-foreground);
-    counter-increment: word;
-    overflow-wrap: anywhere;
-  }
-  .drive-words li::before {
-    content: counter(word, decimal-leading-zero) / '';
-    color: var(--muted-foreground);
-    font-size: 0.6875rem;
-    user-select: none;
-  }
-  .drive-words b {
-    font-weight: 600;
-  }
-  @container (width < 28rem) {
-    .drive-words li {
-      flex-basis: 100%;
-      flex-direction: row;
-      align-items: baseline;
-      gap: 0.875rem;
-      border: none;
-      border-inline-start: 2px solid var(--primary);
-      padding: 0.375rem 0.75rem;
-    }
-  }
-  .drive-actions {
-    display: grid;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 40%)), 1fr)
-    );
-    gap: 0.5rem;
-    margin-top: 0.25rem;
-  }
-  .drive-actions > :global(button:first-child) {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy) {
+  .phrase-field :global(.phrase-copy) {
     display: inline-flex;
+    flex-shrink: 0;
+    justify-content: center;
     align-items: center;
     gap: 0.4rem;
     min-height: 2.75rem;
@@ -489,11 +435,11 @@
       border-color 120ms,
       color 120ms;
   }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:hover) {
+  .phrase-field :global(.phrase-copy:hover) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:focus-visible) {
+  .phrase-field :global(.phrase-copy:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

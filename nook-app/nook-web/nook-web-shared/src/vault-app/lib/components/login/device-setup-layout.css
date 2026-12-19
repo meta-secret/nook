@@ -69,7 +69,24 @@
     transparent
   );
 }
-/* The welcome title's type, which the unlock screen repeats. */
+/* Welcome and unlock share a title row and typography. */
+.welcome-title-row {
+  display: grid;
+  align-items: center;
+  margin-block: 1.5rem 0.25rem;
+}
+/* Reserve the same space on both sides so the menu never shifts the title. */
+.welcome-title-row:has(.welcome-title-tools) {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  column-gap: 0.5rem;
+}
+.welcome-title-row:has(.welcome-title-tools) .welcome-title {
+  grid-column: 2;
+}
+.welcome-title-tools {
+  grid-column: 3;
+  --keyring-popover-max-width: calc(100vw - 2rem);
+}
 .device-setup-layout .welcome-title {
   font-size: clamp(1.6rem, 4.1vw, 2.7rem);
   font-weight: 440;

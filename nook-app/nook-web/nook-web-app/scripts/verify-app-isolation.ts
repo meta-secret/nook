@@ -270,6 +270,20 @@ for (const [appName, html] of [
     throw new Error(`${appName} Vault must preload its engine WASM asset.`)
   }
 }
+for (const artifact of [
+  join(simpleRoot, 'dist'),
+  join(webRoot, 'nook-web-app/dist'),
+  join(webRoot, 'nook-web-app/dist/simple'),
+]) {
+  if (!existsSync(join(artifact, 'join.html'))) {
+    throw new Error(`Missing private Drive join route in ${artifact}`)
+  }
+}
+if (existsSync(join(sentinelRoot, 'dist/join.html'))) {
+  throw new Error(
+    'Sentinel Vault artifact contains a private Drive join route.',
+  )
+}
 if (!existsSync(join(simpleRoot, 'dist/extension-connect.html'))) {
   throw new Error(
     'Simple Vault artifact is missing its extension consent route.',

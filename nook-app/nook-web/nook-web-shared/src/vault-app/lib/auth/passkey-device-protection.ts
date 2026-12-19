@@ -3,6 +3,7 @@ import { err, ok, type Result } from "neverthrow";
 import {
   passkey_failure_report,
   type NookVaultManager,
+  type NookPendingFirstDevice,
   type PasskeyFailureReport,
   type PasskeyFailureRequest,
 } from "$app-wasm";
@@ -46,8 +47,13 @@ interface Ceremony {
   readonly success: PasskeyDeviceProtectionSuccess;
 }
 
-interface CeremonyAttempt {
-  readonly try: Ceremony["execute"];
+interface CeremonyRequest<T> {
+  readonly action: Ceremony["action"];
+  readonly execute: () => Promise<T>;
+}
+
+interface CeremonyAttempt<T> {
+  readonly try: () => Promise<T>;
   readonly catch: (cause: unknown) => PasskeyCeremonyFailure;
 }
 
@@ -114,7 +120,27 @@ export class PasskeyDeviceProtection {
   }
 
   private async run({ action, execute, success }: Ceremony): CeremonyResult {
-    const attempt: CeremonyAttempt = {
+    const request: CeremonyRequest<void> = { action, execute };
+    const result = await this.attempt(request);
+    return result.map(() => success);
+  }
+
+  prepareFirstDevice(): Promise<
+    Result<NookPendingFirstDevice, PasskeyCeremonyFailure>
+  > {
+    const request: CeremonyRequest<NookPendingFirstDevice> = {
+      action: "recover",
+      execute: () =>
+        this.manager.prepare_first_device_with_passkey(location.hostname),
+    };
+    return this.attempt(request);
+  }
+
+  private async attempt<T>({
+    action,
+    execute,
+  }: CeremonyRequest<T>): Promise<Result<T, PasskeyCeremonyFailure>> {
+    const attempt: CeremonyAttempt<T> = {
       try: execute,
       catch: (cause) => {
         const diagnostic: PasskeyCeremonyDiagnostic = {
@@ -131,7 +157,7 @@ export class PasskeyDeviceProtection {
       case "Failure":
         return err(result.failure);
       case "Success":
-        return ok(success);
+        return ok(result.success);
     }
   }
 }

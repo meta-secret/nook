@@ -12,14 +12,18 @@
   }
 
   function conflictReasons(reasons: SyncConflictReasonCollection): string {
-    return reasons.length > 0 ? reasons.join(', ') : 'key epoch rotation'
+    return reasons.length > 0
+      ? reasons.join(', ')
+      : vault.t(I18N_KEYS.AppConflictKeyRotation)
   }
 </script>
 
 {#if vault.replacementConflicts.length > 0}
   <div
-    class={`fixed left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-warning/40 bg-popover/95 p-4 text-sm text-warning shadow-lg ${
-      vault.securityConflicts.length > 0 ? 'bottom-32' : 'bottom-4'
+    role="status"
+    data-testid="replacement-conflicts"
+    class={`mx-3 my-2 min-w-0 max-w-2xl [overflow-wrap:anywhere] md:fixed md:left-4 md:right-4 md:z-50 md:mx-auto md:my-0 rounded-lg border border-warning/40 bg-popover/95 p-4 text-sm text-warning shadow-lg ${
+      vault.securityConflicts.length > 0 ? 'md:bottom-32' : 'md:bottom-4'
     }`}
   >
     <p class="font-medium">{vault.t(I18N_KEYS.AppSecretSyncConflicts)}</p>
@@ -41,6 +45,7 @@
             {#each conflict.candidateSecretIds as candidateSecretId (candidateSecretId)}
               <Button
                 size="sm"
+                class="max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:whitespace-normal max-md:[overflow-wrap:anywhere]"
                 variant="secondary"
                 disabled={vault.isSaving}
                 onclick={() => {
@@ -73,7 +78,9 @@
 
 {#if vault.securityConflicts.length > 0}
   <div
-    class="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-2xl rounded-lg border border-destructive/50 bg-popover/95 p-4 text-sm text-destructive shadow-lg"
+    role="alert"
+    data-testid="security-conflicts"
+    class="mx-3 my-2 min-w-0 max-w-2xl [overflow-wrap:anywhere] md:fixed md:bottom-4 md:left-4 md:right-4 md:z-50 md:mx-auto md:my-0 rounded-lg border border-destructive/50 bg-popover/95 p-4 text-sm text-destructive shadow-lg"
   >
     <p class="font-medium">{vault.t(I18N_KEYS.AppSecurityConflict)}</p>
     <div class="mt-2 space-y-2 text-foreground">

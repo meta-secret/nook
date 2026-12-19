@@ -58,7 +58,7 @@ describe('issued invitation', () => {
     expect(view.queryByTestId('onboard-qr-too-long')).toBeFalsy()
   })
 
-  test('a private handoff shows five ordered words and copies the exact phrase before revealing a link', async () => {
+  test('a private handoff shows and copies a single hyphenated code before revealing a link', async () => {
     const { view, props, issued } = receipt('example-invite')
     const writeText = vi.fn<(text: string) => Promise<void>>(() =>
       Promise.resolve(),
@@ -71,61 +71,52 @@ describe('issued invitation', () => {
       ...props,
       issued: { ...issued, driveAccount, passphrase },
     })
-    expect(view.getByText(enLocale.add_device.drive_continue)).toBeTruthy()
+    expect(view.getByTestId('drive-join-steps')).toBeTruthy()
     expect(view.getByText(driveAccount)).toBeTruthy()
-    expect(view.getByText(enLocale.add_device.drive_words)).toBeTruthy()
+    expect(view.getByText(enLocale.add_device.drive_enter_code)).toBeTruthy()
     const display = view.getByTestId('onboard-passphrase-display')
-    expect(display.tagName).toBe('OL')
+    expect(display.tagName).toBe('CODE')
+    expect(display.textContent === passphrase).toBe(true)
     expect(
-      Array.from(display.querySelectorAll('li'), (item) =>
-        item.textContent?.trim(),
-      ),
-    ).toEqual(words)
-    expect(view.queryByText(passphrase)).toBeFalsy()
+      view.queryByRole('list', { name: enLocale.add_device.drive_words }),
+    ).toBeFalsy()
     expect(
       view.queryByText(enLocale.identity_control.onboard_passphrase_hint),
     ).toBeFalsy()
+    const more = view.getByTestId('drive-invite-more')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(more)
     expect(view.getByTestId('issued-other-ways').textContent).toContain(
       enLocale.add_device.drive_qr_link,
     )
     expect(writeText).not.toHaveBeenCalled()
     await fireEvent.click(view.getByTestId('onboard-copy-passphrase-btn'))
     expect(writeText).toHaveBeenCalledTimes(1)
-    expect(writeText).toHaveBeenCalledWith(passphrase)
+    expect(writeText.mock.calls[0]?.[0] === passphrase).toBe(true)
     expect(view.queryByTestId('invite-row-link')).toBeFalsy()
     await fireEvent.click(view.getByTestId('issued-other-ways'))
     expect(view.getByTestId('invite-row-link')).toBeTruthy()
   })
 
-  test('native copy restores separators only for the entire private word list', async () => {
+  test('native selection copies the complete invite code without clipboard interception', async () => {
     const { view, props, issued } = receipt('example-invite')
     const passphrase = 'maple-frost-pebble-river-moon'
     await view.rerender({
       ...props,
       issued: { ...issued, driveAccount: 'recipient@example.test', passphrase },
     })
-    const list = view.getByTestId('onboard-passphrase-display')
-    const first = list.querySelector('li')
+    const display = view.getByTestId('onboard-passphrase-display')
     const selection = window.getSelection()
-    if (!selection || !first)
-      throw new Error('Missing selectable invitation words')
-    const setData = vi.fn()
-    function copy(contents: Element) {
-      const range = document.createRange()
-      range.selectNodeContents(contents)
-      selection?.removeAllRanges()
-      selection?.addRange(range)
-      const event = new Event('copy', { bubbles: true, cancelable: true })
-      Object.defineProperty(event, 'clipboardData', { value: { setData } })
-      contents.dispatchEvent(event)
-      return event.defaultPrevented
-    }
+    if (!selection) throw new Error('Missing text selection')
     try {
-      expect(copy(first)).toBe(false)
-      expect(setData).not.toHaveBeenCalled()
-      expect(copy(list)).toBe(true)
-      expect(setData).toHaveBeenCalledTimes(1)
-      expect(setData).toHaveBeenCalledWith('text/plain', passphrase)
+      const range = document.createRange()
+      range.selectNodeContents(display)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      expect(selection.toString() === passphrase).toBe(true)
+      const event = new Event('copy', { bubbles: true, cancelable: true })
+      display.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
     } finally {
       selection.removeAllRanges()
     }

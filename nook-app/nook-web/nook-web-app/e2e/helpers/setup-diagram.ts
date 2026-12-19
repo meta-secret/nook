@@ -2,6 +2,68 @@ import { DiagramLocation } from '../../tests/fixtures/diagram-location'
 import { expect, type Locator } from '@playwright/test'
 import { en as enLocale, ru as ruLocale } from '../../tests/fixtures/locales'
 
+export async function checkDiagramTitle(diagram: Locator, locale = enLocale) {
+  const page = diagram.page()
+  const row = page.locator('.welcome-title-row')
+  const title = row.getByRole('heading', { level: 1 })
+  // The page can show a generated passphrase. Locator matcher failures
+  // attach the whole accessibility tree, so compare only nonsecret values.
+  await expect
+    .poll(async () => (await title.innerText()).trim())
+    .toBe(locale.first_run.title)
+  await expect
+    .poll(() => page.getByText(locale.first_run.title, { exact: true }).count())
+    .toBe(1)
+  await expect
+    .poll(() => title.evaluate((node) => getComputedStyle(node).textAlign))
+    .toBe('center')
+  const menu = row.getByTestId('keyring-more-options')
+  const header = page.locator('.app-header:visible')
+  const mobile = await page.evaluate(
+    () => matchMedia('(width < 40rem)').matches,
+  )
+  await expect
+    .poll(() => header.getByTestId('keyring-more-options').count())
+    .toBe(0)
+  if (mobile) {
+    await expect.poll(() => menu.count()).toBe(0)
+    await expect
+      .poll(() => header.getByTestId('header-mobile-tools-btn').isVisible())
+      .toBe(true)
+    const logo = await box(header.getByTestId('nook-logo'))
+    const wordmark = await box(header.getByText('Nook', { exact: true }))
+    expect(logo.right).toBeLessThanOrEqual(wordmark.left)
+    expect((logo.top + logo.bottom) / 2).toBeCloseTo(
+      (wordmark.top + wordmark.bottom) / 2,
+      0,
+    )
+    await expect
+      .poll(() => header.evaluate((node) => getComputedStyle(node).height))
+      .toBe('53px')
+  } else {
+    await expect.poll(() => menu.isVisible()).toBe(true)
+    await expect
+      .poll(() => page.getByTestId('header-mobile-tools-btn').isHidden())
+      .toBe(true)
+  }
+  const label = await box(title)
+  const art = await box(diagram)
+  expect(label.bottom - label.top).toBeGreaterThan(16)
+  expect(label.bottom).toBeLessThanOrEqual(art.top)
+  expect((label.left + label.right) / 2).toBeCloseTo(
+    (art.left + art.right) / 2,
+    0,
+  )
+  if (!mobile) {
+    const trigger = await box(menu)
+    expect(trigger.right).toBeCloseTo(art.right, 0)
+    expect(trigger.left).toBeGreaterThanOrEqual(label.right)
+    expect(
+      Math.abs(trigger.top + trigger.bottom - label.top - label.bottom),
+    ).toBeLessThanOrEqual(2)
+  }
+}
+
 export async function checkSetupDiagram(diagram: Locator) {
   const devices = diagram.getByRole('img')
   await expect(devices).toHaveCount(2)
@@ -41,7 +103,7 @@ export async function checkCloudPreview(diagram: Locator) {
 }
 
 const box = async (item: Locator) => {
-  await expect(item).toBeVisible()
+  await expect.poll(() => item.isVisible()).toBe(true)
   return item.evaluate((el) => {
     const { left, right, top, bottom } = el.getBoundingClientRect()
     return { left, right, top, bottom }
@@ -425,10 +487,28 @@ export async function checkDesktopSetup(panel: Locator, primary: Locator) {
     await page.evaluate(async () => {
       await document.fonts.ready
     })
+    const menu = panel.getByTestId('keyring-more-options')
+    await expect(menu).toBeVisible()
+    const heading = panel.getByRole('heading', { level: 1 })
+    const text = await heading.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const { left, right, top, bottom } = range.getBoundingClientRect()
+      return { left, right, top, bottom }
+    })
+    const trigger = await menu.boundingBox()
+    if (!trigger) throw new Error('Missing title menu')
+    expect(
+      Math.abs((text.left + text.right) / 2 - viewport.width / 2),
+    ).toBeLessThanOrEqual(1)
+    expect(text.right).toBeLessThan(trigger.x)
+    expect(
+      Math.abs((text.top + text.bottom) / 2 - (trigger.y + trigger.height / 2)),
+    ).toBeLessThanOrEqual(4)
     const [box, title, action, device, cloud, others, first, second] =
       await Promise.all([
         measure(panel),
-        measure(panel.getByRole('heading', { level: 1 })),
+        measure(heading),
         measure(primary),
         art('source'),
         art('cloud'),
@@ -436,6 +516,7 @@ export async function checkDesktopSetup(panel: Locator, primary: Locator) {
         measure(links.first()),
         measure(links.last()),
       ])
+    expect(trigger.x + trigger.width).toBeCloseTo(box.right, 0)
     for (const part of [box, title, action, cloud]) {
       expect(Math.abs(part.center - viewport.width / 2)).toBeLessThanOrEqual(1)
     }

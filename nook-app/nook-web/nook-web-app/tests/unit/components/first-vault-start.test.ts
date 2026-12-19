@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -95,6 +96,10 @@ test.each([enLocale, ruLocale])(
       name: labels.diagram_description,
     })
     const guide = locale.first_run.guide
+    expectDiagramTitle(
+      view.getByTestId('welcome-diagram'),
+      locale.first_run.title,
+    )
     const diagram = within(dataPath)
     expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
@@ -336,7 +341,7 @@ async function incompleteRegistration(locale: typeof enLocale) {
     .mockResolvedValueOnce(DeviceProtectionActionOutcome.RegistrationIncomplete)
     .mockResolvedValue(DeviceProtectionActionOutcome.Incomplete)
   const use = vi
-    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
+    .spyOn(DeviceProtectionActions.prototype, 'prepareFirstDevice')
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const result = welcome(locale)
   const { view, vault } = result
@@ -498,13 +503,56 @@ test('cancelling pending word generation restores focus to its choice', async ()
   expect(onCreate).not.toHaveBeenCalled()
 })
 
+test.each(['Back', 'unmount'])(
+  '%s releases provisional passkey setup without publishing a device',
+  async (exit) => {
+    const free = vi.fn()
+    const prepare = vi
+      .spyOn(DeviceProtectionActions.prototype, 'prepareFirstDevice')
+      .mockImplementation(async ({ onPrepared }) => {
+        onPrepared({ free, [Symbol.dispose]: free })
+        return DeviceProtectionActionOutcome.Ready
+      })
+    const commit = vi.spyOn(
+      DeviceProtectionActions.prototype,
+      'commitFirstDevice',
+    )
+    const { vault, view, onCreate } = welcome(enLocale)
+    await fireEvent.click(view.getByTestId('welcome-returning'))
+    await fireEvent.click(
+      await view.findByTestId('device-protection-use-existing-choice'),
+    )
+    const back = await view.findByTestId('setup-local-back')
+    expect(free).not.toHaveBeenCalled()
+    if (exit === 'Back') {
+      await fireEvent.click(back)
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          view.getByTestId('device-protection-setup-btn'),
+        ),
+      )
+      expect(
+        view.getByTestId('device-protection-device-passphrase-choice'),
+      ).toBeTruthy()
+      expect(view.getByTestId('welcome-returning')).toBeTruthy()
+    }
+    view.unmount()
+    expect(free).toHaveBeenCalledOnce()
+    expect(prepare).toHaveBeenCalledOnce()
+    expect(commit).not.toHaveBeenCalled()
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(vault.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+    expect(vault.firstRun).toBe(FirstRunStage.Off)
+  },
+)
+
 test('an interrupted existing passkey request never starts registration', async () => {
   const create = vi.spyOn(
     DeviceProtectionActions.prototype,
     'setupDeviceProtection',
   )
   const use = vi
-    .spyOn(DeviceProtectionActions.prototype, 'setupLocalDeviceWithPasskey')
+    .spyOn(DeviceProtectionActions.prototype, 'prepareFirstDevice')
     .mockResolvedValue(DeviceProtectionActionOutcome.PasskeyNotAllowed)
   const { view, onCreate } = welcome(enLocale)
   await fireEvent.click(view.getByTestId('welcome-returning'))
@@ -560,6 +608,10 @@ test.each([enLocale, ruLocale])(
   'shows invitation and recovery in place of the initial welcome actions',
   async (locale) => {
     const { view, props, invite, backup } = await openReturning(locale)
+    expectDiagramTitle(
+      view.getByTestId('welcome-diagram'),
+      locale.first_run.title,
+    )
     const panel = view.getByRole('region', {
       name: locale.first_run.open_your_vault,
     })
@@ -600,6 +652,10 @@ test.each([enLocale, ruLocale])(
     const { view, props, invite } = await openReturning(locale)
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
+    expectDiagramTitle(
+      view.getByTestId('setup-diagram'),
+      locale.first_run.title,
+    )
     await waitFor(() =>
       expect(
         view.getByRole('heading', { name: locale.login.email_invite_title }),

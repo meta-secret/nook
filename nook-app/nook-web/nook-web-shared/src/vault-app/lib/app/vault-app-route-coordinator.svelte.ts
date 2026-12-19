@@ -1,3 +1,4 @@
+import { ApplicationPath } from "$lib/runtime/routes";
 import { SvelteURL } from "svelte/reactivity";
 import { simpleReleaseArchive } from "$lib/app/release-archive";
 import { AppLogsLocation } from "$lib/app/logs-api";
@@ -137,10 +138,13 @@ export class VaultAppRouteCoordinator {
         workspaceRouteRequest,
       );
       const path = new SvelteURL(
-        WorkspaceLocation.current(route).path,
+        WorkspaceLocation.joinRequested
+          ? ApplicationPath.current.link("/join")
+          : WorkspaceLocation.current(route).path,
         window.location.origin,
       );
       const versionsPanel =
+        !WorkspaceLocation.joinRequested &&
         (route === WorkspaceRoute.Keyrings ||
           route === WorkspaceRoute.Vault ||
           route === WorkspaceRoute.Setup) &&

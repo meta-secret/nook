@@ -23,6 +23,7 @@
   import AppLogsApiPage from '$lib/components/AppLogsApiPage.svelte'
   import AppHelpWorkspace from '$lib/components/app/AppHelpWorkspace.svelte'
   import AccessCheckPage from '$lib/components/access-check/AccessCheckPage.svelte'
+  import VaultDialogs from './VaultDialogs.svelte'
   import AppPersistentChrome from '$lib/components/app/AppPersistentChrome.svelte'
   import InvalidExtensionConnectWorkspace from '$lib/components/app/InvalidExtensionConnectWorkspace.svelte'
   import SimpleReleasesPage from './SimpleReleasesPage.svelte'
@@ -197,8 +198,12 @@
     {/if}
     <div
       class={phone.shown ? 'flex min-h-svh min-w-0 flex-col' : `app-shell-content mx-auto px-4 sm:px-6 ${shellWidth} ${shellSpacing}`}
+      hidden={welcomeHeader.returningToolsOpen}
+      inert={welcomeHeader.returningToolsOpen}
       data-testid="app-shell-content"
+      data-page-content
     >
+      <VaultDialogs {vault} />
       {#if logsPage}
         <LogsPage {vault} onClose={onNavigateHome} />
       {:else if legalPageState.kind === LegalRouteKind.Legal}

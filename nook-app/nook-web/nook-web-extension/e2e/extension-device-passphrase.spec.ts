@@ -1,3 +1,4 @@
+import { protectPassphraseArtifacts } from '../../nook-web-app/e2e/helpers/passphrase-artifacts'
 import { Effect } from 'effect'
 import {
   measureDevicePassphrase,
@@ -12,7 +13,7 @@ import {
 } from './helpers/extension-smoke-runtime'
 
 // Generated words must stay out of Playwright's recorded browser artifacts.
-test.use({ trace: 'off', screenshot: 'off', video: 'off' })
+protectPassphraseArtifacts(test)
 
 test.describe('local device passphrase', () => {
   test('keeps the panel locked after a wrong PIN and unlocks with the confirmed words', async ({
@@ -40,7 +41,7 @@ test.describe('local device passphrase', () => {
             const words = panel.getByTestId(
               'device-protection-device-passphrase-generated',
             )
-            await expect(words).toHaveCount(0)
+            await expect.poll(() => words.count()).toBe(0)
             await panel
               .getByTestId('device-protection-device-passphrase-setup')
               .click()
@@ -48,7 +49,7 @@ test.describe('local device passphrase', () => {
             await panel
               .getByTestId('device-protection-device-passphrase-continue')
               .click()
-            await expect(words).toHaveCount(0)
+            await expect.poll(() => words.count()).toBe(0)
             await pin.confirm(
               panel.getByTestId('device-protection-device-passphrase-confirm'),
             )
@@ -79,7 +80,7 @@ test.describe('local device passphrase', () => {
               panel.getByTestId('device-protection-device-passphrase-error'),
             ).toBeVisible(wait)
             await expect(state).toHaveText('Locked')
-            await pin.confirm(input)
+            await pin.confirmSpaced(input)
             await measureDevicePassphrase(
               panel,
               DevicePassphraseAction.ExtensionUnlock,

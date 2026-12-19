@@ -10,6 +10,7 @@ controls, messages and Rust/WASM calls live here once.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import GeneratedPassphrase from '../../../nook-web-shared/src/vault-app/lib/components/GeneratedPassphrase.svelte'
   import { Button } from '../../../nook-web-shared/src/vault-app/lib/components/ui/button'
   import {
     Input,
@@ -565,9 +566,11 @@ controls, messages and Rust/WASM calls live here once.
     <p class="description">
       {translatePlain(I18N_KEYS.DeviceProtectionDevicePassphraseDescription)}
     </p>
-    <strong data-testid="device-protection-device-passphrase-generated"
-      >{devicePassphrase.words}</strong
-    >
+    <GeneratedPassphrase
+      words={devicePassphrase.words}
+      label={translatePlain(I18N_KEYS.DeviceProtectionDevicePassphraseWordList)}
+      testId="device-protection-device-passphrase-generated"
+    />
     <Button
       variant="plain"
       data-testid="device-protection-device-passphrase-continue"

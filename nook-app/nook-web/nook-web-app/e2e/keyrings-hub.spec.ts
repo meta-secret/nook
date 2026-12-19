@@ -1,3 +1,4 @@
+import { checkLockedVaultOptions } from './helpers/mobile-vault-options'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { activeVaultDatabase } from './helpers/active-vault-database'
@@ -86,10 +87,7 @@ test.describe('keyrings hub', () => {
     await page.getByTestId('header-mobile-tools-btn').click()
     await expect(page.getByTestId('delete-local-vault-button')).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.getByTestId('mobile-returning-switch').click()
-    await expect(page.getByTestId('mobile-returning-sheet')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId('mobile-returning-sheet')).toBeHidden()
+    await checkLockedVaultOptions(page)
     await page.setViewportSize({ width: 1280, height: 844 })
     await expect(unlock).toBeHidden()
     await expect(page.getByTestId('keyring-card')).toHaveAttribute(
