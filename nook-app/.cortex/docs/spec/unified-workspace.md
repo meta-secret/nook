@@ -602,9 +602,11 @@ to its passkey choices.
 
 ## Visual language
 
-- **Unlock** and primary setup buttons, including **Create my vault**
-  and **Sync with my cloud**, use 4px corners and bold labels (700 weight,
+- **Unlock** and primary setup buttons, including **Create my vault**,
+  use 4px corners and bold labels (700 weight,
   1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
+  For **Sync with my cloud**, use a 16px label at weight 650, a 23px cloud
+  and an 18px chevron. Both icons use a stroke width of 1.8.
   Use the theme’s neutral foreground for the fill and its background for
   text and icons. Keep every state flat, without shadows or edge stripes.
   Use distinct solid fills for hover and press. For `:focus-visible`,
