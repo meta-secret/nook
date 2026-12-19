@@ -26,7 +26,10 @@
 
   const welcomeHeader = WelcomeHeader.current()
   const phoneWelcome = $derived(welcomeHeader?.compact === true)
-  const brandClass = 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0'
+  const desktopDiagram = $derived(welcomeHeader?.desktopDiagram === true)
+  const brandClass = $derived(phoneWelcome
+    ? 'flex shrink-0 items-center gap-2'
+    : 'flex shrink-0 items-center gap-2 max-sm:flex-col max-sm:gap-0')
   const toolbarOptions: Parameters<typeof buttonVariants>[0] = {
     variant: 'header-tool',
   }
@@ -173,7 +176,7 @@
 
   $effect(() => {
     if (!mobileToolsOpen) return
-    if (welcomeHeader?.returningTools || (!phoneWelcome && !authenticatedSessionControlsVisible)) {
+    if (desktopDiagram || welcomeHeader?.returningTools || (!phoneWelcome && !authenticatedSessionControlsVisible)) {
       mobileToolsOpen = false
       return
     }
@@ -304,7 +307,7 @@
           {@render brand()}
         </Button>
       {:else}
-        <div class={phoneWelcome ? 'flex items-center gap-2' : brandClass}>
+        <div class={brandClass}>
           {@render brand()}
         </div>
       {/if}
@@ -323,7 +326,7 @@
             type="button"
             variant="ghost"
             size="sm"
-            class="hidden h-11 px-2.5 text-muted-foreground md:inline-flex"
+            class="{desktopDiagram ? 'inline-flex' : 'hidden md:inline-flex'} h-11 px-2.5 text-muted-foreground"
             data-testid="header-lock-vault-btn"
             title={vault.t(I18N_KEYS.WorkspaceLock)}
             disabled={vault.isVerifying || vault.isInitializing}
@@ -339,49 +342,51 @@
             aria-hidden="true"
           ></div>
         {/if}
-        <div bind:this={mobileToolsRoot} class="{phoneWelcome ? '' : 'relative'} md:hidden">
-          <Button
-            {@attach mobileToolsTrigger.attach}
-            variant="header-tool"
-            class="inline-flex"
-            data-help-return
-            id="header-mobile-tools-btn"
-            data-testid="header-mobile-tools-btn"
-            aria-label={toolsLabel}
-            {...welcomeHeader?.returningTools ? {} : {
-              'aria-haspopup': 'true',
-              'aria-expanded': mobileToolsOpen,
-              'aria-controls': 'header-mobile-tools',
-            }}
-            onclick={() => {
-              if (welcomeHeader?.returningTools) welcomeHeader.openReturningTools()
-              else mobileToolsOpen = !mobileToolsOpen
-            }}
-          >
-            {#if phoneWelcome}
-              <Ellipsis class="size-5" aria-hidden="true" />
-            {:else}
-              <EllipsisVertical class="size-4" />
-            {/if}
-          </Button>
-
-          {#if mobileToolsOpen && !welcomeHeader?.returningTools}
-            <div
-              id="header-mobile-tools"
-              role="group"
+        {#if !desktopDiagram}
+          <div bind:this={mobileToolsRoot} class="{phoneWelcome ? '' : 'relative'} md:hidden">
+            <Button
+              {@attach mobileToolsTrigger.attach}
+              variant="header-tool"
+              class="inline-flex"
+              data-help-return
+              id="header-mobile-tools-btn"
+              data-testid="header-mobile-tools-btn"
               aria-label={toolsLabel}
-              data-testid="header-mobile-tools"
-              class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] {phoneWelcome ? 'w-80' : 'w-60'} max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
+              {...welcomeHeader?.returningTools ? {} : {
+                'aria-haspopup': 'true',
+                'aria-expanded': mobileToolsOpen,
+                'aria-controls': 'header-mobile-tools',
+              }}
+              onclick={() => {
+                if (welcomeHeader?.returningTools) welcomeHeader.openReturningTools()
+                else mobileToolsOpen = !mobileToolsOpen
+              }}
             >
-              {@render tools()}
-            </div>
-          {/if}
-        </div>
+              {#if phoneWelcome}
+                <Ellipsis class="size-5" aria-hidden="true" />
+              {:else}
+                <EllipsisVertical class="size-4" />
+              {/if}
+            </Button>
+
+            {#if mobileToolsOpen && !welcomeHeader?.returningTools}
+              <div
+                id="header-mobile-tools"
+                role="group"
+                aria-label={toolsLabel}
+                data-testid="header-mobile-tools"
+                class="absolute right-0 top-full z-50 mt-1.5 max-h-[calc(100dvh-var(--app-header-height)-1rem)] {phoneWelcome ? 'w-80' : 'w-60'} max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-popover p-1.5 shadow-md"
+              >
+                {@render tools()}
+              </div>
+            {/if}
+          </div>
+        {/if}
       {/if}
 
       {#if !phoneWelcome}
         <div
-          class={authenticatedSessionControlsVisible
+          class={authenticatedSessionControlsVisible && !desktopDiagram
             ? 'hidden md:block'
             : 'block'}
         >
@@ -401,10 +406,9 @@
 
         <Button
           variant="header-tool"
-          class={[
-            authenticatedSessionControlsVisible && 'hidden md:inline-flex',
-            !authenticatedSessionControlsVisible && 'inline-flex',
-          ]}
+          class={authenticatedSessionControlsVisible && !desktopDiagram
+            ? 'hidden md:inline-flex'
+            : 'inline-flex'}
           aria-label={themeLabel}
           title={themeLabel}
           data-testid="theme-toggle-btn"
@@ -420,8 +424,7 @@
           rel="noreferrer"
           class={[
             toolClass,
-            vault.isAuthenticated && 'hidden md:inline-flex',
-            !vault.isAuthenticated && 'inline-flex',
+            vault.isAuthenticated && !desktopDiagram ? 'hidden md:inline-flex' : 'inline-flex',
           ]}
           aria-label={vault.t(I18N_KEYS.AppGithubAria)}
           title={vault.t(I18N_KEYS.AppGithubTitle)}
@@ -448,7 +451,7 @@
           type="button"
           variant="ghost"
           size="sm"
-          class="h-11 min-w-11 px-2.5 text-muted-foreground {vault.isAuthenticated
+          class="h-11 min-w-11 px-2.5 text-muted-foreground {vault.isAuthenticated && !desktopDiagram
             ? 'hidden md:inline-flex'
             : ''}"
           aria-label={vault.t(I18N_KEYS.AppHelp)}

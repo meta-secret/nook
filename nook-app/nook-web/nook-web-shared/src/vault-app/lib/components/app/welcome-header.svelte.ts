@@ -9,6 +9,7 @@ type ReturningTools = Snippet<[() => void]>;
 export class WelcomeHeader {
   private readonly phone = new MediaQuery("(width < 40rem)");
   private readonly returning = new SvelteSet<HTMLElement>();
+  private readonly diagrams = new SvelteSet<HTMLElement>();
   private readonly pages = new SvelteSet<HTMLElement>();
 
   returningTools = $state.raw<ReturningTools | false>(false);
@@ -45,6 +46,17 @@ export class WelcomeHeader {
     if (!hasContext(WelcomeHeader)) return;
     return getContext<WelcomeHeader>(WelcomeHeader);
   }
+
+  get desktopDiagram(): boolean {
+    return this.diagrams.size > 0 && !this.compact;
+  }
+
+  readonly attachDiagram: Attachment<HTMLElement> = (element) => {
+    this.diagrams.add(element);
+    return () => {
+      this.diagrams.delete(element);
+    };
+  };
 
   get compact(): boolean {
     return (
