@@ -1,3 +1,4 @@
+import { watchDriveSetup, watchDriveWrites } from './incremental-sync-requests'
 import { checkDiagramTitle } from './helpers/setup-diagram'
 import type { Route } from '@playwright/test'
 import { ok } from 'node:assert/strict'
@@ -112,11 +113,34 @@ async function seedThreeVaults(page: Page, target: LocalFileSyncE2eTarget) {
   return { first, second, third }
 }
 
+test('creates a fresh Drive vault and reaches the invite without redundant pulls', async ({
+  page,
+}) => {
+  const target = createSyncTarget('', 'first-cloud', E2eSyncProviderId.File)
+  await page.clock.install()
+  await target.stub.install(page, { accessToken: target.pat })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-start-cloud').click()
+  const checkSetup = await watchDriveSetup(page)
+  await page.getByTestId('provider-option-oauth-file').click()
+  await expect(page.getByTestId('guided-inventory-empty')).toBeVisible()
+  expect(target.stub.getSharedFolders()).toHaveLength(0)
+  await createFirstCloudVault(page, 'Citadel')
+  await checkSetup(74)
+  await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
+  expect(target.stub.getSharedFolders()).toHaveLength(1)
+  expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
+  expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
+  expect(await listLocalVaultEntries(page)).toHaveLength(1)
+})
+
 test('backs up the first local vault from its checklist and reopens the same vault after reload', async ({
   page,
 }) => {
   const timeout = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
   const target = createSyncTarget('', 'local-checklist', E2eSyncProviderId.File)
+  await page.clock.install()
   await target.stub.install(page, { accessToken: target.pat })
   await page.goto('/app/')
   await createFirstRunKey(page)
@@ -143,6 +167,7 @@ test('backs up the first local vault from its checklist and reopens the same vau
   await checklist.getByTestId('keyring-protection-action').click()
   await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
   const guide = page.getByTestId('setup-guide')
+  const checkSetup = await watchDriveSetup(page)
   await guide.getByTestId('provider-option-oauth-file').click()
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible(timeout)
   expect(writes).toEqual([])
@@ -189,6 +214,8 @@ test('backs up the first local vault from its checklist and reopens the same vau
     await page.unroute(drive, holdSync)
   }
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
+  // Naming the local vault adds a signed rename event to this first upload.
+  await checkSetup(75)
   await checkDiagramTitle(diagram)
   expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
@@ -459,21 +486,6 @@ test('the ordinary keyring workspace opens a granted store through its saved clo
     await context.close()
   }
 })
-
-function watchDriveWrites(reader: Page) {
-  const writes: string[] = []
-  reader.on('request', (request) => {
-    const url = new URL(request.url())
-    if (
-      url.hostname === 'www.googleapis.com' &&
-      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
-    ) {
-      writes.push(request.method() + ' ' + url.pathname)
-    }
-  })
-
-  return writes
-}
 
 // Both browsers recover the same existing Standard member with the default
 // mock credential. A new High enrollment would instead require an invitation.

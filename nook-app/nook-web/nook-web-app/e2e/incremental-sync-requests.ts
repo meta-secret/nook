@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test'
 import {
   disableLoginAutoUnlock,
   unlockVaultOnLogin,
@@ -149,4 +150,70 @@ export async function restartAndSync(page: Page) {
     'fresh account check on restart',
   ).toBeGreaterThan(0)
   return requests
+}
+
+export function watchDriveWrites(reader: Page) {
+  const writes: string[] = []
+  reader.on('request', (request) => {
+    const url = new URL(request.url())
+    if (
+      url.hostname === 'www.googleapis.com' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
+    ) {
+      writes.push(request.method())
+    }
+  })
+
+  return writes
+}
+
+/** From choosing Drive through the first invite. Keep aggregate counts only. */
+export async function watchDriveSetup(page: Page) {
+  // Freeze just before discovery so the test server's 500 ms periodic sync
+  // cannot overlap the initial connection and its invite mount.
+  await page.clock.pauseAt(new Date(Date.now() + 1_000))
+  const counts = {
+    total: 0,
+    account: 0,
+    changes: 0,
+    lists: 0,
+    bodies: 0,
+    uploads: 0,
+  }
+  const count = (request: Request) => {
+    const url = new URL(request.url())
+    if (url.hostname !== 'www.googleapis.com' || request.method() === 'OPTIONS')
+      return
+    counts.total++
+    if (url.pathname === '/drive/v3/about') counts.account++
+    if (url.pathname === '/drive/v3/changes') counts.changes++
+    if (url.pathname === '/drive/v3/files' && request.method() === 'GET')
+      counts.lists++
+    if (url.searchParams.get('alt') === 'media') counts.bodies++
+    if (url.pathname === '/upload/drive/v3/files') counts.uploads++
+  }
+  page.on('request', count)
+  return async (budget: number) => {
+    try {
+      await expect(page.getByTestId('drive-add-my-device')).toBeEnabled({
+        timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+      })
+      // Include the invitation's on-mount revalidation and both paint frames.
+      await page.clock.runFor(32)
+      await page.evaluate(async () => {
+        const vault = window.__nookVault
+        if (!vault) throw new Error('Missing vault session')
+        await vault.waitForStorageChain()
+      })
+    } finally {
+      page.off('request', count)
+      await page.clock.resume()
+    }
+    // Each redundant roster pull adds one account check, two folder
+    // lookups and a changes probe. Keep the required final revalidation.
+    expect(counts.total, JSON.stringify(counts)).toBeLessThanOrEqual(budget)
+    expect(counts.account).toBeGreaterThan(0)
+    expect(counts.account).toBeLessThanOrEqual(7)
+    expect(counts.uploads).toBeGreaterThan(0)
+  }
 }
