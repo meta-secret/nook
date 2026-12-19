@@ -50,7 +50,7 @@
   class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
   data-testid="drive-invite-options"
 >
-  <fieldset class="grid min-w-0 gap-2" {disabled}>
+  <fieldset class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" {disabled}>
     <legend
       class="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
     >
@@ -91,36 +91,20 @@
         </Label>
       {/if}
     {/each}
-  </fieldset>
-  <details class="group text-xs text-muted-foreground">
-    <summary
-      class="flex min-h-11 cursor-pointer list-none items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
+    <Button
+      type="button"
+      class="device-setup-primary min-h-11"
+      data-testid="drive-add-my-device"
+      aria-describedby={account
+        ? `${panelId}-selected ${panelId}-replacement`
+        : `${panelId}-replacement`}
+      disabled={disabled || !account}
+      onclick={() => selected && account && issueDrive(selected.id)}
     >
-      <Info size={15} class="shrink-0" aria-hidden="true" />
-      {vault.t(I18N_KEYS.AddDeviceDriveLimit)}
-      <ChevronDown
-        size={15}
-        class="shrink-0 group-open:rotate-180"
-        aria-hidden="true"
-      />
-    </summary>
-    <div id="{panelId}-replacement" class="pl-6 leading-relaxed">
-      {vault.t(I18N_KEYS.AddDeviceDriveReplacement)}
-    </div>
-  </details>
-  <Button
-    type="button"
-    class="device-setup-primary min-h-11"
-    data-testid="drive-add-my-device"
-    aria-describedby={account
-      ? `${panelId}-selected ${panelId}-replacement`
-      : `${panelId}-replacement`}
-    disabled={disabled || !account}
-    onclick={() => selected && account && issueDrive(selected.id)}
-  >
-    <Plus size={16} aria-hidden="true" />
-    {vault.t(I18N_KEYS.AddDeviceMyDevice)}
-  </Button>
+      <Plus size={16} aria-hidden="true" />
+      {vault.t(I18N_KEYS.AddDeviceMyDevice)}
+    </Button>
+  </fieldset>
   {#if isGenerating}
     <p role="status">{vault.t(I18N_KEYS.OnboardDeviceGenerating)}</p>
   {/if}
@@ -159,4 +143,20 @@
       {vault.t(I18N_KEYS.AddDeviceOtherWays)}
     </Button>
   </div>
+  <details class="group text-xs text-muted-foreground">
+    <summary
+      class="flex min-h-11 cursor-pointer list-none items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
+    >
+      <Info size={15} class="shrink-0" aria-hidden="true" />
+      {vault.t(I18N_KEYS.AddDeviceDriveLimit)}
+      <ChevronDown
+        size={15}
+        class="shrink-0 group-open:rotate-180"
+        aria-hidden="true"
+      />
+    </summary>
+    <div id="{panelId}-replacement" class="pl-6 leading-relaxed">
+      {vault.t(I18N_KEYS.AddDeviceDriveReplacement)}
+    </div>
+  </details>
 </div>
