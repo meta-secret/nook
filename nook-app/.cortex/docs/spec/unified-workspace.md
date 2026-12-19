@@ -323,24 +323,18 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 1. **Set up my device.** After device protection succeeds, the progress
    indicator moves from **Protect device** to **Vault sync**.
    The device key is ready. No vault or keyring has been created yet.
-   Place **Back** just below the diagram. Follow it with the prominent,
-   left-aligned heading **Keep your vault in sync** and the explanation
-   “Choose your cloud provider next. Nook encrypts your vault before it
-   leaves this device.” Group the actions above the bottom safe area.
-   On desktop, keep the explanation and actions together. Omit chevrons,
-   **or** dividers, popups and table lines.
-   - **Set up cloud sync** is the flat, full-width primary button. It continues
-     to 02 without asking for a vault name.
-   - **Use this device only** is a borderless secondary action below it
-     with a neutral phone icon. Include the caption “You can set up sync
-     later.” in the same tap target, at least 48px tall.
-     It asks for a vault name. Keep **citadel** or
-     enter another name. **Create vault** shows the keyring setup checklist
-     on the hub. The new vault stays open and is available in the sidebar.
-     The checklist warns that clearing browser data can erase local-only
-     vaults. It guides users to make an external copy and add a second
-     device for continued access. Users can dismiss it and set up sync later
-     from the keyring’s **Sync** page.
+   Place **Back** below the diagram, followed by the left-aligned heading
+   **Set up cloud sync?** and two full-width actions.
+   - **Choose a cloud provider** is the filled primary action. Show
+     “Sync your encrypted vault across devices.” beneath its label and a
+     trailing chevron. Continue to provider selection without asking for
+     a vault name.
+   - **Create vault without sync** is the outlined secondary action.
+     Show “Saved only in this browser. You can add sync later.” beneath
+     its label. Inset the warning “Clearing site data deletes your only copy.”
+     within the action and include it in the accessible description.
+     Choosing this action creates the local vault immediately. Users can
+     add sync later from **Sync**.
 2. **Cloud sync.** Choose Google Drive, iCloud, GitHub or S3-compatible
    storage. Selecting Google Drive starts sign-in. A current grant opens
    the account’s inventory with **Change account** available. Nook lists
@@ -606,7 +600,7 @@ to its passkey choices.
 ## Visual language
 
 - **Unlock** and primary setup buttons, including **Create my vault**
-  and **Set up cloud sync**, use 4px corners and bold labels (700 weight,
+  and **Choose a cloud provider**, use 4px corners and bold labels (700 weight,
   1.0625rem or about 17px). Use 22px icons with a stroke width of 2.5.
   Use the theme’s neutral foreground for the fill and its background for
   text and icons. Keep every state flat, without shadows or edge stripes.
