@@ -132,7 +132,7 @@
 
   // Back may remount this screen before the directory or the originating
   // action is ready. Wait for that transition without scheduling retries.
-  $effect((): void | (() => void) => {
+  $effect(() => {
     if (!header || !header.returningAction) return
     const id = header.returningAction
     if (id !== 'mobile-returning-open' && !header.returningToolsOpen) {
