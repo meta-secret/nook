@@ -67,6 +67,7 @@ for screen readers.
       aria-current={tab === current ? 'page' : 'false'}
       data-testid="mobile-tab-{tab}"
       data-attention={marked}
+      {...tab === MobileTab.More ? { 'data-help-return': true } : {}}
       onclick={() => onOpen(tab)}
     >
       <span class="relative">
