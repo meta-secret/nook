@@ -393,8 +393,26 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    - **Add my device** is the Google Drive default. Show the signed-in
      account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
      for that account. Show the five words in order in a compact group.
-     **Copy** preserves the exact hyphenated passphrase. Keep the QR
+     **Copy** preserves the exact hyphenated invite code. Keep the QR
      code and join link behind **Other ways to connect**.
+     - **Show join steps** opens **On your other device** on the sender.
+       Show the same Google account and five words with the same copy
+       action. The dotted **Back** button restores the original receipt
+       without issuing another invitation.
+     - For Simple and unified, **Copy address** copies only the public
+       HTTPS address ending in `/join` under the app's mount. Exclude
+       credentials, account details, invitation material, query and fragment.
+       On localhost or without a safe address, omit the address and its
+       copy action. Show the route through Nook instead.
+     - On the receiving device, open Nook and choose **Already have Nook?**
+       → **Join with an invitation**, or open the public join address.
+       Sign in to Google Drive with the displayed account, create or use
+       a passkey, enter the five words and verify the invitation. Opening
+       the address alone never authenticates or grants access.
+     - **Open vault** returns to the active vault. Without an active vault,
+       **Done** returns to the previous keyring page. Both exits clear the
+       sender's temporary invitation state, including the words. Neither
+       exit confirms a join. Show success only after verified admission.
    - **Share with someone** asks for another Google account. Select a
      writable account or enter an email address. Confirm the
      [scope of access](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
