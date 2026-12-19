@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 
 const warnWithContext = vi.hoisted(() => vi.fn())
+const prepareFirstDevice = vi.hoisted(() => vi.fn())
 const createPasskeyProtection = vi.hoisted(() => vi.fn())
 const authorizePasskeyProtection = vi.hoisted(() => vi.fn())
 const protectInvitedDevice = vi.hoisted(() => vi.fn())
@@ -14,6 +15,7 @@ vi.mock('$lib/auth/passkey-device-protection', async (importOriginal) => {
   return {
     ...actual,
     PasskeyDeviceProtection: class {
+      prepareFirstDevice = prepareFirstDevice
       setup = createPasskeyProtection
       unlock = authorizePasskeyProtection
       recover = recoverPasskeyProtection
@@ -101,6 +103,97 @@ describe('device protection actions', () => {
       ok(PasskeyDeviceProtectionSuccess.Configured),
     )
   })
+
+  test('discards a late passkey assertion after the welcome route closes', async () => {
+    const state = DeviceProtectionTestState.create()
+    state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+    const actions = new DeviceProtectionActions(state)
+    const free = vi.fn()
+    let current = true
+    prepareFirstDevice.mockImplementationOnce(async () => {
+      current = false
+      return ok({ free })
+    })
+    const receive = vi.fn()
+    const request: Parameters<typeof actions.prepareFirstDevice>[0] = {
+      onPrepared: receive,
+      isCurrent: () => current,
+    }
+    expect(await actions.prepareFirstDevice(request)).toBe(
+      DeviceProtectionActionOutcome.Incomplete,
+    )
+    expect(receive).not.toHaveBeenCalled()
+    expect(free).toHaveBeenCalledOnce()
+    expect(state.continueInitializationAfterDeviceUnlock).not.toHaveBeenCalled()
+    expect(state.isVerifying).toBe(false)
+  })
+
+  test.each(['before', 'during', 'initialization', 'never'])(
+    'navigation %s first-device commit governs authorization',
+    async (leave) => {
+      const state = DeviceProtectionTestState.create()
+      state.deviceProtectionStatus = DeviceProtectionStatus.Missing
+      state.isInitializing = false
+      const actions = new DeviceProtectionActions(state)
+      const free = vi.fn()
+      const manager = state.admitManager()._unsafeUnwrap()
+      let current = true
+      const commit = vi
+        .spyOn(manager, 'commit_first_device')
+        .mockImplementation(async () => {
+          if (leave === 'during') current = false
+        })
+      prepareFirstDevice.mockResolvedValueOnce(ok({ free }))
+      const handles: import('$app-wasm').NookPendingFirstDevice[] = []
+      const request: Parameters<typeof actions.prepareFirstDevice>[0] = {
+        onPrepared: (handle) => handles.push(handle),
+        isCurrent: () => current,
+      }
+      expect(await actions.prepareFirstDevice(request)).toBe(
+        DeviceProtectionActionOutcome.Ready,
+      )
+      expect(
+        state.continueInitializationAfterDeviceUnlock,
+      ).not.toHaveBeenCalled()
+      expect(state.deviceProtectionStatus).toBe(DeviceProtectionStatus.Missing)
+      expect(commit).not.toHaveBeenCalled()
+      const [handle] = handles
+      if (!handle) throw new Error('missing pending handle')
+      current = leave !== 'before'
+      if (leave === 'initialization') {
+        vi.mocked(
+          state.continueInitializationAfterDeviceUnlock,
+        ).mockImplementationOnce(async () => {
+          state.sessionEpoch += 1
+          return ok({ deviceId: 'device-1', devicePublicKey: 'public-key-1' })
+        })
+      }
+      const submission: Parameters<typeof actions.commitFirstDevice>[0] = {
+        pending: handle,
+        isCurrent: () => current,
+      }
+      expect(await actions.commitFirstDevice(submission)).toBe(
+        leave === 'never'
+          ? DeviceProtectionActionOutcome.Ready
+          : DeviceProtectionActionOutcome.Incomplete,
+      )
+      expect(commit).toHaveBeenCalledTimes(leave === 'before' ? 0 : 1)
+      expect(free).toHaveBeenCalledTimes(leave === 'before' ? 1 : 0)
+      expect(state.lockDeviceProtection).toHaveBeenCalledTimes(
+        leave === 'during' || leave === 'initialization' ? 1 : 0,
+      )
+      expect(
+        state.continueInitializationAfterDeviceUnlock,
+      ).toHaveBeenCalledTimes(
+        leave === 'never' || leave === 'initialization' ? 1 : 0,
+      )
+      expect(state.deviceProtectionStatus).toBe(
+        leave === 'never'
+          ? DeviceProtectionStatus.Unlocked
+          : DeviceProtectionStatus.Missing,
+      )
+    },
+  )
 
   test('busy setup releases the generated handle before WASM submission', async () => {
     const state = DeviceProtectionTestState.create()

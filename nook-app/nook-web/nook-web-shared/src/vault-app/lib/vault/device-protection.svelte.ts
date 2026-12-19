@@ -1,9 +1,14 @@
-import type { NookDevicePassphraseSetup } from "$app-wasm";
+import type {
+  NookDevicePassphraseSetup,
+  NookPendingFirstDevice,
+} from "$app-wasm";
 import type { FailureReport, MessageKey, NookVaultManager } from "$app-wasm";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
   NativeVaultStorageFailure,
   OperationFailure,
+  VaultStorageFailure,
+  VaultStorageFailureKind,
 } from "$lib/runtime/storage-failure";
 import { err as storageErr, ok as storageOk, type Result } from "neverthrow";
 import type { VaultStorageFailure as StorageOperationFailure } from "$lib/runtime/storage-failure";
@@ -164,7 +169,18 @@ interface DeviceProtectionUnlockRequest {
   readonly initializeSession: boolean;
 }
 
+interface FirstDevicePreparation {
+  readonly onPrepared: (pending: NookPendingFirstDevice) => void;
+  readonly isCurrent: () => boolean;
+}
+
+interface FirstDeviceCommit {
+  readonly pending: NookPendingFirstDevice;
+  readonly isCurrent: () => boolean;
+}
+
 interface InitializationRequest extends DeviceProtectionUnlockRequest {
+  readonly isCurrent?: () => boolean;
   readonly method?:
     DeviceProtectionStatus.DevicePassphrase | DeviceProtectionStatus.Passkey;
 }
@@ -308,6 +324,7 @@ export class DeviceProtectionActions {
   private async finishAuthorizedInitialization({
     initializeSession,
     method = DeviceProtectionStatus.Passkey,
+    isCurrent,
   }: InitializationRequest): Promise<
     Result<
       AuthorizedDeviceInitializationOutcome,
@@ -330,6 +347,12 @@ export class DeviceProtectionActions {
         return storageErr(new NativeVaultStorageFailure(failure));
       }
     }
+    if (isCurrent && !isCurrent())
+      return storageErr(
+        new VaultStorageFailure(
+          VaultStorageFailureKind.DeviceAuthorizationRequired,
+        ),
+      );
     state.deviceProtectionStatus = DeviceProtectionStatus.Unlocked;
     // The keyring is open again, so an idle expiry no longer applies.
     state.sessionExpiredByIdle = false;
@@ -547,6 +570,126 @@ export class DeviceProtectionActions {
       state.isInitializing = false;
     }
     return DeviceProtectionActionOutcome.Incomplete;
+  }
+
+  /** A successful assertion alone grants no session and writes no device. */
+  async prepareFirstDevice({
+    onPrepared,
+    isCurrent,
+  }: FirstDevicePreparation): Promise<DeviceProtectionActionOutcome> {
+    const state = this.state;
+    const epoch = state.sessionEpoch;
+    const current = () =>
+      state.sessionEpoch === epoch &&
+      state.deviceProtectionStatus === DeviceProtectionStatus.Missing &&
+      isCurrent();
+    if (!state.hasManager || state.isVerifying || !current())
+      return DeviceProtectionActionOutcome.Incomplete;
+    state.isVerifying = true;
+    state.errorMsg = "";
+    try {
+      const ceremony = await state.enqueueStorage<
+        NookPendingFirstDevice | DeviceProtectionActionOutcome.Incomplete,
+        PasskeyCeremonyFailure | StorageOperationFailure
+      >(async () => {
+        if (!current())
+          return storageOk(DeviceProtectionActionOutcome.Incomplete);
+        const manager = state.admitManager();
+        if (manager.isErr()) return storageErr(manager.error);
+        return new PasskeyDeviceProtection(manager.value).prepareFirstDevice();
+      });
+      if (ceremony.isErr())
+        return current()
+          ? this.presentCeremonyFailure(ceremony.error)
+          : DeviceProtectionActionOutcome.Incomplete;
+      if (ceremony.value === DeviceProtectionActionOutcome.Incomplete)
+        return ceremony.value;
+      if (!current()) {
+        ceremony.value.free();
+        return DeviceProtectionActionOutcome.Incomplete;
+      }
+      onPrepared(ceremony.value);
+      return DeviceProtectionActionOutcome.Ready;
+    } catch {
+      if (current())
+        state.errorMsg = state.t(I18N_KEYS.DeviceProtectionPasskeyUseFailed);
+      return DeviceProtectionActionOutcome.Incomplete;
+    } finally {
+      state.isVerifying = false;
+    }
+  }
+
+  /** Takes ownership before storage admission. WASM consumes the handle even on rejection. */
+  async commitFirstDevice({
+    pending,
+    isCurrent,
+  }: FirstDeviceCommit): Promise<DeviceProtectionActionOutcome> {
+    const state = this.state;
+    const epoch = state.sessionEpoch;
+    const current = () =>
+      state.sessionEpoch === epoch &&
+      state.deviceProtectionStatus === DeviceProtectionStatus.Missing &&
+      isCurrent();
+    if (!state.hasManager || state.isVerifying || !current()) {
+      pending.free();
+      return DeviceProtectionActionOutcome.Incomplete;
+    }
+    state.isVerifying = true;
+    state.errorMsg = "";
+    let transferred = false;
+    let deviceIdentityUnlocked = false;
+    try {
+      const committed =
+        await state.enqueueStorage<DeviceProtectionActionOutcome>(async () => {
+          if (!current())
+            return storageOk(DeviceProtectionActionOutcome.Incomplete);
+          const manager = state.admitManager();
+          if (manager.isErr()) return storageErr(manager.error);
+          transferred = true;
+          try {
+            await manager.value.commit_first_device(pending);
+          } catch (failure) {
+            return storageErr(new NativeVaultStorageFailure(failure));
+          }
+          deviceIdentityUnlocked = true;
+          return storageOk(DeviceProtectionActionOutcome.Ready);
+        });
+      if (committed.isErr()) {
+        if (current()) this.presentCeremonyFailure(committed.error);
+        return DeviceProtectionActionOutcome.Incomplete;
+      }
+      if (committed.value !== DeviceProtectionActionOutcome.Ready || !current())
+        return DeviceProtectionActionOutcome.Incomplete;
+      const initialization: InitializationRequest = {
+        initializeSession: true,
+        isCurrent: current,
+      };
+      const initialized =
+        await this.finishAuthorizedInitialization(initialization);
+      if (initialized.isErr()) {
+        if (!current()) return DeviceProtectionActionOutcome.Incomplete;
+        this.presentFailure(
+          initialized.error.report(initialized.error.translationKey),
+        );
+        return DeviceProtectionActionOutcome.Incomplete;
+      }
+      if (state.sessionEpoch !== epoch)
+        return DeviceProtectionActionOutcome.Incomplete;
+      deviceIdentityUnlocked = false;
+      return DeviceProtectionActionOutcome.Ready;
+    } catch {
+      if (current())
+        state.errorMsg = state.t(I18N_KEYS.DeviceProtectionPasskeyUseFailed);
+      return DeviceProtectionActionOutcome.Incomplete;
+    } finally {
+      if (!transferred) pending.free();
+      if (deviceIdentityUnlocked && !state.isAuthenticated) {
+        const failed: FailedDeviceAuthorization = { deviceIdentityUnlocked };
+        this.lockFailedAuthorization(failed);
+      }
+      state.deviceAuthorizationInProgress = false;
+      state.isVerifying = false;
+    }
   }
 
   async beginDevicePassphrase(): Promise<
