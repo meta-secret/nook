@@ -48,7 +48,7 @@ function show(locale: typeof en) {
 afterEach(() => vi.restoreAllMocks())
 
 test.each([en, ru])(
-  'the private action explains replacement before issuing without looking up permissions',
+  'the private action identifies the selected account before issuing without looking up permissions',
   async (locale) => {
     const access = vi.spyOn(googleOAuthSession, 'ensureFreshDriveAccess')
     const list = vi.spyOn(authorizedAccountsClient, 'list')
@@ -57,53 +57,19 @@ test.each([en, ru])(
     const copy = locale.add_device
     const primary = view.getByRole('button', {
       name: copy.my_device,
-      description: (text) =>
-        text.includes(copy.drive_replacement) &&
-        text.includes(ProviderFixtureCredentials.ACCOUNT),
+      description: ProviderFixtureCredentials.ACCOUNT,
     })
     expect(view.getByText(copy.drive_badge)).toBeTruthy()
     const account = view.getByText(ProviderFixtureCredentials.ACCOUNT)
-    const summary = view.getByText(copy.drive_limit).closest('summary')
-    if (!summary) throw new Error('Missing invitation limit disclosure')
-    const disclosure = summary.closest('details')
-    expect(disclosure?.open).toBe(false)
-    // Chromium omits content inside closed details from the primary action's description.
-    const description = primary
-      .getAttribute('aria-describedby')
-      ?.split(' ')
-      .map((id) => document.getElementById(id))
-    const warning = description?.find(
-      (node) => node?.textContent?.trim() === copy.drive_replacement,
-    )
-    expect(warning?.isConnected).toBe(true)
-    expect(warning?.closest('details')).toBeFalsy()
+    expect(
+      view.getByTestId('drive-invite-options').querySelector('details'),
+    ).toBeFalsy()
     expect(
       account.compareDocumentPosition(primary) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    for (const action of [
-      primary,
-      view.getByRole('button', { name: copy.share_person }),
-      view.getByRole('button', { name: copy.other_ways }),
-    ]) {
-      expect(
-        action.compareDocumentPosition(summary) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy()
-    }
-    summary.focus()
-    await fireEvent.click(summary)
-    expect(document.activeElement).toBe(summary)
-    expect(disclosure?.open).toBe(true)
-    expect(
-      disclosure
-        ?.querySelector('[aria-hidden="true"]:not(svg)')
-        ?.textContent?.trim(),
-    ).toBe(copy.drive_replacement)
-    expect(warning?.isConnected).toBe(true)
-    await fireEvent.click(summary)
-    expect(disclosure?.open).toBe(false)
-    expect(document.activeElement).toBe(summary)
+    expect(view.getByRole('button', { name: copy.share_person })).toBeTruthy()
+    expect(view.getByRole('button', { name: copy.other_ways })).toBeTruthy()
     expect(props.issueDrive).not.toHaveBeenCalled()
     expect(props.chooseLink).not.toHaveBeenCalled()
     expect(access).not.toHaveBeenCalled()
@@ -126,8 +92,9 @@ test.each([en, ru])(
     await view.rerender({ ...props, driveMounts: [...props.driveMounts, work] })
     const primary = view.getByRole('button', {
       name: locale.add_device.my_device,
-      description: locale.add_device.drive_replacement,
+      description: '',
     })
+    expect(primary.hasAttribute('aria-describedby')).toBe(false)
     expect(primary.matches(':disabled')).toBe(true)
     for (const account of [ProviderFixtureCredentials.ACCOUNT, email]) {
       const choice = view.getByRole('radio', { name: account })
@@ -137,7 +104,7 @@ test.each([en, ru])(
       expect(
         view.getByRole('button', {
           name: locale.add_device.my_device,
-          description: account + ' ' + locale.add_device.drive_replacement,
+          description: account,
         }),
       ).toBe(primary)
     }

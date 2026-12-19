@@ -99,17 +99,15 @@ test.each([en, ru])(
       issued.driveAccount,
     )
     expect(view.getByRole('heading', { name: copy.drive_words })).toBeTruthy()
-    const words = view.getByRole('list', { name: copy.drive_words })
+    const words = view.getByTestId('onboard-passphrase-display')
+    expect(words.tagName).toBe('CODE')
+    expect(view.queryByRole('list', { name: copy.drive_words })).toBeFalsy()
     const finish = view.getByText(copy.drive_accept)
     expect(finish.tagName).toBe('P')
     expect(
       words.compareDocumentPosition(finish) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(
-      Array.from(words.querySelectorAll('li'), (item) =>
-        item.textContent?.trim(),
-      ).join('-') === issued.passphrase,
-    ).toBe(true)
+    expect(words.textContent === issued.passphrase).toBe(true)
     expect(view.getByTestId('drive-join-address').textContent).toBe(address)
     expect(view.queryByText(copy.drive_choose_join)).toBeFalsy()
     expect(view.getByTestId('drive-copy-join-address')).toBe(
