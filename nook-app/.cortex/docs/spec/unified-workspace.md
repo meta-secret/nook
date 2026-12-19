@@ -333,8 +333,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
      trailing chevron. Continue to provider selection without asking for
      a vault name.
    - **Create vault without sync** has a 2px dotted outline.
-     Show “Saved only in this browser. You can add sync later.” beneath
-     its label. Inset the warning “Clearing site data deletes your only copy.”
+     Show “You can add sync later.” beneath its label. Inset the warning
+     “All your vault data is in this browser. Clearing Nook’s site data deletes your only copy.”
      within the action and include it in the accessible description.
      Choosing this action creates the local vault immediately. Users can
      add sync later from **Sync**.
