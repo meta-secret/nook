@@ -45,9 +45,11 @@ agent or input type.
 ### No modals on mobile
 
 On phones, open every Nook task as a page in the normal layout or expand
-it inline. This includes unlock, switching, menus, forms and confirmation
-steps. Never use an app modal, bottom sheet, floating overlay, backdrop
-or focus trap. Styling a dialog to fill the screen still breaks this rule.
+it inline. This includes unlock, switching, action menus, forms and
+confirmations. Never put a task in an app modal, bottom sheet or floating
+panel. Never use backdrops and focus traps. A full-screen dialog still breaks
+this rule. Nonmodal select and autocomplete dropdowns may show choices
+for their field without opening a separate task.
 Desktop dialogs and native browser or operating system prompts remain
 available. Keep required confirmations and authorization checks.
 

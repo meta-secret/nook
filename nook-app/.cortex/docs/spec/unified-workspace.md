@@ -40,8 +40,10 @@ same vault terminology on unlock and in the switcher. Keep “keyring”
 out of these everyday controls. Explain shared access in **Keys** when
 needed. Lock still protects every vault that uses those keys.
 
-Tapping the name opens a vault chooser. Identify the active vault and
-distinguish these choices before the user acts.
+With multiple available vaults, label the header action **Switch vault**
+and the chooser **Choose a vault**. Identify the active vault. With only
+one available vault, use **More options**. Distinguish these choices
+before the user acts.
 
 - **New vault** adds a vault using the current keys.
 - Creating a vault with separate keys starts [new keyring setup](#new-keyring).
