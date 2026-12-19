@@ -225,14 +225,21 @@ async fn device_passphrase_reopens_only_the_protected_app_after_reload()
     let mut manager = NookVaultManager::new();
     manager.delete_local_browser_data().await?;
     let setup = manager.begin_device_passphrase_setup().await?;
-    let words = zeroize::Zeroizing::new(setup.words());
-    assert_eq!(words.split_whitespace().count(), 5);
-    let first_word_only = words.split(' ').next().unwrap_or_default().to_owned();
+    let words = zeroize::Zeroizing::new(setup.display_words());
+    let wire = zeroize::Zeroizing::new(setup.words());
+    assert_eq!(wire.split(' ').count(), 5);
+    assert_eq!(words.split('-').count(), 5);
+    assert!(!words.contains(char::is_whitespace));
+    assert_eq!(
+        setup.check_entry(wire.to_string()),
+        crate::NookDevicePassphraseEntry::Matches
+    );
+    let first_word_only = words.split('-').next().unwrap_or_default().to_owned();
     assert_eq!(
         setup.check_entry(first_word_only),
         crate::NookDevicePassphraseEntry::Differs
     );
-    assert_eq!(setup.words(), words.as_str());
+    assert!(setup.display_words() == words.as_str());
     assert_eq!(
         setup.check_entry(words.to_uppercase()),
         crate::NookDevicePassphraseEntry::Matches
@@ -268,7 +275,7 @@ async fn device_passphrase_reopens_only_the_protected_app_after_reload()
         DeviceProtectionStatus::DevicePassphrase
     );
     reopened
-        .unlock_device_protection_with_device_passphrase(words.to_string())
+        .unlock_device_protection_with_device_passphrase(wire.to_string())
         .await?;
     assert_eq!(reopened.device_id(), app_id);
     assert_eq!(

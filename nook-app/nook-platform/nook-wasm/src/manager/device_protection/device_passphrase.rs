@@ -11,6 +11,7 @@ use nook_core::{
     AppKey, DevicePassphraseEntry, DevicePassphraseUnlock, DeviceProtectionStatus,
     GeneratedDevicePassphrase, Refusal,
 };
+use secrecy::ExposeSecret;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -40,10 +41,18 @@ impl From<DevicePassphraseEntry> for NookDevicePassphraseEntry {
 
 #[wasm_bindgen]
 impl NookDevicePassphraseSetup {
+    /// Keep the canonical extension response readable by previously installed popups.
     #[wasm_bindgen]
     #[must_use]
     pub fn words(&self) -> String {
         self.generated.expose().to_owned()
+    }
+
+    /// The passphrase shown during web setup.
+    #[wasm_bindgen]
+    #[must_use]
+    pub fn display_words(&self) -> String {
+        self.generated.display().expose_secret().to_owned()
     }
 
     /// Check typed words before submitting them. The setup stays usable, so a
