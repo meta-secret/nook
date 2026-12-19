@@ -4,7 +4,7 @@ import {
   checkOpenVaultOptions,
 } from './helpers/mobile-vault-options'
 import { checkSetupBack } from './helpers/setup-back'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { NookFailure } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import { expect, test } from './fixtures'
 import {
@@ -628,10 +628,7 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await openReturningVaultRoutes(page)
 })
 
-test('shows vault options as phone pages without exposing the locked or open vault underneath', async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+async function openPhoneVault(page: Page) {
   await page.setViewportSize({ width: 440, height: 956 })
   await page.getByTestId('device-protection-setup-btn').click()
   await page
@@ -640,6 +637,51 @@ test('shows vault options as phone pages without exposing the locked or open vau
   await expect(page.getByTestId('vault-panel')).toBeVisible({
     timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
   })
+}
+
+test('recovery from unlocked vault options shows only backup providers and returns locked', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await openPhoneVault(page)
+  const name = (await page.getByTestId('mobile-vault-name').innerText()).trim()
+  await page.getByTestId('mobile-keyring-switcher').click()
+  await page.getByTestId('mobile-separate-keys').click()
+  const recover = page.getByTestId('mobile-keyring-join')
+  await expect(recover).toHaveAccessibleName(
+    enLocale.workspace.returning_recover,
+  )
+  await recover.click()
+  const recovery = page.getByTestId('login-access-sheet')
+  await expect(recovery.getByTestId('provider-picker-list')).toBeVisible()
+  await expect(recovery.locator('#login-access-heading')).toBeFocused()
+  await expect(page.getByTestId('keyrings-hub')).toBeHidden()
+  await expect(page.getByTestId('keyring-card')).toBeHidden()
+  await expect(page.getByTestId('vault-panel')).toBeHidden()
+  await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const back = recovery.getByTestId('login-back-to-get-started')
+  await expect(back).toBeInViewport({ ratio: 1 })
+  await expect(back).toHaveCSS('border-top-style', 'dotted')
+  await back.click()
+  await expect(recovery).toBeHidden()
+  await expect(recover).toBeEnabled()
+  await expect(recover).toBeFocused()
+  const optionsBack = await checkMobileChoicePage(
+    page.getByTestId('mobile-returning-sheet'),
+  )
+  await optionsBack.click()
+  const locked = page.getByTestId('mobile-returning-vault')
+  await expect(locked.getByRole('heading', { level: 1 })).toHaveText(name)
+  await expect(locked.getByTestId('mobile-returning-unlock')).toBeEnabled()
+  await expect(page.getByTestId('vault-panel')).toBeHidden()
+})
+
+test('shows vault options as phone pages without exposing the locked or open vault underneath', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await openPhoneVault(page)
   const vaultName = page.getByTestId('mobile-vault-name')
   const original = (await vaultName.innerText()).trim()
   for (const width of [440, 390, 320]) {
@@ -707,14 +749,7 @@ test('keeps the local-only warning above the phone tabs with and without secrets
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
-  await page.setViewportSize({ width: 440, height: 956 })
-  await page.getByTestId('device-protection-setup-btn').click()
-  await page
-    .getByTestId('setup-open-vault')
-    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
-  await expect(page.getByTestId('vault-panel')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
+  await openPhoneVault(page)
   const copy = enLocale.workspace
   const banner = page.getByTestId('mobile-local-banner')
   const tabs = page.getByTestId('mobile-tab-bar')
