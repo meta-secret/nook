@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
+  import { NookKeyringSetupState } from '$app-wasm'
   import {
     Check,
     ChevronRight,
@@ -41,6 +42,7 @@
     onNewVault,
     onManageAll,
     onVisibility,
+    picking = $bindable(false),
   }: {
     vault: VaultState
     selectedStoreId: string
@@ -54,6 +56,7 @@
     onLock: () => void
     onNewVault: () => void
     onManageAll: () => void
+    picking?: boolean
     onVisibility?: (shown: boolean) => void
   } = $props()
 
@@ -80,7 +83,20 @@
     )
     return local.concat(projection.unlistedVaults)
   })
-  let picking = $state(false)
+  const hasRemoteOrPending = $derived(
+    cards.some(
+      (card) =>
+        card.status === KeyringCardStatus.Elsewhere ||
+        card.setupState === NookKeyringSetupState.Provisional ||
+        card.vaults.some(
+          (row) => row.state === KeyringVaultRowState.Unavailable,
+        ),
+    ) ||
+      (directory.loader.state.kind === KeyringDirectoryLoadKind.Ready &&
+        directory.loader.state.view.keyrings.some(
+          (entry) => entry.pendingJoin,
+        )),
+  )
   let chosen = $state('')
   const selected = $derived.by(() => {
     const requested = choices.find(
@@ -135,7 +151,11 @@
   }
 </script>
 
-<div class="device-setup-layout" {@attach header?.attachReturning}>
+<div
+  class="device-setup-layout"
+  class:returning-options={picking}
+  {@attach header?.attachReturning}
+>
   {#if !picking}
     <section
       class="device-setup-layout setup-page returning"
@@ -318,42 +338,30 @@
           {/if}
         </div>
       {/if}
-      {#if otherKeyrings}
-        <div
-          class="grid"
-          role="group"
-          aria-label={vault.t(I18N_KEYS.WorkspaceReturningKeys)}
-        >
-          <h3 class="mb-2 text-sm font-medium text-muted-foreground">
-            {vault.t(I18N_KEYS.WorkspaceReturningKeys)}
-          </h3>
-          {#each cards as card (card.keyringId)}
-            {#if card.status === KeyringCardStatus.Inactive}
-              <Button
-                variant="plain"
-                class="nk-phone-row"
-                {disabled}
-                data-testid="mobile-returning-keyring-option"
-                onclick={() => act(() => onUseKeyring(card.keyringId))}
-              >
-                <KeyRound size={18} aria-hidden="true" />{card.label ||
-                  vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
-              </Button>
-            {/if}
-          {/each}
-        </div>
-      {/if}
       <div class="grid">
         <Button
           variant="plain"
           class="nk-phone-row"
           {disabled}
-          data-testid="mobile-returning-manage-all"
-          onclick={() => act(onManageAll)}
+          id="mobile-returning-recover"
+          data-testid="mobile-keyring-join"
+          onclick={() => act(onJoinKeyring)}
+          ><Cloud size={18} aria-hidden="true" />{vault.t(
+            I18N_KEYS.WorkspaceReturningRecover,
+          )}</Button
         >
-          <PanelsTopLeft size={18} aria-hidden="true" />
-          {vault.t(I18N_KEYS.WorkspaceReturningManage)}
-        </Button>
+        {#if hasRemoteOrPending}
+          <Button
+            variant="plain"
+            class="nk-phone-row"
+            {disabled}
+            data-testid="mobile-returning-manage-all"
+            onclick={() => act(onManageAll)}
+          >
+            <PanelsTopLeft size={18} aria-hidden="true" />
+            {vault.t(I18N_KEYS.WorkspaceReturningManage)}
+          </Button>
+        {/if}
         {#if unlocked}
           <Button
             variant="plain"
@@ -365,6 +373,43 @@
             )}</Button
           >
         {/if}
+      </div>
+      <details class="separate">
+        <summary data-testid="mobile-returning-separate">
+          <KeyRound size={18} aria-hidden="true" />
+          <span class="flex-1"
+            >{vault.t(I18N_KEYS.WorkspaceMobileSeparateKeys)}</span
+          >
+          <ChevronRight size={16} aria-hidden="true" />
+        </summary>
+        <p class="mb-3 text-sm text-muted-foreground">
+          {vault.t(I18N_KEYS.WorkspaceMobileSeparateHint)}
+        </p>
+        {#if otherKeyrings}
+          <div
+            class="grid"
+            role="group"
+            aria-label={vault.t(I18N_KEYS.WorkspaceReturningKeys)}
+          >
+            <h3 class="mb-2 text-sm font-medium text-muted-foreground">
+              {vault.t(I18N_KEYS.WorkspaceReturningKeys)}
+            </h3>
+            {#each cards as card (card.keyringId)}
+              {#if card.status === KeyringCardStatus.Inactive}
+                <Button
+                  variant="plain"
+                  class="nk-phone-row"
+                  {disabled}
+                  data-testid="mobile-returning-keyring-option"
+                  onclick={() => act(() => onUseKeyring(card.keyringId))}
+                >
+                  <KeyRound size={18} aria-hidden="true" />{card.label ||
+                    vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
+                </Button>
+              {/if}
+            {/each}
+          </div>
+        {/if}
         <Button
           variant="plain"
           class="nk-phone-row"
@@ -375,22 +420,40 @@
             I18N_KEYS.WorkspaceMobileCreateKeys,
           )}</Button
         >
-        <Button
-          variant="plain"
-          class="nk-phone-row"
-          {disabled}
-          data-testid="mobile-keyring-join"
-          onclick={() => act(onJoinKeyring)}
-          ><Cloud size={18} aria-hidden="true" />{vault.t(
-            I18N_KEYS.WorkspaceReturningRecover,
-          )}</Button
-        >
-      </div>
+      </details>
     </MobileChoicePage>
   {/if}
 </div>
 
 <style>
+  :global(.nk-stage.phone-welcome > .app-shell-content):has(
+    .returning-options
+  ) {
+    padding: 0;
+    width: 100%;
+  }
+  .separate {
+    border-top: 1px dotted var(--border);
+  }
+  .separate summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3rem;
+    cursor: pointer;
+    font-weight: 550;
+    list-style: none;
+  }
+  .separate summary::-webkit-details-marker {
+    display: none;
+  }
+  .separate summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .separate[open] summary :global(svg:last-child) {
+    transform: rotate(90deg);
+  }
   .device-setup-layout :global(.nk-phone-row) {
     min-width: 0;
     height: auto;
