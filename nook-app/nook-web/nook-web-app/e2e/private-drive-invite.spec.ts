@@ -10,21 +10,9 @@ import {
 import type { Browser, Locator } from '@playwright/test'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
 import { DriveInviteStub } from './drive-invite-stub'
+import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
 
-// These pages display generated words. Keep them out of Playwright artifacts.
-test.use({ trace: 'off', screenshot: 'off', video: 'off' })
-
-// The runner's automatic failure prompt can capture the accessibility tree
-// even with tracing and screenshots disabled. Limit suppression to this test.
-const originalPrompt = process.env.PLAYWRIGHT_NO_COPY_PROMPT
-test.beforeEach(() => {
-  process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'
-})
-test.afterEach(() => {
-  if (typeof originalPrompt !== 'string')
-    delete process.env.PLAYWRIGHT_NO_COPY_PROMPT
-  else process.env.PLAYWRIGHT_NO_COPY_PROMPT = originalPrompt
-})
+protectPassphraseArtifacts(test)
 
 const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
 
@@ -47,7 +35,10 @@ async function expectSecrets(page: Page) {
     .toBe(true)
 }
 
-type Entry = 'hyphenated paste' | 'spaced typing'
+enum Entry {
+  Paste = 'hyphenated paste',
+  Type = 'spaced typing',
+}
 
 async function inviteCode(display: Locator) {
   await expect.poll(() => display.isVisible(), wait).toBe(true)
@@ -65,19 +56,19 @@ async function inviteCode(display: Locator) {
       // Keep the code out of Playwright fill/keyboard action logs. Simulate
       // one paste or individual input events for the legacy spaced form.
       await field.evaluate(
-        (node, { code, entry }) => {
+        (node, { code, paste }) => {
           if (!(node instanceof HTMLInputElement) || node.type !== 'password')
             throw new Error('Expected the masked invite input')
           node.focus()
-          const paste = entry === 'hyphenated paste'
           const parts = paste ? [code] : Array.from(code.replaceAll('-', ' '))
           for (const data of parts) {
-            node.setRangeText(
-              data,
-              node.selectionStart ?? 0,
-              node.selectionEnd ?? 0,
-              'end',
+            const { selectionStart, selectionEnd } = node
+            if (
+              typeof selectionStart !== 'number' ||
+              typeof selectionEnd !== 'number'
             )
+              throw new Error('Expected a text selection')
+            node.setRangeText(data, selectionStart, selectionEnd, 'end')
             node.dispatchEvent(
               new InputEvent('input', {
                 bubbles: true,
@@ -87,7 +78,7 @@ async function inviteCode(display: Locator) {
             )
           }
         },
-        { code, entry },
+        { code, paste: entry === Entry.Paste },
       )
     },
   }
@@ -99,7 +90,7 @@ function authorizationCount(page: Page) {
   )
 }
 
-for (const entry of ['hyphenated paste', 'spaced typing'] as const) {
+for (const entry of Object.values(Entry)) {
   test(`a private Drive invite opens the same vault via ${entry} without a credential in the URL`, async ({
     browser,
   }) => {
