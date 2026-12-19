@@ -223,24 +223,30 @@ describe('first-run recovery with a passphrase', () => {
     expect(submit.getAttribute('type')).toBe('submit')
   })
 
-  test('the keyring’s passphrases are offered by label, and the picked one is tried', async () => {
-    const fixture = new RecoverFixture()
-    await fixture.render()
+  test.each([
+    'amber canyon harbor meadow valley',
+    'amber-canyon-harbor-meadow-valley',
+  ])(
+    'the selected recovery phrase receives the original separators, case %#',
+    async (words) => {
+      const fixture = new RecoverFixture()
+      await fixture.render()
 
-    await fireEvent.click(
-      screen.getByTestId('first-run-recover-passphrase-app_recoverydesk'),
-    )
-    await fixture.recover('amber canyon harbor meadow valley')
+      await fireEvent.click(
+        screen.getByTestId('first-run-recover-passphrase-app_recoverydesk'),
+      )
+      await fixture.recover(words)
 
-    await vi.waitFor(() => expect(fixture.attempts).toHaveLength(1))
-    expect(fixture.attempts).toEqual([
-      {
-        keyringId: KEYRING,
-        recoveryId: 'app_recoverydesk',
-        words: 'amber canyon harbor meadow valley',
-      },
-    ])
-  })
+      await vi.waitFor(() => expect(fixture.attempts).toHaveLength(1))
+      expect(fixture.attempts).toEqual([
+        {
+          keyringId: KEYRING,
+          recoveryId: 'app_recoverydesk',
+          words,
+        },
+      ])
+    },
+  )
 
   test('refused words say which, and nothing joins until Rust accepts them', async () => {
     const fixture = new RecoverFixture()

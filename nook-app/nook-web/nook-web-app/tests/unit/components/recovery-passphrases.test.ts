@@ -79,7 +79,7 @@ class KeyringFixture {
     vi.spyOn(control, 'beginRecoveryPassphrase').mockImplementation(
       (request) => {
         this.begun.push(request)
-        return Promise.resolve(ok({ words: WORDS }))
+        return Promise.resolve(ok({ words: WORDS.join('-') }))
       },
     )
     vi.spyOn(control, 'confirmRecoveryPassphrase').mockImplementation(
@@ -160,14 +160,15 @@ describe('recovery passphrases on the keyring', () => {
     expect(fixture.begun).toEqual([
       { label: 'Kitchen drawer', strength: 'high' },
     ])
-    expect(
-      screen
-        .getAllByTestId('recovery-passphrase-word')
-        .map((word) => word.textContent),
-    ).toEqual(WORDS)
+    const phrase = screen.getByTestId('recovery-passphrase-words')
+    expect(phrase.textContent?.trim()).toBe(WORDS.join('-'))
+    expect(phrase.childElementCount).toBe(0)
+    expect(phrase.getAttribute('translate')).toBe('no')
+    expect(phrase.getAttribute('dir')).toBe('ltr')
+    expect(phrase.closest('[role=group]')?.querySelector('button')).toBeFalsy()
 
     await fireEvent.click(screen.getByTestId('recovery-passphrase-written'))
-    expect(screen.queryAllByTestId('recovery-passphrase-word')).toHaveLength(0)
+    expect(screen.queryByTestId('recovery-passphrase-words')).toBeFalsy()
 
     fixture.checks.push({ state: 'wrongWords' })
     await fixture.typeBack('amber canyon harbor valley')
@@ -193,6 +194,17 @@ describe('recovery passphrases on the keyring', () => {
       replacements: { label: 'Kitchen drawer' },
     }
     expect(fixture.vault.successMsg).toBe(fixture.vault.t(saved))
+  })
+
+  test('pasting the displayed phrase sends its hyphens intact to verification', async () => {
+    const fixture = new KeyringFixture([])
+    fixture.render()
+    await fixture.generate()
+    await fireEvent.click(screen.getByTestId('recovery-passphrase-written'))
+    const field = screen.getByTestId('recovery-passphrase-confirm-words')
+    expect(await fireEvent.paste(field)).toBe(true)
+    await fixture.typeBack(WORDS.join('-'))
+    expect(fixture.typed).toEqual([WORDS.join('-')])
   })
 
   test('a word the list does not hold is named by its place', async () => {

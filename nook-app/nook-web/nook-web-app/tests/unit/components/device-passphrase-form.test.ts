@@ -40,7 +40,8 @@ async function enroll() {
   const words = await view.findByTestId(
     'device-protection-device-passphrase-words',
   )
-  const shown = slotWords(words)
+  const shown = words.textContent?.trim()
+  if (!shown) throw new Error('Missing generated passphrase')
   return {
     view,
     words,
@@ -55,16 +56,9 @@ async function enroll() {
 
 /** The shown words with the first one swapped for another valid word. */
 function mistyped(shown: string): string {
-  const [first, ...rest] = shown.split(' ')
+  const [first, ...rest] = shown.split('-')
   const replacement = ['abbey', 'abbot'].find((word) => word !== first)
-  return [replacement, ...rest].join(' ')
-}
-
-/** The words in their slots, in order. */
-function slotWords(list: HTMLElement): string {
-  return [...list.querySelectorAll('li')]
-    .map((slot) => slot.textContent?.trim())
-    .join(' ')
+  return [replacement, ...rest].join('-')
 }
 
 async function confirmStep(view: Awaited<ReturnType<typeof enroll>>['view']) {
@@ -73,11 +67,11 @@ async function confirmStep(view: Awaited<ReturnType<typeof enroll>>['view']) {
   )
   const input = view.getByTestId('device-protection-device-passphrase-input')
   if (!(input instanceof HTMLInputElement))
-    throw new Error('Expected the PIN input')
+    throw new Error('Expected the passphrase input')
   return input
 }
 
-test('reveals the five words as numbered slots and confirms them on a second step', async () => {
+test('reveals one hyphenated five-word passphrase and confirms it on a second step', async () => {
   const { view, words, shown } = await enroll()
   expect(
     view.getByRole('heading', {
@@ -92,8 +86,11 @@ test('reveals the five words as numbered slots and confirms them on a second ste
   expect(meter.querySelectorAll('.milestone')).toHaveLength(2)
   expect(meter.querySelectorAll('.active')).toHaveLength(1)
   expect(meter.querySelectorAll('.done')).toHaveLength(0)
-  expect(words.querySelectorAll('li')).toHaveLength(5)
-  expect(shown.split(' ').filter(Boolean)).toHaveLength(5)
+  expect(words.childElementCount).toBe(0)
+  expect(words.getAttribute('translate')).toBe('no')
+  expect(words.getAttribute('dir')).toBe('ltr')
+  expect(/^[^-\s]+(?:-[^-\s]+){4}$/.test(shown)).toBe(true)
+  expect(words.closest('[role=group]')?.querySelector('button')).toBeFalsy()
   expect(
     view
       .getByTestId('device-protection-device-passphrase-continue')
@@ -146,7 +143,7 @@ test('a mistyped entry keeps the setup, says so inline and keeps focus in the fi
   expect(input.getAttribute('aria-invalid')).toBe('true')
   await waitFor(() => expect(document.activeElement).toBe(input))
 
-  input.value = shown
+  input.value = shown.replaceAll('-', ' ')
   await fireEvent.click(
     view.getByTestId('device-protection-device-passphrase-confirm'),
   )
@@ -173,7 +170,7 @@ test('Show the words again returns the same words from the same setup', async ()
       }),
     ),
   )
-  expect(slotWords(again)).toBe(shown)
+  expect(again.textContent?.trim() === shown).toBe(true)
   expect(free).not.toHaveBeenCalled()
 
   const retyped = await confirmStep(view)
@@ -181,7 +178,8 @@ test('Show the words again returns the same words from the same setup', async ()
   expect(
     view.queryByTestId('device-protection-device-passphrase-mismatch'),
   ).toBeFalsy()
-  retyped.value = shown
+  expect(await fireEvent.paste(retyped)).toBe(true)
+  await fireEvent.input(retyped, { target: { value: shown } })
   await fireEvent.click(
     view.getByTestId('device-protection-device-passphrase-confirm'),
   )
@@ -194,7 +192,7 @@ test('Show the words again returns the same words from the same setup', async ()
   expect(new Set(checkEntry.mock.contexts)).toEqual(
     new Set([submitted[0].setup]),
   )
-  expect(submitted[0].pin).toBe(shown)
+  expect(submitted[0].pin === shown).toBe(true)
 })
 
 test('Back from confirming shows the words; Back from the words frees the setup and leaves', async () => {
