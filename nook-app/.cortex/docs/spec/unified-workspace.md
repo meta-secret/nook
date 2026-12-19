@@ -227,8 +227,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   and recovery from a cloud or backup folder. Only selecting the passkey
   action starts authentication. Using a saved passkey can protect a new vault.
 - **Set up a passphrase** opens device passphrase setup directly from the
-  welcome action bar where supported. **More options** in the header
-  contains browser utilities.
+  welcome action bar where supported. **More options**
+  opens the browser utilities menu.
 - On phones and desktops, keep the diagram and hide the welcome benefits
   while the returning choices or device passphrase setup are open.
   Render these inline and allow scrolling above the phone safe area.
