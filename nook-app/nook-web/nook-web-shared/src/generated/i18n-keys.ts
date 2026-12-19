@@ -2947,6 +2947,7 @@ export const I18N_KEYS = {
   WorkspaceManageVault: 'workspace.manage_vault',
   WorkspaceMobileAbout: 'workspace.mobile_about',
   WorkspaceMobileAdvanced: 'workspace.mobile_advanced',
+  WorkspaceMobileAdvancedOptions: 'workspace.mobile_advanced_options',
   WorkspaceMobileAttention: 'workspace.mobile_attention',
   WorkspaceMobileCloseSheet: 'workspace.mobile_close_sheet',
   WorkspaceMobileCreateKeys: 'workspace.mobile_create_keys',
