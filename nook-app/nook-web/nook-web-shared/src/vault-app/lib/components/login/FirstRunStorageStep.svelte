@@ -183,7 +183,8 @@ Keeping it here creates the keyring and its first vault at once. -->
   }
   .consequence {
     color: color-mix(in srgb, currentColor 85%, transparent);
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
+    text-wrap: pretty;
     font-weight: 400;
     line-height: 1.4;
   }
