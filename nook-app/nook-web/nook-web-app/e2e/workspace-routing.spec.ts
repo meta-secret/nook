@@ -88,7 +88,7 @@ test.describe('persistent workspace routing', () => {
     )
     await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(
-      labels.storage_cloud_description,
+      labels.storage_recommended + ' ' + labels.storage_cloud_description,
     )
     await expect(open).toHaveAccessibleName(labels.guide.use_local)
     await expect(guide.getByTestId('provider-option-oauth-file')).toHaveCount(0)

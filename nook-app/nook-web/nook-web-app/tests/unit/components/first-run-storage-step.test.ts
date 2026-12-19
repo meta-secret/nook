@@ -58,8 +58,13 @@ test.each([en, ru])(
     ).toBeTruthy()
     const cloud = view.getByRole('button', {
       name: labels.guide.sync_with_cloud,
-      description: labels.storage_cloud_description,
+      description:
+        labels.storage_recommended + ' ' + labels.storage_cloud_description,
     })
+    expect(section.getByText(labels.storage_recommended)).toBe(
+      within(cloud).getByTestId('setup-cloud-recommended'),
+    )
+    expect(cloud.contains(benefit)).toBe(true)
     const local = view.getByRole('button', {
       name: labels.guide.use_local,
       description:

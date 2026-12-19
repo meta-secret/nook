@@ -114,7 +114,9 @@ test.describe('vault connect flow', () => {
     const cloud = storage.getByTestId('setup-start-cloud')
     const local = storage.getByTestId('setup-open-vault')
     await expect(cloud).toHaveAccessibleDescription(
-      enLocale.first_run.storage_cloud_description,
+      enLocale.first_run.storage_recommended +
+        ' ' +
+        enLocale.first_run.storage_cloud_description,
     )
     await expect(local).toHaveAccessibleDescription(
       enLocale.first_run.storage_local_description +
@@ -234,10 +236,28 @@ test.describe('vault connect flow', () => {
     const labels = enLocale.first_run.guide
     const cloud = guide.getByTestId('setup-start-cloud')
     await cloud.focus()
-    for (const width of [390, 640, 700, 767, 1280]) {
+    const badge = cloud.getByTestId('setup-cloud-recommended')
+    await expect(badge).toHaveText(enLocale.first_run.storage_recommended)
+    for (const width of [320, 390, 440, 640, 700, 767, 1280]) {
       await page.setViewportSize({ width, height: 844 })
       await checkDiagramTitle(diagram)
       await expect(cloud).toBeFocused()
+      const [button, icon, recommendation, chevron] = await Promise.all([
+        setupBounds(cloud),
+        setupBounds(cloud.locator('svg.lucide-cloud')),
+        setupBounds(badge),
+        setupBounds(cloud.locator('svg.lucide-chevron-right')),
+      ])
+      expect(icon.left).toBeGreaterThan(button.left)
+      expect(icon.width).toBeCloseTo(23, 0)
+      expect(icon.left + icon.width).toBeLessThan(recommendation.left)
+      expect(recommendation.left + recommendation.width).toBeLessThan(
+        chevron.left,
+      )
+      expect(chevron.width).toBeCloseTo(18, 0)
+      expect(chevron.left + chevron.width).toBeLessThan(
+        button.left + button.width,
+      )
       await expect(diagram.getByRole('switch')).toHaveCount(0)
       await expect(diagram.getByRole('button')).toHaveCount(0)
       await expect(guide.getByTestId('first-run-storage-step')).toBeVisible()
