@@ -133,15 +133,29 @@ test.describe('vault connect flow', () => {
     await expect(warning).toHaveText(enLocale.first_run.storage_warning)
     await expect(warning.locator('svg[aria-hidden="true"]')).toBeVisible()
     await expect(warning).toBeInViewport({ ratio: 1 })
-    await expect(local).toHaveCSS('border-top-style', 'solid')
+    for (const edge of ['top', 'right', 'bottom', 'left']) {
+      await expect(local).toHaveCSS(`border-${edge}-style`, 'dotted')
+      await expect(local).toHaveCSS(`border-${edge}-width`, '2px')
+    }
+    await expect(local).toHaveCSS('border-color', /0\.54\)$/)
     await expect(cloud).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(cloud).toHaveAccessibleName(
       enLocale.first_run.guide.sync_with_cloud,
     )
     await expect(local).toHaveAccessibleName(enLocale.first_run.guide.use_local)
-    await expect(
-      storage.getByText(enLocale.first_run.or, { exact: true }),
-    ).toHaveCount(0)
+    const divider = storage.getByTestId('setup-storage-or')
+    await expect(divider).toHaveText(enLocale.first_run.or)
+    const separator = await setupBounds(divider)
+    const rules = await divider.evaluate((node) =>
+      ['::before', '::after'].map((pseudo) => {
+        const style = getComputedStyle(node, pseudo)
+        return { width: parseFloat(style.width), height: style.height }
+      }),
+    )
+    for (const rule of rules) {
+      expect(rule.width).toBeGreaterThan(0)
+      expect(rule.height).toBe('1px')
+    }
     const [architecture, navigation, title, explanation, first, last, section] =
       await Promise.all([
         setupBounds(diagram),
@@ -164,7 +178,11 @@ test.describe('vault connect flow', () => {
     expect(first.width).toBeCloseTo(section.width, 0)
     expect(first.height).toBeGreaterThanOrEqual(44)
     expect(last.height).toBeGreaterThanOrEqual(44)
-    expect(last.top - first.bottom).toBeCloseTo(14, 0)
+    expect(last.top - first.bottom).toBeCloseTo(48, 0)
+    expect(separator.width).toBeCloseTo(first.width * 0.6, 0)
+    expect(separator.left).toBeCloseTo(first.left + first.width * 0.2, 0)
+    expect(separator.top).toBeCloseTo(first.bottom, 0)
+    expect(separator.bottom).toBeCloseTo(last.top, 0)
     expect(first.width).toBeCloseTo(last.width, 0)
     await expect(guide.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)

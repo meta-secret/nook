@@ -65,6 +65,11 @@ test.each([en, ru])(
       description:
         labels.storage_local_description + ' ' + labels.storage_warning,
     })
+    const divider = section.getByTestId('setup-storage-or')
+    expect(divider.textContent?.trim()).toBe(locale === en ? 'or' : 'или')
+    expect(divider.getAttribute('aria-hidden')).toBe('true')
+    expect(cloud.nextElementSibling).toBe(divider)
+    expect(divider.nextElementSibling).toBe(local)
     const warning = section.getByTestId('setup-local-warning')
     expect(local.contains(warning)).toBe(true)
     expect(section.getByText(labels.storage_warning).closest('[id]')).toBe(
