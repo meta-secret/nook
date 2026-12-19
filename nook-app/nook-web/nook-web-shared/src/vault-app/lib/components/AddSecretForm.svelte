@@ -18,9 +18,11 @@
     readonly data: string;
   };
 
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import type { SecretAddEntry } from "./vault/secret-add-entry.svelte";
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { RefreshCw } from "@lucide/svelte";
+  import { MobileShellPresence } from "./mobile-shell/mobile-shell-presence.svelte";
   import BackButton from "$lib/components/workspace/BackButton.svelte";
   import { SecretCategory } from "$app-wasm";
   import { Button } from "$lib/components/ui/button";
@@ -44,6 +46,7 @@
 
   let {
     vault,
+    addEntry,
     isSaving,
     onAddSecret,
     onReplaceSecret,
@@ -56,6 +59,7 @@
     }),
   }: {
     vault: VaultState;
+    addEntry?: SecretAddEntry;
     isSaving: boolean;
     onAddSecret: (
       args: SecretCreationSubmission,
@@ -72,6 +76,18 @@
   } = $props();
 
   const state = new SecretFormState();
+  const phoneShell = MobileShellPresence.current();
+  const phone = $derived(phoneShell && phoneShell.shown);
+
+  $effect(() => {
+    if (!addEntry?.takeTypePicker()) return;
+    untrack(() => {
+      if (isSaving) return;
+      if (isEditMode) handleCancel();
+      else chooseType();
+    });
+  });
+
   const isEditMode = $derived(editor.kind === SecretEditorKind.Editing);
 
   function newTitleKey(type: SecretType): string {
@@ -165,8 +181,12 @@
     disposed = true;
   });
 
-  function resetForm() {
+  function chooseType(): void {
     selectedTypeState = { kind: SecretTypeSelectionKind.ChoosingType };
+  }
+
+  function resetForm() {
+    chooseType();
     state.reset();
   }
 
@@ -268,8 +288,8 @@
 {:else if selectedTypeState.kind === SecretTypeSelectionKind.EditingFields && selectedTypeState.itemType === SecretType.Passkey && !isEditMode}
   <PasskeyCreationGuidance
     {vault}
-    onBack={() =>
-      (selectedTypeState = { kind: SecretTypeSelectionKind.ChoosingType })}
+    onBack={chooseType}
+    {phone}
     onDone={handleCancel}
   />
 {:else if selectedTypeState.kind === SecretTypeSelectionKind.EditingFields}
@@ -284,14 +304,11 @@
       class="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-3 py-2 sm:px-0 sm:pt-0 sm:pb-3"
     >
       <div class="flex min-w-0 items-center gap-3">
-        {#if !isEditMode}
+        {#if !isEditMode && !phone}
           <BackButton
             label={vault.t(I18N_KEYS.AddSecretChangeType)}
             testId="change-secret-type-btn"
-            onBack={() =>
-              (selectedTypeState = {
-                kind: SecretTypeSelectionKind.ChoosingType,
-              })}
+            onBack={chooseType}
           />
         {/if}
         <h3 id="secret-editor-heading" class="text-base font-semibold text-foreground">

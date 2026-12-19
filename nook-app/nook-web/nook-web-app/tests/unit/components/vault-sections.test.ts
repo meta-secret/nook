@@ -294,6 +294,22 @@ describe('vault section switch', () => {
     expect(addEntry.take()).toBe(false)
   })
 
+  test('phone Back returns a new secret to the picker without closing Add', async () => {
+    const fixture = new VaultSectionsFixture()
+    const addEntry = new SecretAddEntry()
+    const view = render(SecretVault, { ...fixture.props(), addEntry })
+    addEntry.request()
+    await tick()
+    const login = 'item-type-' + secret_type_name(SecretType.Login)
+    await fireEvent.click(view.getByTestId(login))
+    expect(view.queryByTestId('item-type-picker')).toBeFalsy()
+
+    addEntry.requestTypePicker()
+    await tick()
+    expect(view.getByTestId(login)).toBeTruthy()
+    expect(addEntry.takeTypePicker()).toBe(false)
+  })
+
   test('offers only the open section types in the add picker', async () => {
     const fixture = new VaultSectionsFixture()
     fixture.vault.secrets = []

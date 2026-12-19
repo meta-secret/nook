@@ -215,7 +215,10 @@
 
   const filteredItems = $derived(secrets)
 
-  const detailOpen = $derived(filteredItems.some((item) => isSelected(item.id)))
+  const detailOpen = $derived(
+    selection.kind === SecretSelectionKind.Selected &&
+      filteredItems.some((item) => isSelected(item.id)),
+  )
   const visibleItemCount = $derived(secrets.length)
   const sectionDefinition = $derived(
     VaultSections.definition(vault.secretSection),
@@ -286,9 +289,12 @@
   $effect(() => {
     onListEmptyChange(sectionEmpty)
   })
+  // The page owner may already have released the WASM rows at teardown.
+  // Remember what the shell saw instead of looking up the selection again.
+  let reportedDetail = false
   $effect(() => {
-    const open = detailOpen
-    untrack(() => onDetailChange(open))
+    reportedDetail = detailOpen
+    untrack(() => onDetailChange(reportedDetail))
   })
   $effect(() => {
     if (addEntry.take()) untrack(openAddSecret)
@@ -684,7 +690,7 @@
   })
 
   onDestroy(() => {
-    if (detailOpen) onDetailChange(false)
+    if (reportedDetail) onDetailChange(false)
     editLoadSequence += 1
     releaseEditingItem()
     secretExposure.free()
@@ -709,6 +715,7 @@
 
       <AddSecretForm
         {vault}
+        {addEntry}
         {isSaving}
         section={vault.secretSection}
         bind:selectedTypeState={formSelectedType}
