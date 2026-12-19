@@ -338,9 +338,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
       if (!vault) throw new Error('Vault runtime is not exposed')
       await vault.waitForStorageChain()
       const manager = vault.admitManager()
-      if (manager.isErr() || !manager.value.device_id) {
-        throw new Error('No authenticated device identity')
-      }
+      if (manager.isErr()) throw new Error(manager.error.translationKey)
       return manager.value.device_id
     })
   }
@@ -369,6 +367,7 @@ nativeTest.describe('native device passkey ceremonies', () => {
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
       const originalDevice = await readNativeDeviceId(page)
+      expect(Boolean(originalDevice)).toBe(true)
       expect(authenticator.registrations()).toBe(1)
 
       await page.goto('about:blank')
@@ -383,7 +382,18 @@ nativeTest.describe('native device passkey ceremonies', () => {
       await expect(page.getByTestId('first-run-storage-step')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      expect((await readNativeDeviceId(page)) === originalDevice).toBe(false)
+      // Authenticating a saved passkey stages the new browser key until the
+      // user explicitly chooses where to keep the vault.
+      expect(Boolean(await readNativeDeviceId(page))).toBe(false)
+      expect((await readRecoveryStorage(page)).wrappedIdentityStored).toBe(
+        false,
+      )
+      expect(authenticator.registrations()).toBe(1)
+      await expectFirstVaultOpen(page)
+      const freshDevice = await readNativeDeviceId(page)
+      expect(Boolean(freshDevice)).toBe(true)
+      expect(freshDevice === originalDevice).toBe(false)
+      expect((await readRecoveryStorage(page)).wrappedIdentityStored).toBe(true)
       expect(authenticator.registrations()).toBe(1)
       await expect(page.getByRole('alert')).toHaveCount(0)
     },
