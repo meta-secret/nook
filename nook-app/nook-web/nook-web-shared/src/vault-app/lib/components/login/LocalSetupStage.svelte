@@ -20,12 +20,14 @@
     vault,
     step,
     focusOnReturn,
+    onBack,
     pendingLabel = '',
     children,
   }: {
     vault: VaultState
     step: LocalSetupStep
     focusOnReturn: string
+    onBack?: () => void
     pendingLabel?: string
     children: Snippet
   } = $props()
@@ -56,6 +58,7 @@
 
   function back(): void {
     if (busy) return
+    if (onBack) return onBack()
     if (ready && !editingName) {
       nameDraft = saved?.label || ''
       editingName = true

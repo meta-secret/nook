@@ -11,19 +11,28 @@ Keeping it here creates the keyring and its first vault at once. -->
   import { LocalSetupStep } from './local-setup-step'
   import { focusHeadingOnEntry } from './focus-after-render'
 
-  let { vault, resumeStorage }: {
+  let { vault, resumeStorage, commitProtection, onBack }: {
     vault: VaultState
     resumeStorage?: () => void
+    commitProtection?: () => Promise<boolean>
+    onBack?: () => void
   } = $props()
   const busy = $derived(
     vault.isVerifying || vault.isInitializing || vault.isSaving,
   )
   let creating = $state(false)
 
+  async function startCloud(): Promise<void> {
+    if (busy || creating) return
+    if (commitProtection && !(await commitProtection())) return
+    vault.firstRun = FirstRunStage.Discover
+  }
+
   async function keepOnDevice(): Promise<void> {
     if (busy || creating) return
     creating = true
     try {
+      if (commitProtection && !(await commitProtection())) return
       resumeStorage?.()
       await new FirstRunActions(vault).createLocalVault()
     } finally {
@@ -36,6 +45,7 @@ Keeping it here creates the keyring and its first vault at once. -->
   {vault}
   step={LocalSetupStep.Storage}
   focusOnReturn="setup-start-cloud"
+  {...onBack ? { onBack } : {}}
 >
   <section
     class="w-full text-start"
@@ -60,7 +70,7 @@ Keeping it here creates the keyring and its first vault at once. -->
         aria-labelledby="setup-cloud-choice"
         aria-describedby="setup-cloud-benefit"
         disabled={busy || creating}
-        onclick={() => (vault.firstRun = FirstRunStage.Discover)}
+        onclick={startCloud}
       >
         <Cloud size={20} aria-hidden="true" />
         <span class="choice-copy">

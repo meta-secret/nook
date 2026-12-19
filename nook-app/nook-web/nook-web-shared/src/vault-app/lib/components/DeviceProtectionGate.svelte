@@ -44,6 +44,7 @@
     openExistingVault,
     returning = false,
     choosingDevicePassphrase = $bindable(false),
+    prepareExisting,
     onBeforeProtectionAction,
     onProtectionActionSettled,
     onProtectionReady,
@@ -58,6 +59,7 @@
     openExistingVault?: Snippet<[savedPasskey?: Snippet]>
     returning?: boolean
     choosingDevicePassphrase?: boolean
+    prepareExisting?: () => Promise<deviceProtectionActions.DeviceProtectionActionOutcome>
     onBeforeProtectionAction: () => void
     onProtectionActionSettled?: () => void
     onProtectionReady: () => void
@@ -242,6 +244,7 @@
 
   function useExisting(): Promise<void> {
     return completeProtectionAction(() => {
+      if (firstRunChoices && welcome && prepareExisting) return prepareExisting()
       const actions = new deviceProtectionActions.DeviceProtectionActions(vault)
       return firstRunChoices
         ? actions.setupLocalDeviceWithPasskey()
