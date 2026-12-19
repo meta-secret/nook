@@ -1,0 +1,86 @@
+import { NookKeyringLocalAccessKind, NookKeyringSetupState } from "$app-wasm";
+import { KeyringDirectoryLoadKind } from "$lib/components/devices-access/keyring-directory-view";
+import {
+  WorkspacePath,
+  WorkspaceRoute,
+  WorkspaceRouteLookupKind,
+} from "$lib/app/workspace-route";
+import { MobileViewport } from "$lib/components/mobile-shell/mobile-shell.svelte";
+import {
+  type UnlockDestination,
+  type UnlockPage,
+} from "$lib/components/keyrings/card-unlock";
+import {
+  ActiveVaultKind,
+  LoginVaultSelectionKind,
+} from "$lib/vault/state/provider.svelte";
+import { WorkspaceSection, FirstRunStage } from "$lib/vault/state/ui.svelte";
+import type { VaultState } from "$lib/vault.svelte";
+
+/** Preserve explicit vault intent across a device prompt, even on resize. */
+export class ReturningVaultDestination implements UnlockDestination {
+  readonly page: UnlockPage;
+
+  readonly storeId: string;
+  constructor(destination: UnlockDestination) {
+    this.storeId = destination.storeId;
+    this.page = destination.page;
+  }
+}
+
+export class ReturningVault {
+  private readonly viewport = new MobileViewport();
+
+  constructor(private readonly vault: VaultState) {}
+
+  /** Only the active join or an explicit cloud target owns the page.
+   * Other keyrings and grants remain reachable through Manage all. */
+  private get localTarget(): boolean {
+    const vault = this.vault;
+    if (
+      vault.vaultPanelStoreId &&
+      !vault.localVaults.some((row) => row.storeId === vault.vaultPanelStoreId)
+    )
+      return false;
+    const directory = vault.keyringDirectory;
+    if (directory.kind !== KeyringDirectoryLoadKind.Ready) return true;
+    const active = directory.view.keyrings.find(
+      (entry) =>
+        entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser,
+    );
+    return (
+      !active?.pendingJoin &&
+      active?.setupState !== NookKeyringSetupState.Provisional
+    );
+  }
+
+  get home(): boolean {
+    const vault = this.vault;
+    if (
+      !this.viewport.compact ||
+      vault.firstRun !== FirstRunStage.Off ||
+      vault.helpOpen ||
+      vault.accessCheckOpen ||
+      (vault.workspaceSection !== WorkspaceSection.Vault &&
+        vault.workspaceSection !== WorkspaceSection.Keyrings)
+    )
+      return false;
+    const current = new WorkspacePath(window.location.pathname).route;
+    return (
+      this.localTarget &&
+      current.kind === WorkspaceRouteLookupKind.Workspace &&
+      (current.route === WorkspaceRoute.Vault ||
+        current.route === WorkspaceRoute.Keyrings)
+    );
+  }
+
+  get selectedStoreId(): string {
+    const vault = this.vault;
+    if (vault.vaultPanelStoreId) return vault.vaultPanelStoreId;
+    if (vault.selectedLoginVault.kind === LoginVaultSelectionKind.Selected)
+      return vault.selectedLoginVault.storeId;
+    return vault.activeVault.kind === ActiveVaultKind.Open
+      ? vault.activeVault.storeId
+      : "";
+  }
+}

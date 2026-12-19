@@ -4,8 +4,9 @@ import {
   readDevicePassphrase,
   DevicePassphraseAction,
 } from './helpers/device-passphrase'
-import { expect, test } from './fixtures'
+import { expect, test, type Page } from './fixtures'
 import {
+  createFirstRunKey,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
   expectFirstVaultOpen,
   openStoreId,
@@ -120,20 +121,8 @@ test('local passphrase setup opens Secrets directly and keeps phone tasks separa
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/app/')
+  await setupPhonePassphrase(page)
   const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
-  await page
-    .getByTestId('device-protection-device-passphrase-choice')
-    .click(wait)
-  const words = page.getByTestId('device-protection-device-passphrase-words')
-  const passphrase = await readDevicePassphrase(words)
-  await page.getByTestId('device-protection-device-passphrase-continue').click()
-  await expect(words).toHaveCount(0)
-  await passphrase.confirm(
-    page.getByTestId('device-protection-device-passphrase-input'),
-  )
-  await page.getByTestId('device-protection-device-passphrase-confirm').click()
-  await page.getByTestId('setup-open-vault').click(wait)
   const secrets = page.getByTestId('mobile-tab-secrets')
   await expect(secrets).toHaveAttribute('aria-current', 'page', wait)
   await expect(page.getByTestId('keyring-card')).toBeHidden()
@@ -157,4 +146,85 @@ test('local passphrase setup opens Secrets directly and keeps phone tasks separa
   await expect(page.getByTestId('delete-local-vault-confirm')).toBeHidden()
   await secrets.click()
   await expect(page.getByTestId('mobile-local-banner')).toBeVisible()
+})
+
+async function setupPhonePassphrase(page: Page) {
+  await page.goto('/app/')
+  const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await page
+    .getByTestId('device-protection-device-passphrase-choice')
+    .click(wait)
+  const words = page.getByTestId('device-protection-device-passphrase-words')
+  const passphrase = await readDevicePassphrase(words)
+  await page.getByTestId('device-protection-device-passphrase-continue').click()
+  await expect(words).toHaveCount(0)
+  await passphrase.confirm(
+    page.getByTestId('device-protection-device-passphrase-input'),
+  )
+  await page.getByTestId('device-protection-device-passphrase-confirm').click()
+  await page.getByTestId('setup-open-vault').click(wait)
+  return passphrase
+}
+
+async function startReturningUnlock(page: Page) {
+  const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await expect(page.getByTestId('add-secret-btn')).toBeVisible(wait)
+  const store = await openStoreId(page)
+  await page.getByTestId('mobile-lock-btn').click()
+  const unlock = page.getByTestId('mobile-returning-unlock')
+  const expectLocked = async () => {
+    await expect(page.getByTestId('mobile-returning-vault')).toBeVisible(wait)
+    await expect(page).toHaveURL(/\/vault$/)
+    await expect(unlock).toBeInViewport()
+    await expect(page.getByTestId('keyring-card')).toBeHidden()
+    await expect(page.getByTestId('vault-panel')).toBeHidden()
+    await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+  }
+  await expectLocked()
+  await page.reload()
+  await expectLocked()
+  await unlock.click()
+  return store
+}
+
+async function expectReturningSecrets(page: Page, store: string) {
+  await expect(page.getByTestId('mobile-tab-secrets')).toHaveAttribute(
+    'aria-current',
+    'page',
+    { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+  )
+  await expect(page.getByTestId('mobile-returning-vault')).toBeHidden()
+  await expect(page.getByTestId('keyring-card')).toBeHidden()
+  await expect(page.getByTestId('vault-panel')).toBeVisible()
+  await expect(page.getByTestId('add-secret-btn')).toBeVisible()
+  const tabs = page.getByTestId('mobile-tab-bar')
+  await expect(tabs.getByRole('button')).toHaveCount(4)
+  for (const tab of ['secrets', 'sync', 'keys', 'more']) {
+    await expect(tabs.getByTestId(`mobile-tab-${tab}`)).toBeInViewport()
+  }
+  expect(await openStoreId(page)).toBe(store)
+}
+
+test('returning phone opens Secrets directly after one passkey unlock', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 440, height: 956 })
+  await page.goto('/app/')
+  await createFirstRunKey(page)
+  await page.getByTestId('setup-open-vault').click()
+  const store = await startReturningUnlock(page)
+  await expectReturningSecrets(page, store)
+})
+
+test('returning phone opens Secrets after confirming its device passphrase', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 440, height: 956 })
+  const passphrase = await setupPhonePassphrase(page)
+  const store = await startReturningUnlock(page)
+  await passphrase.confirm(
+    page.getByTestId('device-protection-device-passphrase-input'),
+  )
+  await page.getByTestId('device-protection-device-passphrase-unlock').click()
+  await expectReturningSecrets(page, store)
 })

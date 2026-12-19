@@ -401,6 +401,7 @@ const INTERNAL_API_EXPERT_AUTHORED_CONSUMER_SCOPE_PATHS = [
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/SetupProtectionPurpose.svelte',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/login-unlock-state.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/login-create-vault-chooser-contract.ts',
+  'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/returning-vault.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/sentinel-dashboard-surface-contract.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/login/setup-cloud-service.ts',
   'nook-app/nook-web/nook-web-shared/src/vault-app/lib/components/password-manager-import-presets.ts',
