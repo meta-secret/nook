@@ -264,7 +264,8 @@ mod tests {
         let display = shown.expose_secret();
         assert!(display.split('-').eq(challenge.expose().split(' ')));
         let admitted = GeneratedDevicePassphrase::validate_display(challenge.expose())?;
-        assert!(admitted.expose_secret() == display);
+        let display_matches = admitted.expose_secret() == display;
+        assert!(display_matches);
         assert!(GeneratedDevicePassphrase::validate_display(display).is_err());
         for spelling in [challenge.expose(), display] {
             assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);
@@ -353,7 +354,8 @@ mod tests {
             pin: display.expose_secret(),
             ..input
         })?;
-        assert!(opened == displayed);
+        let same_identity = opened == displayed;
+        assert!(same_identity);
         let unlocked = AppKey::from_secret_str(&opened)?;
         let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
         assert!(seed_matches);
