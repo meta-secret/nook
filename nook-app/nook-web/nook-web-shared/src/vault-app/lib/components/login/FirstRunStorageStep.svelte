@@ -68,20 +68,29 @@ Keeping it here creates the keyring and its first vault at once. -->
         id="setup-start-cloud"
         data-testid="setup-start-cloud"
         aria-labelledby="setup-cloud-choice"
-        aria-describedby="setup-cloud-benefit"
+        aria-describedby="setup-cloud-recommended setup-cloud-benefit"
         disabled={busy || creating}
         onclick={startCloud}
       >
-        <Cloud size={20} aria-hidden="true" />
-        <span class="choice-copy">
-          <span id="setup-cloud-choice"
-            >{vault.t(I18N_KEYS.FirstRunGuideSyncWithCloud)}</span
-          >
-          <span id="setup-cloud-benefit" class="consequence">
+        <Cloud size={23} aria-hidden="true" />
+        <span class="cloud-copy">
+          <span class="cloud-title">
+            <span id="setup-cloud-choice">
+              {vault.t(I18N_KEYS.FirstRunGuideSyncWithCloud)}
+            </span>
+            <span
+              class="recommendation"
+              id="setup-cloud-recommended"
+              data-testid="setup-cloud-recommended"
+            >
+              {vault.t(I18N_KEYS.FirstRunStorageRecommended)}
+            </span>
+          </span>
+          <span id="setup-cloud-benefit" class="cloud-benefit">
             {vault.t(I18N_KEYS.FirstRunStorageCloudDescription)}
           </span>
         </span>
-        <ChevronRight size={16} aria-hidden="true" />
+        <ChevronRight size={18} aria-hidden="true" />
       </Button>
       <span class="choice-divider" data-testid="setup-storage-or" aria-hidden="true">
         {vault.t(I18N_KEYS.FirstRunOr)}
@@ -128,17 +137,54 @@ Keeping it here creates the keyring and its first vault at once. -->
 
 <style>
   .storage-choices :global(button) {
-    display: grid;
-    grid-template-columns: 1.375rem minmax(0, 1fr) 1.375rem;
     align-items: center;
-    gap: 0.75rem;
     width: 100%;
-    padding: 1rem;
     border-radius: 4px;
     text-align: start;
   }
   .storage-choices :global(button.device-setup-primary) {
-    padding: 1rem;
+    display: flex;
+    justify-content: center;
+    gap: 0.8125rem;
+    min-height: 5.875rem;
+    padding: 0.875rem 1rem;
+    font-size: 1rem;
+    font-weight: 650;
+    line-height: 1.4;
+  }
+  .storage-choices :global(button.device-setup-primary > svg) {
+    width: 23px;
+    height: 23px;
+    stroke-width: 1.8;
+  }
+  .storage-choices :global(button.device-setup-primary > svg:last-child) {
+    width: 18px;
+    height: 18px;
+  }
+  .cloud-copy {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 0.375rem;
+    overflow-wrap: anywhere;
+  }
+  .cloud-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.625rem;
+  }
+  .recommendation {
+    padding: 0.1875rem 0.4375rem;
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    font-size: 0.6875rem;
+    font-weight: 550;
+  }
+  .cloud-benefit {
+    font-size: 0.875rem;
+    font-weight: 400;
+    opacity: 0.82;
   }
   .choice-divider {
     display: flex;
@@ -161,6 +207,8 @@ Keeping it here creates the keyring and its first vault at once. -->
     background: color-mix(in srgb, var(--setup-ink) 27%, transparent);
   }
   .storage-choices :global(.local-choice) {
+    display: grid;
+    gap: 0.75rem;
     grid-template-columns: 1.375rem minmax(0, 1fr);
     color: var(--setup-ink);
     background: transparent;
