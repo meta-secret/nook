@@ -143,7 +143,10 @@
   }
 
   function handleMobileToolsDocumentKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') closeMobileTools(true)
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    // The page behind the tools listens for Escape on window.
+    event.preventDefault()
+    closeMobileTools(true)
   }
 
   $effect(() => {
