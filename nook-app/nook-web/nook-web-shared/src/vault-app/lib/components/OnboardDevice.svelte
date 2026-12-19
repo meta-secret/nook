@@ -67,7 +67,6 @@
     onIssueCode,
     onClearCode,
     manualJoin,
-    joinSteps = false,
     done,
     setupLabel,
     onAddS3Key,
@@ -83,7 +82,6 @@
     onClearCode: () => void
     /** How to join without a camera, shown under the invite. */
     manualJoin: string
-    joinSteps?: boolean
     /** Leaves the flow once the invite is out. */
     setupLabel?: string
     done: Snippet
@@ -497,7 +495,7 @@
   class:guided-editor={Boolean(setupLabel)}
   data-testid="onboard-device-panel"
 >
-  {#if !joinSteps}
+  {#if !issued || !issued.driveAccount}
     <header class="grid gap-1.5" class:setup-dock-context={Boolean(setupLabel)}>
       <h2
         bind:this={heading}
@@ -515,7 +513,6 @@
       issued={receipt}
       scrollOnIssue={requestedHere}
       {manualJoin}
-      {joinSteps}
       {done}
       inline={Boolean(setupLabel)}
       onNewInvite={newInvite}

@@ -7,7 +7,6 @@
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
   import GeneratedPassphrase from '$lib/components/GeneratedPassphrase.svelte'
   import DriveJoinSteps from './DriveJoinSteps.svelte'
-  import DriveInviteIdentity from './DriveInviteIdentity.svelte'
   import InviteRow from './InviteRow.svelte'
   import {
     ArrowRight,
@@ -36,7 +35,6 @@
     inline = false,
     scrollOnIssue = false,
     manualJoin,
-    joinSteps = false,
     done,
     onNewInvite,
   }: {
@@ -45,13 +43,13 @@
     inline?: boolean
     scrollOnIssue?: boolean
     manualJoin: string
-    joinSteps?: boolean
     done: Snippet
     onNewInvite: () => void
   } = $props()
 
+  let moreOpen = $state(false)
   let showOtherWays = $state(false)
-  const showHandoff = $derived(!issued.driveAccount || (showOtherWays && !joinSteps))
+  const showHandoff = $derived(!issued.driveAccount || showOtherWays)
   const linkStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
     if (!showHandoff) return ''
@@ -209,40 +207,65 @@
   </div>
 {/snippet}
 
-{#snippet driveCode()}
-  <div class="drive-phrase">
-    <h4 class="text-base font-semibold text-pretty">
-      {vault.t(I18N_KEYS.AddDeviceDriveWords)}
-    </h4>
-    {@render issuedPhrase()}
-    {#if joinSteps}
-      <p class="text-sm leading-relaxed font-normal text-pretty">
-        {vault.t(I18N_KEYS.AddDeviceDriveAccept)}
-      </p>
-    {/if}
-  </div>
-  {#if issued.cleanupWarning}
-    <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
-      {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
-    </p>
-  {/if}
-{/snippet}
-
-{#if joinSteps && issued.driveAccount}
-  <DriveJoinSteps
-    {vault}
-    account={issued.driveAccount}
-    inviteCode={driveCode}
-    {done}
-    {copied}
-    {copyAddress}
-  />
-{:else}
 <ol
   aria-label={vault.t(I18N_KEYS.AddDeviceInviteTitle)}
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
   data-testid="onboard-enrollment-result"
 >
+  {#if issued.driveAccount}
+    <li>
+      <DriveJoinSteps
+        {vault}
+        account={issued.driveAccount}
+        inviteCode={issuedPhrase}
+        {done}
+        {copied}
+        {copyAddress}
+        {moreOpen}
+        toggleMore={() => {
+          moreOpen = !moreOpen
+          showOtherWays = false
+          revealLink = false
+        }}
+      >
+        {#snippet notice()}
+          {#if issued.cleanupWarning}
+            <p role="alert" class="mb-3 text-sm" data-testid="drive-cleanup-warning">
+              {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
+            </p>
+          {/if}
+        {/snippet}
+      </DriveJoinSteps>
+      {#if moreOpen}
+        <div class="mt-3 grid grid-cols-1 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            class="h-auto min-h-11 whitespace-normal"
+            aria-expanded={showOtherWays}
+            data-testid="issued-other-ways"
+            onclick={() => {
+              showOtherWays = !showOtherWays
+              revealLink = false
+            }}
+          >
+            <QrCode size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="onboard-clear-code-btn"
+            class="h-auto min-h-11 whitespace-normal"
+            onclick={onNewInvite}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            {vault.t(I18N_KEYS.AddDeviceNewInvite)}
+          </Button>
+        </div>
+      {/if}
+    </li>
+  {/if}
   {#if showHandoff}
     {#if issued.accounts.length}
       <InviteRow
@@ -359,67 +382,34 @@
       </div>
     </InviteRow>
   {/if}
-  <InviteRow
-    step={linkStep + 1}
-    numbered={!issued.driveAccount}
-    label={vault.t(
-      issued.driveAccount
-        ? I18N_KEYS.AddDeviceDriveContinue
-        : I18N_KEYS.AddDevicePassphraseLabel,
-    )}
-    testId="invite-row-passphrase"
-    state={showHandoff ? InviteRowState.Ready : InviteRowState.Active}
-    focusOnEntry={!showHandoff}
-  >
-    {#if issued.driveAccount}
-      <div
-        class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
-        data-testid="onboard-passphrase-guidance"
-      >
-        <DriveInviteIdentity email={issued.driveAccount} />
-      </div>
-      {@render driveCode()}
-    {:else}
+  {#if !issued.driveAccount}
+    <InviteRow
+      step={linkStep + 1}
+      label={vault.t(I18N_KEYS.AddDevicePassphraseLabel)}
+      testId="invite-row-passphrase"
+      state={InviteRowState.Ready}
+    >
       <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
         {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
       </p>
       {@render issuedPhrase()}
-    {/if}
-    <div
-      class:drive-actions={!!issued.driveAccount}
-      class:invite-finish={!issued.driveAccount}
-    >
-      {@render done()}
-      {#if issued.driveAccount}
+      <div class="invite-finish">
+        {@render done()}
         <Button
           type="button"
-          variant="outline"
-          class="h-auto min-h-11 whitespace-normal"
-          aria-expanded={showOtherWays}
-          data-testid="issued-other-ways"
-          onclick={() => (showOtherWays = !showOtherWays)}
+          variant="ghost"
+          data-testid="onboard-clear-code-btn"
+          class="new-invite"
+          onclick={onNewInvite}
         >
-          <QrCode size={16} aria-hidden="true" />
-          {vault.t(I18N_KEYS.AddDeviceDriveQrLink)}
+          <RefreshCw size={16} aria-hidden="true" />{vault.t(
+            I18N_KEYS.AddDeviceNewInvite,
+          )}
         </Button>
-      {/if}
-      <Button
-        type="button"
-        variant={issued.driveAccount ? 'outline' : 'ghost'}
-        data-testid="onboard-clear-code-btn"
-        class={issued.driveAccount
-          ? 'h-auto min-h-11 whitespace-normal'
-          : 'new-invite'}
-        onclick={onNewInvite}
-      >
-        <RefreshCw size={16} aria-hidden="true" />{vault.t(
-          I18N_KEYS.AddDeviceNewInvite,
-        )}
-      </Button>
-    </div>
-  </InviteRow>
+      </div>
+    </InviteRow>
+  {/if}
 </ol>
-{/if}
 
 <style>
   .phrase-instruction {
@@ -428,26 +418,6 @@
   }
   .phrase-field {
     min-width: 0;
-  }
-  .drive-phrase {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.5rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border);
-  }
-  .drive-actions {
-    display: grid;
-    grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, max(9rem, 40%)), 1fr)
-    );
-    gap: 0.5rem;
-    margin-top: 0.25rem;
-  }
-  .drive-actions > :global(button:first-child) {
-    grid-column: 1 / -1;
-    width: 100%;
   }
   .phrase-field :global(.phrase-copy) {
     display: inline-flex;

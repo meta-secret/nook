@@ -75,26 +75,7 @@ Every place that offers "Add a device" opens this.
   } = $props()
 
   let preparing = $state(false)
-  // Issuance and cleanup both advance this revision. Navigation never
-  // retains a second reference to the invitation or its words.
-  let stepsRevision = $state<number | false>(false)
   const privateDrive = $derived(Boolean(vault.issuedEnrollment && vault.issuedEnrollment.driveAccount))
-  const joinSteps = $derived(privateDrive && stepsRevision === vault.enrollmentIssueRevision)
-
-  async function showJoinSteps(): Promise<void> {
-    stepsRevision = vault.enrollmentIssueRevision
-    await tick()
-    const back = surface?.querySelector<HTMLElement>('[data-testid="drive-join-back"]')
-    if (!back?.getBoundingClientRect().height) return
-    const options: ScrollIntoViewOptions = { block: 'nearest' }
-    back.scrollIntoView(options)
-  }
-
-  async function backToInvite(): Promise<void> {
-    stepsRevision = false
-    await tick()
-    surface?.querySelector<HTMLElement>('[data-testid="drive-show-join-steps"]')?.focus()
-  }
   let surface: HTMLElement
   const guideLabel = $derived(keyringId ? keyringName : vaultName)
   const header = WelcomeHeader.current()
@@ -239,33 +220,16 @@ Every place that offers "Add a device" opens this.
   />
 {/snippet}
 
-{#snippet joinBack()}
-  <SetupDockBack
-    label={vault.t(I18N_KEYS.CommonBack)}
-    testId="drive-join-back"
-    onBack={backToInvite}
-  />
-{/snippet}
-
 {#snippet done()}
-  {#if privateDrive && !joinSteps}
+  {#if privateDrive}
     <Button
       type="button"
-      class="device-setup-primary h-auto min-h-11 whitespace-normal"
-      data-testid="drive-show-join-steps"
-      onclick={showJoinSteps}
-    >
-      {vault.t(I18N_KEYS.AddDeviceDriveShowSteps)}
-      <ArrowRight size={16} aria-hidden="true" />
-    </Button>
-  {:else if joinSteps && onOpenVault}
-    <Button
-      type="button"
-      class="device-setup-primary h-auto min-h-11 w-full whitespace-normal"
+      variant="outline"
+      class="h-auto min-h-12 w-full whitespace-normal"
       data-testid="add-device-done"
-      onclick={() => leave(onOpenVault)}
+      onclick={() => onOpenVault ? leave(onOpenVault) : leave(onBack)}
     >
-      {vault.t(I18N_KEYS.AddDeviceDriveOpenVault)}
+      {vault.t(onOpenVault ? I18N_KEYS.WorkspaceBackToVault : I18N_KEYS.AddDeviceDone)}
     </Button>
   {:else}
     <Button
@@ -289,15 +253,11 @@ Every place that offers "Add a device" opens this.
       class="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8"
     >
       <div class="flex min-w-0 items-start gap-4">
-        {#if joinSteps}
-          {@render joinBack()}
-        {:else}
-          <BackButton
-            label={returnLabel}
-            testId="add-device-back"
-            {onBack}
-          />
-        {/if}
+        <BackButton
+          label={returnLabel}
+          testId="add-device-back"
+          {onBack}
+        />
         <div class="min-w-0">
           <p class="nk-eyebrow nk-lockup lg:whitespace-nowrap">
             <ShieldCheck class="size-3.5 text-success" aria-hidden="true" />
@@ -418,7 +378,6 @@ Every place that offers "Add a device" opens this.
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
-          {joinSteps}
           {done}
           onIssueCode={(
             issueRequest: Parameters<OnboardDeviceProps['onIssueCode']>[0],
@@ -469,9 +428,7 @@ Every place that offers "Add a device" opens this.
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
       {#snippet navigation()}
-        {#if joinSteps}
-          {@render joinBack()}
-        {:else if onBackToCloud}
+        {#if onBackToCloud}
           {@render cloudBack(onBackToCloud)}
         {:else if onCloudStep}
           {@render cloudBack(onCloudStep)}
