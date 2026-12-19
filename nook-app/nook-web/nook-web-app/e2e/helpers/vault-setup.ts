@@ -512,24 +512,28 @@ export async function expectButtonFits(
   text = name,
 ) {
   await expect(button).toBeVisible()
-  const bounds = await button.boundingBox()
-  if (!bounds) throw new Error(`Missing button bounds for ${name}`)
-  // The cut corner extends outside the border. Measure just the label and icon.
   await expect(button).toHaveAccessibleName(name)
   await expect(button).toHaveText(text, { useInnerText: true })
   const icons = button.locator('svg')
   await expect(icons.first()).toBeVisible()
   await expect(icons.last()).toBeVisible()
-  const content = await button.evaluate((node) => {
+  // The welcome layout can move between frames. Measure both rectangles
+  // together, excluding the decorative cut corner from the content range.
+  const { bounds, content } = await button.evaluate((node) => {
     const range = document.createRange()
     range.selectNodeContents(node)
-    const { left, top, right, bottom } = range.getBoundingClientRect()
-    return { left, top, right, bottom }
+    const edges = ({ left, top, right, bottom }: DOMRect) => ({
+      left, top, right, bottom,
+    })
+    return {
+      bounds: edges(node.getBoundingClientRect()),
+      content: edges(range.getBoundingClientRect()),
+    }
   })
-  expect(content.left).toBeGreaterThanOrEqual(bounds.x)
-  expect(content.top).toBeGreaterThanOrEqual(bounds.y)
-  expect(content.right).toBeLessThanOrEqual(bounds.x + bounds.width)
-  expect(content.bottom).toBeLessThanOrEqual(bounds.y + bounds.height)
+  expect(content.left).toBeGreaterThanOrEqual(bounds.left)
+  expect(content.top).toBeGreaterThanOrEqual(bounds.top)
+  expect(content.right).toBeLessThanOrEqual(bounds.right)
+  expect(content.bottom).toBeLessThanOrEqual(bounds.bottom)
 }
 
 /** After Standard recovery, the unlocked keyring opens the additional-vault
