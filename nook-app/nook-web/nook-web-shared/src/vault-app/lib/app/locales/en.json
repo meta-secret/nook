@@ -164,6 +164,9 @@
     "mobile_keys_title": "What opens {name}",
     "mobile_more_app": "App",
     "mobile_theme": "Theme",
+    "mobile_about": "About",
+    "mobile_privacy": "Privacy",
+    "mobile_terms": "Terms",
     "mobile_advanced": "Advanced",
     "mobile_keyring_id": "Keyring ID",
     "mobile_vault_id": "Vault ID"

@@ -164,6 +164,9 @@
     "mobile_keys_title": "Что открывает {name}",
     "mobile_more_app": "Приложение",
     "mobile_theme": "Тема",
+    "mobile_about": "О Nook",
+    "mobile_privacy": "Приватность",
+    "mobile_terms": "Условия",
     "mobile_advanced": "Дополнительно",
     "mobile_keyring_id": "ID связки ключей",
     "mobile_vault_id": "ID сейфа"
