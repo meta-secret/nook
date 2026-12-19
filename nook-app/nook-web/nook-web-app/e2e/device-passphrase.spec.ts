@@ -115,3 +115,46 @@ test.describe('local device passphrase', () => {
     )
   })
 })
+
+test('local passphrase setup opens Secrets directly and keeps phone tasks separate', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/app/')
+  const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
+  await page
+    .getByTestId('device-protection-device-passphrase-choice')
+    .click(wait)
+  const words = page.getByTestId('device-protection-device-passphrase-words')
+  const passphrase = await readDevicePassphrase(words)
+  await page.getByTestId('device-protection-device-passphrase-continue').click()
+  await expect(words).toHaveCount(0)
+  await passphrase.confirm(
+    page.getByTestId('device-protection-device-passphrase-input'),
+  )
+  await page.getByTestId('device-protection-device-passphrase-confirm').click()
+  await page.getByTestId('setup-open-vault').click(wait)
+  const secrets = page.getByTestId('mobile-tab-secrets')
+  await expect(secrets).toHaveAttribute('aria-current', 'page', wait)
+  await expect(page.getByTestId('keyring-card')).toBeHidden()
+  await expect(page.getByTestId('add-secret-btn')).toBeVisible()
+  await page.getByTestId('mobile-local-banner').click()
+  await expect(page.getByTestId('mobile-sync')).toBeVisible()
+  await expect(page.getByTestId('mobile-tab-sync')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(page.getByTestId('add-secret-btn')).toBeHidden()
+  await page.getByTestId('mobile-tab-keys').click()
+  await expect(page.getByTestId('mobile-check-access')).toBeVisible()
+  await expect(page.getByTestId('mobile-keys-add-device')).toBeVisible()
+  await expect(page.getByTestId('mobile-sync')).toBeHidden()
+  await page.getByTestId('mobile-tab-more').click()
+  await page.getByTestId('delete-local-vault-button').click()
+  const cancel = page.getByTestId('delete-local-vault-cancel')
+  await expect(cancel).toBeFocused()
+  await cancel.click()
+  await expect(page.getByTestId('delete-local-vault-confirm')).toBeHidden()
+  await secrets.click()
+  await expect(page.getByTestId('mobile-local-banner')).toBeVisible()
+})

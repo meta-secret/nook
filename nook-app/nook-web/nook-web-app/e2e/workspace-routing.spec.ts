@@ -110,6 +110,13 @@ test.describe('persistent workspace routing', () => {
     const desktop = page.viewportSize()
     if (!desktop) throw new Error('Missing dashboard viewport')
     await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('mobile-tab-secrets')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(page.getByTestId('mobile-local-banner')).toBeInViewport()
+    await expect(page.getByTestId('keyring-card-vault')).toBeHidden()
+    await page.setViewportSize(desktop)
     await expect(view).toBeInViewport({ ratio: 1 })
     const toggle = page.getByTestId('keyring-protection-toggle')
     await expect(toggle).toHaveCount(1)
@@ -126,7 +133,6 @@ test.describe('persistent workspace routing', () => {
     await expect(closeChecklist).toBeInViewport({ ratio: 1 })
     await closeChecklist.click()
     await expect(toggle).toBeFocused()
-    await page.setViewportSize(desktop)
     await toggle.click()
     await checklist.getByTestId('keyring-protection-action').click()
     await expect(page).toHaveURL(/\/setup\?step=cloud&from=keyring$/)
@@ -682,7 +688,7 @@ test.describe('persistent workspace routing', () => {
 
     await expect(page).toHaveURL(/\/vault$/)
     await expect(page.getByTestId('vault-panel')).toBeVisible()
-    await expect(page.getByTestId('header-keyrings-btn')).toBeVisible()
+    await expect(page.getByTestId('mobile-keyring-switcher')).toBeVisible()
     await expect(page.getByTestId('keyring-keys')).toHaveCount(0)
   })
 

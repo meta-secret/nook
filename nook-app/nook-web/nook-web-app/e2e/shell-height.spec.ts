@@ -68,23 +68,24 @@ test.describe('authenticated shell layout', () => {
       'pan-y pinch-zoom',
     )
 
-    const mobileToolsTrigger = page.getByTestId('header-mobile-tools-btn')
-    await expect(mobileToolsTrigger).toBeVisible()
-    await expect(mobileToolsTrigger).toBeInViewport()
-    await mobileToolsTrigger.click()
-
-    const mobileTools = page.getByTestId('header-mobile-tools')
-    await expect(mobileTools).toBeVisible()
-
-    for (const testId of [
-      'header-language-select',
-      'header-mobile-theme-toggle-btn',
-      'header-mobile-lock-vault-btn',
-    ]) {
-      const control = mobileTools.getByTestId(testId)
-      await expect(control).toBeVisible()
-      await expect(control).toBeInViewport()
-    }
+    await expect(page.getByTestId('header-mobile-tools-btn')).toBeHidden()
+    await expect(page.getByTestId('mobile-lock-btn')).toBeInViewport()
+    const switcher = page.getByTestId('mobile-keyring-switcher')
+    await switcher.click()
+    await expect(page.getByTestId('mobile-keyring-create')).toBeVisible()
+    await expect(page.getByTestId('mobile-keyring-join')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(switcher).toBeFocused()
+    await page.getByTestId('mobile-vault-actions-btn').click()
+    await page.getByTestId('mobile-action-import').click()
+    await expect(page.getByTestId('import-category-managers')).toBeVisible()
+    await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+    await expect(page.getByTestId('mobile-header')).toBeHidden()
+    await page.getByTestId('mobile-page-back').click()
+    await expect(page.getByTestId('mobile-tab-secrets')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
   })
 
   test('opens details in place of the compact list and beside the wide list', async ({
@@ -98,6 +99,9 @@ test.describe('authenticated shell layout', () => {
 
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 640 })
+      if (width < 768)
+        await expect(page.getByTestId('mobile-tab-bar')).toBeVisible()
+      else await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
       await expect(search).toBeVisible()
       await row.press('Enter')
       await expect(back).toBeFocused()
@@ -144,6 +148,7 @@ test.describe('authenticated shell layout', () => {
       await addSecret(page, label, 'test-value')
     }
     await page.setViewportSize({ width: 390, height: 320 })
+    await expect(page.getByTestId('mobile-tab-bar')).toBeVisible()
     const row = page.getByTestId('secret-row-toggle').last()
     await row.scrollIntoViewIfNeeded()
     await row.focus()
@@ -166,46 +171,59 @@ test.describe('authenticated shell layout', () => {
     await expect(row).toBeInViewport({ ratio: 1 })
   })
 
-  test('keeps localized management navigation below phone content and beside wide content', async ({
+  test('keeps localized phone tabs and restores desktop management navigation', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 })
-    await openManagePage(page, ManagePage.Settings)
-    const russian = page
-      .getByTestId('browser-settings-panel')
-      .getByTestId('language-choice-ru')
-    await russian.click()
-    await expect(russian).toHaveAttribute('aria-checked', 'true')
-    const nav = page.getByTestId('keyring-navigation')
-    const settings = nav.getByTestId('keyring-nav-settings')
-    const devices = nav.getByTestId('keyring-nav-devices')
-    await expect(settings).toHaveAttribute('aria-current', 'page')
-    for (const section of [
-      'overview',
-      'vaults',
-      'sync',
-      'devices',
-      'keys',
-      'settings',
-    ]) {
-      const button = nav.getByTestId('keyring-nav-' + section)
+    const tabs = page.getByTestId('mobile-tab-bar')
+    await tabs.getByTestId('mobile-tab-more').click()
+    await expect(page.getByTestId('mobile-theme')).toBeVisible()
+    await page.getByTestId('header-language-select').click()
+    await page.getByTestId('header-language-option-ru').click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    for (const section of ['secrets', 'sync', 'keys', 'more']) {
+      const button = tabs.getByTestId('mobile-tab-' + section)
       await expect(button).toBeInViewport({ ratio: 1 })
       expect(
         await button.evaluate((el) => el.getBoundingClientRect().height),
       ).toBeGreaterThanOrEqual(44)
+      await button.click()
+      await expect(button).toHaveAttribute('aria-current', 'page')
+      if (section === 'secrets')
+        await expect(page.getByTestId('vault-panel')).toBeVisible()
+      else
+        await expect(page.getByTestId('mobile-shell-body')).toHaveAttribute(
+          'data-tab',
+          section,
+        )
+      await expect(page.getByTestId('keyring-navigation')).toBeHidden()
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBe(320)
     }
-    expect(
-      await nav.evaluate((el) => el.getBoundingClientRect().top),
-    ).toBeGreaterThan(
-      await russian.evaluate((el) => el.getBoundingClientRect().bottom),
+    await page.getByTestId('mobile-manage-vaults').click()
+    await expect(page.getByTestId('mobile-page-back')).toBeInViewport()
+    await expect(tabs).toBeHidden()
+    await page.getByTestId('mobile-page-back').click()
+    await expect(page.getByTestId('mobile-tab-more')).toHaveAttribute(
+      'aria-current',
+      'page',
     )
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(tabs).toBeHidden()
+    const russian = page
+      .getByTestId('browser-settings-panel')
+      .getByTestId('language-choice-ru')
+    const nav = page.getByTestId('keyring-navigation')
+    const settings = nav.getByTestId('keyring-nav-settings')
+    const devices = nav.getByTestId('keyring-nav-devices')
+    await expect(russian).toHaveAttribute('aria-checked', 'true')
+    await expect(settings).toHaveAttribute('aria-current', 'page')
     await devices.click()
     const panel = page.getByTestId('vault-devices-panel')
     await expect(panel).toBeVisible()
     await expect(devices).toHaveAttribute('aria-current', 'page')
     await expect(settings).not.toHaveAttribute('aria-current', 'page')
-
-    await page.setViewportSize({ width: 1280, height: 800 })
     await expect(devices).toBeInViewport()
     await expect
       .poll(
@@ -254,7 +272,7 @@ test.describe('authenticated shell layout', () => {
     await page.getByTestId('add-secret-btn').click()
     await page.getByTestId('item-type-secure-note').click()
 
-    await expect(page.getByTestId('page-bar-back')).toBeVisible()
+    await expect(page.getByTestId('mobile-page-back')).toBeVisible()
     await expect(page.getByTestId('vault-extension-install')).toHaveCount(0)
     await expect(page.getByTestId('add-secret-cancel-btn')).toBeInViewport()
     await expect(page.getByTestId('save-secret-btn')).toBeInViewport()
@@ -279,7 +297,7 @@ test.describe('authenticated shell layout', () => {
     await expect(page.getByTestId('markdown-editor')).toBeInViewport()
     await expect(page.getByTestId('save-secret-btn')).toBeInViewport()
     await expect(page.getByTestId('add-secret-cancel-btn')).toBeInViewport()
-    await expect(page.getByTestId('page-bar-back')).toBeInViewport()
+    await expect(page.getByTestId('mobile-page-back')).toBeInViewport()
     await expect
       .poll(() =>
         page.evaluate(() => ({
@@ -289,10 +307,13 @@ test.describe('authenticated shell layout', () => {
       )
       .toEqual({ clientWidth: 390, scrollWidth: 390 })
 
-    await openManagePage(page, ManagePage.Sync)
-    await expect(page.getByTestId('keyring-page')).toBeVisible()
-    await expect(page.getByTestId('vault-admin-panel')).toBeVisible()
-    await openVaultPage(page)
+    await page.getByTestId('add-secret-cancel-btn').click()
+    await page.getByTestId('mobile-tab-sync').click()
+    await expect(page.getByTestId('mobile-shell-body')).toHaveAttribute(
+      'data-tab',
+      'sync',
+    )
+    await page.getByTestId('mobile-tab-secrets').click()
     await expect(page.getByTestId('vault-panel')).toBeVisible()
     await expect(page.getByTestId('add-secret-panel')).toHaveCount(0)
   })
