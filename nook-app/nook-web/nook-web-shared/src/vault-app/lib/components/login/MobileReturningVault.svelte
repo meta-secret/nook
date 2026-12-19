@@ -235,6 +235,7 @@
         class={needsChoice
           ? 'setup-primary-lead flex w-full items-center justify-center gap-2'
           : 'switch'}
+        id="mobile-returning-switch"
         data-testid="mobile-returning-switch"
         aria-haspopup="dialog"
         aria-expanded={picking}
