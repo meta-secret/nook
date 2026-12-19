@@ -229,6 +229,7 @@
   <FirstRunStorageStep {vault} {commitProtection} onBack={backFromStorage} />
 {:else if (publicJoin || joining) && onUseEnrollmentCode}
   <JoinThisDevice
+    {publicJoin}
     {vault}
     {isVerifying}
     {onUseEnrollmentCode}
