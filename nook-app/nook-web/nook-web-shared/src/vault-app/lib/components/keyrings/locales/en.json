@@ -224,8 +224,8 @@
   "add_device": {
     "drive_cleanup_warning": "The new invitation is ready. Nook couldn’t remove the previous invitation from Drive. Use the new invite code shown here.",
     "drive_badge": "Private on Google Drive",
-    "drive_limit": "One pending invite per account",
-    "drive_replacement": "Replaces this account’s pending invite, even for another keyring. Copied links aren’t revoked.",
+    "drive_limit": "What happens to my previous invite?",
+    "drive_replacement": "A new invite replaces the one saved in this Google Drive account, even for another vault. It won’t cancel links or codes you’ve copied.",
     "my_device": "Add my device",
     "share_person": "Share with someone",
     "other_ways": "Other ways to connect",
