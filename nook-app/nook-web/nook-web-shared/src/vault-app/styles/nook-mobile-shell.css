@@ -1,6 +1,6 @@
 /* Nook phone shell — below the workspace's md breakpoint after unlock: its
  * own header, a labelled tab bar and a docked lead fixed to the bottom, short
- * notes under the header and bottom sheets. The page between keeps clear
+ * notes under the header and choice pages. The page between keeps clear
  * of whatever is docked below it. */
 @layer components {
   .nk-stage {
@@ -22,6 +22,10 @@
    * Keep the tab bar's space below them instead of padding the list twice. */
   .nk-stage:has(.nk-phone-actions) .nk-phone-surface {
     padding-bottom: 0;
+  }
+
+  .nk-phone-surface[hidden] {
+    display: none;
   }
 
   .nk-phone-surface {
@@ -201,34 +205,16 @@
     padding-block: 0;
   }
 
-  .nk-phone-sheet {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    z-index: 50;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    max-height: 85dvh;
-    gap: 0.75rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 0.75rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
-    border-top: 1px solid var(--border);
-    background: var(--card);
-    color: var(--foreground);
+  .nk-phone-choice {
+    min-width: 0;
+    padding-bottom: env(safe-area-inset-bottom);
   }
-  .nk-phone-sheet input,
-  .nk-phone-sheet .nk-go {
+  .nk-phone-choice input,
+  .nk-phone-choice .nk-go {
     min-height: 2.75rem;
   }
-  .nk-phone-sheet-grab {
-    justify-self: center;
-    width: 2.5rem;
-    height: 0.25rem;
-    background: var(--border);
-  }
 
-  /* A row of a list page (More, a sheet's choices): the whole row acts. */
+  /* A row of a list page: the whole row acts. */
   .nk-phone-row {
     display: flex;
     min-height: 3rem;

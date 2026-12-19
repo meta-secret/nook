@@ -1,8 +1,3 @@
-<!--
-The keyrings sheet's content: this browser's keyrings, the current one
-checked, then creating or joining another. Choosing another keyring switches
-this browser to it, as Use keyring does on the desktop hub.
--->
 <script lang="ts">
   import { Check, LogIn, Plus } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -49,7 +44,7 @@ this browser to it, as Use keyring does on the desktop hub.
       <li class="contents">
         <Button
           variant="plain"
-          class="nk-phone-row"
+          class="nk-phone-row min-w-0 whitespace-normal"
           data-testid="mobile-keyring-option"
           data-keyring-id={card.keyringId}
           data-status={card.status}
@@ -78,22 +73,22 @@ this browser to it, as Use keyring does on the desktop hub.
 <div class="grid">
   <Button
     variant="plain"
-    class="nk-phone-row"
+    class="nk-phone-row min-w-0 whitespace-normal"
     data-testid="mobile-keyring-create"
     disabled={busy}
     onclick={onNewKeyring}
   >
     <Plus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    {vault.t(I18N_KEYS.WorkspaceCreateIdentity)}
+    {vault.t(I18N_KEYS.WorkspaceMobileCreateKeys)}
   </Button>
   <Button
     variant="plain"
-    class="nk-phone-row"
+    class="nk-phone-row min-w-0 whitespace-normal"
     data-testid="mobile-keyring-join"
     disabled={busy}
     onclick={onJoinKeyring}
   >
     <LogIn class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    {vault.t(I18N_KEYS.WorkspaceJoinIdentity)}
+    {vault.t(I18N_KEYS.WorkspaceReturningRecover)}
   </Button>
 </div>

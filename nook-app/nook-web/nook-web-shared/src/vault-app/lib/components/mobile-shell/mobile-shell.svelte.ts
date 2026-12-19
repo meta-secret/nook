@@ -1,9 +1,9 @@
 /**
  * The phone shell of the unlocked workspace: four labelled tabs, full pages
- * pushed over a tab with a Back box, and bottom sheets for short choices.
+ * pushed over a tab with a Back box, and standalone pages for short choices.
  * Where the shell stands comes from the workspace section, which owns the
  * URL; only pages with no route of their own (a secret's detail, versions,
- * advanced details) and the open sheet live here.
+ * advanced details) and the active choice page live here.
  */
 import { MediaQuery } from "svelte/reactivity";
 import { NookKeyringHealthStage, type KeyringControlSnapshot } from "$app-wasm";
@@ -62,7 +62,7 @@ export type MobilePageFocus = {
   readonly place: MobilePlace;
 };
 
-/** The bottom sheet over the current page. */
+/** The standalone choice page replacing the current tab. */
 export enum MobileSheet {
   Closed = "closed",
   Keyrings = "keyrings",
@@ -161,7 +161,7 @@ export type MobileLocalPageChange = {
   readonly open: boolean;
 };
 
-/** One owner for the phone shell's own state: the sheet that is open and
+/** One owner for the phone shell's own state: the active choice page and
  * the page with no route. Everything else is read from the workspace. */
 export class MobileShell {
   private previous: MobilePlace | false = false;
@@ -239,7 +239,7 @@ export class MobileShell {
     this.local = MobileLocalPage.None;
   }
 
-  /** Leaving a tab closes its sheet and the pages it opened. */
+  /** Leaving a tab closes its choice page and the pages it opened. */
   leave(): void {
     this.sheet = MobileSheet.Closed;
     this.local = MobileLocalPage.None;
