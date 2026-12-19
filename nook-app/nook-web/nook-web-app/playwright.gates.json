@@ -55,6 +55,7 @@
   ],
   "isolation": [
     "app-isolation.spec.ts",
+    "welcome-storage-back.spec.ts",
     "vault-migration.spec.ts",
     "simple-v360-migration.spec.ts",
     "vault-upgrade.spec.ts"
