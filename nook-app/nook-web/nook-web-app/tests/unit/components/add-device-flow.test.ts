@@ -431,6 +431,7 @@ describe('add a device', () => {
     expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
     expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
     expect(view.queryByTestId('copy-onboard-link-btn')).toBeFalsy()
+    await fireEvent.click(view.getByTestId('drive-invite-more'))
     await fireEvent.click(view.getByTestId('issued-other-ways'))
     expect(view.getByTestId('enrollment-qr')).toBeTruthy()
     expect(view.getByTestId('copy-onboard-link-btn')).toBeTruthy()

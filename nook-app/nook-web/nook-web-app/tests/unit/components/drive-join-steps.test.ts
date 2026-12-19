@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import AddDeviceFlow from '$lib/components/add-device/AddDeviceFlow.svelte'
+import { EnrollmentQrPresentation } from '$lib/enrollment/qr'
 import { enrollmentBrowser } from '$lib/enrollment/code'
 import {
   KeyringActionOutcome,
@@ -38,11 +39,12 @@ function handoff(locale: typeof en, withVault: boolean) {
   if (withVault) vault.openActiveVault('store_vault')
   const onOpenVault = vi.fn()
   const onBack = vi.fn()
+  const onBackToCloud = vi.fn()
   const view = render(AddDeviceFlow, {
     vault,
     keyringName: KEYRING,
     ...(withVault
-      ? { vaultName: 'Work', onOpenVault, onBackToCloud: vi.fn() }
+      ? { vaultName: 'Work', onOpenVault, onBackToCloud }
       : { keyringId: current.keyringId }),
     preferredMountId: mount.id,
     onBack,
@@ -68,14 +70,17 @@ function handoff(locale: typeof en, withVault: boolean) {
     issue,
     writeText,
     onOpenVault,
+    onBackToCloud,
     onBack,
   }
 }
 
 test.each([en, ru])(
-  'Drive steps preserve the invitation, focus, and the original account before returning to the vault',
+  'one Drive receipt shows the clean public QR, original code and account before returning to the vault',
   async (locale) => {
-    const address = 'https://nook.example.test/join'
+    const address = 'https://nook.example.test/app/join'
+    const symbol = EnrollmentQrPresentation.inviteSymbol(address)
+    const encode = vi.spyOn(EnrollmentQrPresentation, 'inviteSymbol')
     vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(address)
     const {
       view,
@@ -88,25 +93,31 @@ test.each([en, ru])(
       onBack,
     } = handoff(locale, true)
     const copy = locale.add_device
-    const next = await view.findByRole('button', {
-      name: copy.drive_show_steps,
-    })
-    expect(view.queryByTestId('add-device-done')).toBeFalsy()
-    await fireEvent.click(next)
-    const heading = view.getByRole('heading', { name: copy.drive_other_device })
+    const heading = await view.findByTestId('drive-join-steps-title')
+    expect(view.queryByTestId('drive-show-join-steps')).toBeFalsy()
+    expect(view.queryByTestId('drive-join-back')).toBeFalsy()
+    expect(view.getByTestId('add-device-done')).toBeTruthy()
+    const qr = view.getByTestId('drive-join-qr')
+    expect(view.getByRole('img', { name: copy.drive_address_qr })).toBe(qr)
+    expect(
+      view.getByRole('heading', { name: copy.drive_other_device }),
+    ).toBeTruthy()
+    expect(view.getByText(copy.drive_sign_in)).toBeTruthy()
+    expect(encode.mock.calls.length).toBeGreaterThan(0)
+    expect(encode.mock.calls.every(([value]) => value === address)).toBe(true)
+    expect(qr.querySelector('path')?.getAttribute('d') === symbol.path).toBe(
+      true,
+    )
     await waitFor(() => expect(document.activeElement).toBe(heading))
     expect(view.getByTestId('onboard-passphrase-guidance').textContent).toBe(
       issued.driveAccount,
     )
-    expect(view.getByRole('heading', { name: copy.drive_words })).toBeTruthy()
+    expect(view.getByText(copy.drive_ready)).toBeTruthy()
+    expect(view.getByText(copy.drive_keep_open)).toBeTruthy()
+    expect(view.getByText(copy.drive_enter_code)).toBeTruthy()
     const words = view.getByTestId('onboard-passphrase-display')
     expect(words.tagName).toBe('CODE')
     expect(view.queryByRole('list', { name: copy.drive_words })).toBeFalsy()
-    const finish = view.getByText(copy.drive_accept)
-    expect(finish.tagName).toBe('P')
-    expect(
-      words.compareDocumentPosition(finish) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
     expect(words.textContent === issued.passphrase).toBe(true)
     expect(view.getByTestId('drive-join-address').textContent).toBe(address)
     expect(view.queryByText(copy.drive_choose_join)).toBeFalsy()
@@ -133,20 +144,12 @@ test.each([en, ru])(
       const expected = trigger === copyWords ? issued.passphrase : address
       expect(writeText.mock.calls[index]?.[0] === expected).toBe(true)
     }
-    await fireEvent.click(view.getByTestId('drive-join-back'))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        view.getByTestId('drive-show-join-steps'),
-      ),
-    )
-    expect(view.queryByTestId('drive-join-steps')).toBeFalsy()
     expect(vault.enrollmentIssueRevision).toBe(revision)
     expect(vault.enrollmentCode === issued.code).toBe(true)
     expect(issue).not.toHaveBeenCalled()
     expect(onOpenVault).not.toHaveBeenCalled()
-    await fireEvent.click(view.getByTestId('drive-show-join-steps'))
     await fireEvent.click(
-      view.getByRole('button', { name: copy.drive_open_vault }),
+      view.getByRole('button', { name: locale.workspace.back_to_vault }),
     )
     expect(onOpenVault).toHaveBeenCalledOnce()
     expect(onBack).not.toHaveBeenCalled()
@@ -156,10 +159,12 @@ test.each([en, ru])(
 
 test('a local keyring handoff gives manual directions without copying a loopback URL or promising a vault', async () => {
   vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(false)
+  const encode = vi.spyOn(EnrollmentQrPresentation, 'inviteSymbol')
   const { view, vault, onBack, writeText } = handoff(en, false)
-  await fireEvent.click(await view.findByTestId('drive-show-join-steps'))
-  const steps = view.getByTestId('drive-join-steps')
+  const steps = await view.findByTestId('drive-join-steps')
+  expect(view.queryByTestId('drive-join-qr')).toBeFalsy()
   expect(steps.textContent).toContain(en.add_device.drive_choose_join)
+  expect(encode).not.toHaveBeenCalled()
   expect(steps.textContent).not.toMatch(/localhost|127\.0\.0\.1/)
   expect(view.queryByTestId('drive-join-address')).toBeFalsy()
   expect(view.queryByTestId('drive-copy-join-address')).toBeFalsy()
@@ -174,8 +179,7 @@ test('failed address copy keeps the public address selectable and does not copy 
   vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(address)
   const { view, writeText, issue } = handoff(en, true)
   writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'))
-  await fireEvent.click(await view.findByTestId('drive-show-join-steps'))
-  const copy = view.getByTestId('drive-copy-join-address')
+  const copy = await view.findByTestId('drive-copy-join-address')
   await fireEvent.click(copy)
   expect(
     await view.findByText(en.add_device.drive_copy_address_failed),
@@ -190,4 +194,47 @@ test('failed address copy keeps the public address selectable and does not copy 
     ).toBeFalsy(),
   )
   expect(issue).not.toHaveBeenCalled()
+})
+
+test('Back to cloud keeps the same invitation for the embedded setup editor', async () => {
+  vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(false)
+  const { view, vault, revision, issued, issue, onBackToCloud, onOpenVault } =
+    handoff(en, true)
+  await view.findByTestId('drive-join-steps')
+  const back = view.getByTestId('setup-back-to-cloud')
+  vault.isVerifying = true
+  await waitFor(() => expect(back.matches(':disabled')).toBe(true))
+  vault.isVerifying = false
+  await waitFor(() => expect(back.matches(':disabled')).toBe(false))
+  await fireEvent.click(back)
+  expect(onBackToCloud).toHaveBeenCalledOnce()
+  expect(onOpenVault).not.toHaveBeenCalled()
+  expect(vault.enrollmentIssueRevision).toBe(revision)
+  expect(vault.enrollmentCode === issued.code).toBe(true)
+  expect(issue).not.toHaveBeenCalled()
+})
+
+test('a new invitation removes the old code and QR before another issue is requested', async () => {
+  vi.spyOn(enrollmentBrowser, 'getJoinAddress').mockReturnValue(
+    'https://nook.example.test/app/join',
+  )
+  const { view, vault, issue, onBack } = handoff(en, false)
+  const more = await view.findByTestId('drive-invite-more')
+  await fireEvent.click(more)
+  expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('issued-other-ways'))
+  expect(view.getByTestId('enrollment-qr')).toBeTruthy()
+  await fireEvent.click(more)
+  expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
+  expect(view.queryByTestId('onboarding-link-url')).toBeFalsy()
+  expect(view.getByTestId('drive-join-qr')).toBeTruthy()
+  await fireEvent.click(more)
+  expect(view.queryByTestId('enrollment-qr')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('onboard-clear-code-btn'))
+  expect(vault.issuedEnrollment === false).toBe(true)
+  expect(view.queryByTestId('onboard-passphrase-display')).toBeFalsy()
+  expect(view.queryByTestId('drive-join-qr')).toBeFalsy()
+  expect(view.getByTestId('drive-add-my-device')).toBeTruthy()
+  expect(issue).not.toHaveBeenCalled()
+  expect(onBack).not.toHaveBeenCalled()
 })

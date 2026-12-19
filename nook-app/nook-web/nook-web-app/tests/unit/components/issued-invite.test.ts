@@ -71,9 +71,9 @@ describe('issued invitation', () => {
       ...props,
       issued: { ...issued, driveAccount, passphrase },
     })
-    expect(view.getByText(enLocale.add_device.drive_continue)).toBeTruthy()
+    expect(view.getByTestId('drive-join-steps')).toBeTruthy()
     expect(view.getByText(driveAccount)).toBeTruthy()
-    expect(view.getByText(enLocale.add_device.drive_words)).toBeTruthy()
+    expect(view.getByText(enLocale.add_device.drive_enter_code)).toBeTruthy()
     const display = view.getByTestId('onboard-passphrase-display')
     expect(display.tagName).toBe('CODE')
     expect(display.textContent === passphrase).toBe(true)
@@ -83,6 +83,9 @@ describe('issued invitation', () => {
     expect(
       view.queryByText(enLocale.identity_control.onboard_passphrase_hint),
     ).toBeFalsy()
+    const more = view.getByTestId('drive-invite-more')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(more)
     expect(view.getByTestId('issued-other-ways').textContent).toContain(
       enLocale.add_device.drive_qr_link,
     )
