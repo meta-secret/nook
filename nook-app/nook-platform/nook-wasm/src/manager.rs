@@ -47,6 +47,7 @@ mod device_protection;
 pub use device_protection::device_passphrase::{
     NookDevicePassphraseEntry, NookDevicePassphraseSetup,
 };
+pub use device_protection::first_device::NookPendingFirstDevice;
 mod diagnostics;
 mod event_log;
 mod genesis;
@@ -429,6 +430,7 @@ impl NookVaultManager {
     }
 
     fn end_private_operations(&mut self) {
+        self.first_device = Default::default();
         self.sentinel_genesis = CeremonyState::Inactive;
         self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
         self.pending_sentinel_genesis_request = CeremonyState::Inactive;

@@ -2,6 +2,7 @@
 
 mod association;
 pub(super) mod device_passphrase;
+pub(super) mod first_device;
 use nook_core::PasskeyAccessProfile;
 
 use super::NookVaultManager;

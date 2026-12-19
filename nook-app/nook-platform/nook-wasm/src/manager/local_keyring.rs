@@ -101,6 +101,13 @@ impl NookVaultManager {
         input: &nook_core::PasskeyRecoveryInput<'_>,
     ) -> Result<(), NookError> {
         let material = input.protect_invited_device()?;
+        self.save_first_device_material(&material).await
+    }
+
+    pub(in crate::manager) async fn save_first_device_material(
+        &mut self,
+        material: &nook_core::PasskeyDeviceIdentityMaterial,
+    ) -> Result<(), NookError> {
         let app_key = nook_core::AppKey::from_secret_str(material.identity_secret())?;
         self.save_and_adopt_member(KeyringDbSaveProtectedMember {
             app_key: &app_key,

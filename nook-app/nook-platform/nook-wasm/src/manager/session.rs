@@ -372,6 +372,7 @@ pub(in crate::manager) struct OutboxTarget {
 
 #[wasm_bindgen]
 pub struct NookVaultManager {
+    pub(in crate::manager) first_device: super::device_protection::first_device::FirstDeviceSlot,
     pub(in crate::manager) application: nook_core::VaultApplication,
     pub(in crate::manager) storage: StorageSession,
     pub(in crate::manager) vault: VaultSessionState,
@@ -407,6 +408,7 @@ impl NookVaultManager {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self {
+            first_device: Default::default(),
             application: ConfiguredVaultApplication::configured_vault_application(),
             storage: StorageSession::default(),
             vault: VaultSessionState::default(),
