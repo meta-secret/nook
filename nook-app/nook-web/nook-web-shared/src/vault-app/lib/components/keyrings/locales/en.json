@@ -240,7 +240,7 @@
     "drive_sign_in": "Sign in with Google",
     "drive_continue": "On your new device, sign in to Google Drive",
     "drive_words": "Invite code",
-    "drive_qr_link": "QR code or link",
+    "drive_qr_link": "Private QR code or link",
     "drive_warning": "{account} will have write access to the entire Nook folder on Google Drive. Joining gives them access to the whole keyring, including every vault in it.",
     "confirm_share": "Confirm sharing",
     "phrase_ready": "Invite code ready",
