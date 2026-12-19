@@ -12,7 +12,7 @@ band, the scrolling page and the status line.
   import MobileMore from '../mobile-shell/MobileMore.svelte'
   import {
     MobileShell, MobileViewport, MobilePage, MobileTab, MobileLocalPage, tabSection,
-    type MobileRouteState, type MobileLocalPageChange,
+    type MobileRouteState, type MobileLocalPageChange, type MobilePageFocus,
   } from '../mobile-shell/mobile-shell.svelte'
   import { FormControlFocus } from '$lib/components/ui/form-control-focus.svelte'
   import type { Snippet } from 'svelte'
@@ -508,7 +508,10 @@ band, the scrolling page and the status line.
     })
   })
 
-  $effect(() => shell.focusPage(phone, place))
+  $effect(() => {
+    const focus: MobilePageFocus = { compact: phone, place }
+    shell.focusPage(focus)
+  })
 
   function openTab(tab: MobileTab) {
     shell.leave()

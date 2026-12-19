@@ -56,6 +56,12 @@ export type MobilePlace = {
   readonly page: MobilePage;
 };
 
+/** The current page and whether the compact shell owns focus. */
+export type MobilePageFocus = {
+  readonly compact: boolean;
+  readonly place: MobilePlace;
+};
+
 /** The bottom sheet over the current page. */
 export enum MobileSheet {
   Closed = "closed",
@@ -163,7 +169,7 @@ export class MobileShell {
   /** The More page replaces its launcher. Follow the new heading and
    * restore the corresponding button when that page closes. Detail and
    * editor navigation own their own focus and scroll restoration. */
-  focusPage(compact: boolean, place: MobilePlace): void {
+  focusPage({ compact, place }: MobilePageFocus): void {
     const before = this.previous;
     this.previous = compact ? place : false;
     if (!compact || !before) return;
