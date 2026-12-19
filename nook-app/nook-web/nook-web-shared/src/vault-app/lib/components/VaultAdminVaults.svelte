@@ -41,13 +41,23 @@ belong to another keyring stored here stay on that keyring's card.
     isVerifying,
     isInitializing,
     onCreateVault,
+    onRequestNewVault,
   }: {
     vault: VaultState
     isVerifying: boolean
     isInitializing: boolean
     /** Create a vault for this keyring; it opens once created. */
     onCreateVault: (label: string) => Promise<void>
+    /** The phone shell owns its new-vault sheet and navigation. */
+    onRequestNewVault?: () => void
   } = $props()
+
+  const mobile = $derived(Boolean(onRequestNewVault))
+
+  function requestNewVault(): void {
+    if (onRequestNewVault) onRequestNewVault()
+    else newVaultOpen = true
+  }
 
   const keyringCards = new KeyringCards(untrack(() => vault))
   const directory = $derived(keyringCards.loader.state)
@@ -208,7 +218,8 @@ belong to another keyring stored here stay on that keyring's card.
         variant="outline"
         data-testid="vault-admin-new-vault"
         disabled={isBusy}
-        onclick={() => (newVaultOpen = true)}
+        onclick={requestNewVault}
+        class={mobile ? 'min-h-11 w-full' : ''}
       >
         <Plus class="size-4" />
         {vault.t(I18N_KEYS.WorkspaceNewVault)}
@@ -216,7 +227,7 @@ belong to another keyring stored here stay on that keyring's card.
     {/if}
   {/snippet}
 
-  <div class="space-y-4" data-testid="vault-admin-vaults-panel">
+  <div class="space-y-4" class:phone-vaults={mobile} data-testid="vault-admin-vaults-panel">
     {#if newVaultOpen}
       <div class="border border-border p-4 sm:p-5">
         <LoginNewVaultPanel
@@ -310,15 +321,19 @@ belong to another keyring stored here stay on that keyring's card.
                   </span>
                 </div>
               {/if}
-              <div
-                class="truncate font-mono text-[10px] leading-none text-muted-foreground"
-              >
-                {entry.storeId}
-              </div>
+              {#if !mobile}
+                <div
+                  class="truncate font-mono text-[10px] leading-none text-muted-foreground"
+                >
+                  {entry.storeId}
+                </div>
+              {/if}
             </div>
 
             <div
-              class="col-span-2 flex flex-wrap items-center justify-end gap-2 md:col-span-1"
+              class={mobile
+                ? 'col-span-2 grid grid-cols-1 gap-2'
+                : 'col-span-2 flex flex-wrap items-center justify-end gap-2 md:col-span-1'}
             >
               {#if isEditing}
                 <Button
@@ -350,7 +365,7 @@ belong to another keyring stored here stay on that keyring's card.
               {#if isActive}
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant={mobile ? 'outline' : 'secondary'}
                   size="sm"
                   class="h-10"
                   data-testid="vault-admin-rename-btn"
@@ -389,9 +404,9 @@ belong to another keyring stored here stay on that keyring's card.
                 </Button>
                 <Button
                   type="button"
-                  variant="destructive"
+                  variant={mobile ? 'outline' : 'destructive'}
                   size="sm"
-                  class="h-10"
+                  class={mobile ? 'border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive' : 'h-10'}
                   data-testid="vault-admin-delete-btn"
                   data-store-id={entry.storeId}
                   title={isActive
@@ -507,3 +522,13 @@ belong to another keyring stored here stay on that keyring's card.
     {/if}
   </div>
 </ManageSection>
+
+<style>
+  .phone-vaults :global(button),
+  .phone-vaults :global(input) {
+    min-height: 2.75rem;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+</style>

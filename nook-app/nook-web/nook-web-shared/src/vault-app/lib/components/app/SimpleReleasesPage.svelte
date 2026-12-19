@@ -42,7 +42,7 @@
     colorMode = document.documentElement.classList.contains(ColorMode.Dark)
       ? ColorMode.Dark
       : ColorMode.Light,
-  }: { embedded?: boolean; panel?: { locale: NookAppLocale; close: () => void }; colorMode?: ColorMode } = $props()
+  }: { embedded?: boolean; panel?: { locale: NookAppLocale; close: () => void; shellBack?: boolean }; colorMode?: ColorMode } = $props()
   let locale = $state<NookAppLocale>(simpleReleaseArchive.locale)
   let listing = $state.raw(simpleReleaseArchive.load())
   const kinds = simpleReleaseArchive.kinds
@@ -151,11 +151,13 @@
 
 {#snippet catalog()}
     <div class="mb-4 flex items-center gap-3">
-      <BackButton
-        label={t(K.ReleaseCatalogBack)}
-        testId="release-return"
-        onBack={close}
-      />
+      {#if !panel?.shellBack}
+        <BackButton
+          label={t(K.ReleaseCatalogBack)}
+          testId="release-return"
+          onBack={close}
+        />
+      {/if}
       <h1
         bind:this={heading}
         tabindex="-1"
