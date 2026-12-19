@@ -39,6 +39,7 @@
     "guided-device-handoff.spec.ts",
     "private-drive-invite.spec.ts",
     "guided-cloud-inventory.spec.ts",
+    "passkey-cloud-inventory.spec.ts",
     "provider-vault-choice.spec.ts",
     "sync-fanout.spec.ts",
     "multi-device-local.spec.ts",

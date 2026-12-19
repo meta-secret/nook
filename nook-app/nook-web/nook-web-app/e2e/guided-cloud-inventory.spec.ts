@@ -645,6 +645,8 @@ test('discovers a signed keyring before creation and adopts it without a second 
       await expect(row).toHaveCount(1, timeout)
       await row.getByTestId('inventory-keyring-toggle').click()
       await expect(use).toBeEnabled()
+      await expect(use).toHaveAccessibleName(enLocale.cloud_inventory.open)
+      await expect(row.getByTestId('setup-keyring-join')).toHaveCount(0)
       expect(await listLocalVaultEntries(reader)).toHaveLength(0)
       expect(writes).toEqual([])
     }
@@ -696,6 +698,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await expect(reader.getByTestId('keyring-switch-option')).toHaveCount(0)
     await reader.getByTestId('keyring-switcher').click()
     await switchToVaultFromKeyrings(reader, original.store_id)
+    expect(await openStoreId(reader)).toBe(original.store_id)
     expect(
       (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
     ).toEqual([original.store_id])
