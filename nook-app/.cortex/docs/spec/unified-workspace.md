@@ -398,27 +398,29 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
      account. Save a [private invitation](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#private-drive-invitations)
      for that account. Omit the previous-invitation disclosure and its
      explanation. Keep the existing Drive replacement and cleanup rules.
-     Show the five words as one hyphenated invite code.
-     **Copy** preserves the exact hyphenated invite code. Keep the QR
-     code and join link behind **Other ways to connect**.
-     - **Show join steps** opens **On your other device** on the sender.
-       Show the same Google account and invite code with the same copy
-       action. The dotted **Back** button restores the original receipt
-       without issuing another invitation.
-     - For Simple and unified, **Copy address** copies only the public
-       HTTPS address ending in `/join` under the app's mount. Exclude
-       credentials, account details, invitation material, query and fragment.
-       On localhost or without a safe address, omit the address and its
-       copy action. Show the route through Nook instead.
-     - On the receiving device, open Nook and choose **Already have Nook?**
-       → **Join with an invitation**, or open the public join address.
-       Sign in to Google Drive with the displayed account, create or use
-       a passkey, enter the five words and verify the invitation. Opening
-       the address alone never authenticates or grants access.
-     - **Open vault** returns to the active vault. Without an active vault,
-       **Done** returns to the previous keyring page. Both exits clear the
-       sender's temporary invitation state, including the words. Neither
-       exit confirms a join. Show success only after verified admission.
+     Show **Invite ready** and **On your other device** together on the
+     sender. Display three numbered steps immediately.
+     1. **Open Nook.** When `getJoinAddress` supplies a public address,
+        display it with **Copy address** and a QR code. Both use only
+        that HTTPS address ending in `/join` under the app's mount.
+        Exclude credentials, account details, invitation material, query
+        and fragment. On localhost or without a safe address, show
+        **Already have Nook?** → **Join with an invitation** instead.
+        Omit the address, its copy button and the public QR code.
+     2. **Sign in with Google.** Show the same account used for the invite.
+     3. **Enter this invite code.** Show the five words as one hyphenated
+        string. **Copy** preserves that exact code.
+
+     Ask the sender to keep the screen open until the other device joins.
+     Place the ellipsis beside the exit action. Expand **Other ways to
+     connect** and **Make a new invite** inline. Only an explicit choice
+     to view the private join link or QR code reveals invitation material
+     in a link or QR code. Opening the menu never issues a new invite.
+
+     **Back to vault** returns to the active vault. Without an active vault,
+     **Done** returns to the previous keyring page. Both exits clear the
+     sender's temporary invitation state, including the words. Neither
+     exit confirms a join. Show success only after verified admission.
    - **Share with someone** asks for another Google account. Select a
      writable account or enter an email address. Confirm the
      [scope of access](../../../nook-platform/.cortex/docs/architecture/auth-providers.md#authorized-accounts)
