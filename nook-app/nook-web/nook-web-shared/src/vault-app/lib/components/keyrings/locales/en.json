@@ -236,7 +236,7 @@
     "drive_warning": "{account} will have write access to the entire Nook folder on Google Drive. Joining gives them access to the whole keyring, including every vault in it.",
     "confirm_share": "Confirm sharing",
     "phrase_ready": "Invite code ready",
-    "skip_to_keyrings": "Skip and open keyrings",
+    "skip_to_keyrings": "Skip for now",
     "skip_to_dashboard": "Skip and go to dashboard",
     "passphrase_one_line": "Keep the invite code on one line.",
     "passphrase_generation_failed": "Couldn’t generate an invite code. Enter your own or try again.",
