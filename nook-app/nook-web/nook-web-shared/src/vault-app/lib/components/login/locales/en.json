@@ -433,6 +433,7 @@
     "restore_diagram_keeps": "keeps",
     "storage_cloud_description": "Sync your encrypted vault across devices.",
     "storage_local_description": "Saved only in this browser. You can add sync later.",
+    "storage_recommended": "Recommended",
     "storage_title": "Set up cloud sync?",
     "storage_warning": "Clearing site data deletes your only copy.",
     "keep_local": "On this device",
@@ -511,7 +512,7 @@
       "s3_brand": "S3",
       "keep_cloud": "Keep {cloud}",
       "choose_other_cloud": "Use {cloud}",
-      "sync_with_cloud": "Choose a cloud provider"
+      "sync_with_cloud": "Sync with my cloud"
     },
     "device_passphrase_tile_hint": "Five words · this browser only",
     "step_meter": "Step {current} of {total}"

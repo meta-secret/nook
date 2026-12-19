@@ -433,6 +433,7 @@
     "restore_diagram_keeps": "хранит",
     "storage_cloud_description": "Синхронизируйте зашифрованный сейф между устройствами.",
     "storage_local_description": "Сейф останется только в этом браузере. Синхронизацию можно включить позже.",
+    "storage_recommended": "Рекомендуем",
     "storage_title": "Настроить синхронизацию с облаком?",
     "storage_warning": "При очистке данных сайта вы потеряете единственную копию сейфа.",
     "keep_local": "На этом устройстве",
@@ -511,7 +512,7 @@
       "s3_brand": "S3",
       "keep_cloud": "Оставить {cloud}",
       "choose_other_cloud": "Использовать {cloud}",
-      "sync_with_cloud": "Выбрать облачный сервис"
+      "sync_with_cloud": "Синхронизировать с облаком"
     },
     "device_passphrase_tile_hint": "Пять слов · только этот браузер",
     "step_meter": "Шаг {current} из {total}"

@@ -1433,6 +1433,7 @@ export const I18N_KEYS = {
   FirstRunStepMeter: 'first_run.step_meter',
   FirstRunStorageCloudDescription: 'first_run.storage_cloud_description',
   FirstRunStorageLocalDescription: 'first_run.storage_local_description',
+  FirstRunStorageRecommended: 'first_run.storage_recommended',
   FirstRunStorageTitle: 'first_run.storage_title',
   FirstRunStorageWarning: 'first_run.storage_warning',
   FirstRunSyncChooseBody: 'first_run.sync_choose_body',
