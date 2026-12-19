@@ -42,7 +42,7 @@
     onNewVault,
     onManageAll,
     onVisibility,
-    picking = $bindable(false),
+    onNewVaultFromMenu,
   }: {
     vault: VaultState
     selectedStoreId: string
@@ -56,7 +56,7 @@
     onLock: () => void
     onNewVault: () => void
     onManageAll: () => void
-    picking?: boolean
+    onNewVaultFromMenu: () => void
     onVisibility?: (shown: boolean) => void
   } = $props()
 
@@ -97,23 +97,25 @@
           (entry) => entry.pendingJoin,
         )),
   )
-  let chosen = $state('')
+  let chosen = $state<{ storeId: string; epoch: number } | false>(false)
   const selected = $derived.by(() => {
-    const requested = choices.find(
-      (row) => row.storeId === (chosen || selectedStoreId),
-    )
+    const storeId =
+      chosen && chosen.epoch === vault.sessionEpoch
+        ? chosen.storeId
+        : selectedStoreId
+    const requested = choices.find((row) => row.storeId === storeId)
     if (choices.length !== 1) return requested
     return choices[0]
   })
+  let pickingEpoch = $state<number | false>(false)
+  const picking = $derived(pickingEpoch === vault.sessionEpoch)
   const needsChoice = $derived(!selected && (choices.length > 0 || !current))
   const multiple = $derived(choices.length > 1)
   const optionsLabel = $derived(
     vault.t(
-      multiple
-        ? selected
-          ? I18N_KEYS.CommonSwitchVault
-          : I18N_KEYS.WorkspaceReturningSwitch
-        : I18N_KEYS.SettingsMoreOptions,
+      selected
+        ? I18N_KEYS.CommonSwitchVault
+        : I18N_KEYS.WorkspaceReturningSwitch,
     ),
   )
   const title = $derived(
@@ -128,37 +130,59 @@
           ),
   )
 
-  // Only Back from recovery mounts this screen with the choices already open.
-  // The lock transition may keep the launcher disabled during that first render.
-  let restoreEpoch: number | false = untrack(() => picking ? vault.sessionEpoch : false)
-
-  function restoreRecovery(button: HTMLButtonElement): void {
-    if (restoreEpoch === false) return
+  // Back may remount this screen before the directory or the originating
+  // action is ready. Wait for that transition without scheduling retries.
+  $effect((): void | (() => void) => {
+    if (!header || !header.returningAction) return
+    const id = header.returningAction
+    if (id !== 'mobile-returning-open' && !header.returningToolsOpen) {
+      header.openReturningTools()
+      return
+    }
+    if (!ready || disabled) return
+    const epoch = vault.sessionEpoch
+    let active = true
     void tick().then(() => {
-      if (!button.isConnected || button.disabled || !picking) return
-      if (restoreEpoch !== vault.sessionEpoch) return
-      restoreEpoch = false
-      const heading = button.closest('.nk-phone-choice')?.querySelector('h1')
-      if (document.activeElement === document.body || document.activeElement === heading)
-        button.focus()
+      if (
+        !active ||
+        epoch !== vault.sessionEpoch ||
+        header.returningAction !== id
+      )
+        return
+      header.returningAction = ''
+      const target = document.getElementById(id)
+      if (!target) return
+      const heading = target.closest('.nk-phone-choice')?.querySelector('h1')
+      if (
+        document.activeElement !== document.body &&
+        document.activeElement !== heading
+      )
+        return
+      const details = target.closest('details')
+      if (details) details.open = true
+      target.focus()
     })
-  }
+    return () => {
+      active = false
+    }
+  })
 
   function closeOptions(): void {
-    restoreEpoch = false
-    picking = false
+    pickingEpoch = false
     void focusAfterRender('mobile-returning-switch')
   }
 
   function selectVault(storeId: string): void {
-    chosen = storeId
-    picking = false
-    void focusAfterRender('returning-title')
+    chosen = { storeId, epoch: vault.sessionEpoch }
+    pickingEpoch = false
+    void focusAfterRender(
+      unlocked ? 'mobile-returning-open' : 'mobile-returning-unlock',
+    )
   }
 
-  function act(action: () => void) {
-    picking = false
-    action()
+  function startSeparateKeys() {
+    if (header) header.newKeyringMenuEpoch = vault.sessionEpoch
+    onNewKeyring()
   }
   function open() {
     if (disabled || !ready) return
@@ -168,278 +192,293 @@
   }
 </script>
 
+{#snippet returningTools(close: () => void)}
+  {@const act = (action: () => void) => {
+    close()
+    pickingEpoch = false
+    action()
+  }}
+  <div class="returning-tools grid min-w-0 gap-3">
+    <div class="grid">
+      <Button
+        variant="plain"
+        class="nk-phone-row"
+        {disabled}
+        id="mobile-returning-recover"
+        data-testid="mobile-keyring-join"
+        onclick={() => act(onJoinKeyring)}
+        ><Cloud size={18} aria-hidden="true" />{vault.t(
+          I18N_KEYS.WorkspaceReturningRecover,
+        )}</Button
+      >
+      {#if hasRemoteOrPending}
+        <Button
+          variant="plain"
+          class="nk-phone-row"
+          {disabled}
+          id="mobile-returning-manage-all"
+          data-testid="mobile-returning-manage-all"
+          onclick={() => act(onManageAll)}
+        >
+          <PanelsTopLeft size={18} aria-hidden="true" />
+          {vault.t(I18N_KEYS.WorkspaceReturningManage)}
+        </Button>
+      {/if}
+      {#if unlocked && choices.length}
+        <Button
+          variant="plain"
+          class="nk-phone-row"
+          {disabled}
+          id="mobile-returning-create-vault"
+          data-testid="mobile-returning-create-vault"
+          onclick={() => act(onNewVaultFromMenu)}
+          ><Plus size={18} aria-hidden="true" />{vault.t(
+            I18N_KEYS.WorkspaceNewVault,
+          )}</Button
+        >
+      {/if}
+      {#if unlocked}
+        <Button
+          variant="plain"
+          class="nk-phone-row"
+          {disabled}
+          onclick={() => act(onLock)}
+          ><Lock size={18} aria-hidden="true" />{vault.t(
+            I18N_KEYS.WorkspaceLock,
+          )}</Button
+        >
+      {/if}
+    </div>
+    <details class="separate">
+      <summary data-testid="mobile-returning-separate">
+        <KeyRound size={18} aria-hidden="true" />
+        <span class="flex-1"
+          >{vault.t(I18N_KEYS.WorkspaceMobileAdvancedOptions)}</span
+        >
+        <ChevronRight size={16} aria-hidden="true" />
+      </summary>
+      <p class="mt-2 mb-3 text-sm text-muted-foreground">
+        {vault.t(I18N_KEYS.WorkspaceMobileSeparateHint)}
+      </p>
+      {#if otherKeyrings}
+        <div
+          class="grid"
+          role="group"
+          aria-label={vault.t(I18N_KEYS.WorkspaceReturningKeys)}
+        >
+          <h3 class="mb-2 text-sm font-medium text-muted-foreground">
+            {vault.t(I18N_KEYS.WorkspaceReturningKeys)}
+          </h3>
+          {#each cards as card (card.keyringId)}
+            {#if card.status === KeyringCardStatus.Inactive}
+              <Button
+                variant="plain"
+                class="nk-phone-row"
+                {disabled}
+                data-testid="mobile-returning-keyring-option"
+                onclick={() => act(() => onUseKeyring(card.keyringId))}
+              >
+                <KeyRound size={18} aria-hidden="true" />{card.label ||
+                  vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
+              </Button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+      <Button
+        variant="plain"
+        class="nk-phone-row"
+        {disabled}
+        id="mobile-keyring-create"
+        data-testid="mobile-keyring-create"
+        onclick={() => act(startSeparateKeys)}
+        ><Plus size={18} aria-hidden="true" />{vault.t(
+          I18N_KEYS.WorkspaceMobileCreateKeys,
+        )}</Button
+      >
+    </details>
+  </div>
+{/snippet}
+
 <div
   class="device-setup-layout"
-  class:returning-options={picking}
+  hidden={header?.returningToolsOpen}
+  class:returning-options={picking && multiple && !header?.returningToolsOpen}
   {@attach header?.attachReturning}
+  {@attach header?.showReturningTools(returningTools)}
 >
-  {#if !picking}
-    <section
-      class="device-setup-layout setup-page returning"
-      data-testid="mobile-returning-vault"
-      aria-labelledby="returning-title"
-    >
-      <div class="composition">
-        <svg
-          class="seal"
-          viewBox="0 0 160 160"
-          fill="none"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <circle
-            cx="80"
-            cy="80"
-            r="74"
-            stroke-width="3"
-            stroke-dasharray="0.1 7.65"
-            stroke-linecap="round"
-            opacity=".4"
-          />
-          <circle cx="80" cy="80" r="60" stroke-width="1.5" opacity=".24" />
-          {#each [0, 90, 180, 270] as angle (angle)}
-            <path
-              d="M80 13v13"
-              transform="rotate({angle} 80 80)"
-              stroke-width="2"
-            />
-          {/each}
-          <path
-            d={unlocked
-              ? 'M60 71V58a20 20 0 0 1 40 0'
-              : 'M60 71V58a20 20 0 0 1 40 0v13'}
-            stroke-width="6"
-          />
-          <path d="M48 68h56l8 8v32l-8 8H56l-8-8Z" fill="currentColor" />
-          <path
-            d="M77 94a7 7 0 1 1 6 0v9h-6Z"
-            fill="var(--background)"
-            stroke="none"
-          />
-        </svg>
-        {#if directory.loader.state.kind === KeyringDirectoryLoadKind.Failed}
-          <p role="alert">
-            {vault.t(I18N_KEYS.FirstRunUnlockDeviceReadFailed)}
-          </p>
-          <Button variant="setup" onclick={() => void directory.loader.reload()}
-            >{vault.t(I18N_KEYS.FirstRunConnectRetry)}</Button
+  {#if !header?.returningToolsOpen}
+    {#if !picking || !multiple}
+      <section
+        class="device-setup-layout setup-page returning"
+        data-testid="mobile-returning-vault"
+        aria-labelledby="returning-title"
+      >
+        <div class="composition">
+          <svg
+            class="seal"
+            viewBox="0 0 160 160"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
           >
-        {:else if !ready}
-          <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
-        {:else}
-          <h1 id="returning-title" tabindex="-1">{title}</h1>
-          <p class="method">
-            {#if !selected && choices.length}
-              {vault.t(I18N_KEYS.WorkspaceReturningSelect)}
-            {:else if unlocked}
-              {vault.t(I18N_KEYS.WorkspaceStatusUnlocked)}
-            {:else if selected}
-              {vault.t(
-                passphrase
-                  ? I18N_KEYS.WorkspaceReturningPassphrase
-                  : I18N_KEYS.WorkspaceReturningPasskey,
-              )}
-            {:else}
-              {vault.t(I18N_KEYS.WorkspaceReturningEmpty)}
-            {/if}
-          </p>
-          {#if !unlocked && selected}<span class="sr-only"
-              >{vault.t(I18N_KEYS.WorkspaceReturningLocked)}</span
-            >{/if}
-          {#if vault.sessionExpiredByIdle}
-            <p
-              role="status"
-              data-testid="login-session-expired"
-              class="mb-4 text-sm"
-            >
-              {vault.t(I18N_KEYS.SessionExpiredIdle)}
+            <circle
+              cx="80"
+              cy="80"
+              r="74"
+              stroke-width="3"
+              stroke-dasharray="0.1 7.65"
+              stroke-linecap="round"
+              opacity=".4"
+            />
+            <circle cx="80" cy="80" r="60" stroke-width="1.5" opacity=".24" />
+            {#each [0, 90, 180, 270] as angle (angle)}
+              <path
+                d="M80 13v13"
+                transform="rotate({angle} 80 80)"
+                stroke-width="2"
+              />
+            {/each}
+            <path
+              d={unlocked
+                ? 'M60 71V58a20 20 0 0 1 40 0'
+                : 'M60 71V58a20 20 0 0 1 40 0v13'}
+              stroke-width="6"
+            />
+            <path d="M48 68h56l8 8v32l-8 8H56l-8-8Z" fill="currentColor" />
+            <path
+              d="M77 94a7 7 0 1 1 6 0v9h-6Z"
+              fill="var(--background)"
+              stroke="none"
+            />
+          </svg>
+          {#if directory.loader.state.kind === KeyringDirectoryLoadKind.Failed}
+            <p role="alert">
+              {vault.t(I18N_KEYS.FirstRunUnlockDeviceReadFailed)}
             </p>
-          {/if}
-          {#if !busy && vault.errorMsg}
-            <p
-              role="alert"
-              data-testid="setup-unlock-error"
-              class="mb-4 text-sm text-destructive"
-            >
-              {vault.errorMsg}
-            </p>
-          {/if}
-          {#if !needsChoice}
             <Button
               variant="setup"
-              class="setup-primary-lead flex w-full items-center justify-center gap-2.5"
-              {disabled}
-              onclick={open}
-              data-testid={unlocked
-                ? 'mobile-returning-open'
-                : 'mobile-returning-unlock'}
+              onclick={() => void directory.loader.reload()}
+              >{vault.t(I18N_KEYS.FirstRunConnectRetry)}</Button
             >
-              {#if unlocked}
-                <Vault aria-hidden="true" />{vault.t(
-                  selected
-                    ? I18N_KEYS.WorkspaceVaultPanelOpen
-                    : I18N_KEYS.WorkspaceNewVault,
+          {:else if !ready}
+            <p role="status">{vault.t(I18N_KEYS.CommonLoading)}</p>
+          {:else}
+            <h1 id="returning-title" tabindex="-1">{title}</h1>
+            <p class="method">
+              {#if !selected && choices.length}
+                {vault.t(I18N_KEYS.WorkspaceReturningSelect)}
+              {:else if unlocked}
+                {vault.t(I18N_KEYS.WorkspaceStatusUnlocked)}
+              {:else if selected}
+                {vault.t(
+                  passphrase
+                    ? I18N_KEYS.WorkspaceReturningPassphrase
+                    : I18N_KEYS.WorkspaceReturningPasskey,
                 )}
               {:else}
-                {#if passphrase}<TextCursorInput
-                    aria-hidden="true"
-                  />{:else}<Fingerprint aria-hidden="true" />{/if}
-                {vault.t(I18N_KEYS.WorkspaceUnlock)}
+                {vault.t(I18N_KEYS.WorkspaceReturningEmpty)}
               {/if}
-            </Button>
+            </p>
+            {#if !unlocked && selected}<span class="sr-only"
+                >{vault.t(I18N_KEYS.WorkspaceReturningLocked)}</span
+              >{/if}
+            {#if vault.sessionExpiredByIdle}
+              <p
+                role="status"
+                data-testid="login-session-expired"
+                class="mb-4 text-sm"
+              >
+                {vault.t(I18N_KEYS.SessionExpiredIdle)}
+              </p>
+            {/if}
+            {#if !busy && vault.errorMsg}
+              <p
+                role="alert"
+                data-testid="setup-unlock-error"
+                class="mb-4 text-sm text-destructive"
+              >
+                {vault.errorMsg}
+              </p>
+            {/if}
+            {#if !needsChoice}
+              <Button
+                variant="setup"
+                class="setup-primary-lead flex w-full items-center justify-center gap-2.5"
+                {disabled}
+                onclick={open}
+                id={unlocked
+                  ? 'mobile-returning-open'
+                  : 'mobile-returning-unlock'}
+                data-testid={unlocked
+                  ? 'mobile-returning-open'
+                  : 'mobile-returning-unlock'}
+              >
+                {#if unlocked}
+                  <Vault aria-hidden="true" />{vault.t(
+                    selected
+                      ? I18N_KEYS.WorkspaceVaultPanelOpen
+                      : I18N_KEYS.WorkspaceNewVault,
+                  )}
+                {:else}
+                  {#if passphrase}<TextCursorInput
+                      aria-hidden="true"
+                    />{:else}<Fingerprint aria-hidden="true" />{/if}
+                  {vault.t(I18N_KEYS.WorkspaceUnlock)}
+                {/if}
+              </Button>
+            {/if}
+            {#if multiple}
+              <Button
+                variant={needsChoice ? 'setup' : 'plain'}
+                class={needsChoice
+                  ? 'setup-primary-lead flex w-full items-center justify-center gap-2'
+                  : 'switch'}
+                id="mobile-returning-switch"
+                data-testid="mobile-returning-switch"
+                {disabled}
+                onclick={() => (pickingEpoch = vault.sessionEpoch)}
+              >
+                {optionsLabel}
+                <ChevronRight size={16} aria-hidden="true" />
+              </Button>
+            {/if}
           {/if}
-          <Button
-            variant={needsChoice ? 'setup' : 'plain'}
-            class={needsChoice
-              ? 'setup-primary-lead flex w-full items-center justify-center gap-2'
-              : 'switch'}
-            id="mobile-returning-switch"
-            data-testid="mobile-returning-switch"
-            {disabled}
-            onclick={() => (picking = true)}
-          >
-            {optionsLabel}
-            <ChevronRight size={16} aria-hidden="true" />
-          </Button>
-        {/if}
-      </div>
-    </section>
-  {:else}
-    <MobileChoicePage
-      title={optionsLabel}
-      backLabel={vault.t(I18N_KEYS.CommonBack)}
-      testId="mobile-returning-sheet"
-      onClose={closeOptions}
-    >
-      {#if multiple || (unlocked && selected)}
+        </div>
+      </section>
+    {:else}
+      <MobileChoicePage
+        title={optionsLabel}
+        backLabel={vault.t(I18N_KEYS.CommonBack)}
+        testId="mobile-returning-sheet"
+        onClose={closeOptions}
+      >
         <div
           class="grid"
           role="group"
           aria-label={vault.t(I18N_KEYS.WorkspaceSectionVaults)}
         >
-          {#if otherKeyrings}
-            <h3 class="mb-2 text-sm font-medium text-muted-foreground">
-              {vault.t(I18N_KEYS.WorkspaceSectionVaults)}
-            </h3>
-          {/if}
-          {#if multiple}
-            {#each choices as row (row.storeId)}
-              <Button
-                variant="plain"
-                class="nk-phone-row"
-                data-testid="mobile-returning-vault-option"
-                aria-pressed={selected?.storeId === row.storeId}
-                {disabled}
-                onclick={() => selectVault(row.storeId)}
-              >
-                <Vault size={18} aria-hidden="true" /><span
-                  class="min-w-0 flex-1 break-words">{row.label}</span
-                >
-                {#if selected?.storeId === row.storeId}<Check
-                    size={18}
-                    aria-hidden="true"
-                  />{/if}
-              </Button>
-            {/each}
-          {/if}
-          {#if unlocked}
+          {#each choices as row (row.storeId)}
             <Button
               variant="plain"
               class="nk-phone-row"
+              data-testid="mobile-returning-vault-option"
+              aria-pressed={selected?.storeId === row.storeId}
               {disabled}
-              onclick={() => act(onNewVault)}
-              ><Plus size={18} aria-hidden="true" />{vault.t(
-                I18N_KEYS.WorkspaceNewVault,
-              )}</Button
+              onclick={() => selectVault(row.storeId)}
             >
-          {/if}
+              <Vault size={18} aria-hidden="true" /><span
+                class="min-w-0 flex-1 break-words">{row.label}</span
+              >
+              {#if selected?.storeId === row.storeId}<Check
+                  size={18}
+                  aria-hidden="true"
+                />{/if}
+            </Button>
+          {/each}
         </div>
-      {/if}
-      <div class="grid">
-        <Button
-          variant="plain"
-          class="nk-phone-row"
-          {disabled}
-          {@attach disabled ? () => {} : restoreRecovery}
-          id="mobile-returning-recover"
-          data-testid="mobile-keyring-join"
-          onclick={() => act(onJoinKeyring)}
-          ><Cloud size={18} aria-hidden="true" />{vault.t(
-            I18N_KEYS.WorkspaceReturningRecover,
-          )}</Button
-        >
-        {#if hasRemoteOrPending}
-          <Button
-            variant="plain"
-            class="nk-phone-row"
-            {disabled}
-            data-testid="mobile-returning-manage-all"
-            onclick={() => act(onManageAll)}
-          >
-            <PanelsTopLeft size={18} aria-hidden="true" />
-            {vault.t(I18N_KEYS.WorkspaceReturningManage)}
-          </Button>
-        {/if}
-        {#if unlocked}
-          <Button
-            variant="plain"
-            class="nk-phone-row"
-            {disabled}
-            onclick={() => act(onLock)}
-            ><Lock size={18} aria-hidden="true" />{vault.t(
-              I18N_KEYS.WorkspaceLock,
-            )}</Button
-          >
-        {/if}
-      </div>
-      <details class="separate">
-        <summary data-testid="mobile-returning-separate">
-          <KeyRound size={18} aria-hidden="true" />
-          <span class="flex-1"
-            >{vault.t(I18N_KEYS.WorkspaceMobileSeparateKeys)}</span
-          >
-          <ChevronRight size={16} aria-hidden="true" />
-        </summary>
-        <p class="mt-2 mb-3 text-sm text-muted-foreground">
-          {vault.t(I18N_KEYS.WorkspaceMobileSeparateHint)}
-        </p>
-        {#if otherKeyrings}
-          <div
-            class="grid"
-            role="group"
-            aria-label={vault.t(I18N_KEYS.WorkspaceReturningKeys)}
-          >
-            <h3 class="mb-2 text-sm font-medium text-muted-foreground">
-              {vault.t(I18N_KEYS.WorkspaceReturningKeys)}
-            </h3>
-            {#each cards as card (card.keyringId)}
-              {#if card.status === KeyringCardStatus.Inactive}
-                <Button
-                  variant="plain"
-                  class="nk-phone-row"
-                  {disabled}
-                  data-testid="mobile-returning-keyring-option"
-                  onclick={() => act(() => onUseKeyring(card.keyringId))}
-                >
-                  <KeyRound size={18} aria-hidden="true" />{card.label ||
-                    vault.t(I18N_KEYS.WorkspaceIdentityFallback)}
-                </Button>
-              {/if}
-            {/each}
-          </div>
-        {/if}
-        <Button
-          variant="plain"
-          class="nk-phone-row"
-          {disabled}
-          data-testid="mobile-keyring-create"
-          onclick={() => act(onNewKeyring)}
-          ><Plus size={18} aria-hidden="true" />{vault.t(
-            I18N_KEYS.WorkspaceMobileCreateKeys,
-          )}</Button
-        >
-      </details>
-    </MobileChoicePage>
+      </MobileChoicePage>
+    {/if}
   {/if}
 </div>
 
@@ -472,6 +511,7 @@
   .separate[open] summary :global(svg:last-child) {
     transform: rotate(90deg);
   }
+  .returning-tools :global(.nk-phone-row),
   .device-setup-layout :global(.nk-phone-row) {
     min-width: 0;
     height: auto;
