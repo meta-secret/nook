@@ -8,6 +8,7 @@
   import { Fingerprint, RefreshCw } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
+  import SetupDiagramTitle from './SetupDiagramTitle.svelte'
   import DeviceLocations from './DeviceLocations.svelte'
   import WelcomePrinciples from './WelcomePrinciples.svelte'
   import { PrincipleAccess } from './welcome-principles'
@@ -96,16 +97,12 @@
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
-  <div class="welcome-title-row">
-    <h1 id="setup-locked-heading" class="welcome-title">
-      {vault.t(I18N_KEYS.FirstRunTitle)}
-    </h1>
-    {#if !header?.compact}
-      <div class="welcome-title-tools">
-        <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
-      </div>
-    {/if}
-  </div>
+  {#snippet utilities()}<KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />{/snippet}
+  <SetupDiagramTitle
+    {vault}
+    id="setup-locked-heading"
+    {...header?.compact ? {} : { utilities }}
+  />
   <figure
     data-testid="setup-unlock-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
@@ -168,12 +165,6 @@
     width: min(100%, var(--setup-max-width));
     margin-inline: auto;
     padding-bottom: 1.5rem;
-  }
-  /* The welcome page's title, diagram and principles explain what unlocking
-     opens; the principles add their own gap under the divider. */
-  h1 {
-    color: var(--setup-ink);
-    text-align: center;
   }
   figure {
     margin-bottom: 0.75rem;

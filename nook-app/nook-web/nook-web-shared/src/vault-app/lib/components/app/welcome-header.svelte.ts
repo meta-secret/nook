@@ -11,8 +11,6 @@ export class WelcomeHeader {
   private readonly returning = new SvelteSet<HTMLElement>();
   private readonly pages = new SvelteSet<HTMLElement>();
 
-  utilities = $state.raw<Snippet | false>(false);
-
   returningTools = $state.raw<ReturningTools | false>(false);
   returningToolsOpen = $state(false);
   /** A returning page consumes this once the requested control is ready. */
@@ -37,15 +35,6 @@ export class WelcomeHeader {
   closeReturningTools(): void {
     this.returningToolsOpen = false;
     this.returningAction = "";
-  }
-
-  showUtilities(content: Snippet): Attachment<HTMLElement> {
-    return () => {
-      this.utilities = content;
-      return () => {
-        if (this.utilities === content) this.utilities = false;
-      };
-    };
   }
 
   static install(): WelcomeHeader {

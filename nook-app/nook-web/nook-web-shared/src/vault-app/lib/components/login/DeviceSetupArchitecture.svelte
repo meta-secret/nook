@@ -1,6 +1,5 @@
-<!-- Welcome leads with the product title. Guided steps name their stage for assistive technology. -->
 <script lang="ts">
-  import { WelcomeHeader } from '../app/welcome-header.svelte'
+  import SetupDiagramTitle from './SetupDiagramTitle.svelte'
   import type { Snippet } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
@@ -35,7 +34,6 @@
     connected?: SetupCloudBrand | false
     cloudPreview?: boolean
   } = $props()
-  const header = WelcomeHeader.current()
   const phone = new MediaQuery('(width < 40rem)')
   const hero = $derived(welcome && !nested)
   let detail = $state<SetupDetail>(SetupDetail.Closed)
@@ -43,7 +41,6 @@
 
 <figure
   class="device-setup-layout setup-top"
-  {@attach !hero && utilities && header ? header.showUtilities(utilities) : () => {}}
   class:hero
   class:guided={!hero}
   class:receiving
@@ -55,16 +52,7 @@
       : I18N_KEYS.FirstRunLocalFirstDiagramDescription,
   )}
 >
-  {#if hero}
-    <div class="welcome-title-row">
-      <h1 class="welcome-title" tabindex="-1">{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
-      {#if utilities}
-        <div class="welcome-title-tools">{@render utilities()}</div>
-      {/if}
-    </div>
-  {:else if utilities && !header}
-    <div class="heading-utilities">{@render utilities()}</div>
-  {/if}
+  <SetupDiagramTitle {vault} {...utilities ? { utilities } : {}} />
   <div
     class="architecture"
     data-testid={welcome ? 'welcome-diagram' : 'setup-diagram'}
@@ -81,20 +69,13 @@
     />
     <div class="setup-divider" aria-hidden="true"></div>
   </div>
-  <figcaption>
-    {#if receiving}
-      <h1 id="returning-user-heading" tabindex="-1">
-        {vault.t(I18N_KEYS.FirstRunReturning)}
-      </h1>
-    {:else if !hero}
-      <h1 tabindex="-1">
-        {!welcome && stageTitle ? stageTitle : vault.t(I18N_KEYS.FirstRunTitle)}
-      </h1>
-    {/if}
-    {#if hero}
+  {#if hero}
+    <figcaption>
       <WelcomePrinciples {vault} access={PrincipleAccess.Passkey} />
-    {/if}
-  </figcaption>
+    </figcaption>
+  {:else if !receiving && stageTitle}
+    <figcaption><h2 class="sr-only">{stageTitle}</h2></figcaption>
+  {/if}
 </figure>
 
 <style>
@@ -103,43 +84,6 @@
     flex-direction: column;
     width: 100%;
     margin: 0 auto;
-  }
-  .heading-utilities {
-    display: flex;
-    justify-content: flex-end;
-    min-height: 44px;
-    --keyring-popover-max-width: calc(100vw - 2rem);
-  }
-  .architecture {
-    display: block;
-  }
-  figcaption {
-    width: 100%;
-  }
-  h1 {
-    overflow-wrap: anywhere;
-    text-align: start;
-  }
-  h1:focus-visible {
-    outline: 1px solid var(--setup-rule);
-    outline-offset: 3px;
-  }
-  .hero h1 {
-    text-align: center;
-    color: var(--setup-ink);
-  }
-  .guided h1:not(:focus) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .guided h1:focus {
-    margin-top: 0.5rem;
-    font-size: 1.125rem;
-    font-weight: 650;
   }
   /* One dot pitch for the welcome and every later step, so the diagram keeps
      its size and place when the step changes. */
