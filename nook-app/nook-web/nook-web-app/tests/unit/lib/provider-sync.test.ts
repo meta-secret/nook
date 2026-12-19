@@ -183,6 +183,24 @@ function providerRound() {
   return { manager, state, follow, eventLog, merge, hydrate }
 }
 
+function publishedDrive() {
+  const fixture = providerRound()
+  const { state } = fixture
+  const drive = ProviderRowFixture.googleDrive({
+    id: 'drive',
+    storeId: scopedProviderVault('joiner-store'),
+  })
+  state.providers = [drive]
+  const publish = () =>
+    state.syncProviderById({
+      providerId: drive.id,
+      initialConnection: InitialProviderConnection.Published,
+      visibility: ProviderSyncVisibility.Quiet,
+      failureHandling: ProviderSyncFailureHandling.Propagate,
+    })
+  return { ...fixture, publish }
+}
+
 function wakeRound() {
   const fixture = providerRound()
   const { manager, state } = fixture
@@ -834,6 +852,70 @@ describe('provider synchronization', () => {
       )
     },
   )
+
+  test('the first published Drive pull hydrates the roster without pulling Drive twice', async () => {
+    const { state, publish, merge, hydrate, follow } = publishedDrive()
+    expect(await publish()).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(VaultStorageSynchronization.prototype.run).toHaveBeenCalledOnce()
+    expect(merge).not.toHaveBeenCalled()
+    expect(hydrate).toHaveBeenCalledOnce()
+    expect(follow).toHaveBeenCalledOnce()
+    expect(follow).toHaveBeenCalledBefore(
+      vi.mocked(state.updateProviderSyncMetadata),
+    )
+    expect(state.updateProviderSyncMetadata).toHaveBeenCalledOnce()
+  })
+
+  test('published Drive evidence does not cover a sibling mount or legacy pull', async () => {
+    const { state, publish, merge, eventLog } = publishedDrive()
+    state.providers.push(githubProvider())
+    expect(await publish()).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(merge).toHaveBeenCalledOnce()
+    merge.mockClear()
+    eventLog.mockReturnValue(false)
+    expect(await publish()).toEqual(ok(ProviderSyncOutcome.Synced))
+    expect(merge).toHaveBeenCalledTimes(2)
+  })
+
+  test.each(['session', 'mount'])(
+    'changing the %s during publication discards the stale Drive result',
+    async (change) => {
+      const { state, publish, merge, follow } = publishedDrive()
+      const result = approvedSyncResult()
+      vi.mocked(
+        VaultStorageSynchronization.prototype.run,
+      ).mockImplementationOnce(async () => {
+        if (change === 'session') state.sessionEpoch++
+        else
+          state.providers = [
+            ProviderRowFixture.googleDriveIn({
+              request: {
+                id: 'drive',
+                storeId: scopedProviderVault('joiner-store'),
+              },
+              folderId: 'other-folder',
+            }),
+          ]
+        return ok(result)
+      })
+      expect(await publish()).toEqual(ok(ProviderSyncOutcome.Skipped))
+      expect(result.free).toHaveBeenCalledOnce()
+      expect(state.applyVaultSyncResult).not.toHaveBeenCalled()
+      expect(merge).not.toHaveBeenCalled()
+      expect(follow).not.toHaveBeenCalled()
+      expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+    },
+  )
+
+  test('session change during keyring reconciliation prevents the first Drive checkpoint', async () => {
+    const { state, publish, follow } = publishedDrive()
+    follow.mockImplementationOnce(async () => {
+      state.sessionEpoch++
+      return ok(KeyringActionOutcome.Completed)
+    })
+    expect(await publish()).toEqual(ok(ProviderSyncOutcome.Skipped))
+    expect(state.updateProviderSyncMetadata).not.toHaveBeenCalled()
+  })
 
   test('a failed roster refresh leaves the first checkpoint unset', async () => {
     const { state } = providerSyncScenario(true)

@@ -11,9 +11,11 @@ import {
 import { ProviderFailureLogContext } from "$lib/vault/provider-failure-log-context";
 
 /** Sync actions that snapshot reactive Svelte state at WASM boundaries. */
-import type {
-  ProviderSyncRequest,
-  SyncActionsContext,
+import { ProviderRosterRound } from "$lib/vault/provider-roster-round.svelte";
+import {
+  InitialProviderConnection,
+  type ProviderSyncRequest,
+  type SyncActionsContext,
 } from "$lib/vault/action-contexts";
 import { browserLogRuntime } from "$lib/runtime/log";
 import {
@@ -141,7 +143,7 @@ export class ProviderSyncActions {
   async syncProviderById({
     trigger,
     initialConnection,
-    rosterRound,
+    rosterRound: batchRound,
     providerId,
     visibility,
     failureHandling,
@@ -163,6 +165,15 @@ export class ProviderSyncActions {
       state.manualProviderSync.providerId !== providerId
     )
       return ok(ProviderSyncOutcome.Skipped);
+    // A published connection owns one pull, not a whole batch. Reuse its
+    // event-log evidence only for this binding and hydrate before checkpointing.
+    const rosterRound =
+      !batchRound &&
+      initialConnection === InitialProviderConnection.Published &&
+      state.isAuthenticated &&
+      provider.provider.type !== "local-folder"
+        ? new ProviderRosterRound(state)
+        : batchRound;
     const unconfirmed =
       provider.provider.type !== "local-folder" &&
       !initialConnection &&
@@ -259,7 +270,7 @@ export class ProviderSyncActions {
           synced.value.free();
           return ok(ProviderSyncOutcome.Skipped);
         }
-        if (rosterRound) {
+        if (batchRound) {
           try {
             unchanged = synced.value.changed === false;
           } catch (failure) {
@@ -286,8 +297,11 @@ export class ProviderSyncActions {
       if (conflicts.isErr()) {
         return present(conflicts.error);
       }
-      if (state.isAuthenticated && !rosterRound) {
-        const roster = await state.hydrateMultiDeviceState();
+      if (state.isAuthenticated && !batchRound) {
+        if (rosterRound && !rosterRound.accepts(providerId))
+          return ok(ProviderSyncOutcome.Skipped);
+        if (rosterPulled) rosterRound?.record(provider);
+        const roster = await state.hydrateMultiDeviceState(rosterRound);
         if (roster.isErr()) return err(roster.error);
       }
       if (rosterRound && !rosterRound.accepts(providerId))
@@ -320,8 +334,8 @@ export class ProviderSyncActions {
           return present(metadata.error);
         }
       }
-      if (rosterPulled) rosterRound?.record(provider);
-      if (unchanged) rosterRound?.recordUnchanged(provider);
+      if (rosterPulled) batchRound?.record(provider);
+      if (unchanged) batchRound?.recordUnchanged(provider);
       log.debug("provider sync finished");
       return ok(ProviderSyncOutcome.Synced);
     } finally {
