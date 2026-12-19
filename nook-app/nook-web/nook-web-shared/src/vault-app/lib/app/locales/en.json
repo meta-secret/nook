@@ -180,7 +180,6 @@
     "mobile_advanced": "Advanced",
     "mobile_keyring_id": "Keyring ID",
     "mobile_create_keys": "Set up separate keys",
-    "mobile_join_keys": "Join from another device",
     "mobile_keyring_explanation": "A keyring is a set of keys that opens your vaults. Each vault has its own ID.",
     "mobile_open_vault": "Open a vault",
     "mobile_separate_hint": "Use separate keys for a different group of vaults.",

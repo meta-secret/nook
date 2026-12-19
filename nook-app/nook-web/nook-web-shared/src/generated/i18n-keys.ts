@@ -2951,7 +2951,6 @@ export const I18N_KEYS = {
   WorkspaceMobileCloseSheet: 'workspace.mobile_close_sheet',
   WorkspaceMobileCreateKeys: 'workspace.mobile_create_keys',
   WorkspaceMobileImport: 'workspace.mobile_import',
-  WorkspaceMobileJoinKeys: 'workspace.mobile_join_keys',
   WorkspaceMobileKeyringExplanation: 'workspace.mobile_keyring_explanation',
   WorkspaceMobileKeyringId: 'workspace.mobile_keyring_id',
   WorkspaceMobileKeysTitle: 'workspace.mobile_keys_title',

@@ -180,7 +180,6 @@
     "mobile_advanced": "Дополнительно",
     "mobile_keyring_id": "ID связки ключей",
     "mobile_create_keys": "Настроить отдельные ключи",
-    "mobile_join_keys": "Присоединиться с другого устройства",
     "mobile_keyring_explanation": "Связка ключей открывает ваши сейфы. У каждого сейфа свой ID.",
     "mobile_open_vault": "Открыть сейф",
     "mobile_separate_hint": "Для другой группы сейфов можно использовать отдельные ключи.",
