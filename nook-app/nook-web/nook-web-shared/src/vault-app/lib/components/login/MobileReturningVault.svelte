@@ -382,7 +382,7 @@
           >
           <ChevronRight size={16} aria-hidden="true" />
         </summary>
-        <p class="mb-3 text-sm text-muted-foreground">
+        <p class="mt-2 mb-3 text-sm text-muted-foreground">
           {vault.t(I18N_KEYS.WorkspaceMobileSeparateHint)}
         </p>
         {#if otherKeyrings}
