@@ -129,7 +129,8 @@ const phoneViewport = { width: 390, height: 844 }
 
 async function expectLinkedPhone(page: Page): Promise<void> {
   // Cloud and device are both complete. The phone has no extension task.
-  await openOpenVaultPanel(page)
+  await expect(page.getByTestId('mobile-shell')).toBeAttached()
+  await expect(page.getByTestId('mobile-local-banner')).toHaveCount(0)
   const install = page.getByTestId('vault-extension-install')
   await expect(install).toHaveCount(0)
   await expect(page.getByTestId('keyring-protection-toggle')).toHaveCount(0)
@@ -137,6 +138,7 @@ async function expectLinkedPhone(page: Page): Promise<void> {
 
   // Widen the same workspace to verify the two completed tasks and roster.
   await page.setViewportSize({ width: 1280, height: 844 })
+  await openOpenVaultPanel(page)
   await expect(install).toBeVisible()
   await expectWorkspaceDevices(page, linkedDevices)
   await page.setViewportSize(phoneViewport)
