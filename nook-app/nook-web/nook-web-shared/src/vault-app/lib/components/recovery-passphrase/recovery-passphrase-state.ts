@@ -16,7 +16,7 @@ export type RecoveryAdd =
   | {
       readonly kind: RecoveryAddKind.Writing;
       readonly label: string;
-      readonly words: readonly string[];
+      readonly words: string;
     }
   | { readonly kind: RecoveryAddKind.Confirming; readonly label: string };
 

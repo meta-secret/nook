@@ -23,6 +23,7 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
     recoveryWordsOutcome,
     type RecoveryWordsSlip,
   } from '$lib/vault/recovery-words'
+  import GeneratedPassphrase from '../GeneratedPassphrase.svelte'
   import RecoveryWordsInput from './RecoveryWordsInput.svelte'
   import { RecoveryAddKind, type RecoveryAdd } from './recovery-passphrase-state'
 
@@ -224,13 +225,11 @@ saved in the keyring. Cancel, or leaving the page, drops the pending one.
         {vault.t(I18N_KEYS.RecoveryPassphraseWriteBody)}
       </p>
     </div>
-    <ol class="nk-words" data-testid="recovery-passphrase-words">
-      {#each step.words as word, index (index)}
-        <li>
-          <i>{index + 1}</i><b data-testid="recovery-passphrase-word">{word}</b>
-        </li>
-      {/each}
-    </ol>
+    <GeneratedPassphrase
+      words={step.words}
+      label={vault.t(I18N_KEYS.RecoveryPassphraseWordsLabel)}
+      testId="recovery-passphrase-words"
+    />
     <div class="flex flex-wrap gap-2">
       <Button
         type="button"
