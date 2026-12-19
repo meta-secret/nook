@@ -51,11 +51,7 @@
   import { ProviderConnectionActions } from '$lib/vault/provider-connection'
   import { FirstRunActions, ProviderFolderBinding, type BackupRestore, type RecoveredBackup } from '$lib/vault/first-run'
   import { KeyringPages } from '$lib/vault/keyring-pages'
-  import {
-    GuidedSetupCatalog,
-    LoginVaultEntryKind,
-    type LoginVaultEntry,
-  } from '$lib/components/login/login-unlock-state'
+  import { GuidedSetupCatalog, LoginVaultEntryKind, type LoginVaultEntry } from '$lib/components/login/login-unlock-state'
   import { focusAfterRender } from '$lib/components/login/focus-after-render'
   import LoginCreateVaultChooser from '$lib/components/login/LoginCreateVaultChooser.svelte'
   import { SentinelGenesisChooserBinding } from '$lib/components/login/sentinel-genesis-chooser-handlers'
@@ -63,27 +59,15 @@
   import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
   import LoginProviderManagement from '$lib/components/login/LoginProviderManagement.svelte'
   import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-  import {
-    FirstRunStage,
-    NewKeyringStage,
-    WorkspaceSection,
-  } from '$lib/vault/state/ui.svelte'
+  import { FirstRunStage, NewKeyringStage, WorkspaceSection } from '$lib/vault/state/ui.svelte'
   import type { CloudSetupTarget } from '$lib/components/keyrings/protection-step'
-  import {
-    UnlockPageKind,
-    unlockLocation,
-    type UnlockDestination,
-    type UnlockPage,
-  } from '$lib/components/keyrings/card-unlock'
+  import { UnlockPageKind, unlockLocation, type UnlockDestination, type UnlockPage } from '$lib/components/keyrings/card-unlock'
   import { LockedKeyringSwitch } from '$lib/components/keyrings/keyring-switch'
   import { DeviceProtectionActions, DeviceProtectionActionOutcome } from '$lib/vault/device-protection.svelte'
   import { deviceKeySetupNeeded } from '$lib/vault/device-key-unlock'
   import SentinelCeremonyPanel from '$lib/components/login/SentinelCeremonyPanel.svelte'
   import { SentinelCeremonyVisibility } from '$lib/vault/sentinel-unlock'
-  import {
-    SentinelLoginPresentationReader,
-    SentinelLoginPresentationKind,
-  } from '$lib/vault/sentinel-login-presentation.svelte'
+  import { SentinelLoginPresentationReader, SentinelLoginPresentationKind } from '$lib/vault/sentinel-login-presentation.svelte'
   import RemoteVaultChoice from '$lib/components/login/RemoteVaultChoice.svelte'
   import { ProviderSetupName, type ProviderSetupNameRequest } from '$lib/components/provider-setup-name'
   import { SentinelGenesisPhase, VaultApplication } from '$app-wasm'
@@ -227,6 +211,11 @@
     vault.cancelKeyringRecovery()
     vault.keyringRecoveryOpen = false
     if (returning) void focusAfterRender('welcome-backup-route')
+    else if (mobileRecovery) {
+      picking = true
+      void focusAfterRender('mobile-returning-recover')
+    }
+    recoveryEpoch = false
   }
 
   function pickRecoveryProvider(cloud: ProviderKind): void {
@@ -290,7 +279,7 @@
     newVaultOpen = false
     vault.beginKeyringRecovery()
     vault.keyringRecoveryOpen = true
-    if (returning) void focusAfterRender('login-access-heading')
+    if (returning || mobileRecovery) void focusAfterRender('login-access-heading')
   }
 
   /** A page chosen from Manage on a locked card: unlock, then open it. A
@@ -374,13 +363,16 @@
     await keyringSwitch.loadProvidersOnceUnlocked()
   }
 
+  const mobile = new ReturningVault(untrack(() => vault))
+  let picking = $state(false)
+  let recoveryEpoch = $state<number | false>(false)
+  const mobileRecovery = $derived(recoveryEpoch === vault.sessionEpoch && mobile.home)
   let managingEpoch = $state<number | false>(false)
   function backToVault(): void {
     managingEpoch = false
     void focusAfterRender('mobile-returning-switch')
   }
   const unlockVault = (storeId: string) => void unlockTo(vaultDestination(storeId))
-  const mobile = new ReturningVault(untrack(() => vault))
   const keyringSwitch = new LockedKeyringSwitch(untrack(() => vault))
 
   /** Lock on a card whose keyring is unlocked without an open vault. */
@@ -937,6 +929,8 @@
     <ReceiverSetupGuide {vault} stage={ReceiverStage.Connect} navigation={backupBack}>
       {@render accessSheet(false)}
     </ReceiverSetupGuide>
+  {:else if mobileRecovery && vault.keyringRecoveryOpen}
+    {@render accessSheet(false)}
   {:else if protectedWelcome}
     {#snippet utilities()}
       <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
@@ -984,7 +978,11 @@
       onUnlock={unlockKeyring}
       onLock={lockKeyring}
       onNewKeyring={newKeyring}
-      onJoinKeyring={recoverKeyring}
+      bind:picking
+      onJoinKeyring={() => {
+        recoveryEpoch = vault.sessionEpoch
+        recoverKeyring()
+      }}
       onManageAll={() => (managingEpoch = vault.sessionEpoch)}
       onUseKeyring={(keyringId: string) => void keyringSwitch.use(keyringId)}
       {...onLockScreen ? { onVisibility: onLockScreen } : {}}
