@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   DeviceProtectionStatus,
@@ -477,6 +478,80 @@ test('recovery Back restores the direct header action and Escape closes its page
   expect(authorize).not.toHaveBeenCalled()
   expect(open).not.toHaveBeenCalled()
 })
+
+async function recoveringBeforeDirectoryRefresh() {
+  const fixture = returning({
+    selected: 'personal',
+    protection: DeviceProtectionStatus.Unlocked,
+  })
+  const { vault, view, mountHeader } = fixture
+  const established = vault.keyringDirectory
+  if (established.kind !== KeyringDirectoryLoadKind.Ready)
+    throw new Error('Missing test directory')
+  mountHeader()
+  vault.keyringRecoveryOpen = true
+  vault.keyringDirectory = {
+    ...established,
+    view: {
+      ...established.view,
+      keyrings: established.view.keyrings.map((entry) => ({
+        ...entry,
+        setupState: NookKeyringSetupState.Provisional,
+      })),
+    },
+  }
+  await fireEvent.click(await view.findByTestId('login-back-to-get-started'))
+  expect(vault.keyringRecoveryOpen).toBe(false)
+  expect(view.queryByTestId('header-mobile-tools')).toBeFalsy()
+  const publish = async () => {
+    vault.keyringDirectory = { ...established, view: { ...established.view } }
+    await tick()
+  }
+  return { ...fixture, publish }
+}
+
+test('recovery Back waits for the established local directory before reopening and focusing recovery', async () => {
+  const { view, publish, authorize, choose, open } =
+    await recoveringBeforeDirectoryRefresh()
+  await publish()
+  const recovery = await view.findByTestId('mobile-keyring-join')
+  await waitFor(() => expect(document.activeElement).toBe(recovery))
+  expect(view.getByTestId('header-mobile-tools').contains(recovery)).toBe(true)
+  expect(view.queryByRole('dialog')).toBeFalsy()
+  expect(authorize).not.toHaveBeenCalled()
+  expect(choose).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+})
+
+test.each(['session', 'desktop', 'help', 'popstate', 'pointerdown', 'keydown'])(
+  '%s before directory refresh cancels recovery focus restoration',
+  async (reason) => {
+    const { vault, view, header, leaveCompact, publish, authorize, open } =
+      await recoveringBeforeDirectoryRefresh()
+    if (reason === 'session') vault.sessionEpoch += 1
+    if (reason === 'desktop') leaveCompact()
+    if (reason === 'help') vault.helpOpen = true
+    if (reason === 'popstate')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    if (reason === 'pointerdown') await fireEvent.pointerDown(document.body)
+    if (reason === 'keydown')
+      await fireEvent.keyDown(document.body, { key: 'Tab' })
+    await tick()
+    await publish()
+    if (reason === 'help') {
+      vault.helpOpen = false
+      await tick()
+    }
+    await view.findByTestId(
+      reason === 'desktop' ? 'keyrings-hub' : 'mobile-returning-open',
+    )
+    expect(header.returningAction).toBe('')
+    expect(header.returningToolsOpen).toBe(false)
+    expect(view.queryByTestId('mobile-keyring-join')).toBeFalsy()
+    expect(authorize).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+  },
+)
 
 test('resizing to desktop clears returning actions and leaves the locked workspace intact', async () => {
   const { view, mountHeader, leaveCompact, header, authorize } = returning({
