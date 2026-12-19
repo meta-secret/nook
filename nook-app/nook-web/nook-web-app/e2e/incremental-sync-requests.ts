@@ -1,4 +1,5 @@
 import type { Request } from '@playwright/test'
+import { NAMESPACE_CHILDREN_PATTERN } from './drive-stub'
 import {
   disableLoginAutoUnlock,
   unlockVaultOnLogin,
@@ -176,7 +177,7 @@ export async function watchDriveSetup(page: Page) {
     total: 0,
     account: 0,
     changes: 0,
-    lists: 0,
+    folderLists: 0,
     bodies: 0,
     uploads: 0,
   }
@@ -187,18 +188,26 @@ export async function watchDriveSetup(page: Page) {
     counts.total++
     if (url.pathname === '/drive/v3/about') counts.account++
     if (url.pathname === '/drive/v3/changes') counts.changes++
-    if (url.pathname === '/drive/v3/files' && request.method() === 'GET')
-      counts.lists++
+    if (url.pathname === '/drive/v3/files' && request.method() === 'GET') {
+      const [query = ''] = url.searchParams.getAll('q')
+      if (NAMESPACE_CHILDREN_PATTERN.test(query)) counts.folderLists++
+    }
     if (url.searchParams.get('alt') === 'media') counts.bodies++
     if (url.pathname === '/upload/drive/v3/files') counts.uploads++
   }
   page.on('request', count)
-  return async (budget: number) => {
+  return async ({
+    total,
+    folderLists,
+  }: {
+    total: number
+    folderLists: number
+  }) => {
     try {
       await expect(page.getByTestId('drive-add-my-device')).toBeEnabled({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      // Include the invitation's on-mount revalidation and both paint frames.
+      // Allow the invite to mount and drain the current storage queue.
       await page.clock.runFor(32)
       await page.evaluate(async () => {
         const vault = window.__nookVault
@@ -209,9 +218,12 @@ export async function watchDriveSetup(page: Page) {
       page.off('request', count)
       await page.clock.resume()
     }
-    // Each redundant roster pull adds one account check, two folder
-    // lookups and a changes probe. Keep the required final revalidation.
-    expect(counts.total, JSON.stringify(counts)).toBeLessThanOrEqual(budget)
+    // A duplicate roster pull lists two more child folders before the invite.
+    // Its mandatory mount revalidation only looks up folders by name, so
+    // its timing cannot mask those extra listings.
+    expect(counts.folderLists).toBeGreaterThan(0)
+    expect(counts.folderLists).toBeLessThanOrEqual(folderLists)
+    expect(counts.total, JSON.stringify(counts)).toBeLessThanOrEqual(total)
     expect(counts.account).toBeGreaterThan(0)
     expect(counts.account).toBeLessThanOrEqual(7)
     expect(counts.uploads).toBeGreaterThan(0)

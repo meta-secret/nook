@@ -40,7 +40,7 @@ const NAMESPACE_FOLDER_NAME = /^(idn_[A-Za-z0-9_-]+|store_[A-Za-z0-9_-]+|log)$/
 const NAMESPACE_LOOKUP_PATTERN =
   /^name = '((?:[^'\\]|\\.)*)' and mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
 /** Listing every child folder of one parent. */
-const NAMESPACE_CHILDREN_PATTERN =
+export const NAMESPACE_CHILDREN_PATTERN =
   /^mimeType = 'application\/vnd\.google-apps\.folder' and '((?:[^'\\]|\\.)*)' in parents and trashed = false$/
 
 function unescapeDriveQueryValue(value: string): string {

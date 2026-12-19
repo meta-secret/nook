@@ -127,7 +127,7 @@ test('creates a fresh Drive vault and reaches the invite without redundant pulls
   await expect(page.getByTestId('guided-inventory-empty')).toBeVisible()
   expect(target.stub.getSharedFolders()).toHaveLength(0)
   await createFirstCloudVault(page, 'Citadel')
-  await checkSetup(74)
+  await checkSetup({ total: 74, folderLists: 10 })
   await expect(page.getByTestId('onboard-enrollment-result')).toHaveCount(0)
   expect(target.stub.getSharedFolders()).toHaveLength(1)
   expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
@@ -215,7 +215,7 @@ test('backs up the first local vault from its checklist and reopens the same vau
   }
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
   // Naming the local vault adds a signed rename event to this first upload.
-  await checkSetup(75)
+  await checkSetup({ total: 75, folderLists: 8 })
   await checkDiagramTitle(diagram)
   expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
