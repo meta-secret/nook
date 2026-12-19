@@ -523,7 +523,10 @@ export async function expectButtonFits(
     const range = document.createRange()
     range.selectNodeContents(node)
     const edges = ({ left, top, right, bottom }: DOMRect) => ({
-      left, top, right, bottom,
+      left,
+      top,
+      right,
+      bottom,
     })
     return {
       bounds: edges(node.getBoundingClientRect()),
