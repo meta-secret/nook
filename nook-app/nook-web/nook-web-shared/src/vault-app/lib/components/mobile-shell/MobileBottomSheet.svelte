@@ -11,7 +11,6 @@ stays inside while it is open.
   let {
     open,
     closeLabel,
-    ownHeader = false,
     title,
     testId,
     onClose,
@@ -19,7 +18,6 @@ stays inside while it is open.
   }: {
     open: boolean
     closeLabel: string
-    ownHeader?: boolean
     title: string
     testId: string
     onClose: () => void
@@ -43,24 +41,18 @@ stays inside while it is open.
       data-testid={testId}
     >
       <span class="nk-phone-sheet-grab" aria-hidden="true"></span>
-      <div
-        class={ownHeader
-          ? 'sr-only'
-          : 'flex items-center justify-between gap-3'}
-      >
+      <div class="flex items-center justify-between gap-3">
         <DialogPrimitive.Title
           class="text-lg leading-tight font-semibold tracking-[-0.01em]"
         >
           {title}
         </DialogPrimitive.Title>
-        {#if !ownHeader}
-          <DialogPrimitive.Close
-            class="inline-flex size-11 shrink-0 items-center justify-center hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-            aria-label={closeLabel}
-          >
-            <X class="size-5" aria-hidden="true" />
-          </DialogPrimitive.Close>
-        {/if}
+        <DialogPrimitive.Close
+          class="inline-flex size-11 shrink-0 items-center justify-center hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          aria-label={closeLabel}
+        >
+          <X class="size-5" aria-hidden="true" />
+        </DialogPrimitive.Close>
       </div>
       {@render children()}
     </DialogPrimitive.Content>

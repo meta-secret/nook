@@ -22,6 +22,14 @@
     min-width: 0;
   }
 
+  /* Fit the workspace below the header, risk notice and vault switcher.
+   * The editor owns its viewport height while its keyboard is up. */
+  .nk-phone-surface.authenticated-shell:not(.authenticated-shell-editor) {
+    min-height: 0;
+    height: auto;
+    flex: 1 0 auto;
+  }
+
   /* One bar for a tab's own page and for a page pushed over it, so the
    * editor's height and sticky offsets keep the app header's measure. */
   .nk-phone-header {
@@ -130,6 +138,10 @@
     border-top: 1px solid var(--border);
     background: var(--card);
     color: var(--foreground);
+  }
+  .nk-phone-sheet input,
+  .nk-phone-sheet .nk-go {
+    min-height: 2.75rem;
   }
   .nk-phone-sheet-grab {
     justify-self: center;

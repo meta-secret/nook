@@ -20,6 +20,7 @@ the header's place. The tab bar is gone until Back.
 <header class="nk-phone-header gap-3" data-testid="mobile-page-header">
   <SetupDockBack label={backLabel} testId="mobile-page-back" {onBack} />
   <h1
+    tabindex="-1"
     class="min-w-0 flex-1 truncate text-[1.0625rem] font-semibold tracking-[-0.01em]"
     data-testid="mobile-page-title"
   >

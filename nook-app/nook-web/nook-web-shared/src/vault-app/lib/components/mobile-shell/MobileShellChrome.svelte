@@ -11,6 +11,7 @@ stays mounted while the tabs change below it.
     ChevronRight,
     FolderPlus,
     Import,
+    Lock,
     Plus,
     ShieldQuestion,
     TriangleAlert,
@@ -23,7 +24,8 @@ stays mounted while the tabs change below it.
   import { Button } from '$lib/components/ui/button'
   import VaultStatusBar from '$lib/components/VaultStatusBar.svelte'
   import { VaultStatusBarVariant } from '$lib/components/vault-status-bar-state'
-  import LoginNewVaultPanel from '$lib/components/login/LoginNewVaultPanel.svelte'
+  import LoginVaultNameForm from '$lib/components/login/LoginVaultNameForm.svelte'
+  import { VaultNameHint } from '$lib/components/login/login-vault-name-form'
   import { KeyringCards } from '$lib/components/keyrings/keyring-cards.svelte'
   import { KeyringVaultRowState } from '$lib/components/keyrings/keyring-card-model'
   import MobileHeader from './MobileHeader.svelte'
@@ -221,7 +223,7 @@ stays mounted while the tabs change below it.
           {@const open = row.state === KeyringVaultRowState.Open}
           <Button
             variant="plain"
-            class="nk-phone-chip"
+            class="nk-phone-chip gap-1.5"
             aria-pressed={open}
             data-testid="mobile-vault-chip"
             data-store-id={row.storeId}
@@ -230,6 +232,12 @@ stays mounted while the tabs change below it.
               if (!open) void vault.switchToVault(row.storeId)
             }}
           >
+            {#if !open}
+              <Lock class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="sr-only"
+                >{vault.t(I18N_KEYS.LoginUnlockVaultBtn)}</span
+              >
+            {/if}
             {row.label}
           </Button>
         {/each}
@@ -360,14 +368,18 @@ stays mounted while the tabs change below it.
   open={shell.sheet === MobileSheet.NewVault}
   title={vault.t(I18N_KEYS.WorkspaceNewVault)}
   testId="mobile-new-vault-sheet"
-  ownHeader
   onClose={() => shell.close()}
 >
-  <LoginNewVaultPanel
+  <p class="text-sm text-pretty text-muted-foreground">
+    {vault.t(I18N_KEYS.LoginNewVaultDescriptionCreate)}
+  </p>
+  <LoginVaultNameForm
     {vault}
     isVerifying={vault.isVerifying}
     isInitializing={vault.isInitializing}
-    onCreateVault={createVault}
-    onClose={() => shell.close()}
+    testId="login-create-additional-vault-btn"
+    hint={VaultNameHint.Hidden}
+    submitLabel={vault.t(I18N_KEYS.LoginVaultPickerCreateNew)}
+    onCreate={createVault}
   />
 </MobileBottomSheet>
