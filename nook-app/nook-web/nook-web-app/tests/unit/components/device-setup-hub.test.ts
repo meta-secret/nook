@@ -67,6 +67,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function enableDriveSignIn(origin: string) {
+  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
+    supported: true,
+    origin,
+  })
+  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+}
+
 function synced(provider: StorageProvider): StorageProvider {
   return {
     ...provider,
@@ -544,13 +552,7 @@ test('signed physical device membership completes the setup', async () => {
 test.each([en, ru])(
   'Drive offers sign-in directly, gives a retry after cancellation, and returns to the chosen service',
   async (locale) => {
-    vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-      supported: true,
-      origin: 'http://localhost:5173',
-    })
-    vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(
-      true,
-    )
+    enableDriveSignIn('http://localhost:5173')
     const request = vi
       .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
       .mockResolvedValue(
@@ -582,11 +584,7 @@ test.each([en, ru])(
 )
 
 test('slow Google preparation preserves focus and waits for the first accepted tile activation', async () => {
-  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-    supported: true,
-    origin: location.origin,
-  })
-  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  enableDriveSignIn(location.origin)
   let ready = () => {}
   vi.mocked(
     googleOAuthSession.prepareGoogleVaultFolderAuth,
@@ -623,11 +621,7 @@ test('slow Google preparation preserves focus and waits for the first accepted t
 })
 
 test('browser Back abandons a pending account lookup and permits a new Drive attempt', async () => {
-  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-    supported: true,
-    origin: location.origin,
-  })
-  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  enableDriveSignIn(location.origin)
   const request = vi
     .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
     .mockResolvedValueOnce(
@@ -677,11 +671,7 @@ test('browser Back abandons a pending account lookup and permits a new Drive att
 })
 
 test('returning to Drive reuses only the current account grant, leaving folder binding and backup explicit', async () => {
-  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-    supported: true,
-    origin: location.origin,
-  })
-  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  enableDriveSignIn(location.origin)
   const request = vi
     .spyOn(googleOAuthSession, 'requestGoogleAccessToken')
     .mockResolvedValue(
@@ -756,11 +746,7 @@ test.each([true, false])(
 )
 
 test('Drive shows the signed-in account, prevents abandoning pending folder binding and runs the existing connection', async () => {
-  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-    supported: true,
-    origin: 'http://localhost:5173',
-  })
-  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  enableDriveSignIn('http://localhost:5173')
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
     listing: { vaults: [], keyrings: [] },
@@ -810,11 +796,7 @@ test('Drive shows the signed-in account, prevents abandoning pending folder bind
 })
 
 test('the guided cloud cannot change accounts or leave while an inventory decision commits', async () => {
-  vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-    supported: true,
-    origin: 'http://localhost:5173',
-  })
-  vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(true)
+  enableDriveSignIn('http://localhost:5173')
   const record = summary('store_othervault1', { state: 'locked' })
   vi.spyOn(GuidedCloudInventory.prototype, 'read').mockResolvedValue({
     kind: GuidedInventoryKind.Loaded,
@@ -846,13 +828,7 @@ test('the guided cloud cannot change accounts or leave while an inventory decisi
 test.each(['oauth-file', 'github', 's3', 'icloud'])(
   'fresh %s setup discovers first and connects only after submitting a new vault name',
   async (provider) => {
-    vi.spyOn(oauthOrigin, 'resolveCurrentOAuthOriginSupport').mockReturnValue({
-      supported: true,
-      origin: 'http://localhost:5173',
-    })
-    vi.spyOn(googleOAuthSession, 'isGoogleOAuthConfigured').mockReturnValue(
-      true,
-    )
+    enableDriveSignIn('http://localhost:5173')
     const read = vi
       .spyOn(GuidedCloudInventory.prototype, 'read')
       .mockResolvedValue({
