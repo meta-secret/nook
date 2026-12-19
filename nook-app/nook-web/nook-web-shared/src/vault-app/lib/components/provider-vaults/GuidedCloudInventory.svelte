@@ -135,11 +135,15 @@
   }
 
   const requestGuidanceId = $props.id()
+  const deviceGuidanceId = requestGuidanceId + '-device'
+  function needsApproval(choice: ProviderKeyringChoice): boolean {
+    return choice.decisions.includes('askToJoin') && !justRequested(choice)
+  }
   const missingDeviceKeys = $derived(
     discovering
       ? listed.filter((choice) =>
           choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember &&
-          choice.decisions.includes('askToJoin') && !justRequested(choice),
+          needsApproval(choice),
         )
       : [],
   )
@@ -509,11 +513,14 @@
   {:else if choices && choices.isOk() && choices.value.length}
     {#if discovering}
       {#if missingDeviceKeys.length}
-        <p class="access-notice" id={requestGuidanceId} data-testid="guided-inventory-access-notice">
+        <p class="access-notice" id={deviceGuidanceId} data-testid="guided-inventory-access-notice">
           {vault.t(missingDeviceKeys.some(recoverableWithPassphrase)
             ? I18N_KEYS.CloudInventoryDeviceRecoveryNotice
             : I18N_KEYS.CloudInventoryDeviceAccessNotice)}
         </p>
+        {#if listed.some((choice) => choice.standing.kind !== InventoryStandingKind.DeviceKeyNotMember && needsApproval(choice))}
+          <span class="sr-only" id={requestGuidanceId}>{vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}</span>
+        {/if}
       {:else if listed.some((choice) => choice.setup.kind === 'waiting' || choice.decisions.includes('askToJoin'))}
         <p class="access-notice" id={requestGuidanceId} data-testid="guided-inventory-request-guidance">
           {vault.t(I18N_KEYS.CloudInventoryRequestGuidance)}
@@ -526,7 +533,9 @@
             {vault}
             {choice}
             {discovering}
-            {requestGuidanceId}
+            requestGuidanceId={choice.standing.kind === InventoryStandingKind.DeviceKeyNotMember
+              ? deviceGuidanceId
+              : requestGuidanceId}
             justRequested={justRequested(choice)}
             usable={source.canUse(choice)}
             repeatedName={choice.keyring.name.state === 'named' &&
