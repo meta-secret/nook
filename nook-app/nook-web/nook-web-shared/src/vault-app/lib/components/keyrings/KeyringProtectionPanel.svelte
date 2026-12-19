@@ -14,7 +14,7 @@
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { Button } from '$lib/components/ui/button'
   import ExtensionCapabilitiesGuide from './ExtensionCapabilitiesGuide.svelte'
-  import { JourneyPlace, offersBrowserExtension } from './protection-step'
+  import { JourneyPlace, offersBrowserExtension, protectionActionLabel } from './protection-step'
   import { KeyringCardLabels } from './keyring-card-labels'
   import type { VaultState } from '$lib/vault.svelte'
 
@@ -147,20 +147,7 @@
   }
 
   function actionLabel(action: NookKeyringNextStep): string {
-    switch (action) {
-      case NookKeyringNextStep.AddSyncProvider:
-        return vault.t(I18N_KEYS.IdentityProtectionActionAddSync)
-      case NookKeyringNextStep.AddCloudProvider:
-        return vault.t(I18N_KEYS.IdentityProtectionActionAddCloud)
-      case NookKeyringNextStep.AddDevice:
-        return vault.t(I18N_KEYS.IdentityProtectionActionAddDevice)
-      case NookKeyringNextStep.InstallExtension:
-        return vault.t(I18N_KEYS.IdentityProtectionActionInstallExtension)
-      case NookKeyringNextStep.ConnectExtension:
-        return vault.t(I18N_KEYS.IdentityProtectionActionConnectExtension)
-      case NookKeyringNextStep.Done:
-        return vault.t(I18N_KEYS.IdentityProtectionDone)
-    }
+    return vault.t(protectionActionLabel(action))
   }
 </script>
 

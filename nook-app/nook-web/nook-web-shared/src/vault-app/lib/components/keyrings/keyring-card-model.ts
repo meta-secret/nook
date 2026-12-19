@@ -49,6 +49,12 @@ export type KeyringCardView = {
   readonly vaults: readonly KeyringVaultRow[];
 };
 
+/** The letter that stands for a keyring beside its name. */
+export function keyringMonogram(label: string): string {
+  const name = label.trim();
+  return (name.length > 0 ? name.charAt(0) : "?").toUpperCase();
+}
+
 /** A keyring card action (Unlock, Manage) with the vault it opens on this
  * browser ("" when it opens none), so a locked keyring can be unlocked. */
 export type KeyringVaultTarget = {
@@ -342,7 +348,7 @@ export class KeyringCardProjection {
     return {
       keyringId: entry.keyringId,
       label,
-      monogram: (label.length > 0 ? label.charAt(0) : "?").toUpperCase(),
+      monogram: keyringMonogram(label),
       fingerprint: entry.words,
       setupState: entry.setupState,
       keyCount: entry.members.length,
