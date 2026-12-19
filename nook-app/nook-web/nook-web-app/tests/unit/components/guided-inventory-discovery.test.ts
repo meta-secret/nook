@@ -184,3 +184,36 @@ test.each(['requested', 'denied'] as const)(
     idle()
   },
 )
+
+test.each([en, ru])(
+  'only confirmed missing keys describe browser data loss in a mixed inventory',
+  async (locale) => {
+    const missing = joinedSummary('idn_strangerabc', 'deviceKeyNotMember')
+    const unchecked = joinedSummary('idn_sharedvault', 'notAsked')
+    const denied = joinedSummary('idn_waitinghere', 'denied')
+    const { view, group, idle } = await discover(
+      locale,
+      missing,
+      unchecked,
+      denied,
+    )
+    const labels = locale.cloud_inventory
+    expect(
+      view.getByTestId('guided-inventory-access-notice').textContent?.trim(),
+    ).toBe(labels.device_access_notice)
+    expect(view.queryByTestId('guided-inventory-request-guidance')).toBeFalsy()
+    for (const row of [missing, unchecked, denied]) {
+      const card = group(row)
+      expect(
+        card.getByRole('button', {
+          name: labels.request_join,
+          description:
+            row === missing
+              ? labels.device_access_notice
+              : labels.request_guidance,
+        }),
+      ).toBe(card.getByTestId('setup-keyring-join'))
+    }
+    idle()
+  },
+)
