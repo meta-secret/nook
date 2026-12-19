@@ -158,7 +158,7 @@
   .nk-phone-protection-copy {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.125rem 0.625rem;
+    gap: 0.25rem 0.625rem;
     flex: 1 1 9.75rem;
     overflow-wrap: anywhere;
   }
