@@ -81,7 +81,10 @@ test.describe('persistent workspace routing', () => {
     await expect(startCloud.locator('svg:visible')).toHaveCount(2)
     await expect(open.locator('svg:visible')).toHaveCount(2)
     await expect(open).toHaveAccessibleDescription(
-      labels.storage_local_description,
+      labels.storage_local_description + ' ' + labels.storage_warning,
+    )
+    await expect(open.getByTestId('setup-local-warning')).toHaveText(
+      labels.storage_warning,
     )
     await expect(startCloud).toHaveAccessibleName(labels.guide.sync_with_cloud)
     await expect(startCloud).toHaveAccessibleDescription(

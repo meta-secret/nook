@@ -117,7 +117,9 @@ test.describe('vault connect flow', () => {
       enLocale.first_run.storage_cloud_description,
     )
     await expect(local).toHaveAccessibleDescription(
-      enLocale.first_run.storage_local_description,
+      enLocale.first_run.storage_local_description +
+        ' ' +
+        enLocale.first_run.storage_warning,
     )
     await expect(cloud).toBeInViewport({ ratio: 1 })
     await expect(local).toBeInViewport({ ratio: 1 })
@@ -125,6 +127,14 @@ test.describe('vault connect flow', () => {
     await expect(storage.getByRole('table')).toHaveCount(0)
     await expect(cloud.locator('svg:visible')).toHaveCount(2)
     await expect(local.locator('svg:visible')).toHaveCount(2)
+    await expect(cloud.locator('svg.lucide-chevron-right')).toBeVisible()
+    await expect(local.locator('svg.lucide-chevron-right')).toHaveCount(0)
+    const warning = local.getByTestId('setup-local-warning')
+    await expect(warning).toHaveText(enLocale.first_run.storage_warning)
+    await expect(warning.locator('svg[aria-hidden="true"]')).toBeVisible()
+    await expect(warning).toBeInViewport({ ratio: 1 })
+    await expect(local).toHaveCSS('border-top-style', 'solid')
+    await expect(cloud).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(cloud).toHaveAccessibleName(
       enLocale.first_run.guide.sync_with_cloud,
     )
@@ -154,7 +164,7 @@ test.describe('vault connect flow', () => {
     expect(first.width).toBeCloseTo(section.width, 0)
     expect(first.height).toBeGreaterThanOrEqual(44)
     expect(last.height).toBeGreaterThanOrEqual(44)
-    expect(last.top - first.bottom).toBeCloseTo(12, 0)
+    expect(last.top - first.bottom).toBeCloseTo(14, 0)
     expect(first.width).toBeCloseTo(last.width, 0)
     await expect(guide.getByTestId('welcome-how-it-works')).toHaveCount(0)
     await checkStaticDevices(diagram, enLocale.first_run.guide)
