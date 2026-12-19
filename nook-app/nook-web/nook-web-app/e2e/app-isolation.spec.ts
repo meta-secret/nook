@@ -20,6 +20,7 @@ import {
 } from './helpers/setup-diagram'
 import {
   createLocalVaultOnLogin,
+  saveApiKeyInVault,
   openReturningVaultRoutes,
   UI_TIMEOUT_MS,
   waitForVaultAppMount,
@@ -620,6 +621,74 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   await cancelPin.click()
   await expect(setup).toBeFocused()
   await openReturningVaultRoutes(page)
+})
+
+test('keeps the local-only warning above the phone tabs with and without secrets', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'simple-isolation', 'Simple local vault')
+  await page.setViewportSize({ width: 440, height: 956 })
+  await page.getByTestId('device-protection-setup-btn').click()
+  await page
+    .getByTestId('setup-open-vault')
+    .click({ timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS })
+  await expect(page.getByTestId('vault-panel')).toBeVisible({
+    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  })
+  const copy = enLocale.workspace
+  const banner = page.getByTestId('mobile-local-banner')
+  const tabs = page.getByTestId('mobile-tab-bar')
+  const title = banner.getByTestId('mobile-local-title')
+  const action = banner.getByTestId('mobile-local-action')
+  const warning = banner.getByTestId('mobile-local-warning')
+  const dock = page.getByTestId('mobile-secrets-dock')
+  const checkWarning = async () => {
+    await expect(banner).toHaveRole('button')
+    await expect(banner.locator('button, a')).toHaveCount(0)
+    await expect(title).toHaveText(copy.mobile_local_title)
+    for (const part of [title, warning, action]) {
+      await expect(part).toBeInViewport({ ratio: 1 })
+    }
+    await expect(warning).toHaveText(copy.mobile_local_warning)
+    await expect(action).toHaveText(copy.mobile_set_up_sync)
+    await expect(action).toHaveCSS('border-width', '1px')
+    await expect(banner).toBeInViewport({ ratio: 1 })
+    await expect(tabs).toBeInViewport({ ratio: 1 })
+    const bottomInset = await tabs.evaluate(
+      (element) => window.innerHeight - element.getBoundingClientRect().bottom,
+    )
+    expect(Math.abs(bottomInset)).toBeLessThanOrEqual(1)
+    const frame = await bounds(banner)
+    const gap = (await bounds(tabs)).top - frame.bottom
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(1)
+    expect(
+      (await bounds(page.getByTestId('add-secret-btn'))).bottom,
+    ).toBeLessThanOrEqual(frame.top)
+  }
+  const checkSync = async (target: Locator) => {
+    await target.click()
+    await expect(page.getByTestId('mobile-tab-sync')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(page.getByTestId('mobile-sync')).toBeVisible()
+    await expect(banner).toBeHidden()
+    await page.getByTestId('mobile-tab-secrets').click()
+  }
+  await expect(dock).toBeHidden()
+  await checkWarning()
+  await checkSync(warning)
+  await saveApiKeyInVault(page, 'Local test', 'synthetic-test-value')
+  await expect(page.getByTestId('secret-row')).toHaveText(/Local test/)
+  await expect(dock).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await checkWarning()
+  await checkSync(action)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(tabs).toBeHidden()
+  await expect(banner).toBeHidden()
+  await expect(page.getByTestId('secret-row')).toBeVisible()
 })
 
 test('keeps extension routing and local session behavior app-specific', async ({
