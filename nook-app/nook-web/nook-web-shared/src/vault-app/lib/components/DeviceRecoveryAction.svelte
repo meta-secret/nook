@@ -5,6 +5,10 @@ connections go. Shown where unlocking happens: setup tucks it behind a quiet
 question, other unlock surfaces show the reset panel directly.
 -->
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity'
+  import { COMPACT_VIEWPORT } from '$lib/extension/installation-environment'
+  import InlineConfirmation from './InlineConfirmation.svelte'
+  import { focusAfterRender } from './login/focus-after-render'
   import { Button } from '$lib/components/ui/button'
   import { CloudOff, RotateCcw, ShieldCheck, Smartphone } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../generated/i18n-keys'
@@ -30,9 +34,41 @@ question, other unlock surfaces show the reset panel directly.
     onboarding && kind !== DeviceRecoveryKind.Unavailable,
   )
 
-  function recover(): void {
-    if (!disclosed && !confirm(vault.t(I18N_KEYS.DeviceProtectionRecoveryConfirm)))
+  const compact = new MediaQuery(COMPACT_VIEWPORT)
+  const triggerId = $props.id()
+  let pending = $state.raw<{ appId: string; epoch: number } | false>(false)
+  const confirming = $derived(
+    pending &&
+      pending.appId === recoveryAppId &&
+      pending.epoch === vault.sessionEpoch &&
+      !disclosed &&
+      compact.current,
+  )
+
+  $effect(() => {
+    if (pending && !confirming) pending = false
+  })
+
+  function cancelRecovery(): void {
+    pending = false
+    void focusAfterRender(triggerId)
+  }
+
+  function requestRecovery(): void {
+    if (!disclosed && compact.current) {
+      pending = { appId: recoveryAppId, epoch: vault.sessionEpoch }
       return
+    }
+    if (
+      disclosed ||
+      confirm(vault.t(I18N_KEYS.DeviceProtectionRecoveryConfirm))
+    )
+      recover()
+  }
+
+  function recover(): void {
+    if (vault.isVerifying) return
+    pending = false
     const recoveryRequest: Parameters<
       DeviceProtectionRecoveryActions['resetDeviceProtectionForRecovery']
     >[0] = { expectedAppId: recoveryAppId }
@@ -49,7 +85,9 @@ question, other unlock surfaces show the reset panel directly.
         {vault.t(I18N_KEYS.DeviceProtectionUnavailableRecoveryWarning)}
       </p>
     {:else if !disclosed}
-      <p class="recovery-cause">{vault.t(I18N_KEYS.DeviceProtectionRecoveryAction)}</p>
+      <p class="recovery-cause">
+        {vault.t(I18N_KEYS.DeviceProtectionRecoveryAction)}
+      </p>
     {/if}
     <ul class="recovery-effects">
       <li data-effect="removes">
@@ -65,16 +103,34 @@ question, other unlock surfaces show the reset panel directly.
         {vault.t(I18N_KEYS.DeviceProtectionRecoveryRejoin)}
       </li>
     </ul>
-    <Button
-      variant="plain"
-      class="recovery-reset"
-      disabled={vault.isVerifying}
-      data-testid="device-protection-recovery-btn"
-      onclick={recover}
-    >
-      <RotateCcw size={15} aria-hidden="true" />
-      {vault.t(I18N_KEYS.DeviceProtectionUnavailableRecoveryAction)}
-    </Button>
+    {#if confirming}
+      <InlineConfirmation
+        message={vault.t(I18N_KEYS.DeviceProtectionRecoveryConfirm)}
+        cancelLabel={vault.t(I18N_KEYS.CommonCancel)}
+        confirmLabel={vault.t(
+          I18N_KEYS.DeviceProtectionUnavailableRecoveryAction,
+        )}
+        cancelId="device-protection-recovery-cancel"
+        confirmId="device-protection-recovery-confirm"
+        disabled={vault.isVerifying}
+        onCancel={cancelRecovery}
+        onConfirm={() => {
+          if (confirming) recover()
+        }}
+      />
+    {:else}
+      <Button
+        id={triggerId}
+        variant="plain"
+        class="recovery-reset"
+        disabled={vault.isVerifying}
+        data-testid="device-protection-recovery-btn"
+        onclick={requestRecovery}
+      >
+        <RotateCcw size={15} aria-hidden="true" />
+        {vault.t(I18N_KEYS.DeviceProtectionUnavailableRecoveryAction)}
+      </Button>
+    {/if}
   </div>
 {/snippet}
 

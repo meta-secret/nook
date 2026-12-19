@@ -15,6 +15,10 @@
     Trash2,
   } from '@lucide/svelte'
   import { Button } from '$lib/components/ui/button'
+  import { MediaQuery } from 'svelte/reactivity'
+  import { COMPACT_VIEWPORT } from '$lib/extension/installation-environment'
+  import InlineConfirmation from './InlineConfirmation.svelte'
+  import { focusAfterRender } from './login/focus-after-render'
   import ProviderPicker from '$lib/components/ProviderPicker.svelte'
   import SetupDockBack from './login/SetupDockBack.svelte'
   import ProviderSetupFields from '$lib/components/ProviderSetupFields.svelte'
@@ -117,8 +121,11 @@
     return localizeProviderLabel(labelRequest)
   }
 
-  function confirmRemoveProvider(provider: StorageProvider) {
-    if (!onRemoveProvider) return
+  const compact = new MediaQuery(COMPACT_VIEWPORT)
+  const removalId = $props.id()
+  let removal = $state.raw<{ id: string; epoch: number } | false>(false)
+
+  function removalMessage(provider: StorageProvider): string {
     const tArgs: Parameters<typeof vault.t>[0] = {
       key: I18N_KEYS.AuthStorageConfirmRemove,
       replacements: {
@@ -126,11 +133,48 @@
         signedOutNote: '',
       },
     }
-    const ok = confirm(vault.t(tArgs))
-    if (ok) {
-      void onRemoveProvider(provider.id)
-    }
+    return vault.t(tArgs)
   }
+
+  function confirmRemoveProvider(provider: StorageProvider): void {
+    if (!onRemoveProvider) return
+    if (compact.current) {
+      removal = { id: provider.id, epoch: vault.sessionEpoch }
+      return
+    }
+    if (confirm(removalMessage(provider))) void onRemoveProvider(provider.id)
+  }
+
+  function removeConfirmed(id: string): void {
+    if (
+      !removal ||
+      removal.id !== id ||
+      removal.epoch !== vault.sessionEpoch ||
+      isVerifying ||
+      isInitializing ||
+      !compact.current
+    )
+      return
+    removal = false
+    void onRemoveProvider?.(id)
+  }
+
+  function cancelRemoval(id: string): void {
+    removal = false
+    void focusAfterRender(removalId + '-' + id)
+  }
+
+  $effect(() => {
+    if (
+      removal &&
+      (!compact.current ||
+        addingProvider ||
+        !syncProviders.some(
+          (provider) => removal && provider.id === removal.id,
+        ))
+    )
+      removal = false
+  })
 
   function formatSyncStatus(provider: StorageProvider): string {
     const formatProviderSyncStatusArgs: ConstructorParameters<
@@ -176,8 +220,7 @@
         <SetupDockBack
           label={vault.t(I18N_KEYS.CommonBack)}
           testId="cancel-add-provider-btn"
-          onBack={() =>
-            showSetup ? onCancelSetup() : onCancelAddProvider?.()}
+          onBack={() => (showSetup ? onCancelSetup() : onCancelAddProvider?.())}
         />
       {/if}
       <div class="space-y-1">
@@ -402,6 +445,7 @@
                             localizeProviderLabelArgs2,
                           )
                         })()}"
+                        id="{removalId}-{provider.id}"
                         data-testid="remove-provider-{provider.id}"
                         disabled={isVerifying || isInitializing}
                         onclick={() => confirmRemoveProvider(provider)}
@@ -410,6 +454,18 @@
                       </Button>
                     {/if}
                   </div>
+                  {#if onRemoveProvider && compact.current && removal && removal.epoch === vault.sessionEpoch && removal.id === provider.id}
+                    <InlineConfirmation
+                      message={removalMessage(provider)}
+                      cancelLabel={vault.t(I18N_KEYS.CommonCancel)}
+                      confirmLabel={vault.t(I18N_KEYS.CommonRemove)}
+                      cancelId="remove-provider-cancel-{provider.id}"
+                      confirmId="remove-provider-confirm-{provider.id}"
+                      disabled={isVerifying || isInitializing}
+                      onCancel={() => cancelRemoval(provider.id)}
+                      onConfirm={() => removeConfirmed(provider.id)}
+                    />
+                  {/if}
                   {#if sharedAccounts.kind === SharedProviderAccountsKind.Listed}
                     <div class="mt-3 border-t border-border pt-3">
                       <AuthorizedAccountsPanel
