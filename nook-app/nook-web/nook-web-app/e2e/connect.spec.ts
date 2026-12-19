@@ -70,7 +70,7 @@ async function expectCompactSetup(page: Page) {
 }
 
 test.describe('vault connect flow', () => {
-  test('phone sync setup groups Back and the decision above the actions and scrolls to the name form', async ({
+  test('phone setup groups Back and the storage choice before opening local Secrets', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -179,9 +179,14 @@ test.describe('vault connect flow', () => {
     // Keeping it on this device creates the vault at once; nothing asks for
     // a name.
     await local.click()
-    await expect(page.getByTestId('vault-panel-open')).toBeVisible({
-      timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-    })
+    await expect(page.getByTestId('mobile-tab-secrets')).toHaveAttribute(
+      'aria-current',
+      'page',
+      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
+    )
+    await expect(page.getByTestId('vault-panel')).toBeVisible()
+    await expect(page.getByTestId('mobile-local-banner')).toBeVisible()
+    await expect(page.getByTestId('vault-panel-open')).toHaveCount(0)
     await expect(page.getByTestId('keyring-protection')).toHaveCount(0)
     await expect(page.getByTestId('login-vault-name-input')).toHaveCount(0)
   })

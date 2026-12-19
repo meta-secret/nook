@@ -209,6 +209,7 @@ test.describe('authenticated shell layout', () => {
       'aria-current',
       'page',
     )
+    await expect(page.getByTestId('mobile-manage-vaults')).toBeFocused()
     await page.setViewportSize({ width: 1280, height: 800 })
     await expect(tabs).toBeHidden()
     const russian = page
@@ -277,7 +278,11 @@ test.describe('authenticated shell layout', () => {
     await expect(page.getByTestId('add-secret-cancel-btn')).toBeInViewport()
     await expect(page.getByTestId('save-secret-btn')).toBeInViewport()
 
-    await page.getByTestId('add-secret-cancel-btn').click()
+    const back = page.getByTestId('mobile-page-back')
+    await back.click()
+    await expect(page.getByTestId('item-type-secure-note')).toBeVisible()
+    await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+    await back.click()
     await expect(page.getByTestId('add-secret-panel')).toHaveCount(0)
     await page.getByTestId('add-secret-btn').click()
     await page.getByTestId('item-type-secure-note').click()
