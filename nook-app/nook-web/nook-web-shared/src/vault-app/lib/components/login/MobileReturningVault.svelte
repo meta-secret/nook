@@ -62,6 +62,9 @@
   const projection = $derived(directory.projection)
   const cards = $derived(projection.cards)
   const current = $derived(cards.find((card) => card.current))
+  const otherKeyrings = $derived(
+    cards.some((card) => card.status === KeyringCardStatus.Inactive),
+  )
   const unlocked = $derived(current?.status === KeyringCardStatus.Unlocked)
   const disabled = $derived(busy || vault.keyringTransitionPending)
   const ready = $derived(
@@ -249,12 +252,17 @@
   testId="mobile-returning-sheet"
   onClose={() => (picking = false)}
 >
-  {#if choices.length}
+  {#if choices.length || unlocked}
     <div
       class="grid"
       role="group"
       aria-label={vault.t(I18N_KEYS.WorkspaceSectionVaults)}
     >
+      {#if otherKeyrings}
+        <h3 class="mb-2 text-sm font-medium text-muted-foreground">
+          {vault.t(I18N_KEYS.WorkspaceSectionVaults)}
+        </h3>
+      {/if}
       {#each choices as row (row.storeId)}
         <Button
           variant="plain"
@@ -273,6 +281,17 @@
             />{/if}
         </Button>
       {/each}
+      {#if unlocked}
+        <Button
+          variant="plain"
+          class="nk-phone-row"
+          {disabled}
+          onclick={() => act(onNewVault)}
+          ><Plus size={18} aria-hidden="true" />{vault.t(
+            I18N_KEYS.WorkspaceNewVault,
+          )}</Button
+        >
+      {/if}
     </div>
   {/if}
   <div
@@ -280,6 +299,11 @@
     role="group"
     aria-label={vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
   >
+    {#if otherKeyrings}
+      <h3 class="mb-2 text-sm font-medium text-muted-foreground">
+        {vault.t(I18N_KEYS.WorkspaceIdentitiesTitle)}
+      </h3>
+    {/if}
     {#each cards as card (card.keyringId)}
       {#if card.status === KeyringCardStatus.Inactive}
         <Button
@@ -295,15 +319,6 @@
       {/if}
     {/each}
     {#if unlocked}
-      <Button
-        variant="plain"
-        class="nk-phone-row"
-        {disabled}
-        onclick={() => act(onNewVault)}
-        ><Plus size={18} aria-hidden="true" />{vault.t(
-          I18N_KEYS.WorkspaceNewVault,
-        )}</Button
-      >
       <Button
         variant="plain"
         class="nk-phone-row"
@@ -381,10 +396,18 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 2.75rem;
+    min-height: 2.875rem;
+    width: 100%;
+    border: 1px dotted var(--muted-foreground);
+    border-radius: var(--button-radius-compact);
+    padding: 0.625rem 0.75rem;
     margin-top: 0.75rem;
     color: var(--muted-foreground);
     font-size: 0.9375rem;
+  }
+  .composition :global(.switch:hover) {
+    background: var(--accent);
+    color: var(--foreground);
   }
   .composition :global(.switch:focus-visible) {
     outline: 2px solid var(--ring);
