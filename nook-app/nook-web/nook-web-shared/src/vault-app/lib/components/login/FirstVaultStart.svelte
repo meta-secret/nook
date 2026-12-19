@@ -21,6 +21,8 @@
   import type { EnrollmentCodeUnlock } from './login-create-vault-chooser-contract'
   import type { VaultState } from '$lib/vault.svelte'
   import {
+    WorkspaceHistoryMethod,
+    WorkspaceLocation,
     WorkspacePath,
     WorkspaceRoute,
     WorkspaceRouteLookupKind,
@@ -54,6 +56,14 @@
 
   /** Joining a keyring this person already has replaces the screen. */
   let joining = $state(false)
+  const publicJoin = $derived(
+    WorkspaceLocation.joinRequested && !returning && !vault.isAuthenticated &&
+      !vault.enrollmentFromUrlPending && !vault.localVaultPresent && !vault.localVaults.length &&
+      deviceKeySetupNeeded(vault.deviceProtectionStatus),
+  )
+  $effect(() => {
+    if (publicJoin && onUseEnrollmentCode) void focusAfterRender('join-route-heading')
+  })
 
   // The gate owns the inline alert while these controls are mounted.
   function showProtection(): () => void {
@@ -72,6 +82,15 @@
   }
 
   async function returnFromInvite(): Promise<void> {
+    if (publicJoin) {
+      const result = new WorkspaceLocation(WorkspaceRoute.Vault).navigate(WorkspaceHistoryMethod.Replace)
+      if (result.isErr()) {
+        vault.errorMsg = vault.t(result.error.translationKey)
+        return
+      }
+      await focusAfterRender('welcome-returning')
+      return
+    }
     joining = false
     await focusAfterRender('welcome-invite-route')
   }
@@ -208,7 +227,7 @@
 
 {#if choosingStorage}
   <FirstRunStorageStep {vault} {commitProtection} onBack={backFromStorage} />
-{:else if joining && onUseEnrollmentCode}
+{:else if (publicJoin || joining) && onUseEnrollmentCode}
   <JoinThisDevice
     {vault}
     {isVerifying}

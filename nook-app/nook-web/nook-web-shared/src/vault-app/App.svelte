@@ -54,6 +54,9 @@
   } from '$lib/app/browser-lifecycle'
   import { LoginSetupKind } from '$lib/vault/state/provider.svelte'
   import {
+    WorkspaceHistoryMethod,
+    WorkspaceLocation,
+    WorkspaceRoute,
     WorkspaceRouteLookupKind,
     WorkspacePath,
   } from '$lib/app/workspace-route'
@@ -93,6 +96,22 @@
     },
   }
   const routeCoordinator = new VaultAppRouteCoordinator(routeCoordinatorRequest)
+  // Keep /join reloadable only while a fresh browser is choosing an invitation.
+  // An encrypted link, a discovered invitation or an existing identity owns its own route.
+  $effect(() => {
+    if (!WorkspaceLocation.joinRequested) return
+    if (
+      IS_SENTINEL_APP || vault.enrollmentFromUrlPending || vault.isAuthenticated ||
+      vault.localVaultPresent || vault.localVaults.length ||
+      (vault.deviceProtectionStatus !== DeviceProtectionStatus.Loading &&
+        vault.deviceProtectionStatus !== DeviceProtectionStatus.Missing)
+    ) {
+      untrack(() => {
+        const result = new WorkspaceLocation(WorkspaceRoute.Vault).navigate(WorkspaceHistoryMethod.Replace)
+        if (result.isErr()) vault.errorMsg = vault.t(result.error.translationKey)
+      })
+    }
+  })
   const extensionSetupOfferSource: ExtensionSetupOfferSource = {
     vault: untrack(() => vault),
     supported: SUPPORTS_EXTENSION,

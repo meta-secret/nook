@@ -92,6 +92,13 @@ export class WorkspaceLocation {
     on(window, "popstate", update),
   );
 
+  /** Public invitation discovery carries no enrollment payload or workspace action. */
+  static get joinRequested(): boolean {
+    if (!("window" in globalThis)) return false;
+    WorkspaceLocation.trackNavigation();
+    return ApplicationPath.current.relative === "/join";
+  }
+
   private origin?:
     WorkspaceRoute.Setup | WorkspaceRoute.Keyrings | WorkspaceRoute.Overview;
   private invite: { keyringId: string; mountId: string } | false = false;
