@@ -327,3 +327,40 @@ test.each([
     expect(open).not.toHaveBeenCalled()
   },
 )
+
+test('a single vault offers a separate options page without repeating the vault as a choice', async () => {
+  const { view, open, authorize, choose } = returning({ selected: 'personal' })
+  const options = await view.findByTestId('mobile-returning-switch')
+  expect(options.textContent).toContain(en.settings.more_options)
+  await fireEvent.click(options)
+  expect(view.queryByRole('dialog')).toBeFalsy()
+  expect(view.queryByTestId('mobile-returning-vault-option')).toBeFalsy()
+  expect(view.queryByTestId('mobile-returning-unlock')).toBeFalsy()
+  expect(document.activeElement).toBe(view.getByTestId('mobile-page-title'))
+  expect(view.queryByTestId('mobile-returning-manage-all')).toBeFalsy()
+  const separate = view.getByTestId('mobile-returning-separate')
+  const details = view.getByTestId('mobile-keyring-create').closest('details')
+  expect(details?.open).toBe(false)
+  await fireEvent.click(separate)
+  expect(details?.open).toBe(true)
+  await fireEvent.click(view.getByTestId('mobile-page-back'))
+  expect(view.getByTestId('mobile-returning-unlock')).toBeTruthy()
+  expect(open).not.toHaveBeenCalled()
+  expect(choose).not.toHaveBeenCalled()
+  expect(authorize).not.toHaveBeenCalled()
+})
+
+test('phone recovery returns to the options page with focus on its original action', async () => {
+  const { view, authorize, open } = returning({ selected: 'personal' })
+  await fireEvent.click(await view.findByTestId('mobile-returning-switch'))
+  await fireEvent.click(view.getByTestId('mobile-keyring-join'))
+  expect(view.queryByRole('dialog')).toBeFalsy()
+  await fireEvent.click(view.getByTestId('login-back-to-get-started'))
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      view.getByTestId('mobile-keyring-join'),
+    ),
+  )
+  expect(authorize).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+})
