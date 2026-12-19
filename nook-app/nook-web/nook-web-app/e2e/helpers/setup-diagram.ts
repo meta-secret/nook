@@ -2,6 +2,54 @@ import { DiagramLocation } from '../../tests/fixtures/diagram-location'
 import { expect, type Locator } from '@playwright/test'
 import { en as enLocale, ru as ruLocale } from '../../tests/fixtures/locales'
 
+export async function checkDiagramTitle(diagram: Locator, locale = enLocale) {
+  const page = diagram.page()
+  const row = page.locator('.welcome-title-row')
+  const title = row.getByRole('heading', { level: 1 })
+  await expect(title).toHaveText(locale.first_run.title)
+  await expect(
+    page.getByText(locale.first_run.title, { exact: true }),
+  ).toHaveCount(1)
+  await expect(title).toHaveCSS('text-align', 'center')
+  const menu = row.getByTestId('keyring-more-options')
+  const header = page.locator('.app-header:visible')
+  const mobile = await page.evaluate(
+    () => matchMedia('(width < 40rem)').matches,
+  )
+  await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+  if (mobile) {
+    await expect(menu).toHaveCount(0)
+    await expect(header.getByTestId('header-mobile-tools-btn')).toBeVisible()
+    const logo = await box(header.getByTestId('nook-logo'))
+    const wordmark = await box(header.getByText('Nook', { exact: true }))
+    expect(logo.right).toBeLessThanOrEqual(wordmark.left)
+    expect((logo.top + logo.bottom) / 2).toBeCloseTo(
+      (wordmark.top + wordmark.bottom) / 2,
+      0,
+    )
+    await expect(header).toHaveCSS('height', '53px')
+  } else {
+    await expect(menu).toBeVisible()
+    await expect(page.getByTestId('header-mobile-tools-btn')).toBeHidden()
+  }
+  const label = await box(title)
+  const art = await box(diagram)
+  expect(label.bottom - label.top).toBeGreaterThan(16)
+  expect(label.bottom).toBeLessThanOrEqual(art.top)
+  expect((label.left + label.right) / 2).toBeCloseTo(
+    (art.left + art.right) / 2,
+    0,
+  )
+  if (!mobile) {
+    const trigger = await box(menu)
+    expect(trigger.right).toBeCloseTo(art.right, 0)
+    expect(trigger.left).toBeGreaterThanOrEqual(label.right)
+    expect(
+      Math.abs(trigger.top + trigger.bottom - label.top - label.bottom),
+    ).toBeLessThanOrEqual(2)
+  }
+}
+
 export async function checkSetupDiagram(diagram: Locator) {
   const devices = diagram.getByRole('img')
   await expect(devices).toHaveCount(2)

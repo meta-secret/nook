@@ -1,3 +1,5 @@
+import { checkDiagramTitle } from './helpers/setup-diagram'
+import type { Route } from '@playwright/test'
 import { ok } from 'node:assert/strict'
 import { test, expect, type Page } from './fixtures'
 import { en as enLocale } from '../tests/fixtures/locales'
@@ -147,8 +149,47 @@ test('backs up the first local vault from its checklist and reopens the same vau
   const backup = guide.getByTestId('guided-inventory-backup')
   await expect(backup).toHaveAccessibleName(localBackupName(label))
   await expect(backup).toBeEnabled()
-  await backup.click()
+  // Hold the local Drive fixture's sync response while checking the live
+  // progress frame. Release it even if a layout assertion fails.
+  const diagram = guide.getByTestId('setup-diagram')
+  await checkDiagramTitle(diagram)
+  const status = guide.getByTestId('guided-cloud-status')
+  const drive = 'https://www.googleapis.com/**'
+  const release = Promise.withResolvers<void>()
+  const holdSync = async (route: Route) => {
+    if (
+      await guide
+        .locator('[data-testid="guided-cloud-status"][data-phase="syncing"]')
+        .count()
+    )
+      await release.promise
+    await route.fallback()
+  }
+  await page.route(drive, holdSync)
+  try {
+    await backup.click()
+    await expect(status).toHaveAttribute('data-phase', 'syncing', timeout)
+    for (const width of [440, 640, 700, 767, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await checkDiagramTitle(diagram)
+      await expect(
+        guide
+          .getByTestId('guided-cloud-provider')
+          .getByRole('heading', { level: 2 }),
+      ).toHaveText(enLocale.provider_picker.google_drive)
+      await expect(status).toHaveText(
+        enLocale.auth_storage.connect_progress_syncing_title,
+      )
+      await expect(guide.getByTestId('setup-local-status')).toHaveText(
+        enLocale.first_run.guide.local_status,
+      )
+    }
+  } finally {
+    release.resolve()
+    await page.unroute(drive, holdSync)
+  }
   await expect(guide.getByTestId('add-device-skip')).toBeEnabled(timeout)
+  await checkDiagramTitle(diagram)
   expect(target.stub.getKeyringEventFileCount()).toBeGreaterThan(0)
   expect(target.stub.getEventFileCount()).toBeGreaterThan(0)
   await guide.getByTestId('add-device-skip').click()

@@ -1,5 +1,9 @@
 import { DiagramLocation } from '../tests/fixtures/diagram-location'
-import { checkCurrentLocation } from './helpers/setup-diagram'
+import { ru as ruLocale } from '../tests/fixtures/locales'
+import {
+  checkCurrentLocation,
+  checkDiagramTitle,
+} from './helpers/setup-diagram'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
@@ -606,6 +610,8 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
   await page.goto('/app/#enroll=invalid-invitation')
   await waitForVaultInitialized(page)
   const receiving = page.getByTestId('receiver-setup-guide')
+  const diagram = receiving.getByTestId('setup-diagram')
+  await checkDiagramTitle(diagram)
   const steps = receiving.getByTestId('receiver-steps')
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Connect this device',
@@ -621,6 +627,7 @@ test('an invalid invite stays on step 04 in either language on a narrow screen',
     .getByTestId('header-language-select')
     .click()
   await page.getByTestId('header-language-option-ru').click()
+  await checkDiagramTitle(diagram, ruLocale)
   await expect(steps.locator('[aria-current="step"]')).toContainText(
     'Подключить устройство',
   )

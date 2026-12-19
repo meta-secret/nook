@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { checkDiagramTitle } from './helpers/setup-diagram'
 import {
   measureDevicePassphrase,
   readDevicePassphrase,
@@ -37,11 +38,14 @@ test.describe('local device passphrase', () => {
         )
         await expect(words).toHaveCount(0)
         await choice.click()
+        const diagram = page.getByTestId('welcome-diagram')
+        await checkDiagramTitle(diagram)
         const pin = await readDevicePassphrase(words)
         const written = page.getByTestId(
           'device-protection-device-passphrase-continue',
         )
         await written.click()
+        await checkDiagramTitle(diagram)
         await expect(words).toHaveCount(0)
         const input = page.getByTestId(
           'device-protection-device-passphrase-input',

@@ -7,6 +7,7 @@ import {
 } from './helpers/setup-primary'
 import {
   checkDesktopSetup,
+  checkDiagramTitle,
   checkFlushDiagram,
   DeviceCaptionLines,
 } from './helpers/setup-diagram'
@@ -275,6 +276,7 @@ test.describe('persistent workspace routing', () => {
         await expect(lockedMenu).toHaveCount(0)
         await expect(page.getByTestId('header-mobile-tools-btn')).toBeVisible()
       }
+      await checkDiagramTitle(diagram)
       await expect(diagram).toBeInViewport()
       await expect(unlock).toBeInViewport({ ratio: 1 })
       await checkSetupPrimary(unlock)

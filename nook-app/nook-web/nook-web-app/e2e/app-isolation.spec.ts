@@ -16,6 +16,7 @@ import {
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
   checkDesktopSetup,
+  checkDiagramTitle,
   checkDiagramCaptions,
   checkCloudPreview,
   checkFlushDiagram,
@@ -449,7 +450,7 @@ test('centers the phone title above the diagram and offers device passphrase dir
     enLocale.first_run.open_your_vault,
   )
   await expect(diagram).toBeVisible()
-  await expect(title).toHaveCSS('width', '1px')
+  await checkDiagramTitle(diagram)
   const saved = routes.getByTestId('device-protection-use-existing-choice')
   await expect(saved).toHaveAccessibleName(
     enLocale.device_protection.existing_passkey_alternative_action,
@@ -511,12 +512,9 @@ test('centers the phone title above the diagram and offers device passphrase dir
     routes,
     enLocale.first_run.open_your_vault,
   )
-  await expect(title).toHaveCSS('width', '1px')
+  await checkDiagramTitle(diagram)
   await expect(diagram).toBeVisible()
   await expect(cloud).toHaveCount(0)
-  // A nested step has no visible welcome title. The header owns utilities.
-  await expect(header.getByTestId('keyring-more-options')).toBeVisible()
-  await expect(welcome.getByTestId('keyring-more-options')).toHaveCount(0)
   await desktopBack.click()
   await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
   await expect(welcome.getByTestId('keyring-more-options')).toBeVisible()
