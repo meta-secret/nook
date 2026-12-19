@@ -12,8 +12,11 @@ import {
 import { VaultWorkspaceActions } from '$lib/vault/ui'
 import { WorkspaceSection } from '$lib/vault/state/ui.svelte'
 
-function openMore() {
+import { en, ru } from '../../fixtures/locales'
+
+function openMore(locale = en) {
   const vault = VaultStateTestFixture.create()
+  vault.translations = JSON.stringify(locale)
   vault.isInitializing = false
   const shell = new MobileShell()
   const place: MobilePlace = { tab: MobileTab.More, page: MobilePage.Root }
@@ -59,3 +62,19 @@ test('mobile vault management sends creation to the shell sheet', async () => {
   expect(shell.sheet).toBe(MobileSheet.NewVault)
   expect(view.queryByTestId('mobile-manage-vaults')).toBeFalsy()
 })
+
+test.each([en, ru])(
+  'More translates legal links without changing their destinations',
+  (locale) => {
+    const { view } = openMore(locale)
+    for (const [id, label, path] of [
+      ['about', locale.workspace.mobile_about, '/'],
+      ['privacy', locale.workspace.mobile_privacy, '/privacy.html'],
+      ['terms', locale.workspace.mobile_terms, '/terms.html'],
+    ] as const) {
+      const link = view.getByTestId('footer-' + id + '-link')
+      expect(link.textContent?.trim()).toBe(label)
+      expect(link.getAttribute('href')).toBe(path)
+    }
+  },
+)

@@ -116,7 +116,7 @@
       <span class="flex-1">{vault.t(K.SettingsAppLogs)}</span>
       <ExternalLink class="size-4" aria-hidden="true" />
     </a>
-    <SiteFooter menu />
+    <SiteFooter {vault} menu />
     <div class="mt-5 border border-destructive/40 p-1" data-testid="keyring-data-cleanup">
       <BrowserDataCleanup {vault} picker />
     </div>
