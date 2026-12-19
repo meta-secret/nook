@@ -9,6 +9,8 @@ import {
 } from './helpers'
 import type { Browser, Locator } from '@playwright/test'
 import { createLocalE2eGoogleDriveVaultStub } from './drive-stub'
+import { E2E_GOOGLE_ACCOUNT_EMAIL } from './google-identity-stub'
+import { en } from '../tests/fixtures/locales'
 import { DriveInviteStub } from './drive-invite-stub'
 import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
 
@@ -107,7 +109,15 @@ async function handOffInvite(browser: Browser, entry: Entry) {
     const receiver = await second.newPage()
     const shared = createLocalE2eGoogleDriveVaultStub()
     const privateInvites = new DriveInviteStub()
+    let browserErrors = 0
     for (const page of [sender, receiver]) {
+      // Only aggregate counts. Console payloads might contain invitation details.
+      page.on('pageerror', () => {
+        browserErrors += 1
+      })
+      page.on('console', (message) => {
+        if (message.type() === 'error') browserErrors += 1
+      })
       await shared.install(page, {
         accessToken: 'ya29.e2e-private-drive',
         privateInvites,
@@ -125,10 +135,9 @@ async function handOffInvite(browser: Browser, entry: Entry) {
     const display = sender.getByTestId('onboard-passphrase-display')
     const invite = await inviteCode(display)
     expect(privateInvites.published).toBe(1)
-    const next = sender.getByTestId('drive-show-join-steps')
+    await expectAbsent(sender.getByTestId('drive-show-join-steps'))
     const done = sender.getByTestId('add-device-done')
-    await expectAbsent(done)
-    await next.click()
+    await expect.poll(() => done.isEnabled(), wait).toBe(true)
     const steps = sender.getByTestId('drive-join-steps')
     await expect.poll(() => steps.isVisible(), wait).toBe(true)
     await expectFocused(sender.getByTestId('drive-join-steps-title'))
@@ -155,22 +164,54 @@ async function handOffInvite(browser: Browser, entry: Entry) {
     await expectAbsent(sender.getByTestId('drive-copy-join-address'))
     await expectAbsent(sender.getByTestId('drive-join-address'))
     await expectAbsent(sender.getByTestId('onboarding-link-url'))
-    await sender.getByTestId('drive-join-back').click()
-    await expectFocused(next)
-    expect(await invite.shownAgain()).toBe(true)
-    await next.click()
-    await expect.poll(() => steps.isVisible(), wait).toBe(true)
-    expect(privateInvites.published).toBe(1)
-    await done.click()
-    await expectSecrets(sender)
-    await expectAbsent(display)
+    await expectAbsent(sender.getByTestId('drive-join-qr'))
     expect(
-      await sender.evaluate(
-        () => window.__nookVault?.issuedEnrollment === false,
-      ),
+      (await steps.innerText()).includes(en.add_device.drive_choose_join),
     ).toBe(true)
-    expect(privateInvites.trashed).toBe(0)
+    expect(
+      (
+        await sender.getByTestId('onboard-passphrase-guidance').innerText()
+      ).includes(E2E_GOOGLE_ACCOUNT_EMAIL),
+    ).toBe(true)
+    const privateQr = sender.getByTestId('enrollment-qr')
+    const showLink = sender.getByTestId('issued-other-ways')
+    const replace = sender.getByTestId('onboard-clear-code-btn')
+    await expectAbsent(privateQr)
+    expect(await showLink.isVisible()).toBe(false)
+    expect(await replace.isVisible()).toBe(false)
+    const more = sender.getByTestId('drive-invite-more')
+    await more.click()
+    expect(await replace.isVisible()).toBe(true)
+    await expectAbsent(privateQr)
+    await showLink.click()
+    await expect.poll(() => privateQr.isVisible(), wait).toBe(true)
+    await expect
+      .poll(() => sender.getByTestId('copy-onboard-link-btn').isVisible())
+      .toBe(true)
+    await showLink.click()
+    await expectAbsent(privateQr)
+    await more.click()
+    expect(await invite.shownAgain()).toBe(true)
+    await sender.getByTestId('setup-back-to-cloud').click()
+    const drive = sender.getByTestId('provider-option-oauth-file')
+    await expectFocused(drive)
+    await drive.click()
+    await expect.poll(invite.shownAgain, wait).toBe(true)
+    expect(privateInvites.published).toBe(1)
     const original = await openStoreId(sender)
+    const exitInvite = async () => {
+      await done.click()
+      await expectSecrets(sender)
+      await expectAbsent(display)
+      expect(
+        await sender.evaluate(
+          () => window.__nookVault?.issuedEnrollment === false,
+        ),
+      ).toBe(true)
+    }
+    // The owner can leave immediately or keep the code visible while joining.
+    if (entry === Entry.Type) await exitInvite()
+    expect(privateInvites.trashed).toBe(0)
 
     const lists = privateInvites.listings
     await receiver.goto(new URL('/join', sender.url()).href)
@@ -213,6 +254,11 @@ async function handOffInvite(browser: Browser, entry: Entry) {
     expect(await authorizationCount(receiver)).toBe(1)
     await save.click()
     await expect.poll(() => enter.isEnabled(), wait).toBe(true)
+    expect(
+      (await listLocalVaultEntries(receiver)).some(
+        (row) => row.store_id === original,
+      ),
+    ).toBe(true)
     await enter.click()
     await expectSecrets(receiver)
     expect((await openStoreId(receiver)) === original).toBe(true)
@@ -223,6 +269,13 @@ async function handOffInvite(browser: Browser, entry: Entry) {
         privateInvites.trashed,
       ])
       .toEqual([2, 2, 1])
+    if (entry === Entry.Paste) {
+      await sender.bringToFront()
+      expect(await invite.shownAgain()).toBe(true)
+      await exitInvite()
+      expect(privateInvites.trashed).toBe(1)
+    }
+    expect(browserErrors).toBe(0)
   } finally {
     await Promise.all([first.close(), second.close()])
   }
