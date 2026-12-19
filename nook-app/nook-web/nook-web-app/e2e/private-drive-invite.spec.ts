@@ -21,7 +21,8 @@ test.beforeEach(() => {
   process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'
 })
 test.afterEach(() => {
-  if (originalPrompt === undefined) delete process.env.PLAYWRIGHT_NO_COPY_PROMPT
+  if (typeof originalPrompt !== 'string')
+    delete process.env.PLAYWRIGHT_NO_COPY_PROMPT
   else process.env.PLAYWRIGHT_NO_COPY_PROMPT = originalPrompt
 })
 
