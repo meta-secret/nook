@@ -7,10 +7,10 @@
   import { CopiedInviteField } from './invite-row-state'
   import type { VaultState } from '$lib/vault.svelte'
 
-  let { vault, account, words, done, copied, copyAddress }: {
+  let { vault, account, inviteCode, done, copied, copyAddress }: {
     vault: VaultState
     account: string
-    words: Snippet
+    inviteCode: Snippet
     done: Snippet
     copied: CopiedInviteField
     copyAddress: (address: string) => Promise<void>
@@ -68,6 +68,6 @@
     </li>
     <li>{vault.t(I18N_KEYS.AddDeviceDrivePasskey)}</li>
   </ol>
-  {@render words()}
+  {@render inviteCode()}
   {@render done()}
 </section>

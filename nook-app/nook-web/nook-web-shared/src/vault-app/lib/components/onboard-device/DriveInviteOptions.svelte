@@ -1,7 +1,5 @@
 <script lang="ts">
   import {
-    ChevronDown,
-    Info,
     LockKeyhole,
     Plus,
     QrCode,
@@ -35,7 +33,6 @@
   } = $props()
 
   const panelId = $props.id()
-  const replacement = $derived(vault.t(I18N_KEYS.AddDeviceDriveReplacement))
   let selectedId = $state('')
   const selected = $derived(
     driveMounts.length === 1
@@ -96,9 +93,7 @@
       type="button"
       class="device-setup-primary min-h-11"
       data-testid="drive-add-my-device"
-      aria-describedby={account
-        ? `${panelId}-selected ${panelId}-replacement`
-        : `${panelId}-replacement`}
+      {...account ? { 'aria-describedby': panelId + '-selected' } : {}}
       disabled={disabled || !account}
       onclick={() => selected && account && issueDrive(selected.id)}
     >
@@ -144,21 +139,4 @@
       {vault.t(I18N_KEYS.AddDeviceOtherWays)}
     </Button>
   </div>
-  <details class="group text-xs text-muted-foreground">
-    <summary
-      class="flex min-h-11 cursor-pointer list-none items-center gap-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
-    >
-      <Info size={15} class="shrink-0" aria-hidden="true" />
-      {vault.t(I18N_KEYS.AddDeviceDriveLimit)}
-      <ChevronDown
-        size={15}
-        class="shrink-0 group-open:rotate-180"
-        aria-hidden="true"
-      />
-    </summary>
-    <div aria-hidden="true" class="pl-6 leading-relaxed">{replacement}</div>
-  </details>
-  <!-- Chromium excludes descendants of collapsed details from the button's
-       description. Keep one accessible copy in the same reading order. -->
-  <span id="{panelId}-replacement" class="sr-only">{replacement}</span>
 </div>

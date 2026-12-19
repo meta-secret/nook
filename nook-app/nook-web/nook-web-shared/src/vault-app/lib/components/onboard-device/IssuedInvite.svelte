@@ -5,7 +5,7 @@
   import { onMount, tick, type Snippet } from 'svelte'
   import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
-  import { copySelectedPhrase } from './copy-selected-phrase'
+  import GeneratedPassphrase from '$lib/components/GeneratedPassphrase.svelte'
   import DriveJoinSteps from './DriveJoinSteps.svelte'
   import DriveInviteIdentity from './DriveInviteIdentity.svelte'
   import InviteRow from './InviteRow.svelte'
@@ -71,7 +71,7 @@
   let copied = $state(CopiedInviteField.None)
   let copyRevision = 0
   const field = new FormControlFocus<HTMLInputElement>()
-  let phrase = $state<HTMLElement>()
+  const phrase = new FormControlFocus<HTMLElement>()
 
   let handoff = $state<HTMLDivElement>()
 
@@ -139,7 +139,7 @@
   }
 
   async function copyAddress(address: string): Promise<void> {
-    const display = phrase
+    const display = phrase.ref
     if (!display?.isConnected) return
     const revision = ++copyRevision
     copied = CopiedInviteField.None
@@ -153,7 +153,7 @@
   }
 
   async function copyPhrase() {
-    const display = phrase
+    const display = phrase.ref
     if (!display?.isConnected) return
     const revision = ++copyRevision
     copied = CopiedInviteField.None
@@ -198,36 +198,23 @@
 
 {#snippet issuedPhrase()}
   <div class="phrase-field">
-    <div class="min-w-0">
-      <span
-        bind:this={phrase}
-        class="nk-passphrase min-w-0 whitespace-pre-wrap"
-        data-testid="onboard-passphrase-display">{issued.passphrase}</span
-      >
-    </div>
-    {@render copyControl()}
+    <GeneratedPassphrase
+      words={issued.passphrase}
+      label={vault.t(issued.driveAccount ? I18N_KEYS.AddDeviceDriveWords : I18N_KEYS.AddDevicePassphraseLabel)}
+      testId="onboard-passphrase-display"
+      attachCode={phrase.attach}
+    >
+      {@render copyControl()}
+    </GeneratedPassphrase>
   </div>
 {/snippet}
 
-{#snippet driveWords()}
+{#snippet driveCode()}
   <div class="drive-phrase">
-    <div class="flex min-w-0 items-center justify-between gap-2">
-      <h4 class="min-w-0 text-base font-semibold text-pretty">
-        {vault.t(I18N_KEYS.AddDeviceDriveWords)}
-      </h4>
-      {@render copyControl()}
-    </div>
-    <ol
-      bind:this={phrase}
-      class="nk-words drive-words"
-      oncopy={copySelectedPhrase(issued.passphrase)}
-      aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
-      data-testid="onboard-passphrase-display"
-    >
-      {#each issued.passphrase.split('-') as word, index (index)}
-        <li><b>{word}</b></li>
-      {/each}
-    </ol>
+    <h4 class="text-base font-semibold text-pretty">
+      {vault.t(I18N_KEYS.AddDeviceDriveWords)}
+    </h4>
+    {@render issuedPhrase()}
     {#if joinSteps}
       <p class="text-sm leading-relaxed font-normal text-pretty">
         {vault.t(I18N_KEYS.AddDeviceDriveAccept)}
@@ -245,7 +232,7 @@
   <DriveJoinSteps
     {vault}
     account={issued.driveAccount}
-    words={driveWords}
+    inviteCode={driveCode}
     {done}
     {copied}
     {copyAddress}
@@ -391,7 +378,7 @@
       >
         <DriveInviteIdentity email={issued.driveAccount} />
       </div>
-      {@render driveWords()}
+      {@render driveCode()}
     {:else}
       <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
         {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
@@ -440,65 +427,14 @@
     color: var(--setup-quiet, var(--muted-foreground));
   }
   .phrase-field {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.375rem 0.75rem;
-    padding: 0.375rem 0.375rem 0.375rem 1rem;
-    border-left: 2px solid var(--primary);
-    background: var(--card);
-  }
-  .phrase-field :global(.nk-passphrase) {
-    font-size: 1rem;
-    letter-spacing: 0.01em;
+    min-width: 0;
   }
   .drive-phrase {
-    container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--border);
-  }
-  .drive-words {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    font-size: 0.9375rem;
-    counter-reset: word;
-  }
-  .drive-words li {
-    flex: 1 0 auto;
-    flex-direction: column;
-    gap: 0.25rem;
-    max-width: 100%;
-    padding: 0.5rem 0.625rem 0.625rem;
-    border-bottom: 2px solid var(--primary);
-    background: var(--accent);
-    color: var(--accent-foreground);
-    counter-increment: word;
-    overflow-wrap: anywhere;
-  }
-  .drive-words li::before {
-    content: counter(word, decimal-leading-zero) / '';
-    color: var(--muted-foreground);
-    font-size: 0.6875rem;
-    user-select: none;
-  }
-  .drive-words b {
-    font-weight: 600;
-  }
-  @container (width < 28rem) {
-    .drive-words li {
-      flex-basis: 100%;
-      flex-direction: row;
-      align-items: baseline;
-      gap: 0.875rem;
-      border: none;
-      border-inline-start: 2px solid var(--primary);
-      padding: 0.375rem 0.75rem;
-    }
   }
   .drive-actions {
     display: grid;
@@ -513,9 +449,10 @@
     grid-column: 1 / -1;
     width: 100%;
   }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy) {
+  .phrase-field :global(.phrase-copy) {
     display: inline-flex;
     flex-shrink: 0;
+    justify-content: center;
     align-items: center;
     gap: 0.4rem;
     min-height: 2.75rem;
@@ -528,11 +465,11 @@
       border-color 120ms,
       color 120ms;
   }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:hover) {
+  .phrase-field :global(.phrase-copy:hover) {
     border-color: var(--muted-foreground);
     color: var(--foreground);
   }
-  :is(.phrase-field, .drive-phrase) :global(.phrase-copy:focus-visible) {
+  .phrase-field :global(.phrase-copy:focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
