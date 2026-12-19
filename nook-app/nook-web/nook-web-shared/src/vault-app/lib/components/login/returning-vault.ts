@@ -7,7 +7,6 @@ import {
 } from "$lib/app/workspace-route";
 import { MobileViewport } from "$lib/components/mobile-shell/mobile-shell.svelte";
 import {
-  UnlockPageKind,
   type UnlockDestination,
   type UnlockPage,
 } from "$lib/components/keyrings/card-unlock";
@@ -34,42 +33,25 @@ export class ReturningVault {
 
   constructor(private readonly vault: VaultState) {}
 
-  /** Recovery, remote grants and pending joins keep their existing card actions. */
-  private get localOnly(): boolean {
+  /** Only the active join or an explicit cloud target owns the page.
+   * Other keyrings and grants remain reachable through Manage all. */
+  private get localTarget(): boolean {
     const vault = this.vault;
+    if (
+      vault.vaultPanelStoreId &&
+      !vault.localVaults.some((row) => row.storeId === vault.vaultPanelStoreId)
+    )
+      return false;
     const directory = vault.keyringDirectory;
     if (directory.kind !== KeyringDirectoryLoadKind.Ready) return true;
-    const held = new Set(vault.localVaults.map((entry) => entry.storeId));
-    if (vault.vaultPanelStoreId && !held.has(vault.vaultPanelStoreId))
-      return false;
-    for (const entry of directory.view.keyrings) {
-      if (
-        entry.pendingJoin ||
-        entry.setupState === NookKeyringSetupState.Provisional ||
-        entry.localAccess === NookKeyringLocalAccessKind.OtherInstallation ||
-        entry.vaults.some((row) => !held.has(row.storeId))
-      )
-        return false;
-    }
-    const snapshot = vault.keyringControl.snapshot;
-    return (
-      !vault.deviceProtectionReady ||
-      snapshot === false ||
-      snapshot.vaults.every((row) => held.has(row.storeId))
+    const active = directory.view.keyrings.find(
+      (entry) =>
+        entry.localAccess === NookKeyringLocalAccessKind.CurrentBrowser,
     );
-  }
-
-  destination(storeId: string): ReturningVaultDestination {
-    const current = new WorkspacePath(window.location.pathname).route;
-    const route =
-      current.kind === WorkspaceRouteLookupKind.Workspace
-        ? this.vault.unlockReturn.routeFrom(current.route)
-        : WorkspaceRoute.Vault;
-    const destination: UnlockDestination = {
-      storeId,
-      page: { kind: UnlockPageKind.Route, route },
-    };
-    return new ReturningVaultDestination(destination);
+    return (
+      !active?.pendingJoin &&
+      active?.setupState !== NookKeyringSetupState.Provisional
+    );
   }
 
   get home(): boolean {
@@ -85,7 +67,7 @@ export class ReturningVault {
       return false;
     const current = new WorkspacePath(window.location.pathname).route;
     return (
-      this.localOnly &&
+      this.localTarget &&
       current.kind === WorkspaceRouteLookupKind.Workspace &&
       (current.route === WorkspaceRoute.Vault ||
         current.route === WorkspaceRoute.Keyrings)
