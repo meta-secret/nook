@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import {
   DeviceProtectionStatus,
   NookVaultManager,
-  NookWordPinSetup,
+  NookDevicePassphraseSetup,
 } from '$app-wasm'
 import {
   DeviceProtectionActions,
@@ -75,8 +75,8 @@ test.each([enLocale, ruLocale])(
       'passwordless-login-hint',
     )
     const pin = form.getByRole('button', {
-      name: locale.device_protection.word_pin_choice,
-      description: locale.first_run.word_pin_tile_hint,
+      name: locale.device_protection.device_passphrase_choice,
+      description: locale.first_run.device_passphrase_tile_hint,
     })
     expect(pin.hasAttribute('aria-haspopup')).toBe(false)
     const open = form.getByRole('button', {
@@ -296,14 +296,16 @@ test('a registration completed in another session cannot start setup', async () 
   expect(onCreate).not.toHaveBeenCalled()
 })
 
-test('word PIN starts directly and saved passkeys live with returning routes', async () => {
+test('device passphrase starts directly and saved passkeys live with returning routes', async () => {
   const create = vi.spyOn(
     DeviceProtectionActions.prototype,
     'setupDeviceProtection',
   )
   const { view } = welcome(enLocale)
   const bar = within(view.getByTestId('welcome-action-bar'))
-  expect(bar.getByTestId('device-protection-word-pin-choice')).toBeTruthy()
+  expect(
+    bar.getByTestId('device-protection-device-passphrase-choice'),
+  ).toBeTruthy()
   expect(
     view.queryByTestId('device-protection-use-existing-choice'),
   ).toBeFalsy()
@@ -315,7 +317,9 @@ test('word PIN starts directly and saved passkeys live with returning routes', a
   expect(
     within(panel).getByTestId('device-protection-use-existing-choice'),
   ).toBeTruthy()
-  expect(view.queryByTestId('device-protection-word-pin-choice')).toBeFalsy()
+  expect(
+    view.queryByTestId('device-protection-device-passphrase-choice'),
+  ).toBeFalsy()
   expect(view.queryByTestId('device-protection-settings-toggle')).toBeFalsy()
   expect(view.queryByTestId('device-protection-label-input')).toBeFalsy()
   expect(view.queryByTestId('mode-group-device')).toBeFalsy()
@@ -367,8 +371,8 @@ test.each([enLocale, ruLocale])(
     expect(view.getByRole('button', savedChoice)).toBeTruthy()
     expect(
       view.getByRole('button', {
-        name: locale.device_protection.word_pin_choice,
-        description: locale.first_run.word_pin_tile_hint,
+        name: locale.device_protection.device_passphrase_choice,
+        description: locale.first_run.device_passphrase_tile_hint,
       }),
     ).toBeTruthy()
     await fireEvent.click(options)
@@ -448,16 +452,18 @@ test('leaving the revealed words releases each setup once and refocuses its laun
   const { vault, view, onCreate } = welcome(enLocale)
   vault.openManager(new NookVaultManager())
   VaultStateTestFixture.runStorageImmediately(vault)
-  const free = vi.spyOn(NookWordPinSetup.prototype, 'free')
+  const free = vi.spyOn(NookDevicePassphraseSetup.prototype, 'free')
   for (const count of [1, 2]) {
-    await fireEvent.click(view.getByTestId('device-protection-word-pin-choice'))
-    await view.findByTestId('device-protection-word-pin-words')
-    const back = view.getByTestId('device-protection-word-pin-cancel')
+    await fireEvent.click(
+      view.getByTestId('device-protection-device-passphrase-choice'),
+    )
+    await view.findByTestId('device-protection-device-passphrase-words')
+    const back = view.getByTestId('device-protection-device-passphrase-cancel')
     back.focus()
     await fireEvent.click(back)
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        view.getByTestId('device-protection-word-pin-choice'),
+        view.getByTestId('device-protection-device-passphrase-choice'),
       ),
     )
     expect(free).toHaveBeenCalledTimes(count)
@@ -467,23 +473,25 @@ test('leaving the revealed words releases each setup once and refocuses its laun
 
 test('cancelling pending word generation restores focus to its choice', async () => {
   const generate = vi
-    .spyOn(DeviceProtectionActions.prototype, 'beginWordPin')
+    .spyOn(DeviceProtectionActions.prototype, 'beginDevicePassphrase')
     .mockImplementation(() => new Promise<never>(() => {}))
   const { view, onCreate } = await incompleteRegistration(enLocale)
   expect(generate).not.toHaveBeenCalled()
   await fireEvent.click(
-    await view.findByTestId('device-protection-word-pin-choice'),
+    await view.findByTestId('device-protection-device-passphrase-choice'),
   )
   expect(generate).toHaveBeenCalledOnce()
   await waitFor(() =>
     expect(view.queryByTestId('welcome-returning')).toBeFalsy(),
   )
-  const back = await view.findByTestId('device-protection-word-pin-cancel')
+  const back = await view.findByTestId(
+    'device-protection-device-passphrase-cancel',
+  )
   expect(view.getByRole('button', { name: enLocale.common.back })).toBe(back)
   await fireEvent.click(back)
   await waitFor(() =>
     expect(document.activeElement).toBe(
-      view.getByTestId('device-protection-word-pin-choice'),
+      view.getByTestId('device-protection-device-passphrase-choice'),
     ),
   )
   expect(view.queryByTestId('passkey-incomplete')).toBeFalsy()

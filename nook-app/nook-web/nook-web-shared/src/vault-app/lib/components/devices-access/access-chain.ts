@@ -166,8 +166,8 @@ export class AccessChainPresentation {
 
   protectionLabel({ protection }: DeviceProtectionLabelRequest): string {
     const vault = this.vault;
-    if (protection === DeviceAccessProtectionKind.WordPin)
-      return vault.t(I18N_KEYS.DeviceProtectionWordPinTitle);
+    if (protection === DeviceAccessProtectionKind.DevicePassphrase)
+      return vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseTitle);
     if (protection === DeviceAccessProtectionKind.PasskeyStandard) {
       return vault.t(I18N_KEYS.DevicesAccessPasskeyStandard);
     }
@@ -258,8 +258,8 @@ export class AccessChainPresentation {
     if (stage === AccessChainStage.Vaults) {
       return vault.t(I18N_KEYS.DevicesAccessVaultRelationshipsDesc);
     }
-    if (protection === DeviceAccessProtectionKind.WordPin)
-      return vault.t(I18N_KEYS.DeviceProtectionWordPinDescription);
+    if (protection === DeviceAccessProtectionKind.DevicePassphrase)
+      return vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseDescription);
     return protection === DeviceAccessProtectionKind.CompanionSession
       ? vault.t(I18N_KEYS.DevicesAccessThisBrowserCompanionDesc)
       : vault.t(I18N_KEYS.DevicesAccessPasskeyPanelDesc);
@@ -299,8 +299,8 @@ export class AccessChainPresentation {
     if (protection === DeviceAccessProtectionKind.CompanionSession) {
       return vault.t(I18N_KEYS.DevicesAccessSessionNodeTitle);
     }
-    if (protection === DeviceAccessProtectionKind.WordPin)
-      return vault.t(I18N_KEYS.DeviceProtectionWordPinTitle);
+    if (protection === DeviceAccessProtectionKind.DevicePassphrase)
+      return vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseTitle);
     if (
       !(
         device_access_credential_kind(protection) ===

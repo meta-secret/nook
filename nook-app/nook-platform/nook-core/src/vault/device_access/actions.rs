@@ -113,7 +113,7 @@ impl DeviceAccessProtectionKind {
     #[must_use]
     pub fn classify(record: &WrappedDeviceIdentity) -> Self {
         match record {
-            WrappedDeviceIdentity::WordPin(_) => Self::WordPin,
+            WrappedDeviceIdentity::WordPin(_) => Self::DevicePassphrase,
             WrappedDeviceIdentity::PasskeyDerived(_) => Self::PasskeyStandard,
             WrappedDeviceIdentity::PasskeyWrappedLocal(_) => Self::PasskeyAntiHacker,
         }

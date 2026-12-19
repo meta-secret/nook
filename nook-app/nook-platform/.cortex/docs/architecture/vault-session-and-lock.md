@@ -138,7 +138,7 @@ It never deletes:
 - **Post-lock action:** Keep the app in **`LoginGate`** without opening a passkey
   prompt.
   - When the user chooses **This device's keys**, use the stored method. Start passkey
-    authorization directly from that click for a passkey record. For a word PIN
+    authorization directly from that click for a passkey record. For a device passphrase
     record, ask for the five words and clear input when the attempt ends.
   - On success, restore identity in WASM memory and continue the same unlock
     action automatically.
@@ -148,7 +148,7 @@ It never deletes:
 - **Gate meaning:** Present **Device setup — Step 1 of 2**, not vault login.
   - Explain that it prepares or unlocks the browser's protected device identity.
   - Explain that vault selection, vault creation, or keyring recovery follows.
-  - Default to passkey PRF. Allow word PIN enrollment only for a new wrapped
+  - Default to passkey PRF. Allow device passphrase enrollment only for a new wrapped
     key. Never change methods after failed authorization.
   - Vault creation reuses that persisted choice and does not render another
     selector.

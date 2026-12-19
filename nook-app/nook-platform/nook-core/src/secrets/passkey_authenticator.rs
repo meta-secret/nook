@@ -130,11 +130,11 @@ pub enum PasskeyUserVerification {
 }
 
 impl PasskeyUserVerification {
-    /// A local word PIN unlocks the vault without verifying the website ceremony.
+    /// A local device passphrase unlocks the vault without verifying the website ceremony.
     ///
     /// # Errors
     /// Refuses ceremonies that cannot proceed without user verification.
-    pub const fn for_word_pin(self) -> Result<Self, crate::PasskeyRefusal> {
+    pub const fn for_device_passphrase(self) -> Result<Self, crate::PasskeyRefusal> {
         match self {
             Self::Required => Err(crate::PasskeyRefusal::CeremonyNotAllowed),
             Self::Preferred | Self::Discouraged => Ok(Self::Discouraged),

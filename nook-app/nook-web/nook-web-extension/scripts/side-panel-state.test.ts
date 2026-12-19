@@ -99,17 +99,17 @@ describe('side panel views', () => {
     }
   })
 
-  test('relocking a word PIN key only offers its own ceremony', () => {
+  test('relocking a device passphrase key only offers its own ceremony', () => {
     const request: Parameters<typeof SidePanelViews.locked>[0] = {
-      status: DeviceProtectionStatus.WordPin,
+      status: DeviceProtectionStatus.DevicePassphrase,
       reason: SidePanelLockReasonKind.None,
     }
     const view = SidePanelViews.locked(request)
-    expect(view.kind).toBe(SidePanelViewKind.WordPinLocked)
+    expect(view.kind).toBe(SidePanelViewKind.DevicePassphraseLocked)
     expect(SidePanelViews.ceremony(view)).toEqual({
       kind: SidePanelCeremonyKind.Shown,
-      icon: SidePanelGateIcon.WordPinLocked,
-      status: DeviceProtectionStatus.WordPin,
+      icon: SidePanelGateIcon.DevicePassphraseLocked,
+      status: DeviceProtectionStatus.DevicePassphrase,
       reason: SidePanelLockReasonKind.None,
     })
     expect(SidePanelViews.sessionControls(view.kind)).toBe(

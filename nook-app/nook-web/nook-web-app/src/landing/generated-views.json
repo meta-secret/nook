@@ -228,7 +228,7 @@
       {
         "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.epochs\"]",
-        "text": "Removing a device or a recovery passphrase starts new cryptographic epochs for future private event payloads."
+        "text": "Removing a device or a recovery phrase starts new cryptographic epochs for future private event payloads."
       },
       {
         "attribute": "data-i18n-detail",
@@ -243,7 +243,7 @@
       {
         "attribute": "data-i18n-detail",
         "selector": "[data-i18n-detail=\"crypto.scrypt\"]",
-        "text": "A keyring recovery passphrase is generated words; age scrypt seals the keyring recovery key under them, which can add a new device to the keyring."
+        "text": "A keyring recovery phrase is generated words; age scrypt seals the keyring recovery key under them, which can add a new device to the keyring."
       },
       {
         "attribute": "data-i18n-detail",

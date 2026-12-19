@@ -165,7 +165,7 @@ test.describe('vault connect flow', () => {
     await expect(resume.locator('svg.lucide-plus')).toBeVisible()
     await expect(page.getByTestId('device-protection-setup-btn')).toHaveCount(0)
     await expect(
-      page.getByTestId('device-protection-word-pin-choice'),
+      page.getByTestId('device-protection-device-passphrase-choice'),
     ).toHaveCount(0)
     await expect(page.getByTestId('setup-local-review-title')).toHaveCount(0)
     await openReturningVaultRoutes(page)

@@ -19,26 +19,26 @@ const SALT_LEN: usize = 32;
 const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
 
 /// An enrollment challenge can only originate from a fresh random draw.
-pub struct GeneratedWordPin(Zeroizing<String>);
+pub struct GeneratedDevicePassphrase(Zeroizing<String>);
 
 /// The one-time proof that the generated challenge was repeated.
-pub struct ConfirmedWordPin(Zeroizing<String>);
+pub struct ConfirmedDevicePassphrase(Zeroizing<String>);
 
 /// Whether typed words are the generated challenge. Malformed input (a wrong
 /// word count or a word outside the list) cannot be the challenge, so it
 /// `Differs` like any other mistyped entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WordPinEntry {
+pub enum DevicePassphraseEntry {
     Matches,
     Differs,
 }
 
-pub struct WordPinUnlock<'a> {
+pub struct DevicePassphraseUnlock<'a> {
     pub stored_device_id: &'a str,
     pub pin: &'a str,
 }
 
-impl GeneratedWordPin {
+impl GeneratedDevicePassphrase {
     pub fn generate() -> DeviceKeyProtectionResult<Self> {
         let phrase = RecoveryPhrase::generate(RecoveryStrength::High)
             .map_err(|_| DeviceKeyProtectionError::RandomBytes("word generation".into()))?;
@@ -52,7 +52,7 @@ impl GeneratedWordPin {
 
     pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<()> {
         if Self::canonical(text)?.as_str() != text {
-            return Err(DeviceKeyProtectionError::InvalidField("wordPin"));
+            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
         }
         Ok(())
     }
@@ -73,22 +73,22 @@ impl GeneratedWordPin {
     /// Compare typed words with the challenge under the same normalization
     /// unlock uses, without spending the challenge.
     #[must_use]
-    pub fn check(&self, typed: &str) -> WordPinEntry {
+    pub fn check(&self, typed: &str) -> DevicePassphraseEntry {
         match Self::canonical(typed) {
-            Ok(words) if words == self.0 => WordPinEntry::Matches,
-            Ok(_) | Err(_) => WordPinEntry::Differs,
+            Ok(words) if words == self.0 => DevicePassphraseEntry::Matches,
+            Ok(_) | Err(_) => DevicePassphraseEntry::Differs,
         }
     }
 
-    pub fn confirm(self, typed: &str) -> DeviceKeyProtectionResult<ConfirmedWordPin> {
+    pub fn confirm(self, typed: &str) -> DeviceKeyProtectionResult<ConfirmedDevicePassphrase> {
         match self.check(typed) {
-            WordPinEntry::Matches => Ok(ConfirmedWordPin(self.0)),
-            WordPinEntry::Differs => Err(DeviceKeyProtectionError::Decrypt),
+            DevicePassphraseEntry::Matches => Ok(ConfirmedDevicePassphrase(self.0)),
+            DevicePassphraseEntry::Differs => Err(DeviceKeyProtectionError::Decrypt),
         }
     }
 }
 
-/// V3 word-pin has one fixed algorithm suite. No stored cost or algorithm
+/// The V3 device passphrase has one fixed algorithm suite. No stored cost or algorithm
 /// selectors can alter the work performed on a browser storage read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,12 +98,12 @@ pub struct WordPinEnvelope {
     ciphertext: String,
 }
 
-struct WordPinCipher<'a> {
+struct DevicePassphraseCipher<'a> {
     words: &'a str,
     salt: &'a [u8; SALT_LEN],
 }
 
-impl WordPinCipher<'_> {
+impl DevicePassphraseCipher<'_> {
     fn derive(&self) -> DeviceKeyProtectionResult<Aes256Gcm> {
         let params = Params::new(18, 8, 1).map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
         let mut key = Zeroizing::new([0_u8; AES_KEY_LEN]);
@@ -123,7 +123,7 @@ impl WordPinCipher<'_> {
     }
 }
 
-impl ConfirmedWordPin {
+impl ConfirmedDevicePassphrase {
     pub fn protect(self) -> DeviceKeyProtectionResult<(AppKey, WrappedDeviceIdentity)> {
         let app =
             AppKey::generate().map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
@@ -140,7 +140,7 @@ impl ConfirmedWordPin {
         getrandom::fill(&mut salt)
             .and_then(|()| getrandom::fill(&mut nonce))
             .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
-        let cipher = WordPinCipher {
+        let cipher = DevicePassphraseCipher {
             words: &self.0,
             salt: &salt,
         }
@@ -150,7 +150,7 @@ impl ConfirmedWordPin {
                 &Array(nonce),
                 Payload {
                     msg: app_key.secret_string().as_str().as_bytes(),
-                    aad: &WordPinCipher::aad(app_key.app_id().as_str()),
+                    aad: &DevicePassphraseCipher::aad(app_key.app_id().as_str()),
                 },
             )
             .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
@@ -162,15 +162,15 @@ impl ConfirmedWordPin {
     }
 }
 
-struct SealedWordPinIdentity {
+struct SealedDevicePassphraseIdentity {
     salt: [u8; SALT_LEN],
     nonce: [u8; AES_GCM_NONCE_LEN],
     ciphertext: [u8; 77 + 16],
 }
 
 impl WordPinEnvelope {
-    fn decode(&self) -> DeviceKeyProtectionResult<SealedWordPinIdentity> {
-        Ok(SealedWordPinIdentity {
+    fn decode(&self) -> DeviceKeyProtectionResult<SealedDevicePassphraseIdentity> {
+        Ok(SealedDevicePassphraseIdentity {
             salt: ProtectionField {
                 name: "salt",
                 encoded: &self.salt,
@@ -195,16 +195,16 @@ impl WordPinEnvelope {
 }
 
 impl WrappedDeviceIdentityV3 {
-    pub fn unlock_word_pin(
+    pub fn unlock_device_passphrase(
         &self,
-        input: &WordPinUnlock<'_>,
+        input: &DevicePassphraseUnlock<'_>,
     ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
         let Self::WordPin(envelope) = self else {
             return Err(DeviceKeyProtectionError::InvalidField("protection"));
         };
         let sealed = envelope.decode()?;
-        let words = GeneratedWordPin::canonical(input.pin)?;
-        let cipher = WordPinCipher {
+        let words = GeneratedDevicePassphrase::canonical(input.pin)?;
+        let cipher = DevicePassphraseCipher {
             words: &words,
             salt: &sealed.salt,
         }
@@ -215,7 +215,7 @@ impl WrappedDeviceIdentityV3 {
                     &Array(sealed.nonce),
                     Payload {
                         msg: &sealed.ciphertext,
-                        aad: &WordPinCipher::aad(input.stored_device_id),
+                        aad: &DevicePassphraseCipher::aad(input.stored_device_id),
                     },
                 )
                 .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
@@ -244,27 +244,27 @@ mod tests {
 
     #[test]
     fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
-        let challenge = GeneratedWordPin::generate()?;
+        let challenge = GeneratedDevicePassphrase::generate()?;
         assert_eq!(challenge.expose().split_whitespace().count(), 5);
-        GeneratedWordPin::validate_display(challenge.expose())?;
+        GeneratedDevicePassphrase::validate_display(challenge.expose())?;
         assert!(challenge.confirm("123456").is_err());
-        let another = GeneratedWordPin::generate()?;
-        let different = GeneratedWordPin::generate()?;
+        let another = GeneratedDevicePassphrase::generate()?;
+        let different = GeneratedDevicePassphrase::generate()?;
         assert!(another.confirm(different.expose()).is_err());
-        assert!(GeneratedWordPin::validate_display(&"a".repeat(257)).is_err());
+        assert!(GeneratedDevicePassphrase::validate_display(&"a".repeat(257)).is_err());
         Ok(())
     }
 
     #[test]
     fn checking_typed_words_keeps_the_challenge_for_a_later_confirm() -> anyhow::Result<()> {
-        let challenge = GeneratedWordPin::generate()?;
+        let challenge = GeneratedDevicePassphrase::generate()?;
         let shown = Zeroizing::new(challenge.expose().to_owned());
-        assert_eq!(challenge.check(&shown), WordPinEntry::Matches);
+        assert_eq!(challenge.check(&shown), DevicePassphraseEntry::Matches);
         let retyped = Zeroizing::new(format!("  {}  ", shown.to_uppercase().replace(' ', "   ")));
-        assert_eq!(challenge.check(&retyped), WordPinEntry::Matches);
+        assert_eq!(challenge.check(&retyped), DevicePassphraseEntry::Matches);
 
         let mut words: Vec<&str> = shown.split(' ').collect();
-        let other = GeneratedWordPin::generate()?;
+        let other = GeneratedDevicePassphrase::generate()?;
         let replacement = other
             .expose()
             .split(' ')
@@ -274,7 +274,10 @@ mod tests {
             *last = replacement;
         }
         let one_word_off = Zeroizing::new(words.join(" "));
-        assert_eq!(challenge.check(&one_word_off), WordPinEntry::Differs);
+        assert_eq!(
+            challenge.check(&one_word_off),
+            DevicePassphraseEntry::Differs
+        );
 
         let short = Zeroizing::new(shown.split(' ').skip(1).collect::<Vec<_>>().join(" "));
         for malformed in [
@@ -284,7 +287,7 @@ mod tests {
             short.as_str(),
             &"a".repeat(257),
         ] {
-            assert_eq!(challenge.check(malformed), WordPinEntry::Differs);
+            assert_eq!(challenge.check(malformed), DevicePassphraseEntry::Differs);
         }
 
         assert!(challenge.confirm(&retyped).is_ok());
@@ -293,7 +296,7 @@ mod tests {
 
     #[test]
     fn sealed_app_and_signer_require_the_correct_words_and_app() -> anyhow::Result<()> {
-        let challenge = GeneratedWordPin::generate()?;
+        let challenge = GeneratedDevicePassphrase::generate()?;
         let words = Zeroizing::new(challenge.expose().to_owned());
         let (app, wrapped) = challenge.confirm(&words)?.protect()?;
         assert!(wrapped.device_mode().is_none());
@@ -310,18 +313,18 @@ mod tests {
         loaded.validate()?;
         let entry = loaded.entry(&id).require_protected()?;
         let mut wrapped = entry.wrapped_app_key();
-        let input = WordPinUnlock {
+        let input = DevicePassphraseUnlock {
             stored_device_id: entry.app_id().as_str(),
             pin: &words,
         };
-        let opened = wrapped.unlock_word_pin(&input)?;
+        let opened = wrapped.unlock_device_passphrase(&input)?;
         let unlocked = AppKey::from_secret_str(&opened)?;
         let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
         assert!(seed_matches);
-        let wrong = GeneratedWordPin::generate()?;
+        let wrong = GeneratedDevicePassphrase::generate()?;
         assert!(
             wrapped
-                .unlock_word_pin(&WordPinUnlock {
+                .unlock_device_passphrase(&DevicePassphraseUnlock {
                     pin: wrong.expose(),
                     ..input
                 })
@@ -329,17 +332,17 @@ mod tests {
         );
         assert!(
             wrapped
-                .unlock_word_pin(&WordPinUnlock {
+                .unlock_device_passphrase(&DevicePassphraseUnlock {
                     stored_device_id: "different",
                     ..input
                 })
                 .is_err()
         );
         let WrappedDeviceIdentity::WordPin(record) = &mut wrapped else {
-            anyhow::bail!("expected word PIN protection");
+            anyhow::bail!("expected device passphrase protection");
         };
         record.ciphertext = URL_SAFE_NO_PAD.encode([0; 93]);
-        assert!(wrapped.unlock_word_pin(&input).is_err());
+        assert!(wrapped.unlock_device_passphrase(&input).is_err());
         Ok(())
     }
 

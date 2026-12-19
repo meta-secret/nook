@@ -27,6 +27,7 @@ import {
   PasskeyKeeperKind,
   type AuthProvidersSnapshot,
   type KeyringControlSnapshot,
+  KeyringKeyKind,
 } from '$app-wasm'
 import {
   DeviceProtectionActions,
@@ -139,6 +140,7 @@ function switchingWorkspace() {
         localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
         setupState: NookKeyringSetupState.Established,
         pendingJoin: false,
+        keyKind: KeyringKeyKind.NotOnThisBrowser,
         vaults: [],
         members: [],
       },

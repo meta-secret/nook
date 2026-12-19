@@ -1,7 +1,7 @@
 //! Passkey-PRF setup, unlock, and recovery orchestration.
 
 mod association;
-pub(super) mod word_pin;
+pub(super) mod device_passphrase;
 use nook_core::PasskeyAccessProfile;
 
 use super::NookVaultManager;
@@ -207,7 +207,7 @@ impl NookVaultManager {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
         Ok(match identity.wrapped_identity.device_mode() {
-            None => DeviceProtectionDeviceModeState::WordPin,
+            None => DeviceProtectionDeviceModeState::DevicePassphrase,
             Some(PasskeyDeviceProtectionMode::Standard) => {
                 DeviceProtectionDeviceModeState::Standard
             }

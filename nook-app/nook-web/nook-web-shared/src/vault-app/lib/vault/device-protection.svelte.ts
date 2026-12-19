@@ -1,4 +1,4 @@
-import type { NookWordPinSetup } from "$app-wasm";
+import type { NookDevicePassphraseSetup } from "$app-wasm";
 import type { FailureReport, MessageKey, NookVaultManager } from "$app-wasm";
 import type { OAuthFailure } from "$lib/auth/oauth-failure";
 import {
@@ -54,67 +54,75 @@ interface VaultDeviceProtectionSetupRequest {
   readonly initializeSession: boolean;
 }
 
-export enum WordPinOperation {
+export enum DevicePassphraseOperation {
   Enroll = "enroll",
   Unlock = "unlock",
 }
 
-export type WordPinRequest = {
+export type DevicePassphraseRequest = {
   readonly initializeSession: boolean;
   readonly pin: string;
 } & (
   | {
-      readonly operation: WordPinOperation.Enroll;
-      readonly setup: NookWordPinSetup;
+      readonly operation: DevicePassphraseOperation.Enroll;
+      readonly setup: NookDevicePassphraseSetup;
     }
-  | { readonly operation: WordPinOperation.Unlock }
+  | { readonly operation: DevicePassphraseOperation.Unlock }
 );
 
-enum WordPinSubmissionKind {
+enum DevicePassphraseSubmissionKind {
   Pending,
   Unlock,
   Consumed,
 }
 
-type WordPinSubmissionState =
+type DevicePassphraseSubmissionState =
   | {
-      readonly kind: WordPinSubmissionKind.Pending;
-      readonly setup: NookWordPinSetup;
+      readonly kind: DevicePassphraseSubmissionKind.Pending;
+      readonly setup: NookDevicePassphraseSetup;
       readonly pin: string;
     }
-  | { readonly kind: WordPinSubmissionKind.Unlock; readonly pin: string }
-  | { readonly kind: WordPinSubmissionKind.Consumed };
+  | {
+      readonly kind: DevicePassphraseSubmissionKind.Unlock;
+      readonly pin: string;
+    }
+  | { readonly kind: DevicePassphraseSubmissionKind.Consumed };
 
 /** Transfer the handle to WASM once or release it if storage admission fails. */
-class WordPinSubmission {
-  private state: WordPinSubmissionState;
+class DevicePassphraseSubmission {
+  private state: DevicePassphraseSubmissionState;
 
-  constructor(request: WordPinRequest) {
-    this.state = WordPinSubmission.start(request);
+  constructor(request: DevicePassphraseRequest) {
+    this.state = DevicePassphraseSubmission.start(request);
   }
 
-  private static start(request: WordPinRequest): WordPinSubmissionState {
+  private static start(
+    request: DevicePassphraseRequest,
+  ): DevicePassphraseSubmissionState {
     switch (request.operation) {
-      case WordPinOperation.Enroll:
+      case DevicePassphraseOperation.Enroll:
         return {
-          kind: WordPinSubmissionKind.Pending,
+          kind: DevicePassphraseSubmissionKind.Pending,
           setup: request.setup,
           pin: request.pin,
         };
-      case WordPinOperation.Unlock:
-        return { kind: WordPinSubmissionKind.Unlock, pin: request.pin };
+      case DevicePassphraseOperation.Unlock:
+        return {
+          kind: DevicePassphraseSubmissionKind.Unlock,
+          pin: request.pin,
+        };
     }
   }
 
   release(): void {
     const previous = this.state;
-    this.state = { kind: WordPinSubmissionKind.Consumed };
+    this.state = { kind: DevicePassphraseSubmissionKind.Consumed };
     switch (previous.kind) {
-      case WordPinSubmissionKind.Pending:
+      case DevicePassphraseSubmissionKind.Pending:
         previous.setup.free();
         return;
-      case WordPinSubmissionKind.Unlock:
-      case WordPinSubmissionKind.Consumed:
+      case DevicePassphraseSubmissionKind.Unlock:
+      case DevicePassphraseSubmissionKind.Consumed:
         return;
     }
   }
@@ -123,30 +131,32 @@ class WordPinSubmission {
     manager: NookVaultManager,
   ): Promise<DeviceProtectionActionOutcome> {
     const previous = this.state;
-    this.state = { kind: WordPinSubmissionKind.Consumed };
+    this.state = { kind: DevicePassphraseSubmissionKind.Consumed };
     switch (previous.kind) {
-      case WordPinSubmissionKind.Pending:
+      case DevicePassphraseSubmissionKind.Pending:
         // wasm-bindgen consumes the setup even if confirmation fails.
-        await manager.setup_device_protection_with_word_pin(
+        await manager.setup_device_protection_with_device_passphrase(
           previous.setup,
           previous.pin,
         );
         return DeviceProtectionActionOutcome.Ready;
-      case WordPinSubmissionKind.Unlock:
-        await manager.unlock_device_protection_with_word_pin(previous.pin);
+      case DevicePassphraseSubmissionKind.Unlock:
+        await manager.unlock_device_protection_with_device_passphrase(
+          previous.pin,
+        );
         return DeviceProtectionActionOutcome.Ready;
-      case WordPinSubmissionKind.Consumed:
+      case DevicePassphraseSubmissionKind.Consumed:
         return DeviceProtectionActionOutcome.Incomplete;
     }
   }
 }
 
-function wordPinFailure(operation: WordPinOperation) {
+function devicePassphraseFailure(operation: DevicePassphraseOperation) {
   switch (operation) {
-    case WordPinOperation.Enroll:
-      return I18N_KEYS.DeviceProtectionWordPinSetupFailed;
-    case WordPinOperation.Unlock:
-      return I18N_KEYS.DeviceProtectionWordPinUnlockFailed;
+    case DevicePassphraseOperation.Enroll:
+      return I18N_KEYS.DeviceProtectionDevicePassphraseSetupFailed;
+    case DevicePassphraseOperation.Unlock:
+      return I18N_KEYS.DeviceProtectionDevicePassphraseUnlockFailed;
   }
 }
 
@@ -156,7 +166,7 @@ interface DeviceProtectionUnlockRequest {
 
 interface InitializationRequest extends DeviceProtectionUnlockRequest {
   readonly method?:
-    DeviceProtectionStatus.WordPin | DeviceProtectionStatus.Passkey;
+    DeviceProtectionStatus.DevicePassphrase | DeviceProtectionStatus.Passkey;
 }
 
 type DeviceProtectionRecoveryManager = Pick<
@@ -539,26 +549,26 @@ export class DeviceProtectionActions {
     return DeviceProtectionActionOutcome.Incomplete;
   }
 
-  async beginWordPin(): Promise<
-    Result<NookWordPinSetup, StorageOperationFailure>
+  async beginDevicePassphrase(): Promise<
+    Result<NookDevicePassphraseSetup, StorageOperationFailure>
   > {
     const state = this.state;
-    return state.enqueueStorage<NookWordPinSetup>(async () => {
+    return state.enqueueStorage<NookDevicePassphraseSetup>(async () => {
       const manager = state.admitManager();
       if (manager.isErr()) return storageErr(manager.error);
       try {
-        return storageOk(await manager.value.begin_word_pin_setup());
+        return storageOk(await manager.value.begin_device_passphrase_setup());
       } catch (failure) {
         return storageErr(new NativeVaultStorageFailure(failure));
       }
     });
   }
 
-  async authorizeWordPin(
-    request: WordPinRequest,
+  async authorizeDevicePassphrase(
+    request: DevicePassphraseRequest,
   ): Promise<DeviceProtectionActionOutcome> {
     const state = this.state;
-    const submission = new WordPinSubmission(request);
+    const submission = new DevicePassphraseSubmission(request);
     if (!state.hasManager || state.isVerifying) {
       submission.release();
       return DeviceProtectionActionOutcome.Incomplete;
@@ -593,7 +603,7 @@ export class DeviceProtectionActions {
       ) {
         const initialization: InitializationRequest = {
           initializeSession: request.initializeSession,
-          method: DeviceProtectionStatus.WordPin,
+          method: DeviceProtectionStatus.DevicePassphrase,
         };
         const initialized =
           await this.finishAuthorizedInitialization(initialization);
@@ -615,7 +625,7 @@ export class DeviceProtectionActions {
         return DeviceProtectionActionOutcome.Incomplete;
       }
     }
-    state.errorMsg = state.t(wordPinFailure(request.operation));
+    state.errorMsg = state.t(devicePassphraseFailure(request.operation));
     return DeviceProtectionActionOutcome.Incomplete;
   }
 
@@ -709,7 +719,7 @@ export class DeviceProtectionRecoveryActions {
     const state = this.state;
     state.deviceProtectionStatus = status;
     state.deviceProtectionLockedStatus =
-      status === DeviceProtectionStatus.WordPin
+      status === DeviceProtectionStatus.DevicePassphrase
         ? status
         : DeviceProtectionStatus.Passkey;
   }

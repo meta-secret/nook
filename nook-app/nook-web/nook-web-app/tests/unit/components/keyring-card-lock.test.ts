@@ -4,6 +4,7 @@ import {
   NookBrowserExtensionInstallation,
   NookBrowserExtensionMembership,
   NookKeyringSetupState,
+  KeyringKeyKind,
 } from '$app-wasm'
 import { describe, expect, test, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/svelte'
@@ -11,7 +12,6 @@ import { tick, type ComponentProps } from 'svelte'
 import KeyringCard from '$lib/components/keyrings/KeyringCard.svelte'
 import {
   KeyringCardStatus,
-  KeyringKeyKind,
   KeyringVaultRowState,
   type KeyringCardView,
 } from '$lib/components/keyrings/keyring-card-model'

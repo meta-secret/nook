@@ -213,10 +213,10 @@ mod tests {
     }
 
     #[test]
-    fn word_pin_assertion_refuses_required_and_omits_uv() -> anyhow::Result<()> {
+    fn device_passphrase_assertion_refuses_required_and_omits_uv() -> anyhow::Result<()> {
         let mut request = PasskeyAssertionRequest::fixture();
         assert_eq!(
-            request.user_verification.for_word_pin(),
+            request.user_verification.for_device_passphrase(),
             Err(crate::PasskeyRefusal::CeremonyNotAllowed)
         );
         let credential = PasskeyRegistrationRequest::fixture()
@@ -228,7 +228,7 @@ mod tests {
             PasskeyUserVerification::Discouraged,
         ] {
             request.user_verification = preference
-                .for_word_pin()
+                .for_device_passphrase()
                 .map_err(|_| anyhow::anyhow!("optional verification refused"))?;
             let assertion = request.prepare(slice::from_ref(&credential))?.sign()?;
             let data = Engine::decode(&URL_SAFE_NO_PAD, assertion.authenticator_data)?;

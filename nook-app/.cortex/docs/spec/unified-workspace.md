@@ -47,6 +47,9 @@ and address items.
   active session. Select the active keyring to leave the preview.
 - The selected card groups its vaults and actions under the name, status,
   and three-word identifier. The badge on the monogram shows the key kind.
+  Rust reports that kind from the key this browser stores: a passkey, a
+  device passphrase or none here. The badge icon, its key summary and the
+  overview's key details all name that kind.
 - Status is projected from the keyring directory: **Unlocked** (the current
   keyring with its device key unlocked, with or without an open vault),
   **Locked** (current keyring), **Not active here** (stored on this
@@ -93,7 +96,7 @@ and address items.
   desktop space. Omit the extra device pictogram beside the heading.
 - Give **Unlock** the [primary setup button style](#visual-language).
   Keep its default, hover and focus states neutral in both themes.
-- Show the fingerprint icon only for passkey unlock. Preserve word PIN
+- Show the fingerprint icon only for passkey unlock. Preserve device passphrase
   entry, discovery, retry, idle and busy states. Opening the screen or
   focusing the button never
   starts authentication. Prevent repeated submissions while busy.
@@ -193,10 +196,10 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - **Already have Nook?** opens **Open your vault**. Offer invitation access where
   supported, then recovery from a cloud or backup folder. Each starts at 04.
 - **More options** opens **Set up a new vault**. Explain that using
-  an existing passkey protects a new vault. Offer word PIN setup below it
+  an existing passkey protects a new vault. Offer device passphrase setup below it
   where supported. Neither action starts a passkey prompt.
 - On phones and desktops, keep the diagram and hide the welcome benefits
-  while either action group or word PIN setup is open.
+  while either action group or device passphrase setup is open.
   Render the group inline, without a dialog, overlay or portal. Let the page
   scroll naturally so the choices stay reachable above the phone safe area.
 - Place the shared [Back button](#setup-after-welcome) above the localized
@@ -206,8 +209,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
 - Move focus into the group. Keep the normal page tab order without trapping
   focus. Show keyboard focus clearly. **Back** restores the primary button
   and action bar. Return focus to the action that opened the group.
-- **Back** from word PIN setup restores **Set up a new vault** with focus
-  on the word PIN card. Choosing the saved passkey restores the welcome
+- **Back** from device passphrase setup restores **Set up a new vault** with focus
+  on the device passphrase card. Choosing the saved passkey restores the welcome
   actions before authentication. On failure, focus **More options**
   and keep the error visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`

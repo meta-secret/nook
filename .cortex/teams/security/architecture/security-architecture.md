@@ -110,12 +110,13 @@ require WebAuthn PRF for passkey setup and unlock, protection changes,
 recovery, import and restore. Stop if the required PRF result is missing.
 
 Allow one explicit alternative when enrolling a new local app key.
-A user can choose and confirm a generated word PIN to wrap that key.
-Only a stored `word-pin` record permits subsequent PIN unlock. Never
-switch an existing passkey, retry a failed ceremony with a PIN, or accept
+A user can choose and confirm a generated device passphrase to wrap that key.
+Only a stored device passphrase record, tagged `word-pin` in its V3 format,
+permits subsequent passphrase unlock. Never switch an existing passkey,
+retry a failed ceremony with a passphrase, or accept
 the retired `pin` format. The words cannot authorize membership or
 reconstruct a lost device key. Anyone with the wrapped key can test
-guesses offline. See the [wrapping profile](../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#word-pin).
+guesses offline. See the [wrapping profile](../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#device-passphrase).
 
 Never use a standalone seed for signing or recovery. Leave unknown
 vault rows untouched and reject them during generation migration.

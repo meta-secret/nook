@@ -3,11 +3,11 @@ import {
   DeviceAccessProtectionKind,
   NookKeyringLocalAccessKind,
   NookKeyringSetupState,
+  KeyringKeyKind,
 } from '$app-wasm'
 import {
   KeyringCardProjection,
   KeyringCardStatus,
-  KeyringKeyKind,
   KeyringVaultRowState,
   type KeyringCardSource,
 } from '../../../../nook-web-shared/src/vault-app/lib/components/keyrings/keyring-card-model'
@@ -50,6 +50,7 @@ const personal: KeyringDirectoryEntry = {
   label: 'Personal',
   setupState: NookKeyringSetupState.Established,
   pendingJoin: false,
+  keyKind: KeyringKeyKind.Passkey,
   localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
   members: [
     member('browser', DeviceAccessProtectionKind.PasskeyStandard),
@@ -67,6 +68,7 @@ const work: KeyringDirectoryEntry = {
   label: 'Work',
   setupState: NookKeyringSetupState.Established,
   pendingJoin: false,
+  keyKind: KeyringKeyKind.Passkey,
   localAccess: NookKeyringLocalAccessKind.ThisBrowser,
   members: [member('laptop', DeviceAccessProtectionKind.PasskeyAntiHacker)],
   vaults: [vaultAccess('store_w', 'Acme')],
@@ -78,6 +80,7 @@ const elsewhere: KeyringDirectoryEntry = {
   label: 'Family',
   setupState: NookKeyringSetupState.Established,
   pendingJoin: false,
+  keyKind: KeyringKeyKind.NotOnThisBrowser,
   localAccess: NookKeyringLocalAccessKind.OtherInstallation,
   members: [],
   vaults: [],
@@ -215,7 +218,7 @@ describe('keyring card projection', () => {
     expect(cards.map((card) => [card.keyKind, card.keyCount])).toEqual([
       [KeyringKeyKind.Passkey, 2],
       [KeyringKeyKind.Passkey, 1],
-      [KeyringKeyKind.None, 0],
+      [KeyringKeyKind.NotOnThisBrowser, 0],
     ])
   })
 
@@ -398,6 +401,7 @@ describe('KeyringCardProjection current keyring vaults', () => {
       label: 'Travel test',
       setupState: NookKeyringSetupState.Established,
       pendingJoin: false,
+      keyKind: KeyringKeyKind.Passkey,
       localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
       members: [
         member('browser', DeviceAccessProtectionKind.PasskeyAntiHacker),

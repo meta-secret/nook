@@ -18,7 +18,7 @@ and vaults. None of these names are interchangeable.
   - **Meaning:** Logical authorization subject. Its members hold grants for the vaults it controls.
 - **Passkey / device key**
   - **Meaning:** A WebAuthn PRF credential protects the local app key.
-- **Word PIN**
+- **Device passphrase**
   - **Meaning:** Five generated words unwrap one local app key. They grant no recovery membership.
 - **App key**
   - **Meaning:** Installation-local asymmetric key for Simple, Sentinel, or the web extension. Use `AppKey` in Rust.
@@ -54,8 +54,8 @@ flowchart TD
         AppKey["Local App Key (app_id)<br/>(Private key in memory)"]
         Person -->|"authenticates with"| Passkey
         Passkey -->|"derives or unwraps"| AppKey
-        Person -->|"enters"| WordPin["Local word PIN"]
-        WordPin -->|"unwraps"| AppKey
+        Person -->|"enters"| DevicePassphrase["Local device passphrase"]
+        DevicePassphrase -->|"unwraps"| AppKey
     end
 
     subgraph KeyringDomain["Keyring Domain"]
@@ -341,7 +341,7 @@ Passwords and other secret items remain vault content.
 
 Unlock path:
 
-1. A passkey derives or unwraps the local app key, or a word PIN unwraps it.
+1. A passkey derives or unwraps the local app key, or a device passphrase unwraps it.
 2. The app key opens the keyring's sealed signing seed and the
    keyring-held DEK envelope for that vault.
 3. The DEK decrypts vault secrets.
@@ -641,7 +641,7 @@ extension's.
 - A vault cannot exist without at least one authorizing keyring.
 - A vault cannot hold a DEK by itself.
 - Keyring owns per-vault DEKs and member envelopes.
-- Passkey or local word PIN protects app key; app key is a member of keyring.
+- Passkey or local device passphrase protects app key; app key is a member of keyring.
 - `app_id` names an installation app key, not a person and not a vault.
 - No provider credential grants keyring membership or vault decryption.
 - Portable keyring, app-key, DEK, and vault policy belongs in Rust.

@@ -55,7 +55,7 @@ stored as vault items keep their own registration flow.
 - On a fresh installation, **Use existing passkey** protects a new local
   key with High security. Explicit recovery of an existing Standard device
   can still derive its original key. Preserve Standard unlock and recovery
-  without migrating stored records. Keep explicit word PIN setup available
+  without migrating stored records. Keep explicit device passphrase setup available
   where supported.
 
 ## Keyring and access model
@@ -64,7 +64,7 @@ stored as vault items keep their own registration flow.
 2. A keyring contains passkey records and app public keys.
    Creating a vault requires a keyring with at least one key.
 3. Default to WebAuthn PRF for the local app key (`app_id`). Apply the
-   [word PIN exception](../../../../.cortex/teams/security/architecture/security-architecture.md#locked-and-unlocked-boundary)
+   [device passphrase exception](../../../../.cortex/teams/security/architecture/security-architecture.md#locked-and-unlocked-boundary)
    only to explicit enrollment and unlock of a local wrapped key.
    The app public key is a member of the keyring.
 4. The keyring generates each vault DEK and wraps it to current app public

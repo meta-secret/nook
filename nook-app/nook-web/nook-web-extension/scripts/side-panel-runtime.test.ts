@@ -494,10 +494,18 @@ class SidePanelSources {
   > = {
     extensionDeviceProtectionStatus: [ExtensionSessionMessageType.Status],
     extensionSessionDevice: [ExtensionSessionMessageType.Status],
-    beginWordPinSetup: [ExtensionSessionMessageType.BeginWordPinSetup],
-    cancelWordPinSetup: [ExtensionSessionMessageType.CancelWordPinSetup],
-    finishWordPinSetup: [ExtensionSessionMessageType.FinishWordPinSetup],
-    unlockWordPin: [ExtensionSessionMessageType.UnlockWordPin],
+    beginDevicePassphraseSetup: [
+      ExtensionSessionMessageType.BeginDevicePassphraseSetup,
+    ],
+    cancelDevicePassphraseSetup: [
+      ExtensionSessionMessageType.CancelDevicePassphraseSetup,
+    ],
+    finishDevicePassphraseSetup: [
+      ExtensionSessionMessageType.FinishDevicePassphraseSetup,
+    ],
+    unlockDevicePassphrase: [
+      ExtensionSessionMessageType.UnlockDevicePassphrase,
+    ],
     recoverExtensionPasskey: [ExtensionSessionMessageType.RecoverPasskey],
     createExtensionPasskey: [
       ExtensionSessionMessageType.BeginPasskeySetup,

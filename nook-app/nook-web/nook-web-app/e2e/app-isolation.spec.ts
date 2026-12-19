@@ -77,7 +77,7 @@ test('exposes only the project capability and rejects the opposite vault type', 
       enLocale.first_run.open_vault,
     )
     await expect(
-      page.getByTestId('device-protection-word-pin-choice'),
+      page.getByTestId('device-protection-device-passphrase-choice'),
     ).toBeVisible()
     await expect(page.getByTestId('sentinel-dashboard-choice')).toHaveCount(0)
     await expect(page.getByTestId('sibling-vault-app-link')).toHaveCount(0)
@@ -293,7 +293,7 @@ async function checkCards(
   expect((await bounds(first)).bottom).toBeLessThan((await bounds(second)).top)
 }
 
-test('centers the phone title above the diagram and offers word PIN directly', async ({
+test('centers the phone title above the diagram and offers device passphrase directly', async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'simple-isolation', 'Simple onboarding')
@@ -308,7 +308,7 @@ test('centers the phone title above the diagram and offers word PIN directly', a
     .getByTestId('setup-actions')
     .getByTestId('welcome-existing-routes')
   const returning = welcome.getByTestId('welcome-returning')
-  const pin = page.getByTestId('device-protection-word-pin-choice')
+  const pin = page.getByTestId('device-protection-device-passphrase-choice')
   const guide = enLocale.first_run.guide
   const device = diagram.locator('.location.source')
   const cloud = diagram.getByRole('switch')
@@ -424,7 +424,7 @@ test('centers the phone title above the diagram and offers word PIN directly', a
 
   await expect(pin).toBeInViewport({ ratio: 1 })
   await expect(pin).toHaveAccessibleDescription(
-    enLocale.first_run.word_pin_tile_hint,
+    enLocale.first_run.device_passphrase_tile_hint,
   )
   await expect(
     page.getByTestId('device-protection-use-existing-choice'),
@@ -562,10 +562,12 @@ test('groups phone onboarding links and settings in one dismissible menu', async
   })
   const menu = header.getByTestId('header-mobile-tools')
   const setup = page.getByTestId('welcome-action-bar').getByRole('button', {
-    name: enLocale.device_protection.word_pin_choice,
+    name: enLocale.device_protection.device_passphrase_choice,
     exact: true,
   })
-  const cancelPin = page.getByTestId('device-protection-word-pin-cancel')
+  const cancelPin = page.getByTestId(
+    'device-protection-device-passphrase-cancel',
+  )
   await expect(trigger).toHaveAttribute('aria-controls', 'header-mobile-tools')
   await expect(page.getByTestId('keyring-more-options')).toBeHidden()
   await trigger.press('Enter')

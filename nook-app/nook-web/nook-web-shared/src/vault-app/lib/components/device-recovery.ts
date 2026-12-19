@@ -31,7 +31,7 @@ export class DeviceRecoveryOffer {
         return unlockFailed
           ? DeviceRecoveryKind.Passkey
           : DeviceRecoveryKind.None;
-      case DeviceProtectionStatus.WordPin:
+      case DeviceProtectionStatus.DevicePassphrase:
       case DeviceProtectionStatus.Loading:
       case DeviceProtectionStatus.Missing:
       case DeviceProtectionStatus.Unlocked:

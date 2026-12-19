@@ -123,10 +123,10 @@
       },
       "recover": {
         "title": "Keyring recovery with saved words",
-        "intro": "Prepare a recovery passphrase while you still have access. The one-time invitation phrase won’t work here.",
-        "step1": "Open Keys, find Recovery passphrases and choose Add a recovery passphrase. Enter a name and generate the words.",
-        "step2": "Write them down in order, type them back and select Save passphrase. Keep the words somewhere safe outside Nook.",
-        "step3": "To regain access, find the keyring in its synced location, choose Recover with passphrase and enter the saved words in order.",
+        "intro": "Prepare a recovery phrase while you still have access. The one-time invitation phrase won’t work here.",
+        "step1": "Open Keys, find Recovery phrases and choose Add a recovery phrase. Enter a name and generate the words.",
+        "step2": "Write them down in order, type them back and select Save recovery phrase. Keep the words somewhere safe outside Nook.",
+        "step3": "To regain access, find the keyring in its synced location, choose Use recovery phrase and enter the saved words in order.",
         "tip": "Recovery words remain usable until removed. You still need access to the encrypted data."
       },
       "privacy": {

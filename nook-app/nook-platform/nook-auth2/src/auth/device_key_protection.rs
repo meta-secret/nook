@@ -3,7 +3,7 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Passkey PRF and generated word PIN protection for browser age PQ device identities.
+//! Passkey PRF and generated device passphrase protection for browser age PQ device identities.
 //!
 //! Browser `navigator.credentials` calls stay in the presentation layer. This
 //! module accepts the 32-byte PRF output and derives a deterministic age

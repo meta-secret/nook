@@ -4,7 +4,7 @@
 opens the extension's side panel, docked at full height beside the page and
 open across tab switches. The panel uses the same device setup as the
 authentication tab. Choose a passkey by default or opt into a generated
-five-word PIN for a new device key. Confirm the words before continuing.
+five-word passphrase for a new device key. Confirm the words before continuing.
 Use the same method after locking. The website and
 extension have separate storage.
 The panel lists the current site's saved items in one section per connected

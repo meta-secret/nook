@@ -17,6 +17,8 @@ pub enum FirstRunKey {
     CreateMyVault,
     DeviceKeysDescription,
     DeviceKeysTitle,
+    DevicePassphraseHint,
+    DevicePassphraseTileHint,
     DiagramIdentity,
     DiagramLabel,
     DiagramOpens,
@@ -170,8 +172,6 @@ pub enum FirstRunKey {
     VaultReady,
     VaultSkip,
     VaultTitle,
-    WordPinHint,
-    WordPinTileHint,
 }
 
 impl FirstRunKey {
@@ -192,6 +192,8 @@ impl FirstRunKey {
             Self::CreateMyVault => "first_run.create_my_vault",
             Self::DeviceKeysDescription => "first_run.device_keys_description",
             Self::DeviceKeysTitle => "first_run.device_keys_title",
+            Self::DevicePassphraseHint => "first_run.device_passphrase_hint",
+            Self::DevicePassphraseTileHint => "first_run.device_passphrase_tile_hint",
             Self::DiagramIdentity => "first_run.diagram_identity",
             Self::DiagramLabel => "first_run.diagram_label",
             Self::DiagramOpens => "first_run.diagram_opens",
@@ -345,8 +347,6 @@ impl FirstRunKey {
             Self::VaultReady => "first_run.vault_ready",
             Self::VaultSkip => "first_run.vault_skip",
             Self::VaultTitle => "first_run.vault_title",
-            Self::WordPinHint => "first_run.word_pin_hint",
-            Self::WordPinTileHint => "first_run.word_pin_tile_hint",
         }
     }
 }

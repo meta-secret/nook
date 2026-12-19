@@ -26,9 +26,14 @@ pub enum WrappedDeviceIdentityV2 {
     PasskeyDerived(PasskeyDerivedDeviceIdentity),
 }
 
+// The V3 format registry archives the `word_pin` module path, the `WordPin`
+// variant, its `word-pin` tag and `WordPinEnvelope`, and the sealing purpose
+// binds stored ciphertexts. Renaming them requires a new
+// `WrappedDeviceIdentity` revision.
 mod word_pin;
 pub use word_pin::{
-    ConfirmedWordPin, GeneratedWordPin, WordPinEntry, WordPinEnvelope, WordPinUnlock,
+    ConfirmedDevicePassphrase, DevicePassphraseEntry, DevicePassphraseUnlock,
+    GeneratedDevicePassphrase, WordPinEnvelope,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

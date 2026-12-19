@@ -24,7 +24,7 @@ impl DeviceAuthentication {
     ) -> Result<nook_core::PasskeyUserVerification, NookError> {
         match self {
             Self::Passkey => Ok(requested),
-            Self::WordPin => requested.for_word_pin(),
+            Self::DevicePassphrase => requested.for_device_passphrase(),
             Self::Unverified => Err(nook_core::PasskeyRefusal::CeremonyNotAllowed),
         }
         .map_err(|reason| NookError::Refusal(nook_core::Refusal::Passkey(reason)))
@@ -83,12 +83,12 @@ mod tests {
             );
         }
         assert!(
-            DeviceAuthentication::WordPin
+            DeviceAuthentication::DevicePassphrase
                 .website_verification(Required)
                 .is_err()
         );
         assert!(matches!(
-            DeviceAuthentication::WordPin.website_verification(Preferred),
+            DeviceAuthentication::DevicePassphrase.website_verification(Preferred),
             Ok(Discouraged)
         ));
     }

@@ -46,9 +46,9 @@ describe('device-protection ceremony stages', () => {
     expect(DeviceProtectionStageMap.from(DeviceProtectionStatus.Missing)).toBe(
       DeviceProtectionStage.Setup,
     )
-    expect(DeviceProtectionStageMap.from(DeviceProtectionStatus.WordPin)).toBe(
-      DeviceProtectionStage.WordPinUnlock,
-    )
+    expect(
+      DeviceProtectionStageMap.from(DeviceProtectionStatus.DevicePassphrase),
+    ).toBe(DeviceProtectionStage.DevicePassphraseUnlock)
     expect(DeviceProtectionStageMap.from(DeviceProtectionStatus.Passkey)).toBe(
       DeviceProtectionStage.PasskeyUnlock,
     )

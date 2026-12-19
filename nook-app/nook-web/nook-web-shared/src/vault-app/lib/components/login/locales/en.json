@@ -363,7 +363,7 @@
     "invitation_hint": "Use a link or code from another device.",
     "path_recover": "Recover from a backup",
     "backup_hint": "Find your vault in the cloud or a backup folder.",
-    "word_pin_hint": "Unlock Nook in this browser with five secret words.",
+    "device_passphrase_hint": "Unlock Nook in this browser with five secret words.",
     "passwordless_login": "Passwordless authentication",
     "passwordless_description": "Use a passkey with your fingerprint, face, or device PIN. No password to remember.",
     "device_keys_title": "Your devices hold the keys",
@@ -512,7 +512,7 @@
       "choose_other_cloud": "Use {cloud}",
       "sync_with_cloud": "Sync with my cloud"
     },
-    "word_pin_tile_hint": "Five words · this browser only",
+    "device_passphrase_tile_hint": "Five words · this browser only",
     "step_meter": "Step {current} of {total}"
   },
   "existing_backup": {

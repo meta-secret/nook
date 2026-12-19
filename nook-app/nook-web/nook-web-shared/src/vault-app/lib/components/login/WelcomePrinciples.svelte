@@ -16,13 +16,13 @@
         <p id="passwordless-login-hint">{vault.t(I18N_KEYS.FirstRunPasswordlessDescription)}</p>
       </div>
     </div>
-  {:else if access === PrincipleAccess.WordPin}
-    <!-- A word PIN is five remembered words, so it is not described as passwordless. -->
-    <div class="principle" data-testid="welcome-word-pin">
+  {:else if access === PrincipleAccess.DevicePassphrase}
+    <!-- A device passphrase is five remembered words, so it is not described as passwordless. -->
+    <div class="principle" data-testid="welcome-device-passphrase">
       <TextCursorInput size={22} aria-hidden="true" />
       <div>
-        <h2>{vault.t(I18N_KEYS.DeviceProtectionWordPinTitle)}</h2>
-        <p>{vault.t(I18N_KEYS.FirstRunWordPinHint)}</p>
+        <h2>{vault.t(I18N_KEYS.DeviceProtectionDevicePassphraseTitle)}</h2>
+        <p>{vault.t(I18N_KEYS.FirstRunDevicePassphraseHint)}</p>
       </div>
     </div>
   {/if}

@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import {
-  measureWordPin,
-  readWordPin,
-  WordPinAction,
-} from '../../nook-web-app/e2e/helpers/word-pin'
+  measureDevicePassphrase,
+  readDevicePassphrase,
+  DevicePassphraseAction,
+} from '../../nook-web-app/e2e/helpers/device-passphrase'
 import { expect, test } from '@playwright/test'
 import {
   EXTENSION_UNLOCK_TIMEOUT_MS,
@@ -14,7 +14,7 @@ import {
 // Generated words must stay out of Playwright's recorded browser artifacts.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
-test.describe('local word PIN', () => {
+test.describe('local device passphrase', () => {
   test('keeps the panel locked after a wrong PIN and unlocks with the confirmed words', async ({
     browserName,
   }, testInfo) => {
@@ -24,7 +24,7 @@ test.describe('local word PIN', () => {
       Effect.acquireUseRelease(
         Effect.tryPromise(() =>
           launchExtensionContext(
-            testInfo.outputPath('chromium-profile-word-pin'),
+            testInfo.outputPath('chromium-profile-device-passphrase'),
           ),
         ),
         (context) =>
@@ -38,25 +38,27 @@ test.describe('local word PIN', () => {
             const state = panel.getByTestId('side-panel-state')
             await expect(state).toHaveText('Not set up')
             const words = panel.getByTestId(
-              'device-protection-word-pin-generated',
+              'device-protection-device-passphrase-generated',
             )
             await expect(words).toHaveCount(0)
-            await panel.getByTestId('device-protection-word-pin-setup').click()
-            const pin = await readWordPin(words)
             await panel
-              .getByTestId('device-protection-word-pin-continue')
+              .getByTestId('device-protection-device-passphrase-setup')
+              .click()
+            const pin = await readDevicePassphrase(words)
+            await panel
+              .getByTestId('device-protection-device-passphrase-continue')
               .click()
             await expect(words).toHaveCount(0)
             await pin.confirm(
-              panel.getByTestId('device-protection-word-pin-confirm'),
+              panel.getByTestId('device-protection-device-passphrase-confirm'),
             )
             const wait = { timeout: EXTENSION_UNLOCK_TIMEOUT_MS }
-            await measureWordPin(
+            await measureDevicePassphrase(
               panel,
-              WordPinAction.ExtensionSetup,
+              DevicePassphraseAction.ExtensionSetup,
               async () => {
                 await panel
-                  .getByTestId('device-protection-word-pin-enable')
+                  .getByTestId('device-protection-device-passphrase-enable')
                   .click()
                 await expect(state).toHaveText('Unlocked', wait)
               },
@@ -65,20 +67,22 @@ test.describe('local word PIN', () => {
             await expect(state).toHaveText('Locked')
             await panel.reload()
             await expect(state).toHaveText('Locked')
-            const input = panel.getByTestId('device-protection-word-pin-input')
+            const input = panel.getByTestId(
+              'device-protection-device-passphrase-input',
+            )
             const unlock = panel.getByTestId(
-              'device-protection-word-pin-unlock',
+              'device-protection-device-passphrase-unlock',
             )
             await pin.mistype(input)
             await unlock.click()
             await expect(
-              panel.getByTestId('device-protection-word-pin-error'),
+              panel.getByTestId('device-protection-device-passphrase-error'),
             ).toBeVisible(wait)
             await expect(state).toHaveText('Locked')
             await pin.confirm(input)
-            await measureWordPin(
+            await measureDevicePassphrase(
               panel,
-              WordPinAction.ExtensionUnlock,
+              DevicePassphraseAction.ExtensionUnlock,
               async () => {
                 await unlock.click()
                 await expect(state).toHaveText('Unlocked', wait)

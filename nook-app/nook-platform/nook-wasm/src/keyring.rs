@@ -308,6 +308,14 @@ impl NookKeyringSnapshot {
         self.members.clone()
     }
 
+    /// The kind of key this browser stores for the keyring.
+    #[wasm_bindgen(getter, js_name = keyKind)]
+    pub fn key_kind(&self) -> nook_core::KeyringKeyKind {
+        nook_core::KeyringKeyKind::of_member_protections(
+            self.members.iter().map(|member| member.local_protection),
+        )
+    }
+
     #[wasm_bindgen]
     pub fn vault_store_ids(&self) -> Vec<String> {
         self.vault_store_ids.clone()
@@ -745,6 +753,7 @@ mod tests {
             snapshot.local_access(),
             NookKeyringLocalAccessKind::CurrentBrowser
         );
+        assert_eq!(snapshot.key_kind(), nook_core::KeyringKeyKind::Passkey);
         assert_eq!(
             member
                 .label()
@@ -776,6 +785,23 @@ mod tests {
         assert_eq!(
             remote_snapshot.local_access(),
             NookKeyringLocalAccessKind::OtherInstallation
+        );
+        assert_eq!(
+            remote_snapshot.key_kind(),
+            nook_core::KeyringKeyKind::NotOnThisBrowser
+        );
+        let passphrase_protections = [LocalAppProtection {
+            app_id: app_key.app_id().clone(),
+            protection: DeviceAccessProtectionKind::DevicePassphrase,
+        }];
+        let passphrase_snapshot = NookKeyringSnapshot::from_record(
+            &record,
+            &CurrentAppId::observe(app_key.app_id().as_str()),
+            &passphrase_protections,
+        );
+        assert_eq!(
+            passphrase_snapshot.key_kind(),
+            nook_core::KeyringKeyKind::DevicePassphrase
         );
         Ok(())
     }

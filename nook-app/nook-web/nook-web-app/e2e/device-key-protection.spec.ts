@@ -277,10 +277,10 @@ test.describe('passkey device-key protection', () => {
     await expect(options).toBeFocused()
     await expect(options).toHaveAccessibleName(enLocale.first_run.open_vault)
     await page.keyboard.press('Tab')
-    const pin = dock.getByTestId('device-protection-word-pin-choice')
+    const pin = dock.getByTestId('device-protection-device-passphrase-choice')
     await expect(pin).toBeFocused()
     await expect(pin).toHaveAccessibleDescription(
-      enLocale.first_run.word_pin_tile_hint,
+      enLocale.first_run.device_passphrase_tile_hint,
     )
     await options.press('Enter')
     await expect(

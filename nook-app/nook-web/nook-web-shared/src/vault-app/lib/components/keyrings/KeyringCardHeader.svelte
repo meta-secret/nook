@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { Fingerprint, Lock } from '@lucide/svelte'
+  import { Lock } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import { StatusMark, StatusTag, StatusTone } from '$lib/components/ui/status-tag'
   import type { VaultState } from '$lib/vault.svelte'
   import { KeyringCardStatus, type KeyringCardView } from './keyring-card-model'
-  import { KeyringCardLabels } from './keyring-card-labels'
+  import { KEYRING_KEY_KIND_ICONS, KeyringCardLabels } from './keyring-card-labels'
   import VaultActivityStatus from './VaultActivityStatus.svelte'
 
   let { vault, card, preview, children }: {
@@ -19,6 +19,7 @@
   const labels = $derived(new KeyringCardLabels(vault))
   const statusLabel = $derived(labels.status(card.status))
   const keysLine = $derived(labels.keys(card))
+  const KeyIcon = $derived(KEYRING_KEY_KIND_ICONS[card.keyKind])
 </script>
 
 {#snippet unlockedStatus()}
@@ -40,8 +41,13 @@
     <span class="nk-monogram" aria-hidden="true">
       {card.monogram}
     </span>
-    <span class="nk-key-badge" aria-hidden="true">
-      <Fingerprint class="size-3" />
+    <span
+      class="nk-key-badge"
+      aria-hidden="true"
+      data-testid="keyring-card-key-kind"
+      data-key-kind={card.keyKind}
+    >
+      <KeyIcon class="size-3" />
     </span>
   </span>
   <div class="min-w-0 flex-1 pr-1">

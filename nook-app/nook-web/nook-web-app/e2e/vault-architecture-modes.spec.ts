@@ -975,12 +975,17 @@ test.describe('vault architecture modes', () => {
       await expectButtonFits(create, copy.create_my_vault)
       const open = form.getByTestId('welcome-returning')
       await expectButtonFits(open, copy.open_vault)
-      const pin = page.getByTestId('device-protection-word-pin-choice')
+      const pin = page.getByTestId('device-protection-device-passphrase-choice')
       await expect(pin).toHaveAccessibleName(
-        enLocale.device_protection.word_pin_choice,
+        enLocale.device_protection.device_passphrase_choice,
       )
-      await expect(pin).toHaveAccessibleDescription(copy.word_pin_tile_hint)
-      await expectButtonFits(pin, enLocale.device_protection.word_pin_choice)
+      await expect(pin).toHaveAccessibleDescription(
+        copy.device_passphrase_tile_hint,
+      )
+      await expectButtonFits(
+        pin,
+        enLocale.device_protection.device_passphrase_choice,
+      )
       expect(
         await start.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true)

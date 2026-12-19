@@ -136,7 +136,7 @@ The inspector distinguishes the records that establish each observation.
   - **V2.** Check for `V2` on the root. Inspect each
     `data.entries[].wrappedAppKey` independently. V2 accepts
     `passkey-derived` and `passkey-wrapped-local`. V3 also accepts
-    `word-pin`. A V2 passkey retains its protection when upgraded to V3.
+    the device passphrase tag `word-pin`. A V2 passkey retains its protection when upgraded to V3.
   - **Unknown.** Unsupported tags, malformed headers and oversized
     records cannot establish compatibility.
 - Keyring control records use `identity_event:` keys in the `events` store.

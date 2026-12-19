@@ -6,6 +6,7 @@ import {
 import {
   DeviceAccessProtectionKind,
   type NookDeviceAccessSnapshot,
+  type KeyringKeyKind,
   type NookDeviceAccessText,
   type NookDeviceVaultAccess,
   NookKeyringDirectorySelectionKind,
@@ -56,6 +57,8 @@ export type KeyringDirectoryEntry = {
   readonly localAccess: NookKeyringLocalAccessKind;
   readonly setupState: NookKeyringSetupState;
   readonly pendingJoin: boolean;
+  /** The kind of key this browser stores for the keyring. */
+  readonly keyKind: KeyringKeyKind;
   readonly members: readonly KeyringMemberView[];
   readonly vaults: readonly VaultAccessView[];
 };
@@ -319,6 +322,7 @@ class NativeDirectoryKeyring {
         localAccess: keyring.localAccess,
         setupState: keyring.setupState,
         pendingJoin: keyring.pendingJoin,
+        keyKind: keyring.keyKind,
         members: members.value,
         vaults: vaults.value,
       };

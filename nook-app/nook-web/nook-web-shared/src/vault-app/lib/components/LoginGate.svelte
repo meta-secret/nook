@@ -31,7 +31,7 @@
   import LocalSetupStage from '$lib/components/login/LocalSetupStage.svelte'
   import { LocalSetupStep } from '$lib/components/login/local-setup-step'
   import DeviceSetupVaultCopy from '$lib/components/login/DeviceSetupVaultCopy.svelte'
-  import { WordPinPromptKind, type WordPinPrompt } from './word-pin-state'
+  import { DevicePassphrasePromptKind, type DevicePassphrasePrompt } from './device-passphrase-state'
   import PasskeyAuthOverlay from './PasskeyAuthOverlay.svelte'
   import GuidedDeviceUnlock from '$lib/components/login/GuidedDeviceUnlock.svelte'
   import { KeyringDirectoryLoader } from '$lib/components/keyrings/keyring-directory-loader.svelte'
@@ -325,20 +325,20 @@
     deviceKeySetupNeeded(vault.deviceProtectionStatus),
   )
 
-  let wordPinPrompt = $state.raw<WordPinPrompt>({ kind: WordPinPromptKind.Closed })
+  let devicePassphrasePrompt = $state.raw<DevicePassphrasePrompt>({ kind: DevicePassphrasePromptKind.Closed })
 
-  function closeWordPin(): void {
-    wordPinPrompt = { kind: WordPinPromptKind.Closed }
+  function closeDevicePassphrase(): void {
+    devicePassphrasePrompt = { kind: DevicePassphrasePromptKind.Closed }
   }
 
-  async function finishWordPin(): Promise<void> {
-    const prompt = wordPinPrompt
-    closeWordPin()
+  async function finishDevicePassphrase(): Promise<void> {
+    const prompt = devicePassphrasePrompt
+    closeDevicePassphrase()
     switch (prompt.kind) {
-      case WordPinPromptKind.Closed:
+      case DevicePassphrasePromptKind.Closed:
         return
-      case WordPinPromptKind.Keyring:
-      case WordPinPromptKind.Vault:
+      case DevicePassphrasePromptKind.Keyring:
+      case DevicePassphrasePromptKind.Vault:
         switch (vault.sessionEpoch) {
           case prompt.epoch:
             await keyringSwitch.loadProvidersOnceUnlocked()
@@ -360,9 +360,9 @@
         return
     }
     switch (prompt.kind) {
-      case WordPinPromptKind.Vault:
+      case DevicePassphrasePromptKind.Vault:
         return openSelectedVault(prompt.destination)
-      case WordPinPromptKind.Keyring:
+      case DevicePassphrasePromptKind.Keyring:
         return resumeLocalSetup()
     }
   }
@@ -371,8 +371,8 @@
    * a vault opens from its row. */
   async function unlockKeyring(): Promise<void> {
     if (vault.deviceProtectionReady || isVerifying) return
-    if (vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
-      wordPinPrompt = { kind: WordPinPromptKind.Keyring, epoch: vault.sessionEpoch }
+    if (vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase) {
+      devicePassphrasePrompt = { kind: DevicePassphrasePromptKind.Keyring, epoch: vault.sessionEpoch }
       return
     }
     const keyringOnly: Parameters<
@@ -453,8 +453,8 @@
     }
     if (!vault.deviceProtectionReady && !setupNeeded) {
       if (destination.storeId !== selectedCardStoreId) {
-        if (vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin) {
-          wordPinPrompt = { kind: WordPinPromptKind.Vault, epoch: vault.sessionEpoch, destination }
+        if (vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase) {
+          devicePassphrasePrompt = { kind: DevicePassphrasePromptKind.Vault, epoch: vault.sessionEpoch, destination }
           return
         }
         await unlockKeyring()
@@ -553,7 +553,7 @@
   const confirmedFirstVault = $derived(standaloneSetup && !choosingStorage && setupCatalog.firstVaultConfirmed)
   const guidedStore = $derived(standaloneSetup ? setupCatalog.onlyStore : '')
   const lockedMethod = $derived(vault.deviceProtectionStatus === DeviceProtectionStatus.Passkey ||
-    vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin)
+    vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase)
   const discovering = $derived(standaloneSetup && lockedMethod &&
     vault.keyringDirectory.kind !== KeyringDirectoryLoadKind.Ready)
   $effect(() => {
@@ -694,12 +694,12 @@
   })
 </script>
 
-{#if wordPinPrompt.kind !== WordPinPromptKind.Closed && wordPinPrompt.epoch === vault.sessionEpoch && vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin}
+{#if devicePassphrasePrompt.kind !== DevicePassphrasePromptKind.Closed && devicePassphrasePrompt.epoch === vault.sessionEpoch && vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase}
   <PasskeyAuthOverlay
     {vault}
     initializeSession={false}
-    onDismiss={closeWordPin}
-    onProtectionReady={() => void finishWordPin()}
+    onDismiss={closeDevicePassphrase}
+    onProtectionReady={() => void finishDevicePassphrase()}
   />
 {/if}
 

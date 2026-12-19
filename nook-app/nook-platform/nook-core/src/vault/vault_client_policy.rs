@@ -46,7 +46,7 @@ pub enum DeviceProtectionStatus {
     Passkey = 3,
     Unlocked = 6,
     Error = 7,
-    WordPin = 9,
+    DevicePassphrase = 9,
 }
 
 #[wasm_bindgen]
@@ -89,7 +89,7 @@ impl DeviceProtectionStatus {
         let status = Self::deserialize(StrDeserializer::<Error>::new(value))
             .map_err(|_| InvalidDeviceProtectionStatus)?;
         match status {
-            Self::Missing | Self::Passkey | Self::WordPin => Ok(status),
+            Self::Missing | Self::Passkey | Self::DevicePassphrase => Ok(status),
             Self::Loading | Self::Unlocked | Self::Error => Err(InvalidDeviceProtectionStatus),
         }
     }
@@ -449,8 +449,8 @@ mod tests {
     #[test]
     fn persisted_device_protection_status_is_parsed_once_in_core() {
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("word-pin"),
-            Ok(DeviceProtectionStatus::WordPin)
+            DeviceProtectionStatus::from_persisted("device-passphrase"),
+            Ok(DeviceProtectionStatus::DevicePassphrase)
         );
         assert_eq!(
             DeviceProtectionStatus::from_persisted("passkey"),

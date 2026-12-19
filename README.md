@@ -183,7 +183,7 @@ keys or user handles, Nook stops the entire import before saving any changes.
 ### Choosing how to unlock this device
 
 A passkey with WebAuthn PRF is the default. When setting up a new local
-key, you can choose a **word PIN** where offered. Save the five words
+key, you can choose a **device passphrase** where offered. Save the five words
 Nook generates, hide them, then type them again in order to confirm.
 Keep them separate from this device and from your keyring recovery words.
 

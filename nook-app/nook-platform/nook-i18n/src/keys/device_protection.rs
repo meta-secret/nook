@@ -5,6 +5,30 @@ use std::fmt;
 #[cfg_attr(test, derive(strum::VariantArray))]
 pub enum DeviceProtectionKey {
     Authorizing,
+    DevicePassphraseBusy,
+    DevicePassphraseCancel,
+    DevicePassphraseChoice,
+    DevicePassphraseConfirm,
+    DevicePassphraseConfirmInput,
+    DevicePassphraseConfirmTitle,
+    DevicePassphraseContinue,
+    DevicePassphraseDescription,
+    DevicePassphraseFailure,
+    DevicePassphraseInput,
+    DevicePassphraseMismatch,
+    DevicePassphraseRequired,
+    DevicePassphraseRevealDisclosure,
+    DevicePassphraseRevealInstruction,
+    DevicePassphraseRevealTitle,
+    DevicePassphraseSetupFailed,
+    DevicePassphraseShowAgain,
+    DevicePassphraseTitle,
+    DevicePassphraseTurnOn,
+    DevicePassphraseTurningOn,
+    DevicePassphraseUnlock,
+    DevicePassphraseUnlockFailed,
+    DevicePassphraseWordList,
+    DevicePassphraseWritten,
     ExistingPasskeyAction,
     ExistingPasskeyAlternative,
     ExistingPasskeyAlternativeAction,
@@ -53,30 +77,6 @@ pub enum DeviceProtectionKey {
     UnlockAction,
     UnlockDescription,
     UseExisting,
-    WordPinBusy,
-    WordPinCancel,
-    WordPinChoice,
-    WordPinConfirm,
-    WordPinConfirmInput,
-    WordPinConfirmTitle,
-    WordPinContinue,
-    WordPinDescription,
-    WordPinFailure,
-    WordPinInput,
-    WordPinMismatch,
-    WordPinRequired,
-    WordPinRevealDisclosure,
-    WordPinRevealInstruction,
-    WordPinRevealTitle,
-    WordPinSetupFailed,
-    WordPinShowAgain,
-    WordPinTitle,
-    WordPinTurnOn,
-    WordPinTurningOn,
-    WordPinUnlock,
-    WordPinUnlockFailed,
-    WordPinWordList,
-    WordPinWritten,
 }
 
 impl DeviceProtectionKey {
@@ -84,6 +84,40 @@ impl DeviceProtectionKey {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Authorizing => "device_protection.authorizing",
+            Self::DevicePassphraseBusy => "device_protection.device_passphrase_busy",
+            Self::DevicePassphraseCancel => "device_protection.device_passphrase_cancel",
+            Self::DevicePassphraseChoice => "device_protection.device_passphrase_choice",
+            Self::DevicePassphraseConfirm => "device_protection.device_passphrase_confirm",
+            Self::DevicePassphraseConfirmInput => {
+                "device_protection.device_passphrase_confirm_input"
+            }
+            Self::DevicePassphraseConfirmTitle => {
+                "device_protection.device_passphrase_confirm_title"
+            }
+            Self::DevicePassphraseContinue => "device_protection.device_passphrase_continue",
+            Self::DevicePassphraseDescription => "device_protection.device_passphrase_description",
+            Self::DevicePassphraseFailure => "device_protection.device_passphrase_failure",
+            Self::DevicePassphraseInput => "device_protection.device_passphrase_input",
+            Self::DevicePassphraseMismatch => "device_protection.device_passphrase_mismatch",
+            Self::DevicePassphraseRequired => "device_protection.device_passphrase_required",
+            Self::DevicePassphraseRevealDisclosure => {
+                "device_protection.device_passphrase_reveal_disclosure"
+            }
+            Self::DevicePassphraseRevealInstruction => {
+                "device_protection.device_passphrase_reveal_instruction"
+            }
+            Self::DevicePassphraseRevealTitle => "device_protection.device_passphrase_reveal_title",
+            Self::DevicePassphraseSetupFailed => "device_protection.device_passphrase_setup_failed",
+            Self::DevicePassphraseShowAgain => "device_protection.device_passphrase_show_again",
+            Self::DevicePassphraseTitle => "device_protection.device_passphrase_title",
+            Self::DevicePassphraseTurnOn => "device_protection.device_passphrase_turn_on",
+            Self::DevicePassphraseTurningOn => "device_protection.device_passphrase_turning_on",
+            Self::DevicePassphraseUnlock => "device_protection.device_passphrase_unlock",
+            Self::DevicePassphraseUnlockFailed => {
+                "device_protection.device_passphrase_unlock_failed"
+            }
+            Self::DevicePassphraseWordList => "device_protection.device_passphrase_word_list",
+            Self::DevicePassphraseWritten => "device_protection.device_passphrase_written",
             Self::ExistingPasskeyAction => "device_protection.existing_passkey_action",
             Self::ExistingPasskeyAlternative => "device_protection.existing_passkey_alternative",
             Self::ExistingPasskeyAlternativeAction => {
@@ -134,30 +168,6 @@ impl DeviceProtectionKey {
             Self::UnlockAction => "device_protection.unlock_action",
             Self::UnlockDescription => "device_protection.unlock_description",
             Self::UseExisting => "device_protection.use_existing",
-            Self::WordPinBusy => "device_protection.word_pin_busy",
-            Self::WordPinCancel => "device_protection.word_pin_cancel",
-            Self::WordPinChoice => "device_protection.word_pin_choice",
-            Self::WordPinConfirm => "device_protection.word_pin_confirm",
-            Self::WordPinConfirmInput => "device_protection.word_pin_confirm_input",
-            Self::WordPinConfirmTitle => "device_protection.word_pin_confirm_title",
-            Self::WordPinContinue => "device_protection.word_pin_continue",
-            Self::WordPinDescription => "device_protection.word_pin_description",
-            Self::WordPinFailure => "device_protection.word_pin_failure",
-            Self::WordPinInput => "device_protection.word_pin_input",
-            Self::WordPinMismatch => "device_protection.word_pin_mismatch",
-            Self::WordPinRequired => "device_protection.word_pin_required",
-            Self::WordPinRevealDisclosure => "device_protection.word_pin_reveal_disclosure",
-            Self::WordPinRevealInstruction => "device_protection.word_pin_reveal_instruction",
-            Self::WordPinRevealTitle => "device_protection.word_pin_reveal_title",
-            Self::WordPinSetupFailed => "device_protection.word_pin_setup_failed",
-            Self::WordPinShowAgain => "device_protection.word_pin_show_again",
-            Self::WordPinTitle => "device_protection.word_pin_title",
-            Self::WordPinTurnOn => "device_protection.word_pin_turn_on",
-            Self::WordPinTurningOn => "device_protection.word_pin_turning_on",
-            Self::WordPinUnlock => "device_protection.word_pin_unlock",
-            Self::WordPinUnlockFailed => "device_protection.word_pin_unlock_failed",
-            Self::WordPinWordList => "device_protection.word_pin_word_list",
-            Self::WordPinWritten => "device_protection.word_pin_written",
         }
     }
 }

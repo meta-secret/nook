@@ -123,7 +123,7 @@ impl TryFrom<String> for PasskeyKind {
 enum ProtectionKind {
     PasskeyWrappedLocal,
     PasskeyDerived,
-    WordPin,
+    DevicePassphrase,
 }
 
 impl TryFrom<String> for ProtectionKind {

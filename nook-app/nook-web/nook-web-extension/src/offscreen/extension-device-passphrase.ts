@@ -1,10 +1,10 @@
-import type { NookWordPinSetup } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
+import type { NookDevicePassphraseSetup } from '../../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm'
 import {
   SessionOperationFailure,
   SessionOperationFailureKind,
 } from '../lib/session-operation-queue'
 
-type SetupManager<Handle> = { begin_word_pin_setup(): Promise<Handle> }
+type SetupManager<Handle> = { begin_device_passphrase_setup(): Promise<Handle> }
 
 enum SetupState {
   Idle = 'idle',
@@ -23,14 +23,14 @@ type PendingSetup<Handle> =
 /** The offscreen queue serializes device operations. Only confirmation
  * transfers the pending Rust handle. Expire it even if its page disappears
  * before it can send cancellation. */
-export class ExtensionWordPin<
-  Handle extends Pick<NookWordPinSetup, 'words' | 'free'>,
+export class ExtensionDevicePassphrase<
+  Handle extends Pick<NookDevicePassphraseSetup, 'words' | 'free'>,
 > {
   private pending: PendingSetup<Handle> = { kind: SetupState.Idle }
 
   async begin(manager: SetupManager<Handle>): Promise<string> {
     this.cancel()
-    const handle = await manager.begin_word_pin_setup()
+    const handle = await manager.begin_device_passphrase_setup()
     this.pending = {
       kind: SetupState.AwaitingConfirmation,
       handle,
@@ -78,4 +78,5 @@ export class ExtensionWordPin<
   }
 }
 
-export const pendingWordPin = new ExtensionWordPin<NookWordPinSetup>()
+export const pendingDevicePassphrase =
+  new ExtensionDevicePassphrase<NookDevicePassphraseSetup>()

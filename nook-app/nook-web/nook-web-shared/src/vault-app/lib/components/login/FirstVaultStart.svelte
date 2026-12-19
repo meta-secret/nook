@@ -58,10 +58,10 @@
     return () => onLockScreen?.(false)
   }
 
-  let choosingWordPin = $state(false)
-  const nested = $derived(returning || choosingWordPin)
+  let choosingDevicePassphrase = $state(false)
+  const nested = $derived(returning || choosingDevicePassphrase)
   let protecting = $state(false)
-  const intentLocked = $derived(isBusy || isVerifying || protecting || choosingWordPin)
+  const intentLocked = $derived(isBusy || isVerifying || protecting || choosingDevicePassphrase)
 
   async function showInvite(): Promise<void> {
     joining = true
@@ -164,7 +164,7 @@
             welcome
             {openExistingVault}
             {returning}
-            bind:choosingWordPin
+            bind:choosingDevicePassphrase
             onBeforeProtectionAction={() => {
               returning = false
               protectionEpoch = vault.sessionEpoch

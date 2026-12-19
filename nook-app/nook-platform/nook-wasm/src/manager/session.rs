@@ -271,7 +271,7 @@ pub(in crate::manager) enum DeviceAuthentication {
     #[default]
     Unverified,
     Passkey,
-    WordPin,
+    DevicePassphrase,
 }
 
 impl From<&nook_core::WrappedDeviceIdentity> for DeviceAuthentication {
@@ -279,7 +279,7 @@ impl From<&nook_core::WrappedDeviceIdentity> for DeviceAuthentication {
         match record {
             nook_core::WrappedDeviceIdentity::PasskeyDerived(_)
             | nook_core::WrappedDeviceIdentity::PasskeyWrappedLocal(_) => Self::Passkey,
-            nook_core::WrappedDeviceIdentity::WordPin(_) => Self::WordPin,
+            nook_core::WrappedDeviceIdentity::WordPin(_) => Self::DevicePassphrase,
         }
     }
 }

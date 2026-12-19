@@ -147,13 +147,13 @@ const expectedAudiences: Readonly<
     ExtensionSessionRequestAudience.ServiceWorker,
   [ExtensionSessionMessageType.Status]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.BeginWordPinSetup]:
+  [ExtensionSessionMessageType.BeginDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.CancelWordPinSetup]:
+  [ExtensionSessionMessageType.CancelDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.FinishWordPinSetup]:
+  [ExtensionSessionMessageType.FinishDevicePassphraseSetup]:
     ExtensionSessionRequestAudience.ExtensionPages,
-  [ExtensionSessionMessageType.UnlockWordPin]:
+  [ExtensionSessionMessageType.UnlockDevicePassphrase]:
     ExtensionSessionRequestAudience.ExtensionPages,
   [ExtensionSessionMessageType.BeginPasskeySetup]:
     ExtensionSessionRequestAudience.ExtensionPages,

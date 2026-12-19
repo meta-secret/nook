@@ -1,6 +1,6 @@
 import type { WorkspaceSection } from "$lib/vault/state/ui.svelte";
 import {
-  DeviceAccessProtectionKind,
+  type KeyringKeyKind,
   NookKeyringLocalAccessKind,
   type ProviderVaultName,
 } from "$app-wasm";
@@ -16,12 +16,6 @@ export enum KeyringCardStatus {
   Inactive = "inactive",
   /** Known from another installation; it cannot be used here. */
   Elsewhere = "elsewhere",
-}
-
-export enum KeyringKeyKind {
-  None = "none",
-  Passkey = "passkey",
-  WordPin = "word-pin",
 }
 
 export enum KeyringVaultRowState {
@@ -126,22 +120,6 @@ export class KeyringCardProjection {
 
   constructor(private readonly source: KeyringCardSource) {
     this.owners = this.vaultOwners();
-  }
-
-  private keyKind(entry: KeyringDirectoryEntry): KeyringKeyKind {
-    for (const member of entry.members) {
-      switch (member.localProtection) {
-        case DeviceAccessProtectionKind.PasskeyStandard:
-        case DeviceAccessProtectionKind.PasskeyAntiHacker:
-          return KeyringKeyKind.Passkey;
-        case DeviceAccessProtectionKind.WordPin:
-          return KeyringKeyKind.WordPin;
-        case DeviceAccessProtectionKind.Missing:
-        case DeviceAccessProtectionKind.CompanionSession:
-          break;
-      }
-    }
-    return KeyringKeyKind.None;
   }
 
   private vaultOwners(): Map<string, string> {
@@ -368,7 +346,7 @@ export class KeyringCardProjection {
       fingerprint: entry.words,
       setupState: entry.setupState,
       keyCount: entry.members.length,
-      keyKind: this.keyKind(entry),
+      keyKind: entry.keyKind,
       status: this.status(entry),
       current,
       vaults: this.vaultRows(rowsRequest),

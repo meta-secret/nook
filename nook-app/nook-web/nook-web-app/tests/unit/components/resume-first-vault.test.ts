@@ -13,6 +13,7 @@ import {
   NookKeyringSetupState,
   VaultApplication,
   NookLocalVaultUnlockState,
+  KeyringKeyKind,
 } from '$app-wasm'
 import { KeyringControlViewKind } from '$lib/vault/keyring-control.svelte'
 import type { KeyringVaultView } from '$app-wasm'
@@ -49,6 +50,7 @@ function renderReturningDevice(
           keyringId,
           setupState,
           pendingJoin: false,
+          keyKind: KeyringKeyKind.NotOnThisBrowser,
           localAccess: NookKeyringLocalAccessKind.CurrentBrowser,
           words: [],
           label: 'Personal',
@@ -387,7 +389,10 @@ test('a returning device can finish the vault it stopped short of creating', asy
   expect(onCreateDeviceVault).not.toHaveBeenCalled()
 })
 
-test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
+test.each([
+  DeviceProtectionStatus.Passkey,
+  DeviceProtectionStatus.DevicePassphrase,
+])(
   'locked setup waits for explicit unlock and guards repeated attempts with method %s',
   async (method) => {
     const vault = VaultStateTestFixture.create()
@@ -426,16 +431,20 @@ test.each([DeviceProtectionStatus.Passkey, DeviceProtectionStatus.WordPin])(
       expect(
         passwordless.getByText(en.first_run.passwordless_description),
       ).toBeTruthy()
-      expect(view.queryByTestId('welcome-word-pin')).toBeFalsy()
+      expect(view.queryByTestId('welcome-device-passphrase')).toBeFalsy()
     } else {
       // Five remembered words are not described as passwordless.
-      const wordPin = within(view.getByTestId('welcome-word-pin'))
+      const devicePassphrase = within(
+        view.getByTestId('welcome-device-passphrase'),
+      )
       expect(
-        wordPin.getByRole('heading', {
-          name: en.device_protection.word_pin_title,
+        devicePassphrase.getByRole('heading', {
+          name: en.device_protection.device_passphrase_title,
         }),
       ).toBeTruthy()
-      expect(wordPin.getByText(en.first_run.word_pin_hint)).toBeTruthy()
+      expect(
+        devicePassphrase.getByText(en.first_run.device_passphrase_hint),
+      ).toBeTruthy()
       expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
       expect(
         principles.queryByText(en.first_run.passwordless_login),
@@ -520,7 +529,7 @@ test('holds a local setup private before its protection method is known and can 
       principles.getByRole('heading', { name: en.first_run.device_keys_title }),
     ).toBeTruthy()
     expect(view.queryByTestId('welcome-passwordless')).toBeFalsy()
-    expect(view.queryByTestId('welcome-word-pin')).toBeFalsy()
+    expect(view.queryByTestId('welcome-device-passphrase')).toBeFalsy()
   }
   undetermined()
   expect(view.queryByTestId('setup-unlock-device')).toBeFalsy()

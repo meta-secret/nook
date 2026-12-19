@@ -92,7 +92,7 @@ impl NookVaultManager {
                     nook_core::WrappedDeviceIdentity::WordPin(_)
                 ) =>
             {
-                DeviceProtectionStatus::WordPin
+                DeviceProtectionStatus::DevicePassphrase
             }
             ProtectedKeyringLookup::Configured(_) => DeviceProtectionStatus::Passkey,
             ProtectedKeyringLookup::Unconfigured => DeviceProtectionStatus::Missing,

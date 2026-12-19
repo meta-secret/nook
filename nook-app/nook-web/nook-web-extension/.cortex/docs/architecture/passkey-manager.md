@@ -58,7 +58,7 @@ Nook card. Conditional mediation is left to the browser.
   - Rust checks the extension session's protection method before setting
     user verification (UV). For a passkey session, set UV for `required`
     and `preferred` (the default). Leave it clear for `discouraged`.
-  - For a word PIN session, reject registration or assertion when the
+  - For a device passphrase session, reject registration or assertion when the
     relying party requires UV. Leave UV clear for all other requests,
     including an omitted preference. Earlier PIN unlock and a consent
     click do not verify the user during the website ceremony.

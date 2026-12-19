@@ -413,8 +413,8 @@ panel sits inside the card, which then spans the full row.
             {vault}
             {row}
             keyringName={card.label}
-            unlockLabel={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.WordPin
-              ? I18N_KEYS.DeviceProtectionWordPinUnlock
+            unlockLabel={vault.t(vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase
+              ? I18N_KEYS.DeviceProtectionDevicePassphraseUnlock
               : I18N_KEYS.WorkspaceVaultPanelUnlockPasskey)}
             keyringOpen={live}
             {busy}
