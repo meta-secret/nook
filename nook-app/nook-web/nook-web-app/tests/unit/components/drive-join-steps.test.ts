@@ -161,10 +161,8 @@ test('a local keyring handoff gives manual directions without copying a loopback
   const { view, vault, onBack, writeText } = handoff(en, false)
   await fireEvent.click(await view.findByTestId('drive-show-join-steps'))
   const steps = view.getByTestId('drive-join-steps')
-  expect(steps.textContent?.includes(en.add_device.drive_choose_join)).toBe(
-    true,
-  )
-  expect(/localhost|127\.0\.0\.1/.test(steps.textContent ?? '')).toBe(false)
+  expect(steps.textContent).toContain(en.add_device.drive_choose_join)
+  expect(steps.textContent).not.toMatch(/localhost|127\.0\.0\.1/)
   expect(view.queryByTestId('drive-join-address')).toBeFalsy()
   expect(view.queryByTestId('drive-copy-join-address')).toBeFalsy()
   expect(writeText).not.toHaveBeenCalled()
