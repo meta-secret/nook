@@ -1,3 +1,4 @@
+import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
 import { expect, test } from './fixtures'
 import { en as enLocale } from '../tests/fixtures/locales'
 import {
@@ -10,7 +11,7 @@ import { checkSetupBack } from './helpers/setup-back'
 import { checkWelcomeActionBar } from './helpers/setup-diagram'
 
 // Generated words must stay out of browser artifacts.
-test.use({ trace: 'off', screenshot: 'off', video: 'off' })
+protectPassphraseArtifacts(test)
 for (const route of ['local', 'sync', 'create', 'passphrase'] as const) {
   test(`restores all welcome actions after existing passkey Back before ${route}`, async ({
     page,

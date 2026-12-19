@@ -6,20 +6,30 @@ export async function checkDiagramTitle(diagram: Locator, locale = enLocale) {
   const page = diagram.page()
   const row = page.locator('.welcome-title-row')
   const title = row.getByRole('heading', { level: 1 })
-  await expect(title).toHaveText(locale.first_run.title)
-  await expect(
-    page.getByText(locale.first_run.title, { exact: true }),
-  ).toHaveCount(1)
-  await expect(title).toHaveCSS('text-align', 'center')
+  // The page can show a generated passphrase. Locator matcher failures
+  // attach the whole accessibility tree, so compare only nonsecret values.
+  await expect
+    .poll(async () => (await title.innerText()).trim())
+    .toBe(locale.first_run.title)
+  await expect
+    .poll(() => page.getByText(locale.first_run.title, { exact: true }).count())
+    .toBe(1)
+  await expect
+    .poll(() => title.evaluate((node) => getComputedStyle(node).textAlign))
+    .toBe('center')
   const menu = row.getByTestId('keyring-more-options')
   const header = page.locator('.app-header:visible')
   const mobile = await page.evaluate(
     () => matchMedia('(width < 40rem)').matches,
   )
-  await expect(header.getByTestId('keyring-more-options')).toHaveCount(0)
+  await expect
+    .poll(() => header.getByTestId('keyring-more-options').count())
+    .toBe(0)
   if (mobile) {
-    await expect(menu).toHaveCount(0)
-    await expect(header.getByTestId('header-mobile-tools-btn')).toBeVisible()
+    await expect.poll(() => menu.count()).toBe(0)
+    await expect
+      .poll(() => header.getByTestId('header-mobile-tools-btn').isVisible())
+      .toBe(true)
     const logo = await box(header.getByTestId('nook-logo'))
     const wordmark = await box(header.getByText('Nook', { exact: true }))
     expect(logo.right).toBeLessThanOrEqual(wordmark.left)
@@ -27,10 +37,14 @@ export async function checkDiagramTitle(diagram: Locator, locale = enLocale) {
       (wordmark.top + wordmark.bottom) / 2,
       0,
     )
-    await expect(header).toHaveCSS('height', '53px')
+    await expect
+      .poll(() => header.evaluate((node) => getComputedStyle(node).height))
+      .toBe('53px')
   } else {
-    await expect(menu).toBeVisible()
-    await expect(page.getByTestId('header-mobile-tools-btn')).toBeHidden()
+    await expect.poll(() => menu.isVisible()).toBe(true)
+    await expect
+      .poll(() => page.getByTestId('header-mobile-tools-btn').isHidden())
+      .toBe(true)
   }
   const label = await box(title)
   const art = await box(diagram)
@@ -89,7 +103,7 @@ export async function checkCloudPreview(diagram: Locator) {
 }
 
 const box = async (item: Locator) => {
-  await expect(item).toBeVisible()
+  await expect.poll(() => item.isVisible()).toBe(true)
   return item.evaluate((el) => {
     const { left, right, top, bottom } = el.getBoundingClientRect()
     return { left, right, top, bottom }

@@ -1,8 +1,12 @@
+import 'fake-indexeddb/auto'
 import './session-message-dispatch-test-support'
 import { ExtensionDevicePassphrase } from '../src/offscreen/extension-device-passphrase'
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 import {
   configure_vault_application,
+  decode_device_passphrase_setup_response,
+  NookDevicePassphraseEntry,
+  NookDevicePassphraseSetup,
   DeviceMode,
   NookVaultManager,
   VaultApplication,
@@ -184,6 +188,29 @@ test('generated recorder rejects an unprotected manager with a JavaScript error'
       manager.record_extension_passkey_creation('Extension passkey'),
     ).rejects.toBeInstanceOf(Error)
   } finally {
+    manager.free()
+  }
+})
+
+test('offscreen words stay spaced while the popup displays a hyphenated passphrase', async () => {
+  const manager = new NookVaultManager()
+  const pending = new ExtensionDevicePassphrase<NookDevicePassphraseSetup>()
+  try {
+    const words = await pending.begin(manager)
+    expect(/^[a-z]+(?: [a-z]+){4}$/.test(words)).toBe(true)
+    const response = { ok: true, words }
+    const display = decode_device_passphrase_setup_response(response)
+    expect(display === words.replaceAll(' ', '-')).toBe(true)
+    const setup = pending.take()
+    try {
+      for (const entry of [words, display]) {
+        expect(setup.check_entry(entry)).toBe(NookDevicePassphraseEntry.Matches)
+      }
+    } finally {
+      setup.free()
+    }
+  } finally {
+    pending.cancel()
     manager.free()
   }
 })

@@ -1,3 +1,8 @@
+import {
+  keepRemoteSecret,
+  keepTwoVaults,
+  localStoreIds,
+} from './helpers/remote-vaults'
 import { watchDriveSetup, watchDriveWrites } from './incremental-sync-requests'
 import { checkDiagramTitle } from './helpers/setup-diagram'
 import type { Route } from '@playwright/test'
@@ -15,9 +20,6 @@ import {
   seedStandardDevice,
   expectSetupLocked,
   disableLoginAutoUnlock,
-  addRecoveryPassphrase,
-  openLoginProviderSetup,
-  recoverListedKeyringWithWords,
   connectGoogleDriveGenesisDevice,
   createIsolatedContext,
   createLocalVaultOnLogin,
@@ -47,55 +49,6 @@ function localBackupName(label: string): string {
     ' ' +
     inventory.local_vault.replace('{vault}', label)
   )
-}
-
-async function keepRemoteSecret(page: Page, label: string) {
-  await disableVaultIdleLock(page)
-  await expect(page.getByTestId('vault-panel')).toBeVisible({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await addSecret(page, label, 'Remote fixture secret ' + label)
-  return openStoreId(page)
-}
-
-/** Both stores are created and filed under one keyring through the ordinary UI. */
-async function keepTwoVaults(page: Page, target: LocalFileSyncE2eTarget) {
-  await connectGoogleDriveGenesisDevice(
-    page,
-    target.pat,
-    target.repoName,
-    target.stub,
-  )
-  const first = await keepRemoteSecret(page, 'North')
-  await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 1)
-  await openKeyringsPage(page)
-  await page.getByTestId('keyring-new-vault').click()
-  const secondName = 'Reference library'
-  await page.getByTestId('login-vault-name-input').fill(secondName)
-  await page.getByTestId('login-create-additional-vault-btn').click()
-  await expect
-    .poll(
-      async () => {
-        const open = await openStoreId(page)
-        const entries = await listLocalVaultEntries(page)
-        return entries.find((entry) => entry.store_id === open)?.label
-      },
-      { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS },
-    )
-    .toBe(secondName)
-  const second = await openStoreId(page)
-  expect(second).not.toBe(first)
-  await expect(page.getByTestId('login-new-vault-panel')).toBeHidden({
-    timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
-  })
-  await switchToVaultFromKeyrings(page, second)
-  await expect(
-    page.getByRole('heading', { name: secondName, exact: true }),
-  ).toBeVisible()
-  expect(await keepRemoteSecret(page, 'East')).toBe(second)
-  await syncKeyringNow(page)
-  await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 2)
-  return { first, second }
 }
 
 /** All three store IDs and both keyring logs come from signed records. */
@@ -341,9 +294,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
     await expect(backup).toBeEnabled()
     await expect(backup).toHaveAccessibleName(localBackupName('Local notebook'))
     expect(writes).toEqual([])
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([localId])
+    expect(await localStoreIds(reader)).toEqual([localId])
 
     const joiningContext = await createIsolatedContext(browser)
     try {
@@ -367,9 +318,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
       await expect(joining.getByTestId('new-keyring-key')).toBeVisible({
         timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS,
       })
-      expect(
-        (await listLocalVaultEntries(joining)).map((entry) => entry.store_id),
-      ).toEqual([joiningLocal])
+      expect(await localStoreIds(joining)).toEqual([joiningLocal])
     } finally {
       await joiningContext.close()
     }
@@ -395,9 +344,7 @@ test('inspects two cloud keyrings and their vaults before syncing the local vaul
     })
     await waitForSyncRemoteState(target, (state) => state.secretIds.length >= 4)
     expect(writes.length).toBeGreaterThan(0)
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([localId])
+    expect(await localStoreIds(reader)).toEqual([localId])
   } finally {
     await recipient.close()
   }
@@ -436,55 +383,7 @@ test('keeps a failed account check separate from an empty cloud location and can
   await expect(guide.getByTestId('guided-inventory-empty')).toBeVisible()
   await expect(guide.getByTestId('guided-inventory-backup')).toBeEnabled()
   expect(target.stub.getSharedFolders()).toHaveLength(0)
-  expect(
-    (await listLocalVaultEntries(page)).map((entry) => entry.store_id),
-  ).toEqual([localId])
-})
-
-test('the ordinary keyring workspace opens a granted store through its saved cloud after recovery', async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(180_000)
-  const target = createSyncTarget(
-    '',
-    'granted-cloud-vault',
-    E2eSyncProviderId.File,
-  )
-  const { first, second } = await keepTwoVaults(page, target)
-  const words = await addRecoveryPassphrase(page)
-  await syncKeyringNow(page)
-  await page.goto('about:blank')
-
-  const context = await createIsolatedContext(browser)
-  try {
-    const reader = await context.newPage()
-    await target.stub.install(reader, { accessToken: target.pat })
-    await reader.goto('/app/')
-    await openLoginProviderSetup(reader)
-    await reader.getByTestId('provider-option-oauth-file').click()
-    await reader.getByTestId('google-sign-in-btn').click()
-    await recoverListedKeyringWithWords(
-      reader,
-      { storeId: first, key: 'North', value: 'Remote fixture secret North' },
-      words,
-    )
-    await disableVaultIdleLock(reader)
-    expect(await openStoreId(reader)).toBe(first)
-    const localIds = async () =>
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id)
-    expect(await localIds()).toEqual([first])
-
-    await openKeyringsPage(reader)
-    await switchToVaultFromKeyrings(reader, second)
-    expect(await openStoreId(reader)).toBe(second)
-    expect(await revealSecretValue(reader, 'East')).toBe(
-      'Remote fixture secret East',
-    )
-    expect((await localIds()).sort()).toEqual([first, second].sort())
-  } finally {
-    await context.close()
-  }
+  expect(await localStoreIds(page)).toEqual([localId])
 })
 
 // Both browsers recover the same existing Standard member with the default
@@ -699,9 +598,7 @@ test('discovers a signed keyring before creation and adopts it without a second 
     await reader.getByTestId('keyring-switcher').click()
     await switchToVaultFromKeyrings(reader, original.store_id)
     expect(await openStoreId(reader)).toBe(original.store_id)
-    expect(
-      (await listLocalVaultEntries(reader)).map((entry) => entry.store_id),
-    ).toEqual([original.store_id])
+    expect(await localStoreIds(reader)).toEqual([original.store_id])
   } finally {
     await context.close()
   }

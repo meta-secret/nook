@@ -1,3 +1,4 @@
+import { protectPassphraseArtifacts } from './helpers/passphrase-artifacts'
 import { Effect } from 'effect'
 import { checkDiagramTitle } from './helpers/setup-diagram'
 import {
@@ -17,7 +18,7 @@ import {
 } from './helpers'
 
 // Generated words must stay out of Playwright's recorded browser artifacts.
-test.use({ trace: 'off', screenshot: 'off', video: 'off' })
+protectPassphraseArtifacts(test)
 
 test.describe('local device passphrase', () => {
   test('reopens the same vault with its generated PIN after locking and reloading', async ({
@@ -36,7 +37,7 @@ test.describe('local device passphrase', () => {
         const words = page.getByTestId(
           'device-protection-device-passphrase-words',
         )
-        await expect(words).toHaveCount(0)
+        await expect.poll(() => words.count()).toBe(0)
         await choice.click()
         const diagram = page.getByTestId('welcome-diagram')
         await checkDiagramTitle(diagram)
@@ -46,7 +47,7 @@ test.describe('local device passphrase', () => {
         )
         await written.click()
         await checkDiagramTitle(diagram)
-        await expect(words).toHaveCount(0)
+        await expect.poll(() => words.count()).toBe(0)
         const input = page.getByTestId(
           'device-protection-device-passphrase-input',
         )
@@ -56,11 +57,16 @@ test.describe('local device passphrase', () => {
         await page
           .getByTestId('device-protection-device-passphrase-confirm')
           .click()
-        await expect(
-          page.getByTestId('device-protection-device-passphrase-mismatch'),
-        ).toBeVisible()
-        await expect(input).toBeFocused()
-        await expect(input).toHaveValue('')
+        const mismatch = page.getByTestId(
+          'device-protection-device-passphrase-mismatch',
+        )
+        await expect.poll(() => mismatch.isVisible()).toBe(true)
+        await expect
+          .poll(() => input.evaluate((node) => document.activeElement === node))
+          .toBe(true)
+        await expect
+          .poll(async () => (await input.inputValue()) === '')
+          .toBe(true)
         const showAgain = page.getByTestId(
           'device-protection-device-passphrase-show-again',
         )
@@ -69,9 +75,8 @@ test.describe('local device passphrase', () => {
         await showAgain.click()
         expect(await pin.shownAgain(words)).toBe(true)
         await written.click()
-        await expect(
-          page.getByTestId('device-protection-device-passphrase-mismatch'),
-        ).toHaveCount(0)
+        await expect.poll(() => words.count()).toBe(0)
+        await expect.poll(() => mismatch.count()).toBe(0)
         await pin.confirm(input)
         const wait = { timeout: ENROLLMENT_UNLOCK_TIMEOUT_MS }
         await measureDevicePassphrase(
@@ -105,7 +110,7 @@ test.describe('local device passphrase', () => {
           wait,
         )
         await expect(openVaultRow(page)).toHaveCount(0)
-        await pin.confirm(input)
+        await pin.confirmSpaced(input)
         await measureDevicePassphrase(
           page,
           DevicePassphraseAction.WebUnlock,
@@ -161,7 +166,7 @@ async function setupPhonePassphrase(page: Page) {
   const words = page.getByTestId('device-protection-device-passphrase-words')
   const passphrase = await readDevicePassphrase(words)
   await page.getByTestId('device-protection-device-passphrase-continue').click()
-  await expect(words).toHaveCount(0)
+  await expect.poll(() => words.count()).toBe(0)
   await passphrase.confirm(
     page.getByTestId('device-protection-device-passphrase-input'),
   )
