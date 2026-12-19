@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft } from "@lucide/svelte";
+  import { ArrowLeft, ChevronRight } from "@lucide/svelte";
   import { tick } from "svelte";
   import { I18N_KEYS } from "../../../generated/i18n-keys";
   import { FormControlFocus } from "./ui/form-control-focus.svelte";
@@ -166,6 +166,7 @@
           </span>
         {/if}
       </span>
+      <ChevronRight class="nk-row-chevron size-4" aria-hidden="true" />
     </Button>
     {#if expanded}
       <Button
@@ -177,7 +178,7 @@
         onclick={() => void returnToList()}
       >
         <ArrowLeft aria-hidden="true" />
-        {vault.t(I18N_KEYS.CommonBack)}
+        <span>{vault.t(I18N_KEYS.CommonBack)}</span>
       </Button>
       <SecretDetail
         {item}

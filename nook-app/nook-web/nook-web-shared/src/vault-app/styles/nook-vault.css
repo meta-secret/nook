@@ -476,6 +476,70 @@
     text-align: left;
     cursor: pointer;
   }
+  .nk-row-chevron,
+  .nk-filter-icon {
+    display: none;
+  }
+  /* In the phone shell, keep search and its filter on one line. A chosen
+   * type keeps its visible label so reduced results are easy to explain. */
+  .nk-phone-surface .nk-vault-browser {
+    .nk-filter-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      position: relative;
+    }
+    .nk-type-menu {
+      position: static;
+    }
+    .nk-type-menu-list {
+      width: 100%;
+    }
+    .nk-type-menu-trigger {
+      min-width: 2.75rem;
+      max-width: 8rem;
+      padding-inline: 0.625rem;
+    }
+    .nk-type-menu-trigger[data-filtered="false"] {
+      justify-content: center;
+      width: 2.75rem;
+    }
+    .nk-type-menu-trigger[data-filtered="false"]
+      :is(span, svg:not(.nk-filter-icon)) {
+      display: none;
+    }
+    .nk-type-menu-trigger[data-filtered="false"] .nk-filter-icon,
+    .nk-row-chevron {
+      display: block;
+    }
+    .nk-vault-item {
+      grid-template-columns: 2.5rem minmax(0, 1fr) 1rem;
+      scroll-margin-bottom: var(--nk-phone-bottom);
+      box-shadow: none;
+    }
+    .nk-row-chevron {
+      color: var(--muted-foreground);
+    }
+    .nk-detail-back {
+      width: 2.75rem;
+      border: 1px dotted var(--foreground);
+      padding: 0;
+    }
+    .nk-detail-back span {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    .nk-empty-actions {
+      width: 100%;
+      max-width: 22rem;
+    }
+    .nk-empty-actions button {
+      width: 100%;
+      white-space: normal;
+    }
+  }
   /* Leading frame of a list row: the type glyph, as in the new-secret picker. */
   .nk-row-glyph {
     display: grid;

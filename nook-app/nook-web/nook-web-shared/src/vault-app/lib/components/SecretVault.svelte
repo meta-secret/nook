@@ -133,6 +133,7 @@
     onAddModeChange,
     onImport,
     onListEmptyChange,
+    onDetailChange = () => {},
     addEntry,
   }: {
     vault: VaultState
@@ -153,6 +154,9 @@
     onImport: () => void
     /** Whether the open section is empty, for the header to hide its Add. */
     onListEmptyChange: (empty: boolean) => void
+    /** Whether one secret's detail fills the list's place, for the phone
+     * shell to give it the whole screen. */
+    onDetailChange?: (open: boolean) => void
     /** The header's Add, which opens this list's type picker. */
     addEntry: SecretAddEntry
   } = $props()
@@ -278,6 +282,10 @@
   )
   $effect(() => {
     onListEmptyChange(sectionEmpty)
+  })
+  $effect(() => {
+    const open = detailOpen
+    untrack(() => onDetailChange(open))
   })
   $effect(() => {
     if (addEntry.take()) untrack(openAddSecret)
@@ -673,6 +681,7 @@
   })
 
   onDestroy(() => {
+    if (detailOpen) onDetailChange(false)
     editLoadSequence += 1
     releaseEditingItem()
     secretExposure.free()
@@ -758,7 +767,7 @@
           {#if sectionEmpty}
             <!-- The page's one lead: the first item. Importing is the
                  smaller alternative, for secrets kept elsewhere. -->
-            <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <div class="nk-empty-actions mt-2 flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
                 class="min-h-11"
