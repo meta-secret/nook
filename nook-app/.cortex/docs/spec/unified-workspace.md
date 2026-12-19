@@ -40,7 +40,8 @@ same vault terminology on unlock and in the switcher. Keep “keyring”
 out of these everyday controls. Explain shared access in **Keys** when
 needed. Lock still protects every vault that uses those keys.
 
-With multiple available vaults, label the header action **Switch vault**
+In the unlocked workspace with multiple available vaults, label the
+header action **Switch vault**
 and the chooser **Choose a vault**. Identify the active vault. With only
 one available vault, use **More options**. Distinguish these choices
 before the user acts.
@@ -127,6 +128,19 @@ keyring hub, rail and vault layout.
 
 ### Returning device unlock
 
+- On a locked phone with one selected vault, show only **Unlock** in the
+  action area. Never put **More options** beneath it. With several available
+  vaults, offer **Switch vault** alongside **Unlock**. If there is no
+  selection, ask the user to **Choose a vault** before unlocking.
+- Keep the chooser for switching only. Preserve inactive keys, remote
+  vaults and pending requests with their existing access restrictions.
+  Choosing a vault never grants access or starts authentication.
+- Offer **Recover from a backup** directly in the existing header ellipsis
+  menu. Put **Set up separate keys** under **Advanced options** in that
+  same menu. Keep both routes out of the chooser and the unlock action area.
+- Follow the [mobile navigation rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#no-modals-on-mobile).
+  Move keyboard focus into the chooser or task. The dotted **Back** button
+  restores focus to its launcher. After a selection, focus **Unlock**.
 - At the top of the unlock screen, match the welcome diagram’s width.
   Keep the diagram monochrome in both themes. Use the theme’s neutral
   foreground (off-white in dark mode) for the **My device** icon and
