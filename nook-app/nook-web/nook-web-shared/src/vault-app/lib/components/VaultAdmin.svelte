@@ -42,6 +42,7 @@
     isSaving,
     addProviderOpen = false,
     cloudSetup = false,
+    phone = false,
     loginSetup,
     onReconnect,
     onSyncProvider,
@@ -73,6 +74,8 @@
     isSaving: boolean
     addProviderOpen?: boolean
     cloudSetup?: boolean
+    /** MobileSync already explains the scope above its provider list. */
+    phone?: boolean
     loginSetup: LoginSetup
     onReconnect: () => void | Promise<void>
     onSyncProvider?: (id: string) => void | Promise<void>
@@ -197,7 +200,7 @@
     <ManageSection
       compact
       title={vault.t(I18N_KEYS.WorkspaceSectionSync)}
-      subtitle={addProviderOpen || loginSetup.kind === LoginSetupKind.Active
+      subtitle={phone || addProviderOpen || loginSetup.kind === LoginSetupKind.Active
         ? ''
         : vault.t(I18N_KEYS.WorkspaceSectionSyncDescription)}
       testId="storage-providers-section"

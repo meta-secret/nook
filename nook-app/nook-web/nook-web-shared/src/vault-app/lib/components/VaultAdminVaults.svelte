@@ -207,7 +207,7 @@ belong to another keyring stored here stay on that keyring's card.
 <ManageSection
   compact
   title={vault.t(I18N_KEYS.VaultAdminVaultsTitle)}
-  subtitle={vault.t(I18N_KEYS.WorkspaceSectionVaultsDescription)}
+  subtitle={mobile ? '' : vault.t(I18N_KEYS.WorkspaceSectionVaultsDescription)}
   testId="vault-admin-vaults-section"
 >
   {#snippet badge()}

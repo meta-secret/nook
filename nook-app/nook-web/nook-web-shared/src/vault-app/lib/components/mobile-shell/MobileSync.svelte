@@ -26,6 +26,13 @@
     const request: MobileSyncJourneyRequest = { vault, stage: health.stage, keyringName }
     return mobileSyncJourney(request)
   })
+  const scope = $derived.by(() => {
+    const label: Parameters<typeof vault.t>[0] = {
+      key: I18N_KEYS.WorkspaceMobileSyncScope,
+      replacements: { name: keyringName },
+    }
+    return vault.t(label)
+  })
   const local = $derived(health.stage === NookKeyringHealthStage.LocalOnly)
   const adding = $derived(place.page === MobilePage.AddProvider)
   let devicesOpen = $derived(vault.workspaceSection === WorkspaceSection.Devices)
@@ -53,6 +60,9 @@
     </Button>
   {/if}
   {#if adding || !local || vault.syncProviders.length}
+    <p class="text-sm text-pretty text-muted-foreground wrap-anywhere" data-testid="mobile-sync-scope">
+      {scope}
+    </p>
     {@render providers()}
   {/if}
   {#if !adding}

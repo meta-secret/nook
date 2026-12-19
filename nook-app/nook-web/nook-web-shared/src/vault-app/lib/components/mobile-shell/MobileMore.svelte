@@ -55,6 +55,9 @@
   {:else if place.page === MobilePage.Versions && releases}
     <SimpleReleasesPage panel={{ locale: vault.locale, close: () => shell.back(), shellBack: true }} />
   {:else if place.page === MobilePage.Advanced}
+    <p class="mb-5 text-sm text-pretty text-muted-foreground">
+      {vault.t(K.WorkspaceMobileKeyringExplanation)}
+    </p>
     <dl class="grid gap-5" data-testid="mobile-identifiers">
       {#if snapshot}
         <div>
@@ -72,7 +75,7 @@
   {:else}
     <p class="section-label">{vault.t(K.WorkspaceNavMore)}</p>
     <h1 class="mb-5 text-2xl font-semibold tracking-tight">{vault.t(K.SettingsTitle)}</h1>
-    <h2 class="section-label">{vault.t(K.WorkspaceNavGroupParts)}</h2>
+    <h2 class="section-label">{vault.t(K.WorkspaceSectionVaults)}</h2>
     <Button variant="plain" class="nk-phone-row" onclick={manageVaults} data-testid="mobile-manage-vaults">
       <Vault class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span class="flex-1">{vault.t(K.VaultSwitcherManageVaults)}</span>
