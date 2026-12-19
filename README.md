@@ -234,7 +234,7 @@ browser. You can manage a keyring even before it has any vaults. See
 
 1. On an enrolled device, choose **Add my device** for Google Drive.
    Nook saves an encrypted invitation in the top level of your My Drive,
-   outside the shared Nook folder. Keep the one-time passphrase handy.
+   outside the shared Nook folder. Keep the invite code handy.
    To show a QR code or join link, choose **Other ways to connect**.
 
 2. On the new device, choose **Connect another device** and sign in to

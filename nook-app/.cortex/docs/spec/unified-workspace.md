@@ -340,7 +340,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    your other device** shows a full-width QR code with a four-module white
    margin. **Copy join link** and **Show join link** appear below it. If the
    URL is too long for a QR code, use the link. If copying fails, Nook selects
-   the URL for manual copying. The read-only **One-time passphrase** appears
+   the URL for manual copying. The read-only **Invite code** appears
    immediately below the link actions with its own **Copy** button. Share it
    separately from the link. The device count increases when the other device
    joins. The completed setup offers **Open vault**.
@@ -368,7 +368,7 @@ diagnostic. The diagnostic is also available in storage settings.
 
 The sender’s stepper ends at **03**. When an invite opens in a fresh
 browser, **Set up this device** starts step **04**. Choose how to protect
-this installation before entering the invite passphrase.
+this installation before entering the invite code.
 
 - **Add as a new device** uses a saved Nook passkey to protect a new,
   random device key. Joining adds a separate device to the keyring.
@@ -383,7 +383,7 @@ A configured browser uses its existing device key. The receiver shows
 two milestones.
 
 - **04 · Connect this device.** The receiver diagram describes the invitation source when known. The user protects this device, unlocks the invitation
-  with its one-time passphrase, and connects the cloud account or key the
+  with its invite code, and connects the cloud account or key the
   grant specifies. A malformed link stays at 04 and offers another attempt.
   Backup discovery, passkey or recovery-word verification, and pending access
   requests also belong to 04. Admission comes from the signed keyring log.

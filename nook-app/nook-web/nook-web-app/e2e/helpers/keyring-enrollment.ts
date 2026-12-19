@@ -11,7 +11,7 @@ import {
 import { answerPasskeyPrompt } from './vault-setup'
 import { waitForVaultInitialized } from './settings-auth'
 
-/** One-time passphrase e2e members share with a keyring enrollment code. */
+/** Invite code e2e members share with a keyring enrollment code. */
 export const E2E_KEYRING_PASSPHRASE = 'e2e-keyring-passphrase'
 
 /** Keyring code a member issued on the Devices page. */
@@ -70,7 +70,7 @@ export async function protectInvitedDevice(page: Page): Promise<void> {
   })
 }
 
-/** Unlock the invite's sealed cloud details using the one-time passphrase. */
+/** Unlock the invite's sealed cloud details using the invite code. */
 export async function unlockInviteForCloud(
   page: Page,
   passphrase: string,
