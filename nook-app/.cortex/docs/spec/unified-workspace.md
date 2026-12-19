@@ -316,7 +316,8 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   busy indicators and choices such as retry and skip visible. Keep account
   and provider switching separate from **Back**.
 - Use flat monochrome setup controls and cards with 4px corners. Preserve
-  provider logo colors. Omit **or** dividers, table lines and dashed boxes.
+  provider logo colors. Omit table lines and dashed boxes. Reserve the
+  **or** divider for the storage choice.
   Let long forms and short screens scroll naturally so the last action
   clears the safe area.
 
@@ -324,12 +325,13 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    indicator moves from **Protect device** to **Vault sync**.
    The device key is ready. No vault or keyring has been created yet.
    Place **Back** below the diagram, followed by the left-aligned heading
-   **Set up cloud sync?** and two full-width actions.
+   **Set up cloud sync?** and two full-width actions. Center the localized
+   word **or** between the actions in a separator 48 CSS pixels tall.
    - **Choose a cloud provider** is the filled primary action. Show
      “Sync your encrypted vault across devices.” beneath its label and a
      trailing chevron. Continue to provider selection without asking for
      a vault name.
-   - **Create vault without sync** is the outlined secondary action.
+   - **Create vault without sync** has a 2px dotted outline.
      Show “Saved only in this browser. You can add sync later.” beneath
      its label. Inset the warning “Clearing site data deletes your only copy.”
      within the action and include it in the accessible description.
