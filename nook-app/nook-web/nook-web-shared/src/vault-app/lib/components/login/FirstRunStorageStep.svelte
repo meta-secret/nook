@@ -2,7 +2,7 @@
 Keeping it here creates the keyring and its first vault at once. -->
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { ChevronRight, Cloud, LoaderCircle, Smartphone } from '@lucide/svelte'
+  import { AppWindow, ChevronRight, Cloud, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { I18N_KEYS } from '../../../../generated/i18n-keys'
   import type { VaultState } from '$lib/vault.svelte'
   import { FirstRunStage } from '$lib/vault/state/ui.svelte'
@@ -62,7 +62,7 @@ Keeping it here creates the keyring and its first vault at once. -->
         {vault.t(I18N_KEYS.FirstRunStorageTitle)}
       </h2>
     </div>
-    <div class="storage-choices grid w-full gap-3">
+    <div class="storage-choices grid w-full gap-3.5">
       <Button
         variant="setup"
         id="setup-start-cloud"
@@ -89,7 +89,7 @@ Keeping it here creates the keyring and its first vault at once. -->
         id="setup-open-vault"
         data-testid="setup-open-vault"
         aria-labelledby="setup-local-choice"
-        aria-describedby="setup-local-consequence"
+        aria-describedby="setup-local-consequence setup-local-warning"
         aria-busy={creating}
         disabled={busy || creating}
         onclick={() => void keepOnDevice()}
@@ -100,7 +100,7 @@ Keeping it here creates the keyring and its first vault at once. -->
             aria-hidden="true"
           />
         {:else}
-          <Smartphone size={20} aria-hidden="true" />
+          <AppWindow size={22} aria-hidden="true" />
         {/if}
         <span class="choice-copy">
           <span id="setup-local-choice">
@@ -114,7 +114,10 @@ Keeping it here creates the keyring and its first vault at once. -->
             {vault.t(I18N_KEYS.FirstRunStorageLocalDescription)}
           </span>
         </span>
-        <ChevronRight size={16} aria-hidden="true" />
+        <span class="local-warning" id="setup-local-warning" data-testid="setup-local-warning">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <span>{vault.t(I18N_KEYS.FirstRunStorageWarning)}</span>
+        </span>
       </Button>
     </div>
   </section>
@@ -131,11 +134,34 @@ Keeping it here creates the keyring and its first vault at once. -->
     border-radius: 4px;
     text-align: start;
   }
+  .storage-choices :global(button.device-setup-primary) {
+    padding: 1rem;
+  }
   .storage-choices :global(.local-choice) {
+    grid-template-columns: 1.375rem minmax(0, 1fr);
     color: var(--setup-ink);
     background: transparent;
     border: 1px solid var(--setup-quiet);
     padding: calc(1rem - 1px);
+  }
+  .local-warning {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 1.375rem minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 0.75rem;
+    border-top: 1px solid var(--setup-rule);
+    padding-top: 0.75rem;
+    color: var(--warning);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .local-warning :global(svg) {
+    justify-self: center;
+    align-self: start;
+    margin-top: 1px;
   }
   .storage-choices :global(.local-choice:enabled:hover) {
     background: var(--setup-action);
