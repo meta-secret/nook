@@ -108,15 +108,16 @@ See [recover a keyring with a recovery passphrase](keyring-vault-architecture.md
 Setup covers first run and adding Google Drive from the Sync page. Rust
 derives the keyring's setup action from its standing (`KeyringSetup`).
 Pressing the action runs it at once.
-The separate passkey check can reveal names in Drive setup. A matching
-passkey can also make **Use this keyring** available during first run.
+The separate passkey check can reveal names in Drive setup. First-run
+discovery labels the existing `finishJoining` decision **Open**. The
+action still rechecks membership against the signed log.
 
-- **This browser, first run:** **Use this keyring** finishes joining with
+- **This browser, first run:** **Open** finishes joining with
   the provider’s log and the member’s grants. The protected staging entry
   becomes the chosen keyring. Saving the connection and syncing leads
   to the invitation step without opening or creating a vault.
 - **This browser, keyring in use:** **In use** (no action).
-- **Join approved:** **Continue** (Finish joining).
+- **Join approved:** **Open** on first run and **Continue** in Sync.
 - **Passkey in use:** **Continue** (Add to this browser,
   `addWithPasskeyInUse`). The key is a member, but here it already holds the
   keyring in use, which has its own log or vaults, and one key holds one

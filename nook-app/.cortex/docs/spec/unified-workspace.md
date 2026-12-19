@@ -348,9 +348,16 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
    - **Choose an existing keyring.** Compare the
      [site and passkey hints](devices-and-access.md#recognizing-a-keyring-in-a-backup)
      beside the keyring’s creation date when available. Expand a row
-     to inspect its vaults. **Use this keyring** adopts a
-     matching keyring and its grants. **Request to join** asks a member
-     for access when approval is needed. Neither action creates a vault.
+     to inspect its vaults. **Open** finishes joining when the signed log
+     confirms membership or approval. **Request to join** asks a member
+     for access. Neither action creates a vault.
+   - Show **Access not checked** for an unchecked row. If the signed log
+     shows this device's key is not a member and a request is available,
+     show one notice for all such rows. Clearing site data removes the
+     browser's keys. The same passkey alone cannot recreate a lost
+     [High security key](devices-and-access.md#device-passkey-enrollment).
+     Explain how to approve the request on a device that still has access.
+     Offer recovery words only for keyrings with that recovery option.
    - **Create new keyring** stays available as a separate action while a request
      is pending. Name the first vault (default **citadel**) and choose
      **Create vault & sync**. Confirm the passkey when
@@ -361,7 +368,7 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
      **Pending join**. Unlock it, select **Continue setup** and return
      to the same cloud location. Expand the original keyring. **Check
      join request** collects approval without sending a new request.
-     If the listing already shows access, choose **Use this keyring**.
+     If the listing already shows access, choose **Open**.
      Both keyrings remain available separately in the switcher.
    - Once the chosen keyring is connected, the guide advances to 03.
      Opening a vault and issuing an invitation are separate actions.
