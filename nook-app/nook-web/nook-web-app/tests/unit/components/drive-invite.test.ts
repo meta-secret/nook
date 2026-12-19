@@ -13,8 +13,9 @@ import {
   googleOAuthSession,
 } from '$lib/auth/google/oauth'
 import { EnrollmentPresentation } from '$lib/components/join/enrollment-presentation'
+import FirstVaultStart from '$lib/components/login/FirstVaultStart.svelte'
 import JoinThisDevice from '$lib/components/join/JoinThisDevice.svelte'
-import { en } from '../../fixtures/locales'
+import { en, ru } from '../../fixtures/locales'
 import { requireInputElement } from '../test-dom-helpers'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
@@ -124,6 +125,7 @@ test('no Drive invitation leaves manual entry available and never enrolls', asyn
     accountHint: '',
   })
   expect(await view.findByText(en.login.email_invite_missing)).toBeTruthy()
+  expect(view.queryByTestId('join-use-link')).toBeFalsy()
   expect(view.getByTestId('enrollment-code-input').matches(':disabled')).toBe(
     false,
   )
@@ -225,5 +227,93 @@ test.each([
     await fireEvent.input(field)
     join.unmount()
     expect(field.value).toBe('')
+  },
+)
+
+test.each([en, ru])(
+  'a clean join address offers Drive and optional manual entry without authorizing before a click',
+  async (locale) => {
+    const original = window.location.href
+    try {
+      window.history.replaceState({}, '', '/join')
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(locale)
+      vault.isInitializing = false
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+      vi.spyOn(
+        googleOAuthSession,
+        'prepareGoogleVaultFolderAuth',
+      ).mockResolvedValue(ok(GoogleOAuthInitializationOutcome.Initialized))
+      const authorize = vi.spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+      const use = vi.fn()
+      const create = vi.fn()
+      const view = render(FirstVaultStart, {
+        vault,
+        isBusy: false,
+        isVerifying: false,
+        onCreate: create,
+        onConnectStorage: vi.fn(),
+        onUseEnrollmentCode: use,
+      })
+      const signIn = await view.findByTestId('drive-invite-sign-in')
+      await waitFor(() => expect(signIn.matches(':disabled')).toBe(false))
+      const manual = view.getByTestId('join-use-link')
+      expect(manual.closest('details')?.open).toBe(false)
+      expect(manual.textContent?.trim()).toBe(locale.receiver.use_invite_link)
+      await fireEvent.click(manual)
+      expect(manual.closest('details')?.open).toBe(true)
+      expect(
+        requireInputElement(view.getByTestId('enrollment-code-input')).value,
+      ).toBe('')
+      expect(view.queryByTestId('enrollment-password-input')).toBeFalsy()
+      expect(vault.enrollmentFromUrlPending).toBe(false)
+      expect(vault.prefillEnrollmentCode).toBe('')
+      expect(window.location.pathname).toBe('/join')
+      expect(window.location.search + window.location.hash).toBe('')
+      await fireEvent.click(view.getByTestId('join-back'))
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          view.getByTestId('welcome-returning'),
+        ),
+      )
+      expect(window.location.pathname).toBe('/vault')
+      expect(authorize).not.toHaveBeenCalled()
+      expect(discover).not.toHaveBeenCalled()
+      expect(use).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '', original)
+    }
+  },
+)
+
+test.each(['local vault', 'pending enrollment'])(
+  'the public join address does not override a %s',
+  async (existing) => {
+    const original = window.location.href
+    try {
+      window.history.replaceState({}, '', '/join')
+      const vault = VaultStateTestFixture.create()
+      vault.translations = JSON.stringify(en)
+      vault.isInitializing = false
+      vault.deviceProtectionStatus = DeviceProtectionStatus.Missing
+      vault.localVaultPresent = existing === 'local vault'
+      vault.enrollmentFromUrlPending = existing === 'pending enrollment'
+      const authorize = vi.spyOn(googleOAuthSession, 'requestGoogleAccessToken')
+      const view = render(FirstVaultStart, {
+        vault,
+        isBusy: false,
+        isVerifying: false,
+        onCreate: vi.fn(),
+        onConnectStorage: vi.fn(),
+        onUseEnrollmentCode: vi.fn(),
+      })
+      expect(view.queryByTestId('drive-invite-sign-in')).toBeFalsy()
+      expect(view.queryByTestId('join-use-link')).toBeFalsy()
+      expect(authorize).not.toHaveBeenCalled()
+      expect(discover).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '', original)
+    }
   },
 )

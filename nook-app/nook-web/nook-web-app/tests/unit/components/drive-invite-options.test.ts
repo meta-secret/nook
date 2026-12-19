@@ -67,6 +67,16 @@ test.each([en, ru])(
     if (!summary) throw new Error('Missing invitation limit disclosure')
     const disclosure = summary.closest('details')
     expect(disclosure?.open).toBe(false)
+    // Chromium omits content inside closed details from the primary action's description.
+    const description = primary
+      .getAttribute('aria-describedby')
+      ?.split(' ')
+      .map((id) => document.getElementById(id))
+    const warning = description?.find(
+      (node) => node?.textContent?.trim() === copy.drive_replacement,
+    )
+    expect(warning?.isConnected).toBe(true)
+    expect(warning?.closest('details')).toBeFalsy()
     expect(
       account.compareDocumentPosition(primary) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -85,7 +95,12 @@ test.each([en, ru])(
     await fireEvent.click(summary)
     expect(document.activeElement).toBe(summary)
     expect(disclosure?.open).toBe(true)
-    expect(disclosure?.textContent).toContain(copy.drive_replacement)
+    expect(
+      disclosure
+        ?.querySelector('[aria-hidden="true"]:not(svg)')
+        ?.textContent?.trim(),
+    ).toBe(copy.drive_replacement)
+    expect(warning?.isConnected).toBe(true)
     await fireEvent.click(summary)
     expect(disclosure?.open).toBe(false)
     expect(document.activeElement).toBe(summary)
