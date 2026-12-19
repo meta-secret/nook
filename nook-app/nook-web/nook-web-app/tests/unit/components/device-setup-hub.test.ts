@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import {
   authorizedAccountsClient,
   AuthorizedAccountsSource,
@@ -166,6 +167,10 @@ test.each([en, ru])(
   'the ready step offers cloud sync first and keeps local access available',
   async (locale) => {
     const { view, onOpenVault, guide } = show([], 1, locale)
+    expectDiagramTitle(
+      view.getByTestId('setup-diagram'),
+      locale.first_run.title,
+    )
     const dock = view.getByTestId('setup-actions')
     expect(
       within(view.getByRole('list', { name: guide.progress })).getByRole(
@@ -215,6 +220,13 @@ test.each([en, ru])(
     expect(view.queryByTestId('provider-option-local-folder')).toBeFalsy()
     await fireEvent.click(view.getByTestId('provider-option-s3'))
     expect(view.getByTestId('s3-setup')).toBeTruthy()
+    expectDiagramTitle(
+      view.getByTestId('setup-diagram'),
+      locale.first_run.title,
+    )
+    expect(
+      view.getByRole('heading', { level: 2, name: guide.cloud_sync }),
+    ).toBeTruthy()
     await fireEvent.click(view.getByTestId('keyring-page-back'))
     expect(view.queryByTestId('setup-cloud-form')).toBeFalsy()
     expect(document.activeElement).toBe(view.getByTestId('provider-option-s3'))

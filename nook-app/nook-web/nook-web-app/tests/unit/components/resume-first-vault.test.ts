@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { Deferred, Effect } from 'effect'
@@ -409,10 +410,10 @@ test.each([
       onUnlock,
     })
     const passkey = method === DeviceProtectionStatus.Passkey
-    const title = view.getByRole('heading', {
-      level: 1,
-      name: en.first_run.title,
-    })
+    const title = expectDiagramTitle(
+      view.getByTestId('setup-unlock-diagram'),
+      en.first_run.title,
+    )
     const menu = view.getByTestId('keyring-more-options')
     expect(title.closest('.welcome-title-row')?.contains(menu)).toBe(true)
     expect(title.contains(menu)).toBe(false)

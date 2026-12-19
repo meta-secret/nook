@@ -1,5 +1,9 @@
-import { render, within } from '@testing-library/svelte'
-import { expect, test } from 'vitest'
+import { expectDiagramTitle } from './setup-diagram-title'
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
+import { expect, test, vi } from 'vitest'
+import { ColorMode } from '$lib/app/theme'
+import AppHeader from '$lib/components/app/AppHeader.svelte'
+import { WelcomeHeader } from '$lib/components/app/welcome-header.svelte'
 import { en, ru } from '../../fixtures/locales'
 import ReceiverSetupGuide from '$lib/components/join/ReceiverSetupGuide.svelte'
 import {
@@ -17,12 +21,10 @@ test.each([en, ru])(
       vault,
       stage: ReceiverStage.Unavailable,
     })
-    expect(
-      view.getByRole('heading', { level: 1, name: locale.first_run.returning }),
-    ).toBeTruthy()
     const labels = locale.receiver
     const current = () => {
       const diagram = view.getByTestId('setup-diagram')
+      expectDiagramTitle(diagram, locale.first_run.title)
       const active = diagram.querySelectorAll('.location[aria-current="step"]')
       expect(active).toHaveLength(1)
       return active[0]?.querySelector('.location-label')?.textContent?.trim()
@@ -45,7 +47,9 @@ test.each([en, ru])(
     expect(figure.getByText(locale.first_run.guide.my_cloud)).toBeTruthy()
     expect(figure.getByText(locale.first_run.guide.another_device)).toBeTruthy()
     expect(current()).toBe(locale.first_run.guide.another_device)
-    expect(view.getByRole('heading', { name: labels.unavailable })).toBeTruthy()
+    expect(
+      view.getByRole('heading', { level: 2, name: labels.unavailable }),
+    ).toBeTruthy()
     expect(view.getByRole('status').textContent).toContain(
       labels.unavailable_hint,
     )
@@ -124,3 +128,65 @@ test.each([en, ru])(
     ).toBeTruthy()
   },
 )
+
+test('the setup menu moves from the title row to the phone header without duplicating the title', async () => {
+  const query = '(width < 40rem)'
+  const media = window.matchMedia.bind(window)
+  const phone = media(query)
+  const matches = vi.spyOn(phone, 'matches', 'get').mockReturnValue(false)
+  const viewport = vi
+    .spyOn(window, 'matchMedia')
+    .mockImplementation((value) => (value === query ? phone : media(value)))
+  try {
+    const vault = VaultStateTestFixture.create()
+    vault.translations = JSON.stringify(en)
+    vault.isInitializing = false
+    const context = new Map([[WelcomeHeader, new WelcomeHeader()]])
+    render(AppHeader, {
+      context,
+      props: {
+        vault,
+        colorMode: ColorMode.Light,
+        shellWidth: '',
+        legalPageOpen: false,
+        logsPage: false,
+        extensionConnectRoute: false,
+        workspaceAvailable: false,
+        onNavigateHome: vi.fn(),
+        onToggleColorMode: vi.fn(),
+      },
+    })
+    const view = render(ReceiverSetupGuide, {
+      context,
+      props: { vault, stage: ReceiverStage.Connect },
+    })
+    const title = () =>
+      expectDiagramTitle(view.getByTestId('setup-diagram'), en.first_run.title)
+    const desktopMenu = view.getByTestId('keyring-more-options')
+    expect(title().closest('.welcome-title-row')?.contains(desktopMenu)).toBe(
+      true,
+    )
+    expect(title().contains(desktopMenu)).toBe(false)
+    expect(view.queryByTestId('header-mobile-tools-btn')).toBeFalsy()
+    matches.mockReturnValue(true)
+    phone.dispatchEvent(new Event('change'))
+    const trigger = await view.findByTestId('header-mobile-tools-btn')
+    expect(view.queryByTestId('keyring-more-options')).toBeFalsy()
+    expect(title().closest('.welcome-title-row')?.contains(trigger)).toBe(false)
+    await fireEvent.click(trigger)
+    expect(view.getByTestId('header-mobile-tools')).toBeTruthy()
+    matches.mockReturnValue(false)
+    phone.dispatchEvent(new Event('change'))
+    await waitFor(() =>
+      expect(view.queryByTestId('header-mobile-tools')).toBeFalsy(),
+    )
+    expect(
+      title()
+        .closest('.welcome-title-row')
+        ?.contains(view.getByTestId('keyring-more-options')),
+    ).toBe(true)
+  } finally {
+    viewport.mockRestore()
+    matches.mockRestore()
+  }
+})

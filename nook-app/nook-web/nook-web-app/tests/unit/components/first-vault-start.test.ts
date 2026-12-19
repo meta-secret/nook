@@ -1,3 +1,4 @@
+import { expectDiagramTitle } from './setup-diagram-title'
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -95,6 +96,10 @@ test.each([enLocale, ruLocale])(
       name: labels.diagram_description,
     })
     const guide = locale.first_run.guide
+    expectDiagramTitle(
+      view.getByTestId('welcome-diagram'),
+      locale.first_run.title,
+    )
     const diagram = within(dataPath)
     expect(
       diagram.getByRole('img', { name: guide.encrypted_copy }),
@@ -603,6 +608,10 @@ test.each([enLocale, ruLocale])(
   'shows invitation and recovery in place of the initial welcome actions',
   async (locale) => {
     const { view, props, invite, backup } = await openReturning(locale)
+    expectDiagramTitle(
+      view.getByTestId('welcome-diagram'),
+      locale.first_run.title,
+    )
     const panel = view.getByRole('region', {
       name: locale.first_run.open_your_vault,
     })
@@ -643,6 +652,10 @@ test.each([enLocale, ruLocale])(
     const { view, props, invite } = await openReturning(locale)
     expect(props.onConnectStorage).not.toHaveBeenCalled()
     await fireEvent.click(invite())
+    expectDiagramTitle(
+      view.getByTestId('setup-diagram'),
+      locale.first_run.title,
+    )
     await waitFor(() =>
       expect(
         view.getByRole('heading', { name: locale.login.email_invite_title }),
