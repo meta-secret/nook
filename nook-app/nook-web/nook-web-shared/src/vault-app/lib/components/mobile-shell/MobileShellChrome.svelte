@@ -4,8 +4,10 @@
   import {
     ArrowRight,
     Check,
+    ChevronRight,
     FolderPlus,
     Import,
+    KeyRound,
     Lock,
     Plus,
     ShieldQuestion,
@@ -162,9 +164,14 @@
     document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)?.focus()
   }
 
+  let nameForm = $state.raw<ReturnType<typeof LoginVaultNameForm>>()
+
   async function createVault(label: string): Promise<void> {
+    // Back can leave the form while persistence is in progress. Only the
+    // submitting form owns this navigation, even if New vault opens again.
+    const submitting = nameForm
     await vault.createLocalVaultWithDeviceKeys(label)
-    if (!vault.errorMsg) {
+    if (nameForm === submitting && !vault.errorMsg) {
       previous = MobileSheet.Closed
       shell.close()
     }
@@ -340,11 +347,16 @@
           {vault.t(I18N_KEYS.WorkspaceNewVault)}
         </Button>
       </div>
-      <details class="min-w-0 border-t border-dotted pt-2">
-        <summary class="cursor-pointer py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring" data-testid="mobile-separate-keys">
-          {vault.t(I18N_KEYS.WorkspaceMobileSeparateKeys)}
+      <details class="group min-w-0 border-t border-dotted">
+        <summary
+          class="flex min-h-12 cursor-pointer list-none items-center gap-3 font-[550] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+          data-testid="mobile-separate-keys"
+        >
+          <KeyRound size={18} aria-hidden="true" />
+          <span class="flex-1">{vault.t(I18N_KEYS.WorkspaceMobileSeparateKeys)}</span>
+          <ChevronRight size={16} class="group-open:rotate-90" aria-hidden="true" />
         </summary>
-        <p class="mb-3 text-sm text-pretty text-muted-foreground">
+        <p class="mt-2 mb-3 text-sm text-pretty text-muted-foreground">
           {vault.t(I18N_KEYS.WorkspaceMobileSeparateHint)}
         </p>
         <MobileKeyringList
@@ -428,6 +440,7 @@
         {vault.t(I18N_KEYS.LoginNewVaultDescriptionCreate)}
       </p>
       <LoginVaultNameForm
+        bind:this={nameForm}
         {vault}
         isVerifying={vault.isVerifying}
         isInitializing={vault.isInitializing}
