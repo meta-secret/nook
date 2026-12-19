@@ -7,6 +7,7 @@
     KeyRound,
     Lock,
     LogIn,
+    PanelsTopLeft,
     Plus,
     TextCursorInput,
     Vault,
@@ -37,6 +38,7 @@
     onUnlock,
     onLock,
     onNewVault,
+    onManageAll,
     onVisibility,
   }: {
     vault: VaultState
@@ -50,6 +52,7 @@
     onUnlock: () => void
     onLock: () => void
     onNewVault: () => void
+    onManageAll: () => void
     onVisibility?: (shown: boolean) => void
   } = $props()
 
@@ -318,6 +321,16 @@
         </Button>
       {/if}
     {/each}
+    <Button
+      variant="plain"
+      class="nk-phone-row"
+      {disabled}
+      data-testid="mobile-returning-manage-all"
+      onclick={() => act(onManageAll)}
+    >
+      <PanelsTopLeft size={18} aria-hidden="true" />
+      {vault.t(I18N_KEYS.WorkspaceNavAllIdentities)}
+    </Button>
     {#if unlocked}
       <Button
         variant="plain"
