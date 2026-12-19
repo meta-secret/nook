@@ -11,6 +11,8 @@ export enum InventoryTagStatus {
   Ready = "ready",
   /** This browser asked to join and waits for approval. */
   Requested = "requested",
+  /** Membership has not been checked for this listing. */
+  Unchecked = "unchecked",
   /** This browser can ask to join. */
   NotJoined = "notJoined",
   /** Nothing to say. */
