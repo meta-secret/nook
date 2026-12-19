@@ -213,7 +213,6 @@
     if (returning) void focusAfterRender('welcome-backup-route')
     else if (mobileRecovery) {
       pickingEpoch = vault.sessionEpoch
-      void focusAfterRender('mobile-returning-recover')
     }
   }
 

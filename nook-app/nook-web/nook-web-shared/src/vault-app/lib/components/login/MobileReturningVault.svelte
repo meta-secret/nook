@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { NookKeyringSetupState } from '$app-wasm'
   import {
     Check,
@@ -128,7 +128,24 @@
           ),
   )
 
+  // Only Back from recovery mounts this screen with the choices already open.
+  // The lock transition may keep the launcher disabled during that first render.
+  let restoreEpoch: number | false = untrack(() => picking ? vault.sessionEpoch : false)
+
+  function restoreRecovery(button: HTMLButtonElement): void {
+    if (restoreEpoch === false) return
+    void tick().then(() => {
+      if (!button.isConnected || button.disabled || !picking) return
+      if (restoreEpoch !== vault.sessionEpoch) return
+      restoreEpoch = false
+      const heading = button.closest('.nk-phone-choice')?.querySelector('h1')
+      if (document.activeElement === document.body || document.activeElement === heading)
+        button.focus()
+    })
+  }
+
   function closeOptions(): void {
+    restoreEpoch = false
     picking = false
     void focusAfterRender('mobile-returning-switch')
   }
@@ -343,6 +360,7 @@
           variant="plain"
           class="nk-phone-row"
           {disabled}
+          {@attach disabled ? () => {} : restoreRecovery}
           id="mobile-returning-recover"
           data-testid="mobile-keyring-join"
           onclick={() => act(onJoinKeyring)}
