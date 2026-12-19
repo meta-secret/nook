@@ -62,7 +62,7 @@ Keeping it here creates the keyring and its first vault at once. -->
         {vault.t(I18N_KEYS.FirstRunStorageTitle)}
       </h2>
     </div>
-    <div class="storage-choices grid w-full gap-3.5">
+    <div class="storage-choices grid w-full">
       <Button
         variant="setup"
         id="setup-start-cloud"
@@ -83,6 +83,9 @@ Keeping it here creates the keyring and its first vault at once. -->
         </span>
         <ChevronRight size={16} aria-hidden="true" />
       </Button>
+      <span class="choice-divider" data-testid="setup-storage-or" aria-hidden="true">
+        {vault.t(I18N_KEYS.FirstRunOr)}
+      </span>
       <Button
         variant="plain"
         class="local-choice"
@@ -137,12 +140,32 @@ Keeping it here creates the keyring and its first vault at once. -->
   .storage-choices :global(button.device-setup-primary) {
     padding: 1rem;
   }
+  .choice-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+    gap: 0.875rem;
+    width: 60%;
+    height: 3rem;
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.25rem;
+    color: color-mix(in srgb, var(--setup-ink) 68%, transparent);
+  }
+  .choice-divider::before,
+  .choice-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--setup-ink) 27%, transparent);
+  }
   .storage-choices :global(.local-choice) {
     grid-template-columns: 1.375rem minmax(0, 1fr);
     color: var(--setup-ink);
     background: transparent;
-    border: 1px solid var(--setup-quiet);
-    padding: calc(1rem - 1px);
+    border: 2px dotted color-mix(in srgb, var(--setup-ink) 54%, transparent);
+    padding: calc(1rem - 2px);
   }
   .local-warning {
     display: grid;
