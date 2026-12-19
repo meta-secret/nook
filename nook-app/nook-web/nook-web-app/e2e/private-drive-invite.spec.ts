@@ -4,6 +4,7 @@ import {
   createFirstCloudVault,
   createIsolatedContext,
   ENROLLMENT_UNLOCK_TIMEOUT_MS,
+  NOTIFICATION_TIMEOUT_MS,
   listLocalVaultEntries,
   openStoreId,
 } from './helpers'
@@ -199,8 +200,8 @@ async function handOffInvite(browser: Browser, entry: Entry) {
     await expect.poll(invite.shownAgain, wait).toBe(true)
     expect(privateInvites.published).toBe(1)
     const original = await openStoreId(sender)
-    const exitInvite = async () => {
-      await done.click()
+    const exitInvite = async (action: Locator) => {
+      await action.click()
       await expectSecrets(sender)
       await expectAbsent(display)
       expect(
@@ -210,10 +211,11 @@ async function handOffInvite(browser: Browser, entry: Entry) {
       ).toBe(true)
     }
     // The owner can leave immediately or keep the code visible while joining.
-    if (entry === Entry.Type) await exitInvite()
+    if (entry === Entry.Type) await exitInvite(done)
     expect(privateInvites.trashed).toBe(0)
 
     const lists = privateInvites.listings
+    await receiver.bringToFront()
     await receiver.goto(new URL('/join', sender.url()).href)
     const signIn = receiver.getByTestId('drive-invite-sign-in')
     await expect.poll(() => signIn.isEnabled(), wait).toBe(true)
@@ -247,6 +249,10 @@ async function handOffInvite(browser: Browser, entry: Entry) {
         new URL(receiver.url()).search.length,
     ).toBe(0)
     await invite.confirm(field, entry)
+    if (entry === Entry.Paste) {
+      expect(await invite.shownAgain()).toBe(true)
+      expect(await done.isEnabled()).toBe(true)
+    }
     await receiver.getByTestId('submit-enrollment-code-btn').click()
     await expect.poll(() => save.isEnabled(), wait).toBe(true)
     await expectAbsent(enter)
@@ -271,8 +277,39 @@ async function handOffInvite(browser: Browser, entry: Entry) {
       .toEqual([2, 2, 1])
     if (entry === Entry.Paste) {
       await sender.bringToFront()
-      expect(await invite.shownAgain()).toBe(true)
-      await exitInvite()
+      // Focus and background sync can each observe the signed join first.
+      // The completed guide replaces the receipt as soon as that happens.
+      await expect
+        .poll(
+          () =>
+            sender.evaluate(() => {
+              const snapshot = window.__nookVault?.keyringControl.snapshot
+              return Boolean(
+                snapshot &&
+                snapshot.standing === 'member' &&
+                snapshot.deviceCount === 2,
+              )
+            }),
+          { timeout: NOTIFICATION_TIMEOUT_MS },
+        )
+        .toBe(true)
+      const guide = sender.getByTestId('setup-guide')
+      const count = guide.getByTestId('setup-device-count')
+      await expect
+        .poll(
+          async () =>
+            (await count.innerText()) ===
+            en.first_run.guide.devices_linked.replace('{count}', '2'),
+        )
+        .toBe(true)
+      await expectAbsent(display)
+      await expectAbsent(done)
+      expect(
+        await sender.evaluate(
+          () => window.__nookVault?.issuedEnrollment === false,
+        ),
+      ).toBe(true)
+      await exitInvite(guide.getByTestId('setup-open-vault'))
       expect(privateInvites.trashed).toBe(1)
     }
     expect(browserErrors).toBe(0)
