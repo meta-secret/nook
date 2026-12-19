@@ -222,40 +222,38 @@ again. Follow [device passkey enrollment](devices-and-access.md#device-passkey-e
   14–15 pixel label. Size columns to their content. Balance wrapped labels
   on narrow screens, including in Russian. Keep hover feedback subtle and
   keyboard focus easy to see.
-- **Already have Nook?** opens **Open your vault**. Offer invitation access where
-  supported, then recovery from a cloud or backup folder. Each starts at 04.
-- **More options** opens **Set up a new vault**. Explain that using
-  an existing passkey protects a new vault. Offer device passphrase setup below it
-  where supported. Neither action starts a passkey prompt.
+- **Already have Nook?** opens **Open your vault**. On a fresh browser,
+  offer **Use existing passkey**, then invitation access where supported
+  and recovery from a cloud or backup folder. Only selecting the passkey
+  action starts authentication. Using a saved passkey can protect a new vault.
+- **Set up a passphrase** opens device passphrase setup directly from the
+  welcome action bar where supported. **More options** in the header
+  contains browser utilities.
 - On phones and desktops, keep the diagram and hide the welcome benefits
-  while either action group or device passphrase setup is open.
-  Render the group inline, without a dialog, overlay or portal. Let the page
-  scroll naturally so the choices stay reachable above the phone safe area.
+  while the returning choices or device passphrase setup are open.
+  Render these inline and allow scrolling above the phone safe area.
 - Place the shared [Back button](#setup-after-welcome) above the localized
-  heading. Below it, separate two borderless action cards with space.
-  Give each a short title
-  and a helpful description. Omit table lines and the close button.
+  heading. Give each returning action a short title and description.
 - Move focus into the group. Keep the normal page tab order without trapping
-  focus. Show keyboard focus clearly. **Back** restores the primary button
-  and action bar. Return focus to the action that opened the group.
-- **Back** from device passphrase setup restores **Set up a new vault** with focus
-  on the device passphrase card. Choosing the saved passkey restores the welcome
-  actions before authentication. On failure, focus **More options**
-  and keep the error visible.
+  focus. **Back** restores the welcome actions and returns focus to the
+  launcher. Cancelling passphrase setup returns focus to **Set up a
+  passphrase**. Keep authentication errors visible.
 - Only when passkey creation on this screen returns the typed `NotAllowed`
   result, show the status “Passkey setup didn’t finish.” Change the primary
   action to **Try again**. Move **Use existing passkey** out of the group
   so it appears once as a visible button. Wait for the user to choose an
   action before prompting again. The result establishes neither cancellation
   nor the absence of a passkey. Other errors and controls stay unchanged.
-- Keep any selected provider or cloud context. When a protected device
-  has a provisional keyring and no vault, resume at extension setup if
-  offered, otherwise at **Vault sync**. **Back** from that first step
-  returns to welcome with protection intact. Skip the protection review.
-  Show **Create my vault** with a plus icon and keep the inline
-  **Already have Nook?** choices. Omit enrollment hints and the
-  **More options** setup action. **Create my vault** resumes setup
-  without registering a passkey, authenticating or creating a vault.
+- On a fresh browser, after **Already have Nook?** → **Use existing
+  passkey** reaches the sync choice, **Back** returns to the full welcome
+  screen. The fingerprint **Create my vault** starts new passkey registration,
+  **Already have Nook?** reopens the returning choices, and **Set up a
+  passphrase** starts passphrase setup. Wait for an explicit choice.
+  Returning never prompts for authentication or deletes existing user data.
+- Keep protection intact for a newly registered passkey or an established
+  provisional keyring. In that flow, **Back** from the sync choice shows
+  the plus-icon **Create my vault** and **Already have Nook?**. Creating
+  resumes setup without registering another passkey or authenticating again.
 
 ### Setup after welcome
 
