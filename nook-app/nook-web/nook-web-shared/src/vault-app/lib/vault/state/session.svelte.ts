@@ -110,6 +110,9 @@ export class VaultSessionState {
   }
   /** Cancels in-flight receiver work when the invitation surface is left. */
   enrollmentJoinRevision = 0;
+  /** Svelte teardown sees the previous reactive receipt. This synchronous
+   * marker identifies just the saved join handing off to the receiver. */
+  enrollmentHandoffRevision: number | false = false;
   guidedKeyringInvite = $state.raw<GuidedKeyringInvite | false>(false);
   guidedKeyringJoin = $state.raw<GuidedKeyringJoin | false>(false);
   receivedVaultAccess = $state.raw<ReceivedVaultAccess | false>(false);

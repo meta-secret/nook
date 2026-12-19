@@ -149,10 +149,12 @@
   onDestroy(() => {
     mounted = false
     releaseCredentials()
-    if (!vault.receivedVaultAccess) {
-      vault.enrollmentJoinRevision += 1
-      vault.inviteKeyRequest = InviteKeyRequests.NONE
+    if (vault.enrollmentHandoffRevision === vault.enrollmentJoinRevision) {
+      vault.enrollmentHandoffRevision = false
+      return
     }
+    vault.enrollmentJoinRevision += 1
+    vault.inviteKeyRequest = InviteKeyRequests.NONE
   })
 
   async function dismissProtection(): Promise<void> {

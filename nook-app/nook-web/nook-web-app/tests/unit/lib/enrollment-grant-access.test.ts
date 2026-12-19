@@ -177,7 +177,17 @@ test.each(['session', 'interaction'])(
   },
 )
 
-test('a discovered invitation verifies the grant and joins once even when Drive cleanup fails', async () => {
+test.each([
+  'completed',
+  'cleanup failure',
+  'session changed',
+  'invitation replaced',
+])(
+  'a saved private join consumes only its current Drive invitation (%s)',
+  verifyDriveHandoff,
+)
+
+async function verifyDriveHandoff(outcome: string) {
   const state = VaultStateTestFixture.create()
   const manager = new NookVaultManager()
   state.openManager(manager)
@@ -214,10 +224,23 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
     ProviderPersistenceActions.prototype,
     'ensureProviderSaved',
   ).mockResolvedValue(ok(ProviderSaveOutcome.Saved))
-  vi.spyOn(state.keyringControl, 'followInviteJoin').mockResolvedValue(
-    ok(KeyringActionOutcome.Completed),
-  )
-  remove.mockRejectedValue(new Error('fixture failure'))
+  const revision = state.enrollmentJoinRevision
+  const handoff = vi.fn()
+  const follow = vi
+    .spyOn(state.keyringControl, 'followInviteJoin')
+    .mockImplementation(async () => {
+      handoff(state.enrollmentHandoffRevision)
+      if (outcome === 'session changed') state.sessionEpoch++
+      if (outcome === 'invitation replaced') {
+        state.enrollmentJoinRevision++
+        state.prefillEnrollmentCode = 'replacement'
+        state.pendingDriveInvite = { code: 'replacement', drive }
+      }
+      return ok(KeyringActionOutcome.Completed)
+    })
+  if (outcome === 'cleanup failure')
+    remove.mockRejectedValue(new Error('fixture failure'))
+  else remove.mockResolvedValue()
   try {
     const request = {
       code: 'code',
@@ -237,17 +260,36 @@ test('a discovered invitation verifies the grant and joins once even when Drive 
     expect(bind).toHaveBeenCalledOnce()
     expect(join).toHaveBeenCalledOnce()
     expect(join.mock.calls[0]?.[1]).toBe(request.password)
-    expect(remove).toHaveBeenCalledWith(drive.authorization.accessToken, 'code')
-    expect(state.pendingDriveInvite).toBe(false)
+    expect(follow).toHaveBeenCalledOnce()
+    expect(handoff).toHaveBeenCalledExactlyOnceWith(revision)
+    expect(state.enrollmentHandoffRevision).toBe(false)
     expect(state.receivedVaultAccess).toBeTruthy()
+    if (outcome === 'session changed' || outcome === 'invitation replaced') {
+      expect(remove).not.toHaveBeenCalled()
+      if (outcome === 'invitation replaced') {
+        expect(state.prefillEnrollmentCode).toBe('replacement')
+        expect(state.pendingDriveInvite).toMatchObject({
+          code: 'replacement',
+        })
+      }
+      return
+    }
+    expect(state.enrollmentJoinRevision).toBe(revision)
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      drive.authorization.accessToken,
+      'code',
+    )
+    expect(state.pendingDriveInvite).toBe(false)
     expect(state.errorMsg).toBe(
-      state.t(I18N_KEYS.LoginEmailInviteCleanupFailed),
+      outcome === 'cleanup failure'
+        ? state.t(I18N_KEYS.LoginEmailInviteCleanupFailed)
+        : '',
     )
   } finally {
     state.clearManager()
     manager.free()
   }
-})
+}
 
 test('an expired Drive invitation releases its grant before provider selection', async () => {
   const state = VaultStateTestFixture.create()
