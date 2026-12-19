@@ -723,6 +723,7 @@
       {selectedCloud}
       preferredMountId={selected.id}
       onBackToCloud={editCloud}
+      {onOpenVault}
       onBack={skipToKeyrings}
       onOpenSync={editCloud}
       onManageAccounts={leaveForAccounts}

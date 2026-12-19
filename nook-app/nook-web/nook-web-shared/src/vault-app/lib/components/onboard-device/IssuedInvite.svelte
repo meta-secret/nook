@@ -6,6 +6,7 @@
   import type { MouseEventHandler } from 'svelte/elements'
   import { CopiedInviteField, InviteRowState } from './invite-row-state'
   import { copySelectedPhrase } from './copy-selected-phrase'
+  import DriveJoinSteps from './DriveJoinSteps.svelte'
   import DriveInviteIdentity from './DriveInviteIdentity.svelte'
   import InviteRow from './InviteRow.svelte'
   import {
@@ -35,6 +36,7 @@
     inline = false,
     scrollOnIssue = false,
     manualJoin,
+    joinSteps = false,
     done,
     onNewInvite,
   }: {
@@ -43,12 +45,13 @@
     inline?: boolean
     scrollOnIssue?: boolean
     manualJoin: string
+    joinSteps?: boolean
     done: Snippet
     onNewInvite: () => void
   } = $props()
 
   let showOtherWays = $state(false)
-  const showHandoff = $derived(!issued.driveAccount || showOtherWays)
+  const showHandoff = $derived(!issued.driveAccount || (showOtherWays && !joinSteps))
   const linkStep = $derived(issued.accounts.length ? 2 : 1)
   const enrollmentLink = $derived.by(() => {
     if (!showHandoff) return ''
@@ -135,6 +138,20 @@
     }
   }
 
+  async function copyAddress(address: string): Promise<void> {
+    const display = phrase
+    if (!display?.isConnected) return
+    const revision = ++copyRevision
+    copied = CopiedInviteField.None
+    const current = () => display.isConnected && revision === copyRevision
+    try {
+      await navigator.clipboard.writeText(address)
+      if (current()) copied = CopiedInviteField.Address
+    } catch {
+      if (current()) copied = CopiedInviteField.AddressFailed
+    }
+  }
+
   async function copyPhrase() {
     const display = phrase
     if (!display?.isConnected) return
@@ -192,6 +209,43 @@
   </div>
 {/snippet}
 
+{#snippet driveWords()}
+  <div class="drive-phrase">
+    <div class="flex items-center justify-between gap-2">
+      <h4 class="min-w-0 text-base font-semibold text-pretty">
+        {vault.t(joinSteps ? I18N_KEYS.AddDeviceDriveEnterAndSave : I18N_KEYS.AddDeviceDriveWords)}
+      </h4>
+      {@render copyControl()}
+    </div>
+    <ol
+      bind:this={phrase}
+      class="nk-words drive-words"
+      oncopy={copySelectedPhrase(issued.passphrase)}
+      aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
+      data-testid="onboard-passphrase-display"
+    >
+      {#each issued.passphrase.split('-') as word, index (index)}
+        <li><b>{word}</b></li>
+      {/each}
+    </ol>
+  </div>
+  {#if issued.cleanupWarning}
+    <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
+      {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
+    </p>
+  {/if}
+{/snippet}
+
+{#if joinSteps && issued.driveAccount}
+  <DriveJoinSteps
+    {vault}
+    account={issued.driveAccount}
+    words={driveWords}
+    {done}
+    {copied}
+    {copyAddress}
+  />
+{:else}
 <ol
   aria-label={vault.t(I18N_KEYS.AddDeviceInviteTitle)}
   class="grid min-w-0 grid-cols-[minmax(0,1fr)]"
@@ -332,35 +386,12 @@
       >
         <DriveInviteIdentity email={issued.driveAccount} />
       </div>
-      <div class="drive-phrase">
-        <div class="flex items-center justify-between gap-2">
-          <h4 class="text-base font-semibold">
-            {vault.t(I18N_KEYS.AddDeviceDriveWords)}
-          </h4>
-          {@render copyControl()}
-        </div>
-        <ol
-          bind:this={phrase}
-          class="nk-words drive-words"
-          oncopy={copySelectedPhrase(issued.passphrase)}
-          aria-label={vault.t(I18N_KEYS.AddDeviceDriveWords)}
-          data-testid="onboard-passphrase-display"
-        >
-          {#each issued.passphrase.split('-') as word, index (index)}
-            <li><b>{word}</b></li>
-          {/each}
-        </ol>
-      </div>
+      {@render driveWords()}
     {:else}
       <p class="phrase-instruction" data-testid="onboard-passphrase-guidance">
         {vault.t(I18N_KEYS.IdentityControlOnboardPassphraseHint)}
       </p>
       {@render issuedPhrase()}
-    {/if}
-    {#if issued.cleanupWarning}
-      <p role="alert" class="text-sm" data-testid="drive-cleanup-warning">
-        {vault.t(I18N_KEYS.AddDeviceDriveCleanupWarning)}
-      </p>
     {/if}
     <div
       class:drive-actions={!!issued.driveAccount}
@@ -396,6 +427,7 @@
     </div>
   </InviteRow>
 </ol>
+{/if}
 
 <style>
   .phrase-instruction {
@@ -477,6 +509,7 @@
   }
   :is(.phrase-field, .drive-phrase) :global(.phrase-copy) {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 0.4rem;
     min-height: 2.75rem;

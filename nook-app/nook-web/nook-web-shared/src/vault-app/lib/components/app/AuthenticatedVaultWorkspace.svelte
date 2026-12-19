@@ -809,6 +809,7 @@
     {#if place.page === MobilePage.AddDevice}
       <AddDeviceFlow {vault} {keyringName}
         {...simpleVault ? { vaultName: vaultLabel } : {}}
+        {...activeStoreId ? { onOpenVault: () => openTab(MobileTab.Secrets) } : {}}
         backLabel={vault.t(I18N_KEYS.CommonBack)} onBack={phoneBack}
         onOpenSync={addSyncProvider} onManageAccounts={() => openTab(MobileTab.Sync)} />
     {:else if place.tab === MobileTab.Sync}
@@ -874,6 +875,7 @@
     {vault}
     {keyringName}
     {...simpleVault ? { vaultName: vaultLabel } : {}}
+    {...activeStoreId ? { onOpenVault: () => openSection(WorkspaceSection.Vault) } : {}}
     {backLabel}
     onBack={() => openSection(backDestination.section)}
     onOpenSync={addSyncProvider}

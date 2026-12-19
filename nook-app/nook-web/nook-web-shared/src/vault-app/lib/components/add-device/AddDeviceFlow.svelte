@@ -39,6 +39,7 @@ Every place that offers "Add a device" opens this.
     keyringId,
     vaultName,
     onBack,
+    onOpenVault,
     backLabel,
     onOpenSync,
     onBackToCloud,
@@ -57,6 +58,7 @@ Every place that offers "Add a device" opens this.
     vaultName?: string
     /** Leave the flow for the page it was opened from. */
     onBack: () => void
+    onOpenVault?: () => void
     backLabel?: string
     /** Add a sync provider so the keyring has a cloud copy. */
     onOpenSync: () => void
@@ -73,6 +75,26 @@ Every place that offers "Add a device" opens this.
   } = $props()
 
   let preparing = $state(false)
+  // Issuance and cleanup both advance this revision. Navigation never
+  // retains a second reference to the invitation or its words.
+  let stepsRevision = $state<number | false>(false)
+  const privateDrive = $derived(Boolean(vault.issuedEnrollment && vault.issuedEnrollment.driveAccount))
+  const joinSteps = $derived(privateDrive && stepsRevision === vault.enrollmentIssueRevision)
+
+  async function showJoinSteps(): Promise<void> {
+    stepsRevision = vault.enrollmentIssueRevision
+    await tick()
+    const back = surface?.querySelector<HTMLElement>('[data-testid="drive-join-back"]')
+    if (!back?.getBoundingClientRect().height) return
+    const options: ScrollIntoViewOptions = { block: 'nearest' }
+    back.scrollIntoView(options)
+  }
+
+  async function backToInvite(): Promise<void> {
+    stepsRevision = false
+    await tick()
+    surface?.querySelector<HTMLElement>('[data-testid="drive-show-join-steps"]')?.focus()
+  }
   let surface: HTMLElement
   const guideLabel = $derived(keyringId ? keyringName : vaultName)
   const header = WelcomeHeader.current()
@@ -217,18 +239,47 @@ Every place that offers "Add a device" opens this.
   />
 {/snippet}
 
+{#snippet joinBack()}
+  <SetupDockBack
+    label={vault.t(I18N_KEYS.CommonBack)}
+    testId="drive-join-back"
+    onBack={backToInvite}
+  />
+{/snippet}
+
 {#snippet done()}
-  <Button
-    type="button"
-    variant={guidedMount ? 'ghost' : 'default'}
-    class={guidedMount
-      ? 'device-setup-primary min-h-11 px-6'
-      : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
-    data-testid="add-device-done"
-    onclick={() => leave(onBack)}
-  >
-    {vault.t(I18N_KEYS.AddDeviceDone)}
-  </Button>
+  {#if privateDrive && !joinSteps}
+    <Button
+      type="button"
+      class="device-setup-primary h-auto min-h-11 whitespace-normal"
+      data-testid="drive-show-join-steps"
+      onclick={showJoinSteps}
+    >
+      {vault.t(I18N_KEYS.AddDeviceDriveShowSteps)}
+      <ArrowRight size={16} aria-hidden="true" />
+    </Button>
+  {:else if joinSteps && onOpenVault}
+    <Button
+      type="button"
+      class="device-setup-primary h-auto min-h-11 w-full whitespace-normal"
+      data-testid="add-device-done"
+      onclick={() => leave(onOpenVault)}
+    >
+      {vault.t(I18N_KEYS.AddDeviceDriveOpenVault)}
+    </Button>
+  {:else}
+    <Button
+      type="button"
+      variant={guidedMount ? 'ghost' : 'default'}
+      class={guidedMount
+        ? 'device-setup-primary min-h-11 px-6'
+        : 'device-setup-secondary nk-go h-11 justify-self-start px-5'}
+      data-testid="add-device-done"
+      onclick={() => leave(onBack)}
+    >
+      {vault.t(I18N_KEYS.AddDeviceDone)}
+    </Button>
+  {/if}
 {/snippet}
 
 {#snippet legacyHeader()}
@@ -238,11 +289,15 @@ Every place that offers "Add a device" opens this.
       class="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8"
     >
       <div class="flex min-w-0 items-start gap-4">
-        <BackButton
-          label={returnLabel}
-          testId="add-device-back"
-          {onBack}
-        />
+        {#if joinSteps}
+          {@render joinBack()}
+        {:else}
+          <BackButton
+            label={returnLabel}
+            testId="add-device-back"
+            {onBack}
+          />
+        {/if}
         <div class="min-w-0">
           <p class="nk-eyebrow nk-lockup lg:whitespace-nowrap">
             <ShieldCheck class="size-3.5 text-success" aria-hidden="true" />
@@ -363,6 +418,7 @@ Every place that offers "Add a device" opens this.
           singleMount={Boolean(preferredMountId)}
           {isBusy}
           {manualJoin}
+          {joinSteps}
           {done}
           onIssueCode={(
             issueRequest: Parameters<OnboardDeviceProps['onIssueCode']>[0],
@@ -413,7 +469,9 @@ Every place that offers "Add a device" opens this.
       step={stage === PairingStage.Cloud ? 2 : 3}
     >
       {#snippet navigation()}
-        {#if onBackToCloud}
+        {#if joinSteps}
+          {@render joinBack()}
+        {:else if onBackToCloud}
           {@render cloudBack(onBackToCloud)}
         {:else if onCloudStep}
           {@render cloudBack(onCloudStep)}

@@ -7,6 +7,8 @@ export enum InviteRowState {
 export enum CopiedInviteField {
   Link = "link",
   Phrase = "phrase",
+  Address = "address",
+  AddressFailed = "address-failed",
   None = "none",
 }
 
