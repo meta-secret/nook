@@ -22,14 +22,6 @@
     min-width: 0;
   }
 
-  /* Fit the workspace below the header, risk notice and vault switcher.
-   * The editor owns its viewport height while its keyboard is up. */
-  .nk-phone-surface.authenticated-shell:not(.authenticated-shell-editor) {
-    min-height: 0;
-    height: auto;
-    flex: 1 0 auto;
-  }
-
   /* One bar for a tab's own page and for a page pushed over it, so the
    * editor's height and sticky offsets keep the app header's measure. */
   .nk-phone-header {
@@ -197,5 +189,15 @@
     border-color: var(--primary);
     color: var(--foreground);
     box-shadow: inset 0 -2px var(--primary);
+  }
+}
+
+@layer utilities {
+  /* Fit the workspace below the header, risk notice and vault switcher.
+   * The editor owns its viewport height while its keyboard is up. */
+  .nk-phone-surface.authenticated-shell:not(.authenticated-shell-editor) {
+    min-height: 0;
+    height: auto;
+    flex: 1 0 auto;
   }
 }
