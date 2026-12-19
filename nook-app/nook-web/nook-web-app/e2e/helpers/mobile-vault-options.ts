@@ -30,42 +30,71 @@ export async function checkMobileChoicePage(surface: Locator) {
 }
 
 export async function checkLockedVaultOptions(page: Page) {
-  const trigger = page.getByTestId('mobile-returning-switch')
-  const options = page.getByTestId('mobile-returning-sheet')
-  await expect(trigger).not.toHaveAttribute('aria-haspopup', 'dialog')
-  await expect(trigger).toHaveAccessibleName(enLocale.settings.more_options)
-  await trigger.click()
-  const back = await checkMobileChoicePage(options)
-  await expect(
-    options.getByTestId('mobile-returning-vault-option'),
-  ).toHaveCount(0)
-  await expect(options.getByTestId('mobile-returning-manage-all')).toHaveCount(
-    0,
-  )
-  await expect(options.getByTestId('mobile-keyring-create')).toBeHidden()
-  await options.getByTestId('mobile-returning-separate').click()
-  await expect(
-    options.getByTestId('mobile-keyring-create'),
-  ).toHaveAccessibleName(enLocale.workspace.mobile_create_keys)
-  await expect(options.getByTestId('mobile-keyring-join')).toHaveAccessibleName(
-    enLocale.workspace.returning_recover,
-  )
-  await back.click()
-  await expect(trigger).toBeFocused()
-  await expect(page.getByTestId('mobile-returning-unlock')).toBeEnabled()
-  await trigger.press('Enter')
-  await expect(options).toBeVisible()
+  const locked = page.getByTestId('mobile-returning-vault')
+  const unlock = locked.getByTestId('mobile-returning-unlock')
+  await expect(unlock).toBeInViewport({ ratio: 1 })
+  await expect(unlock).toHaveAccessibleName(enLocale.workspace.unlock)
+  await expect(locked.getByRole('button')).toHaveCount(1)
+  await expect(page.getByTestId('mobile-returning-switch')).toHaveCount(0)
   const tools = page.getByTestId('header-mobile-tools-btn')
   const menu = page.getByTestId('header-mobile-tools')
+  await expect(tools).toBeInViewport({ ratio: 1 })
   await tools.click()
+  const back = await checkMobileChoicePage(menu)
+  await expect(menu.getByTestId('mobile-returning-vault-option')).toHaveCount(0)
+  await expect(menu.getByTestId('mobile-returning-manage-all')).toHaveCount(0)
+  const recover = menu.getByTestId('mobile-keyring-join')
+  await expect(recover).toBeInViewport({ ratio: 1 })
+  await expect(recover).toHaveAccessibleName(
+    enLocale.workspace.returning_recover,
+  )
+  const create = menu.getByTestId('mobile-keyring-create')
+  await expect(create).toBeHidden()
+  const advanced = menu.getByTestId('mobile-returning-separate')
+  await expect(advanced).toHaveText(enLocale.workspace.mobile_advanced_options)
+  await advanced.click()
+  await expect(create).toHaveAccessibleName(
+    enLocale.workspace.mobile_create_keys,
+  )
+  await back.click()
+  await expect(tools).toBeFocused()
+  await expect(unlock).toBeEnabled()
+  await tools.press('Enter')
   await expect(menu).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
   await expect(tools).toBeFocused()
-  await expect(options).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(options).toBeHidden()
+}
+
+export async function checkLockedVaultPicker(page: Page) {
+  const trigger = page.getByTestId('mobile-returning-switch')
+  const picker = page.getByTestId('mobile-returning-sheet')
+  await expect(trigger).toHaveAccessibleName(enLocale.common.switch_vault)
+  await expect(trigger).not.toHaveAttribute('aria-haspopup', 'dialog')
+  await trigger.click()
+  const back = await checkMobileChoicePage(picker)
+  await expect(picker.getByRole('heading', { level: 1 })).toBeFocused()
+  const choices = picker.getByTestId('mobile-returning-vault-option')
+  await expect(choices).toHaveCount(2)
+  // Back and one choice per vault. Recovery and separate keys stay in the header.
+  await expect(picker.getByRole('button')).toHaveCount(3)
+  await expect(picker.getByTestId('mobile-returning-separate')).toHaveCount(0)
+  await back.click()
   await expect(trigger).toBeFocused()
+  await trigger.press('Enter')
+  await expect(picker).toBeVisible()
+  const tools = page.getByTestId('header-mobile-tools-btn')
+  await tools.click()
+  await expect(page.getByTestId('header-mobile-tools')).toBeVisible()
+  await expect(picker).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(tools).toBeFocused()
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  return choices
 }
 
 export async function checkOpenVaultOptions(page: Page) {
