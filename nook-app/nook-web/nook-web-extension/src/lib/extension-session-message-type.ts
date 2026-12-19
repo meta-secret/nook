@@ -4,13 +4,10 @@ export const ExtensionSessionMessageType = {
   ClassifyGrantAuthority: 'nook:extension-session-classify-grant-authority',
   Reset: 'nook:extension-session-reset',
   Status: 'nook:extension-session-status',
-  BeginDevicePassphraseSetup:
-    'nook:extension-session-begin-device-passphrase-setup',
-  CancelDevicePassphraseSetup:
-    'nook:extension-session-cancel-device-passphrase-setup',
-  FinishDevicePassphraseSetup:
-    'nook:extension-session-finish-device-passphrase-setup',
-  UnlockDevicePassphrase: 'nook:extension-session-unlock-device-passphrase',
+  BeginDevicePassphraseSetup: 'nook:extension-session-begin-word-pin-setup',
+  CancelDevicePassphraseSetup: 'nook:extension-session-cancel-word-pin-setup',
+  FinishDevicePassphraseSetup: 'nook:extension-session-finish-word-pin-setup',
+  UnlockDevicePassphrase: 'nook:extension-session-unlock-word-pin',
   BeginPasskeySetup: 'nook:extension-session-begin-passkey-setup',
   FinishPasskeySetup: 'nook:extension-session-finish-passkey-setup',
   RecoverPasskey: 'nook:extension-session-recover-passkey',

@@ -413,13 +413,13 @@ pub enum ExtensionSessionRequest {
     Status(EmptyPayload),
     #[serde(rename = "nook:extension-session-begin-passkey-setup")]
     BeginPasskeySetup(EmptyPayload),
-    #[serde(rename = "nook:extension-session-begin-device-passphrase-setup")]
+    #[serde(rename = "nook:extension-session-begin-word-pin-setup")]
     BeginDevicePassphraseSetup(DevicePassphraseSetupPayload),
-    #[serde(rename = "nook:extension-session-cancel-device-passphrase-setup")]
+    #[serde(rename = "nook:extension-session-cancel-word-pin-setup")]
     CancelDevicePassphraseSetup(DevicePassphraseSetupPayload),
-    #[serde(rename = "nook:extension-session-finish-device-passphrase-setup")]
+    #[serde(rename = "nook:extension-session-finish-word-pin-setup")]
     FinishDevicePassphraseSetup(DevicePassphrasePayload),
-    #[serde(rename = "nook:extension-session-unlock-device-passphrase")]
+    #[serde(rename = "nook:extension-session-unlock-word-pin")]
     UnlockDevicePassphrase(DevicePassphrasePayload),
     #[serde(rename = "nook:extension-session-finish-passkey-setup")]
     FinishPasskeySetup(FinishPasskeySetupPayload),
@@ -652,7 +652,7 @@ mod tests {
             let injected = serialized.replace(r#""queue":"#, r#""pin":"injected","queue":"#);
             assert!(serde_json::from_str::<ExtensionSessionRequestWire>(&injected).is_err());
         }
-        for operation in ["finish-device-passphrase-setup", "unlock-device-passphrase"] {
+        for operation in ["finish-word-pin-setup", "unlock-word-pin"] {
             let serialized = format!(
                 r#"{{"type":"nook:extension-session-{operation}","payload":{{"pin":"one two three four five","queue":{{"kind":"message-default"}}}}}}"#
             );
