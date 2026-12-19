@@ -35,10 +35,20 @@ and address items.
 ## Phone workspace
 
 Below 48rem, open **Secrets** when local setup finishes with an unlocked
-vault. Show one page at a time. A single header offers the keyring name
-and **Lock**. Tapping the name opens a sheet listing the current keyring,
-other keyrings on this browser, **Create keyring** and **Join keyring**.
-Switching keyrings follows the existing unlock checks.
+vault. Show the active vault name and **Lock** in one header. Use the
+same vault terminology on unlock and in the switcher. Keep “keyring”
+out of these everyday controls. Explain shared access in **Keys** when
+needed. Lock still protects every vault that uses those keys.
+
+Tapping the name opens a vault chooser. Identify the active vault and
+distinguish these choices before the user acts.
+
+- **New vault** adds a vault using the current keys.
+- Creating a vault with separate keys starts [new keyring setup](#new-keyring).
+  Explain that it has its own unlock method.
+- Joining an existing vault starts the invitation or [recovery](#recovery)
+  flow. Switching to a vault with different keys still requires the
+  existing authorization checks.
 
 Keep four labelled tabs above the bottom safe area.
 
@@ -53,13 +63,15 @@ Keep four labelled tabs above the bottom safe area.
   versions, logs and legal links. Clearing browser data requires a
   separate confirmation with initial focus on **Cancel**.
 
-Opening a task such as editing a secret or inviting a device replaces
-the tab content and navigation with a full page. Its dotted **Back**
-button returns to the originating page. Use bottom sheets for short
-choices. Dismissing a sheet returns focus to its trigger.
+Apply [mobile navigation rules](../../../../.cortex/teams/web-dev/dynamic-skills/ui-design-skills.md#no-modals-on-mobile)
+to the chooser, unlock and all four tabs. Short choices can expand
+inline. Editing a secret or inviting a device replaces the tab content
+and navigation with a full page. The dotted **Back** button restores
+the originating page and focus. Keep destructive confirmations explicit
+and preserve native passkey prompts.
 
-Locking or changing keyrings closes the previous keyring's tasks and
-sheets. Resizing preserves the active task and the
+Locking or changing keyrings closes the previous keyring's tasks.
+Resizing preserves the active task and the
 [vault's privacy rules](#vault-page). At desktop widths keep the
 keyring hub, rail and vault layout.
 
@@ -436,8 +448,9 @@ for this installation unlocks the explicit offline save in 05.
 
 ### New keyring
 
-The new-keyring flow opens above the workspace or locked screen because
-adopting the keyring ends the current session midway. After **Name** and
+On desktop the new-keyring flow opens above the workspace or locked
+screen. On phones it replaces the current page. Adopting the keyring
+ends the current session midway. After **Name** and
 **Key**, “*keyring* is ready” offers to name a first vault or choose Later. Key is one centred column like the
 Passkey step: a short title, one line that each keyring has its own
 passkey, the diagram Your passkey → *keyring* → Your vaults, and Create

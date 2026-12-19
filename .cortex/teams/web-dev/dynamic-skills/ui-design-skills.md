@@ -42,6 +42,26 @@ agent or input type.
 
 **Preferred:** expose the action in the selected item’s details at every width.
 
+### No modals on mobile
+
+On phones, open every Nook task as a page in the normal layout or expand
+it inline. This includes unlock, switching, menus, forms and confirmation
+steps. Never use an app modal, bottom sheet, floating overlay, backdrop
+or focus trap. Styling a dialog to fill the screen still breaks this rule.
+Desktop dialogs and native browser or operating system prompts remain
+available. Keep required confirmations and authorization checks.
+
+- Show a visible arrow in a dotted **Back** box with a localized accessible
+  name on every nested task. Move focus into the task. On return, restore
+  focus to its launcher or the nearest meaningful control if it disappeared.
+- Remove replaced controls from the pointer, keyboard and accessibility
+  paths. Inline content stays in the natural reading and tab order.
+- Use vault language for everyday unlock, header and switching actions.
+  Distinguish adding a vault with the current keys, creating one with
+  separate keys and joining an existing vault.
+- Verify navigation, focus return and cancellation at 320 and 390 CSS
+  pixels, including after resizing from a desktop dialog.
+
 ### Visual hierarchy
 
 Decide what a screen is for before changing it. Step back from the requested
