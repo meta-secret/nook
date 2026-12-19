@@ -43,7 +43,7 @@
 
 <figure
   class="device-setup-layout setup-top"
-  {@attach utilities && header ? header.showUtilities(utilities) : () => {}}
+  {@attach !hero && utilities && header ? header.showUtilities(utilities) : () => {}}
   class:hero
   class:guided={!hero}
   class:receiving
@@ -56,9 +56,13 @@
   )}
 >
   {#if hero}
-    <h1 class="welcome-title" tabindex="-1">{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
-  {/if}
-  {#if utilities && !header}
+    <div class="welcome-title-row">
+      <h1 class="welcome-title" tabindex="-1">{vault.t(I18N_KEYS.FirstRunTitle)}</h1>
+      {#if utilities}
+        <div class="welcome-title-tools">{@render utilities()}</div>
+      {/if}
+    </div>
+  {:else if utilities && !header}
     <div class="heading-utilities">{@render utilities()}</div>
   {/if}
   <div
@@ -121,7 +125,6 @@
     outline-offset: 3px;
   }
   .hero h1 {
-    margin-block: 1.5rem 0.25rem;
     text-align: center;
     color: var(--setup-ink);
   }

@@ -96,12 +96,16 @@
   data-testid="setup-locked-device"
   aria-labelledby="setup-locked-heading"
 >
-  {#if !header?.compact}
-    <div class="mb-2"><KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} /></div>
-  {/if}
-  <h1 id="setup-locked-heading" class="welcome-title">
-    {vault.t(I18N_KEYS.FirstRunTitle)}
-  </h1>
+  <div class="welcome-title-row">
+    <h1 id="setup-locked-heading" class="welcome-title">
+      {vault.t(I18N_KEYS.FirstRunTitle)}
+    </h1>
+    {#if !header?.compact}
+      <div class="welcome-title-tools">
+        <KeyringUtilities {vault} layout={KeyringUtilitiesLayout.Corner} />
+      </div>
+    {/if}
+  </div>
   <figure
     data-testid="setup-unlock-diagram"
     aria-label={vault.t(I18N_KEYS.FirstRunLocalFirstDiagramDescription)}
@@ -168,7 +172,6 @@
   /* The welcome page's title, diagram and principles explain what unlocking
      opens; the principles add their own gap under the divider. */
   h1 {
-    margin-block: 1.5rem 0.25rem;
     color: var(--setup-ink);
     text-align: center;
   }
