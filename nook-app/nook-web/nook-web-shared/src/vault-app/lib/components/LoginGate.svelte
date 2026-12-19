@@ -32,6 +32,7 @@
   import { KeyringDirectoryLoadKind } from '$lib/components/devices-access/keyring-directory-view'
   import KeyringUtilities from './KeyringUtilities.svelte'
   import { KeyringUtilitiesLayout } from './keyring-utilities-layout'
+  import { WelcomeHeader } from './app/welcome-header.svelte'
   import MobileReturningVault from './login/MobileReturningVault.svelte'
   import { ReturningVault, ReturningVaultDestination } from './login/returning-vault'
   import KeyringsHub from '$lib/components/keyrings/KeyringsHub.svelte'
@@ -175,7 +176,9 @@
   // Direct invitation Back mounts this gate with the chooser already open.
   // Keep that route independent of the hub while its directory is loading.
   const returningOnEntry = untrack(() => returning)
+  const header = WelcomeHeader.current()
   let newVaultOpen = $state(false)
+  let newVaultOrigin: { epoch: number; action: string } | false = false
   let backupStep = $state.raw<GuidedBackup>({ kind: GuidedBackupStep.Inactive })
   const guidedBackup = $derived(backupStep.kind !== GuidedBackupStep.Inactive)
   const backupRestore = $derived<BackupRestore | false>(
@@ -211,9 +214,8 @@
     vault.cancelKeyringRecovery()
     vault.keyringRecoveryOpen = false
     if (returning) void focusAfterRender('welcome-backup-route')
-    else if (mobileRecovery) {
-      pickingEpoch = vault.sessionEpoch
-    }
+    else if (header && mobileRecovery && mobile.home && hasKnownLocalVault)
+      header.returningAction = 'mobile-returning-recover'
   }
 
   function pickRecoveryProvider(cloud: ProviderKind): void {
@@ -268,8 +270,15 @@
   }
 
   /** "New vault" on the keyring card creates a vault here. */
-  function openNewVault(): void {
+  function openNewVault(action = ''): void {
+    newVaultOrigin = action ? { epoch: vault.sessionEpoch, action } : false
     newVaultOpen = true
+  }
+
+  function closeNewVault(): void {
+    if (header && mobileHome && newVaultOrigin && newVaultOrigin.epoch === vault.sessionEpoch)
+      header.returningAction = newVaultOrigin.action
+    newVaultOpen = false
   }
 
   /** Recover a keyring kept on a sync provider: the restore page lists the
@@ -363,15 +372,11 @@
   }
 
   const mobile = new ReturningVault(untrack(() => vault))
-  let pickingEpoch = $state<number | false>(false)
   let managingEpoch = $state<number | false>(false)
   const mobileRecovery = $derived(mobile.viewport.compact && managingEpoch !== vault.sessionEpoch && !returning)
-  $effect(() => {
-    if (!mobileHome) pickingEpoch = false
-  })
   function backToVault(): void {
     managingEpoch = false
-    void focusAfterRender('mobile-returning-switch')
+    if (header) header.returningAction = 'mobile-returning-manage-all'
   }
   const unlockVault = (storeId: string) => void unlockTo(vaultDestination(storeId))
   const keyringSwitch = new LockedKeyringSwitch(untrack(() => vault))
@@ -733,7 +738,8 @@
     {isVerifying}
     {isInitializing}
     onCreateVault={onCreateDeviceVault}
-    onClose={() => (newVaultOpen = false)}
+    returningPage={mobileHome && managingEpoch !== vault.sessionEpoch}
+    onClose={closeNewVault}
   />
 {/snippet}
 {#snippet sentinelCeremony()}
@@ -869,7 +875,7 @@
       busy={isVerifying || isInitializing || vault.keyringControl.busy}
       canAddVault={!showCreateVault && !showQrOnboarding}
       onOpenVault={unlockVault}
-      onNewVault={openNewVault}
+      onNewVault={() => openNewVault()}
       onSelectVault={(storeId: string) => void selectVault(storeId)}
       onUnlockVault={unlockVaultInPlace}
       onManageVault={manageSection}
@@ -975,13 +981,11 @@
       busy={isVerifying || isInitializing || vault.keyringControl.busy || vault.keyringTransitionPending}
       passphrase={vault.deviceProtectionStatus === DeviceProtectionStatus.DevicePassphrase}
       onOpenVault={(storeId: string) => void unlockTo(new ReturningVaultDestination(vaultDestination(storeId)))}
-      onNewVault={openNewVault}
+      onNewVault={() => openNewVault('mobile-returning-open')}
       onUnlock={unlockKeyring}
       onLock={lockKeyring}
       onNewKeyring={newKeyring}
-      bind:picking={() => pickingEpoch === vault.sessionEpoch, (open) => {
-        pickingEpoch = open ? vault.sessionEpoch : false
-      }}
+      onNewVaultFromMenu={() => openNewVault('mobile-returning-create-vault')}
       onJoinKeyring={recoverKeyring}
       onManageAll={() => (managingEpoch = vault.sessionEpoch)}
       onUseKeyring={(keyringId: string) => void keyringSwitch.use(keyringId)}

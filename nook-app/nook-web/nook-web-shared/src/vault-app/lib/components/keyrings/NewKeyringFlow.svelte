@@ -24,6 +24,7 @@ adopting the new keyring ends the current keyring's session midway.
     type FirstRunKeyDiagramRequest,
   } from "$lib/components/login/first-run-diagram";
   import type { VaultState } from "$lib/vault.svelte";
+  import { WelcomeHeader } from "../app/welcome-header.svelte";
   import { MobileViewport } from "../mobile-shell/mobile-shell.svelte";
   import { NewKeyringStage, WorkspaceSection } from "$lib/vault/state/ui.svelte";
   import { untrack } from "svelte";
@@ -35,6 +36,15 @@ adopting the new keyring ends the current keyring's session midway.
   let { vault }: { vault: VaultState } = $props();
 
   const viewport = new MobileViewport();
+  const header = WelcomeHeader.current();
+  const menuEpoch = header?.newKeyringMenuEpoch;
+  if (header) header.newKeyringMenuEpoch = false;
+
+  function cancelName(): void {
+    if (header && viewport.compact && menuEpoch === vault.sessionEpoch)
+      header.returningAction = "mobile-keyring-create";
+    close();
+  }
   let choosingDevicePassphrase = $state(false);
   let nameInput = $state("");
   let vaultInput = $state("");
@@ -237,7 +247,7 @@ adopting the new keyring ends the current keyring's session midway.
     class="mx-auto grid w-full max-w-md gap-7 py-10 sm:py-16"
     data-testid="new-keyring-name"
   >
-    <FirstRunBackLink {vault} testId="new-keyring-cancel" onBack={close} />
+    <FirstRunBackLink {vault} testId="new-keyring-cancel" onBack={cancelName} />
     <StepProgress {steps} current={stepIndex} />
     <header class="space-y-2 text-center">
       <h1
