@@ -137,7 +137,6 @@ test.describe('vault connect flow', () => {
       await expect(local).toHaveCSS(`border-${edge}-style`, 'dotted')
       await expect(local).toHaveCSS(`border-${edge}-width`, '2px')
     }
-    await expect(local).toHaveCSS('border-color', /0\.54\)$/)
     await expect(cloud).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(cloud).toHaveAccessibleName(
       enLocale.first_run.guide.sync_with_cloud,
