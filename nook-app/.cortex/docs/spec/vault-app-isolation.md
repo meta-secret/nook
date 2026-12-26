@@ -86,10 +86,11 @@ immutable application identity. A failed engine load leaves a localized
 unavailable state instead of a blank document.
 
 Production HTML preloads the fingerprinted shared vault WASM. Release builds
-use the size-focused `wasm-opt -Oz` profile. Artifact verification reports both
-raw and Brotli-compressed size and rejects regressions beyond the maintained
-ceilings. The small companion WASM is loaded only by extension-owned features;
-it is not part of the Simple or Sentinel startup dependency graph.
+use the size-focused `wasm-opt -Oz` profile. Artifact verification reports the
+optimized vault WASM size before and after Brotli compression. It rejects the
+build if the raw size exceeds 16,000,000 bytes or the compressed size exceeds
+8,000,000 bytes. Only extension-owned features load the small companion WASM.
+Simple and Sentinel start without it.
 
 ### Extension boundary
 
