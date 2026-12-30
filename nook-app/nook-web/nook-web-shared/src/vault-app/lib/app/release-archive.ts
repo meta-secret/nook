@@ -6,12 +6,14 @@ import {
   inspect_simple_local_formats,
   simple_compatibility_kinds,
   simple_release_compatibility,
+  simple_startup_compatibility,
   simple_release_kinds,
   simple_release_switcher,
   release_route_locale,
   is_release_route,
   release_locale_suffix,
   type NookAppLocale,
+  type SimpleStartupCompatibility,
 } from "$app-wasm";
 import { ApplicationPath } from "$lib/runtime/routes";
 
@@ -20,6 +22,13 @@ export type CompatibilityReport = ReturnType<
   typeof simple_release_compatibility
 >;
 export type CompatibilityGroup = CompatibilityReport["groups"][number];
+
+export enum RecoveryView {
+  Releases,
+  FailedCheck,
+  Consent,
+  Pending,
+}
 
 export enum StorageObservationStatus {
   Observed = "observed",
@@ -81,14 +90,40 @@ class SimpleReleaseArchive {
     return K.CompatibilityDirect;
   }
 
+  private evidence(listing: ReturnType<SimpleReleaseArchive["load"]>) {
+    const options: { readonly concurrency: 2 } = { concurrency: 2 };
+    return Effect.all(
+      [
+        Effect.tryPromise(() => inspect_simple_local_formats()),
+        Effect.tryPromise(() => listing),
+      ],
+      options,
+    );
+  }
+
   async inspect(
     listing: ReturnType<SimpleReleaseArchive["load"]>,
   ): Promise<CompatibilityReport> {
-    const [local, model] = await Promise.all([
-      inspect_simple_local_formats(),
-      listing,
-    ]);
-    return simple_release_compatibility(model.catalogText, local);
+    const [inventory, model] = await Effect.runPromise(this.evidence(listing));
+    return simple_release_compatibility(model.catalogText, inventory);
+  }
+
+  /** One read-only observation when an existing Simple startup check blocks entry. */
+  startupReport() {
+    const check = this.evidence(this.load()).pipe(
+      Effect.flatMap(([inventory, model]) =>
+        Effect.try(() => {
+          const request: SimpleStartupCompatibility = {
+            catalog_text: model.catalogText,
+            inventory,
+            build_json: this.buildStamp,
+            mount: window.location.pathname,
+          };
+          return simple_startup_compatibility(request);
+        }),
+      ),
+    );
+    return Effect.runPromise(Effect.result(check));
   }
 
   get href(): string {
@@ -139,9 +174,9 @@ class SimpleReleaseArchive {
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
 
-  private async request(method: string) {
+  private async request() {
     const options: RequestInit = {
-      method,
+      method: "GET",
       mode: "same-origin",
       redirect: "error",
       credentials: "same-origin",
@@ -163,15 +198,14 @@ class SimpleReleaseArchive {
     );
   }
 
-  async available(): Promise<boolean> {
-    const result = await this.request("HEAD");
-    return result._tag === "Success" && this.json(result.success);
+  private get buildStamp(): string {
+    const stamp = document.getElementById("nook-release-build");
+    return stamp?.textContent || "";
   }
 
   model(catalog = "") {
-    const stamp = document.getElementById("nook-release-build");
     const view = simple_release_switcher(
-      stamp?.textContent || "",
+      this.buildStamp,
       catalog,
       window.location.pathname,
     );
@@ -185,7 +219,7 @@ class SimpleReleaseArchive {
   }
 
   async load(): Promise<ReturnType<SimpleReleaseArchive["model"]>> {
-    const response = await this.request("GET");
+    const response = await this.request();
     if (response._tag === "Failure" || !this.json(response.success))
       return this.model();
     const text = await Effect.runPromise(

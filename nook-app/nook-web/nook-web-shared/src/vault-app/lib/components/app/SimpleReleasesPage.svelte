@@ -12,11 +12,8 @@
     Vault,
     KeyRound,
   } from '@lucide/svelte'
-  import {
-    configured_vault_translate_key,
-    configured_vault_translate_key_with_replacements,
-    type NookAppLocale,
-  } from '$app-wasm'
+  import type { NookAppLocale } from '$app-wasm'
+  import { ReleaseMessages } from '$lib/app/release-messages'
   import type { CatalogTranslationRequest } from '$lib/vault/translation'
   import { I18N_KEYS as K, type I18nKey } from '../../../../generated/i18n-keys'
   import {
@@ -99,16 +96,7 @@
   let limit = $state(pageSize)
   let heading: HTMLHeadingElement
   const activeLocale = $derived(panel ? panel.locale : locale)
-  function t(request: CatalogTranslationRequest): string {
-    if (typeof request === 'string') return configured_vault_translate_key(activeLocale, request)
-    const { key, replacements } = request
-    return configured_vault_translate_key_with_replacements(
-      activeLocale,
-      key,
-      Object.keys(replacements),
-      Object.values(replacements),
-    )
-  }
+  const t = $derived(new ReleaseMessages(activeLocale).translate)
   const returnHref = ApplicationPath.current.link(
     simpleReleaseArchive.unifiedDevelopment ? '/app/' : '/',
   )
@@ -321,10 +309,6 @@
                         {/if}
                       </div>
                       {#if !release.active && compatibility?.status !== compatibilityKinds.incompatible && !(selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
-                        {@const openLabel: CatalogTranslationRequest = {
-                          key: K.ReleaseCatalogOpenForTag,
-                          replacements: { tag: release.tag },
-                        }}
                         <a
                           href={release.path}
                           referrerpolicy="no-referrer"
@@ -335,10 +319,23 @@
                           ]
                             .filter(Boolean)
                             .join(' ')}
-                          aria-label={t(openLabel)}
                           class="release-open"
                         >
-                          {t(K.ReleaseCatalogOpen)}
+                          {#if compatibility?.status === compatibilityKinds.migration}
+                            {@const reviewLabel: CatalogTranslationRequest = {
+                              key: K.CompatibilityReviewMigrationTag,
+                              replacements: { tag: release.tag },
+                            }}
+                            <span aria-hidden="true">{t(K.CompatibilityReviewMigration)}</span>
+                            <span class="sr-only">{t(reviewLabel)}</span>
+                          {:else}
+                            {@const openLabel: CatalogTranslationRequest = {
+                              key: K.ReleaseCatalogOpenForTag,
+                              replacements: { tag: release.tag },
+                            }}
+                            <span aria-hidden="true">{t(K.ReleaseCatalogOpen)}</span>
+                            <span class="sr-only">{t(openLabel)}</span>
+                          {/if}
                           <ArrowRight
                             class="size-4 shrink-0"
                             aria-hidden="true"
@@ -541,6 +538,7 @@
 <style>
   .release-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -558,8 +556,8 @@
     font-weight: 600;
     border: 1px solid var(--border);
     background: var(--secondary);
-    white-space: nowrap;
-    flex-shrink: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .release-open:hover {
     background: var(--accent);
@@ -600,7 +598,6 @@
   }
   @media (max-width: 28rem) {
     .release-head {
-      flex-wrap: wrap;
       justify-content: flex-start;
       padding-block: 0.5rem;
     }

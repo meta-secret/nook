@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest'
 import { StorageObservationStatus } from '$lib/app/release-archive'
+import { SimpleRecoveryFixture } from '../simple-recovery-fixture'
 import {
   simple_compatibility_kinds,
   simple_keyring_schema,
   simple_release_capabilities,
   simple_release_compatibility,
+  simple_startup_compatibility,
   simple_vault_format_lineage,
   type SimpleKeyringHeader,
   type SimpleLocalInventory,
@@ -68,5 +70,20 @@ test('the compiled Simple reader only confirms current keyrings', () => {
     expect(copy?.keyring).toBe(keyring)
     expect(copy?.keyringStorage.status).toBe(storage)
     expect(copy?.releases[0]?.status).toBe(compatibility)
+    expect(copy?.guidance.migration.kind).toBe('Unavailable')
   }
+})
+
+test('a failed startup excludes the current archive from verified recovery links', () => {
+  const request = SimpleRecoveryFixture.request('/releases/v4.0.0/')
+  const [device] = simple_release_compatibility(
+    request.catalog_text,
+    request.inventory,
+  ).groups
+  const migration = { kind: 'Archive', release: { path: request.mount } }
+  expect(device?.guidance.migration).toMatchObject(migration)
+  const [startup] = simple_startup_compatibility(request).groups
+  const direct = { kind: 'available', release: { path: '/releases/v5.0.0/' } }
+  expect(startup?.guidance.directReader).toMatchObject(direct)
+  expect(startup?.guidance.migration.kind).toBe('Unavailable')
 })

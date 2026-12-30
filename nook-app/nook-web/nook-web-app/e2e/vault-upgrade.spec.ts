@@ -16,6 +16,7 @@ import {
   type HistoricalRow,
 } from './helpers/historical-storage'
 import { createAuthenticator } from './helpers/native-passkey'
+import { catalogTest } from './helpers/historical-simple-release'
 
 test('upgrades a current passkey keyring stored in the baseline layout', async ({
   page,
@@ -111,6 +112,93 @@ test('blocks startup and preserves an unsupported keyring', async ({
   )
   await expect(page.getByTestId('app-shell-content')).toHaveCount(0)
   await expect(page.getByTestId('vault-migration-gate')).toHaveCount(0)
+  await expect(shell).toContainText('No verified reader found for this copy.')
+  await expect(shell.getByTestId('matching-reader')).toHaveCount(0)
+  await expect(shell.getByTestId('migration-reader')).toHaveCount(0)
+  await expect(shell.getByRole('button', { name: 'Check again' })).toBeVisible()
   expect(await countCommittedGenerationLocators(page)).toBe(0)
   expect(await readHistoricalRow(page, source)).toBe(source.value)
 })
+
+catalogTest(
+  'keeps the reader but withholds migration while only the outbox index shows pending changes',
+  async ({ page }) => {
+    catalogTest.skip(
+      catalogTest.info().project.name !== 'simple-isolation',
+      'Simple release chooser',
+    )
+    const vault: HistoricalRow = {
+      store: HistoricalStore.Vault,
+      key: 'vault:local',
+      value: 'fixture',
+    }
+    const pending: HistoricalRow = {
+      store: HistoricalStore.Outbox,
+      key: 'outbox_index:local',
+      value: '["event"]',
+    }
+    const empty: HistoricalRow = { ...pending, value: '[]' }
+    await page.goto('/releases/ru')
+    await writeHistoricalRow(page, vault)
+    await writeHistoricalRow(page, pending)
+    const check = page.getByTestId('check-device-formats')
+    const reader = page.getByTestId('matching-reader')
+    const review = page.getByTestId('migration-reader')
+    await check.click()
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    await expect(review).toHaveCount(0)
+    expect(await readHistoricalRow(page, pending)).toBe(pending.value)
+    await writeHistoricalRow(page, empty)
+    await check.click()
+    await expect(review).toHaveAccessibleName(
+      'Проверить возможность переноса в этом приложении',
+    )
+    await expect(review).toHaveAttribute('href', '/')
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    expect(await readHistoricalRow(page, empty)).toBe(empty.value)
+    expect(await countCommittedGenerationLocators(page)).toBe(0)
+  },
+)
+
+catalogTest(
+  'offers a format match without admitting a malformed vault at startup',
+  async ({ page }) => {
+    const info = catalogTest.info()
+    catalogTest.skip(info.project.name !== 'simple-isolation', 'Simple storage')
+    const source: HistoricalRow = {
+      store: HistoricalStore.Vault,
+      key: 'vault:local',
+      value: 'invalid-vault-document',
+    }
+    const phone = { width: 320, height: 780 }
+    await page.setViewportSize(phone)
+    await page.goto('/releases/')
+    await writeHistoricalRow(page, source)
+    await page.goto('/')
+    const shell = page.getByTestId('vault-startup-shell')
+    const reader = shell.getByTestId('matching-reader')
+    const start = { timeout: 75_000 }
+    await expect(reader).toHaveAccessibleName('Open in Nook v3.0.1', start)
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    await expect(shell.getByRole('alert')).toContainText(
+      'Nook could not check the format',
+    )
+    await expect(shell.getByTestId('migration-reader')).toHaveCount(0)
+    await expect(page.getByTestId('vault-migration-gate')).toHaveCount(0)
+    expect(await shell.evaluate((element) => element.scrollWidth)).toBe(
+      phone.width,
+    )
+    const evidence = {
+      body: await shell.screenshot(),
+      contentType: 'image/png',
+    }
+    await info.attach('format-recovery-phone', evidence)
+    await page.evaluate(() => localStorage.setItem('nook_locale', 'ru'))
+    const retry = { name: 'Check again' }
+    await shell.getByRole('button', retry).press('Enter')
+    await expect(reader).toHaveAccessibleName('Открыть в Nook v3.0.1', start)
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    expect(await countCommittedGenerationLocators(page)).toBe(0)
+    expect(await readHistoricalRow(page, source)).toBe(source.value)
+  },
+)
