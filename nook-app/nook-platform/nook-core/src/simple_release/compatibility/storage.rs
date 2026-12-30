@@ -1,5 +1,8 @@
 //! Independent evidence for the local vault snapshot layout and protected keyring envelope.
-use crate::{LOCAL_KEY_STORE_VERSION, LocalKeyStore, VaultGenerationFormat};
+use crate::{
+    LOCAL_KEY_STORE_VERSION, LocalKeyStore, VaultGenerationFormat, VaultGenerationMigrationError,
+    VaultGenerationValue,
+};
 use nook_app_common::{ObjectVersion, Versioned};
 use nook_auth2::LocalKeyStoreV2;
 use serde::{Deserialize, Serialize};
@@ -45,6 +48,25 @@ pub enum SimpleLocalMigration {
     NoKnownBlocker,
     Blocked,
     Unknown,
+}
+
+impl SimpleLocalMigration {
+    /// Apply the same index rule as admission without exposing provider or event IDs.
+    #[must_use]
+    pub fn outbox_index(index: &VaultGenerationValue) -> Self {
+        use VaultGenerationMigrationError as Error;
+        match index.validate_outbox_index() {
+            Ok(()) => Self::NoKnownBlocker,
+            Err(Error::PendingOutbox) => Self::Blocked,
+            Err(
+                Error::InvalidRecord
+                | Error::DuplicateKey
+                | Error::InvalidPath
+                | Error::MissingStore
+                | Error::ImageMismatch,
+            ) => Self::Unknown,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
@@ -210,6 +232,22 @@ impl SimpleKeyringHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_well_formed_empty_outbox_indices_leave_migration_available() -> serde_json::Result<()> {
+        use SimpleLocalMigration::{Blocked, NoKnownBlocker, Unknown};
+        let empty = serde_json::to_string(&Vec::<String>::new())?;
+        let pending = serde_json::to_string(&["event"])?;
+        for (index, expected) in [
+            (VaultGenerationValue::Text(empty), NoKnownBlocker),
+            (VaultGenerationValue::Text(pending), Blocked),
+            (VaultGenerationValue::Text("malformed".into()), Unknown),
+            (VaultGenerationValue::TextList(Vec::new()), Unknown),
+        ] {
+            assert_eq!(SimpleLocalMigration::outbox_index(&index), expected);
+        }
+        Ok(())
+    }
 
     #[test]
     fn passkey_v1_requires_a_compatible_reader_and_an_unused_destination() {

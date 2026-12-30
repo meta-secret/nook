@@ -21,6 +21,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 use crate::{
     AgeArmoredCiphertext, EventStorageBytes, KeyringDirectory, KeyringEvent, KeyringId, StoreId,
@@ -274,6 +275,16 @@ impl VersionFamily for VaultGenerationValueVersions {
 }
 
 impl VaultGenerationValueV1 {
+    pub(crate) fn validate_outbox_index(&self) -> Result<(), VaultGenerationMigrationError> {
+        let pending = serde_json::from_str::<Vec<String>>(self.text()?)
+            .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+        let pending = Zeroizing::new(pending);
+        match pending.as_slice() {
+            [] => Ok(()),
+            [_, ..] => Err(VaultGenerationMigrationError::PendingOutbox),
+        }
+    }
+
     fn text(&self) -> Result<&str, VaultGenerationMigrationError> {
         match self {
             Self::Text(text) => Ok(text),
@@ -383,11 +394,7 @@ impl VaultGenerationImage {
                 return Err(VaultGenerationMigrationError::PendingOutbox);
             }
             if key.starts_with("outbox_index:") {
-                let pending: Vec<String> = serde_json::from_str(value.text()?)
-                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
-                if !pending.is_empty() {
-                    return Err(VaultGenerationMigrationError::PendingOutbox);
-                }
+                value.validate_outbox_index()?;
             }
         }
         Ok(())
