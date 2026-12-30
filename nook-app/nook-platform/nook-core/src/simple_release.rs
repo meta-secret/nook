@@ -408,13 +408,24 @@ impl Catalog {
     }
 }
 
+struct BuildDocument<'a> {
+    build_json: &'a str,
+    mount: &'a str,
+}
+
+impl BuildDocument<'_> {
+    fn identify(self) -> SimpleReleaseBuild {
+        serde_json::from_str::<Stamp>(self.build_json)
+            .ok()
+            .and_then(|stamp| stamp.identify(self.mount))
+            .unwrap_or(SimpleReleaseBuild::Unknown)
+    }
+}
+
 impl SimpleReleaseSwitcher {
     #[must_use]
     pub fn read(build_json: &str, catalog_json: &str, mount: &str) -> Self {
-        let build = serde_json::from_str::<Stamp>(build_json)
-            .ok()
-            .and_then(|stamp| stamp.identify(mount))
-            .unwrap_or(SimpleReleaseBuild::Unknown);
+        let build = BuildDocument { build_json, mount }.identify();
         let catalog = serde_json::from_str::<Catalog>(catalog_json)
             .ok()
             .and_then(|catalog| catalog.validate(&build))

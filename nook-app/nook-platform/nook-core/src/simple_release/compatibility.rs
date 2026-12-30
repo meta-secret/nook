@@ -1,13 +1,20 @@
 //! Match a verified archive to structural evidence from one physical local copy.
 //! The observer never authenticates a vault or opens a wrapped key.
+mod guidance;
 mod storage;
+use guidance::{ArchiveDestination, CopyCandidates};
+pub use guidance::{
+    SimpleCompatibilityCheck, SimpleCompatibilityContext, SimpleCompatibilityGroup,
+    SimpleCompatibilityRow, SimpleDirectReader, SimpleLatestReader, SimpleMigrationChoice,
+    SimpleMigrationTarget, SimpleReleaseGuidance, SimpleStartupCompatibility,
+};
 pub use storage::{
     KeyringEnvelopeVersion, SimpleKeyringEvidence, SimpleKeyringHeader, SimpleKeyringSchema,
     SimpleKeyringStorage, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalMigration,
     SimpleLocalState, SimpleVaultStorage,
 };
 
-use super::{Catalog, Release, SimpleReleaseBuild, SimpleReleaseCatalog, SimpleReleaseRow};
+use super::{Catalog, Release, SimpleReleaseCatalog, SimpleReleaseRow};
 use crate::{LOCAL_KEY_STORE_VERSION, VaultGenerationFormat, VaultGenerationLineage};
 use nook_app_common::Versioned;
 use nook_auth2::LocalKeyStoreV2;
@@ -172,91 +179,6 @@ impl SimpleReleaseCapabilities {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleMigrationTarget {
-    Available { version: String },
-    Unavailable,
-}
-
-#[derive(Clone, Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleCompatibilityRow {
-    pub tag: String,
-    pub commit: String,
-    pub path: String,
-    pub status: SimpleCompatibilityStatus,
-    pub migration_target: SimpleMigrationTarget,
-    pub baseline_reader: bool,
-}
-
-#[derive(Debug, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleDirectReader {
-    Available { release: SimpleCompatibilityRow },
-    NoVerifiedMatch,
-    CatalogUnavailable,
-}
-
-#[derive(Debug, Serialize, Tsify)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SimpleLatestReader {
-    Available { release: SimpleCompatibilityRow },
-    Unavailable,
-}
-
-#[derive(Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleReleaseGuidance {
-    pub direct_reader: SimpleDirectReader,
-    pub latest: SimpleLatestReader,
-}
-
-impl SimpleReleaseGuidance {
-    fn from_rows(
-        rows: &[SimpleCompatibilityRow],
-        latest_tag: Option<&str>,
-        catalog_available: bool,
-    ) -> Self {
-        // Catalog validation supplies descending SemVer order and designates a unique latest.
-        let direct_reader = match rows
-            .iter()
-            .find(|row| row.status == SimpleCompatibilityStatus::Direct)
-        {
-            Some(release) => SimpleDirectReader::Available {
-                release: release.clone(),
-            },
-            None if catalog_available => SimpleDirectReader::NoVerifiedMatch,
-            None => SimpleDirectReader::CatalogUnavailable,
-        };
-        let latest = rows
-            .iter()
-            .find(|row| Some(row.tag.as_str()) == latest_tag)
-            .map_or(SimpleLatestReader::Unavailable, |release| {
-                SimpleLatestReader::Available {
-                    release: release.clone(),
-                }
-            });
-        Self {
-            direct_reader,
-            latest,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleCompatibilityGroup {
-    pub guidance: SimpleReleaseGuidance,
-    pub vault_storage: SimpleVaultStorage,
-    pub keyring_storage: SimpleKeyringStorage,
-    pub format: VaultGenerationFormat,
-    pub state: SimpleLocalState,
-    pub contents: SimpleLocalContents,
-    pub keyring: SimpleKeyringHeader,
-    pub releases: Vec<SimpleCompatibilityRow>,
-}
-
 #[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct SimpleCompatibilityReport {
@@ -353,12 +275,21 @@ impl SimpleLocalGeneration {
 impl SimpleCompatibilityReport {
     #[must_use]
     pub fn read(catalog_json: &str, inventory: SimpleLocalInventory) -> Self {
-        let catalog = serde_json::from_str::<Catalog>(catalog_json).ok();
+        Self::check(SimpleCompatibilityCheck {
+            catalog_text: catalog_json,
+            inventory,
+            context: SimpleCompatibilityContext::Archives,
+        })
+    }
+
+    #[must_use]
+    pub fn check(check: SimpleCompatibilityCheck<'_>) -> Self {
+        let catalog = serde_json::from_str::<Catalog>(check.catalog_text).ok();
         let releases = catalog.as_ref().and_then(|c| {
             let historical: HistoricalReaders =
                 serde_json::from_str(include_str!("historical-readers.json")).ok()?;
             let SimpleReleaseCatalog::Available { releases, .. } =
-                c.validate(&SimpleReleaseBuild::Unknown)?
+                c.validate(check.context.build())?
             else {
                 return None;
             };
@@ -370,6 +301,7 @@ impl SimpleCompatibilityReport {
             Some(
                 releases
                     .into_iter()
+                    .filter(|row| check.context.destination(row) == ArchiveDestination::Candidate)
                     .map(|row| {
                         let reader = entries
                             .get(row.tag.as_str())
@@ -384,7 +316,7 @@ impl SimpleCompatibilityReport {
             inventory_complete: false,
             catalog_available: releases.is_some(),
         };
-        let SimpleLocalInventory::Observed { generations } = inventory else {
+        let SimpleLocalInventory::Observed { generations } = check.inventory else {
             return report;
         };
         let mut observed = BTreeMap::new();
@@ -400,11 +332,6 @@ impl SimpleCompatibilityReport {
                     && g.keyring != SimpleKeyringHeader::Unknown
             })
         });
-        let latest_tag = releases
-            .iter()
-            .flatten()
-            .find(|(row, _)| row.latest)
-            .map(|(row, _)| row.tag.as_str());
         for generation in observed.values().filter(|g| g.has_observation()) {
             let rows: Vec<_> = releases
                 .iter()
@@ -429,22 +356,24 @@ impl SimpleCompatibilityReport {
                     }
                 })
                 .collect();
-            let vault_storage = generation.contents.vault_storage(generation.format);
-            let keyring_storage = generation.keyring.storage(generation.keyring_evidence);
-            report.groups.push(SimpleCompatibilityGroup {
-                guidance: SimpleReleaseGuidance::from_rows(
-                    &rows,
-                    latest_tag,
-                    report.catalog_available,
-                ),
-                vault_storage,
-                keyring_storage,
-                format: generation.format,
-                state: generation.state,
-                contents: generation.contents,
-                keyring: generation.keyring,
-                releases: rows,
+            let latest = releases
+                .iter()
+                .flatten()
+                .zip(&rows)
+                .find(|((row, _), _)| row.latest)
+                .map_or(SimpleLatestReader::Unavailable, |(_, release)| {
+                    SimpleLatestReader::Available {
+                        release: release.clone(),
+                    }
+                });
+            let group = report.group(CopyCandidates {
+                rows,
+                context: &check.context,
+                generation,
+                observed: &observed,
+                latest,
             });
+            report.groups.push(group);
         }
         // The initial selection should show an observed active copy before a retained predecessor.
         // Stable ordering leaves equally active, independently writable copies distinct.
@@ -611,6 +540,84 @@ mod tests {
         };
         assert_eq!(latest.tag, "v4.0.0");
         assert_eq!(latest.status, Migration);
+    }
+
+    #[test]
+    fn passkey_copy_has_distinct_reader_and_upgrade_even_when_latest_is_incompatible()
+    -> serde_json::Result<()> {
+        #[derive(Serialize)]
+        struct Archive {
+            releases: [Value; 4],
+        }
+        #[derive(Serialize)]
+        struct Tagged {
+            tag: &'static str,
+            version: &'static str,
+            commit: &'static str,
+        }
+        let catalog = serde_json::to_string(&Archive {
+            releases: [
+                entry("v3.0.1", Baseline),
+                entry("v4.0.0", Isolated),
+                entry("v4.1.0", Isolated),
+                entry("v5.0.0", Baseline),
+            ],
+        })?;
+        let source = SimpleLocalGeneration {
+            keyring: SimpleKeyringHeader::PasskeyV1,
+            ..protected(Baseline)
+        };
+        let inventory = SimpleLocalInventory::Observed {
+            generations: vec![source, absent(Isolated)],
+        };
+        let checked = SimpleCompatibilityReport::check(SimpleCompatibilityCheck {
+            catalog_text: &catalog,
+            inventory: inventory.clone(),
+            context: SimpleCompatibilityContext::Simple(Isolated),
+        });
+        let [group] = checked.groups.as_slice() else {
+            panic!("expected one source copy")
+        };
+        assert!(matches!(&group.guidance.direct_reader,
+            SimpleDirectReader::Available { release } if release.tag == "v3.0.1"));
+        assert!(matches!(&group.guidance.latest,
+            SimpleLatestReader::Available { release } if release.status == Incompatible));
+        assert!(matches!(&group.guidance.migration,
+            SimpleMigrationChoice::Archive { release } if release.tag == "v4.1.0"));
+
+        let root = SimpleStartupCompatibility {
+            catalog_text: catalog.clone(),
+            inventory: inventory.clone(),
+            build_json: serde_json::to_string(&Tagged {
+                tag: "v3.0.1",
+                version: "3.0.1",
+                commit: Release::BASELINE_COMMIT,
+            })?,
+            mount: "/".into(),
+        }
+        .report();
+        let [group] = root.groups.as_slice() else {
+            panic!("expected the same copy at the root")
+        };
+        assert!(matches!(
+            group.guidance.direct_reader,
+            SimpleDirectReader::NoVerifiedMatch
+        ));
+
+        // A failed pinned build must be excluded even when its document stamp is absent.
+        let recovery = SimpleStartupCompatibility {
+            catalog_text: catalog,
+            inventory,
+            build_json: String::new(),
+            mount: "/releases/v4.1.0/ru/".into(),
+        }
+        .report();
+        let [group] = recovery.groups.as_slice() else {
+            panic!("expected the same source copy")
+        };
+        assert!(matches!(&group.guidance.migration,
+            SimpleMigrationChoice::Archive { release } if release.tag == "v4.0.0"));
+        Ok(())
     }
 
     #[test]
