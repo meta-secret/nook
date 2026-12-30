@@ -2,6 +2,7 @@
   import {
     RecoveryView,
     type CompatibilityGroup,
+    type CompatibilityReport,
   } from '$lib/app/release-archive'
   import { buttonVariants } from '$lib/components/ui/button'
   import { ApplicationPath } from '$lib/runtime/routes'
@@ -10,10 +11,12 @@
 
   let {
     guidance,
+    report,
     view,
     t,
   }: {
     guidance: CompatibilityGroup['guidance']
+    report: CompatibilityReport
     view: RecoveryView
     t: (request: CatalogTranslationRequest) => string
   } = $props()
@@ -40,7 +43,7 @@
 </script>
 
 <div class="grid min-w-0 gap-2 text-sm text-foreground">
-  {#if reader.kind === 'available'}
+  {#if 'release' in reader}
     {@const label: CatalogTranslationRequest = {
       key: K.CompatibilityGuideOpenTag,
       replacements: { tag: reader.release.tag },
@@ -51,13 +54,13 @@
       referrerpolicy="no-referrer"
       data-testid="matching-reader">{t(label)}</a
     >
-  {:else if reader.kind === 'noVerifiedMatch'}
+  {:else if report.catalogAvailable}
     <p>{t(K.CompatibilityGuideNoMatch)}</p>
   {:else if view === RecoveryView.Releases}
     <p>{t(K.CompatibilityCatalogUnavailable)}</p>
   {/if}
   {#if view === RecoveryView.FailedCheck || view === RecoveryView.Releases}
-    {#if migration.kind === 'Archive'}
+    {#if 'release' in migration}
       {@const label: CatalogTranslationRequest = {
         key: K.CompatibilityReviewMigrationTag,
         replacements: { tag: migration.release.tag },
@@ -71,7 +74,7 @@
       <p class="text-muted-foreground">
         {t(K.CompatibilityMigrationReviewNote)}
       </p>
-    {:else if migration.kind === 'Current' && view === RecoveryView.Releases}
+    {:else if 'version' in migration && view === RecoveryView.Releases}
       <a
         class={buttonVariants(secondary)}
         href={ApplicationPath.current.link('/')}
@@ -82,7 +85,7 @@
       <p class="text-muted-foreground">
         {t(K.CompatibilityMigrationReviewNote)}
       </p>
-    {:else if reader.kind !== 'catalogUnavailable'}
+    {:else if report.catalogAvailable}
       <p class="text-muted-foreground">
         {t(K.CompatibilityMigrationUnavailable)}
       </p>

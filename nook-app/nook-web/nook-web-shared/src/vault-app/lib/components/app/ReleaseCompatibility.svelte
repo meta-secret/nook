@@ -65,7 +65,14 @@
     class="mt-4 border-t border-border pt-3 text-sm"
     data-testid="device-format-result"
   >
-    <ReleaseActions guidance={selectedGroup.guidance} view={RecoveryView.Releases} {t} />
+    {#if check.phase === DeviceCheckPhase.Complete}
+      <ReleaseActions
+        guidance={selectedGroup.guidance}
+        report={check.report}
+        view={RecoveryView.Releases}
+        {t}
+      />
+    {/if}
     {#if 'release' in selectedGroup.guidance.latest}
       {@const latest = selectedGroup.guidance.latest.release}
       {@const latestLabel: CatalogTranslationRequest = {

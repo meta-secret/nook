@@ -38,7 +38,7 @@
                 {/if}
               </h2>
             {/if}
-            <ReleaseActions guidance={group.guidance} {view} {t} />
+            <ReleaseActions guidance={group.guidance} {report} {view} {t} />
           </div>
         {:else}
           <p>
@@ -54,7 +54,7 @@
         {/if}
         {#if !report.catalogAvailable}
           <p>{t(K.VaultMigrationArchiveUnavailable)}</p>
-        {:else if view === RecoveryView.FailedCheck && report.groups.some((group) => group.guidance.directReader.kind === 'available')}
+        {:else if view === RecoveryView.FailedCheck && report.groups.some((group) => 'release' in group.guidance.directReader)}
           <p class="text-muted-foreground">{t(K.CompatibilityFormatOnly)}</p>
         {/if}
       {/if}
