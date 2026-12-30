@@ -149,6 +149,11 @@ The inspector distinguishes the records that establish each observation.
   Their presence supplies evidence of local keyring data even when the
   protected envelope is absent. In that case the check has no envelope version
   to report. It does not read control-event payloads.
+- An `outbox:` entry or a nonempty `outbox_index:` list signals pending
+  changes. Simple withholds migration but can still recommend a direct
+  reader. An empty list (`[]`) leaves eligibility unchanged. A malformed
+  index or incomplete scan prevents a migration recommendation.
+  The report omits outbox identifiers and contents.
 
 Rust returns the recommendations through WASM. The report stays in
 memory. It requires no change to IndexedDB formats, signed events or
