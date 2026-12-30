@@ -1,12 +1,26 @@
 use crate::storage::generation::SimpleGeneration;
-use crate::{TypedInput, TypedOutput};
+use crate::{ConfiguredVaultApplication, TypedInput, TypedOutput};
 use nook_core::SimpleVaultSchema;
 use nook_core::simple_release::compatibility::{
-    SimpleCompatibilityKinds, SimpleCompatibilityReport, SimpleKeyringSchema, SimpleLocalInventory,
-    SimpleReleaseCapabilities,
+    SimpleCompatibilityCheck, SimpleCompatibilityContext, SimpleCompatibilityKinds,
+    SimpleCompatibilityReport, SimpleKeyringSchema, SimpleLocalInventory,
+    SimpleReleaseCapabilities, SimpleStartupCompatibility,
 };
 use nook_core::simple_release::{SimpleReleaseKinds, SimpleReleaseSwitcher};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+impl SimpleGeneration {
+    #[expect(
+        clippy::match_bool,
+        reason = "Convert the application capability predicate into the permitted reader context"
+    )]
+    fn compatibility_context() -> SimpleCompatibilityContext {
+        match ConfiguredVaultApplication::simple_configured() {
+            true => SimpleCompatibilityContext::Simple(Self::native_format()),
+            false => SimpleCompatibilityContext::Archives,
+        }
+    }
+}
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_release_switcher(build_json: &str, catalog_json: &str, mount: &str) -> Result<tsify::Ts<SimpleReleaseSwitcher>, crate::NookRejection> {
@@ -59,7 +73,24 @@ pub fn simple_release_compatibility(
     catalog_json: &str,
     inventory: &tsify::Ts<SimpleLocalInventory>,
 ) -> Result<tsify::Ts<SimpleCompatibilityReport>, crate::NookRejection> {
-    Ok(SimpleCompatibilityReport::read(catalog_json, inventory.decode()?).encode()?)
+    Ok(SimpleCompatibilityReport::check(SimpleCompatibilityCheck {
+        catalog_text: catalog_json,
+        inventory: inventory.decode()?,
+        context: SimpleGeneration::compatibility_context(),
+    })
+    .encode()?)
+}
+
+/// Recovery suggestions after a failed startup exclude the failed build.
+#[wasm_bindgen]
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn simple_startup_compatibility(
+    request: &tsify::Ts<SimpleStartupCompatibility>,
+) -> Result<tsify::Ts<SimpleCompatibilityReport>, crate::NookRejection> {
+    Ok(request.decode()?.report().encode()?)
 }
 
 #[wasm_bindgen]
@@ -70,4 +101,19 @@ pub fn simple_release_compatibility(
 pub fn simple_compatibility_kinds()
 -> Result<tsify::Ts<SimpleCompatibilityKinds>, crate::NookRejection> {
     Ok(SimpleCompatibilityKinds::default().encode()?)
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    use super::*;
+    use tsify::Ts;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn startup_guidance_rejects_an_inventory_without_its_document_context() -> anyhow::Result<()> {
+        let inventory = SimpleLocalInventory::Unavailable.encode()?;
+        let incomplete = Ts::<SimpleStartupCompatibility>::new_unchecked(inventory.into());
+        assert!(simple_startup_compatibility(&incomplete).is_err());
+        Ok(())
+    }
 }

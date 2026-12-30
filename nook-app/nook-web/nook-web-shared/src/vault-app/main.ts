@@ -1,7 +1,7 @@
 import { mount, type ComponentProps, type MountOptions } from "svelte";
 import { err, ok, type Result } from "neverthrow";
 import "./app.css";
-import { simpleReleaseArchive } from "$lib/app/release-archive";
+import { RecoveryView, simpleReleaseArchive } from "$lib/app/release-archive";
 import {
   configured_vault_application,
   simple_vault_migration_status,
@@ -53,7 +53,26 @@ class VaultAppMount {
         const check = Effect.tryPromise(() => simple_vault_migration_status());
         const format = await Effect.runPromise(Effect.result(check));
         if (format._tag === "Failure") {
-          startupShell.showStorageFormatUnavailable();
+          const recoveryTarget = startupShell.showStorageFormatUnavailable();
+          const { default: Recovery } =
+            await import("./lib/components/app/StartupRecovery.svelte");
+          switch (
+            document.getElementById("app") === target &&
+            target.contains(recoveryTarget)
+          ) {
+            case true:
+              break;
+            case false:
+              return err(VaultMountFailure.DetachedTarget);
+          }
+          const options: MountOptions<ComponentProps<typeof Recovery>> = {
+            target: recoveryTarget,
+            props: {
+              locale: startupShell.locale,
+              view: RecoveryView.FailedCheck,
+            },
+          };
+          mount(Recovery, options);
           return err(VaultMountFailure.StorageFormatUnavailable);
         }
         status = format.success;
@@ -85,7 +104,7 @@ class VaultAppMount {
         if (!target.isConnected || document.getElementById("app") !== target)
           return err(VaultMountFailure.DetachedTarget);
         const props: ComponentProps<typeof Gate> = {
-          messages: startupShell.messages,
+          locale: startupShell.locale,
           status,
         };
         const options: MountOptions<typeof props> = { target, props };

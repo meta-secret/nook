@@ -19,7 +19,9 @@ use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
 
 mod local_key_store;
+mod outbox;
 use local_key_store::LocalKeyStoreReader;
+use outbox::OutboxInspection;
 
 #[wasm_bindgen]
 extern "C" {
@@ -384,12 +386,7 @@ impl DeviceInventory {
             (false, false, 0) => SimpleLocalContents::None,
             (false, false, _) => SimpleLocalContents::Other,
         };
-        let blocked = Self::has_prefix(&tx, "outbox", "outbox:", "outbox;", false).await?;
-        let migration = if blocked {
-            SimpleLocalMigration::Blocked
-        } else {
-            SimpleLocalMigration::NoKnownBlocker
-        };
+        let migration = OutboxInspection::inspect(&tx).await;
         Self::finish(tx).await?;
         Ok(Observed {
             group: SimpleLocalGeneration {
@@ -524,13 +521,13 @@ mod tests {
     use rexie::{ObjectStore, Rexie};
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    struct Fixture;
+    pub(super) struct Fixture;
 
     impl Fixture {
-        fn name() -> anyhow::Result<String> {
+        pub(super) fn name() -> anyhow::Result<String> {
             Ok(format!("inventory-test-{}", CompactToken::generate()?))
         }
-        async fn db(name: &str, managed: bool) -> anyhow::Result<Rexie> {
+        pub(super) async fn db(name: &str, managed: bool) -> anyhow::Result<Rexie> {
             let mut builder = Rexie::builder(name).version(if managed { 1 } else { 2 });
             for store in VaultGenerationStore::ALL {
                 builder = builder.add_object_store(ObjectStore::new(store.as_str()));
@@ -540,7 +537,12 @@ mod tests {
             }
             Ok(builder.build().await?)
         }
-        async fn put(db: &Rexie, store: &str, key: &str, text: &str) -> anyhow::Result<()> {
+        pub(super) async fn put(
+            db: &Rexie,
+            store: &str,
+            key: &str,
+            text: &str,
+        ) -> anyhow::Result<()> {
             let tx = db.transaction(&[store], rexie::TransactionMode::ReadWrite)?;
             tx.store(store)?
                 .put(&JsString::from(text), Some(&JsString::from(key)))
@@ -548,7 +550,7 @@ mod tests {
             assert!(tx.done().await?.is_committed());
             Ok(())
         }
-        async fn observe(
+        pub(super) async fn observe(
             baseline: &str,
             isolated: &str,
         ) -> anyhow::Result<Vec<SimpleLocalGeneration>> {

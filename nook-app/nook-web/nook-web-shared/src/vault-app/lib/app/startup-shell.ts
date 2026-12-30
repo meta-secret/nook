@@ -6,7 +6,6 @@ import {
   BOOTSTRAP_MESSAGES,
   type BootstrapLocale,
 } from "../../../generated/bootstrap-messages";
-import { simpleReleaseArchive } from "$lib/app/release-archive";
 import { ColorMode, browserColorMode } from "$lib/app/theme";
 
 const LOCALE_STORAGE_KEY = "nook_locale";
@@ -25,7 +24,8 @@ export class VaultStartupShell {
   private readonly shell: HTMLElement;
   private readonly status: HTMLElement;
   private readonly message: HTMLParagraphElement;
-  readonly messages: (typeof BOOTSTRAP_MESSAGES)[BootstrapLocale];
+  readonly locale: BootstrapLocale;
+  private readonly messages: (typeof BOOTSTRAP_MESSAGES)[BootstrapLocale];
   private storedValue(key: string): string {
     try {
       return ((v) => (v ? v : ""))(localStorage.getItem(key));
@@ -63,9 +63,9 @@ export class VaultStartupShell {
   }
   constructor({ target }: VaultStartupShellOptions) {
     this.applyStartupColorMode();
-    const locale = this.startupLocale();
-    document.documentElement.lang = locale;
-    this.messages = BOOTSTRAP_MESSAGES[locale];
+    this.locale = this.startupLocale();
+    document.documentElement.lang = this.locale;
+    this.messages = BOOTSTRAP_MESSAGES[this.locale];
     const messages = this.messages;
 
     const shell = document.createElement("main");
@@ -114,24 +114,15 @@ export class VaultStartupShell {
     this.status.setAttribute("role", "alert");
     this.message.textContent = this.messages.unavailable;
   }
-  showStorageFormatUnavailable(): void {
-    this.showUnavailable();
+  showStorageFormatUnavailable(): HTMLElement {
+    this.shell.dataset.state = VaultStartupShellState.Unavailable;
+    this.shell.setAttribute("aria-busy", "false");
+    this.status.removeAttribute("role");
+    this.status.removeAttribute("aria-live");
+    this.status.classList.add("vault-startup-recovery");
+    this.message.setAttribute("role", "alert");
     this.message.textContent = this.messages.migrationCheckFailed;
-    void simpleReleaseArchive.available().then((available) => {
-      if (!this.shell.isConnected) return;
-      if (available) {
-        const link = document.createElement("a");
-        link.href = simpleReleaseArchive.href;
-        link.className = "text-primary underline underline-offset-4";
-        link.textContent = this.messages.migrationReleases;
-        this.status.append(link);
-      } else {
-        const guidance = document.createElement("p");
-        guidance.className = "vault-startup-message";
-        guidance.textContent = this.messages.migrationArchiveUnavailable;
-        this.status.append(guidance);
-      }
-    });
+    return this.status;
   }
   remove(): void {
     this.shell.remove();

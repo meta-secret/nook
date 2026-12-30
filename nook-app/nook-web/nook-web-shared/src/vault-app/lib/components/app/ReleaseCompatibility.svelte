@@ -1,8 +1,9 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
-  import { ArrowUpRight } from '@lucide/svelte'
+  import ReleaseActions from './ReleaseActions.svelte'
   import {
     DeviceCheckPhase,
+    RecoveryView,
     simpleReleaseArchive,
     type CompatibilityGroup,
     type DeviceCheck,
@@ -64,6 +65,14 @@
     class="mt-4 border-t border-border pt-3 text-sm"
     data-testid="device-format-result"
   >
+    {#if check.phase === DeviceCheckPhase.Complete}
+      <ReleaseActions
+        guidance={selectedGroup.guidance}
+        report={check.report}
+        view={RecoveryView.Releases}
+        {t}
+      />
+    {/if}
     {#if 'release' in selectedGroup.guidance.latest}
       {@const latest = selectedGroup.guidance.latest.release}
       {@const latestLabel: CatalogTranslationRequest = {
@@ -85,31 +94,7 @@
     {:else}
       <p class="text-sm">{t(K.CompatibilityGuideLatestUnavailable)}</p>
     {/if}
-    <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3">
-      {#if 'release' in selectedGroup.guidance.directReader}
-        {@const reader = selectedGroup.guidance.directReader.release}
-        {@const readerLabel: CatalogTranslationRequest = {
-          key: K.CompatibilityGuideOpenTag,
-          replacements: { tag: reader.tag },
-        }}
-        <a
-          class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-          href={reader.path}
-          data-testid="matching-reader"
-        >
-          {t(readerLabel)}
-          <ArrowUpRight class="size-4" aria-hidden="true" />
-        </a>
-      {:else}
-        <p class="text-sm">
-          {t(
-            check.phase === DeviceCheckPhase.Complete &&
-              !check.report.catalogAvailable
-              ? K.CompatibilityCatalogUnavailable
-              : K.CompatibilityGuideNoMatch,
-          )}
-        </p>
-      {/if}
+    <div class="mt-2 flex flex-wrap items-center justify-end">
       <Button
         variant="plain"
         class="min-h-11 text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"

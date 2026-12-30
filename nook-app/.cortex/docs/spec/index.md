@@ -15,7 +15,7 @@
   - Status: Implemented
 
 - **[Simple release compatibility](simple-vault-migration.md)**
-  - Description: Release addresses, passkey scope and consent to upgrade a local Simple vault
+  - Description: Matching releases, passkey scope and consent to upgrade a local Simple vault
   - Status: Active
 
 ## Module specifications

@@ -222,6 +222,11 @@ catalogTest(
     if (isolated) {
       const gate = page.getByTestId('vault-migration-gate')
       await expect(gate).toBeVisible({ timeout: 75_000 })
+      await expect(gate.getByTestId('matching-reader')).toHaveAttribute(
+        'href',
+        '/simple/',
+      )
+      await expect(gate.getByTestId('migration-reader')).toHaveCount(0)
       await expect(page.getByTestId('app-shell-content')).toHaveCount(0)
       expect(await countCommittedGenerationLocators(page)).toBe(0)
     } else {
@@ -237,7 +242,7 @@ catalogTest(
     }
     await page.goto(new URL('/releases/', old.origin).href)
     const originalReader = page.getByRole('link', {
-      name: 'Open matching release v3.0.1',
+      name: 'Open in Nook v3.0.1',
     })
     const archiveReader = page.getByRole('link', {
       name: 'Open Nook v3.0.1',
@@ -254,8 +259,9 @@ catalogTest(
     await language.click()
     await chooser.getByRole('option', { name: 'Русский' }).click()
     await expect(chooser.getByTestId('matching-reader')).toHaveAccessibleName(
-      'Открыть подходящую версию v3.0.1',
+      'Открыть в Nook v3.0.1',
     )
+    const review = chooser.getByTestId('migration-reader')
     await language.click()
     await chooser.getByRole('option', { name: 'English' }).click()
     const originalRow = page
@@ -271,9 +277,14 @@ catalogTest(
     await page.getByRole('button', { name: 'Clear results' }).click()
     await expect(archiveReader).toHaveAttribute('href', '/simple/')
     if (isolated) {
-      // The archived writer uses the v3.6.0-era passkey envelope, projection
-      // and signed event formats. Exercise the ordinary Simple entry point.
-      await page.goto(latest.href)
+      await expect(review).toHaveCount(0)
+      await page.getByTestId('check-device-formats').click()
+      await expect(review).toHaveAccessibleName('Review migration in this app')
+      await expect(review).toHaveAttribute('href', '/')
+      await review.press('Enter')
+      await expect(page).toHaveURL(latest.href)
+      await expect(page.getByTestId('vault-migration-gate')).toBeVisible()
+      expect(await countCommittedGenerationLocators(page)).toBe(0)
       await page.getByRole('button', { name: 'Create upgraded copy' }).click()
       await waitForVaultAppMount(page)
       await unlockVaultOnLogin(page)
