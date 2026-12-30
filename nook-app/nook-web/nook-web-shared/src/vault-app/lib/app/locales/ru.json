@@ -402,7 +402,14 @@
     "summary": "{format}. {state}. {contents}.",
     "copy_summary": "{format} · {state}",
     "guide_latest_tag": "Последняя версия Nook {tag}",
-    "guide_open_tag": "Открыть подходящую версию {tag}",
+    "guide_open_tag": "Открыть в Nook {tag}",
+    "review_migration": "Проверить перенос",
+    "review_migration_tag": "Проверить возможность переноса в Nook {tag}",
+    "review_migration_current": "Проверить возможность переноса в этом приложении",
+    "migration_unavailable": "Для этой копии не найдено подходящего способа переноса.",
+    "migration_review_note": "Nook ещё раз проверит данные и попросит подтвердить создание обновлённой копии. Оригинал останется в этом браузере.",
+    "format_only": "Совпадение формата не гарантирует, что данные сейфа удастся прочитать.",
+    "browse_releases": "Все версии",
     "target_schema_version": "Целевая версия формата хранилища {version}"
   }
 }

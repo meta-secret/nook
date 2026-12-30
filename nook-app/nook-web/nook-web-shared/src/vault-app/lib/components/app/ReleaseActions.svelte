@@ -1,0 +1,83 @@
+<script lang="ts">
+  import {
+    RecoveryView,
+    type CompatibilityGroup,
+  } from '$lib/app/release-archive'
+  import { buttonVariants } from '$lib/components/ui/button'
+  import { ApplicationPath } from '$lib/runtime/routes'
+  import type { CatalogTranslationRequest } from '$lib/vault/translation'
+  import { I18N_KEYS as K } from '../../../../generated/i18n-keys'
+
+  let {
+    guidance,
+    view,
+    t,
+  }: {
+    guidance: CompatibilityGroup['guidance']
+    view: RecoveryView
+    t: (request: CatalogTranslationRequest) => string
+  } = $props()
+
+  const reader = $derived(guidance.directReader)
+  const migration = $derived(guidance.migration)
+  const linkStyle =
+    'h-auto min-h-11 max-w-full whitespace-normal text-center [overflow-wrap:anywhere]'
+  const primary: Parameters<typeof buttonVariants>[0] = { class: linkStyle }
+  const secondary: Parameters<typeof buttonVariants>[0] = {
+    variant: 'outline',
+    class: linkStyle,
+  }
+</script>
+
+<div class="grid min-w-0 gap-2 text-sm text-foreground">
+  {#if reader.kind === 'available'}
+    {@const label: CatalogTranslationRequest = {
+      key: K.CompatibilityGuideOpenTag,
+      replacements: { tag: reader.release.tag },
+    }}
+    <a
+      class={buttonVariants(
+        view === RecoveryView.Consent ? secondary : primary,
+      )}
+      href={reader.release.path}
+      referrerpolicy="no-referrer"
+      data-testid="matching-reader">{t(label)}</a
+    >
+  {:else if reader.kind === 'noVerifiedMatch'}
+    <p>{t(K.CompatibilityGuideNoMatch)}</p>
+  {:else if view === RecoveryView.Releases}
+    <p>{t(K.CompatibilityCatalogUnavailable)}</p>
+  {/if}
+  {#if view === RecoveryView.FailedCheck || view === RecoveryView.Releases}
+    {#if migration.kind === 'Archive'}
+      {@const label: CatalogTranslationRequest = {
+        key: K.CompatibilityReviewMigrationTag,
+        replacements: { tag: migration.release.tag },
+      }}
+      <a
+        class={buttonVariants(secondary)}
+        href={migration.release.path}
+        referrerpolicy="no-referrer"
+        data-testid="migration-reader">{t(label)}</a
+      >
+      <p class="text-muted-foreground">
+        {t(K.CompatibilityMigrationReviewNote)}
+      </p>
+    {:else if migration.kind === 'Current' && view === RecoveryView.Releases}
+      <a
+        class={buttonVariants(secondary)}
+        href={ApplicationPath.current.link('/')}
+        referrerpolicy="no-referrer"
+        data-testid="migration-reader"
+        >{t(K.CompatibilityReviewMigrationCurrent)}</a
+      >
+      <p class="text-muted-foreground">
+        {t(K.CompatibilityMigrationReviewNote)}
+      </p>
+    {:else if reader.kind !== 'catalogUnavailable'}
+      <p class="text-muted-foreground">
+        {t(K.CompatibilityMigrationUnavailable)}
+      </p>
+    {/if}
+  {/if}
+</div>

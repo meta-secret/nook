@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { simpleReleaseArchive } from '$lib/app/release-archive'
+  import { RecoveryView } from '$lib/app/release-archive'
+  import StartupRecovery from './app/StartupRecovery.svelte'
   import { CopyState } from '$lib/app/migration-presentation'
   import { Effect } from 'effect'
   import {
@@ -7,24 +8,23 @@
     migrate_simple_vault_generation,
   } from '$app-wasm'
   import { Button } from '$lib/components/ui/button'
-  import type {
+  import {
     BOOTSTRAP_MESSAGES,
-    BootstrapLocale,
+    type BootstrapLocale,
   } from '../../../generated/bootstrap-messages'
 
   let {
-    messages,
+    locale,
     status,
   }: {
+    locale: BootstrapLocale
     status: Exclude<
       SimpleVaultMigrationStatus,
       SimpleVaultMigrationStatus.Ready
     >
-    messages: (typeof BOOTSTRAP_MESSAGES)[BootstrapLocale]
   } = $props()
 
-  const archiveAvailable = simpleReleaseArchive.available()
-
+  const messages = $derived(BOOTSTRAP_MESSAGES[locale])
   let copyState = $state(CopyState.Offered)
 
   function postpone() {
@@ -94,15 +94,6 @@
           class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
           href="/">{messages.migrationCurrentRelease}</a
         >
-      {:else if copyState !== CopyState.Copying}
-        <a
-          class="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
-          href={simpleReleaseArchive.href}>{messages.migrationReleases}</a>
-        {#await archiveAvailable then available}
-          {#if !available}
-            <p class="text-sm text-muted-foreground">{messages.migrationArchiveUnavailable}</p>
-          {/if}
-        {/await}
       {/if}
     </div>
     <p role="status" class="text-sm text-muted-foreground">
@@ -112,5 +103,11 @@
         {messages.migrationPostponed}
       {/if}
     </p>
+    {#if status !== SimpleVaultMigrationStatus.Retired && copyState !== CopyState.Copying}
+      <StartupRecovery
+        {locale}
+        view={status === SimpleVaultMigrationStatus.PendingOutbox ? RecoveryView.Pending : RecoveryView.Consent}
+      />
+    {/if}
   </section>
 </main>

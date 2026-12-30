@@ -402,7 +402,14 @@
     "summary": "{format}. {state}. {contents}.",
     "copy_summary": "{format} · {state}",
     "guide_latest_tag": "Latest Nook release {tag}",
-    "guide_open_tag": "Open matching release {tag}",
+    "guide_open_tag": "Open in Nook {tag}",
+    "review_migration": "Review migration",
+    "review_migration_tag": "Review migration in Nook {tag}",
+    "review_migration_current": "Review migration in this app",
+    "migration_unavailable": "No supported migration was found for this copy.",
+    "migration_review_note": "Nook checks the data again before asking you to create an upgraded copy. The original stays in this browser.",
+    "format_only": "A format match doesn’t verify the contents of your vault.",
+    "browse_releases": "Browse releases",
     "target_schema_version": "Destination vault storage version {version}"
   }
 }
