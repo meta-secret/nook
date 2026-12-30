@@ -56,11 +56,12 @@ class VaultAppMount {
           const recoveryTarget = startupShell.showStorageFormatUnavailable();
           const { default: Recovery } =
             await import("./lib/components/app/StartupRecovery.svelte");
-          if (
-            !recoveryTarget.isConnected ||
-            document.getElementById("app") !== target
-          )
-            return err(VaultMountFailure.DetachedTarget);
+          switch (document.querySelector("#app .vault-startup-recovery")) {
+            case recoveryTarget:
+              break;
+            default:
+              return err(VaultMountFailure.DetachedTarget);
+          }
           const options: MountOptions<ComponentProps<typeof Recovery>> = {
             target: recoveryTarget,
             props: {

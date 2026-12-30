@@ -31,22 +31,22 @@
           <div class="min-w-0 space-y-2">
             {#if report.groups.length > 1}
               <h2 class="font-semibold text-foreground">
-                {t(
-                  group.format === kinds.baseline
-                    ? K.CompatibilityBaseline
-                    : K.CompatibilityIsolated,
-                )}
+                {#if group.format === kinds.baseline}
+                  {t(K.CompatibilityBaseline)}
+                {:else if group.format === kinds.isolated}
+                  {t(K.CompatibilityIsolated)}
+                {/if}
               </h2>
             {/if}
             <ReleaseActions guidance={group.guidance} {view} {t} />
           </div>
         {:else}
           <p>
-            {t(
-              report.inventoryComplete
-                ? K.CompatibilityEmpty
-                : K.CompatibilityUnavailable,
-            )}
+            {#if report.inventoryComplete}
+              {t(K.CompatibilityEmpty)}
+            {:else}
+              {t(K.CompatibilityUnavailable)}
+            {/if}
           </p>
         {/each}
         {#if report.groups.length && !report.inventoryComplete}

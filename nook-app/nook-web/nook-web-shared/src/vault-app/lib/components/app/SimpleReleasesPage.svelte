@@ -309,11 +309,6 @@
                         {/if}
                       </div>
                       {#if !release.active && compatibility?.status !== compatibilityKinds.incompatible && !(selectedGroup && selectedGroup.state === compatibilityKinds.staged)}
-                        {@const review = compatibility?.status === compatibilityKinds.migration}
-                        {@const openLabel: CatalogTranslationRequest = {
-                          key: review ? K.CompatibilityReviewMigrationTag : K.ReleaseCatalogOpenForTag,
-                          replacements: { tag: release.tag },
-                        }}
                         <a
                           href={release.path}
                           referrerpolicy="no-referrer"
@@ -324,10 +319,23 @@
                           ]
                             .filter(Boolean)
                             .join(' ')}
-                          aria-label={t(openLabel)}
                           class="release-open"
                         >
-                          {t(review ? K.CompatibilityReviewMigration : K.ReleaseCatalogOpen)}
+                          {#if compatibility?.status === compatibilityKinds.migration}
+                            {@const reviewLabel: CatalogTranslationRequest = {
+                              key: K.CompatibilityReviewMigrationTag,
+                              replacements: { tag: release.tag },
+                            }}
+                            <span aria-hidden="true">{t(K.CompatibilityReviewMigration)}</span>
+                            <span class="sr-only">{t(reviewLabel)}</span>
+                          {:else}
+                            {@const openLabel: CatalogTranslationRequest = {
+                              key: K.ReleaseCatalogOpenForTag,
+                              replacements: { tag: release.tag },
+                            }}
+                            <span aria-hidden="true">{t(K.ReleaseCatalogOpen)}</span>
+                            <span class="sr-only">{t(openLabel)}</span>
+                          {/if}
                           <ArrowRight
                             class="size-4 shrink-0"
                             aria-hidden="true"

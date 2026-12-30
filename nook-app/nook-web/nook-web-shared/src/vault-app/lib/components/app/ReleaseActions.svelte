@@ -27,6 +27,16 @@
     variant: 'outline',
     class: linkStyle,
   }
+  const readerStyle = $derived.by(() => {
+    switch (view) {
+      case RecoveryView.Consent:
+        return buttonVariants(secondary)
+      case RecoveryView.Pending:
+      case RecoveryView.FailedCheck:
+      case RecoveryView.Releases:
+        return buttonVariants(primary)
+    }
+  })
 </script>
 
 <div class="grid min-w-0 gap-2 text-sm text-foreground">
@@ -36,9 +46,7 @@
       replacements: { tag: reader.release.tag },
     }}
     <a
-      class={buttonVariants(
-        view === RecoveryView.Consent ? secondary : primary,
-      )}
+      class={readerStyle}
       href={reader.release.path}
       referrerpolicy="no-referrer"
       data-testid="matching-reader">{t(label)}</a

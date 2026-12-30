@@ -262,11 +262,6 @@ catalogTest(
       'Открыть в Nook v3.0.1',
     )
     const review = chooser.getByTestId('migration-reader')
-    if (isolated) {
-      await expect(review).toHaveAccessibleName(
-        'Проверить возможность переноса в этом приложении',
-      )
-    }
     await language.click()
     await chooser.getByRole('option', { name: 'English' }).click()
     const originalRow = page

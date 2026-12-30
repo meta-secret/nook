@@ -121,6 +121,46 @@ test('blocks startup and preserves an unsupported keyring', async ({
 })
 
 catalogTest(
+  'keeps the reader but withholds migration while only the outbox index shows pending changes',
+  async ({ page }) => {
+    catalogTest.skip(
+      catalogTest.info().project.name !== 'simple-isolation',
+      'Simple release chooser',
+    )
+    const vault: HistoricalRow = {
+      store: HistoricalStore.Vault,
+      key: 'vault:local',
+      value: 'fixture',
+    }
+    const pending: HistoricalRow = {
+      store: HistoricalStore.Outbox,
+      key: 'outbox_index:local',
+      value: '["event"]',
+    }
+    const empty: HistoricalRow = { ...pending, value: '[]' }
+    await page.goto('/releases/ru')
+    await writeHistoricalRow(page, vault)
+    await writeHistoricalRow(page, pending)
+    const check = page.getByTestId('check-device-formats')
+    const reader = page.getByTestId('matching-reader')
+    const review = page.getByTestId('migration-reader')
+    await check.click()
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    await expect(review).toHaveCount(0)
+    expect(await readHistoricalRow(page, pending)).toBe(pending.value)
+    await writeHistoricalRow(page, empty)
+    await check.click()
+    await expect(review).toHaveAccessibleName(
+      'Проверить возможность переноса в этом приложении',
+    )
+    await expect(review).toHaveAttribute('href', '/')
+    await expect(reader).toHaveAttribute('href', '/simple/')
+    expect(await readHistoricalRow(page, empty)).toBe(empty.value)
+    expect(await countCommittedGenerationLocators(page)).toBe(0)
+  },
+)
+
+catalogTest(
   'offers a format match without admitting a malformed vault at startup',
   async ({ page }) => {
     const info = catalogTest.info()

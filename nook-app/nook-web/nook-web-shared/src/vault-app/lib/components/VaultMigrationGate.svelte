@@ -103,11 +103,10 @@
         {messages.migrationPostponed}
       {/if}
     </p>
-    {#if status !== SimpleVaultMigrationStatus.Retired && copyState !== CopyState.Copying}
-      <StartupRecovery
-        {locale}
-        view={status === SimpleVaultMigrationStatus.PendingOutbox ? RecoveryView.Pending : RecoveryView.Consent}
-      />
+    {#if status === SimpleVaultMigrationStatus.PendingOutbox}
+      <StartupRecovery {locale} view={RecoveryView.Pending} />
+    {:else if status === SimpleVaultMigrationStatus.MigrationRequired && copyState !== CopyState.Copying}
+      <StartupRecovery {locale} view={RecoveryView.Consent} />
     {/if}
   </section>
 </main>
