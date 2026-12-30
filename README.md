@@ -59,8 +59,10 @@ Nook replaces that with device keys and deliberate consent:
 - **Open machinery.** The code, protocols, and trade-offs are built in the open.
 
 **Upgrading Simple Vault.** Open Simple in the browser profile and on
-the site where you used v3.6.0. If your local vault is eligible, close
-tabs running earlier releases before choosing **Create upgraded copy**.
+the site where you used v3.6.0. If Simple cannot verify the vault at
+startup, it can still suggest a release that matches the storage format.
+To upgrade an eligible vault, close tabs running earlier releases before
+choosing **Create upgraded copy**.
 Choose **Not now** to wait. Simple keeps the original. Local edits do
 not transfer directly between copies. Both copies can still exchange
 changes through a shared sync provider.
@@ -371,8 +373,11 @@ retained version. The initial list shows the v3.0.1 baseline, releases that
 introduced a vault migration, and the latest release. Open **All versions**
 to search the full archive when there are additional releases. On a preview, the screen identifies
 the running preview separately from the available archives. Pinned builds use
-the same origin for passkey unlock and local storage. A newer build can ask to migrate the
-local vault before opening it.
+the same origin for passkey unlock and local storage.
+
+Select **Check this device** to find a release that matches your local
+copy. If an upgrade is available, you can review it separately.
+The check never unlocks or changes your vault.
 See [Simple Vault release compatibility](nook-app/.cortex/docs/spec/simple-vault-migration.md).
 
 Each PR site and `dev.nokey.sh` publish a browser-extension ZIP under

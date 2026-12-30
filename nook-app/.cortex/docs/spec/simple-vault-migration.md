@@ -110,11 +110,16 @@ a date.
 
 ### Checking a locked vault against archived releases
 
-Opening Releases shows the archive catalog. Inspecting this browser’s
-vault requires selecting **Check this device**. Inspection works while the
-vault is locked. It checks the storage generation, vault and keyring
-presence, and local key store format on the current origin. It creates no
-database, modifies no copy and sends no observations to a server.
+On Releases, **Check this device** starts a read-only inspection.
+Simple also inspects local formats once when the
+[startup check](#storage-format-selection) fails, offers an upgrade or
+finds pending changes. Ordinary startup adds no archive lookup or
+recurring check.
+
+Inspection works while the vault is locked. It checks the storage
+generation, vault and keyring presence, and local key store format on
+the current origin. It creates no database, modifies no copy and sends
+no observations to a server.
 The result omits entries, identifiers and keys. Inspection reads no
 ordinary vault or event payloads. Opening the vault still requires
 full validation and the appropriate credentials.
@@ -144,8 +149,9 @@ The inspector distinguishes the records that establish each observation.
   protected envelope is absent. In that case the check has no envelope version
   to report. It does not read control-event payloads.
 
-The Rust/WASM report lasts for the device check. This presentation change
-requires no migration of IndexedDB records, signed events, or network messages.
+Rust returns the recommendations through WASM. The report stays in
+memory. It requires no change to IndexedDB formats, signed events or
+network messages.
 
 #### How releases match the local copy
 
@@ -189,6 +195,29 @@ selected local data and shows its observed versions where available.
 - **Unverified compatibility.** The browser cannot inspect enough metadata, the archived
   reader lacks sufficient evidence, or the storage state is ambiguous.
   Recovering a staged copy requires the normal cutover path.
+
+### Choosing a release for a local copy
+
+Rust checks each copy separately. Releases can offer either or both
+actions for the selected copy.
+
+- **Open the existing copy.** The link names the highest archived version
+  verified to read that format directly. It opens the exact release
+  on the same origin. The user still needs the original credentials.
+- **Review an upgrade.** The link opens the highest archived version
+  with a verified migration path for that copy. If no archived version
+  qualifies, Releases can offer the current app when its compiled reader
+  supports the upgrade. This includes preview and development builds.
+  The destination checks the source before asking for consent.
+
+For example, a preview may list only v3.0.1. That release can open a
+baseline copy with a supported V1 passkey store. The preview can offer
+an upgrade to isolated storage if the destination is empty or missing
+and the check finds no blocker.
+
+The latest release may support neither action. If the archive is
+unavailable, Simple cannot recommend a specific archived release.
+An unknown format never qualifies as a match.
 
 ### Opening a retained original
 
@@ -258,8 +287,15 @@ introduced in v3.0.1. Eligibility depends on the records stored there.
   Close tabs running older releases to avoid independent edits after
   activation. An old tab can still write to the original database.
   **Create upgraded copy** authorizes the conversion. **Not now** pauses
-  startup without migrating. The user can reconsider or choose an
-  earlier release. Returning to the current app checks again.
+  startup without migrating. The user can reconsider or open a matching
+  release when one is available. Returning to the current app checks again.
+- **Pending changes.** Offer a matching direct reader so the user can
+  finish syncing. Withhold migration until the outbox clears.
+- **Failed format check.** Keep the error visible. Offer a fresh check
+  and show [matching releases](#choosing-a-release-for-a-local-copy)
+  when the separate inspection finds one. Exclude the running build
+  when its identity is known. A migration link opens another release
+  for its own check. It cannot authorize a copy.
 - **Blocked or failed upgrade.** Keep the original available to a
   compatible release. Report the problem and allow a fresh check on
   reload. Never treat unreadable data as a new profile.
