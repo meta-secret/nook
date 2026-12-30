@@ -113,8 +113,9 @@ a date.
 On Releases, **Check this device** starts a read-only inspection.
 Simple also inspects local formats once when the
 [startup check](#storage-format-selection) fails, offers an upgrade or
-finds pending changes. Ordinary startup adds no archive lookup or
-recurring check.
+finds pending changes. When several copies exist, startup groups choices
+by storage format. Ordinary startup adds no archive lookup or recurring
+check.
 
 Inspection works while the vault is locked. It checks the storage
 generation, vault and keyring presence, and local key store format on
@@ -181,7 +182,8 @@ The report groups exact releases by physical storage generation. One group
 can contain a vault, a keyring, or both. It neither enumerates keyrings
 nor provides a separate verdict for each vault item. Each row names the
 selected local data and shows its observed versions where available.
-**Open Nook** opens the release named in that row.
+In the archive, **Open Nook** opens the named release. A row with a
+verified upgrade path offers **Review migration** instead.
 
 - **Direct reader.** The exact build can route to this generation and recognizes
   the observed envelope. Normal unlock and integrity checks still apply.
@@ -201,23 +203,24 @@ selected local data and shows its observed versions where available.
 Rust checks each copy separately. Releases can offer either or both
 actions for the selected copy.
 
-- **Open the existing copy.** The link names the highest archived version
+- **Open in Nook** names the highest archived version
   verified to read that format directly. It opens the exact release
   on the same origin. The user still needs the original credentials.
-- **Review an upgrade.** The link opens the highest archived version
-  with a verified migration path for that copy. If no archived version
-  qualifies, Releases can offer the current app when its compiled reader
-  supports the upgrade. This includes preview and development builds.
+- **Review migration** opens the highest archived version with a verified
+  migration path for that copy. If no archived version qualifies, a Simple
+  build that supports the upgrade offers **Review migration in this app**.
+  The unified development app can only recommend archived releases.
   The destination checks the source before asking for consent.
 
-For example, a preview may list only v3.0.1. That release can open a
-baseline copy with a supported V1 passkey store. The preview can offer
+For example, a Simple preview may list only v3.0.1. That release can open
+a baseline copy with a supported V1 passkey store. The preview can offer
 an upgrade to isolated storage if the destination is empty or missing
 and the check finds no blocker.
 
-The latest release may support neither action. If the archive is
-unavailable, Simple cannot recommend a specific archived release.
-An unknown format never qualifies as a match.
+The latest release may support neither action. An unavailable archive
+prevents named release recommendations. Simple can still check its own
+compiled migration capabilities. An unknown format never qualifies as a
+match.
 
 ### Opening a retained original
 
@@ -289,13 +292,14 @@ introduced in v3.0.1. Eligibility depends on the records stored there.
   **Create upgraded copy** authorizes the conversion. **Not now** pauses
   startup without migrating. The user can reconsider or open a matching
   release when one is available. Returning to the current app checks again.
-- **Pending changes.** Offer a matching direct reader so the user can
-  finish syncing. Withhold migration until the outbox clears.
-- **Failed format check.** Keep the error visible. Offer a fresh check
-  and show [matching releases](#choosing-a-release-for-a-local-copy)
-  when the separate inspection finds one. Exclude the running build
-  when its identity is known. A migration link opens another release
-  for its own check. It cannot authorize a copy.
+- **Pending changes.** If a matching direct reader exists, offer it so
+  the user can finish syncing. Withhold migration until the outbox clears.
+- **Failed format check.** Keep the error visible and offer **Check again**.
+  Show [matching releases](#choosing-a-release-for-a-local-copy) only
+  when the separate inspection finds one. Exclude the current release path
+  and any release matching the running build’s tag and commit.
+  A format match cannot prove the vault contents are valid. A migration
+  link opens another release for its own check. It cannot authorize a copy.
 - **Blocked or failed upgrade.** Keep the original available to a
   compatible release. Report the problem and allow a fresh check on
   reload. Never treat unreadable data as a new profile.

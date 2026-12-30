@@ -376,7 +376,8 @@ the running preview separately from the available archives. Pinned builds use
 the same origin for passkey unlock and local storage.
 
 Select **Check this device** to find a release that matches your local
-copy. If an upgrade is available, you can review it separately.
+copy. **Open in Nook** names the matching version. If an upgrade is
+available, **Review migration** lets you check it before you decide.
 The check never unlocks or changes your vault.
 See [Simple Vault release compatibility](nook-app/.cortex/docs/spec/simple-vault-migration.md).
 
