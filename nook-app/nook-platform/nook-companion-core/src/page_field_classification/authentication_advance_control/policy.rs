@@ -901,7 +901,10 @@ mod tests {
                 crate::AuthenticationDetailedAdvanceControlObservation::observed(authored),
             ..Default::default()
         };
-        assert_eq!(u8::from(generic.form_priority()), 3);
+        assert_eq!(
+            generic.form_priority(),
+            crate::AuthenticationFormObservationPriority::GenericPassword
+        );
 
         for method in [
             PageControlSubmissionMethod::Get,

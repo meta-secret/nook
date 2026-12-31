@@ -149,20 +149,71 @@ impl AuthenticationPageObservation {
     }
 }
 
-/// Only admitted observations enter ranking. A rejected batch is never a candidate.
-pub(super) struct IndexedObservation {
-    pub(super) page: AuthenticationPageObservation,
-    pub(super) index: AuthenticationWorkflowObservationIndex,
+/// The reduced browser contract has no detailed control evidence. It can
+/// participate in ranking, never in binding or revalidation.
+struct ReducedCandidates<'a> {
+    observations: &'a [AuthenticationPageObservation],
 }
 
-pub(super) enum CandidateSelection {
+impl<'a> TryFrom<&'a [AuthenticationPageObservation]> for ReducedCandidates<'a> {
+    type Error = super::AuthenticationWorkflowSnapshotError;
+
+    fn try_from(observations: &'a [AuthenticationPageObservation]) -> Result<Self, Self::Error> {
+        use super::AuthenticationWorkflowSnapshotError::Rejected;
+        match observations.len() {
+            1..=super::MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS => {}
+            _ => return Err(Rejected),
+        }
+        observations
+            .iter()
+            .try_for_each(AuthenticationPageObservation::validate_classifier_counts)?;
+        Ok(Self { observations })
+    }
+}
+
+impl ReducedCandidates<'_> {
+    fn select(self) -> AuthenticationWorkflowMatch {
+        self.observations
+            .iter()
+            .copied()
+            .zip(0_u32..)
+            .fold(
+                CandidateSelection::Undetected,
+                |selection, (page, position)| {
+                    selection.consider(&IndexedObservation {
+                        page,
+                        index: position.into(),
+                    })
+                },
+            )
+            .into()
+    }
+}
+
+impl AuthenticationPageObservation {
+    /// The existing vault WASM validation export requires a boolean.
+    #[must_use]
+    pub fn authentication_page_observations_are_valid(
+        observations: &[AuthenticationPageObservation],
+    ) -> bool {
+        ReducedCandidates::try_from(observations).is_ok()
+    }
+}
+
+/// Only admitted observations enter ranking. A rejected batch is never a candidate.
+struct IndexedObservation {
+    page: AuthenticationPageObservation,
+    index: AuthenticationWorkflowObservationIndex,
+}
+
+enum CandidateSelection {
     Undetected,
     Selected(AuthenticationWorkflowSnapshot),
 }
 
 impl CandidateSelection {
     #[must_use]
-    pub(super) fn consider(self, source: &IndexedObservation) -> Self {
+    fn consider(self, source: &IndexedObservation) -> Self {
         let AuthenticationWorkflowMatch::Matched(mut candidate) =
             source.page.classify_authentication_workflow()
         else {
@@ -194,7 +245,6 @@ impl AuthenticationWorkflowMatch {
     pub fn classify_authentication_workflow_candidates(
         observations: &[AuthenticationPageObservation],
     ) -> Self {
-        use super::observation_validation::ReducedCandidates;
         match ReducedCandidates::try_from(observations) {
             Ok(batch) => batch.select(),
             Err(_) => Self::Rejected,

@@ -2,9 +2,8 @@ use super::{
     AuthenticationPageObservationFacts, AuthenticationPageObservationFactsBatch, BoundedFacts,
 };
 use crate::{
-    AuthenticationObservationBindingError, AuthenticationObservationBindingToken,
-    AuthenticationPasskeyControlObservation, AuthenticationWorkflowMatch,
-    AuthenticationWorkflowObservationIndex,
+    AuthenticationObservationBindingError, AuthenticationPasskeyControlObservation,
+    AuthenticationWorkflowMatch, AuthenticationWorkflowObservationIndex,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -36,7 +35,6 @@ pub(super) enum ApprovedObservationCompatibility {
 /// from the approved observation can replace any reported values.
 struct AdmittedRevalidation {
     approved: AuthenticationPageObservationFacts,
-    binding: AuthenticationObservationBindingToken,
     live: AuthenticationPageObservationFactsBatch,
 }
 
@@ -46,12 +44,8 @@ impl TryFrom<ApprovedAuthenticationWorkflowRevalidation> for AdmittedRevalidatio
     fn try_from(request: ApprovedAuthenticationWorkflowRevalidation) -> Result<Self, Self::Error> {
         let ApprovedAuthenticationWorkflowRevalidation { approved, live } = request;
         BoundedFacts::try_from(&live)?;
-        let binding = BoundedFacts::try_from(&approved)?.try_into()?;
-        Ok(Self {
-            approved,
-            binding,
-            live,
-        })
+        BoundedFacts::try_from(&approved)?;
+        Ok(Self { approved, live })
     }
 }
 
@@ -59,7 +53,6 @@ impl AdmittedRevalidation {
     fn confirmed_index(
         mut self,
     ) -> Result<AuthenticationWorkflowObservationIndex, AuthenticationObservationBindingError> {
-        use ApprovedObservationCompatibility::Unchanged;
         use AuthenticationPasskeyControlObservation::{Absent, Present};
         let accounts = &self.approved.authenticator;
         let approved_passkey = AuthenticationPasskeyControlObservation::from(
@@ -82,27 +75,7 @@ impl AdmittedRevalidation {
             authenticator.passkey_account_availability = accounts.passkey_account_availability;
         }
 
-        let selection = BoundedFacts::try_from(&self.live)?.select()?;
-        let selected = selection.selected;
-        let live = BoundedFacts::try_from(selected)?;
-        let approved = BoundedFacts::try_from(&self.approved)?;
-        let semantics = live
-            .classify()
-            .approved_semantics_compatibility(approved.classify());
-        let scope = selected
-            .ceremony
-            .authentication_context
-            .approved_scope_compatibility(&self.approved.ceremony.authentication_context);
-        let roles = selected
-            .fields
-            .approved_role_compatibility(self.approved.fields);
-        let binding = AuthenticationObservationBindingToken::try_from(live)?;
-        let (Unchanged, Unchanged, Unchanged) = (scope, roles, semantics) else {
-            return Err(AuthenticationObservationBindingError);
-        };
-        (binding == self.binding)
-            .then_some(selection.index)
-            .ok_or(AuthenticationObservationBindingError)
+        BoundedFacts::try_from(&self.live)?.confirm_selection(&self.approved)
     }
 }
 
@@ -123,7 +96,10 @@ impl ApprovedAuthenticationWorkflowRevalidation {
 }
 
 impl AuthenticationWorkflowMatch {
-    fn approved_semantics_compatibility(self, approved: Self) -> ApprovedObservationCompatibility {
+    pub(super) fn approved_semantics_compatibility(
+        self,
+        approved: Self,
+    ) -> ApprovedObservationCompatibility {
         use ApprovedObservationCompatibility::{Changed, Unchanged};
         match (self, approved) {
             (Self::NoMatch, Self::NoMatch) | (Self::Rejected, Self::Rejected) => Unchanged,

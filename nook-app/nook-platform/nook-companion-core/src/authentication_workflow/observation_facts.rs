@@ -76,10 +76,7 @@ impl AuthenticationPageObservationFacts {
 
     #[must_use]
     pub fn form_priority(self) -> AuthenticationFormObservationPriority {
-        match self {
-            facts if facts.is_bounded() => facts.workflow_observation().form_priority(),
-            _ => AuthenticationFormObservationPriority::UsernameOrPasskeyOnly,
-        }
+        self.workflow_observation().form_priority()
     }
 
     fn has_progression(&self) -> bool {
@@ -963,29 +960,3 @@ pub mod tests {
 }
 
 pub use authenticator::AuthenticationBackupCodesEvidence;
-
-impl From<AuthenticationPageObservationFacts> for AuthenticationPageObservation {
-    fn from(facts: AuthenticationPageObservationFacts) -> Self {
-        Self::from(&facts)
-    }
-}
-
-impl From<&AuthenticationPageObservationFacts> for AuthenticationPageObservation {
-    fn from(facts: &AuthenticationPageObservationFacts) -> Self {
-        AuthenticationPageObservation {
-            username_field_count: facts.fields.username_field_count,
-            current_password_field_count: facts.fields.current_password_field_count,
-            new_password_field_count: facts.fields.new_password_field_count,
-            generic_password_field_count: facts.fields.generic_password_field_count,
-            one_time_code_field_count: facts.fields.one_time_code_field_count,
-            manual_checkpoint_present: matches!(
-                facts.ceremony.manual_checkpoint,
-                AuthenticationManualCheckpoint::Present
-            ),
-            authenticator_setup_hint: facts.authenticator.authenticator_setup_hint(),
-            backup_codes_hint: facts.authenticator.backup_codes_hint(),
-            passkey_control_present: facts.authenticator.passkey_control_present(facts.fields),
-            matching_passkey_account_count: facts.authenticator.matching_passkey_account_count(),
-        }
-    }
-}

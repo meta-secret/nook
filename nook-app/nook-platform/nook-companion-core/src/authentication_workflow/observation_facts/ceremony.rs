@@ -165,7 +165,8 @@ enum ImplicitRoute {
     PlanningOnly,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("unsafe implicit authentication submission")]
 struct UnsafeImplicitSubmission;
 
 impl AuthenticationImplicitSubmitActuationObservation {

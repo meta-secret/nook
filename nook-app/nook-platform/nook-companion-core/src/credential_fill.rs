@@ -740,17 +740,21 @@ mod tests {
 
     #[test]
     fn fails_closed_on_duplicate_field_indices() {
-        let duplicate = vec![
-            Fixture::field(4.into(), field::CredentialRole::Username),
+        let index = field::Index::from(4);
+        let username = Fixture::field(index, field::CredentialRole::Username);
+        for duplicate in [
             Fixture::field(
-                4.into(),
+                index,
                 field::CredentialRole::Password(field::Password::Current),
             ),
-        ];
-        assert_eq!(
-            Fixture::plan(&duplicate),
-            Err(CredentialFillRejection::DuplicateFieldIndex)
-        );
+            Fixture::new_password_field(index),
+            Fixture::one_time_code_field(index),
+        ] {
+            assert_eq!(
+                Fixture::plan(&[username, duplicate]),
+                Err(CredentialFillRejection::DuplicateFieldIndex)
+            );
+        }
     }
 
     #[test]

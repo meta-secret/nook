@@ -5,62 +5,19 @@ use super::AuthenticationPageObservation;
 pub const MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT: u32 = 100;
 pub const MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS: usize = 20;
 
-/// The reduced browser contract has no detailed control evidence. It can
-/// participate in ranking, never in binding or revalidation.
-pub(super) struct ReducedCandidates<'a> {
-    observations: &'a [AuthenticationPageObservation],
-}
-
-impl<'a> TryFrom<&'a [AuthenticationPageObservation]> for ReducedCandidates<'a> {
-    type Error = super::AuthenticationWorkflowSnapshotError;
-
-    fn try_from(observations: &'a [AuthenticationPageObservation]) -> Result<Self, Self::Error> {
-        use super::AuthenticationWorkflowSnapshotError::Rejected;
-        match observations.len() {
-            1..=MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS => {}
-            _ => return Err(Rejected),
-        }
-        for observation in observations {
-            match observation {
-                page if page.username_field_count.is_within_observation_limit()
-                    && page.one_time_code_field_count.is_within_observation_limit()
-                    && page.matching_passkey_account_count.is_within_observation_limit()
-                    // A bounded saturating total also bounds each nonnegative component.
-                    && page.password_field_count().is_within_observation_limit() => {}
-                _ => return Err(Rejected),
-            }
-        }
-        Ok(Self { observations })
-    }
-}
-
-impl ReducedCandidates<'_> {
-    pub(super) fn select(self) -> super::AuthenticationWorkflowMatch {
-        use super::candidate_selection::{CandidateSelection, IndexedObservation};
-        self.observations
-            .iter()
-            .copied()
-            .zip(0_u32..)
-            .fold(
-                CandidateSelection::Undetected,
-                |selection, (page, position)| {
-                    selection.consider(&IndexedObservation {
-                        page,
-                        index: position.into(),
-                    })
-                },
-            )
-            .into()
-    }
-}
-
 impl AuthenticationPageObservation {
-    /// The existing vault WASM validation export requires a boolean.
-    #[must_use]
-    pub fn authentication_page_observations_are_valid(
-        observations: &[AuthenticationPageObservation],
-    ) -> bool {
-        ReducedCandidates::try_from(observations).is_ok()
+    // A bounded saturating total bounds each nonnegative password count as well.
+    pub(super) fn validate_classifier_counts(
+        &self,
+    ) -> Result<(), super::AuthenticationWorkflowSnapshotError> {
+        (self.username_field_count.is_within_observation_limit()
+            && self.one_time_code_field_count.is_within_observation_limit()
+            && self
+                .matching_passkey_account_count
+                .is_within_observation_limit()
+            && self.password_field_count().is_within_observation_limit())
+        .then_some(())
+        .ok_or(super::AuthenticationWorkflowSnapshotError::Rejected)
     }
 }
 

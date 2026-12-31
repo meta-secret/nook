@@ -1,8 +1,9 @@
 use super::AuthenticationPageObservationFacts;
+use super::revalidation::ApprovedObservationCompatibility;
 use crate::{
-    AuthenticationObservationBindingError, AuthenticationPageObservation,
-    AuthenticationWorkflowMatch, AuthenticationWorkflowObservationIndex,
-    MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS,
+    AuthenticationObservationBindingError, AuthenticationObservationBindingToken,
+    AuthenticationPageObservation, AuthenticationWorkflowMatch,
+    AuthenticationWorkflowObservationIndex, MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS,
 };
 use serde::{Deserialize, Serialize};
 use std::slice;
@@ -62,12 +63,12 @@ impl AuthenticationPageObservationFactsBatch {
     }
 }
 
-pub(super) struct SelectedFacts<'a> {
-    pub(super) index: AuthenticationWorkflowObservationIndex,
-    pub(super) selected: &'a AuthenticationPageObservationFacts,
+struct SelectedFacts<'a> {
+    index: AuthenticationWorkflowObservationIndex,
+    selected: &'a AuthenticationPageObservationFacts,
 }
 
-impl<'a> BoundedFacts<'a> {
+impl BoundedFacts<'_> {
     pub(super) fn classify(&self) -> AuthenticationWorkflowMatch {
         let reduced = self
             .observations
@@ -77,14 +78,56 @@ impl<'a> BoundedFacts<'a> {
         AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&reduced)
     }
 
-    pub(super) fn select(self) -> Result<SelectedFacts<'a>, AuthenticationObservationBindingError> {
-        let AuthenticationWorkflowMatch::Matched(snapshot) = self.classify() else {
+    pub(super) fn confirm_selection(
+        self,
+        approved: &AuthenticationPageObservationFacts,
+    ) -> Result<AuthenticationWorkflowObservationIndex, AuthenticationObservationBindingError> {
+        SelectedFacts::try_from(self)?.confirm(approved)
+    }
+}
+
+impl<'a> TryFrom<BoundedFacts<'a>> for SelectedFacts<'a> {
+    type Error = AuthenticationObservationBindingError;
+
+    fn try_from(batch: BoundedFacts<'a>) -> Result<Self, Self::Error> {
+        let AuthenticationWorkflowMatch::Matched(snapshot) = batch.classify() else {
             return Err(AuthenticationObservationBindingError);
         };
         let index = snapshot.observation_index;
-        Ok(SelectedFacts {
+        Ok(Self {
             index,
-            selected: index.select_facts(self.observations)?,
+            selected: index.select_facts(batch.observations)?,
         })
+    }
+}
+
+impl SelectedFacts<'_> {
+    /// Only the selected source and its original index may finish this check.
+    fn confirm(
+        self,
+        approved: &AuthenticationPageObservationFacts,
+    ) -> Result<AuthenticationWorkflowObservationIndex, AuthenticationObservationBindingError> {
+        use ApprovedObservationCompatibility::Unchanged;
+        let live = BoundedFacts::try_from(self.selected)?;
+        let expected = BoundedFacts::try_from(approved)?;
+        let semantics = live
+            .classify()
+            .approved_semantics_compatibility(expected.classify());
+        let scope = self
+            .selected
+            .ceremony
+            .authentication_context
+            .approved_scope_compatibility(&approved.ceremony.authentication_context);
+        let roles = self
+            .selected
+            .fields
+            .approved_role_compatibility(approved.fields);
+        let (Unchanged, Unchanged, Unchanged) = (scope, roles, semantics) else {
+            return Err(AuthenticationObservationBindingError);
+        };
+        let binding = AuthenticationObservationBindingToken::try_from(live)?;
+        (binding == AuthenticationObservationBindingToken::try_from(expected)?)
+            .then_some(self.index)
+            .ok_or(AuthenticationObservationBindingError)
     }
 }

@@ -22,7 +22,7 @@ renders the offer, and assigns the returned values. Records are specified in
 
 ## Classification
 
-`PersonalFieldClassification::from_page_input` classifies one
+`PersonalFieldClassification::from(&input)` classifies one
 `PageInputFieldObservation`. The observation is the same non-secret fact set
 used for credential recognition.
 
