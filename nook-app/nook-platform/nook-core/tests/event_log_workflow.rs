@@ -493,7 +493,7 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     let mut device2 = EventLogDevice::replica_of(&device1)?;
     device2 = device2.pull_from(&providers, "common-vault")?;
     let device2_identity = device2.identity.clone();
-    let outcome = device2.request_join(JoinApplicant {
+    let outcome = device2.request_join(&JoinApplicant {
         key: &device2_identity,
         label: "device 2",
     })?;

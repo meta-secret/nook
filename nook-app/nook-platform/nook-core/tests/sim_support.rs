@@ -59,7 +59,7 @@ impl Replicas {
     }
 
     fn answer(self, request: LocalAnswer<'_>) -> VaultResult<AnsweredReplicas> {
-        let pending = self.genesis.request_join(JoinApplicant {
+        let pending = self.genesis.request_join(&JoinApplicant {
             key: request.joiner,
             label: "",
         })?;
@@ -106,7 +106,7 @@ enum RecordedAnswer {
 }
 
 impl RecordedAnswer {
-    fn observe(&self, observation: Observation<'_>) -> anyhow::Result<()> {
+    fn observe(&self, observation: &Observation<'_>) -> anyhow::Result<()> {
         let Observation {
             device,
             joiner,
@@ -189,7 +189,7 @@ impl DeliveryOrder<'_> {
             outcome,
         } = prepared.answer(request)?;
         outcome
-            .observe(Observation {
+            .observe(&Observation {
                 device: &replicas.genesis,
                 joiner,
                 delivery: Delivery::Received,
@@ -203,7 +203,7 @@ impl DeliveryOrder<'_> {
                 Transfer::GenesisPush => delivery = Delivery::Received,
                 Transfer::PeerPull | Transfer::PeerRetry => {
                     outcome
-                        .observe(Observation {
+                        .observe(&Observation {
                             device: &replicas.peer,
                             joiner,
                             delivery,
@@ -219,7 +219,7 @@ impl DeliveryOrder<'_> {
             .transfer(Transfer::GenesisPush)?
             .transfer(Transfer::PeerPull)?;
         outcome
-            .observe(Observation {
+            .observe(&Observation {
                 device: &caught_up.peer,
                 joiner,
                 delivery: Delivery::Received,

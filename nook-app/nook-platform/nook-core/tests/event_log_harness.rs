@@ -296,6 +296,12 @@ impl LoginFixture<'_> {
             .device)
     }
 
+    /// Verify the login in the device's current projection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the replicated record has a different secret type or if its
+    /// decrypted contents differ from this login.
     pub fn assert_on(&self, device: &EventLogDevice) -> anyhow::Result<()> {
         let graph = device.session.store.load_graph(device.store_id())?;
         let records = device.project()?.live_secrets(&graph);
@@ -398,7 +404,7 @@ pub struct JoinApplicant<'a> {
 impl EventLogDevice {
     pub fn request_join(
         self,
-        applicant: JoinApplicant<'_>,
+        applicant: &JoinApplicant<'_>,
     ) -> Result<DeviceJoinRequested, DeviceRejection> {
         let request = JoinRequest {
             device_id: applicant.key.app_id().clone(),

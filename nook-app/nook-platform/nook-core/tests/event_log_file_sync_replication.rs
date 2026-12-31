@@ -44,7 +44,7 @@ fn enrolled_pair_with_file_providers()
     let mut device_b = EventLogDevice::replica_of(&device_a)?;
     device_b = device_b.pull_from(&providers, VAULT_A)?;
     let device_b_identity = device_b.identity.clone();
-    let outcome = device_b.request_join(JoinApplicant {
+    let outcome = device_b.request_join(&JoinApplicant {
         key: &device_b_identity,
         label: "device-b",
     })?;

@@ -185,28 +185,13 @@ impl RotatedVaultSecrets {
 
 /// All three encrypted parts of a checkpoint come from one snapshot.
 pub struct VaultKeyRotation<'a> {
-    records: &'a [StoredSecretRecord],
-    old_keys: &'a VaultKeys,
-    name: &'a ProjectedVaultName,
-    revoked: &'a AppId,
+    pub records: &'a [StoredSecretRecord],
+    pub old_keys: &'a VaultKeys,
+    pub name: &'a ProjectedVaultName,
+    pub revoked: &'a AppId,
 }
 
-impl<'a> VaultKeyRotation<'a> {
-    #[must_use]
-    pub fn new(
-        records: &'a [StoredSecretRecord],
-        old_keys: &'a VaultKeys,
-        name: &'a ProjectedVaultName,
-        revoked: &'a AppId,
-    ) -> Self {
-        Self {
-            records,
-            old_keys,
-            name,
-            revoked,
-        }
-    }
-
+impl VaultKeyRotation<'_> {
     pub fn rotate(self) -> VaultResult<RotatedVaultSecrets> {
         let Self {
             records,
@@ -223,11 +208,16 @@ impl<'a> VaultKeyRotation<'a> {
         let vault_name =
             VaultNameEpochReencryption::new(name, &old_keys.secrets_key, &keys.secrets_key)
                 .reencrypt()?;
-        let checkpoint = VaultMetaRecordRewrap::new(records, &old_keys.members_key, &keys, revoked)
-            .checkpoint(EpochCheckpointContents {
-                secrets,
-                vault_name,
-            })?;
+        let checkpoint = VaultMetaRecordRewrap {
+            records_snapshot: records,
+            old_members_key: &old_keys.members_key,
+            new_keys: &keys,
+            revoked,
+        }
+        .checkpoint(EpochCheckpointContents {
+            secrets,
+            vault_name,
+        })?;
         Ok(RotatedVaultSecrets {
             revoked: revoked.clone(),
             keys,
@@ -243,28 +233,13 @@ pub(crate) struct EpochCheckpointContents {
 
 /// Issue both new keys only to recipients remaining after the exact revocation.
 pub(crate) struct VaultMetaRecordRewrap<'a> {
-    records_snapshot: &'a [StoredSecretRecord],
-    old_members_key: &'a SymmetricKey,
-    new_keys: &'a VaultKeys,
-    revoked: &'a AppId,
+    pub(crate) records_snapshot: &'a [StoredSecretRecord],
+    pub(crate) old_members_key: &'a SymmetricKey,
+    pub(crate) new_keys: &'a VaultKeys,
+    pub(crate) revoked: &'a AppId,
 }
 
-impl<'a> VaultMetaRecordRewrap<'a> {
-    #[must_use]
-    pub fn new(
-        records_snapshot: &'a [StoredSecretRecord],
-        old_members_key: &'a SymmetricKey,
-        new_keys: &'a VaultKeys,
-        revoked: &'a AppId,
-    ) -> Self {
-        Self {
-            records_snapshot,
-            old_members_key,
-            new_keys,
-            revoked,
-        }
-    }
-
+impl VaultMetaRecordRewrap<'_> {
     pub(crate) fn checkpoint(
         self,
         contents: EpochCheckpointContents,
@@ -429,19 +404,19 @@ mod tests {
         let expected = VaultCrypto::new(old_key)?.decrypt_value(&original)?;
         let records = [record];
         let revoked = AppKey::generate()?;
-        let rotated = VaultKeyRotation::new(
-            &records,
-            &old_keys,
-            &ProjectedVaultName::Unnamed,
-            revoked.app_id(),
-        )
+        let rotated = VaultKeyRotation {
+            records: &records,
+            old_keys: &old_keys,
+            name: &ProjectedVaultName::Unnamed,
+            revoked: revoked.app_id(),
+        }
         .rotate()?;
-        let other = VaultKeyRotation::new(
-            &records,
-            &old_keys,
-            &ProjectedVaultName::Unnamed,
-            revoked.app_id(),
-        )
+        let other = VaultKeyRotation {
+            records: &records,
+            old_keys: &old_keys,
+            name: &ProjectedVaultName::Unnamed,
+            revoked: revoked.app_id(),
+        }
         .rotate()?;
         let actor = EpochSigner::new()?;
         let trigger = actor.revoke(&revoked)?;
@@ -485,8 +460,13 @@ mod tests {
             secrets: Vec::new(),
             vault_name: EpochVaultName::Unnamed,
         };
-        let checkpoint = VaultMetaRecordRewrap::new(&[], &old.members_key, &new, holder.app_id())
-            .checkpoint(contents)?;
+        let checkpoint = VaultMetaRecordRewrap {
+            records_snapshot: &[],
+            old_members_key: &old.members_key,
+            new_keys: &new,
+            revoked: holder.app_id(),
+        }
+        .checkpoint(contents)?;
         let VaultOperation::EpochCheckpoint {
             members_checkpoint_hash: digest,
             ..
@@ -561,12 +541,12 @@ mod tests {
             &self,
             records: &[StoredSecretRecord],
         ) -> VaultResult<RotatedVaultSecrets> {
-            VaultKeyRotation::new(
+            VaultKeyRotation {
                 records,
-                &self.old_keys,
-                &ProjectedVaultName::Unnamed,
-                self.joiner.app_id(),
-            )
+                old_keys: &self.old_keys,
+                name: &ProjectedVaultName::Unnamed,
+                revoked: self.joiner.app_id(),
+            }
             .rotate()
         }
 
@@ -637,12 +617,12 @@ mod tests {
         })?;
         vault.verify_surviving_grants(&staged)?;
         assert!(matches!(
-            VaultKeyRotation::new(
-                &staged,
-                &vault.old_keys,
-                &ProjectedVaultName::Unnamed,
-                vault.owner.app_id()
-            )
+            VaultKeyRotation {
+                records: &staged,
+                old_keys: &vault.old_keys,
+                name: &ProjectedVaultName::Unnamed,
+                revoked: vault.owner.app_id(),
+            }
             .rotate(),
             Err(crate::VaultError::MultiDevice(
                 MultiDeviceError::CannotRemoveLastAccess
@@ -661,12 +641,12 @@ mod tests {
         } = TwoDeviceVault::enrolled()?;
         let new_keys = VaultKeys::generate()?;
         let off_roster = AppKey::generate()?;
-        let checkpoint = VaultMetaRecordRewrap::new(
-            &records,
-            &old_keys.members_key,
-            &new_keys,
-            off_roster.app_id(),
-        )
+        let checkpoint = VaultMetaRecordRewrap {
+            records_snapshot: &records,
+            old_members_key: &old_keys.members_key,
+            new_keys: &new_keys,
+            revoked: off_roster.app_id(),
+        }
         .checkpoint(EpochCheckpointContents {
             secrets: Vec::new(),
             vault_name: EpochVaultName::Unnamed,

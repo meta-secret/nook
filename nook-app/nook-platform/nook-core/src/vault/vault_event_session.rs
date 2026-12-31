@@ -359,9 +359,13 @@ impl VaultEventSession {
             let trigger_id = admitted.event.event_id.clone();
             let surviving = VaultMetaGraphProjection::new(&admitted.history.graph)
                 .rotation_members(old_members_key)?;
-            let checkpoint =
-                VaultMetaRecordRewrap::new(&surviving, old_members_key, keys, &revoked)
-                    .checkpoint(contents)?;
+            let checkpoint = VaultMetaRecordRewrap {
+                records_snapshot: &surviving,
+                old_members_key,
+                new_keys: keys,
+                revoked: &revoked,
+            }
+            .checkpoint(contents)?;
             let second = AppendEventInput::build(AppendEventInput {
                 store_id: &store_id,
                 signing_identity: &self.signing,
