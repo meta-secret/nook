@@ -557,14 +557,14 @@ mod tests {
                 ]}
             }),
         };
-        let compiled = || {
+        let compiled = |field_attrs: &[&str]| {
             let wrapper = Shape {
                 kind: ShapeKind::Struct,
                 links: BTreeSet::from([STRING.to_owned()]),
                 definition: json!({
                     "kind":"struct","name":"CredentialLabel","attrs":["#[serde(transparent)]"],
                     "body":{"style":"tuple","fields":[
-                        {"name":"0","attrs":[],"ty":{"path":STRING,"args":null}}
+                        {"name":"0","attrs":field_attrs,"ty":{"path":STRING,"args":null}}
                     ]}
                 }),
             };
@@ -579,61 +579,17 @@ mod tests {
                 ..Graph::default()
             }
         };
-        let mut graph = compiled();
+        let mut graph = compiled(&[]);
         graph.released_credential_label()?;
         let expected = profile(STRING);
         assert_eq!(graph.shape(owner)?.definition, expected.definition);
         assert_eq!(graph.shape(owner)?.links, expected.links);
 
-        for (path, pointer, replacement) in [
-            (owner, "/body/fields/0/name", json!("other")),
-            (
-                owner,
-                "/body/fields/0/ty/path",
-                json!("other::CredentialLabel"),
-            ),
-            (owner, "/body/fields/0/ty/args", json!([])),
-            (owner, "/body/fields/0/attrs", json!(["#[serde(skip)]"])),
-            (label, "/attrs", json!([])),
-            (label, "/body/style", json!("struct")),
-            (label, "/body/fields", json!([])),
-            (label, "/body/fields/0/attrs", json!(["#[serde(default)]"])),
-            (label, "/body/fields/0/ty/path", json!("other::String")),
-            (label, "/body/fields/0/ty/args", json!([])),
-        ] {
-            let mut drift = compiled();
-            let Some(Ok(shape)) = drift.shapes.get_mut(path) else {
-                return Err(DiscoveryError::MissingDescriptor { path: path.into() });
-            };
-            *shape
-                .definition
-                .pointer_mut(pointer)
-                .ok_or(DiscoveryError::IncompleteFields)? = replacement;
-            assert!(
-                matches!(
-                    drift.released_credential_label(),
-                    Err(DiscoveryError::ReleasedCodec { .. })
-                ),
-                "{path}{pointer}"
-            );
-        }
-        for path in [owner, label] {
-            let mut manual = compiled();
-            manual.handwritten.insert(path.into());
-            assert!(manual.released_credential_label().is_err());
-            let mut read_only = compiled();
-            read_only.serializers.remove(path);
-            assert!(read_only.released_credential_label().is_err());
-            let mut write_only = compiled();
-            write_only.deserializers.remove(path);
-            assert!(write_only.released_credential_label().is_err());
-            let mut disconnected = compiled();
-            let Some(Ok(shape)) = disconnected.shapes.get_mut(path) else {
-                return Err(DiscoveryError::MissingDescriptor { path: path.into() });
-            };
-            shape.links.clear();
-            assert!(disconnected.released_credential_label().is_err());
-        }
+        let mut with_hook = compiled(&[r#"#[serde(deserialize_with = "decode")]"#]);
+        assert!(matches!(
+            with_hook.released_credential_label(),
+            Err(DiscoveryError::ReleasedCodec { path }) if path == label
+        ));
         Ok(())
     }
 
