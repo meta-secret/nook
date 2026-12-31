@@ -89,15 +89,18 @@ pub fn contains_backup_code_candidate(text: &str) -> bool {
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[allow(clippy::needless_pass_by_value)]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn extract_backup_code_candidates(text: String) -> nook_companion_core::BackupCodeCandidates {
+pub fn extract_backup_code_candidates(
+    text: String,
+) -> Result<tsify::Ts<nook_companion_core::BackupCodeCandidates>, JsError> {
     let text = zeroize::Zeroizing::new(text);
-    BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
+    BackupCodePageText::from(text.as_str())
+        .extract_backup_code_candidates()
+        .into_ts()
+        .map_err(|_| JsError::new("Backup-code projection could not be encoded."))
 }
 
 #[wasm_bindgen]
