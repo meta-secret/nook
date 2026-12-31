@@ -247,10 +247,17 @@ mod fetch_tests {
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
+    use nook_core::EventStorageBytes;
+    use serde::Serialize;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LOOKUP: &str = "records/lookup";
     const MODIFY: &str = "records/modify";
+
+    #[derive(Serialize)]
+    struct ExistingRecords<'a> {
+        records: [ICloudCreateRecord<'a>; 1],
+    }
 
     impl EventFixture {
         fn existing(&self, content: &str) -> anyhow::Result<String> {
@@ -265,13 +272,15 @@ mod fetch_tests {
             };
             let checked = self.checked(location.location())?;
             let write = store.bind(&checked)?;
-            let [ICloudCreateOperation::Create { record }] =
+            let replay = EventStorageBytes::from(Vec::from(content));
+            let [ICloudCreateOperation::Create { mut record }] =
                 ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
                     .payload
                     .operations;
-            let mut response = serde_json::to_value(record)?;
-            response["fields"]["content"]["value"] = serde_json::Value::from(content);
-            Ok(serde_json::json!({ "records": [response] }).to_string())
+            record.fields.content.value = EventStorageText::try_from(&replay)?;
+            Ok(serde_json::to_string(&ExistingRecords {
+                records: [record],
+            })?)
         }
     }
 
