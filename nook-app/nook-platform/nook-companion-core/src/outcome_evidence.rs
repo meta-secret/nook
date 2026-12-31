@@ -280,26 +280,20 @@ mod tests {
     fn browser_context_cannot_change_the_marker_verdict() {
         // Exhaust all six independent sensors against the marker-only decision.
         for bits in 0_u8..64 {
-            let [
-                success_marker_present,
-                error_marker_present,
-                navigated_away_from_auth_path,
-                auth_fields_present,
-                same_document_mutation,
-                in_iframe,
-            ] = [1, 2, 4, 8, 16, 32].map(|mask| bits & mask != 0);
-            let markers = AuthenticationOutcomeObservation {
-                success_marker_present,
-                error_marker_present,
-                elapsed_ms: 500.into(),
-                ..base()
-            };
             let browser = AuthenticationOutcomeObservation {
-                navigated_away_from_auth_path,
-                auth_fields_present,
-                same_document_mutation,
-                in_iframe,
-                ..markers
+                success_marker_present: bits & 1 != 0,
+                error_marker_present: bits & 2 != 0,
+                navigated_away_from_auth_path: bits & 4 != 0,
+                auth_fields_present: bits & 8 != 0,
+                same_document_mutation: bits & 16 != 0,
+                in_iframe: bits & 32 != 0,
+                elapsed_ms: 500.into(),
+            };
+            let markers = AuthenticationOutcomeObservation {
+                success_marker_present: browser.success_marker_present,
+                error_marker_present: browser.error_marker_present,
+                elapsed_ms: browser.elapsed_ms,
+                ..base()
             };
             assert_eq!(
                 browser.classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),

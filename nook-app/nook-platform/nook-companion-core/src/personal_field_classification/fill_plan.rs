@@ -139,27 +139,26 @@ impl<'a> TryFrom<&'a PersonalFillScope> for FocusedGroup<'a> {
         let ScopeObservations::Collecting(fields) = &scope.observations else {
             return Err(Self::Error::TooManyObservedFields);
         };
-        let mut marked = fields
-            .iter()
-            .zip(0_u32..)
-            .filter_map(|(entry, index)| match entry {
-                ScopeField::Focused(classification) => {
-                    Some((*classification, field::Index::from(index)))
+        let mut focus = Err(Self::Error::FocusedFieldMissing);
+        for (entry, position) in fields.iter().zip(0_u32..) {
+            let ScopeField::Focused(classification) = entry else {
+                continue;
+            };
+            let Err(Self::Error::FocusedFieldMissing) = focus else {
+                return Err(Self::Error::MultipleFocusedFields);
+            };
+            focus = match classification {
+                PersonalFieldClassification::Unclassified => {
+                    Err(Self::Error::FocusedFieldUnclassified)
                 }
-                ScopeField::Other(_) => None,
-            });
-        match (marked.next(), marked.next()) {
-            (None, _) => Err(Self::Error::FocusedFieldMissing),
-            (Some(_), Some(_)) => Err(Self::Error::MultipleFocusedFields),
-            (Some((PersonalFieldClassification::Unclassified, _)), None) => {
-                Err(Self::Error::FocusedFieldUnclassified)
-            }
-            (Some((PersonalFieldClassification::Classified(anchor), index)), None) => Ok(Self {
-                fields,
-                anchor,
-                index,
-            }),
+                PersonalFieldClassification::Classified(anchor) => Ok(Self {
+                    fields,
+                    anchor: *anchor,
+                    index: position.into(),
+                }),
+            };
         }
+        focus
     }
 }
 
@@ -168,11 +167,14 @@ impl From<FocusedGroup<'_>> for PersonalFillPlan {
         let group = scope.anchor.group;
         let mut claimed = HashSet::from([scope.anchor.kind]);
         for entry in scope.fields {
-            if let ScopeField::Other(PersonalFieldClassification::Classified(field)) = entry
-                && field.group == group
-                && field.evidence == PersonalFieldEvidence::Autocomplete
-            {
-                claimed.insert(field.kind);
+            match entry {
+                ScopeField::Other(PersonalFieldClassification::Classified(field))
+                    if field.group == group
+                        && field.evidence == PersonalFieldEvidence::Autocomplete =>
+                {
+                    claimed.insert(field.kind);
+                }
+                ScopeField::Focused(_) | ScopeField::Other(_) => {}
             }
         }
         let mut fields = Vec::new();

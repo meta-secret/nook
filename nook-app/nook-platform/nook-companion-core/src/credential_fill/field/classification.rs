@@ -62,19 +62,22 @@ impl Index {
     #[must_use]
     pub fn classify(self, field: &PageInputFieldObservation) -> Classification {
         let field_index = self;
-        let false = field.disabled else {
-            return Classification::Ignored(field_index.into());
+        let editability = match field {
+            PageInputFieldObservation { disabled: true, .. } => {
+                return Classification::Ignored(field_index.into());
+            }
+            PageInputFieldObservation {
+                read_only: true, ..
+            } => Editability::Readonly,
+            PageInputFieldObservation {
+                read_only: false, ..
+            } => Editability::Writable,
         };
-        match (field).classify_authentication_input_role() {
+        match field.classify_authentication_input_role() {
             page_field_classification::AuthenticationInputRole::OneTimeCode(_) => {
                 Observation::from(OneTimeCode::from(field_index)).into()
             }
             page_field_classification::AuthenticationInputRole::Username(_) => {
-                let editability = if field.read_only {
-                    Editability::Readonly
-                } else {
-                    Editability::Writable
-                };
                 Observation::from(Credential {
                     field_index,
                     role: CredentialRole::Username,
@@ -106,25 +109,28 @@ impl Index {
                     | PageInputType::Number
                     | PageInputType::Other => return Classification::Ignored(field_index.into()),
                 }
-                if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                    tokens: &field.autocomplete_tokens,
-                    expected: AutocompleteDetail::NewPassword,
-                }) {
-                    return Observation::from(NewPassword::from(field_index)).into();
-                }
-                let password =
-                    if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                        tokens: &field.autocomplete_tokens,
-                        expected: AutocompleteDetail::CurrentPassword,
-                    }) {
+                let password = match field {
+                    input
+                        if PageInputFieldObservation::has_autocomplete_token(
+                            AutocompleteTokenQuery {
+                                tokens: &input.autocomplete_tokens,
+                                expected: AutocompleteDetail::NewPassword,
+                            },
+                        ) =>
+                    {
+                        return Observation::from(NewPassword::from(field_index)).into();
+                    }
+                    input
+                        if PageInputFieldObservation::has_autocomplete_token(
+                            AutocompleteTokenQuery {
+                                tokens: &input.autocomplete_tokens,
+                                expected: AutocompleteDetail::CurrentPassword,
+                            },
+                        ) =>
+                    {
                         Password::Current
-                    } else {
-                        Password::Generic
-                    };
-                let editability = if field.read_only {
-                    Editability::Readonly
-                } else {
-                    Editability::Writable
+                    }
+                    _ => Password::Generic,
                 };
                 Observation::from(Credential {
                     field_index,

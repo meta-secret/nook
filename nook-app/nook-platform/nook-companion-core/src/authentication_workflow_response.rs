@@ -23,11 +23,14 @@ pub struct AuthenticationWorkflowSnapshotWire {
     kind: AuthenticationWorkflowKind,
     stage: AuthenticationWorkflowStage,
     action: AuthenticationWorkflowAction,
-    current_step: u8,
-    total_steps: u8,
+    #[tsify(type = "number")]
+    current_step: AuthenticationWorkflowCurrentStep,
+    #[tsify(type = "number")]
+    total_steps: AuthenticationWorkflowTotalSteps,
     approval_requirement: AuthenticationApprovalRequirement,
     saved_login_capability: AuthenticationSavedLoginCapability,
-    observation_index: u32,
+    #[tsify(type = "number")]
+    observation_index: AuthenticationWorkflowObservationIndex,
 }
 
 impl TryFrom<AuthenticationWorkflowSnapshotWire> for AuthenticationWorkflowSnapshot {
@@ -37,17 +40,16 @@ impl TryFrom<AuthenticationWorkflowSnapshotWire> for AuthenticationWorkflowSnaps
             kind: wire.kind,
             stage: wire.stage,
             action: wire.action,
-            current_step: AuthenticationWorkflowCurrentStep(wire.current_step),
-            total_steps: AuthenticationWorkflowTotalSteps(wire.total_steps),
+            current_step: wire.current_step,
+            total_steps: wire.total_steps,
             approval_requirement: wire.approval_requirement,
             saved_login_capability: wire.saved_login_capability,
-            observation_index: AuthenticationWorkflowObservationIndex(wire.observation_index),
+            observation_index: wire.observation_index,
         };
-        if snapshot.matches_classifier_contract() {
-            Ok(snapshot)
-        } else {
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
-        }
+        snapshot
+            .matches_classifier_contract()
+            .then_some(snapshot)
+            .ok_or(AuthenticationWorkflowSnapshotResponseDecodeError)
     }
 }
 

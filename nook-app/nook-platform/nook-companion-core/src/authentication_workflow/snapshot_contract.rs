@@ -119,7 +119,8 @@ mod tests {
     };
     use super::MAX_AUTHENTICATION_WORKFLOW_OBSERVATION_INDEX_EXCLUSIVE;
     use crate::{
-        AuthenticationPilotPresentationCapability, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+        AuthenticationPilotPresentationCapability, AuthenticationWorkflowCurrentStep as Step,
+        AuthenticationWorkflowTotalSteps as Total, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
     };
     use proptest::collection::vec;
     use proptest::prelude::*;
@@ -259,29 +260,39 @@ mod tests {
             AuthenticationWorkflowSnapshot::try_from(wire).map_err(|error| error.to_string())
         }
 
+        fn source(
+            &self,
+            snapshot: AuthenticationWorkflowSnapshot,
+        ) -> Result<AuthenticationPageObservation, TestCaseError> {
+            self.observations
+                .iter()
+                .copied()
+                .zip(0_u32..)
+                .find(|(_, index)| snapshot.observation_index == (*index).into())
+                .map(|(observation, _)| observation)
+                .ok_or_else(|| TestCaseError::fail("matched observation index must be present"))
+        }
+
         fn assert_emitted_invariants(&self) -> TestCaseResult {
             let selected = self.classify();
             prop_assert!(!matches!(selected, AuthenticationWorkflowMatch::Rejected));
             let AuthenticationWorkflowMatch::Matched(snapshot) = selected else {
                 return Ok(());
             };
-            let index = u32::from(snapshot.observation_index) as usize;
-            prop_assert!(index < self.observations.len());
-            let Some(observation) = self.observations.get(index) else {
-                return Err(TestCaseError::fail(
-                    "matched observation index must be present",
-                ));
-            };
+            let observation = self.source(snapshot)?;
             let mut source = observation
                 .classify_authentication_workflow()
                 .snapshot()
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             source.observation_index = snapshot.observation_index;
             prop_assert_eq!(snapshot, source);
-            let current = u8::from(snapshot.current_step);
-            let total = u8::from(snapshot.total_steps);
-            prop_assert!(current > 0 && current <= total);
-            if snapshot.action == AuthenticationWorkflowAction::TakeOver {
+            prop_assert!(matches!(
+                (snapshot.current_step, snapshot.total_steps),
+                (Step::FIRST, Total::ONE | Total::THREE)
+                    | (Step::SECOND, Total::THREE | Total::FOUR | Total::FIVE)
+                    | (Step::THIRD | Step::FOURTH, Total::FIVE)
+            ));
+            if let AuthenticationWorkflowAction::TakeOver = snapshot.action {
                 prop_assert_eq!(
                     snapshot.approval_requirement,
                     AuthenticationApprovalRequirement::TakeoverRequired
@@ -306,13 +317,7 @@ mod tests {
                 .push(AuthenticationPageObservation::default());
             prop_assert_eq!(with_empty.classify(), original);
             if let AuthenticationWorkflowMatch::Matched(snapshot) = original {
-                let index = u32::from(snapshot.observation_index) as usize;
-                prop_assert!(index < self.observations.len());
-                let Some(observation) = self.observations.get(index).copied() else {
-                    return Err(TestCaseError::fail(
-                        "matched observation index must be present",
-                    ));
-                };
+                let observation = self.source(snapshot)?;
                 let mut with_duplicate = self.clone();
                 with_duplicate.observations.push(observation);
                 prop_assert_eq!(with_duplicate.classify(), original);

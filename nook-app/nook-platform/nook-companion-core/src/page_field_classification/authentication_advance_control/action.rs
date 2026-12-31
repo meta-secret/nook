@@ -35,31 +35,30 @@ impl<'a> TryFrom<CheckedAuthenticationControl<'a>> for ScopedControl<'a> {
 
 impl From<ScopedControl<'_>> for AuthenticationAdvanceControlDecision {
     fn from(control: ScopedControl<'_>) -> Self {
-        let checked = match &control {
-            ScopedControl::Activation(checked) | ScopedControl::SemanticSubmit(checked) => checked,
-        };
-        let observation = checked.observation;
-        let ceremony = checked.has_semantic_submit_ceremony();
-        let explicit = AuthenticationControlIdentity::new(&observation.label).is_explicit_advance();
-        let login_label =
-            AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
-                &observation.label,
-            );
+        use ScopedControl::{Activation, SemanticSubmit};
         match control {
-            ScopedControl::SemanticSubmit(_)
-                if ceremony
-                    && (observation.semantic_submit_control_count.is_single() || explicit) =>
+            SemanticSubmit(checked)
+                if checked.has_semantic_submit_ceremony()
+                    && (checked
+                        .observation
+                        .semantic_submit_control_count
+                        .is_single()
+                        || AuthenticationControlIdentity::new(&checked.observation.label)
+                            .is_explicit_advance()) =>
             {
                 Self::AdvancesAuthentication
             }
-            ScopedControl::SemanticSubmit(_) | ScopedControl::Activation(_)
-                if login_label && (ceremony || explicit) =>
+            Activation(checked) | SemanticSubmit(checked)
+                if AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
+                    &checked.observation.label,
+                )
+                    && (checked.has_semantic_submit_ceremony()
+                        || AuthenticationControlIdentity::new(&checked.observation.label)
+                            .is_explicit_advance()) =>
             {
                 Self::AdvancesAuthentication
             }
-            ScopedControl::Activation(_) | ScopedControl::SemanticSubmit(_) => {
-                Self::DoesNotAdvanceAuthentication
-            }
+            Activation(_) | SemanticSubmit(_) => Self::DoesNotAdvanceAuthentication,
         }
     }
 }
@@ -75,78 +74,62 @@ impl CheckedAuthenticationControl<'_> {
     }
 
     fn require_authentication_identity(&self) -> Result<(), InvalidAuthenticationControl> {
-        let non_authentication_label =
-            AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(&self.observation.label);
-        let contextual_password_update = self.observation.new_password_field_count.is_nonzero()
-            && AuthenticationAdvanceControlObservation::looks_like_password_update_submit_control_label(&self.observation.label);
-        let credential_update_destination = self.credential_update_destination();
-        let false = self.has_unconditional_veto_identity() else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = self.one_time_code_control_lacks_authentication_context() else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (self.observation.new_password_field_count.is_zero()
-            && self.observation.one_time_code_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_account_management()
-            && !AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_authentication())
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (non_authentication_label && !contextual_password_update) else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let current_password_only = self.observation.password_field_count.is_nonzero()
-            && self.observation.new_password_field_count.is_zero()
-            && self.observation.one_time_code_field_count.is_zero();
-        let false = (current_password_only && !self.has_positive_login_identity()) else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = AuthenticationControlIdentity::new(&self.observation.label)
-            .is_alternate_authentication_route()
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (self.observation.new_password_field_count.is_zero()
-            && (AuthenticationControlIdentity::new(&self.observation.label).is_registration()
-                || AuthenticationControlText::new(
-                    &AuthenticationControlText::new(&self.observation.label).expand_identity_text(),
-                )
-                .contains_any_word(&["join"])))
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = AuthenticationControlIdentity::new(&self.observation.label).is_auxiliary()
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (self.observation.one_time_code_field_count.is_nonzero()
-            && AuthenticationControlIdentity::new(&self.observation.label)
-                .is_one_time_code_resend())
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (self.observation.new_password_field_count.is_zero()
-            && AuthenticationControlIdentity::new(&self.observation.label).is_password_recovery())
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (AuthenticationRouteIdentity::new(
+        let label = AuthenticationControlIdentity::new(&self.observation.label);
+        let form = AuthenticationRouteIdentity::new(&self.observation.form_identity);
+        let destination = AuthenticationRouteIdentity::new(
             self.destination.authentication_policy_route_identity(),
-        )
-        .indicates_non_authentication()
-            && !credential_update_destination)
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        let false = (self.observation.new_password_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_non_authentication())
-        else {
-            return Err(InvalidAuthenticationControl);
-        };
-        Ok(())
+        );
+        match self.observation {
+            _ if self.has_unconditional_veto_identity()
+                || self.one_time_code_control_lacks_authentication_context() =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            control
+                if control.new_password_field_count.is_zero()
+                    && control.one_time_code_field_count.is_zero()
+                    && ((form.indicates_account_management() && !form.indicates_authentication())
+                        || (control.password_field_count.is_nonzero()
+                            && !self.has_positive_login_identity())) =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            control
+                if AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(
+                    &control.label,
+                ) && !(control.new_password_field_count.is_nonzero()
+                    && AuthenticationAdvanceControlObservation::looks_like_password_update_submit_control_label(
+                        &control.label,
+                    )) =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            control
+                if label.is_alternate_authentication_route()
+                    || label.is_auxiliary()
+                    || (control.one_time_code_field_count.is_nonzero()
+                        && label.is_one_time_code_resend()) =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            control
+                if control.new_password_field_count.is_zero()
+                    && (label.is_registration()
+                        || AuthenticationControlText::new(
+                            &AuthenticationControlText::new(&control.label).expand_identity_text(),
+                        )
+                        .contains_any_word(&["join"])
+                        || label.is_password_recovery()
+                        || form.indicates_non_authentication()) =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            _ if destination.indicates_non_authentication()
+                && !self.credential_update_destination() =>
+            {
+                Err(InvalidAuthenticationControl)
+            }
+            _ => Ok(()),
+        }
     }
 }

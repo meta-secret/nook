@@ -34,7 +34,7 @@ impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
 }
 
 /// Parsed browser URL; origin and route decisions never use text prefixes.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct GoogleLoginPageUrl(Url);
@@ -58,13 +58,6 @@ impl TryFrom<String> for GoogleLoginPageUrl {
             }
             _ => Err(GoogleLoginContinuationError::InvalidObservation),
         }
-    }
-}
-
-impl Serialize for GoogleLoginPageUrl {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let Self(url) = self;
-        serializer.serialize_str(url.as_str())
     }
 }
 
@@ -793,6 +786,10 @@ mod tests {
             observation,
             selection_authority: GoogleLoginSelectionAuthority::DetectedLogin,
         };
+        assert_eq!(
+            serde_json::to_string(&request.observation.page_url)?,
+            r#""https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn""#
+        );
         let wire = serde_json::to_string(&request)?;
         assert_eq!(
             serde_json::from_str::<GoogleLoginStartRequest>(&wire)?,

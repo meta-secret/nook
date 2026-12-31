@@ -81,23 +81,10 @@ impl<'a> BoundedFacts<'a> {
         let AuthenticationWorkflowMatch::Matched(snapshot) = self.classify() else {
             return Err(AuthenticationObservationBindingError);
         };
-        snapshot.observation_index.select_facts(&self)
-    }
-}
-
-impl AuthenticationWorkflowObservationIndex {
-    fn select_facts<'a>(
-        self,
-        batch: &BoundedFacts<'a>,
-    ) -> Result<SelectedFacts<'a>, AuthenticationObservationBindingError> {
-        let Self(position) = self;
-        let selected = batch
-            .observations
-            .get(position as usize)
-            .ok_or(AuthenticationObservationBindingError)?;
+        let index = snapshot.observation_index;
         Ok(SelectedFacts {
-            index: self,
-            selected,
+            index,
+            selected: index.select_facts(self.observations)?,
         })
     }
 }

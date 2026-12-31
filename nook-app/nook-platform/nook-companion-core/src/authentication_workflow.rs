@@ -353,8 +353,8 @@ mod tests {
         assert_eq!(login.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(login.action, AuthenticationWorkflowAction::ContinueWithNook);
         assert_eq!(
-            (u8::from(login.current_step), u8::from(login.total_steps)),
-            (1, 3)
+            (login.current_step, login.total_steps),
+            (1.into(), 3.into())
         );
         assert_eq!(
             login.approval_requirement,
@@ -390,8 +390,8 @@ mod tests {
             AuthenticationWorkflowAction::GeneratePassword
         );
         assert_eq!(
-            (u8::from(signup.current_step), u8::from(signup.total_steps)),
-            (2, 5)
+            (signup.current_step, signup.total_steps),
+            (2.into(), 5.into())
         );
         let password_change = AuthenticationPageObservation {
             current_password_field_count: 1.into(),
@@ -410,11 +410,8 @@ mod tests {
             AuthenticationWorkflowAction::GeneratePassword
         );
         assert_eq!(
-            (
-                u8::from(password_change.current_step),
-                u8::from(password_change.total_steps)
-            ),
-            (2, 4)
+            (password_change.current_step, password_change.total_steps),
+            (2.into(), 4.into())
         );
         Ok(())
     }
@@ -505,7 +502,7 @@ mod tests {
                 .snapshot()?;
             assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
             assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
-            assert_eq!(u8::from(snapshot.current_step), expected_step);
+            assert_eq!(snapshot.current_step, expected_step.into());
             assert_eq!(
                 snapshot.pilot_presentation_capability(),
                 AuthenticationPilotPresentationCapability::Hidden
@@ -545,10 +542,7 @@ mod tests {
         assert_eq!(code.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(code.stage, AuthenticationWorkflowStage::SecondFactor);
         assert_eq!(code.action, AuthenticationWorkflowAction::FillTotp);
-        assert_eq!(
-            (u8::from(code.current_step), u8::from(code.total_steps)),
-            (2, 3)
-        );
+        assert_eq!((code.current_step, code.total_steps), (2.into(), 3.into()));
         Ok(())
     }
     #[test]

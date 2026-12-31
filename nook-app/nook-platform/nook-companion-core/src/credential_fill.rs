@@ -283,26 +283,27 @@ pub struct Plan {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 enum OrderedAssignments {
-    Single([Assignment; 1]),
-    Login([Assignment; 2]),
-}
-
-impl<'a> IntoIterator for &'a Plan {
-    type Item = &'a Assignment;
-    type IntoIter = slice::Iter<'a, Assignment>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
+    Username([WritableUsername; 1]),
+    Password([WritablePassword; 1]),
+    Login(WritableUsername, WritablePassword),
 }
 
 impl Plan {
-    #[must_use]
-    pub fn iter(&self) -> slice::Iter<'_, Assignment> {
-        match &self.assignments {
-            OrderedAssignments::Single(field) => field.iter(),
-            OrderedAssignments::Login(fields) => fields.iter(),
-        }
+    /// Build typed host assignments in document-independent username-first order.
+    pub fn project_assignments(&self) -> impl Iterator<Item = Assignment> {
+        let (usernames, passwords): (&[WritableUsername], &[WritablePassword]) =
+            match &self.assignments {
+                OrderedAssignments::Username(username) => (username, &[]),
+                OrderedAssignments::Password(password) => (&[], password),
+                OrderedAssignments::Login(username, password) => {
+                    (slice::from_ref(username), slice::from_ref(password))
+                }
+            };
+        usernames
+            .iter()
+            .cloned()
+            .map(Assignment::from)
+            .chain(passwords.iter().cloned().map(Assignment::from))
     }
 }
 
@@ -317,11 +318,10 @@ pub(crate) enum SubmittedLoginTargets {
 impl From<Plan> for SubmittedLoginTargets {
     fn from(plan: Plan) -> Self {
         match plan.assignments {
-            OrderedAssignments::Single(_) => Self::Partial,
-            OrderedAssignments::Login([username, password]) => Self::Pair {
-                username: username.field_index,
-                password: password.field_index,
-            },
+            OrderedAssignments::Username(_) | OrderedAssignments::Password(_) => Self::Partial,
+            OrderedAssignments::Login(WritableUsername(username), WritablePassword(password)) => {
+                Self::Pair { username, password }
+            }
         }
     }
 }
@@ -369,17 +369,20 @@ impl<'a> TryFrom<&'a [field::Observation]> for LoginScope<'a> {
         }
         let mut indices = HashSet::with_capacity(fields.len());
         for field in fields {
-            let true = indices.insert(field::Index::from(*field)) else {
-                return Err(CredentialFillRejection::DuplicateFieldIndex);
-            };
+            indices
+                .insert(field::Index::from(*field))
+                .then_some(())
+                .ok_or(CredentialFillRejection::DuplicateFieldIndex)?;
         }
         Ok(Self { fields })
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(into = "Assignment")]
 struct WritableUsername(field::Index);
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(into = "Assignment")]
 struct WritablePassword(field::Index);
 
 enum LoginField {
@@ -483,13 +486,13 @@ impl LoginScope<'_> {
                 return Err(CredentialFillRejection::NoCredentialField);
             }
             (UsernameTarget::Writable(user), PasswordTarget::Absent) => {
-                OrderedAssignments::Single([user.into()])
+                OrderedAssignments::Username([user])
             }
             (UsernameTarget::Absent, PasswordTarget::Writable(password)) => {
-                OrderedAssignments::Single([password.into()])
+                OrderedAssignments::Password([password])
             }
             (UsernameTarget::Writable(user), PasswordTarget::Writable(password)) => {
-                OrderedAssignments::Login([user.into(), password.into()])
+                OrderedAssignments::Login(user, password)
             }
         };
         Ok(Plan { assignments })
@@ -580,7 +583,7 @@ mod tests {
         )];
         let plan = Fixture::plan(&username_only)?;
         assert_eq!(
-            plan.into_iter().cloned().collect::<Vec<_>>(),
+            plan.project_assignments().collect::<Vec<_>>(),
             vec![Assignment {
                 field_index: field::Index::TWO,
                 credential: CredentialKind::Username,
@@ -597,7 +600,7 @@ mod tests {
         )];
         let plan = Fixture::plan(&password_only)?;
         assert_eq!(
-            plan.into_iter().cloned().collect::<Vec<_>>(),
+            plan.project_assignments().collect::<Vec<_>>(),
             vec![Assignment {
                 field_index: field::Index::ZERO,
                 credential: CredentialKind::CurrentPassword,
@@ -617,7 +620,7 @@ mod tests {
         ];
         let plan = Fixture::plan(&generic_login)?;
         assert_eq!(
-            plan.into_iter().cloned().collect::<Vec<_>>(),
+            plan.project_assignments().collect::<Vec<_>>(),
             vec![
                 Assignment {
                     field_index: field::Index::ZERO,
@@ -724,7 +727,7 @@ mod tests {
 
         let plan = Fixture::plan(&fields)?;
         assert_eq!(
-            plan.into_iter().cloned().collect::<Vec<_>>(),
+            plan.project_assignments().collect::<Vec<_>>(),
             vec![Assignment {
                 field_index: field::Index::ZERO,
                 credential: CredentialKind::Username,
@@ -797,7 +800,7 @@ mod tests {
         ];
         let plan = Fixture::plan(&fields)?;
         assert_eq!(
-            plan.into_iter().cloned().collect::<Vec<_>>(),
+            plan.project_assignments().collect::<Vec<_>>(),
             vec![Assignment {
                 field_index: field::Index::ONE,
                 credential: CredentialKind::CurrentPassword,
@@ -889,7 +892,7 @@ mod tests {
         let roundtrip: SerializedPlan = serde_json::from_str(&serialized)?;
         assert_eq!(
             roundtrip.assignments,
-            plan.into_iter().cloned().collect::<Vec<_>>()
+            plan.project_assignments().collect::<Vec<_>>()
         );
         Ok(())
     }

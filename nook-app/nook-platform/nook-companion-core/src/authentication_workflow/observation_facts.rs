@@ -191,6 +191,14 @@ pub mod tests {
                 observation_index: 1.into()
             }
         );
+        live.authenticator.matching_passkey_account_count =
+            crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT.into();
+        assert_eq!(
+            compare(live.clone()),
+            ApprovedAuthenticationWorkflowDecision::Matched {
+                observation_index: 1.into()
+            }
+        );
         live.ceremony.authentication_context.form_identity = "another form".to_owned();
         assert_eq!(
             compare(live),

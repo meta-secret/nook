@@ -183,8 +183,13 @@ impl AuthenticationImplicitSubmitActuationObservation {
     }
 }
 
+enum IdentifierGet {
+    ExactLoginMode,
+    Other,
+}
+
 impl ImplicitCredentials<'_> {
-    fn admits_login_mode_get(&self) -> bool {
+    fn identifier_get(&self) -> IdentifierGet {
         let context = &self.ceremony.authentication_context;
         let Ok(destination) = CanonicalControlDestination::canonicalize_control_destination(
             ControlDestinationEvidence {
@@ -192,37 +197,41 @@ impl ImplicitCredentials<'_> {
                 destination_identity: &context.destination_identity,
             },
         ) else {
-            return false;
+            return IdentifierGet::Other;
         };
-        self.fields.username_field_count.is_single()
-            && matches!(
-                context.authentication_username,
-                AuthenticationUsernameEvidence::Strong | AuthenticationUsernameEvidence::Explicit
-            )
-            && context.form_identity.is_empty()
-            && destination
-                .route_identity
-                .strip_prefix(&destination.path_identity)
-                == Some("?mode=login")
-            && AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
-                AuthenticationRouteEvidence {
+        match context.authentication_username {
+            AuthenticationUsernameEvidence::Strong | AuthenticationUsernameEvidence::Explicit
+                if self.fields.username_field_count.is_single()
+                && context.form_identity.is_empty()
+                && destination.route_identity.strip_prefix(&destination.path_identity) == Some("?mode=login")
+                && AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(AuthenticationRouteEvidence {
                     source_origin: &context.source_origin,
                     form_identity: &destination.route_identity,
                     destination_identity: &context.destination_identity,
-                },
-            )
+                }) => IdentifierGet::ExactLoginMode,
+            AuthenticationUsernameEvidence::Absent
+            | AuthenticationUsernameEvidence::Generic
+            | AuthenticationUsernameEvidence::StandardsBasedEmail
+            | AuthenticationUsernameEvidence::WebAuthnEmail
+            | AuthenticationUsernameEvidence::MixedPhoneOrEmail
+            | AuthenticationUsernameEvidence::Strong
+            | AuthenticationUsernameEvidence::Explicit => IdentifierGet::Other,
+        }
     }
 
     fn route(self) -> Result<ImplicitRoute, UnsafeImplicitSubmission> {
         use PageControlSubmissionMethod::{Absent, Dialog, Get, Post};
         let context = &self.ceremony.authentication_context;
         let method = self.ceremony.implicit_submission_method;
-        let no_password = self.fields.current_password_field_count.is_zero()
-            && self.fields.generic_password_field_count.is_zero()
-            && self.fields.new_password_field_count.is_zero();
         match method {
-            Get | Dialog if !no_password => Err(UnsafeImplicitSubmission),
-            Get | Post | Dialog | Absent if self.fields.new_password_field_count.is_nonzero() => {
+            Get | Dialog
+                if self.fields.current_password_field_count.is_nonzero()
+                    || self.fields.generic_password_field_count.is_nonzero()
+                    || self.fields.new_password_field_count.is_nonzero() =>
+            {
+                Err(UnsafeImplicitSubmission)
+            }
+            Post | Absent if self.fields.new_password_field_count.is_nonzero() => {
                 AuthenticationAdvanceControlObservation::has_safe_credential_update_route_identity(
                     CredentialUpdateRouteEvidence {
                         source_origin: &context.source_origin,
@@ -233,24 +242,23 @@ impl ImplicitCredentials<'_> {
                 .then_some(ImplicitRoute::PlanningOnly)
                 .ok_or(UnsafeImplicitSubmission)
             }
-            Get if self.admits_login_mode_get() => Ok(ImplicitRoute::IdentifierLoginGet),
+            Get if matches!(self.identifier_get(), IdentifierGet::ExactLoginMode) => {
+                Ok(ImplicitRoute::IdentifierLoginGet)
+            }
             Post | Get | Dialog | Absent => {
                 let route = AuthenticationRouteEvidence {
                     source_origin: &context.source_origin,
                     form_identity: &context.form_identity,
                     destination_identity: &context.destination_identity,
                 };
-                let true =
-                    AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
-                        route,
-                    )
-                else {
-                    return Err(UnsafeImplicitSubmission);
-                };
-                match method {
-                    Post => Ok(ImplicitRoute::LoginPost),
-                    Get | Dialog | Absent => Ok(ImplicitRoute::PlanningOnly),
-                }
+                AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
+                    route,
+                )
+                .then_some(match method {
+                    Post => ImplicitRoute::LoginPost,
+                    Get | Dialog | Absent => ImplicitRoute::PlanningOnly,
+                })
+                .ok_or(UnsafeImplicitSubmission)
             }
         }
     }
@@ -291,27 +299,28 @@ impl AuthenticationCeremonyObservationFacts {
             return Err(UnsafeImplicitSubmission);
         };
         let context = &self.authentication_context;
-        let username = fields.username_field_count.is_nonzero();
-        let credential_present = username
-            || fields.current_password_field_count.is_nonzero()
-            || fields.generic_password_field_count.is_nonzero()
-            || fields.new_password_field_count.is_nonzero();
-        let true = (fields.one_time_code_field_count.is_zero()
-            && credential_present
-            && username
-                != matches!(
-                    context.authentication_username,
-                    AuthenticationUsernameEvidence::Absent
-                )
-            && context.is_bounded())
-        else {
-            return Err(UnsafeImplicitSubmission);
-        };
-        ImplicitCredentials {
-            ceremony: self,
-            fields,
+        match fields {
+            credentials
+                if credentials.one_time_code_field_count.is_zero()
+                    && (credentials.username_field_count.is_nonzero()
+                        || credentials.current_password_field_count.is_nonzero()
+                        || credentials.generic_password_field_count.is_nonzero()
+                        || credentials.new_password_field_count.is_nonzero())
+                    && credentials.username_field_count.is_nonzero()
+                        != matches!(
+                            context.authentication_username,
+                            AuthenticationUsernameEvidence::Absent
+                        )
+                    && context.is_bounded() =>
+            {
+                ImplicitCredentials {
+                    ceremony: self,
+                    fields: credentials,
+                }
+                .route()
+            }
+            _ => Err(UnsafeImplicitSubmission),
         }
-        .route()
     }
 
     pub(super) fn has_safe_implicit_submission(

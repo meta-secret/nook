@@ -457,7 +457,7 @@ impl LoginSubmissionIntent {
             return AuthenticationWorkflowMatch::Rejected;
         };
         let mut facts = self.context.clone();
-        facts.fields = plan.into_iter().fold(
+        facts.fields = plan.project_assignments().fold(
             AuthenticationFieldObservationFacts::default(),
             |mut fields, assignment| {
                 match assignment.credential {

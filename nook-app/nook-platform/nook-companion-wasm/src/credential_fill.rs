@@ -388,7 +388,7 @@ pub struct CredentialFillPlan {
 impl From<&credential_fill::Plan> for CredentialFillPlan {
     fn from(plan: &credential_fill::Plan) -> Self {
         Self {
-            assignments: plan.into_iter().cloned().collect(),
+            assignments: plan.project_assignments().collect(),
         }
     }
 }
