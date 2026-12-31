@@ -104,7 +104,10 @@ impl IndexedExports {
             let inspected = project.inputs.source(&path).inspect(self)?;
             findings.extend(inspected.locations(&self.workspace.root));
         }
-        project.inputs.finish()?;
+        project
+            .inputs
+            .finish()
+            .map_err(|cause| io::Error::new(io::ErrorKind::from(&*cause), cause))?;
         Ok(findings)
     }
 }
@@ -164,6 +167,7 @@ impl InspectedConsumer<'_> {
 #[cfg(test)]
 mod tests {
     use super::RustWasmNames;
+    use std::error::Error;
     use std::{fs, io};
 
     #[test]
@@ -179,7 +183,12 @@ mod tests {
         fs::write(root.join("nook-app/bridge.ts"), [0xff])?;
         let result = RustWasmNames { root }.rust_wasm_callable_name_overrides();
         assert!(matches!(result, Err(error)
-            if error.kind() == io::ErrorKind::InvalidData && error.to_string().contains("bridge.ts")));
+            if error.kind() == io::ErrorKind::InvalidData
+                && error.to_string().contains("bridge.ts")
+                && error.get_ref()
+                    .and_then(Error::source)
+                    .and_then(<dyn Error>::downcast_ref::<io::Error>)
+                    .is_some_and(|source| source.kind() == io::ErrorKind::InvalidData)));
         Ok(())
     }
 }

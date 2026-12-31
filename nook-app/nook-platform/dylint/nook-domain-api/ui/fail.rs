@@ -6,8 +6,8 @@
 
 pub extern crate external_api;
 
-use std::marker;
-
+// Defaulted exposes this alias through its generic default even though
+// the field holding T is private.
 pub type RawAlias = u128;
 pub type RawSink = dyn Fn(u64) -> RawAlias;
 
@@ -99,7 +99,7 @@ pub struct ProjectedField {
     pub values: Box<RawSink>,
 }
 
-pub struct Defaulted<T = RawAlias>(pub UserId, marker::PhantomData<T>);
+pub struct Defaulted<T = RawAlias>(pub UserId, T);
 
 pub trait LocalRaw: Iterator<Item = RawAlias> {}
 

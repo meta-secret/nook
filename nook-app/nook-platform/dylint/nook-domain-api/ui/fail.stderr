@@ -154,8 +154,8 @@ LL |     pub values: Box<RawSink>,
 warning: raw numeric primitive exposed in reachable generic declaration
   --> $DIR/fail.rs:102:1
    |
-LL | pub struct Defaulted<T = RawAlias>(pub UserId, marker::PhantomData<T>);
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+LL | pub struct Defaulted<T = RawAlias>(pub UserId, T);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = help: introduce a named domain type, or use a validated item-level expectation at a serialization, database, or FFI boundary
 
