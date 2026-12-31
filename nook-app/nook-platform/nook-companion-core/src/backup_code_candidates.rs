@@ -40,6 +40,8 @@ impl std::fmt::Debug for BackupCodeCandidates {
 #[serde(transparent)]
 struct BackupCodeToken(Zeroizing<String>);
 
+#[derive(Debug, thiserror::Error)]
+#[error("invalid backup code candidate")]
 struct InvalidBackupCodeToken;
 
 impl TryFrom<&str> for BackupCodeToken {

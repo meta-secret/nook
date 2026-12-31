@@ -118,9 +118,10 @@ pub struct ExtensionConsentTransitionRequest {
     pub event: ExtensionConsentEvent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtensionConsentTransitionFailure {
+    #[error("invalid extension consent transition")]
     InvalidTransition,
 }
 

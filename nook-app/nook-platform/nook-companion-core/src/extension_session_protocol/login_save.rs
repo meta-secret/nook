@@ -36,7 +36,7 @@ impl SubmittedWebsiteLoginSaveRequest {
     fn deserialize_protected<'de, D: serde::Deserializer<'de>>(
         decoder: D,
     ) -> Result<secrecy::SecretBox<String>, D::Error> {
-        SessionSecretText::deserialize(decoder).map(SessionSecretText::protect)
+        Box::<String>::deserialize(decoder).map(secrecy::SecretBox::new)
     }
 }
 

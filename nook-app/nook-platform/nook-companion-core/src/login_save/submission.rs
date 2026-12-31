@@ -249,13 +249,27 @@ enum SubmissionTrigger<'a> {
     Click(&'a crate::AuthenticationAdvanceControlObservation),
 }
 
+#[derive(Debug, thiserror::Error)]
+enum SubmissionRejection {
+    #[error("login submission event is untrusted")]
+    UntrustedEvent,
+    #[error("login submission event is incompatible with its target")]
+    IncompatibleTarget,
+    #[error("login submission control was not observed")]
+    MissingControl,
+    #[error("login submission requires exactly one observed control")]
+    InvalidControlCount,
+    #[error("login submission control does not match the event")]
+    ControlMismatch,
+}
+
 impl<'a> TryFrom<&'a LoginSubmissionObservation> for TrustedSubmission<'a> {
-    type Error = SubmittedLoginControlAdmission;
+    type Error = SubmissionRejection;
 
     fn try_from(observation: &'a LoginSubmissionObservation) -> Result<Self, Self::Error> {
         let intent = &observation.intent;
         let LoginSubmissionTrust::Trusted = intent.trust else {
-            return Err(SubmittedLoginControlAdmission::IncompatibleScope);
+            return Err(SubmissionRejection::UntrustedEvent);
         };
         let trigger = match (intent.event, intent.target) {
             (LoginSubmissionEvent::FormSubmit, LoginSubmissionTarget::CredentialScope) => {
@@ -269,13 +283,13 @@ impl<'a> TryFrom<&'a LoginSubmissionObservation> for TrustedSubmission<'a> {
                 let AuthenticationDetailedAdvanceControlObservation::Observed(controls) =
                     &intent.context.detailed_advance_control
                 else {
-                    return Err(SubmittedLoginControlAdmission::Absent);
+                    return Err(SubmissionRejection::MissingControl);
                 };
                 let [control] = controls.as_slice() else {
-                    return Err(SubmittedLoginControlAdmission::Absent);
+                    return Err(SubmissionRejection::InvalidControlCount);
                 };
                 if !intent.control_label.identifies(control) {
-                    return Err(SubmittedLoginControlAdmission::Absent);
+                    return Err(SubmissionRejection::ControlMismatch);
                 }
                 SubmissionTrigger::Click(control)
             }
@@ -290,7 +304,7 @@ impl<'a> TryFrom<&'a LoginSubmissionObservation> for TrustedSubmission<'a> {
                 | LoginSubmissionTarget::OutsideCredentialScope,
             )
             | (LoginSubmissionEvent::Other, _) => {
-                return Err(SubmittedLoginControlAdmission::IncompatibleScope);
+                return Err(SubmissionRejection::IncompatibleTarget);
             }
         };
         Ok(Self {

@@ -41,6 +41,12 @@ pub enum CleanupTransitionError {
 pub(super) enum CleanupCompletion {
     Pending(CleaningAuthorization),
     Activated(ActiveAuthorization),
+    StaleEpoch(CleaningAuthorization),
+}
+
+pub(super) enum CleanupRelease {
+    Released(CleaningAuthorization),
+    StaleEpoch(CleaningAuthorization),
 }
 
 enum CleanupAttempts {
@@ -104,20 +110,18 @@ impl CleaningAuthorization {
         mut self,
         candidate: &str,
         evidence: CleanupEvidence,
-    ) -> Result<CleanupCompletion, Self> {
+    ) -> CleanupCompletion {
         if candidate != self.epoch {
-            return Err(self);
+            return CleanupCompletion::StaleEpoch(self);
         }
         if self.can_activate(evidence) {
-            return Ok(CleanupCompletion::Activated(ActiveAuthorization::new(
-                self.epoch,
-            )));
+            return CleanupCompletion::Activated(ActiveAuthorization::new(self.epoch));
         }
         if matches!(evidence, CleanupEvidence::Full) {
             self.requirement = FullCleanupRequirement::NotRequired;
         }
         self.attempts = self.attempts.finish();
-        Ok(CleanupCompletion::Pending(self))
+        CleanupCompletion::Pending(self)
     }
 
     pub(super) fn is_final_cleanup(&self, candidate: &str, evidence: CleanupEvidence) -> bool {
@@ -130,12 +134,12 @@ impl CleaningAuthorization {
                 || matches!(evidence, CleanupEvidence::Full))
     }
 
-    pub(super) fn release_cleanup(mut self, candidate: &str) -> Result<Self, Self> {
+    pub(super) fn release_cleanup(mut self, candidate: &str) -> CleanupRelease {
         if candidate != self.epoch {
-            return Err(self);
+            return CleanupRelease::StaleEpoch(self);
         }
         self.attempts = self.attempts.finish();
         self.requirement = FullCleanupRequirement::Required;
-        Ok(self)
+        CleanupRelease::Released(self)
     }
 }
