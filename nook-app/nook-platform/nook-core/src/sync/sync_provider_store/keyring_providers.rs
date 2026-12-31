@@ -92,9 +92,9 @@ mod tests {
     use super::*;
     use crate::{
         AppKey, EventId, GithubProvider, KeyringControlMember, KeyringId, KeyringMemberApprover,
-        KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, SigningIdentity,
+        KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, ProviderSecretText,
+        SigningIdentity,
     };
-    use std::slice;
 
     fn row(id: &str, provider: StoredProvider) -> StorageProvider {
         StorageProvider {
@@ -128,12 +128,10 @@ mod tests {
             .collect()
     }
 
-    /// The texts of every credential the rows hold.
-    fn secrets(providers: &[StorageProvider]) -> Vec<String> {
+    fn secrets(providers: &[StorageProvider]) -> Vec<&ProviderSecretText> {
         providers
             .iter()
             .flat_map(|provider| provider.provider.secrets())
-            .map(|secret| secret.expose().to_owned())
             .collect()
     }
 
@@ -189,16 +187,14 @@ mod tests {
 
         let recipients: Vec<&AppId> = shares.iter().map(|share| &share.app_id).collect();
         assert_eq!(recipients, vec![extension.app_id(), phone.app_id()]);
+        let expected = secrets(&providers.providers);
         for (share, app) in shares.iter().zip([&extension, &phone]) {
             assert_eq!(ids(&share.providers), vec!["github"]);
-            assert_ne!(secrets(&share.providers), vec!["github_pat_11KEYRING"]);
+            assert_ne!(secrets(&share.providers), expected);
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
                 .map_err(ProviderCredentialRejection::into_cause)?;
-            assert_eq!(
-                secrets(&opened.snapshot().providers),
-                vec!["github_pat_11KEYRING"]
-            );
+            assert_eq!(secrets(&opened.snapshot().providers), expected);
         }
         // Another app's copy does not open with this key.
         let phone_copy = shares
@@ -266,13 +262,7 @@ mod tests {
         let taken = held.replace_keyring_providers(&incoming);
 
         assert_eq!(ids(&taken.providers), vec!["local", "github", "drive"]);
-        assert_eq!(
-            taken
-                .providers
-                .get(1)
-                .map(|provider| secrets(slice::from_ref(provider))),
-            Some(vec!["new".to_owned()])
-        );
+        assert_eq!(taken.providers.get(1), incoming.get(1));
         assert_eq!(taken.active_vault_store_id, held.active_vault_store_id);
         Ok(())
     }

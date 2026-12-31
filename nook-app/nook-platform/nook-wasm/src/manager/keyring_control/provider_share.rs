@@ -176,7 +176,9 @@ mod browser_tests {
     use super::*;
     use crate::storage::auth_providers::ProviderSnapshotPublication;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, ProviderVaultScope, SigningIdentity, StoredProvider};
+    use nook_core::{
+        AppKey, ProviderSecretText, ProviderVaultScope, SigningIdentity, StoredProvider,
+    };
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -194,13 +196,12 @@ mod browser_tests {
         )
     }
 
-    /// The text of the one credential the row at `index` holds.
-    fn token(rows: &[StorageProvider], index: usize) -> anyhow::Result<String> {
+    fn token(rows: &[StorageProvider], index: usize) -> anyhow::Result<&ProviderSecretText> {
         let row = rows
             .get(index)
             .ok_or_else(|| anyhow::anyhow!("expected a row at {index}"))?;
         match row.provider.secrets().as_slice() {
-            [secret] => Ok(secret.expose().to_owned()),
+            [secret] => Ok(*secret),
             other => anyhow::bail!("expected one credential, found {}", other.len()),
         }
     }
@@ -262,17 +263,15 @@ mod browser_tests {
         let share = &shared.apps[0];
         assert_eq!(share.app_id, extension.app_id().as_str());
         assert_eq!(share.providers.len(), 1);
-        assert_ne!(token(&share.providers, 0)?, "github_pat_11SHARE");
+        let expected = WasmFixture::secret("github_pat_11SHARE")?;
+        assert_ne!(token(&share.providers, 0)?, &expected);
         let opened = AuthProvidersSnapshot {
             providers: share.providers.clone(),
             active_vault_store_id: ActiveVaultScope::Unselected,
         }
         .open_credentials(&extension)
         .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(
-            token(&opened.snapshot().providers, 0)?,
-            "github_pat_11SHARE"
-        );
+        assert_eq!(token(&opened.snapshot().providers, 0)?, &expected);
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -324,7 +323,10 @@ mod browser_tests {
         let stored = AuthProviderDatabase::load_auth_providers(&held).await?;
         let ids: Vec<&str> = stored.providers.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, vec!["local", "added"]);
-        assert_eq!(token(&stored.providers, 1)?, "github_pat_added");
+        assert_eq!(
+            token(&stored.providers, 1)?,
+            &WasmFixture::secret("github_pat_added")?
+        );
         assert!(
             AuthProviderDatabase::load_auth_providers(&other)
                 .await?
