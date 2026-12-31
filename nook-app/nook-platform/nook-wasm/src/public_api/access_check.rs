@@ -235,7 +235,7 @@ impl CheckedPasskey<'_> {
             fingerprint,
             credential_id,
             user_handle,
-            prf_output: BrowserPasskeyClient::require_prf_output(&credential)?,
+            prf_output: WebAuthnPrfOutput::try_from(&credential)?,
         })
     }
 

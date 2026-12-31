@@ -3,8 +3,8 @@ use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_auth2::DevicePassphraseDisplay;
 use nook_companion_core::{
-    ExtensionSessionDeviceResponse, ExtensionSessionOperationError, ExtensionSessionStatus,
-    PasskeyByteMaterial, PasskeySetupAvailability, PasskeySetupMaterial,
+    DevicePassphraseDisplayError, ExtensionSessionDeviceResponse, ExtensionSessionOperationError,
+    ExtensionSessionStatus, PasskeyByteMaterial, PasskeySetupAvailability, PasskeySetupMaterial,
     PasskeySetupMaterialResponse, PasskeyUnlockAvailability, PasskeyUnlockMaterial,
     PasskeyUnlockMaterialResponse,
 };
@@ -160,6 +160,17 @@ pub fn admit_extension_storage_providers(
 #[tsify(type = "unknown")]
 pub struct DevicePassphraseSetupAdmission(nook_companion_core::DevicePassphraseSetupResponse);
 
+impl From<DevicePassphraseDisplayError> for NookError {
+    fn from(error: DevicePassphraseDisplayError) -> Self {
+        match error {
+            DevicePassphraseDisplayError::Rejected => {
+                Self::invariant("Extension session rejected device passphrase setup.")
+            }
+            DevicePassphraseDisplayError::InvalidWords(cause) => Self::DeviceKeyProtection(cause),
+        }
+    }
+}
+
 #[wasm_bindgen]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -169,10 +180,7 @@ pub fn decode_device_passphrase_setup_response(
     value: &tsify::Ts<DevicePassphraseSetupAdmission>,
 ) -> Result<tsify::Ts<DevicePassphraseDisplay>, crate::NookRejection> {
     let DevicePassphraseSetupAdmission(response) = value.decode()?;
-    let words = response.into_words().ok_or_else(|| {
-        NookError::invariant("Extension session rejected device passphrase setup.")
-    })?;
-    Ok(DevicePassphraseDisplay::try_from(words)?.encode()?)
+    Ok(DevicePassphraseDisplay::try_from(response)?.encode()?)
 }
 
 #[cfg(test)]
