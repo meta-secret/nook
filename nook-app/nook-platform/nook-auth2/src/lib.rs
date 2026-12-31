@@ -167,8 +167,8 @@ pub use records::{
 pub use wire::{
     AgeArmoredCiphertext, BlankKeyringName, CloudKitWebAuthToken, CredentialGeneration, DecryptedPlaintext, DeviceIdentitySecret,
     DevicePublicKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
-    DeviceSigningPublicKeyVersions, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId,
-    MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderDisplayName,
+    DeviceSigningPublicKeyVersions, DriveEnrollmentHint, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId,
+    MemberLabel, MemberSealedName, OpaqueCiphertext, ProjectedVaultName, PasskeyObservedPlatform, ProviderDisplayName,
     ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 

@@ -11,12 +11,14 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::GoogleDriveFolderId;
 use crate::errors::{ValidationError, ValidationResult};
-use nook_auth2::EnrollmentEmail;
+use crate::{GoogleDriveFolderId, ProtocolViolation};
+use nook_auth2::{DriveEnrollmentHint, EnrollmentEmail};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use tsify::Tsify;
+use url::Url;
 
 /// A plausible account email, compared case-insensitively. Values crossing the
 /// web boundary are validated again when they are deserialized.
@@ -48,10 +50,14 @@ impl TryFrom<&str> for AuthorizedAccountEmail {
 
 impl AuthorizedAccountEmail {
     /// A discovery hint only. Given the timestamp, a guessed email can be tested.
-    pub(crate) fn drive_entry_id(&self, issued_at: &str) -> crate::Sha256Hex {
+    pub(crate) fn drive_hint(&self, issued_at: &crate::IsoTimestamp) -> DriveEnrollmentHint {
         let Self(address) = self;
-        let email = address.to_ascii_lowercase();
-        crate::Sha256Hex::from_bytes(format!("{issued_at}\n{email}").as_bytes())
+        issued_at.drive_hint(EnrollmentEmail { value: address })
+    }
+
+    pub(crate) fn matches_drive_hint(&self, envelope: &crate::EnrollmentCodeEnvelope) -> bool {
+        let Self(address) = self;
+        envelope.has_drive_hint(EnrollmentEmail { value: address })
     }
 
     pub(crate) fn same_account(&self, other: &Self) -> bool {
@@ -120,7 +126,23 @@ impl AuthorizedAccountAddition {
 #[derive(Debug, PartialEq, Eq)]
 pub struct AuthorizedAccountRemoval {
     folder: GoogleDriveFolderId,
-    account: AuthorizedAccount,
+    permission: DrivePermissionId,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DrivePermissionId(String);
+
+impl TryFrom<&AuthorizedAccount> for DrivePermissionId {
+    type Error = ValidationError;
+
+    fn try_from(account: &AuthorizedAccount) -> ValidationResult<Self> {
+        match account.role {
+            AuthorizedAccountRole::Owner => Err(ValidationError::AuthorizedAccountOwner),
+            AuthorizedAccountRole::Reader | AuthorizedAccountRole::Writer => {
+                Ok(Self(account.access_id.clone()))
+            }
+        }
+    }
 }
 
 impl AuthorizedAccountRemoval {
@@ -129,9 +151,20 @@ impl AuthorizedAccountRemoval {
         &self.folder
     }
 
-    #[must_use]
-    pub fn account(&self) -> &AuthorizedAccount {
-        &self.account
+    /// The handle is an opaque path segment of the observed folder.
+    pub fn permission_url(&self) -> Result<Url, ProtocolViolation> {
+        const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
+            .remove(b'-')
+            .remove(b'.')
+            .remove(b'_')
+            .remove(b'~');
+        let DrivePermissionId(id) = &self.permission;
+        let id = match id.trim() {
+            "" | "." | ".." => return Err(ProtocolViolation::InvalidPermission),
+            id => utf8_percent_encode(id, ESCAPE),
+        };
+        let folder = self.folder.permissions_url()?;
+        Url::parse(&format!("{folder}/{id}")).map_err(|_| ProtocolViolation::InvalidPermission)
     }
 }
 
@@ -216,16 +249,11 @@ impl DriveFolderPermissions {
 
     /// The owner belongs to the target itself and cannot be removed.
     pub fn removal(self, email: &str) -> ValidationResult<AuthorizedAccountRemoval> {
-        let account = self.observed.listed(email)?;
-        match account.role {
-            AuthorizedAccountRole::Reader | AuthorizedAccountRole::Writer => {
-                Ok(AuthorizedAccountRemoval {
-                    folder: self.folder,
-                    account: account.clone(),
-                })
-            }
-            AuthorizedAccountRole::Owner => Err(ValidationError::AuthorizedAccountOwner),
-        }
+        let permission = DrivePermissionId::try_from(self.observed.listed(email)?)?;
+        Ok(AuthorizedAccountRemoval {
+            folder: self.folder,
+            permission,
+        })
     }
 }
 
@@ -695,7 +723,12 @@ mod tests {
         );
         let removal = list().removal("member@example.com")?;
         assert_eq!(removal.folder(), &folder);
-        assert_eq!(removal.account().access_id, "w");
+        assert_eq!(
+            removal.permission_url(),
+            Ok(Url::parse(
+                "https://www.googleapis.com/drive/v3/files/folder-1/permissions/w"
+            )?)
+        );
         assert_eq!(
             list().removal("owner@example.com"),
             Err(ValidationError::AuthorizedAccountOwner)

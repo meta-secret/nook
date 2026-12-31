@@ -16,7 +16,8 @@ use crate::canonical::EventId;
 use crate::epoch::{EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch};
 use crate::graph::EventGraph;
 use crate::{EventError, EventResult};
-use nook_auth2::{OpaqueCiphertext, StoredSecretRecord};
+pub use nook_auth2::ProjectedVaultName;
+use nook_auth2::StoredSecretRecord;
 use nook_auth2::{SecretId, StoreId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,16 +67,6 @@ pub struct SecretReplacementConflict {
 pub struct SecurityConflict {
     pub events: Vec<EventId>,
     pub reasons: Vec<EpochRotationReason>,
-}
-
-/// The vault's display name as the event log last set it, still encrypted
-/// under the epoch's `secrets_key`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum ProjectedVaultName {
-    /// No event named the vault.
-    #[default]
-    Unnamed,
-    Named(OpaqueCiphertext),
 }
 
 /// Materialized encrypted vault state derived from events.

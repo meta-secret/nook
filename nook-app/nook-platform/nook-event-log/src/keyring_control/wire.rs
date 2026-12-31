@@ -15,6 +15,7 @@ use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
+pub use nook_auth2::MemberSealedName;
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey,
     DeviceSigningPublicKeyV1, IsoTimestamp, KeyringId, KeyringInviteId, MemberLabel,
@@ -193,15 +194,6 @@ pub struct MemberVaultDek {
     pub app_id: AppId,
     pub secrets_key_ciphertext: AgeArmoredCiphertext,
     pub members_key_ciphertext: AgeArmoredCiphertext,
-}
-
-/// The keyring's name sealed to one member's encryption public key, so a
-/// member's device can show it while the provider sees only ciphertext.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub struct MemberSealedName {
-    pub app_id: AppId,
-    pub name_ciphertext: AgeArmoredCiphertext,
 }
 
 /// A vault DEK pair at one vault key epoch, wrapped to the member being approved.

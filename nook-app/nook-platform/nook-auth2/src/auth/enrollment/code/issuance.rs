@@ -6,13 +6,40 @@
 //! Checked enrollment issuance retains the exact provider input until encryption.
 use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
-    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentInvite,
+    EnrollmentCipher, EnrollmentEntryLabel, EnrollmentInvite,
     EnrollmentIssueInput, EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviders,
 };
 use crate::wire::EnrollmentEncryption;
-use crate::{EnrollmentError, EnrollmentResult};
+use crate::{DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult};
 use aes_gcm::aead::array::Array;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Serialize;
+
+/// The decoded envelope remains the public wire observation. Only the
+/// issuer can construct the output header, using the typed Drive hint in
+/// place of any caller-supplied metadata on that channel.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum IssuedHeader<'a> {
+    Manual {
+        entry_id: &'a str,
+        entry_label: EnrollmentEntryLabel,
+        issued_at: &'a str,
+    },
+    Drive(DriveEnrollmentHint),
+}
+
+#[derive(Serialize)]
+struct IssuedEnrollmentCode<'a> {
+    #[serde(flatten)]
+    header: IssuedHeader<'a>,
+    kdf: EnrollmentKdf,
+    iterations: EnrollmentKeyDerivationIterations,
+    salt: String,
+    cipher: EnrollmentCipher,
+    iv: String,
+    ct: String,
+}
 
 pub struct EnrollmentIssuance<'a> {
     pub input: &'a EnrollmentIssueInput,
@@ -75,9 +102,7 @@ pub struct EnrollmentIssuance<'a> {
 pub struct CheckedEnrollmentIssuance<'a> {
     transfer: EnrollmentTransfer<'a>,
     password: &'a str,
-    entry_id: &'a str,
-    issued_at: &'a str,
-    entry_label: EnrollmentEntryLabel,
+    header: IssuedHeader<'a>,
 }
 
 /// Only validated credentials, a normalized target and a checked invite
@@ -126,25 +151,42 @@ impl<'a> From<&'a EnrollmentTransfer<'_>> for &'a EnrollmentInvite {
 
 impl<'a> EnrollmentIssuance<'a> {
     pub fn check(self) -> EnrollmentResult<CheckedEnrollmentIssuance<'a>> {
+        let header = IssuedHeader::Manual {
+            entry_id: self.input.entry_id.trim(),
+            entry_label: match self.entry_label.trim() {
+                "" => EnrollmentEntryLabel::Unlabeled,
+                label => EnrollmentEntryLabel::Labeled(label.to_owned()),
+            },
+            issued_at: &self.input.issued_at,
+        };
+        self.check_header(header)
+    }
+
+    /// Drive always publishes an unlabeled discovery hint.
+    pub fn check_drive(
+        self,
+        hint: DriveEnrollmentHint,
+    ) -> EnrollmentResult<CheckedEnrollmentIssuance<'a>> {
+        self.check_header(IssuedHeader::Drive(hint))
+    }
+
+    fn check_header(
+        self,
+        header: IssuedHeader<'a>,
+    ) -> EnrollmentResult<CheckedEnrollmentIssuance<'a>> {
         let password = self.password.trim();
         if password.is_empty() {
             return Err(EnrollmentError::EncryptPasswordRequired);
         }
 
-        let entry_id = self.input.entry_id.trim();
-        if entry_id.is_empty() {
+        if let IssuedHeader::Manual { entry_id: "", .. } = header {
             return Err(EnrollmentError::EntryIdRequired);
         }
 
         Ok(CheckedEnrollmentIssuance {
             transfer: EnrollmentTransfer::try_from(self.input)?,
             password,
-            entry_id,
-            issued_at: &self.input.issued_at,
-            entry_label: match self.entry_label.trim() {
-                "" => EnrollmentEntryLabel::Unlabeled,
-                label => EnrollmentEntryLabel::Labeled(label.to_owned()),
-            },
+            header,
         })
     }
 }
@@ -164,10 +206,8 @@ impl CheckedEnrollmentIssuance<'_> {
             nonce: &Array(iv),
         })?;
 
-        let envelope = EnrollmentCodeEnvelope {
-            entry_id: self.entry_id.to_owned(),
-            entry_label: self.entry_label,
-            issued_at: self.issued_at.to_owned(),
+        let envelope = IssuedEnrollmentCode {
+            header: self.header,
             kdf: EnrollmentKdf::Pbkdf2Sha256,
             iterations: PBKDF2_ITERATIONS,
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
@@ -175,7 +215,8 @@ impl CheckedEnrollmentIssuance<'_> {
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),
             ct: Engine::encode(&URL_SAFE_NO_PAD, ciphertext.as_slice()),
         };
-        envelope.encode()
+        let encoded = serde_json::to_vec(&envelope).map_err(EnrollmentError::Serialize)?;
+        Ok(Engine::encode(&URL_SAFE_NO_PAD, encoded.as_slice()))
     }
 }
 

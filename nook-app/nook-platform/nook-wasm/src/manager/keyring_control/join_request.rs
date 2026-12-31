@@ -340,12 +340,13 @@ impl NookVaultManager {
         let key_in_use_signing = self.ensure_signing_identity().await?;
         let location = self.keyring_source(&source).await?;
         let mut events = location.keyring_events(&keyring_id).await?;
-        let membership = ProviderKeyringKeyInUse {
+        let approver = ProviderKeyringKeyInUse {
             keyring_id: &keyring_id,
             events: &events,
             key_in_use: &key_in_use,
         }
-        .verify()?;
+        .verify()?
+        .authorize(&key_in_use_signing)?;
         let StoredKeyringProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key_in_use.app_id()).await?
         else {
@@ -379,9 +380,8 @@ impl NookVaultManager {
             signing_public_key: new_signing.public_key(),
             label: in_use_member.label,
         };
-        let write = membership.addition(&KeyInUseAddition {
+        let write = approver.addition(&KeyInUseAddition {
             member: &new_member,
-            signing: &key_in_use_signing,
             created_at: &Self::keyring_event_time()?,
         })?;
         events.push(write.bytes().clone());

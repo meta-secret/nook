@@ -5,8 +5,12 @@
 )]
 //! Password-encrypted enrollment envelope representation and key derivation.
 use super::super::domain_numbers::EnrollmentKeyDerivation;
+#[cfg(test)]
 use super::EnrollmentCodeEnvelope;
-use crate::{EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult};
+use crate::EnrollmentKeyDerivationIterations;
+#[cfg(test)]
+use crate::{EnrollmentError, EnrollmentResult};
+#[cfg(test)]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 mod admission;
 mod issuance;
@@ -21,6 +25,7 @@ const PBKDF2_ITERATIONS: EnrollmentKeyDerivationIterations =
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 
+#[cfg(test)]
 impl EnrollmentCodeEnvelope {
     fn encode(&self) -> EnrollmentResult<String> {
         let encoded = serde_json::to_vec(self).map_err(EnrollmentError::Serialize)?;

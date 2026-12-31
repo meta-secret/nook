@@ -6,7 +6,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_auth2::MemberLabel;
+use crate::vault_access_check::CheckedVaultSource;
+use nook_auth2::{MemberLabel, ProviderDisplayName};
 use nook_event_log::KeyringEventV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -16,8 +17,9 @@ use crate::{
     AppId, AppKey, CreationOrigin, CreationRpId, CreatorDevice, CreatorDeviceRequest,
     CredentialCheckReport, FilingKeyring, KeyringControlLog, KeyringControlOperation,
     KeyringControlState, KeyringControlVault, KeyringEvent, KeyringMemberKeys, KeyringMemberKind,
-    KeyringProvenance, KnownVaultName, ObservedRpId, ProviderInstant, ProviderVaultName,
-    ProviderVaultSummary, ProviderVaultTime, StoreId, VaultCheckOutcome,
+    KeyringProvenance, KeyringPublicName, KeyringVaultDekLookup, KnownVaultName, ObservedRpId,
+    ProviderInstant, ProviderVaultName, ProviderVaultSummary, ProviderVaultTime, StoreId,
+    SymmetricKey, VaultCheckOutcome,
 };
 
 /// The recorded origin includes the port where relevant. A relying party
@@ -202,13 +204,51 @@ impl<'a> VerifiedKeyring<'a> {
     }
 }
 
+/// A grant can open a name only in the source for its own store.
+pub(super) struct CheckedGrant {
+    store_id: StoreId,
+    key: SymmetricKey,
+}
+
+impl CheckedGrant {
+    pub(super) fn check(&self, source: &CheckedVaultSource) -> VaultResult<VaultCheckOutcome> {
+        match source {
+            source if source.for_store(&self.store_id) => Ok(VaultCheckOutcome::Opens {
+                name: source.name(&self.key)?,
+            }),
+            _ => Ok(VaultCheckOutcome::DoesNotOpen),
+        }
+    }
+}
+
 impl OpeningMember<'_> {
-    pub(super) fn app_key(&self) -> &AppKey {
-        self.app_key
+    fn state(&self) -> &KeyringControlState {
+        self.verified.state()
     }
 
-    pub(super) fn state(&self) -> &KeyringControlState {
-        self.verified.state()
+    pub(super) fn display_name(&self) -> VaultResult<ProviderVaultName> {
+        let state = self.state();
+        Ok(match &state.public_name {
+            KeyringPublicName::Published(name) => ProviderDisplayName::from(name).into(),
+            KeyringPublicName::Unpublished => {
+                self.app_key.open_keyring_name(&state.sealed_name)?.into()
+            }
+        })
+    }
+
+    pub(super) fn vault_grants(&self) -> VaultResult<Vec<CheckedGrant>> {
+        let mut keys = Vec::new();
+        for vault in &self.state().vaults {
+            if let KeyringVaultDekLookup::Granted(dek) =
+                vault.current_dek_for(self.app_key.app_id())
+            {
+                keys.push(CheckedGrant {
+                    store_id: vault.store_id.clone(),
+                    key: self.app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                });
+            }
+        }
+        Ok(keys)
     }
 
     fn creator_device(&self) -> CreatorDevice {

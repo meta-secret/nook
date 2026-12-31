@@ -14,12 +14,14 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod keyring;
 mod metadata;
+mod provider_names;
 mod sealed_payload;
 pub use keyring::{BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName};
 pub use metadata::{
-    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
-    KeyringVaultEventId, Sha256Hex,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    DriveEnrollmentHint, IsoTimestamp, KeyringVaultEventId, Sha256Hex,
 };
+pub use provider_names::{MemberSealedName, ProjectedVaultName};
 pub(crate) use sealed_payload::EnrollmentEncryption;
 pub use sealed_payload::EpochRecoverySeal;
 
@@ -265,31 +267,6 @@ impl ProviderDisplayName {
                 crate::MemberLabelState::Unnamed,
             ),
         }
-    }
-}
-
-impl crate::AppKey {
-    /// Open the member-specific label without retaining decrypted source bytes.
-    pub fn open_keyring_name(
-        &self,
-        sealed: &AgeArmoredCiphertext,
-    ) -> MultiDeviceResult<ProviderDisplayName> {
-        let DecryptedPlaintext(label) = &self.open_utf8(sealed)?;
-        Ok(ProviderDisplayName::from(label.as_str()))
-    }
-}
-
-impl crate::VaultCrypto {
-    /// A projected name carries opaque event text. Age validates the armor
-    /// and decrypts it before any text can be used for display.
-    pub fn decrypt_vault_name(
-        &self,
-        encrypted: &OpaqueCiphertext,
-    ) -> crate::VaultCryptoResult<ProviderDisplayName> {
-        let OpaqueCiphertext(armor) = encrypted;
-        let DecryptedPlaintext(label) =
-            &self.decrypt_value(&AgeArmoredCiphertext::from_trusted_armored(armor.clone()))?;
-        Ok(ProviderDisplayName::from(label.as_str()))
     }
 }
 

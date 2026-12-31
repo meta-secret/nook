@@ -36,6 +36,15 @@ impl TryFrom<String> for GoogleDriveFolderId {
 }
 
 impl GoogleDriveFolderId {
+    /// Validated folder IDs consist entirely of unreserved URL characters.
+    pub fn permissions_url(&self) -> Result<url::Url, crate::ProtocolViolation> {
+        let Self(id) = self;
+        url::Url::parse(&format!(
+            "https://www.googleapis.com/drive/v3/files/{id}/permissions"
+        ))
+        .map_err(|_| crate::ProtocolViolation::InvalidTarget)
+    }
+
     /// A Drive folder id: at most 256 ASCII letters, digits, `-`, and `_`.
     /// Every flow passes the id Drive returned, so a pasted folder URL is no
     /// id.
