@@ -585,8 +585,8 @@ pub use vault_session::{
 };
 pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
-    CommonContentHash, LocalVaultBlob, RemoteVaultBlob, TrimmedVaultBlob, VaultContentHash,
-    VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
+    CommonContentHash, LocalVaultBlob, ProviderCheckpointText, RemoteVaultBlob, TrimmedVaultBlob,
+    VaultContentHash, VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
 };
 pub use vault_sync_store::{
     AdoptRemote, CompletedVaultFanOut, ExistingVaultStore, GuardedVaultWrite, LocalVaultStore,

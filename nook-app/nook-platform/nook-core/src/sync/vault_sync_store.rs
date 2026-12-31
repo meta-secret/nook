@@ -458,17 +458,21 @@ mod tests {
             blob: test_support::sample_vault_yaml(3, "store_AAAAAAAAAAA", "remote")?.into(),
             revision: StoreRevision::Version("rev-5".into()),
         };
-        let pair = VaultSyncPair {
-            local: local.clone().into(),
-            remote: remote.clone().into(),
-        };
-        let common = CommonContentHash::Known(base.trimmed().content_hash());
-        let PreparedVaultSync::Conflict(conflict) = pair.prepare(common)? else {
-            anyhow::bail!("both branches changed");
-        };
-        let original = conflict.cancel();
-        assert_eq!(original.local.store, local);
-        assert_eq!(original.remote.store, remote);
+        for common in [
+            CommonContentHash::from(base.trimmed().content_hash()),
+            CommonContentHash::from("  invalid  "),
+        ] {
+            let pair = VaultSyncPair {
+                local: local.clone().into(),
+                remote: remote.clone().into(),
+            };
+            let PreparedVaultSync::Conflict(conflict) = pair.prepare(common)? else {
+                anyhow::bail!("neither branch matches the checkpoint");
+            };
+            let original = conflict.cancel();
+            assert_eq!(original.local.store, local);
+            assert_eq!(original.remote.store, remote);
+        }
         Ok(())
     }
 
@@ -482,7 +486,7 @@ mod tests {
             blob: test_support::sample_vault_yaml(4, "store_BBBBBBBBBBB", "remote")?.into(),
             revision: StoreRevision::Version("rev-2".into()),
         };
-        let common = CommonContentHash::Known(local.blob.trimmed().content_hash());
+        let common = CommonContentHash::from(local.blob.trimmed().content_hash());
         let pair = VaultSyncPair {
             local: local.clone().into(),
             remote: remote.clone().into(),

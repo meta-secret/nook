@@ -87,20 +87,46 @@ impl From<VaultContentHash> for String {
     }
 }
 
+/// Nonblank text reported by a provider. It can be compared with a local
+/// digest even when the provider supplied a malformed value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderCheckpointText(String);
+
+impl PartialEq<VaultContentHash> for ProviderCheckpointText {
+    fn eq(&self, VaultContentHash(digest): &VaultContentHash) -> bool {
+        let Self(reported) = self;
+        reported == digest
+    }
+}
+
 /// A blank checkpoint means no ancestry information. Any nonblank provider
 /// value must match a fingerprint exactly to identify an unchanged side.
+/// Provider text cannot stand in for a computed digest.
+///
+/// ```compile_fail,E0308
+/// use nook_core::{CommonContentHash, VaultContentHash};
+/// if let CommonContentHash::Known(value) = CommonContentHash::from("invalid") {
+///     let _: VaultContentHash = value;
+/// }
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CommonContentHash {
     #[default]
     Unknown,
-    Known(VaultContentHash),
+    Known(ProviderCheckpointText),
+}
+
+impl From<VaultContentHash> for CommonContentHash {
+    fn from(VaultContentHash(digest): VaultContentHash) -> Self {
+        Self::Known(ProviderCheckpointText(digest))
+    }
 }
 
 impl From<&str> for CommonContentHash {
     fn from(raw: &str) -> Self {
         match raw.trim() {
             "" => Self::Unknown,
-            hash => Self::Known(VaultContentHash(hash.to_owned())),
+            text => Self::Known(ProviderCheckpointText(text.to_owned())),
         }
     }
 }
@@ -222,10 +248,10 @@ impl SameStoreRevisions {
             CommonContentHash::Unknown => {
                 VaultAncestry::CompareVersions(VersionTie::DifferentHashes)
             }
-            CommonContentHash::Known(base) if local.content_hash == base => {
+            CommonContentHash::Known(base) if base == local.content_hash => {
                 VaultAncestry::LocalAtBase
             }
-            CommonContentHash::Known(base) if remote.content_hash == base => {
+            CommonContentHash::Known(base) if base == remote.content_hash => {
                 VaultAncestry::RemoteAtBase
             }
             CommonContentHash::Known(_) => VaultAncestry::Diverged,
@@ -347,7 +373,7 @@ mod tests {
             VaultSyncAction::PushLocal
         );
         assert_eq!(
-            changed_remote.decide(CommonContentHash::Known(base.trimmed().content_hash()))?,
+            changed_remote.decide(CommonContentHash::from(base.trimmed().content_hash()))?,
             VaultSyncAction::AdoptRemote
         );
         let no_checkpoint = VaultSyncComparison {
