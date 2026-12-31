@@ -5,7 +5,7 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(raw_numeric_public_api))]
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::{fmt, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -27,16 +27,6 @@ pub enum PasskeyDeviceProtectionMode {
     AntiHacker,
 }
 
-impl PasskeyDeviceProtectionMode {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Standard => "standard",
-            Self::AntiHacker => "anti-hacker",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackupCodeAttachMode {
@@ -52,16 +42,6 @@ impl TryFrom<&str> for BackupCodeAttachMode {
             "replace" => Ok(Self::Replace),
             "merge" => Ok(Self::Merge),
             _ => Err(AuthenticatorDomainError::BackupCodeAttachModeInvalid),
-        }
-    }
-}
-
-impl BackupCodeAttachMode {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Replace => "replace",
-            Self::Merge => "merge",
         }
     }
 }
@@ -99,9 +79,9 @@ impl TotpAlgorithm {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, tsify::Tsify)]
 #[tsify(type = "number")]
-#[serde(try_from = "u32", into = "u32")]
+#[serde(try_from = "u32")]
 pub enum TotpDigits {
     #[default]
     Six,
@@ -109,26 +89,24 @@ pub enum TotpDigits {
     Eight,
 }
 
-impl From<TotpDigits> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the TOTP digit count as the existing numeric authenticator field"
-        )
-    )]
-    fn from(value: TotpDigits) -> Self {
-        match value {
-            TotpDigits::Six => 6,
-            TotpDigits::Seven => 7,
-            TotpDigits::Eight => 8,
+// Preserve the numeric wire field without a general conversion back to u32.
+impl Serialize for TotpDigits {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Six => serializer.serialize_u32(6),
+            Self::Seven => serializer.serialize_u32(7),
+            Self::Eight => serializer.serialize_u32(8),
         }
     }
 }
 
 impl fmt::Display for TotpDigits {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        u32::from(*self).fmt(formatter)
+        match self {
+            Self::Six => formatter.write_str("6"),
+            Self::Seven => formatter.write_str("7"),
+            Self::Eight => formatter.write_str("8"),
+        }
     }
 }
 
@@ -265,11 +243,17 @@ mod tests {
     #[test]
     fn renders_closed_authenticator_values_for_wire_boundaries() -> serde_json::Result<()> {
         assert_eq!(
-            PasskeyDeviceProtectionMode::AntiHacker.as_str(),
-            "anti-hacker"
+            serde_json::to_string(&PasskeyDeviceProtectionMode::AntiHacker)?,
+            r#""anti-hacker""#
         );
-        assert_eq!(BackupCodeAttachMode::Replace.as_str(), "replace");
-        assert_eq!(BackupCodeAttachMode::Merge.as_str(), "merge");
+        assert_eq!(
+            serde_json::to_string(&BackupCodeAttachMode::Replace)?,
+            r#""replace""#
+        );
+        assert_eq!(
+            serde_json::to_string(&BackupCodeAttachMode::Merge)?,
+            r#""merge""#
+        );
         assert_eq!(TotpAlgorithm::Sha512.as_str(), "SHA512");
         for digits in [TotpDigits::Six, TotpDigits::Seven, TotpDigits::Eight] {
             let encoded = serde_json::to_string(&digits)?;
