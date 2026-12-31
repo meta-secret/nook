@@ -60,12 +60,8 @@ impl NookVaultManager {
                 })
                 .observe()
                 {
-                    super::CreationSite::Website(evidence) => {
-                        evidence.register(nook_core::VaultRegistrationEvidence {
-                            event,
-                            state: &KeyringControlState::project(&log)?,
-                        })?
-                    }
+                    super::CreationSite::Website(evidence) => evidence
+                        .register(nook_core::VaultRegistrationEvidence { event, log: &log })?,
                     super::CreationSite::Unavailable => event,
                 },
                 None => event,

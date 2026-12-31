@@ -7,28 +7,38 @@ use super::{
     SimpleLocalGeneration, SimpleLocalMigration, SimpleLocalState, SimpleReleaseCapabilities,
 };
 use crate::VaultGenerationFormat;
-use crate::simple_release::catalog::{ArchiveFormat, RankedArchive, RankedCatalog};
+use crate::simple_release::catalog::{RankedArchive, RankedCatalog, ReaderSource};
 use crate::simple_release::{Entry, SimpleReleaseRow};
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::slice;
 
 pub(super) enum ReaderCatalog {
     Unavailable,
     Reviewed(Vec<ArchiveReader>),
 }
 
-impl ReaderCatalog {
-    pub(super) fn archives(&self) -> &[ArchiveReader] {
+impl<'a> IntoIterator for &'a ReaderCatalog {
+    type Item = &'a ArchiveReader;
+    type IntoIter = slice::Iter<'a, ArchiveReader>;
+
+    fn into_iter(self) -> Self::IntoIter {
         match self {
-            Self::Reviewed(readers) => readers,
-            Self::Unavailable => &[],
+            ReaderCatalog::Reviewed(readers) => readers.iter(),
+            ReaderCatalog::Unavailable => [].iter(),
         }
     }
 }
 
 pub(super) struct ArchiveReader {
-    pub(super) row: SimpleReleaseRow,
+    row: SimpleReleaseRow,
     evidence: ReaderEvidence,
+}
+
+impl<'a> From<&'a ArchiveReader> for &'a SimpleReleaseRow {
+    fn from(reader: &'a ArchiveReader) -> Self {
+        &reader.row
+    }
 }
 
 enum ReaderEvidence {
@@ -53,14 +63,16 @@ impl TryFrom<String> for ArchiveDigest {
     type Error = InvalidArchiveDigest;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        if text.len() == 64
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            Ok(Self(text))
-        } else {
-            Err(InvalidArchiveDigest)
+        match text.as_bytes() {
+            bytes
+                if bytes.len() == 64
+                    && bytes
+                        .iter()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) =>
+            {
+                Ok(Self(text))
+            }
+            _ => Err(InvalidArchiveDigest),
         }
     }
 }
@@ -99,10 +111,9 @@ impl<'a> TryFrom<&RankedArchive<'a>> for ReaderClaim<'a> {
     type Error = ReaderRefusal;
 
     fn try_from(listing: &RankedArchive<'a>) -> Result<Self, Self::Error> {
-        let ArchiveFormat::Known(target) = listing.format else {
+        let ReaderSource::Identified { entry, target } = ReaderSource::from(listing) else {
             return Err(ReaderRefusal::InsufficientEvidence);
         };
-        let entry = listing.entry;
         let profile = SimpleReleaseCapabilities::deserialize(&entry.vault_capabilities)
             .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
         if profile != profile.reader_profile.capabilities(target) {
@@ -125,7 +136,7 @@ impl HistoricalReaders {
             Err(_) => ReaderEvidence::Unverified,
         };
         ArchiveReader {
-            row: listing.row,
+            row: listing.into(),
             evidence,
         }
     }
@@ -179,8 +190,8 @@ impl RankedCatalog<'_> {
             return ReaderCatalog::Unavailable;
         };
         let mut readers = Vec::new();
-        for listing in self.releases {
-            match context.destination(&listing.row) {
+        for listing in self {
+            match context.destination((&listing).into()) {
                 ArchiveDestination::FailedBuild => {}
                 ArchiveDestination::Candidate => readers.push(historical.examine(listing)),
             }

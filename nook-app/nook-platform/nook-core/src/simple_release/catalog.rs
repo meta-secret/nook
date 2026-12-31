@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::vec;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum CatalogError {
@@ -37,13 +38,55 @@ pub(super) enum DraftCount {
 }
 
 pub(super) struct RankedArchive<'a> {
-    pub(super) row: SimpleReleaseRow,
-    pub(super) format: ArchiveFormat,
-    pub(super) entry: &'a Entry,
+    row: SimpleReleaseRow,
+    format: ArchiveFormat,
+    entry: &'a Entry,
 }
 
 pub(super) struct RankedCatalog<'a> {
-    pub(super) releases: Vec<RankedArchive<'a>>,
+    releases: Vec<RankedArchive<'a>>,
+}
+
+impl<'a> IntoIterator for RankedCatalog<'a> {
+    type Item = RankedArchive<'a>;
+    type IntoIter = vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.releases.into_iter()
+    }
+}
+
+impl<'a> From<&'a RankedArchive<'_>> for &'a SimpleReleaseRow {
+    fn from(listing: &'a RankedArchive<'_>) -> Self {
+        &listing.row
+    }
+}
+
+impl From<RankedArchive<'_>> for SimpleReleaseRow {
+    fn from(listing: RankedArchive<'_>) -> Self {
+        listing.row
+    }
+}
+
+/// Only a recognized lineage can claim a reader for this exact entry.
+pub(super) enum ReaderSource<'a> {
+    Identified {
+        entry: &'a Entry,
+        target: VaultGenerationFormat,
+    },
+    Unverified,
+}
+
+impl<'a> From<&RankedArchive<'a>> for ReaderSource<'a> {
+    fn from(listing: &RankedArchive<'a>) -> Self {
+        match listing.format {
+            ArchiveFormat::Known(target) => Self::Identified {
+                entry: listing.entry,
+                target,
+            },
+            ArchiveFormat::Unverified => Self::Unverified,
+        }
+    }
 }
 
 struct VerifiedDestinations<'a> {
@@ -177,11 +220,7 @@ impl<'a> VerifiedDestinations<'a> {
 
 impl From<RankedCatalog<'_>> for SimpleReleaseCatalog {
     fn from(catalog: RankedCatalog<'_>) -> Self {
-        let releases: Vec<_> = catalog
-            .releases
-            .into_iter()
-            .map(|listing| listing.row)
-            .collect();
+        let releases: Vec<_> = catalog.into_iter().map(SimpleReleaseRow::from).collect();
         let milestones = releases
             .iter()
             .filter(|row| {

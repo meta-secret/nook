@@ -845,10 +845,7 @@ mod tests {
             platform: PasskeyObservedPlatform::Android,
             signer: &founder.signer,
         }
-        .register(VaultRegistrationEvidence {
-            event,
-            state: &state,
-        })?;
+        .register(VaultRegistrationEvidence { event, log: &log })?;
         let log = log.insert(registration)?.log;
         let listed = provider_events(&log)?.read(&ListingKeyring::NoKeyringInUse)?;
         assert_eq!(

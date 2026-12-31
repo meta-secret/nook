@@ -408,23 +408,21 @@ impl ProviderEventCopy<'_> {
     }
 }
 
-pub fn pull_provider_into_device(
-    device: EventLogDevice,
-    providers: &ProviderBuckets,
-    provider: &str,
-) -> VaultResult<EventLogDevice> {
-    let bucket = providers
-        .get(provider)
-        .ok_or_else(|| missing_provider_bucket(provider))?;
-    let events = bucket
-        .event_ids()
-        .into_iter()
-        .filter_map(|id| match bucket.get_bytes(&id) {
-            LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
-            LocalEventBytes::UnknownEvent => None,
-        })
-        .collect::<Vec<_>>();
-    device.union_events(&events).map_err(Into::into)
+impl EventLogDevice {
+    pub fn pull_from(self, providers: &ProviderBuckets, provider: &str) -> VaultResult<Self> {
+        let bucket = providers
+            .get(provider)
+            .ok_or_else(|| missing_provider_bucket(provider))?;
+        let events = bucket
+            .event_ids()
+            .into_iter()
+            .filter_map(|id| match bucket.get_bytes(&id) {
+                LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
+                LocalEventBytes::UnknownEvent => None,
+            })
+            .collect::<Vec<_>>();
+        self.union_events(&events).map_err(Into::into)
+    }
 }
 
 /// The request exists only after its signed event is appended. A consuming

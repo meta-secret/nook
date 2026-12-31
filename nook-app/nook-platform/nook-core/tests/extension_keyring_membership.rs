@@ -23,16 +23,6 @@ use nook_core::{
     SigningIdentity, StoreId, VaultError, VaultKeys,
 };
 
-const AT: &str = "2026-10-16T12:00:00Z";
-
-fn epoch(seed: char) -> anyhow::Result<EventId> {
-    // 32 digest bytes: the 43rd base64url character carries no stray bits.
-    Ok(EventId::parse(&format!(
-        "sha256u:{}A",
-        seed.to_string().repeat(42)
-    ))?)
-}
-
 /// One installation's keys: an app key and its keyring event signer.
 struct Member {
     app: AppKey,
@@ -80,10 +70,20 @@ struct WebKeyring {
 }
 
 impl WebKeyring {
+    const AT: &str = "2026-10-16T12:00:00Z";
+
+    fn epoch(seed: char) -> anyhow::Result<EventId> {
+        // 32 digest bytes: the 43rd base64url character carries no stray bits.
+        Ok(EventId::parse(&format!(
+            "sha256u:{}A",
+            seed.to_string().repeat(42)
+        ))?)
+    }
+
     fn found() -> anyhow::Result<Self> {
         let keyring_id = KeyringId::generate()?;
         let founder = Member::new()?;
-        let created_at = IsoTimestamp::parse(AT)?;
+        let created_at = IsoTimestamp::parse(Self::AT)?;
         let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
             keyring_id: &keyring_id,
             founder: founder.keys("Laptop"),
@@ -108,7 +108,7 @@ impl WebKeyring {
         signer: &Member,
         operation: KeyringControlOperation,
     ) -> anyhow::Result<()> {
-        let created_at = IsoTimestamp::parse(AT)?;
+        let created_at = IsoTimestamp::parse(Self::AT)?;
         let event = self.log.build_append(
             vec![operation],
             &KeyringEventSigning {
@@ -146,7 +146,7 @@ impl WebKeyring {
     /// active member.
     fn create_vault(&mut self, seed: char) -> anyhow::Result<StoreId> {
         let store_id = StoreId::generate()?;
-        let key_epoch = epoch(seed)?;
+        let key_epoch = Self::epoch(seed)?;
         let keys = VaultKeys::generate()?;
         let operation = self
             .state()?

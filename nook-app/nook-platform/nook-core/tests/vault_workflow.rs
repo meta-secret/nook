@@ -178,42 +178,70 @@ fn incremental_add_secret_matches_full_reencrypt() -> anyhow::Result<()> {
     Ok(())
 }
 
-const PREVIOUS: &str = "secret_aaaaaaaaaaa";
-const REPLACEMENT: &str = "secret_bbbbbbbbbbb";
-const NEXT_KEY: &str = "websiteUrl: https://example.com\nkey: new-token\nexpiresAt: ''\n";
+struct ReplacementSession {
+    db: Database,
+    state: VaultMetaState,
+    crypto: VaultCrypto,
+}
+
+impl ReplacementSession {
+    const PREVIOUS: &str = "secret_aaaaaaaaaaa";
+    const REPLACEMENT: &str = "secret_bbbbbbbbbbb";
+
+    fn load(db: Database) -> anyhow::Result<Self> {
+        let crypto = VaultCrypto::new(&test_key()?)?;
+        let state =
+            VaultMetaState::from_stored_records(&db.to_stored_records_with_crypto(&crypto)?)?;
+        Ok(Self { db, state, crypto })
+    }
+
+    fn replace(&mut self, old_id: &str) -> Result<(), SessionError> {
+        PlaintextSecretSession {
+            database: &mut self.db,
+            state: &mut self.state,
+            crypto: &self.crypto,
+        }
+        .replace(&ReplaceSecretInput {
+            old_id,
+            new_id: Self::REPLACEMENT,
+            secret_type: SecretType::ApiKey,
+            data_yaml: "websiteUrl: https://example.com\nkey: new-token\nexpiresAt: ''\n",
+        })
+    }
+}
 
 #[test]
 fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
     let mut db = Database::new();
-    db.insert(SecretId::parse(PREVIOUS)?, api_key("hunter2"));
-    let mut state =
-        VaultMetaState::from_stored_records(&db.to_stored_records_with_crypto(&crypto)?)?;
-
-    PlaintextSecretSession {
-        database: &mut db,
-        state: &mut state,
-        crypto: &crypto,
-    }
-    .replace(&ReplaceSecretInput {
-        old_id: PREVIOUS,
-        new_id: REPLACEMENT,
-        secret_type: SecretType::ApiKey,
-        data_yaml: NEXT_KEY,
-    })?;
-
-    let restored = Database::from_stored_records_with_crypto(&state.to_stored_records(), &crypto)?;
-    for database in [&db, &restored] {
+    db.insert(
+        SecretId::parse(ReplacementSession::PREVIOUS)?,
+        api_key("hunter2"),
+    );
+    let mut session = ReplacementSession::load(db)?;
+    session.replace(ReplacementSession::PREVIOUS)?;
+    let restored = Database::from_stored_records_with_crypto(
+        &session.state.to_stored_records(),
+        &session.crypto,
+    )?;
+    for database in [&session.db, &restored] {
         let records = database.list();
         let [item] = records.as_slice() else {
             anyhow::bail!("replacement must leave exactly one row");
         };
-        assert_eq!(item.id, SecretId::parse(REPLACEMENT)?);
+        assert_eq!(item.id, SecretId::parse(ReplacementSession::REPLACEMENT)?);
         assert_eq!(item.data, api_key("new-token"));
     }
-    assert!(!state.secrets.contains_key(&SecretId::parse(PREVIOUS)?));
+    assert!(
+        !session
+            .state
+            .secrets
+            .contains_key(&SecretId::parse(ReplacementSession::PREVIOUS)?)
+    );
     assert!(matches!(
-        state.secrets.get(&SecretId::parse(REPLACEMENT)?),
+        session
+            .state
+            .secrets
+            .get(&SecretId::parse(ReplacementSession::REPLACEMENT)?),
         Some((SecretType::ApiKey, _))
     ));
     Ok(())
@@ -221,36 +249,24 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
 
 #[test]
 fn rejected_replacement_preserves_the_original_rows_and_armor() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
     let mut db = Database::new();
-    db.insert(SecretId::parse(PREVIOUS)?, api_key("a"));
-    db.insert(SecretId::parse(REPLACEMENT)?, api_key("b"));
-    let mut state =
-        VaultMetaState::from_stored_records(&db.to_stored_records_with_crypto(&crypto)?)?;
-    let original = state.clone();
-    let before = db.list();
-    let mut replace = |old_id| {
-        PlaintextSecretSession {
-            database: &mut db,
-            state: &mut state,
-            crypto: &crypto,
-        }
-        .replace(&ReplaceSecretInput {
-            old_id,
-            new_id: REPLACEMENT,
-            secret_type: SecretType::ApiKey,
-            data_yaml: NEXT_KEY,
-        })
-    };
+    db.insert(SecretId::parse(ReplacementSession::PREVIOUS)?, api_key("a"));
+    db.insert(
+        SecretId::parse(ReplacementSession::REPLACEMENT)?,
+        api_key("b"),
+    );
+    let mut session = ReplacementSession::load(db)?;
+    let original = session.state.clone();
+    let before = session.db.list();
     let absent = "secret_ccccccccccc";
     assert!(
-        matches!(replace(absent), Err(SessionError::SecretNotFound { id }) if id == SecretId::parse(absent)?)
+        matches!(session.replace(absent), Err(SessionError::SecretNotFound { id }) if id == SecretId::parse(absent)?)
     );
     assert!(
-        matches!(replace(PREVIOUS), Err(SessionError::SecretAlreadyExists { id }) if id == SecretId::parse(REPLACEMENT)?)
+        matches!(session.replace(ReplacementSession::PREVIOUS), Err(SessionError::SecretAlreadyExists { id }) if id == SecretId::parse(ReplacementSession::REPLACEMENT)?)
     );
-    assert_eq!(before, db.list());
-    assert_eq!(state, original);
+    assert_eq!(before, session.db.list());
+    assert_eq!(session.state, original);
     Ok(())
 }
 

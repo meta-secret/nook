@@ -10,7 +10,7 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
+use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult, ValidationResult};
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
@@ -37,6 +37,18 @@ impl CompactToken {
 }
 
 impl VaultKeys {
+    /// A revoked device may retain both keys. Neither can serve either role
+    /// in the next epoch, even under another spelling of the same hex bytes.
+    pub fn require_replacement(&self, candidate: &Self) -> ValidationResult<()> {
+        self.secrets_key.require_distinct(&candidate.secrets_key)?;
+        self.secrets_key.require_distinct(&candidate.members_key)?;
+        candidate
+            .secrets_key
+            .require_distinct(&candidate.members_key)?;
+        self.members_key.require_distinct(&candidate.secrets_key)?;
+        self.members_key.require_distinct(&candidate.members_key)
+    }
+
     /// Generate independent secrets and member encryption keys.
     pub fn generate() -> MultiDeviceResult<Self> {
         Ok(Self {

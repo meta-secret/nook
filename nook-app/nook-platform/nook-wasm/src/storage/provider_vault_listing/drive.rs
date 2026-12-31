@@ -188,7 +188,7 @@ mod tests {
             Err(NookError::Provider(ProviderFailure {
                 request: ProviderRequest::GoogleDrive(DriveRequest::EventRead),
                 cause: ProviderFailureCause::Answered(answer),
-            })) if answer.meaning() == StatusMeaning::NotFound
+            })) if StatusMeaning::from(answer) == StatusMeaning::NotFound
         ));
         let calls = stub.calls();
         assert_eq!(calls.len(), 4);

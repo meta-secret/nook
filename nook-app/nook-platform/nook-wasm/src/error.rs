@@ -213,10 +213,13 @@ impl NookError {
                 request:
                     ProviderRequest::GitHub(GitHubRequest::FileWrite | GitHubRequest::CommitCreate),
                 cause: ProviderFailureCause::Answered(answer),
-            }) => matches!(
-                answer.status(),
-                reqwest::StatusCode::CONFLICT | reqwest::StatusCode::UNPROCESSABLE_ENTITY
-            ),
+            }) => {
+                *answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::CONFLICT)
+                    || *answer
+                        == nook_core::ProviderAnswer::from(
+                            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+                        )
+            }
             _ => false,
         }
     }

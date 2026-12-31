@@ -14,7 +14,7 @@ mod harness;
 
 use harness::{
     EventLogDevice, JoinApplicant, ProviderBuckets, live_secret_ids, missing_provider_bucket,
-    pull_provider_into_device, push_device_outbox, union_device_from_providers,
+    push_device_outbox, union_device_from_providers,
 };
 use nook_core::{
     AppendEventInput, EncryptedSecretPayload, EventError, EventId, IsoTimestamp, OpaqueCiphertext,
@@ -196,36 +196,38 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     Ok(())
 }
 
-fn event_id_set(device: &EventLogDevice) -> BTreeSet<EventId> {
-    device.session.store.event_ids().into_iter().collect()
-}
+#[derive(Debug, PartialEq, Eq)]
+struct PublishedEvents(BTreeSet<EventId>);
 
-fn provider_event_id_set(provider: &nook_core::LocalEventStore) -> BTreeSet<EventId> {
-    provider.event_ids().into_iter().collect()
-}
-
-fn expect_provider_event_sets_equal(
-    providers: &ProviderBuckets,
-    names: &[&str],
-) -> VaultResult<()> {
-    let mut iter = names.iter();
-    let first_name = iter
-        .next()
-        .ok_or_else(|| missing_provider_bucket("provider-set"))?;
-    let first = provider_event_id_set(
-        providers
-            .get(*first_name)
-            .ok_or_else(|| missing_provider_bucket(first_name))?,
-    );
-    for name in iter {
-        let current = provider_event_id_set(
-            providers
-                .get(*name)
-                .ok_or_else(|| missing_provider_bucket(name))?,
-        );
-        assert_eq!(current, first, "{name} did not contain the same event set");
+impl From<&LocalEventStore> for PublishedEvents {
+    fn from(store: &LocalEventStore) -> Self {
+        Self(store.event_ids().into_iter().collect())
     }
-    Ok(())
+}
+
+impl PublishedEvents {
+    fn expect_replicas(providers: &ProviderBuckets, names: &[&str]) -> VaultResult<()> {
+        let [first, rest @ ..] = names else {
+            return Err(missing_provider_bucket("provider-set").into());
+        };
+        let expected = Self::from(
+            providers
+                .get(*first)
+                .ok_or_else(|| missing_provider_bucket(first))?,
+        );
+        for name in rest {
+            let current = Self::from(
+                providers
+                    .get(*name)
+                    .ok_or_else(|| missing_provider_bucket(name))?,
+            );
+            assert_eq!(
+                current, expected,
+                "{name} did not contain the same event set"
+            );
+        }
+        Ok(())
+    }
 }
 
 struct SecureNoteFixture<'a> {
@@ -275,11 +277,11 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    expect_provider_event_sets_equal(&providers, &["common-vault", "common-vault-backup"])?;
+    PublishedEvents::expect_replicas(&providers, &["common-vault", "common-vault-backup"])?;
 
     // Device 2 onboards through the shared vault, then device 1 approves that request.
     let mut device2 = EventLogDevice::replica_of(&device1)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&providers, "common-vault")?;
     let device2_identity = device2.identity.clone();
     let outcome = device2.request_join(JoinApplicant {
         key: &device2_identity,
@@ -288,10 +290,10 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     device2 = outcome.device;
     let join = outcome.join;
     providers = device2.events_for("common-vault").write_to(providers)?;
-    device1 = pull_provider_into_device(device1, &providers, "common-vault")?;
+    device1 = device1.pull_from(&providers, "common-vault")?;
     device1 = join.approve(device1)?.device;
     providers = device1.events_for("common-vault").write_to(providers)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&providers, "common-vault")?;
 
     // Device 2 creates its own backup from the same replicated event graph.
     providers = device2.events_for("vault2-backup").write_to(providers)?;
@@ -308,10 +310,10 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&providers, "common-vault")?;
     providers = device2.events_for("vault2-backup").write_to(providers)?;
 
-    expect_provider_event_sets_equal(
+    PublishedEvents::expect_replicas(
         &providers,
         &["common-vault", "common-vault-backup", "vault2-backup"],
     )?;
@@ -389,7 +391,10 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .union_remote(&a_events)
         .map_err(|rejected| rejected.cause)?;
 
-    assert_eq!(event_id_set(&left_grouped), event_id_set(&right_grouped));
+    assert_eq!(
+        PublishedEvents::from(&left_grouped.session.store),
+        PublishedEvents::from(&right_grouped.session.store)
+    );
     assert_eq!(left_grouped.session.store.event_ids().len(), 4);
     assert_eq!(
         live_secret_ids(&left_grouped)?,

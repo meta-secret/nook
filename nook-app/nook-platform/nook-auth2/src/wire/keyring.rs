@@ -25,12 +25,17 @@ pub enum PasskeyObservedPlatform {
     Other,
 }
 
+/// Discard parser diagnostics here. Unknown enum names can contain plaintext.
+#[derive(Debug, thiserror::Error)]
+#[error("unreadable creator platform")]
+pub struct UnreadableCreatorPlatform;
+
 impl TryFrom<DecryptedPlaintext> for PasskeyObservedPlatform {
-    type Error = serde_json::Error;
+    type Error = UnreadableCreatorPlatform;
 
     fn try_from(plaintext: DecryptedPlaintext) -> Result<Self, Self::Error> {
         let DecryptedPlaintext(json) = &plaintext;
-        serde_json::from_str(json)
+        serde_json::from_str(json).map_err(|_| UnreadableCreatorPlatform)
     }
 }
 

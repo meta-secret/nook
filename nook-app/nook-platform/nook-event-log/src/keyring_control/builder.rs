@@ -76,6 +76,28 @@ pub enum KeyringResealing<'a> {
     },
 }
 
+impl KeyringResealing<'_> {
+    fn seal_to(
+        &self,
+        keys: &KeyringMemberKeys,
+        recipients: &mut Vec<MemberSealedName>,
+    ) -> EventResult<()> {
+        if recipients.iter().any(|sealed| sealed.app_id == keys.app_id) {
+            return Ok(());
+        }
+        let name = match self {
+            Self::Members(name) | Self::Joining { name, .. } => name,
+        };
+        recipients.push(MemberSealedName {
+            app_id: keys.app_id.clone(),
+            name_ciphertext: name
+                .seal_for(&keys.encryption_public_key)
+                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
+        });
+        Ok(())
+    }
+}
+
 /// Named values required to register a vault with its owning keyring.
 #[derive(Clone, Copy)]
 pub struct KeyringVaultRegistration<'a> {
@@ -339,29 +361,12 @@ impl KeyringControlState {
         &self,
         request: KeyringResealing<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let (name, joining) = match request {
-            KeyringResealing::Members(name) => (name, None),
-            KeyringResealing::Joining { name, member } => (name, Some(member)),
-        };
         let mut recipients = Vec::with_capacity(self.members.len() + 1);
-        for keys in self
-            .members
-            .iter()
-            .map(|member| &member.keys)
-            .chain(joining)
-        {
-            if recipients
-                .iter()
-                .any(|sealed: &MemberSealedName| sealed.app_id == keys.app_id)
-            {
-                continue;
-            }
-            recipients.push(MemberSealedName {
-                app_id: keys.app_id.clone(),
-                name_ciphertext: name
-                    .seal_for(&keys.encryption_public_key)
-                    .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
-            });
+        for member in &self.members {
+            request.seal_to(&member.keys, &mut recipients)?;
+        }
+        if let KeyringResealing::Joining { member, .. } = request {
+            request.seal_to(member, &mut recipients)?;
         }
         Ok(KeyringControlOperation::KeyringNamed { recipients })
     }

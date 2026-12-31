@@ -6,106 +6,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::MemberLabelState;
-use crate::{KeyringMember, MemberLabel, VaultOperation};
-use nook_auth2::{Keyring, KeyringVaultGenesisRecordsRequest, MultiDeviceError};
+mod genesis;
+pub use genesis::SimpleKeyringGenesisOperationsInput;
 
 pub use nook_auth2::multi_device_api::*;
-
-/// Inputs for the immutable Simple-vault keyring roster written at genesis.
-pub struct SimpleKeyringGenesisOperationsInput<'a> {
-    pub keyring: &'a crate::Keyring,
-    pub keys: &'a VaultKeys,
-    pub current_app_id: &'a crate::AppId,
-    pub current_signing_public_key: &'a crate::DeviceSigningPublicKey,
-    pub created_at: &'a str,
-}
-
-impl SimpleKeyringGenesisOperationsInput<'_> {
-    /// Build one signed-log authorization operation for every keyring app key.
-    ///
-    /// Keyring membership is portable ownership state. The event log must
-    /// carry the complete roster because encrypted metadata projections are
-    /// disposable.
-    pub fn operations(&self) -> nook_auth2::MultiDeviceResult<Vec<VaultOperation>> {
-        GenesisRoster::try_from(self)?.authorize()
-    }
-}
-
-/// Only a roster that contains this installation and whose member identities
-/// were checked by the keyring can supply grants for signed genesis.
-struct GenesisRoster<'a> {
-    request: &'a SimpleKeyringGenesisOperationsInput<'a>,
-    grants: VaultMetaState,
-}
-
-impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<'a> {
-    type Error = MultiDeviceError;
-
-    fn try_from(request: &'a SimpleKeyringGenesisOperationsInput<'a>) -> Result<Self, Self::Error> {
-        if request
-            .keyring
-            .members
-            .iter()
-            .all(|member| &member.app_id != request.current_app_id)
-        {
-            return Err(MultiDeviceError::KeyringEnrollmentRequired);
-        }
-        // Issuance checks both app and auth ids against every public key.
-        let records = Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
-            keyring: request.keyring,
-            keys: request.keys,
-            enrolled_at: request.created_at,
-        })?;
-        let grants = VaultMetaState::from_stored_records(&records)?;
-        Ok(Self { request, grants })
-    }
-}
-
-impl GenesisRoster<'_> {
-    fn authorize(self) -> nook_auth2::MultiDeviceResult<Vec<VaultOperation>> {
-        self.request
-            .keyring
-            .members
-            .iter()
-            .map(|member| self.authorize_member(member))
-            .collect()
-    }
-
-    fn authorize_member(
-        &self,
-        member: &KeyringMember,
-    ) -> nook_auth2::MultiDeviceResult<VaultOperation> {
-        let envelopes = self.grants.auth.get(&member.auth_id).ok_or_else(|| {
-            MultiDeviceError::InvalidDeviceIdentity(
-                "keyring genesis is missing a member authorization envelope".to_owned(),
-            )
-        })?;
-        let signing_public_key = match &member.signing_public_key {
-            _ if &member.app_id == self.request.current_app_id => {
-                self.request.current_signing_public_key
-            }
-            key if key.is_empty() => {
-                return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring member is missing its event signing public key".to_owned(),
-                ));
-            }
-            key => key,
-        };
-        Ok(VaultOperation::JoinApproved {
-            device_id: member.app_id.clone(),
-            encryption_public_key: member.public_key.clone(),
-            signing_public_key: signing_public_key.clone(),
-            label: MemberLabel::from(match &member.label {
-                MemberLabelState::Named(label) => label.clone(),
-                // This default label is part of the signed genesis operation.
-                MemberLabelState::Unnamed => "Identity app key".to_owned(),
-            }),
-            secrets_key_ciphertext: envelopes.secrets_key.clone(),
-            members_key_ciphertext: envelopes.members_key.clone(),
-        })
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -116,8 +20,8 @@ mod tests {
     }
 
     use crate::{
-        AppId, AppKey, EpochMetadataState, Keyring, SecretId, SecretType, StoredRecordPayload,
-        StoredSecretRecord, VaultMetaRecord,
+        AppId, AppKey, EpochMetadataState, MemberLabelState, SecretId, SecretType,
+        StoredRecordPayload, StoredSecretRecord, VaultMetaRecord, VaultOperation,
     };
 
     use std::{io, mem};
@@ -512,69 +416,6 @@ mod tests {
                 .label,
             "Renamed"
         );
-        Ok(())
-    }
-
-    #[test]
-    fn simple_keyring_genesis_retains_every_app_key_authorization() -> anyhow::Result<()> {
-        let current = AppKey::generate()?;
-        let second = AppKey::generate()?;
-        let (current_signing, _) = SigningIdentity::generate()?;
-        let (second_signing, _) = SigningIdentity::generate()?;
-        let mut keyring = Keyring::create_with_app_key(
-            "Personal",
-            &current,
-            MemberLabelState::Named("Browser".to_owned()),
-        )?;
-        keyring = keyring.add_member(crate::KeyringMember {
-            app_id: second.app_id().clone(),
-            auth_id: second.auth_id(),
-            public_key: second.public_key(),
-            signing_public_key: second_signing.public_key(),
-            label: MemberLabelState::Named("Phone".to_owned()),
-        })?;
-        let keys = crate::VaultKeys::generate()?;
-        let operations = (SimpleKeyringGenesisOperationsInput {
-            keyring: &keyring,
-            keys: &keys,
-            current_app_id: current.app_id(),
-            current_signing_public_key: &current_signing.public_key(),
-            created_at: "2026-08-14T00:00:00Z",
-        })
-        .operations()?;
-
-        assert_eq!(operations.len(), 2);
-        assert!(operations.iter().any(|operation| matches!(
-            operation,
-            VaultOperation::JoinApproved {
-                device_id,
-                signing_public_key,
-                ..
-            } if device_id == second.app_id()
-                && signing_public_key == &second_signing.public_key()
-        )));
-        let mut state = VaultMetaState::default();
-        for operation in &operations {
-            VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
-                operation,
-                requested_at: &IsoTimestamp::parse("2026-08-14T00:00:00Z")?,
-            })?;
-        }
-        assert_eq!(state.enrolled_devices.len(), 2);
-        for app_key in [&current, &second] {
-            let envelopes = state
-                .auth
-                .get(&app_key.auth_id())
-                .ok_or_else(|| io::Error::other("member authorization must be replayable"))?;
-            assert_eq!(
-                app_key.decrypt_envelope(&envelopes.secrets_key)?,
-                keys.secrets_key
-            );
-            assert_eq!(
-                app_key.decrypt_envelope(&envelopes.members_key)?,
-                keys.members_key
-            );
-        }
         Ok(())
     }
 

@@ -212,9 +212,10 @@ impl CopyReview<'_> {
             ReaderCatalog::Unavailable => SimpleDirectReader::CatalogUnavailable,
             ReaderCatalog::Reviewed(_) => SimpleDirectReader::NoVerifiedMatch,
         };
-        for reader in sources.readers.archives() {
+        for reader in sources.readers {
             let verdict = reader.assess(&self);
-            let release = verdict.project(&reader.row);
+            let row: &SimpleReleaseRow = reader.into();
+            let release = verdict.project(row);
             match verdict {
                 ReaderVerdict::Direct
                     if matches!(direct_reader, SimpleDirectReader::NoVerifiedMatch) =>
@@ -235,7 +236,7 @@ impl CopyReview<'_> {
                 | ReaderVerdict::Incompatible
                 | ReaderVerdict::Unknown => {}
             }
-            if let SimpleReleaseRow { latest: true, .. } = reader.row {
+            if let SimpleReleaseRow { latest: true, .. } = row {
                 latest = SimpleLatestReader::Available {
                     release: release.clone(),
                 };
