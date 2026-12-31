@@ -48,6 +48,62 @@ struct DerivedCodec<'a> {
 }
 
 impl Graph {
+    const PASSKEY_PROFILE: &str = "nook_core::vault::device_access::PasskeyAccessProfile";
+    const CREDENTIAL_LABEL: &str =
+        "nook_auth2::auth::device_key_protection::webauthn_bytes::CredentialLabel";
+
+    // The original profile stores the fingerprint as a String. Verify both
+    // derived codecs before projecting just that field onto its wire type.
+    fn released_credential_label(&mut self) -> Result<()> {
+        let label = self.derived(DerivedCodec {
+            path: Self::CREDENTIAL_LABEL,
+            attribute: "#[serde(transparent)]",
+            links: &[],
+        })?;
+        if label.kind != ShapeKind::Struct
+            || label.definition["body"]
+                != json!({"style":"tuple","fields":[
+                    {"name":"0","attrs":[],"ty":{"path":STRING,"args":null}}
+                ]})
+            || label.links != BTreeSet::from([STRING.to_owned()])
+            || self.versions.contains_key(Self::CREDENTIAL_LABEL)
+        {
+            return Err(DiscoveryError::ReleasedCodec {
+                path: Self::CREDENTIAL_LABEL.to_owned(),
+            });
+        }
+        self.derived(DerivedCodec {
+            path: Self::PASSKEY_PROFILE,
+            attribute: r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
+            links: &[],
+        })?;
+        let invalid = || DiscoveryError::ReleasedCodec {
+            path: format!("{}::credential_fingerprint", Self::PASSKEY_PROFILE),
+        };
+        let Some(Ok(profile)) = self.shapes.get_mut(Self::PASSKEY_PROFILE) else {
+            return Err(invalid());
+        };
+        if profile.kind != ShapeKind::Struct || profile.definition["body"]["style"] != "struct" {
+            return Err(invalid());
+        }
+        let field = profile
+            .definition
+            .pointer_mut("/body/fields/0")
+            .ok_or_else(invalid)?;
+        if *field
+            != json!({
+                "name":"credential_fingerprint","attrs":[],
+                "ty":{"path":Self::CREDENTIAL_LABEL,"args":null}
+            })
+            || !profile.links.remove(Self::CREDENTIAL_LABEL)
+        {
+            return Err(invalid());
+        }
+        field["ty"]["path"] = STRING.into();
+        profile.links.insert(STRING.to_owned());
+        Ok(())
+    }
+
     // The first bucket descriptor recorded the Rust type even for the
     // in-memory search cache. Only this skipped slot can retain that spelling.
     fn released_search_cache(&mut self) -> Result<()> {
@@ -167,6 +223,7 @@ impl TryFrom<Graph> for ReleasedGraph {
         use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
         graph.released_search_cache()?;
+        graph.released_credential_label()?;
         graph.derived(DerivedCodec {
             path: SIGNING_KEY,
             attribute: SIGNING_CODEC,
@@ -483,6 +540,102 @@ impl FixtureRoot<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_verified_profile_label_keeps_its_published_string_descriptor() -> Result<()> {
+        let owner = Graph::PASSKEY_PROFILE;
+        let label = Graph::CREDENTIAL_LABEL;
+        let profile = |ty: &str| Shape {
+            kind: ShapeKind::Struct,
+            links: BTreeSet::from([ty.to_owned(), "Observation".into()]),
+            definition: json!({
+                "kind":"struct","name":"PasskeyAccessProfile",
+                "attrs":[r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#],
+                "body":{"style":"struct","fields":[
+                    {"name":"credential_fingerprint","attrs":[],"ty":{"path":ty,"args":null}},
+                    {"name":"observation","attrs":[],"ty":{"path":"Observation","args":null}}
+                ]}
+            }),
+        };
+        let compiled = || {
+            let wrapper = Shape {
+                kind: ShapeKind::Struct,
+                links: BTreeSet::from([STRING.to_owned()]),
+                definition: json!({
+                    "kind":"struct","name":"CredentialLabel","attrs":["#[serde(transparent)]"],
+                    "body":{"style":"tuple","fields":[
+                        {"name":"0","attrs":[],"ty":{"path":STRING,"args":null}}
+                    ]}
+                }),
+            };
+            let codecs = BTreeSet::from([owner.to_owned(), label.to_owned()]);
+            Graph {
+                shapes: BTreeMap::from([
+                    (owner.to_owned(), Ok(profile(label))),
+                    (label.to_owned(), Ok(wrapper)),
+                ]),
+                serializers: codecs.clone(),
+                deserializers: codecs,
+                ..Graph::default()
+            }
+        };
+        let mut graph = compiled();
+        graph.released_credential_label()?;
+        let expected = profile(STRING);
+        assert_eq!(graph.shape(owner)?.definition, expected.definition);
+        assert_eq!(graph.shape(owner)?.links, expected.links);
+
+        for (path, pointer, replacement) in [
+            (owner, "/body/fields/0/name", json!("other")),
+            (
+                owner,
+                "/body/fields/0/ty/path",
+                json!("other::CredentialLabel"),
+            ),
+            (owner, "/body/fields/0/ty/args", json!([])),
+            (owner, "/body/fields/0/attrs", json!(["#[serde(skip)]"])),
+            (label, "/attrs", json!([])),
+            (label, "/body/style", json!("struct")),
+            (label, "/body/fields", json!([])),
+            (label, "/body/fields/0/attrs", json!(["#[serde(default)]"])),
+            (label, "/body/fields/0/ty/path", json!("other::String")),
+            (label, "/body/fields/0/ty/args", json!([])),
+        ] {
+            let mut drift = compiled();
+            let Some(Ok(shape)) = drift.shapes.get_mut(path) else {
+                return Err(DiscoveryError::MissingDescriptor { path: path.into() });
+            };
+            *shape
+                .definition
+                .pointer_mut(pointer)
+                .ok_or(DiscoveryError::IncompleteFields)? = replacement;
+            assert!(
+                matches!(
+                    drift.released_credential_label(),
+                    Err(DiscoveryError::ReleasedCodec { .. })
+                ),
+                "{path}{pointer}"
+            );
+        }
+        for path in [owner, label] {
+            let mut manual = compiled();
+            manual.handwritten.insert(path.into());
+            assert!(manual.released_credential_label().is_err());
+            let mut read_only = compiled();
+            read_only.serializers.remove(path);
+            assert!(read_only.released_credential_label().is_err());
+            let mut write_only = compiled();
+            write_only.deserializers.remove(path);
+            assert!(write_only.released_credential_label().is_err());
+            let mut disconnected = compiled();
+            let Some(Ok(shape)) = disconnected.shapes.get_mut(path) else {
+                return Err(DiscoveryError::MissingDescriptor { path: path.into() });
+            };
+            shape.links.clear();
+            assert!(disconnected.released_credential_label().is_err());
+        }
+        Ok(())
+    }
 
     fn search_cache(owner: &str, field: Value) -> Graph {
         let mut graph = Graph::default();
