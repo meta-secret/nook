@@ -382,9 +382,6 @@ impl ProviderInventories {
                     .await?
             }
             (InventoryCursor::Drive(discovery), RemoteEventStore::GoogleDrive(store)) => {
-                let RemoteProvider::GoogleDrive(drive) = &remote.provider else {
-                    return Err(NookError::CloudInventoryConflict);
-                };
                 store
                     .publish_events(DrivePublication {
                         events,
