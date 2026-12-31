@@ -321,7 +321,7 @@ mod browser_tests {
             .destination()
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id: app.app_id().as_str(),
+                    app_id: app.app_id(),
                     expected: &nook_auth2::CredentialLabel::from("passkey:absent"),
                 },
                 update: |profile: DeviceAccessProfile| {

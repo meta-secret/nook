@@ -10,7 +10,7 @@
 
 use crate::NookError;
 use js_sys::Date;
-use nook_core::IsoTimestamp;
+use nook_core::{AppId, IsoTimestamp};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::{DeviceIdentityProtection, PasskeyProtectionInput};
 #[cfg(test)]
@@ -99,13 +99,13 @@ impl AppPasskeyCreation<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        let local_app = nook_core::AppId::parse(app_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let local_app =
+            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
         DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id,
+                    app_id: &local_app,
                     expected: credential_fingerprint,
                 },
                 update: move |profile: DeviceAccessProfile| {
@@ -149,13 +149,13 @@ impl AppPasskeyUse<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        let local_app = nook_core::AppId::parse(app_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let local_app =
+            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
         DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id,
+                    app_id: &local_app,
                     expected: credential_fingerprint,
                 },
                 update: move |profile: DeviceAccessProfile| {
@@ -201,7 +201,7 @@ impl PasskeyProviderLabelUpdate<'_> {
 }
 
 pub(crate) struct AppPasskeyNameUpdate<'a> {
-    pub(crate) app_id: &'a str,
+    pub(crate) app_id: &'a AppId,
     pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) name: &'a str,
 }
@@ -215,9 +215,7 @@ impl AppPasskeyNameUpdate<'_> {
 
         let normalized = nook_core::PasskeyAccessProfile::normalize_name(name)
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let local_app = nook_core::AppId::parse(app_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let result = DeviceAccessProfileKey::for_app_id(&local_app)
+        let result = DeviceAccessProfileKey::for_app_id(app_id)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
