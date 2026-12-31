@@ -21,6 +21,11 @@ enum FullCleanupRequirement {
     Required,
 }
 
+enum CleanupDecision {
+    Activate,
+    Pending(FullCleanupRequirement),
+}
+
 /// Evidence reported by the cleanup operation, rechecked against current state.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,24 +119,38 @@ impl CleaningAuthorization {
         if candidate != self.epoch {
             return CleanupCompletion::StaleEpoch(self);
         }
-        if self.can_activate(evidence) {
-            return CleanupCompletion::Activated(ActiveAuthorization::new(self.epoch));
+        match self.decision(evidence) {
+            CleanupDecision::Activate => {
+                CleanupCompletion::Activated(ActiveAuthorization::new(self.epoch))
+            }
+            CleanupDecision::Pending(requirement) => {
+                self.requirement = requirement;
+                self.attempts = self.attempts.finish();
+                CleanupCompletion::Pending(self)
+            }
         }
-        if matches!(evidence, CleanupEvidence::Full) {
-            self.requirement = FullCleanupRequirement::NotRequired;
-        }
-        self.attempts = self.attempts.finish();
-        CleanupCompletion::Pending(self)
     }
 
     pub(super) fn is_final_cleanup(&self, candidate: &str, evidence: CleanupEvidence) -> bool {
-        candidate == self.epoch && self.can_activate(evidence)
+        candidate == self.epoch && matches!(self.decision(evidence), CleanupDecision::Activate)
     }
 
-    fn can_activate(&self, evidence: CleanupEvidence) -> bool {
-        matches!(self.attempts, CleanupAttempts::Running(NonZeroU32::MIN))
-            && (matches!(self.requirement, FullCleanupRequirement::NotRequired)
-                || matches!(evidence, CleanupEvidence::Full))
+    fn decision(&self, evidence: CleanupEvidence) -> CleanupDecision {
+        match (&self.requirement, evidence) {
+            (FullCleanupRequirement::Required, CleanupEvidence::Partial) => {
+                CleanupDecision::Pending(FullCleanupRequirement::Required)
+            }
+            (FullCleanupRequirement::NotRequired, CleanupEvidence::Partial)
+            | (
+                FullCleanupRequirement::NotRequired | FullCleanupRequirement::Required,
+                CleanupEvidence::Full,
+            ) => match self.attempts {
+                CleanupAttempts::Running(NonZeroU32::MIN) => CleanupDecision::Activate,
+                CleanupAttempts::Idle | CleanupAttempts::Running(_) => {
+                    CleanupDecision::Pending(FullCleanupRequirement::NotRequired)
+                }
+            },
+        }
     }
 
     pub(super) fn release_cleanup(mut self, candidate: &str) -> CleanupRelease {

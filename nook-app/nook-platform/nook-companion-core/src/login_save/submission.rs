@@ -1,5 +1,7 @@
 //! Capture only explicit user submission of one unambiguous login scope.
-use super::outcome::{LoginControlLabel, LoginObservationError};
+use super::outcome::{
+    LoginControlBinding, LoginControlLabel, LoginControlWording, LoginObservationError,
+};
 use crate::AuthenticationDetailedAdvanceControlObservation;
 use crate::AuthenticationUsernameEvidence;
 use crate::credential_fill::field::{
@@ -288,10 +290,12 @@ impl<'a> TryFrom<&'a LoginSubmissionObservation> for TrustedSubmission<'a> {
                 let [control] = controls.as_slice() else {
                     return Err(SubmissionRejection::InvalidControlCount);
                 };
-                if !intent.control_label.identifies(control) {
-                    return Err(SubmissionRejection::ControlMismatch);
+                match intent.control_label.bind(control) {
+                    LoginControlBinding::Identified(control) => SubmissionTrigger::Click(control),
+                    LoginControlBinding::Mismatched => {
+                        return Err(SubmissionRejection::ControlMismatch);
+                    }
                 }
-                SubmissionTrigger::Click(control)
             }
             (
                 LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
@@ -482,7 +486,10 @@ impl LoginSubmissionIntent {
             "recover password",
         ];
         if AuthenticationControlText::new(&identity).contains_any_word(&excluded)
-            || self.control_label.mentions(&excluded)
+            || matches!(
+                self.control_label.wording(&excluded),
+                LoginControlWording::Present
+            )
         {
             return AuthenticationWorkflowMatch::Rejected;
         }

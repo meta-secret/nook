@@ -85,14 +85,17 @@ impl Debug for SessionSecretText {
     }
 }
 
-impl SessionSecretText {
-    pub(crate) fn is_empty(&self) -> bool {
-        let Self(value) = self;
-        value.is_empty()
+impl From<&SessionSecretText> for super::SessionSecretPresence {
+    fn from(SessionSecretText(value): &SessionSecretText) -> Self {
+        match value.as_str() {
+            "" => Self::Empty,
+            _ => Self::Populated,
+        }
     }
+}
 
-    /// Transfer the existing allocation to a zeroizing owner without
-    /// duplicating or resizing the credential buffer.
+impl SessionSecretText {
+    /// Transfer the existing allocation directly to a zeroizing owner.
     pub(super) fn protect(mut self) -> SecretBox<String> {
         let Self(value) = &mut self;
         SecretBox::new(Box::new(std::mem::take(value)))

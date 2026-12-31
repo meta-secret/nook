@@ -1,13 +1,14 @@
 //! Select the account identifier and new password from one submitted sign-up scope.
 use super::{
-    LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionField, LoginSubmissionIntent,
-    SubmissionTrigger, TrustedSubmission,
+    LoginCapturedFieldIndex, LoginControlWording, LoginSubmissionDecision, LoginSubmissionField,
+    LoginSubmissionIntent, SubmissionTrigger, TrustedSubmission,
 };
 use crate::AutocompleteDetail;
 use crate::SessionSecretText;
 use crate::credential_fill::field::{
     Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
 };
+use crate::extension_session_protocol::SessionSecretPresence;
 use crate::page_field_classification::{SubmittedCredentialIntent, SubmittedLoginControlAdmission};
 use crate::{
     AuthenticationControlText, AuthenticationDetailedAdvanceControlObservation,
@@ -44,17 +45,17 @@ impl From<&[SessionSecretText]> for LoginCapturedValueMatches {
         let groups = values
             .iter()
             .enumerate()
-            .map(|(position, value)| {
-                if value.is_empty() {
-                    return LoginCapturedValueGroup::Empty;
-                }
-                LoginCapturedValueGroup::Value(
-                    values
-                        .iter()
-                        .position(|other| other == value)
-                        .unwrap_or(position),
-                )
-            })
+            .map(
+                |(position, value)| match SessionSecretPresence::from(value) {
+                    SessionSecretPresence::Empty => LoginCapturedValueGroup::Empty,
+                    SessionSecretPresence::Populated => LoginCapturedValueGroup::Value(
+                        values
+                            .iter()
+                            .position(|other| other == value)
+                            .unwrap_or(position),
+                    ),
+                },
+            )
             .collect();
         Self { groups }
     }
@@ -142,7 +143,10 @@ impl SignupScope<'_> {
             }
         }
         let (password, confirmation) = match passwords.as_slice() {
-            [password] if self.is_new_password(*password) || self.registration_intent() => {
+            [password]
+                if self.is_new_password(*password)
+                    || matches!(self.registration_wording(), LoginControlWording::Present) =>
+            {
                 (*password, SignupConfirmation::Absent)
             }
             [password, confirmation]
@@ -168,12 +172,13 @@ impl SignupScope<'_> {
             .any(|observation| *observation == Observation::from(NewPassword::from(index)))
     }
 
-    fn registration_intent(&self) -> bool {
-        if self.intent.control_label.mentions(&REGISTRATION_WORDS) {
-            return true;
+    fn registration_wording(&self) -> LoginControlWording {
+        match self.intent.control_label.wording(&REGISTRATION_WORDS) {
+            LoginControlWording::Present => return LoginControlWording::Present,
+            LoginControlWording::Absent => {}
         }
         let context = &self.intent.context.ceremony.authentication_context;
-        [
+        if [
             context.form_identity.as_str(),
             context.destination_identity.as_str(),
         ]
@@ -183,7 +188,11 @@ impl SignupScope<'_> {
                 &AuthenticationControlText::new(text).expand_identity_text(),
             )
             .contains_any_word(&REGISTRATION_WORDS)
-        })
+        }) {
+            LoginControlWording::Present
+        } else {
+            LoginControlWording::Absent
+        }
     }
 
     /// Prefer the sole `autocomplete="username"` field; otherwise the nearest

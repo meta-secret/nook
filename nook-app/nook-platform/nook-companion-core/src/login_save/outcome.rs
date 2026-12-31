@@ -50,19 +50,37 @@ impl TryFrom<String> for LoginControlLabel {
     }
 }
 
+pub(super) enum LoginControlBinding<'a> {
+    Identified(&'a crate::AuthenticationAdvanceControlObservation),
+    Mismatched,
+}
+
+pub(super) enum LoginControlWording {
+    Present,
+    Absent,
+}
+
 impl LoginControlLabel {
-    pub(super) fn identifies(
+    pub(super) fn bind<'a>(
         &self,
-        control: &crate::AuthenticationAdvanceControlObservation,
-    ) -> bool {
+        control: &'a crate::AuthenticationAdvanceControlObservation,
+    ) -> LoginControlBinding<'a> {
         let Self(label) = self;
-        &control.label == label
+        if &control.label == label {
+            LoginControlBinding::Identified(control)
+        } else {
+            LoginControlBinding::Mismatched
+        }
     }
 
-    pub(super) fn mentions(&self, words: &[&str]) -> bool {
+    pub(super) fn wording(&self, words: &[&str]) -> LoginControlWording {
         let Self(label) = self;
         let normalized = AuthenticationControlText::new(label).expand_identity_text();
-        AuthenticationControlText::new(&normalized).contains_any_word(words)
+        if AuthenticationControlText::new(&normalized).contains_any_word(words) {
+            LoginControlWording::Present
+        } else {
+            LoginControlWording::Absent
+        }
     }
 }
 
@@ -178,6 +196,44 @@ impl AuthenticatedControlEvidence {
     }
 }
 
+enum LoginObservedError {
+    Present,
+    Absent,
+}
+
+enum LoginFrameContext {
+    TopLevel,
+    Embedded,
+}
+
+struct LoginPageEvidence {
+    auth_fields: LoginAuthFieldPresence,
+    error: LoginObservedError,
+    frame: LoginFrameContext,
+}
+
+impl From<&AuthenticationOutcomeObservation> for LoginPageEvidence {
+    fn from(observation: &AuthenticationOutcomeObservation) -> Self {
+        Self {
+            auth_fields: if observation.auth_fields_present {
+                LoginAuthFieldPresence::Present
+            } else {
+                LoginAuthFieldPresence::Absent
+            },
+            error: if observation.error_marker_present {
+                LoginObservedError::Present
+            } else {
+                LoginObservedError::Absent
+            },
+            frame: if observation.in_iframe {
+                LoginFrameContext::Embedded
+            } else {
+                LoginFrameContext::TopLevel
+            },
+        }
+    }
+}
+
 /// Only stable, captured, same-origin submissions may use navigation or
 /// newly appeared authenticated controls as success evidence.
 enum LoginSaveProgress {
@@ -205,6 +261,7 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
         // Bound both external lists even on paths that do not use their contents.
         let baseline = AuthenticatedControlEvidence::from_controls(&wire.baseline_controls)?;
         let current = AuthenticatedControlEvidence::from_controls(&wire.current_controls)?;
+        let page = LoginPageEvidence::from(&wire.observation);
         let elapsed = wire.observation.elapsed_ms;
 
         match wire.captured_workflow {
@@ -214,23 +271,42 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
             | AuthenticationWorkflowKind::TotpEnrollment
             | AuthenticationWorkflowKind::Manual => return Ok(Self::Rejected),
         }
-        if wire.no_auth_elapsed_ms > elapsed
-            || wire.origin == LoginSubmissionOrigin::ChangedOrigin
-            || wire.observation.error_marker_present
-        {
+        if wire.no_auth_elapsed_ms > elapsed {
             return Ok(Self::Rejected);
         }
-
-        if wire.submission == LoginSubmissionPresence::Absent
-            || wire.initial_auth_fields == LoginAuthFieldPresence::Absent
-            || wire.checkpoint == LoginManualCheckpoint::Pending
-            || wire.observation.auth_fields_present
-            || !wire
-                .no_auth_elapsed_ms
-                .has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS)
-            || wire.observation.in_iframe
+        match wire.origin {
+            LoginSubmissionOrigin::ChangedOrigin => return Ok(Self::Rejected),
+            LoginSubmissionOrigin::SameOrigin => {}
+        }
+        match page.error {
+            LoginObservedError::Present => return Ok(Self::Rejected),
+            LoginObservedError::Absent => {}
+        }
+        match wire.submission {
+            LoginSubmissionPresence::Absent => return Ok(Self::Waiting(elapsed)),
+            LoginSubmissionPresence::Captured => {}
+        }
+        match wire.initial_auth_fields {
+            LoginAuthFieldPresence::Absent => return Ok(Self::Waiting(elapsed)),
+            LoginAuthFieldPresence::Present => {}
+        }
+        match wire.checkpoint {
+            LoginManualCheckpoint::Pending => return Ok(Self::Waiting(elapsed)),
+            LoginManualCheckpoint::Clear => {}
+        }
+        match page.auth_fields {
+            LoginAuthFieldPresence::Present => return Ok(Self::Waiting(elapsed)),
+            LoginAuthFieldPresence::Absent => {}
+        }
+        if !wire
+            .no_auth_elapsed_ms
+            .has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS)
         {
             return Ok(Self::Waiting(elapsed));
+        }
+        match page.frame {
+            LoginFrameContext::Embedded => return Ok(Self::Waiting(elapsed)),
+            LoginFrameContext::TopLevel => {}
         }
 
         Ok(match wire.transition {
@@ -274,7 +350,19 @@ impl From<LoginSaveProgress> for LoginSaveOutcomeDecision {
                 ..
             }) => LoginSaveEligibility::Eligible,
             LoginSaveProgress::Waiting(elapsed)
-            | LoginSaveProgress::Mutation(StableLoginMutation { elapsed, .. }) => {
+            | LoginSaveProgress::Mutation(
+                StableLoginMutation {
+                    baseline: AuthenticatedControlEvidence::Present,
+                    current:
+                        AuthenticatedControlEvidence::Absent | AuthenticatedControlEvidence::Present,
+                    elapsed,
+                }
+                | StableLoginMutation {
+                    baseline: AuthenticatedControlEvidence::Absent,
+                    current: AuthenticatedControlEvidence::Absent,
+                    elapsed,
+                },
+            ) => {
                 if elapsed.has_reached(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS) {
                     LoginSaveEligibility::Expired
                 } else {
@@ -289,6 +377,7 @@ impl From<LoginSaveProgress> for LoginSaveOutcomeDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::mem;
 
     struct Fixture;
 
@@ -383,6 +472,8 @@ mod tests {
             LoginSaveEligibility::Rejected
         );
         observed.current_controls.clear();
+        observed.checkpoint = LoginManualCheckpoint::Pending;
+        observed.observation.elapsed_ms = 8_000.into();
         assert_eq!(
             observed.classify()?.eligibility,
             LoginSaveEligibility::Rejected
@@ -492,7 +583,13 @@ mod tests {
             observed.classify()?.eligibility,
             LoginSaveEligibility::Eligible
         );
+        observed.origin = LoginSubmissionOrigin::ChangedOrigin;
         observed.current_controls = vec![LoginControlLabel::try_from("Sign out".to_owned())?; 65];
+        assert_eq!(
+            observed.classify(),
+            Err(LoginObservationError::TooManyControls)
+        );
+        observed.baseline_controls = mem::take(&mut observed.current_controls);
         assert_eq!(
             observed.classify(),
             Err(LoginObservationError::TooManyControls)
