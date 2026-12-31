@@ -23,20 +23,41 @@ mod tests {
         assert!(page_has_backup_code_hint("Save your recovery codes"));
         assert!(contains_backup_code_candidate("A1B2-C3D4-E5F6"));
         assert!(contains_backup_code_candidate("1234 5678"));
-        let codes =
-            extract_backup_code_candidates("A1B2-C3D4-E5F6\n1234 5678\n- AB12-CD34".to_owned());
         assert!(
-            serde_json::to_value(&codes).map_err(|error| error.to_string())?
-                == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"])
+            nook_companion_core::BackupCodeCandidates::DECL
+                .contains("BackupCodeCandidates = string[]")
         );
-        assert_eq!(
-            serde_json::to_value(
-                normalize_simple_vault_base_url("https://simple.nokey.sh/root")
-                    .map_err(|error| format!("normalization failed: {error:?}"))?
-            )
-            .map_err(|error| error.to_string())?,
-            "https://simple.nokey.sh/root/"
+        assert!(
+            nook_companion_core::SimpleVaultBaseUrl::DECL.contains("SimpleVaultBaseUrl = string")
         );
+        let page = "A1B2-C3D4-E5F6\n1234 5678\n- AB12-CD34";
+        let root = "https://simple.nokey.sh/root";
+        #[cfg(target_arch = "wasm32")]
+        {
+            let codes = extract_backup_code_candidates(page.to_owned())
+                .map_err(|_| "backup-code export failed")?;
+            let decoded: zeroize::Zeroizing<Vec<String>> =
+                serde_wasm_bindgen::from_value(codes.js_value())
+                    .map_err(|_| "expected an array of backup-code strings")?;
+            assert!(*decoded == ["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"]);
+            let normalized =
+                normalize_simple_vault_base_url(root).map_err(|_| "normalization failed")?;
+            assert_eq!(normalized.js_value(), "https://simple.nokey.sh/root/");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let codes = BackupCodePageText::from(page).extract_backup_code_candidates();
+            assert!(
+                serde_json::to_value(&codes).map_err(|error| error.to_string())?
+                    == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"])
+            );
+            let normalized = nook_companion_core::SimpleVaultBaseUrl::try_from(root)
+                .map_err(|error| error.to_string())?;
+            assert_eq!(
+                serde_json::to_value(&normalized).map_err(|error| error.to_string())?,
+                "https://simple.nokey.sh/root/"
+            );
+        }
         assert_eq!(
             simple_vault_url("https://simple.nokey.sh/root", "/login")
                 .map_err(|error| format!("url failed: {error:?}"))?,

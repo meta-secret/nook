@@ -1,19 +1,22 @@
 //! Thin WASM exports for portable auth-companion heuristics and host policy.
 
-use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations};
+use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations, TypedOutput};
 use nook_companion_core::{
     AuthenticationAdvanceControlObservation, BrowserOAuthLocation, BrowserOAuthLocationEvidence,
 };
 use nook_companion_core::{
+    BackupCodeCandidates, SentinelVaultMatch, SimpleVaultBaseUrl, VaultAppBaseSelection,
+};
+use nook_companion_core::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageSecondFactorRoute,
 };
-use nook_companion_core::{SentinelVaultMatch, VaultAppBaseSelection};
 use nook_core::AuthenticationControlText;
 use nook_core::AuthenticationPageObservation;
 use nook_core::BackupCodePageText;
 use nook_core::VaultHostObservation;
 use nook_core::VaultHostPolicy;
 use nook_core::{OAuthOriginSupport, OAuthOriginUnsupportedReason, PageInputType};
+use tsify::Ts;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -24,10 +27,17 @@ use zeroize::Zeroizing;
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn extract_backup_code_candidates(text: String) -> nook_companion_core::BackupCodeCandidates {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn extract_backup_code_candidates(
+    text: String,
+) -> Result<Ts<BackupCodeCandidates>, crate::NookRejection> {
     let text = Zeroizing::new(text);
-    BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
+    Ok(BackupCodePageText::from(text.as_str())
+        .extract_backup_code_candidates()
+        .encode()?)
 }
 
 #[wasm_bindgen]
@@ -263,8 +273,14 @@ impl NookOAuthOriginSupport {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_simple_vault_base_url(value: &str) -> Result<nook_companion_core::SimpleVaultBaseUrl, crate::NookRejection> {
-    Ok(nook_companion_core::SimpleVaultBaseUrl::try_from(value)?)
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn normalize_simple_vault_base_url(
+    value: &str,
+) -> Result<Ts<SimpleVaultBaseUrl>, crate::NookRejection> {
+    Ok(SimpleVaultBaseUrl::try_from(value)?.encode()?)
 }
 
 #[wasm_bindgen]
@@ -458,10 +474,7 @@ mod tests {
         assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
         assert!(VaultHostObservation::new("sentinel.nokey.sh").is_sentinel_vault_hostname());
         match normalize_simple_vault_base_url("https://simple.nokey.sh") {
-            Ok(normalized) => assert!(
-                serde_json::to_value(&normalized)
-                    .is_ok_and(|value| value == "https://simple.nokey.sh/")
-            ),
+            Ok(normalized) => assert_eq!(normalized.js_value(), "https://simple.nokey.sh/"),
             Err(error) => panic!("normalize failed: {error:?}"),
         }
     }
@@ -519,11 +532,9 @@ mod browser_tests {
         let page = "Save your backup codes\nA1B2-C3D4-E5F6\n1234 5678\nThis sentence should not become a code.";
         assert!(page_has_backup_code_hint(page));
         assert!(!page_has_backup_code_hint("nothing useful"));
-        let codes = extract_backup_code_candidates(page.to_owned());
-        assert!(
-            serde_json::to_value(&codes)
-                .is_ok_and(|value| value == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678"]))
-        );
+        let codes = extract_backup_code_candidates(page.to_owned())?;
+        let decoded: Zeroizing<Vec<String>> = serde_wasm_bindgen::from_value(codes.js_value())?;
+        assert!(*decoded == ["A1B2-C3D4-E5F6", "1234 5678"]);
         assert_eq!(expand_identity_text("  Login  "), "login");
 
         assert_eq!(parse_page_input_type("email"), PageInputType::Email);
@@ -547,7 +558,7 @@ mod browser_tests {
             nook_core::DEFAULT_SIMPLE_VAULT_URL
         );
         let normalized = normalize_simple_vault_base_url(base)?;
-        assert!(serde_json::to_value(&normalized).is_ok_and(|value| value == base));
+        assert_eq!(normalized.js_value(), base);
         let events = simple_vault_url(base, "events.json")?;
         assert_eq!(events, "https://simple.nokey.sh/events.json");
         assert_eq!(

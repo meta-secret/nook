@@ -27,7 +27,7 @@ const MIN_CODE_LEN: usize = 6;
 /// individual codes nor their underlying strings are exposed to Rust callers.
 #[derive(Serialize, Tsify)]
 #[serde(transparent)]
-#[tsify(into_wasm_abi, type = "string[]")]
+#[tsify(type = "string[]")]
 pub struct BackupCodeCandidates(Vec<BackupCodeToken>);
 
 impl std::fmt::Debug for BackupCodeCandidates {

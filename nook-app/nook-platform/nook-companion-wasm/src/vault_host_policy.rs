@@ -1,8 +1,8 @@
 use nook_companion_core::{
     BrowserOAuthLocation, BrowserOAuthLocationEvidence, ExtensionIdentityScope,
     ExtensionPackageDistribution, ExtensionPackageHost, KnownSimpleVault, OAuthOriginSupport,
-    OAuthOriginUnsupportedReason, SentinelVaultMatch, SimpleVaultTarget, VaultAppBaseSelection,
-    VaultHostObservation, VaultHostPolicy,
+    OAuthOriginUnsupportedReason, SentinelVaultMatch, SimpleVaultBaseUrl, SimpleVaultTarget,
+    VaultAppBaseSelection, VaultHostObservation, VaultHostPolicy,
 };
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -113,10 +113,10 @@ pub fn default_simple_vault_target_name() -> String {
 )]
 pub fn resolve_simple_vault_target(
     input: &str,
-) -> Result<nook_companion_core::SimpleVaultBaseUrl, wasm_bindgen::JsError> {
-    Ok(nook_companion_core::SimpleVaultBaseUrl::try_from(
-        input.parse::<SimpleVaultTarget>()?,
-    )?)
+) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
+    SimpleVaultBaseUrl::try_from(input.parse::<SimpleVaultTarget>()?)?
+        .into_ts()
+        .map_err(|_| wasm_bindgen::JsError::new("Vault base URL could not be encoded."))
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -207,8 +207,10 @@ pub fn admit_simple_vault_target_for_production(input: &str) -> Result<(), wasm_
 )]
 pub fn normalize_simple_vault_base_url(
     value: &str,
-) -> Result<nook_companion_core::SimpleVaultBaseUrl, wasm_bindgen::JsError> {
-    Ok(nook_companion_core::SimpleVaultBaseUrl::try_from(value)?)
+) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
+    SimpleVaultBaseUrl::try_from(value)?
+        .into_ts()
+        .map_err(|_| wasm_bindgen::JsError::new("Vault base URL could not be encoded."))
 }
 
 #[wasm_bindgen]
@@ -343,11 +345,21 @@ mod tests {
                 "https://pr-12.nokey-simple.pages.dev/",
             ),
         ] {
-            let base = resolve_simple_vault_target(input).map_err(|_| format!("{input} failed"))?;
-            assert_eq!(
-                serde_json::to_value(&base).map_err(|error| error.to_string())?,
-                expected
-            );
+            #[cfg(target_arch = "wasm32")]
+            let base = resolve_simple_vault_target(input)
+                .map_err(|_| format!("{input} failed"))?
+                .js_value();
+            #[cfg(not(target_arch = "wasm32"))]
+            let base = serde_json::to_value(
+                SimpleVaultBaseUrl::try_from(
+                    input
+                        .parse::<SimpleVaultTarget>()
+                        .map_err(|error| error.to_string())?,
+                )
+                .map_err(|error| error.to_string())?,
+            )
+            .map_err(|error| error.to_string())?;
+            assert_eq!(base, expected);
         }
         assert_eq!(
             matching_sentinel_vault_base_url("https://simple.meta-secret.io/")
