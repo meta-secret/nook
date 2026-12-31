@@ -56,8 +56,8 @@ impl<'a> From<BrowserDeviceAccessSnapshotForSessionWithProtected<'a>> for Sessio
                 // A companion may supply a label even when a local key is selected.
                 let Ok(id) = AppId::parse(supplied) else {
                     return Self {
-                        keyring_state,
                         source: ProfileSource::UnrecognizedCompanion(supplied),
+                        keyring_state,
                     };
                 };
                 match protected {
@@ -70,8 +70,8 @@ impl<'a> From<BrowserDeviceAccessSnapshotForSessionWithProtected<'a>> for Sessio
             }
         };
         Self {
-            keyring_state,
             source,
+            keyring_state,
         }
     }
 }

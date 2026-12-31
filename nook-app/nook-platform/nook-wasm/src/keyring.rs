@@ -519,15 +519,14 @@ impl NookKeyringDirectorySnapshot {
                 .iter()
                 .find(|record| record.members.iter().any(|member| &member.app_id == app_id)),
         };
-        let selection = match membership {
-            Some(record) => KeyringSelection::Selected(record.keyring_id.clone()),
-            None => {
-                let session = match session_app_id {
-                    "" => UnmatchedSession::Browser(directory.selection()),
-                    _ => UnmatchedSession::Live,
-                };
-                <&KeyringSelection>::from(session).clone()
-            }
+        let selection = if let Some(record) = membership {
+            KeyringSelection::Selected(record.keyring_id.clone())
+        } else {
+            let session = match session_app_id {
+                "" => UnmatchedSession::Browser(directory.selection()),
+                _ => UnmatchedSession::Live,
+            };
+            <&KeyringSelection>::from(session).clone()
         };
         Ok(NookKeyringDirectorySnapshot {
             keyrings,
