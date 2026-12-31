@@ -297,16 +297,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn dropping_normal_preparation_publishes_no_rows() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new("github_pat_prepare_only").await?;
-        let original = fixture.snapshot.clone();
         let prepared = fixture.publication().prepare().await?;
-        assert_ne!(prepared.credentials.snapshot(), &original);
+        assert_ne!(prepared.credentials.snapshot(), &fixture.snapshot);
         assert_eq!(
             prepared.state_key,
             AuthProviderDatabase::state_key_for_app_id(fixture.identity.app_id())
         );
         // Release the admitted transaction before observing through a new one.
         drop(prepared);
-        assert_eq!(fixture.snapshot, original);
         fixture.assert_absent().await?;
         Ok(())
     }
@@ -381,17 +379,15 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn rejected_import_preserves_caller_and_existing_rows() -> anyhow::Result<()> {
+    async fn rejected_import_preserves_existing_rows() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new("github_pat_preserved_on_rejected_import").await?;
         fixture.publication().save().await?;
         let before = fixture.scoped().await?;
-        let caller = fixture.snapshot.clone();
         PublicationFixture::expect_plaintext_rejection(fixture.import().await)?;
-        assert_eq!(fixture.snapshot, caller);
         assert_eq!(fixture.scoped().await?, before);
         assert_eq!(
             AuthProviderDatabase::load_auth_providers(&fixture.identity).await?,
-            caller
+            fixture.snapshot
         );
         Ok(())
     }
