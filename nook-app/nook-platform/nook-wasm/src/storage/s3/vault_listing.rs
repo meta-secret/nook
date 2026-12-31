@@ -167,12 +167,12 @@ impl ProviderLocation for S3VaultListing<'_> {
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
         S3EventStore {
             storage: self.storage,
-            placed: write.namespace,
+            placed: write.namespace(),
         }
         .publish_events(S3Publication {
-            publisher: write.publisher,
-            approved: write.approved,
-            events: slice::from_ref(&write.event),
+            publisher: write.publisher(),
+            approved: write.approved(),
+            events: slice::from_ref(write.event()),
             discovery: &mut S3Discovery::default(),
         })
         .await

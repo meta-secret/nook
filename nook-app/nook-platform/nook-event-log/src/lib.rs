@@ -57,7 +57,11 @@ pub use event::{
     SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
-pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes, EventStorageText};
+pub use event_bytes::{
+    Base64EventDocument, CanonicalEventBodyBytes, EventStorageBytes, EventStorageDocument,
+    EventStorageText, GitBlobChecksum, GitObjectId, GitObjectReference, InvalidGitObjectId,
+    MultipartEvent,
+};
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,

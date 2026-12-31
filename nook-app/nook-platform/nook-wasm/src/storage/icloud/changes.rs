@@ -405,7 +405,7 @@ impl ICloudLocation<'_> {
                 &self.share,
                 "changes/zone",
             ))
-            .query(&ICloudEventStore::icloud_auth_query(self.token.expose()))
+            .query(&ICloudEventStore::icloud_auth_query(self.token))
             .json(&index.request());
         // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
         // opaque change token, or a provider-supplied error body.

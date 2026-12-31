@@ -5,11 +5,12 @@ use super::{
     CheckedEventWrite, DriveCandidateSelection, DriveChecksum, DriveDiscovery, DriveEventFile,
     DriveEventStore, DriveFileId, EventId, ListedEvent, NookError,
 };
+use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::storage::remote_event::{ConfirmedHistory, PublicationObservation, RemoteEventRead};
 use nook_core::{DriveRequest, ProtocolViolation};
-use nook_core::{EventCopyComparison, EventStorageText, Sha256Hex};
-use reqwest::{Body, Client};
+use nook_core::{EventCopyComparison, EventStorageText, MultipartEvent, Sha256Hex};
+use reqwest::Body;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::mem;
@@ -120,35 +121,30 @@ impl DriveEventUpload<'_> {
             app_properties: DriveEventProperties { event_id },
         };
         let boundary = Self::BOUNDARY;
-        let mut body = String::new();
-        body.push_str("--");
-        body.push_str(boundary);
-        body.push_str("\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n");
-        body.push_str(
-            &serde_json::to_string(&metadata)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        );
-        body.push_str("\r\n--");
-        body.push_str(boundary);
-        body.push_str("\r\nContent-Type: application/x-yaml\r\n\r\n");
-        content.write_document(&mut body);
-        body.push_str("\r\n--");
-        body.push_str(boundary);
-        body.push_str("--");
-        Ok(Body::from(body))
+        let metadata = serde_json::to_string(&metadata)
+            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let part = MultipartEvent {
+            boundary,
+            document: content,
+        };
+        Ok(Body::from(format!(
+            "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}{part}"
+        )))
     }
 
     async fn create(mut self) -> Result<VerifiedDriveWrite, NookError> {
-        let client = Client::new();
+        let drive = DriveStorageClient::new(self.write.store.token);
+        let request = drive
+            .client
+            .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+            .query(&[(
+                "fields",
+                "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
+            )]);
         let created: CreatedDriveEvent = DriveRequest::EventCreate
             .json(
-                client
-                    .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
-                    .query(&[(
-                        "fields",
-                        "id,name,parents,trashed,appProperties,createdTime,sha256Checksum",
-                    )])
-                    .bearer_auth(self.write.store.token.expose())
+                drive
+                    .authorize(request)
                     .header(
                         "Content-Type",
                         format!("multipart/related; boundary={}", Self::BOUNDARY),
@@ -161,7 +157,7 @@ impl DriveEventUpload<'_> {
             .write
             .store
             .download_drive_event_file(DriveDownload {
-                client: &client,
+                client: &drive.client,
                 file_id: &confirmed.file_id,
             })
             .await?;

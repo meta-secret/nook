@@ -6,7 +6,7 @@ use super::{
     ObservedListing, Revision,
 };
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::GitHubRequest as Operation;
+use nook_core::{GitHubObject, GitHubRequest as Operation};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -110,16 +110,16 @@ impl GitHubRepository<'_> {
         prior: &ObservedListing,
         head: &GitSha,
     ) -> Result<ComparisonResult, NookError> {
-        let url = format!(
-            "https://api.github.com/repos/{}/compare/{}...{}",
-            self.path(),
-            prior.commit,
-            head
-        );
+        let url = GitHubObject::Comparison {
+            base: &prior.commit,
+            head,
+        }
+        .endpoint(&prior.scope.repository)
+        .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -265,7 +265,7 @@ mod tests {
             },
         };
         let compare = Comparison::addition(&prior, &tip.sha, &placed.event_path(&peer));
-        let uri = format!("/compare/{}...{}", prior.commit, tip.sha);
+        let uri = format!("/compare/{}...{}", "a".repeat(40), "c".repeat(40));
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "GET",

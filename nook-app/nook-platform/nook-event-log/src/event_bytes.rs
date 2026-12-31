@@ -3,9 +3,9 @@
 use crate::{EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_auth2::Sha256Hex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{fmt, str};
+use std::{fmt, str, string::FromUtf8Error};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -90,19 +90,154 @@ impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
     }
 }
 
-impl EventStorageText<'_> {
-    /// Write the document directly into the text part of a storage request.
-    pub fn write_document(self, part: &mut String) {
-        let Self(document) = self;
-        part.push_str(document);
+/// An exact stored document in a text-only persistence record. Deserializing
+/// this field supplies bytes to the normal admission checks on recovery.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EventStorageDocument(String);
+
+impl fmt::Debug for EventStorageDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("EventStorageDocument([REDACTED])")
     }
 }
 
-impl EventStorageBytes {
-    /// Encode the unchanged document directly into a Base64 wire field.
-    pub fn write_base64(&self, field: &mut String) {
-        let Self(bytes) = self;
-        STANDARD.encode_string(bytes, field);
+impl TryFrom<&EventStorageBytes> for EventStorageDocument {
+    type Error = str::Utf8Error;
+
+    fn try_from(bytes: &EventStorageBytes) -> Result<Self, Self::Error> {
+        let EventStorageText(document) = EventStorageText::try_from(bytes)?;
+        Ok(Self(document.to_owned()))
+    }
+}
+
+impl TryFrom<EventStorageBytes> for EventStorageDocument {
+    type Error = FromUtf8Error;
+
+    fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
+        String::from_utf8(bytes).map(Self)
+    }
+}
+
+impl From<&EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): &EventStorageDocument) -> Self {
+        Self(document.as_bytes().to_vec())
+    }
+}
+
+impl From<EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): EventStorageDocument) -> Self {
+        Self(document.into_bytes())
+    }
+}
+
+/// A complete final MIME part of a multipart event upload. Framing is
+/// mandatory, including the content type and the closing delimiter.
+pub struct MultipartEvent<'a> {
+    pub boundary: &'static str,
+    pub document: EventStorageText<'a>,
+}
+
+impl fmt::Display for MultipartEvent<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            boundary,
+            document: EventStorageText(document),
+        } = self;
+        write!(
+            formatter,
+            "\r\n--{boundary}\r\nContent-Type: application/x-yaml\r\n\r\n{document}\r\n--{boundary}--"
+        )
+    }
+}
+
+/// Base64 transport field for a complete stored envelope.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct Base64EventDocument(String);
+
+impl From<&EventStorageBytes> for Base64EventDocument {
+    fn from(EventStorageBytes(bytes): &EventStorageBytes) -> Self {
+        Self(STANDARD.encode(bytes))
+    }
+}
+
+/// A canonical Git object identifier. A parsed name alone makes no claim
+/// about its contents or the validity of a signed event.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct GitObjectId(String);
+
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid Git object ID")]
+pub struct InvalidGitObjectId;
+
+impl TryFrom<String> for GitObjectId {
+    type Error = InvalidGitObjectId;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.len() {
+            40 if value
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                Ok(Self(value))
+            }
+            _ => Err(InvalidGitObjectId),
+        }
+    }
+}
+
+impl From<&GitObjectId> for Sha256Hex {
+    fn from(GitObjectId(value): &GitObjectId) -> Self {
+        Self::from_bytes(value.as_bytes())
+    }
+}
+
+/// Write only validated object references into an existing Git request.
+pub enum GitObjectReference<'a> {
+    Object(&'a GitObjectId),
+    Range {
+        base: &'a GitObjectId,
+        head: &'a GitObjectId,
+    },
+}
+
+impl GitObjectReference<'_> {
+    pub fn append_to(self, path: &mut url::PathSegmentsMut<'_>) {
+        match self {
+            Self::Object(GitObjectId(id)) => {
+                path.push(id);
+            }
+            Self::Range {
+                base: GitObjectId(base),
+                head: GitObjectId(head),
+            } => {
+                path.push(&format!("{base}...{head}"));
+            }
+        }
+    }
+}
+
+/// The Git blob checksum is for wire compatibility only. It cannot establish
+/// event identity, signature validity, authorization or graph admission.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct GitBlobChecksum(GitObjectId);
+
+impl From<GitBlobChecksum> for GitObjectId {
+    fn from(GitBlobChecksum(id): GitBlobChecksum) -> Self {
+        id
+    }
+}
+
+impl From<&EventStorageBytes> for GitBlobChecksum {
+    fn from(EventStorageBytes(bytes): &EventStorageBytes) -> Self {
+        use sha1::{Digest, Sha1};
+        let mut hash = Sha1::new();
+        hash.update(format!("blob {}\0", bytes.len()));
+        hash.update(bytes);
+        Self(GitObjectId(hex::encode(hash.finalize())))
     }
 }
 

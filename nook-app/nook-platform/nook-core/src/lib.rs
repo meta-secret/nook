@@ -80,7 +80,7 @@ pub(crate) use secrets::{
 pub use sync::cloud_checkpoint::{
     CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
 };
-pub use sync::github_blob::{GitBlobChecksum, GitObjectId, InvalidGitObjectId};
+pub use sync::github_blob::GitHubObject;
 pub(crate) use sync::{
     authorized_accounts, drive_vault_folder, key_in_use_addition, passkey_keyring_addition,
     provider_keyring_choice, provider_keyring_details, provider_keyring_join, provider_keyring_log,
@@ -201,9 +201,10 @@ pub use keyring_health::{
 };
 pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
 pub use nook_auth2::{
-    ContextBoundSentinelUnlock, LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore,
-    LocalKeyStoreEntry, LocalKeyStoreEntryRejection, LocalKeyStoreRejection, ProviderSecretText,
-    RemovedLocalKey, S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy, SentinelUnlockQuorum,
+    CloudKitWebAuthToken, ContextBoundSentinelUnlock, CredentialGeneration,
+    LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntry,
+    LocalKeyStoreEntryRejection, LocalKeyStoreRejection, ProviderSecretText, RemovedLocalKey,
+    S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy, SentinelUnlockQuorum,
     SentinelUnlockReadiness, SentinelUnlockRejection, SentinelUnlockRequest,
     SentinelUnlockResponse, SentinelUnlockSession, SentinelUnlockStatus, SentinelUnlockVersion,
     WrappedAppKeyReplacement,
@@ -374,20 +375,22 @@ pub use nook_event_log::{
 };
 
 pub use nook_event_log::{
-    AppendEventInput, CanonicalEventBodyBytes, CheckedRemoteEvent, ConcurrentEpochRotations,
-    Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint, EpochMetadataState, EpochRecord,
-    EpochRotationReason, EpochTransition, EpochVaultName, EventCount, EventGraph, EventGraphInsert,
-    EventGraphInsertion, EventGraphRejection, EventGraphVaultArchitecture, EventId,
-    EventInsertStatus, EventLookup, EventPendingReason, EventStorageBytes, EventStorageText,
-    GenesisImportPayload, GenesisImportRequest, KeyEpoch, LocalEventAppend,
-    LocalEventAppendOutcome, LocalEventBytes, LocalEventStore, LocalEventStoreRejection,
-    LocalEventWrite, LocalOutboxRemoval, LocalOutboxRemovalResult, LocalOutboxRemoved,
-    LocalOutboxWrite, LocalRemoteUnion, LocalRemoteUnionOutcome, NativeHistory, NativePublication,
-    ObservedHeads, ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin,
-    ProjectedVaultName, ProjectionEpoch, RemoteEventBatch, RemoteEventLogClassification,
-    RemoteEventWrites, RemoteStoreIdentity, SecretFingerprint, SecretReplacementConflict,
-    SecurityConflict, SentinelShareIssuedPayload, SigningIdentity, VaultEvent, VaultEventBody,
-    VaultEventSchemaVersion, VaultOperation, VaultProjection,
+    AppendEventInput, Base64EventDocument, CanonicalEventBodyBytes, CheckedRemoteEvent,
+    ConcurrentEpochRotations, Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint,
+    EpochMetadataState, EpochRecord, EpochRotationReason, EpochTransition, EpochVaultName,
+    EventCount, EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
+    EventGraphVaultArchitecture, EventId, EventInsertStatus, EventLookup, EventPendingReason,
+    EventStorageBytes, EventStorageDocument, EventStorageText, GenesisImportPayload,
+    GenesisImportRequest, GitBlobChecksum, GitObjectId, InvalidGitObjectId, KeyEpoch,
+    LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes, LocalEventStore,
+    LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval, LocalOutboxRemovalResult,
+    LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion, LocalRemoteUnionOutcome,
+    MultipartEvent, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
+    ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
+    RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
+    SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
+    VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,

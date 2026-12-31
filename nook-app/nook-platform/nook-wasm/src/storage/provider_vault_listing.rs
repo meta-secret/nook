@@ -384,10 +384,28 @@ pub(crate) struct KeyringEventPut<'a> {
 
 /// One checked event and the namespace it goes into.
 pub(crate) struct CheckedKeyringWrite<'a> {
-    pub(crate) publisher: &'a AppId,
-    pub(crate) approved: &'a BTreeSet<EventId>,
-    pub(crate) namespace: &'a PlacedNamespace,
-    pub(crate) event: CheckedEventWrite<'a>,
+    publisher: &'a AppId,
+    approved: &'a BTreeSet<EventId>,
+    namespace: &'a PlacedNamespace,
+    event: CheckedEventWrite<'a>,
+}
+
+impl CheckedKeyringWrite<'_> {
+    pub(super) fn publisher(&self) -> &AppId {
+        self.publisher
+    }
+
+    pub(super) fn approved(&self) -> &BTreeSet<EventId> {
+        self.approved
+    }
+
+    pub(super) fn namespace(&self) -> &PlacedNamespace {
+        self.namespace
+    }
+
+    pub(super) fn event(&self) -> &CheckedEventWrite<'_> {
+        &self.event
+    }
 }
 
 pub(crate) struct DriveVaultWrite<'a> {
@@ -911,6 +929,16 @@ mod tests {
         };
         assert_ne!(write.publisher, founder.app_id());
         let location = RefusingLocation { expected: write };
+        let other = KeyringId::generate()?;
+        assert!(matches!(
+            location
+                .put_keyring_event(KeyringEventPut {
+                    keyring_id: &other,
+                    ..write
+                })
+                .await,
+            Err(NookError::CloudInventoryConflict)
+        ));
         assert!(matches!(
             location.put_keyring_event(write).await,
             Err(NookError::Database(message)) if message == "head refused"
