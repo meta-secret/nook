@@ -238,12 +238,7 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             let yaml = read(YAML)?;
             let names = serialized_fields(&yaml, "StoredVaultYamlV2")?;
             let mut sections = BTreeMap::new();
-            for arm in writer(
-                &yaml,
-                "StoredVaultYamlV2",
-                "from_records",
-                "VaultMetaRecord",
-            )? {
+            for arm in writer(&yaml, "StoredVaultYamlV2", "try_from", "VaultMetaRecord")? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {
                     return Err(CodecError::YamlSectionInsertion);
                 };
