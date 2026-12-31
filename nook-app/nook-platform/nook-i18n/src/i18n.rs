@@ -15,17 +15,19 @@ pub enum SupportedAppLocale {
     #[serde(rename = "ru")]
     Russian,
 }
-impl SupportedAppLocale {
-    const fn option(self) -> LocaleOption {
-        match self {
-            Self::English => LocaleOption::ENGLISH,
-            Self::Russian => LocaleOption::RUSSIAN,
+impl From<SupportedAppLocale> for LocaleOption {
+    fn from(locale: SupportedAppLocale) -> Self {
+        match locale {
+            SupportedAppLocale::English => Self::ENGLISH,
+            SupportedAppLocale::Russian => Self::RUSSIAN,
         }
     }
+}
 
+impl SupportedAppLocale {
     #[must_use]
-    pub const fn code(self) -> &'static str {
-        self.option().code
+    pub fn code(self) -> &'static str {
+        LocaleOption::from(self).code
     }
     pub fn resolve<'a>(tags: impl IntoIterator<Item = &'a str>) -> Self {
         Self::preferred(None, tags)
@@ -128,15 +130,15 @@ struct LookupKeyRequest<'a> {
     key: &'a str,
 }
 
-impl TranslationCatalog {
-    /// Parses a typed translation catalog from its JSON representation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the supplied JSON is not a translation catalog.
-    pub fn parse(catalog_json: &str) -> serde_json::Result<Self> {
-        serde_json::from_str(catalog_json).map(|document| Self { document })
+impl TryFrom<&str> for TranslationCatalog {
+    type Error = serde_json::Error;
+
+    fn try_from(catalog_json: &str) -> Result<Self, Self::Error> {
+        serde_json::from_str(catalog_json)
     }
+}
+
+impl TranslationCatalog {
     #[must_use]
     pub fn lookup(&self, key: impl TranslationKey) -> TranslationLookup {
         self.lookup_dynamic(key.as_str())
@@ -318,7 +320,7 @@ mod tests {
         variants.sort_unstable();
         for locale in ["en", "ru"] {
             let bundle = AppLocale::get_translation_catalog(locale);
-            let catalog = TranslationCatalog::parse(bundle)?;
+            let catalog = TranslationCatalog::try_from(bundle)?;
             let mut leaves = Vec::new();
             collect_paths(&catalog.document, "", &mut leaves);
             leaves.sort_unstable();
@@ -626,7 +628,7 @@ mod tests {
 
     #[test]
     fn only_text_leaves_are_messages_in_a_heterogeneous_catalog() -> serde_json::Result<()> {
-        let catalog = TranslationCatalog::parse(
+        let catalog = TranslationCatalog::try_from(
             r#"{"custom":{"text":"kept","array":[1,true,null]},"number":2,"flag":true,"empty":null,"replace":["replacement"]}"#,
         )?;
         assert_eq!(

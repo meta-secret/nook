@@ -6,7 +6,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
@@ -111,7 +110,7 @@ impl RustBoundaryState<'_> {
                             {
                                 violations.push(Violation {
                                     path: path.to_path_buf(),
-                                    line: RustBoundaryState::span_line(field.ty.span()),
+                                    line: field.ty.span().start().line,
                                 });
                             }
                         }
@@ -167,7 +166,7 @@ impl RustBoundaryState<'_> {
                         if exported_by_tsify && RustBoundaryState::type_contains_option(&field.ty) {
                             violations.push(Violation {
                                 path: path.to_path_buf(),
-                                line: RustBoundaryState::span_line(field.ty.span()),
+                                line: field.ty.span().start().line,
                             });
                         }
                     }
@@ -225,7 +224,7 @@ impl RustBoundaryState<'_> {
             {
                 violations.push(Violation {
                     path: path.to_path_buf(),
-                    line: RustBoundaryState::span_line(argument.ty.span()),
+                    line: argument.ty.span().start().line,
                 });
             }
         }
@@ -234,7 +233,7 @@ impl RustBoundaryState<'_> {
         {
             violations.push(Violation {
                 path: path.to_path_buf(),
-                line: RustBoundaryState::span_line(output.span()),
+                line: output.span().start().line,
             });
         }
     }
@@ -305,36 +304,39 @@ impl RustBoundaryState<'_> {
         violations: &mut Vec<Violation>,
     ) {
         for attribute in attributes {
-            if let TsifyOverride::Explicit(value) =
-                RustBoundaryState::tsify_type_override(attribute)
+            if let TsifyOverride::Explicit(value) = TsifyOverride::from(attribute)
                 && RustBoundaryState::contains_absence_sentinel(&value)
             {
                 violations.push(Violation {
                     path: path.to_path_buf(),
-                    line: RustBoundaryState::span_line(attribute.span()),
+                    line: attribute.span().start().line,
                 });
             }
         }
     }
 }
 
-impl RustBoundaryState<'_> {
-    fn tsify_type_override(attribute: &Attribute) -> TsifyOverride {
-        if !attribute.path().is_ident("tsify") {
-            return TsifyOverride::NotDeclared;
-        }
-        let mut type_override = TsifyOverride::NotDeclared;
+impl From<&Attribute> for TsifyOverride {
+    fn from(attribute: &Attribute) -> Self {
+        let mut type_override = match attribute.path().get_ident() {
+            Some(name) if name == "tsify" => Self::NotDeclared,
+            _ => return Self::NotDeclared,
+        };
         let parsed = attribute.parse_nested_meta(|meta| {
-            if meta.path.is_ident("type") {
-                type_override = TsifyOverride::Explicit(meta.value()?.parse::<LitStr>()?.value());
-            } else if meta.input.peek(Token![=]) {
-                let _ = meta.value()?.parse::<Expr>()?;
+            match &meta.path {
+                path if path.is_ident("type") => {
+                    type_override = Self::Explicit(meta.value()?.parse::<LitStr>()?.value());
+                }
+                _ if meta.input.peek(Token![=]) => {
+                    let _ = meta.value()?.parse::<Expr>()?;
+                }
+                _ => {}
             }
             Ok(())
         });
         match parsed {
             Ok(()) => type_override,
-            Err(_) => TsifyOverride::InvalidAttribute,
+            Err(_) => Self::InvalidAttribute,
         }
     }
 }
@@ -344,12 +346,6 @@ impl RustBoundaryState<'_> {
         value
             .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
             .any(|token| matches!(token, "undefined" | "null" | "void"))
-    }
-}
-
-impl RustBoundaryState<'_> {
-    fn span_line(span: Span) -> usize {
-        span.start().line
     }
 }
 

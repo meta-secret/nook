@@ -140,10 +140,7 @@ impl CompiledTypes {
             });
         }
         types.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(Registry {
-            manifest_version: 1,
-            types,
-        })
+        Ok(Registry::from(types))
     }
 
     fn check_membership(&self, linked: Vec<VersionedObject>) -> Result<(), RegistryError> {

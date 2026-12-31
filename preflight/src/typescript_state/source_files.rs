@@ -88,6 +88,7 @@ impl AuthoredSourceFiles<'_> {
 #[cfg(test)]
 pub mod tests {
     use super::AuthoredSourceFiles;
+    use crate::wasm_web_sources::NEXT_WASM_PACKAGE;
     use std::fs;
     use std::path::Path;
 
@@ -126,9 +127,7 @@ pub mod tests {
 
         let files = AuthoredSourceFiles {
             directory: fixture.path(),
-            next_wasm_package: &fixture
-                .path()
-                .join(crate::wasm_web_sources::NEXT_WASM_PACKAGE),
+            next_wasm_package: &fixture.path().join(NEXT_WASM_PACKAGE),
         }
         .collect()?;
 

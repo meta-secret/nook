@@ -15,8 +15,10 @@ pub(super) struct Snapshot {
     pub(super) objects: Vec<Object>,
 }
 
-impl Snapshot {
-    pub(super) fn from_objects(objects: Vec<Object>) -> Result<Self, Error> {
+impl TryFrom<Vec<Object>> for Snapshot {
+    type Error = Error;
+
+    fn try_from(objects: Vec<Object>) -> Result<Self, Self::Error> {
         let snapshot = Self {
             schema_version: 1,
             objects,
@@ -24,14 +26,19 @@ impl Snapshot {
         snapshot.validate()?;
         Ok(snapshot)
     }
+}
 
-    pub(super) fn index(&self) -> BTreeMap<&str, &[Revision]> {
-        self.objects
+impl<'a> From<&'a Snapshot> for BTreeMap<&'a str, &'a [Revision]> {
+    fn from(snapshot: &'a Snapshot) -> Self {
+        snapshot
+            .objects
             .iter()
-            .map(|o| (o.id.as_str(), o.history.as_slice()))
+            .map(|object| (object.id.as_str(), object.history.as_slice()))
             .collect()
     }
+}
 
+impl Snapshot {
     fn validate(&self) -> Result<(), Error> {
         if self.schema_version != 1 || self.objects.is_empty() {
             return Err(invalid(
@@ -54,7 +61,7 @@ impl Snapshot {
                 revision.validate(&obj.id)?;
             }
         }
-        let all = self.index();
+        let all = BTreeMap::from(self);
         for obj in &self.objects {
             let Some((first, remaining)) = obj.history.split_first() else {
                 return Err(invalid(&obj.id, "empty history"));
@@ -133,9 +140,13 @@ impl Snapshot {
         history.validate()?;
         Ok(history)
     }
+}
 
-    pub(super) fn canonical_bytes(&self) -> Result<Vec<u8>, Error> {
-        let mut result = serde_json::to_vec_pretty(self)?;
+impl TryFrom<&Snapshot> for Vec<u8> {
+    type Error = Error;
+
+    fn try_from(snapshot: &Snapshot) -> Result<Self, Self::Error> {
+        let mut result = serde_json::to_vec_pretty(snapshot)?;
         result.push(b'\n');
         Ok(result)
     }

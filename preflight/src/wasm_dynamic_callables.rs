@@ -206,9 +206,7 @@ impl ScopedCallableInventory {
     ) -> Self {
         let mut cursor = pattern.walk();
         for child in pattern.named_children(&mut cursor) {
-            let PatternBinding::Pair { authored, binding } =
-                DynamicWasmCallables::pattern_pair(child)
-            else {
+            let PatternBinding::Pair { authored, binding } = PatternBinding::from(child) else {
                 continue;
             };
             let Ok(authored_name) = (JavaScriptLiteral {
@@ -258,28 +256,28 @@ impl ScopedCallableInventory {
     }
 }
 
-impl DynamicWasmCallables<'_> {
-    fn pattern_pair(child: tree_sitter::Node<'_>) -> PatternBinding<'_> {
+impl<'tree> From<tree_sitter::Node<'tree>> for PatternBinding<'tree> {
+    fn from(child: tree_sitter::Node<'tree>) -> Self {
         match child.kind() {
             "pair_pattern" => match (
                 child.child_by_field_name("key"),
                 child.child_by_field_name("value"),
             ) {
-                (Some(authored), Some(binding)) => PatternBinding::Pair { authored, binding },
-                _ => PatternBinding::Unsupported,
+                (Some(authored), Some(binding)) => Self::Pair { authored, binding },
+                _ => Self::Unsupported,
             },
-            "shorthand_property_identifier_pattern" => PatternBinding::Pair {
+            "shorthand_property_identifier_pattern" => Self::Pair {
                 authored: child,
                 binding: child,
             },
             "object_assignment_pattern" => match child.child_by_field_name("left") {
-                Some(binding) => PatternBinding::Pair {
+                Some(binding) => Self::Pair {
                     authored: binding,
                     binding,
                 },
-                None => PatternBinding::Unsupported,
+                None => Self::Unsupported,
             },
-            _ => PatternBinding::Unsupported,
+            _ => Self::Unsupported,
         }
     }
 }

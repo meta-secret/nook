@@ -10,6 +10,15 @@ pub struct Registry {
     pub types: Vec<TypeRecord>,
 }
 
+impl From<Vec<TypeRecord>> for Registry {
+    fn from(types: Vec<TypeRecord>) -> Self {
+        Self {
+            manifest_version: 1,
+            types,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TypeKind {
@@ -124,9 +133,8 @@ impl TypeRecord {
     }
 }
 
-impl HistoricalPayload {
-    #[must_use]
-    pub fn archive_version(&self) -> Version {
-        TypeRecord::archive_version(self.version)
+impl From<&HistoricalPayload> for Version {
+    fn from(payload: &HistoricalPayload) -> Self {
+        TypeRecord::archive_version(payload.version)
     }
 }
