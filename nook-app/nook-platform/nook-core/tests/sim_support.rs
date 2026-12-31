@@ -22,43 +22,32 @@
 #[path = "event_log_harness.rs"]
 pub mod harness;
 
-use nook_core::{LocalEventStore, VaultError, VaultMetaState};
+use std::collections::BTreeSet;
 
 use harness::{EventLogDevice, ProviderBuckets, push_device_outbox, union_device_from_providers};
-use nook_core::{AppKey, JoinRequest, VaultMetaGraphProjection, VaultResult};
-use std::marker::PhantomData;
+use nook_core::{
+    AppId, AppKey, JoinRequest, LocalEventStore, VaultError, VaultMetaGraphProjection,
+    VaultMetaState, VaultOperation, VaultResult,
+};
 
-const SIM_TS: &str = "2026-06-28T00:00:00Z";
-
-/// A read-only snapshot of a device's materialized meta-domain state, derived
-/// purely from its local event graph (no projection YAML, no crypto required).
-#[derive(Debug, Default, Clone)]
+/// The join state observed by replaying a device's local event graph.
 pub struct RosterView {
-    /// Device ids with an outstanding, unresolved join request.
-    pub pending_joins: Vec<String>,
+    pub pending_joins: BTreeSet<AppId>,
+    pub enrolled_devices: BTreeSet<AppId>,
 }
 
-impl RosterView {
-    pub fn has_pending_join(&self, device_id: &str) -> bool {
-        self.pending_joins.iter().any(|id| id == device_id)
+impl TryFrom<&EventLogDevice> for RosterView {
+    type Error = VaultError;
+
+    fn try_from(device: &EventLogDevice) -> VaultResult<Self> {
+        let graph = device.session.store.load_graph(&device.session.store_id)?;
+        let mut state = VaultMetaState::default();
+        VaultMetaGraphProjection::from(&graph).materialize(&mut state)?;
+        Ok(Self {
+            pending_joins: state.joins.into_keys().collect(),
+            enrolled_devices: state.enrolled_devices.into_keys().collect(),
+        })
     }
-}
-
-/// Materialize the meta-domain (join) state a device would observe from replaying
-/// its own local event log in topological order.
-pub fn roster_view(device: &EventLogDevice) -> VaultResult<RosterView> {
-    let graph = device.session.store.load_graph(device.store_id())?;
-    let mut state = VaultMetaState::default();
-    VaultMetaGraphProjection::from(&graph)
-        .materialize(&mut state)
-        .map_err(VaultError::from)?;
-    let mut pending_joins: Vec<String> = state
-        .joins
-        .keys()
-        .map(|device_id| device_id.as_str().to_owned())
-        .collect();
-    pending_joins.sort();
-    Ok(RosterView { pending_joins })
 }
 
 /// A fixed set of devices sharing one vault `store_id` plus the shared provider
@@ -77,25 +66,21 @@ impl From<SimRejection> for VaultError {
         rejection.cause
     }
 }
-pub struct JoinTransition<S> {
-    pub world: SimWorld,
-    pub approval: JoinApproval<S>,
-}
-pub struct JoinRejection<S> {
-    pub world: SimWorld,
-    pub approval: JoinApproval<S>,
+
+pub struct JoinRejection {
+    pub pending: PendingJoin,
     pub cause: VaultError,
 }
-impl<S> From<JoinRejection<S>> for SimRejection {
-    fn from(rejection: JoinRejection<S>) -> Self {
+impl From<JoinRejection> for SimRejection {
+    fn from(rejection: JoinRejection) -> Self {
         Self {
-            world: rejection.world,
+            world: rejection.pending.world,
             cause: rejection.cause,
         }
     }
 }
-impl<S> From<JoinRejection<S>> for VaultError {
-    fn from(rejection: JoinRejection<S>) -> Self {
+impl From<JoinRejection> for VaultError {
+    fn from(rejection: JoinRejection) -> Self {
         rejection.cause
     }
 }
@@ -184,166 +169,79 @@ impl SimWorld {
         Ok(self)
     }
 
-    pub fn roster_view(&self, index: usize) -> VaultResult<RosterView> {
-        roster_view(
-            self.devices
-                .get(index)
-                .unwrap_or_else(|| panic!("simulation device index must exist")),
-        )
-    }
-}
-
-/// Typestate marker: the join request has been recorded but not yet resolved.
-pub struct Pending;
-/// Typestate marker: the join request was approved (roster + auth granted).
-pub struct Approved;
-/// Typestate marker: the join request was denied.
-pub struct Denied;
-
-/// A join request modeled as a compile-time state machine over the existing pure
-/// `nook_core` join/approve logic. Approving or denying consumes the value, so a
-/// double-approve or approve-then-deny is a compile error rather than a runtime
-/// check — the invalid transitions are simply not expressible.
-pub struct JoinApproval<S> {
-    join: JoinRequest,
-    _state: PhantomData<S>,
-}
-
-impl JoinApproval<Pending> {
-    /// Record a fresh join request from `joiner` and append the signed
-    /// `JoinRequested` event on the requesting side of the world.
-    pub fn request(
-        world: SimWorld,
+    /// Record the signed request before allowing either decision.
+    pub fn request_join(
+        mut self,
         requester_index: usize,
         joiner: &AppKey,
-    ) -> Result<JoinTransition<Pending>, SimRejection> {
-        use nook_core::{MemberLabel, VaultOperation};
-
-        let join = JoinRequest {
-            device_id: joiner.app_id().clone(),
-            public_key: joiner.public_key(),
-            signing_public_key: (&world
-                .devices
-                .get(requester_index)
-                .unwrap_or_else(|| panic!("requester index must exist"))
-                .session
-                .signing)
-                .into(),
-            requested_at: SIM_TS.to_owned(),
-        };
-        let world = world.append(
-            requester_index,
-            vec![VaultOperation::JoinRequested {
-                device_id: joiner.app_id().clone(),
-                encryption_public_key: joiner.public_key(),
-                signing_public_key: join.signing_public_key.clone(),
-                label: MemberLabel::from(String::new()),
-            }],
-        )?;
-        Ok(JoinTransition {
-            world,
-            approval: Self {
-                join,
-                _state: PhantomData,
-            },
-        })
-    }
-
-    /// Approve the join by appending a signed `JoinApproved` event on `approver`.
-    pub fn approve(
-        self,
-        world: SimWorld,
-        approver_index: usize,
-    ) -> Result<JoinTransition<Approved>, JoinRejection<Pending>> {
-        use nook_core::{MemberLabel, VaultOperation};
-
-        // Approval grants both vault keys to the device that requested the join.
-        let prepared: VaultResult<_> = (|| {
-            let approver = world
-                .devices
-                .get(approver_index)
-                .unwrap_or_else(|| panic!("approver index must exist"));
-            Ok((
-                approver.secrets_key.seal_for(&self.join.public_key)?,
-                approver.members_key.seal_for(&self.join.public_key)?,
-            ))
-        })();
-        let (secrets_key_ciphertext, members_key_ciphertext) = match prepared {
-            Ok(prepared) => prepared,
-            Err(cause) => {
-                return Err(JoinRejection {
-                    world,
-                    approval: self,
-                    cause,
-                });
+    ) -> Result<PendingJoin, SimRejection> {
+        let device = self.devices.remove(requester_index);
+        match harness::request_join(device, joiner, "") {
+            Ok(recorded) => {
+                self.devices.insert(requester_index, recorded.device);
+                Ok(PendingJoin {
+                    world: self,
+                    request: recorded.join,
+                })
             }
-        };
-
-        let world = match world.append(
-            approver_index,
-            vec![VaultOperation::JoinApproved {
-                device_id: self.join.device_id.clone(),
-                encryption_public_key: self.join.public_key.clone(),
-                signing_public_key: self.join.signing_public_key.clone(),
-                label: MemberLabel::from(String::new()),
-                secrets_key_ciphertext,
-                members_key_ciphertext,
-            }],
-        ) {
-            Ok(world) => world,
             Err(rejected) => {
-                return Err(JoinRejection {
-                    world: rejected.world,
-                    approval: self,
+                self.devices.insert(requester_index, rejected.device);
+                Err(SimRejection {
+                    world: self,
                     cause: rejected.cause,
-                });
+                })
             }
-        };
-        Ok(JoinTransition {
-            world,
-            approval: JoinApproval {
-                join: self.join,
-                _state: PhantomData,
-            },
-        })
-    }
-
-    /// Deny the join by appending a signed `JoinDenied` event on `approver`.
-    pub fn deny(
-        self,
-        world: SimWorld,
-        approver_index: usize,
-    ) -> Result<JoinTransition<Denied>, JoinRejection<Pending>> {
-        use nook_core::VaultOperation;
-
-        let world = match world.append(
-            approver_index,
-            vec![VaultOperation::JoinDenied {
-                device_id: self.join.device_id.clone(),
-            }],
-        ) {
-            Ok(world) => world,
-            Err(rejected) => {
-                return Err(JoinRejection {
-                    world: rejected.world,
-                    approval: self,
-                    cause: rejected.cause,
-                });
-            }
-        };
-        Ok(JoinTransition {
-            world,
-            approval: JoinApproval {
-                join: self.join,
-                _state: PhantomData,
-            },
-        })
+        }
     }
 }
 
-impl<S> JoinApproval<S> {
-    pub fn device_id(&self) -> &str {
-        self.join.device_id.as_str()
+/// A recorded request can be decided only once and only in its original world.
+pub struct PendingJoin {
+    world: SimWorld,
+    request: JoinRequest,
+}
+
+pub struct ApprovedJoin {
+    pub world: SimWorld,
+    pub app_id: AppId,
+}
+
+impl PendingJoin {
+    /// Grant both sealed vault keys and consume the request on success.
+    pub fn approve(mut self, approver_index: usize) -> Result<ApprovedJoin, JoinRejection> {
+        let device = self.world.devices.remove(approver_index);
+        match harness::approve_join(device, &self.request, "") {
+            Ok(approved) => {
+                self.world.devices.insert(approver_index, approved);
+                Ok(ApprovedJoin {
+                    world: self.world,
+                    app_id: self.request.device_id,
+                })
+            }
+            Err(rejected) => {
+                self.world.devices.insert(approver_index, rejected.device);
+                Err(JoinRejection {
+                    pending: self,
+                    cause: rejected.cause,
+                })
+            }
+        }
+    }
+
+    /// Denial leaves only the updated world. A rejection retains the pending request.
+    pub fn deny(self, approver_index: usize) -> Result<SimWorld, JoinRejection> {
+        let denial = VaultOperation::JoinDenied {
+            device_id: self.request.device_id.clone(),
+        };
+        self.world
+            .append(approver_index, vec![denial])
+            .map_err(|rejected| JoinRejection {
+                pending: Self {
+                    world: rejected.world,
+                    request: self.request,
+                },
+                cause: rejected.cause,
+            })
     }
 }
 
