@@ -106,17 +106,21 @@ impl<'a> TryFrom<&'a EnrollmentIssueInput> for EnrollmentTransfer<'a> {
     }
 }
 
-impl EnrollmentTransfer<'_> {
-    pub(crate) fn providers(&self) -> &EnrollmentProviders {
-        self.providers
+impl<'a> From<&'a EnrollmentTransfer<'_>> for &'a EnrollmentProviders {
+    fn from(transfer: &'a EnrollmentTransfer<'_>) -> Self {
+        transfer.providers
     }
+}
 
-    pub(crate) fn keyring(&self) -> &EnrollmentKeyringTarget {
-        &self.keyring
+impl<'a> From<&'a EnrollmentTransfer<'_>> for &'a EnrollmentKeyringTarget {
+    fn from(transfer: &'a EnrollmentTransfer<'_>) -> Self {
+        &transfer.keyring
     }
+}
 
-    pub(crate) fn invite(&self) -> &EnrollmentInvite {
-        self.invite
+impl<'a> From<&'a EnrollmentTransfer<'_>> for &'a EnrollmentInvite {
+    fn from(transfer: &'a EnrollmentTransfer<'_>) -> Self {
+        transfer.invite
     }
 }
 
@@ -202,7 +206,7 @@ mod tests {
             vault.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
             vault.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
             Ok(Self {
-                providers: EnrollmentProviders::single(EnrollmentProvider::personal(
+                providers: EnrollmentProviders::single(EnrollmentProvider::from(
                     PersonalEnrollmentProvider::github(
                         GithubEnrollmentToken::Included {
                             pat: ProviderSecretText::try_from(
@@ -237,7 +241,7 @@ mod tests {
         let mut input = EnrollmentIssueInput::github_fixture()?;
         input.entry_id = " ".to_owned();
         input.keyring.label = "\n".to_owned();
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::personal(
+        input.providers = EnrollmentProviders::single(EnrollmentProvider::from(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
                     pat: ProviderSecretText::try_from("github_pat_11AAAAbbbbCCCC".to_owned())?,
@@ -264,7 +268,7 @@ mod tests {
             entry_label: "",
         }
         .expect_rejection(&EnrollmentError::MalformedGithubProvider)?;
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::personal(
+        input.providers = EnrollmentProviders::single(EnrollmentProvider::from(
             PersonalEnrollmentProvider::local(),
         ));
         EnrollmentIssuance {
@@ -282,7 +286,7 @@ mod tests {
     fn checked_issuance_trims_only_the_existing_fields_and_keeps_wire_parameters()
     -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
+            providers: EnrollmentProviders::single(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::github(
                     GithubEnrollmentToken::Included {
                         pat: ProviderSecretText::try_from(" token ".to_owned())?,
@@ -359,8 +363,8 @@ mod tests {
     {
         let secret = "TEST-ONLY-device-a-secret-not-real";
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            providers: EnrollmentProviders::single(EnrollmentProvider::from(
+                PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                     location: S3EnrollmentLocation {
                         endpoint: "http://127.0.0.1:8333".to_owned(),
                         region: "us-east-1".to_owned(),
@@ -406,7 +410,7 @@ mod tests {
     -> anyhow::Result<()> {
         let token = "github_pat_TEST-ONLY-another-key";
         let s3 =
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: S3EnrollmentLocation {
                     endpoint: "http://127.0.0.1:8333".to_owned(),
                     region: "us-east-1".to_owned(),
@@ -415,19 +419,19 @@ mod tests {
                 },
                 key: S3EnrollmentKey::JoinerProvides,
             }));
-        let github = EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+        let github = EnrollmentProvider::from(PersonalEnrollmentProvider::github(
             GithubEnrollmentToken::Included {
                 pat: ProviderSecretText::try_from(token.to_owned())?,
             },
             "team-vault".to_owned(),
         ));
-        let drive = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let drive = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "folder-1".to_owned(),
         ));
         let mut input = EnrollmentIssueInput::github_fixture()?;
-        let local = EnrollmentProvider::personal(PersonalEnrollmentProvider::local());
-        let icloud = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+        let local = EnrollmentProvider::from(PersonalEnrollmentProvider::local());
+        let icloud = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
             "member@icloud.com".to_owned(),
             r#"icloud-share-v1:{"shortGuid":"guid"}"#.to_owned(),
         ));
@@ -457,8 +461,8 @@ mod tests {
     #[test]
     fn personal_oauth_file_provider_roundtrips_inside_encrypted_payload() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::GoogleDrive {
+            providers: EnrollmentProviders::single(EnrollmentProvider::from(
+                PersonalEnrollmentProvider::from(OAuthFileEnrollment::GoogleDrive {
                     access_token: ProviderSecretText::try_from("ya29.secret".to_owned())?,
                     expires_at: IsoTimestamp::parse("2026-07-09T00:00:00Z")?,
                     account: OAuthAccountIdentity::Email("owner@example.com".to_owned()),

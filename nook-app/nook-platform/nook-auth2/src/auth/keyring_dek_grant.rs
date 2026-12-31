@@ -47,17 +47,16 @@ impl<'a> KeyringVaultGrantComparison<'a> {
             keys,
             key_epoch,
         } = self;
-        if &grant.key_epoch != key_epoch {
-            return GrantCoverage::Incomplete;
-        }
         let recipients: HashSet<_> = members.iter().map(|member| &member.app_id).collect();
-        if recipients.len() != members.len() {
-            return GrantCoverage::Incomplete;
+        match (&grant.key_epoch, recipients.len()) {
+            (epoch, distinct) if epoch == key_epoch && distinct == members.len() => {}
+            _ => return GrantCoverage::Incomplete,
         }
         for envelopes in [&grant.secrets_envelopes, &grant.members_envelopes] {
             let supplied: HashSet<_> = envelopes.iter().map(|entry| &entry.app_id).collect();
-            if envelopes.len() != members.len() || supplied != recipients {
-                return GrantCoverage::Incomplete;
+            match supplied {
+                ids if ids == recipients && envelopes.len() == members.len() => {}
+                _ => return GrantCoverage::Incomplete,
             }
         }
         match grant.app_envelopes(app_key.app_id()) {

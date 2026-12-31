@@ -78,20 +78,21 @@ pub struct JoinedVault<'a> {
     envelopes: &'a AuthEnvelopes,
 }
 
-impl JoinedVault<'_> {
-    #[must_use]
-    pub fn request(&self) -> &JoinRequest {
-        &self.request
+impl<'a> From<&'a JoinedVault<'_>> for &'a JoinRequest {
+    fn from(joined: &'a JoinedVault<'_>) -> Self {
+        &joined.request
     }
+}
 
-    #[must_use]
-    pub fn label(&self) -> &MemberLabel {
-        &self.label
+impl<'a> From<&'a JoinedVault<'_>> for &'a MemberLabel {
+    fn from(joined: &'a JoinedVault<'_>) -> Self {
+        &joined.label
     }
+}
 
-    #[must_use]
-    pub fn envelopes(&self) -> &AuthEnvelopes {
-        self.envelopes
+impl<'a> From<&'a JoinedVault<'_>> for &'a AuthEnvelopes {
+    fn from(joined: &'a JoinedVault<'_>) -> Self {
+        joined.envelopes
     }
 }
 
@@ -114,21 +115,33 @@ impl JoinRequestApproval<'_> {
         })?;
         let approver_id = self.approver.auth_id();
         let approver_key = self.approver.public_key();
-        if !roster
+        let approver = roster
             .iter()
-            .any(|member| member.auth_id == approver_id && member.public_key == approver_key)
-        {
-            return Err(MultiDeviceError::KeyringEnrollmentRequired);
-        }
+            .find(|member| member.auth_id == approver_id && member.public_key == approver_key)
+            .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
+        // Opening the roster only proves the members key. Bind the entire
+        // pair to the current approver's installed grant before rewrapping it.
+        let granted = state
+            .auth
+            .get(&approver.auth_id)
+            .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
+        let keys = VaultKeys {
+            secrets_key: self.approver.decrypt_envelope(&granted.secrets_key)?,
+            members_key: self.approver.decrypt_envelope(&granted.members_key)?,
+        };
+        let keys = match keys {
+            current if &current == self.keys => current,
+            _ => return Err(MultiDeviceError::KeyringEnrollmentRequired),
+        };
         let auth_id = member.auth_id.clone();
         let envelopes = AuthEnvelopes {
-            secrets_key: self.keys.secrets_key.seal_for(&member.public_key)?,
-            members_key: self.keys.members_key.seal_for(&member.public_key)?,
+            secrets_key: keys.secrets_key.seal_for(&member.public_key)?,
+            members_key: keys.members_key.seal_for(&member.public_key)?,
         };
         let roster = VaultMember::roster_add_member(RosterAddMemberRequest { roster, member });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {
             roster,
-            members_key: &self.keys.members_key,
+            members_key: &keys.members_key,
         })?;
         Ok(ApprovedJoin {
             state,
@@ -166,24 +179,28 @@ impl VaultMetaState {
         &mut self,
         approval: JoinRequestApproval<'_>,
     ) -> MultiDeviceResult<JoinedVault<'_>> {
-        if self.joins.get(&approval.join.device_id) != Some(&approval.join) {
-            return Err(MultiDeviceError::DeviceNotFound);
+        match self.joins.get(&approval.join.device_id) {
+            Some(current) if current == &approval.join => approval
+                .authorize(self)?
+                .publish(MemberLabel::from(String::new())),
+            Some(_) | None => Err(MultiDeviceError::DeviceNotFound),
         }
-        approval
-            .authorize(self)?
-            .publish(MemberLabel::from(String::new()))
     }
 
     /// JoinApproved replay removes a pending row for the same device. An
-    /// extension may never acknowledge or supersede that pending request.
+    /// extension cannot supersede that request or replace an existing grant.
     pub fn approve_extension_join(
         &mut self,
         extension: ExtensionJoinApproval<'_>,
     ) -> MultiDeviceResult<JoinedVault<'_>> {
-        if self.joins.contains_key(&extension.approval.join.device_id) {
-            return Err(MultiDeviceError::InvalidMemberId);
+        let join = &extension.approval.join;
+        match self.joins.get(&join.device_id) {
+            Some(_) => Err(MultiDeviceError::InvalidMemberId),
+            None => match self.auth.get(&join.public_key.auth_id()?) {
+                Some(_) => Err(MultiDeviceError::InvalidMemberId),
+                None => extension.approval.authorize(self)?.publish(extension.label),
+            },
         }
-        extension.approval.authorize(self)?.publish(extension.label)
     }
 }
 
@@ -267,9 +284,9 @@ mod tests {
             .get(joiner.app_id())
             .ok_or_else(|| anyhow::anyhow!("missing current request"))?;
         let accepted = state.approve_pending_join(approval(current.clone()))?;
-        assert_eq!(accepted.request(), current);
+        assert_eq!(<&JoinRequest>::from(&accepted), current);
         assert_eq!(
-            joiner.decrypt_envelope(&accepted.envelopes().members_key)?,
+            joiner.decrypt_envelope(&<&AuthEnvelopes>::from(&accepted).members_key)?,
             keys.members_key
         );
         assert!(state.joins.is_empty());
@@ -308,6 +325,21 @@ mod tests {
             approve(&AppKey::generate()?, &records),
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
+        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let before = state.clone();
+        let mixed = VaultKeys {
+            secrets_key: crate::SymmetricKey::generate()?,
+            members_key: keys.members_key.clone(),
+        };
+        assert!(matches!(
+            state.approve_pending_join(JoinRequestApproval {
+                keys: &mixed,
+                approver: &owner,
+                join: join.clone(),
+            }),
+            Err(MultiDeviceError::KeyringEnrollmentRequired)
+        ));
+        assert_eq!(state, before);
         let member = records
             .iter_mut()
             .find(|row| row.key.as_str().starts_with(MEMBER_RECORD_PREFIX))
