@@ -122,7 +122,7 @@ export async function saveCurrentKeyringCloud({
     } finally {
       outcome.free();
     }
-    let mountId: GuidedInviteSnapshot["mountId"];
+    let mount_id: GuidedInviteSnapshot["mount_id"];
     const saved = await vault.updateStoredProviders(({ snapshot }) => {
       if (!current()) return err(changed());
       const merge: ProviderSaveRequest = {
@@ -131,10 +131,10 @@ export async function saveCurrentKeyringCloud({
         duplicates: "keepExisting",
       };
       const invite = apply_provider_save_policy(merge).into_invite();
-      mountId = invite.mountId;
+      mount_id = invite.mount_id;
       return ok(invite.snapshot);
     });
-    return saved.map(() => mountId);
+    return saved.map(() => mount_id);
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }
