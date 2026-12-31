@@ -71,15 +71,19 @@ impl<'a> SignedKeyringGrant<'a> {
         self,
         projection: &VaultProjection,
     ) -> Result<AuthorizedOpening<'a>, NookError> {
-        if projection.store_id != self.store_id
-            || !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == self.epoch)
-        {
-            return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
+        match &projection.epoch {
+            ProjectionEpoch::Current(KeyEpoch(current))
+                if projection.store_id == self.store_id && *current == self.epoch =>
+            {
+                Ok(AuthorizedOpening {
+                    keys: self.keys,
+                    enrollment: ListedVaultEnrollment::Enroll(self.device.app_key),
+                })
+            }
+            ProjectionEpoch::BeforeGenesis | ProjectionEpoch::Current(_) => {
+                Err(MultiDeviceError::KeyringEnrollmentRequired.into())
+            }
         }
-        Ok(AuthorizedOpening {
-            keys: self.keys,
-            enrollment: ListedVaultEnrollment::Enroll(self.device.app_key),
-        })
     }
 }
 
