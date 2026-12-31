@@ -43,7 +43,7 @@ impl AdmittedDatabase<'_> {
             match reader.read_event().map_err(|_| ErrorKind::Invalid)? {
                 Event::Start(element) => budget.enter(element.local_name().as_ref())?,
                 Event::End(_) => {
-                    budget.depth = budget.depth.checked_sub(1).ok_or(ErrorKind::Invalid)?
+                    budget.depth = budget.depth.checked_sub(1).ok_or(ErrorKind::Invalid)?;
                 }
                 Event::DocType(_) => return Err(ErrorKind::Unsupported),
                 Event::Eof => break,

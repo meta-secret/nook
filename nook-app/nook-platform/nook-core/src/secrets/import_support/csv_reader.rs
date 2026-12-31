@@ -266,13 +266,13 @@ pub(crate) enum OptionalLogin<'a> {
     Note,
 }
 impl<'a> OptionalPassword<'a> {
-    pub(crate) fn keeper(self, identity: LoginIdentity<'_>) -> OptionalLogin<'a> {
+    pub(crate) fn keeper(self, identity: &LoginIdentity<'_>) -> OptionalLogin<'a> {
         match (self.0.trim(), identity.username, identity.website_url) {
             ("", "", "") => OptionalLogin::Note,
             _ => OptionalLogin::Login(self),
         }
     }
-    pub(crate) fn keepass(self, identity: LoginIdentity<'_>) -> OptionalLogin<'a> {
+    pub(crate) fn keepass(self, identity: &LoginIdentity<'_>) -> OptionalLogin<'a> {
         match (self.0, identity.username, identity.website_url) {
             ("", "", "") => OptionalLogin::Note,
             _ => OptionalLogin::Login(self),

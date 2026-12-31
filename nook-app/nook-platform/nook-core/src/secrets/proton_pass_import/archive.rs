@@ -76,7 +76,7 @@ impl SelectedProtonPassData {
     ) -> Result<PreparedExport<'_>, ProtonPassImportError> {
         match self.0 {
             SelectedContent::Json(json) => PreparedExport::plain(&json),
-            SelectedContent::Pgp(armor) => PreparedExport::encrypted(ArmoredProtonExport {
+            SelectedContent::Pgp(armor) => PreparedExport::try_from(ArmoredProtonExport {
                 armor: armor.as_bytes(),
                 password,
             }),
