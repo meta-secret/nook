@@ -412,7 +412,10 @@ ends.
 1. Change the `SecretType` family in `nook-auth2`. Preserve existing
    signed record encodings. Add the payload and `SecretValue` conversion
    arms in `nook-core/src/secrets/secret_types.rs`.
-2. **`nook-app/nook-platform/nook-core/src/secrets/secret_view.rs`** — update `display_title`, `group_key`, `summary`, `matches_search`, and `build_secret_yaml` arms.
+2. In `nook-core/src/secrets/secret_view.rs`, extend the form conversion
+   used by `SecretPayloadYaml::try_from(&fields)`. Update `display_title`,
+   `group_key`, `summary`, and `matches_search` in
+   `secret_view/secret_record_presentation.rs`.
 3. **`nook-app/nook-platform/nook-wasm/src/secret_api/secret_record.rs`** — add typed getters on `NookSecretRecord` for the new fields.
 4. **`nook-app/nook-platform/nook-core` tests** — round-trip and validation tests (authority for payload behavior).
 5. **`nook-app/nook-web`** — add-secret form fields + `SecretDetailRow` rendering only. **No** new TS struct mirror or `parseVaultItem` arm.

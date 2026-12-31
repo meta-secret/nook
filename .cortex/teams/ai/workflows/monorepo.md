@@ -47,8 +47,13 @@ nook-core → nook-wasm → nook-web
 Portable work belongs in `nook-core` first so web, mobile, and CLI can share it:
 
 1. `nook-app/nook-platform/nook-core/src/secrets/secret_types.rs` — enum variant + payload struct + `SecretValue` parse/serialize.
-2. `nook-app/nook-platform/nook-core/src/secrets/secret_view.rs` — list/search/build helpers (`display_title`, `group_key`, `build_secret_yaml`, …).
-3. `nook-app/nook-platform/nook-wasm/src/secret_api/secret_record.rs` — expose fields on `NookSecretRecord`; extend `records_to_array` if needed.
+2. In `nook-app/nook-platform/nook-core/src/secrets/secret_view.rs`, extend
+   `SecretPayloadYaml::try_from(&fields)` for the new `SecretFormFields`
+   variant. Update list and search helpers in
+   `secret_view/secret_record_presentation.rs`.
+3. In `nook-app/nook-platform/nook-wasm/src/secret_api/secret_record.rs`,
+   expose the new fields on `NookSecretRecord`. Convert each owned record
+   with `NookSecretRecord::from(record)`.
 4. `nook-app/nook-platform/nook-core` tests — payload round-trips and validation (no TS mirror tests).
 5. `nook-app/nook-web` — form + detail UI only; use `build_secret_yaml` and
    wasm getters, not duplicated TS schemas.
