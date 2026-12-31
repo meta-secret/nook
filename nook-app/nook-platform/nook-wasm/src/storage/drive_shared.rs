@@ -324,21 +324,115 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
+    use nook_core::{AuthorizedAccountRole, ValidationError};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
+    struct FolderPermissions;
+
+    impl FolderPermissions {
+        const LIST: &str = "https://www.googleapis.com/drive/v3/files/folder-1/permissions?fields=nextPageToken%2Cpermissions%28id%2Ctype%2Crole%2CemailAddress%2Cdeleted%29&pageSize=100&supportsAllDrives=true";
+        const GRANT: &str = "https://www.googleapis.com/drive/v3/files/folder-1/permissions?sendNotificationEmail=true&supportsAllDrives=true";
+        const REVOKE: &str = "https://www.googleapis.com/drive/v3/files/folder-1/permissions/writer-42?supportsAllDrives=true";
+        const WRITER: &str = r#"{"permissions":[{"id":"writer-42","type":"user","role":"writer","emailAddress":"guest@example.org"}]}"#;
+    }
+
     #[wasm_bindgen_test]
     async fn shared_drive_input_guards_fail_before_network_access() -> anyhow::Result<()> {
         let token = WasmFixture::secret("ya29.test")?;
-        assert!(
+        let stub = FetchStub::install(vec![FetchRoute::ok("GET", FolderPermissions::LIST, "{}")])?;
+        assert!(matches!(
             DriveStorageClient::new(&token)
                 .list_folder_permissions("")
-                .await
-                .is_err()
-        );
+                .await,
+            Err(NookError::Validation(
+                ValidationError::SharedStorageTargetRequired
+            ))
+        ));
+        assert!(stub.calls().is_empty());
 
+        let listed = DriveStorageClient::new(&token)
+            .list_folder_permissions("folder-1")
+            .await?;
+        assert!(matches!(
+            listed.share_folder_with_email("").await,
+            Err(NookError::Validation(
+                ValidationError::SharedJoinerIdentityRequired
+            ))
+        ));
+        assert_eq!(stub.calls(), [format!("GET {}", FolderPermissions::LIST)]);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn granting_access_returns_the_writer_from_the_refreshed_folder() -> anyhow::Result<()> {
+        let token = WasmFixture::secret("ya29.test")?;
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok("GET", FolderPermissions::LIST, "{}"),
+            FetchRoute::ok("POST", FolderPermissions::GRANT, "{}"),
+            FetchRoute::ok("GET", FolderPermissions::LIST, FolderPermissions::WRITER),
+        ])?;
+        let listed = DriveStorageClient::new(&token)
+            .list_folder_permissions("folder-1")
+            .await?;
+        let refreshed = listed.share_folder_with_email("guest@example.org").await?;
+        let [writer] = refreshed.accounts().accounts.as_slice() else {
+            anyhow::bail!("expected the granted writer after refresh");
+        };
+        assert_eq!(writer.access_id, "writer-42");
+        assert_eq!(writer.role, AuthorizedAccountRole::Writer);
+        assert!(writer.email.matches("guest@example.org"));
+        assert_eq!(
+            stub.calls(),
+            [
+                format!("GET {}", FolderPermissions::LIST),
+                format!("POST {}", FolderPermissions::GRANT),
+                format!("GET {}", FolderPermissions::LIST),
+            ]
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn revoking_access_uses_the_listed_permission_and_refreshes_the_folder()
+    -> anyhow::Result<()> {
+        let token = WasmFixture::secret("ya29.test")?;
+        let next = format!("{}&pageToken=next", FolderPermissions::LIST);
+        let stub = FetchStub::install(vec![
+            FetchRoute::ok(
+                "GET",
+                FolderPermissions::LIST,
+                r#"{"permissions":[{"id":"owner","type":"user","role":"owner","emailAddress":"owner@example.org"}],"nextPageToken":"next"}"#,
+            ),
+            FetchRoute::ok("GET", &next, FolderPermissions::WRITER),
+            FetchRoute::ok("DELETE", FolderPermissions::REVOKE, ""),
+            FetchRoute::ok(
+                "GET",
+                FolderPermissions::LIST,
+                r#"{"permissions":[{"id":"owner","type":"user","role":"owner","emailAddress":"owner@example.org"}]}"#,
+            ),
+        ])?;
+        let listed = DriveStorageClient::new(&token)
+            .list_folder_permissions("folder-1")
+            .await?;
+        let refreshed = listed.delete_folder_permission("GUEST@example.org").await?;
+        let [owner] = refreshed.accounts().accounts.as_slice() else {
+            anyhow::bail!("only the owner remains after revocation");
+        };
+        assert_eq!(owner.role, AuthorizedAccountRole::Owner);
+        assert!(owner.email.matches("owner@example.org"));
+        assert_eq!(
+            stub.calls(),
+            [
+                format!("GET {}", FolderPermissions::LIST),
+                format!("GET {next}"),
+                format!("DELETE {}", FolderPermissions::REVOKE),
+                format!("GET {}", FolderPermissions::LIST),
+            ]
+        );
         Ok(())
     }
 }

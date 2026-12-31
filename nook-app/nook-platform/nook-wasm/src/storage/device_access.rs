@@ -246,7 +246,10 @@ mod tests {
     use crate::KeyringDbSaveNewProtectedLocalKeyring;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::{IdbPutStringRequest, StoredStringRecord};
-    use crate::{NookDatabase, SaveWrappedDeviceIdentityRequest};
+    use crate::{
+        KeyringDbSaveProtectedLocalKeyring, NookDatabase, NookDeviceAccessTextKind,
+        NookPasskeyTimestampEvidenceKind, NookVaultManager, SaveWrappedDeviceIdentityRequest,
+    };
     use nook_core::{
         AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
         PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
@@ -531,7 +534,7 @@ mod tests {
     )]
     #[wasm_bindgen_test]
     async fn stale_passkey_ceremony_cannot_overwrite_replaced_keyring_metadata()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         drop(Rexie::delete("nook_db").await);
         let setup = DeviceKeyProtectionSetup::generate()?;
         let identity = AppKey::generate()?;
@@ -578,6 +581,41 @@ mod tests {
             .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, current_fingerprint);
         assert_eq!(passkey.nook_name, "Current credential");
+
+        let request = NookVaultManager::new().device_access_snapshot_request()?;
+        let current = request.resolve().await?;
+        assert_eq!(current.passkey_name().value()?, "Current credential");
+        assert_eq!(
+            current.created_at().kind(),
+            NookPasskeyTimestampEvidenceKind::Known
+        );
+        assert_eq!(current.observed_browser(), PasskeyObservedBrowser::Safari);
+
+        // Replacing the wrapped credential leaves the same app's older profile on disk.
+        let replacement = NookDatabase::passkey_fixture(&identity)?;
+        NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
+            app_key: &identity,
+            record: &replacement,
+            label: "Personal",
+        })
+        .await?;
+        let replaced = request.resolve().await?;
+        assert!(
+            !replaced
+                .credential_id()
+                .value()?
+                .eq(&current.credential_id().value()?),
+            "the dashboard must identify the replacement credential"
+        );
+        assert_eq!(
+            replaced.passkey_name().kind(),
+            NookDeviceAccessTextKind::Unknown
+        );
+        assert_eq!(
+            replaced.created_at().kind(),
+            NookPasskeyTimestampEvidenceKind::Unavailable
+        );
+        assert_eq!(replaced.observed_browser(), PasskeyObservedBrowser::Unknown);
         drop(Rexie::delete("nook_db").await);
         Ok(())
     }
