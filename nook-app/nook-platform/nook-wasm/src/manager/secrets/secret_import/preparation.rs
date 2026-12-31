@@ -2,8 +2,8 @@ use crate::NookError;
 use gloo_timers::future;
 use nook_core::{
     AgeArmoredCiphertext, EncodedSearchCatalogHint, ImportedSearchCatalogRow,
-    ImportedSearchCatalogRowSource, RecordTypeDeclarationV1, SecretValue, SymmetricKey,
-    VaultOperation,
+    ImportedSearchCatalogRowSource, RecordTypeDeclarationV1, SecretPayloadYaml, SecretType,
+    SecretValue, SymmetricKey, VaultOperation,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -204,7 +204,7 @@ impl<'a> CoalescedSecretImport<'a> {
                 ImportItemOutcome::Duplicate
             } else {
                 let fingerprint = enriched.fingerprint(secrets_key)?;
-                let mut yaml = enriched.to_yaml()?;
+                let mut yaml = SecretPayloadYaml::try_from(&enriched)?;
                 let ciphertext = crypto.encrypt_value(yaml.as_str())?;
                 yaml.zeroize_plaintext();
                 let new_id = nook_core::SecretId::generate()?;
@@ -232,8 +232,8 @@ impl<'a> CoalescedSecretImport<'a> {
             value.zeroize_plaintext();
             return Ok(ImportItemOutcome::Duplicate);
         }
-        let mut yaml = value.to_yaml()?;
-        let secret_type = value.secret_type();
+        let mut yaml = SecretPayloadYaml::try_from(&value)?;
+        let secret_type = SecretType::from(&value);
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();
         let id = match nook_core::SecretId::generate() {
@@ -341,12 +341,12 @@ mod tests {
             let crypto = VaultCrypto::new(&key)?;
             let identity = value.identity_fingerprint(&key)?;
             let version = value.fingerprint(&key)?;
-            let mut yaml = value.to_yaml()?;
+            let mut yaml = SecretPayloadYaml::try_from(&value)?;
             let encrypted = crypto.encrypt_value(yaml.as_str())?;
             yaml.zeroize_plaintext();
             let record = StoredSecretRecord {
                 key: nook_core::SecretId::generate()?,
-                secret_type: RecordTypeDeclarationV1::Secret(value.secret_type()),
+                secret_type: RecordTypeDeclarationV1::Secret(SecretType::from(&value)),
                 value: StoredRecordPayload::from_age_armored(encrypted),
             };
             value.zeroize_plaintext();
@@ -548,7 +548,7 @@ mod tests {
             password: "synthetic-placeholder".to_owned(),
             notes: "Imported login with a representative note.".to_owned(),
         });
-        let mut yaml = value.to_yaml()?;
+        let mut yaml = SecretPayloadYaml::try_from(&value)?;
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();
         let mut catalog = ImportSearchCatalog::collecting();

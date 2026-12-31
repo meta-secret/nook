@@ -51,8 +51,10 @@ struct KeePassXcColumns {
     totp: CsvExportColumn,
 }
 
-impl KeePassXcColumns {
-    fn from_headers(record: &StringRecord) -> Result<KeePassXcColumns, KeePassXcImportError> {
+impl TryFrom<&StringRecord> for KeePassXcColumns {
+    type Error = KeePassXcImportError;
+
+    fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
         Ok(Self {
             group: headers
@@ -139,28 +141,30 @@ struct KeePassXcTotp<'a> {
     text: &'a str,
     website_url: &'a str,
 }
-impl KeePassXcTotp<'_> {
-    fn convert(&self) -> Result<KeePassXcTotpDisposition, KeePassXcImportError> {
-        let totp = self.text.trim();
+impl TryFrom<KeePassXcTotp<'_>> for KeePassXcTotpDisposition {
+    type Error = KeePassXcImportError;
+
+    fn try_from(input: KeePassXcTotp<'_>) -> Result<Self, Self::Error> {
+        let totp = input.text.trim();
         if totp.is_empty() || !totp.to_ascii_lowercase().starts_with("otpauth://") {
-            return Ok(KeePassXcTotpDisposition::NotAnOtpUri);
+            return Ok(Self::NotAnOtpUri);
         }
-        match AuthenticatorSecret::from_otpauth_uri(totp) {
+        match AuthenticatorSecret::try_from(totp) {
             Ok(mut authenticator) => {
                 if authenticator.website_url.trim().is_empty()
-                    && !self.website_url.trim().is_empty()
+                    && !input.website_url.trim().is_empty()
                 {
-                    self.website_url.clone_into(&mut authenticator.website_url);
+                    input.website_url.clone_into(&mut authenticator.website_url);
                 }
                 let authenticator = authenticator.apply_inferred_website_url_if_empty()?;
-                Ok(KeePassXcTotpDisposition::Imported(authenticator))
+                Ok(Self::Imported(authenticator))
             }
             Err(ValidationError::AuthenticatorIssuerCatalogInvalid) => {
                 Err(KeePassXcImportError::InvalidIssuerCatalog(
                     AuthenticatorIssuerHostsError::InvalidBundledCatalog,
                 ))
             }
-            Err(_) => Ok(KeePassXcTotpDisposition::UnsupportedOtpUri),
+            Err(_) => Ok(Self::UnsupportedOtpUri),
         }
     }
 }
@@ -170,7 +174,7 @@ impl KeePassXcColumns {
         &self,
         record: &StringRecord,
     ) -> Result<(Vec<SecretValue>, usize), KeePassXcImportError> {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let group = csv_fields.trimmed(self.group);
         let title = csv_fields.trimmed(self.title);
         let username = csv_fields.trimmed(self.username);
@@ -231,11 +235,10 @@ impl KeePassFields {
 
         if is_login {
             let website_url = if url.is_empty() { title.clone() } else { url };
-            let authenticator = KeePassXcTotp {
+            let authenticator = KeePassXcTotpDisposition::try_from(KeePassXcTotp {
                 text: &totp,
                 website_url: &website_url,
-            }
-            .convert()?;
+            })?;
             skipped_unsupported += authenticator.skipped_count();
             let totp_for_notes = authenticator.notes_text(&totp);
             KeePassXcMetadata {
@@ -259,11 +262,10 @@ impl KeePassFields {
             return Ok((Vec::new(), 1));
         }
 
-        let authenticator = KeePassXcTotp {
+        let authenticator = KeePassXcTotpDisposition::try_from(KeePassXcTotp {
             text: &totp,
             website_url: "",
-        }
-        .convert()?;
+        })?;
         skipped_unsupported += authenticator.skipped_count();
         let totp_for_notes = authenticator.notes_text(&totp);
         KeePassXcMetadata {
@@ -287,14 +289,14 @@ impl KeePassFields {
 ///
 /// ```
 /// use nook_core::KeePassXcCsvInput;
-/// let input = KeePassXcCsvInput::new("Group,Title,Username,Password,URL,Notes\n");
+/// let input = KeePassXcCsvInput::from("Group,Title,Username,Password,URL,Notes\n");
 /// assert!(input.plan().is_ok());
 /// ```
 ///
 /// The input cannot be reused after planning.
 /// ```compile_fail,E0382
 /// use nook_core::KeePassXcCsvInput;
-/// let input = KeePassXcCsvInput::new("");
+/// let input = KeePassXcCsvInput::from("");
 /// let _first = input.plan();
 /// let _second = input.plan();
 /// ```
@@ -303,34 +305,31 @@ impl KeePassFields {
 /// ```compile_fail,E0502
 /// use nook_core::KeePassXcCsvInput;
 /// let mut csv = String::new();
-/// let input = KeePassXcCsvInput::new(&csv);
+/// let input = KeePassXcCsvInput::from(csv.as_str());
 /// csv.clear();
 /// let _result = input.plan();
 /// ```
 ///
 /// ```compile_fail,E0599
 /// use nook_core::KeePassXcCsvInput;
-/// let input = KeePassXcCsvInput::new("");
+/// let input = KeePassXcCsvInput::from("");
 /// let _copy = input.clone();
 /// ```
 ///
 /// The checked state cannot be obtained through a public unchecked route.
 /// ```compile_fail,E0624
 /// use nook_core::KeePassXcCsvInput;
-/// let _checked = KeePassXcCsvInput::new("").check();
+/// let _checked = KeePassXcCsvInput::from("").check();
 /// ```
 /// The admitted reader and schema are not externally constructible.
 /// ```compile_fail,E0603
 /// use nook_core::keepassxc_import::CheckedKeePassXcCsv;
 /// ```
+#[derive(derive_more::From)]
 pub struct KeePassXcCsvInput<'a> {
     text: &'a str,
 }
 impl<'a> KeePassXcCsvInput<'a> {
-    #[must_use]
-    pub fn new(text: &'a str) -> Self {
-        Self { text }
-    }
     pub fn plan(self) -> Result<KeePassXcImportPlan, KeePassXcImportError> {
         self.check()?.collect()
     }
@@ -339,10 +338,10 @@ impl<'a> KeePassXcCsvInput<'a> {
             return Err(KeePassXcImportError::CsvTooLarge);
         }
 
-        let reader = CsvImportReader::new(self.text);
+        let reader = CsvImportReader::from(self.text);
         let read = reader.headers()?;
         let reader = read.reader;
-        let columns = KeePassXcColumns::from_headers(&read.headers)?;
+        let columns = KeePassXcColumns::try_from(&read.headers)?;
         Ok(CheckedKeePassXcCsv { reader, columns })
     }
 }
@@ -383,7 +382,7 @@ mod tests {
             "Password,Password,Notes,URL,Username,Title,Group\n",
             " 密碼 ,wrong, note ,https://example.com, user ,https://example.com,\n",
         );
-        let checked = KeePassXcCsvInput::new(csv).check()?;
+        let checked = KeePassXcCsvInput::from(csv).check()?;
         let plan = checked.collect()?;
         assert_eq!(
             plan.items,
@@ -403,7 +402,7 @@ mod tests {
             "Group,Title,Username,Password,URL,Notes,TOTP\n",
             ",https://example.com,user,password,https://example.com,note,otpauth://totp/account?secret=!\n",
         );
-        let plan = KeePassXcCsvInput::new(csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv).plan()?;
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         assert_eq!(plan.items.len(), 1);
@@ -418,7 +417,7 @@ mod tests {
             "Group,Title,Username,Password,URL,Notes,TOTP\n",
             ",Offline,,,,note,otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example\n",
         );
-        let plan = KeePassXcCsvInput::new(csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv).plan()?;
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert_eq!(plan.items.len(), 2);
         assert_eq!(
@@ -441,23 +440,23 @@ mod tests {
     fn byte_and_record_bounds_preserve_existing_error_precedence() -> anyhow::Result<()> {
         let oversized = "x".repeat(import_support::MAX_CSV_BYTES + 1);
         assert!(matches!(
-            KeePassXcCsvInput::new(&oversized).plan(),
+            KeePassXcCsvInput::from(oversized.as_str()).plan(),
             Err(KeePassXcImportError::CsvTooLarge)
         ));
         let mut csv = format!(
             "Group,Title,Username,Password,URL,Notes\n{}",
             ",,,,,\n".repeat(100_000)
         );
-        let plan = KeePassXcCsvInput::new(&csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv.as_str()).plan()?;
         assert_eq!(usize::from(plan.source_count), 100_000);
         assert_eq!(usize::from(plan.skipped_unsupported), 100_000);
         csv.push_str(",,,,,\n");
         assert!(matches!(
-            KeePassXcCsvInput::new(&csv).plan(),
+            KeePassXcCsvInput::from(csv.as_str()).plan(),
             Err(KeePassXcImportError::TooManyRecords)
         ));
         assert!(matches!(
-            KeePassXcCsvInput::new("Group,Password\n").plan(),
+            KeePassXcCsvInput::from("Group,Password\n").plan(),
             Err(KeePassXcImportError::MissingColumn("Title"))
         ));
         Ok(())
@@ -474,7 +473,7 @@ mod tests {
             "Root/Personal,Recovery,,,,\"# Offline note\n\nKeep offline\",,0,,\n",
         );
 
-        let plan = KeePassXcCsvInput::new(csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv).plan()?;
 
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
@@ -522,7 +521,7 @@ mod tests {
             "key=JBSWY3DPEHPK3PXP&period=30&digits=6\n",
         );
 
-        let plan = KeePassXcCsvInput::new(csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv).plan()?;
 
         assert_eq!(plan.items.len(), 1);
         assert_eq!(
@@ -552,7 +551,7 @@ mod tests {
             ",,,,,\n",
         );
 
-        let plan = KeePassXcCsvInput::new(csv).plan()?;
+        let plan = KeePassXcCsvInput::from(csv).plan()?;
 
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
@@ -571,7 +570,7 @@ mod tests {
     #[test]
     fn rejects_missing_required_columns() {
         assert!(matches!(
-            KeePassXcCsvInput::new("url,username,password\nhttps://example.com,alice,secret\n")
+            KeePassXcCsvInput::from("url,username,password\nhttps://example.com,alice,secret\n")
                 .plan(),
             Err(KeePassXcImportError::MissingColumn("Group"))
         ));

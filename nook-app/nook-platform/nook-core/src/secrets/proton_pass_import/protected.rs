@@ -33,7 +33,7 @@ impl<'a> ProtonPassMessage<'a> {
 /// An adapter's transient plaintext. Core still checks its size and parses the JSON.
 pub struct ProtonPassPlaintext(Zeroizing<Vec<u8>>);
 
-impl ProtonPassPlaintext {
+impl From<Zeroizing<Vec<u8>>> for ProtonPassPlaintext {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -41,8 +41,7 @@ impl ProtonPassPlaintext {
             reason = "serialization boundary: receives zeroizing JSON bytes from the decryption adapter"
         )
     )]
-    #[must_use]
-    pub fn from_bytes(bytes: Zeroizing<Vec<u8>>) -> Self {
+    fn from(bytes: Zeroizing<Vec<u8>>) -> Self {
         Self(bytes)
     }
 }
@@ -215,7 +214,7 @@ mod tests {
         ) -> impl Future<Output = Result<ProtonPassPlaintext, Error>> {
             ready(
                 self.authenticate(encrypted.as_bytes(), password)
-                    .map(ProtonPassPlaintext::from_bytes),
+                    .map(ProtonPassPlaintext::from),
             )
         }
     }
@@ -244,7 +243,7 @@ mod tests {
             password: &str,
         ) -> Result<super::ProtonPassImportPlan, Error> {
             let mut task =
-                pin!(ProtonPassImportInput::from_bytes(bytes).plan_with_password(password, self));
+                pin!(ProtonPassImportInput::from(bytes).plan_with_password(password, self));
             match task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
                 Poll::Ready(plan) => plan,
                 Poll::Pending => panic!("the synchronous test adapter cannot suspend"),

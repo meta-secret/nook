@@ -69,7 +69,7 @@ impl PasskeyDetailRead<'_> {
         };
         Ok(ResolvedPasskeyDetails {
             current_record_id: record.record.key.clone(),
-            details: passkey.details().map_err(VaultError::from)?,
+            details: PasskeyDetails::try_from(passkey).map_err(VaultError::from)?,
         })
     }
 
@@ -284,7 +284,7 @@ mod tests {
             let mut value = SecretValue::Passkey(self.credential.clone());
             let identity = value.identity_fingerprint(&self.keys.secrets_key)?;
             let fingerprint = value.fingerprint(&self.keys.secrets_key)?;
-            let mut yaml = value.to_yaml()?;
+            let mut yaml = SecretPayloadYaml::try_from(&value)?;
             let encrypted = self.crypto.encrypt_value(yaml.as_str())?;
             yaml.zeroize_plaintext();
             value.zeroize_plaintext();

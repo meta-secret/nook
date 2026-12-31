@@ -120,28 +120,30 @@ impl OnePasswordTypedFields<'_> {
     }
 }
 
-impl OnePasswordVaultItem<'_> {
-    fn typed_fields(&self) -> OnePasswordTypedFields<'_> {
-        OnePasswordTypedFields {
-            sections: &self.item.details.sections,
+impl<'a> From<&'a OnePasswordVaultItem<'_>> for OnePasswordTypedFields<'a> {
+    fn from(entry: &'a OnePasswordVaultItem<'_>) -> Self {
+        Self {
+            sections: &entry.item.details.sections,
         }
     }
+}
 
+impl OnePasswordVaultItem<'_> {
     /// Identity → person (names, birth date, email, phones) and address.
     ///
     /// Cell, home, and business phones fill the mobile, home, and work
     /// phones. The unlabelled default phone is a mobile phone when no cell
     /// phone is stored; beside a different cell phone it has no Nook field.
     pub(super) fn identity(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
+        let fields = OnePasswordTypedFields::from(self);
         let address = fields.address("address");
         let mobile_phone = match fields.text("cellphone") {
             cell if cell.is_empty() => fields.text("defphone"),
             cell => cell,
         };
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
-                PersonalImportPart::person(PersonFields {
+                PersonalImportPart::from(PersonFields {
                     given_name: &fields.text("firstname"),
                     middle_name: &fields.text("initial"),
                     family_name: &fields.text("lastname"),
@@ -151,7 +153,7 @@ impl OnePasswordVaultItem<'_> {
                     home_phone: &fields.text("homephone"),
                     work_phone: &fields.text("busphone"),
                 }),
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: self.item.overview.title.trim(),
                     address_line1: &address.street,
                     address_line2: "",
@@ -161,15 +163,14 @@ impl OnePasswordVaultItem<'_> {
                     country: &address.country,
                 }),
             ],
-        }
-        .disposition()
+        })
     }
 
     /// Passport → identity document with issue and expiry dates.
     pub(super) fn passport(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        let fields = OnePasswordTypedFields::from(self);
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 number: &fields.text("number"),
                 issuer: &fields.text("issuing_authority"),
@@ -178,16 +179,15 @@ impl OnePasswordVaultItem<'_> {
                 expiry_date: &fields.document_date("expiry_date"),
                 name_as_printed: &fields.text("fullname"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Driver License → identity document; its month-and-year expiry keeps
     /// month precision.
     pub(super) fn driver_license(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        let fields = OnePasswordTypedFields::from(self);
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::DriversLicense,
                 number: &fields.text("number"),
                 issuer: "",
@@ -196,15 +196,14 @@ impl OnePasswordVaultItem<'_> {
                 expiry_date: &fields.document_date("expiry_date"),
                 name_as_printed: &fields.text("fullname"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Social Security Number → US Social Security document.
     pub(super) fn social_security(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        let fields = OnePasswordTypedFields::from(self);
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::SocialSecurity,
                 number: &fields.text("number"),
                 issuer: "",
@@ -213,15 +212,14 @@ impl OnePasswordVaultItem<'_> {
                 expiry_date: "",
                 name_as_printed: &fields.text("name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Membership → membership document; "member since" is its issue date.
     pub(super) fn membership(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        let fields = OnePasswordTypedFields::from(self);
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Membership,
                 number: &fields.text("membership_no"),
                 issuer: &fields.text("org_name"),
@@ -230,14 +228,13 @@ impl OnePasswordVaultItem<'_> {
                 expiry_date: &fields.document_date("expiry_date"),
                 name_as_printed: &fields.text("member_name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Bank Account → international (IBAN) and/or US domestic account.
     pub(super) fn bank_account(&self) -> ImportItemDisposition {
-        let fields = self.typed_fields();
-        PersonalImportItem {
+        let fields = OnePasswordTypedFields::from(self);
+        ImportItemDisposition::from(PersonalImportItem {
             parts: PersonalImportPart::banks(&BankImportFields {
                 account_holder: &fields.text("owner"),
                 bank_name: &fields.text("bankName"),
@@ -246,8 +243,7 @@ impl OnePasswordVaultItem<'_> {
                 account_number: &fields.text("accountNo"),
                 routing_number: &fields.text("routingNo"),
             }),
-        }
-        .disposition()
+        })
     }
 }
 

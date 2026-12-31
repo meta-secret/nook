@@ -5,7 +5,10 @@ use super::NookVaultManager;
 use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
 use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
-use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
+use nook_core::{
+    LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretPayloadYaml, SecretType,
+    SecretValue,
+};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
@@ -156,15 +159,14 @@ impl NookVaultManager {
             }
         }
 
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::Login(
-            nook_core::LoginSecretForm {
+        let yaml =
+            SecretPayloadYaml::try_from(&SecretFormFields::Login(nook_core::LoginSecretForm {
                 website_url: request.origin.to_owned(),
                 username: username.as_str().to_owned(),
                 password: password.as_str().to_owned(),
                 notes: String::new(),
-            },
-        ))
-        .map_err(|error| NookError::Database(error.to_string()))?;
+            }))
+            .map_err(|error| NookError::Database(error.to_string()))?;
         username.zeroize();
         password.zeroize();
         let secret_type = SecretType::Login;
@@ -207,7 +209,8 @@ mod tests {
     use crate::manager::VaultCryptoState;
     use crate::types::NookWebsiteLoginSaveDecision;
     use nook_core::{
-        LoginSecret, SecretId, SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload,
+        VaultCrypto, VaultKeys,
     };
 
     struct LoginSaveSiteCase {
@@ -270,7 +273,7 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(login.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (
@@ -322,7 +325,7 @@ mod browser_tests {
             password: password.to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
             (

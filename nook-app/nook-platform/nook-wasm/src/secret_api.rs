@@ -6,8 +6,9 @@ use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
 use nook_core::SecretFormFields;
 use nook_core::{
-    AuthenticatorSecret, BackupCodeAttachMode, PersonalFillRecordType, SecretCategory,
-    SecretListItemData, SecretType, SecretTypeFilter, ValidationError,
+    AuthenticatorSecret, BackupCodeAttachMode, NookReviewedAuthenticatorLabelsVerdict,
+    PersonalFillRecordType, SecretCategory, SecretListItemData, SecretPayloadYaml, SecretType,
+    SecretTypeFilter, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -152,12 +153,12 @@ impl NookSecretListItem {
 
     #[wasm_bindgen(getter, js_name = "type")]
     pub fn secret_type(&self) -> nook_core::SecretType {
-        self.item.secret_type()
+        SecretType::from(&self.item)
     }
 
     #[wasm_bindgen(getter, js_name = typeName)]
     pub fn secret_type_name(&self) -> String {
-        self.item.secret_type().as_str().to_owned()
+        SecretType::from(&self.item).as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = displayTitle)]
@@ -375,7 +376,7 @@ impl NookSecretListItem {
 /// Serialize validated form fields into the YAML payload expected by `add_secret`.
 impl NookSecretFormFields {
     fn build_secret_yaml_inner(&self) -> Result<String, NookError> {
-        Ok(SecretFormFields::build_secret_yaml_from_form(&self.inner)?.into_inner())
+        Ok(SecretPayloadYaml::try_from(&self.inner)?.into_inner())
     }
 }
 
@@ -430,7 +431,7 @@ pub fn validate_reviewed_authenticator_labels(
     labels: &tsify::Ts<nook_core::NookReviewedAuthenticatorLabels>,
 ) -> Result<tsify::Ts<nook_core::NookReviewedAuthenticatorLabelsVerdict>, crate::NookRejection> {
     let labels = labels.decode()?;
-    Ok(labels.verdict().encode()?)
+    Ok(NookReviewedAuthenticatorLabelsVerdict::from(&labels).encode()?)
 }
 
 #[wasm_bindgen]
@@ -453,7 +454,7 @@ pub fn validate_reviewed_authenticator_labels(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
     let codes = Zeroizing::new(codes);
-    nook_core::BackupCodeInput::new(&codes)
+    nook_core::BackupCodeInput::from(codes.as_slice())
         .normalize()
         .map_err(NookError::from)
         .map_err(Into::into)
@@ -491,7 +492,8 @@ mod wasm_tests {
     };
     use nook_core::{
         AuthenticationApprovalRequirement, AuthenticationOutcomeVerdict, AuthenticatorIssuerHosts,
-        CreditCardFields, CreditCardSecret, OAuthFilePreset, ProviderKind, SecretId, SecretValue,
+        CreditCardFields, CreditCardSecret, OAuthFilePreset, ProviderKind, SecretId,
+        SecretListItem, SecretValue,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -661,7 +663,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn credit_card_list_and_detail_keep_distinct_secret_boundaries() -> anyhow::Result<()> {
-        let card = CreditCardSecret::from_fields(CreditCardFields {
+        let card = CreditCardSecret::try_from(CreditCardFields {
             title: "Personal Visa",
             cardholder_name: "Ada Lovelace",
             number: "4111111111111111",
@@ -675,7 +677,7 @@ mod wasm_tests {
             secret_type: SecretType::CreditCard,
             data: SecretValue::CreditCard(card),
         };
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
 
         assert_eq!(item.secret_type(), SecretType::CreditCard);
         assert_eq!(item.title(), "Personal Visa");
@@ -698,7 +700,7 @@ mod wasm_tests {
             AuthenticatorIssuerHosts::require_bundled()
                 .map(|catalog| catalog.mapped_host("OpenAI")),
             Ok(AuthenticatorHostResolution::Resolved(
-                WebsiteHost::normalize("openai.com")?
+                WebsiteHost::try_from("openai.com")?
             ))
         );
         assert_eq!(
@@ -709,7 +711,7 @@ mod wasm_tests {
                 })
             }),
             Ok(AuthenticatorHostResolution::Resolved(
-                WebsiteHost::normalize("github.com")?
+                WebsiteHost::try_from("github.com")?
             ))
         );
         assert_eq!(

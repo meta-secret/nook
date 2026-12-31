@@ -13,7 +13,9 @@ use nook_core::VaultSecretSession;
 
 use crate::{NookError, NookPasskeyAccount, NookPasskeyAssertion, NookPasskeyRegistration};
 use js_sys::Object;
-use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, VaultOperation};
+use nook_core::{
+    PasskeyAuthenticatorError, SecretPayloadYaml, SecretType, SecretValue, VaultOperation,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -280,7 +282,7 @@ impl NookVaultManager {
         let secrets_key = &self.vault.crypto.keys()?.secrets_key;
         let identity_fingerprint = value.identity_fingerprint(secrets_key)?;
         let fingerprint = value.fingerprint(secrets_key)?;
-        let mut yaml = value.to_yaml()?;
+        let mut yaml = SecretPayloadYaml::try_from(&value)?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();
         value.zeroize_plaintext();

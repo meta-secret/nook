@@ -4,6 +4,7 @@
 //! crates/bitwarden-fido/src/lib.rs (UUID and b64. credential identifiers).
 
 use super::BitwardenText;
+use crate::PasskeySecret;
 use crate::SecretValue;
 use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -170,7 +171,7 @@ impl ExportedCredential {
         } else {
             &self.user_name
         };
-        PasskeyImport {
+        PasskeySecret::try_from(PasskeyImport {
             rp_id: &self.rp_id,
             rp_name: if self.rp_name.trim().is_empty() {
                 &self.rp_id
@@ -187,8 +188,7 @@ impl ExportedCredential {
             },
             key: ImportedEs256Key::Pkcs8(&pkcs8),
             signature_count: self.counter.parse().ok()?,
-        }
-        .into_secret()
+        })
         .ok()
         .map(SecretValue::Passkey)
     }

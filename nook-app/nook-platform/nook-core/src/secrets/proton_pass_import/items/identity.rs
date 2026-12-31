@@ -66,7 +66,7 @@ impl ProtonPassVaultItem<'_> {
         let person = if split_names && !identity.full_name.trim().is_empty() {
             PersonalImportPart::Unsupported
         } else {
-            PersonalImportPart::person(PersonFields {
+            PersonalImportPart::from(PersonFields {
                 given_name: &identity.first_name,
                 middle_name: &identity.middle_name,
                 family_name: &identity.last_name,
@@ -79,7 +79,7 @@ impl ProtonPassVaultItem<'_> {
         };
         // Proton Pass exports no printed name for its documents.
         let document = |kind, number: &str| {
-            PersonalImportPart::document(IdentityDocumentFields {
+            PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number,
                 issuer: "",
@@ -89,10 +89,10 @@ impl ProtonPassVaultItem<'_> {
                 name_as_printed: "",
             })
         };
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
                 person,
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: self.item.data.metadata.name.trim(),
                     address_line1: &identity.street_address,
                     address_line2: &identity.floor,
@@ -108,8 +108,7 @@ impl ProtonPassVaultItem<'_> {
                 ),
                 PersonalImportPart::identity_ssn_field(&identity.social_security_number),
             ],
-        }
-        .disposition()
+        })
     }
 }
 

@@ -37,7 +37,7 @@ impl TotpSecret {
     pub fn replacement_differs(&self, candidate: &str) -> Result<bool, ValidationError> {
         let stored = Self::parse(self.as_str())?;
         if candidate.trim().starts_with("otpauth://") {
-            AuthenticatorSecret::from_otpauth_uri(candidate)?;
+            AuthenticatorSecret::try_from(candidate)?;
             return Ok(true);
         }
         Ok(stored != Self::parse(candidate)?)

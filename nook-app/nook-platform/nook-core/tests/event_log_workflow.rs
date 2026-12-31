@@ -3,8 +3,8 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    AppId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
-    VaultEventSession,
+    AppId, LocalEventStore, ObservedHeads, SecretPayloadYaml, SigningIdentity, VaultCrypto,
+    VaultError, VaultEventSession,
 };
 
 use std::slice;
@@ -261,7 +261,9 @@ impl SecureNoteFixture<'_> {
         });
         let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
         let fingerprint = value.fingerprint(&device.secrets_key)?;
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = device
+            .crypto
+            .encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload::from_armored(
                 &SecretId::from_vault_record(secret_id),

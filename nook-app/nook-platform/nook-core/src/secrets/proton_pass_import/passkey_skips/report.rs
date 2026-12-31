@@ -18,15 +18,16 @@ pub struct ProtonPassPasskeySkip {
     pub count: SecretImportUnsupportedRecordCount,
 }
 
-impl ProtonPassPasskeySkip {
-    #[must_use]
-    pub fn translation_key(self) -> ImportFeedbackKey {
-        match self.reason.label() {
+impl From<ProtonPassPasskeySkip> for ImportFeedbackKey {
+    fn from(skip: ProtonPassPasskeySkip) -> Self {
+        match ProtonPassPasskeySkipLabel::from(skip.reason) {
             ProtonPassPasskeySkipLabel::Plain(key)
             | ProtonPassPasskeySkipLabel::Detailed { key, .. } => key,
         }
     }
+}
 
+impl ProtonPassPasskeySkip {
     /// Only enumerated protocol identifiers, version numbers, and translated
     /// phrases may be interpolated. No decoder text or export content enters.
     #[must_use]
@@ -34,12 +35,14 @@ impl ProtonPassPasskeySkip {
         let lookup = |key| {
             TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
         };
-        let template = lookup(self.translation_key());
+        let template = lookup(ImportFeedbackKey::from(self));
         let TranslationLookup::Found(text) = template else {
             return template;
         };
         let counted = text.replace("{count}", &usize::from(self.count).to_string());
-        let ProtonPassPasskeySkipLabel::Detailed { detail, .. } = self.reason.label() else {
+        let ProtonPassPasskeySkipLabel::Detailed { detail, .. } =
+            ProtonPassPasskeySkipLabel::from(self.reason)
+        else {
             return TranslationLookup::Found(counted);
         };
         let detail = match detail {

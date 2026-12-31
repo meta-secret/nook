@@ -14,7 +14,7 @@ use crate::secret_types::{
     SecretRecord, SecretType, SecretValue, StoredRecordPayload, StoredSecretRecord,
 };
 use crate::vault_crypto::VaultCrypto;
-use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml, SymmetricKey};
+use crate::vault_wire::{SecretPayloadYaml, StoredVaultBlob, StoredVaultYaml, SymmetricKey};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -87,7 +87,7 @@ impl Database {
             id.clone(),
             SecretRecord {
                 id,
-                secret_type: data.secret_type(),
+                secret_type: SecretType::from(&data),
                 data,
             },
         );
@@ -173,7 +173,7 @@ impl Database {
         records.sort_by(|left, right| left.id.cmp(&right.id));
         let mut stored_records = Vec::with_capacity(records.len());
         for record in records {
-            let yaml = record.data.to_yaml()?;
+            let yaml = SecretPayloadYaml::try_from(&record.data)?;
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
                 secret_type: RecordTypeDeclarationV1::Secret(record.secret_type),
@@ -209,7 +209,7 @@ impl Database {
 #[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
-    use crate::{SymmetricKey, VaultCrypto};
+    use crate::{SecretPayloadYaml, SymmetricKey, VaultCrypto};
 
     use std::{fs, io, path};
 
@@ -584,7 +584,7 @@ mod tests {
             notes: "first line\nsecond line\nthird line".to_owned(),
         });
 
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         assert!(yaml.as_str().contains("notes: |-"));
         assert!(yaml.as_str().contains("  second line"));
         assert_eq!(SecretValue::from_yaml(SecretType::Login, &yaml)?, value);
@@ -594,13 +594,12 @@ mod tests {
     #[test]
     fn missing_or_mismatched_type_metadata_is_rejected() -> anyhow::Result<()> {
         let crypto = VaultCrypto::new(&test_key()?)?;
-        let login_yaml = SecretValue::Login(crate::LoginSecret {
+        let login_yaml = SecretPayloadYaml::try_from(&SecretValue::Login(crate::LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
             password: "secret".to_owned(),
             notes: String::new(),
-        })
-        .to_yaml()?;
+        }))?;
         let ciphertext = crypto.encrypt_value(login_yaml.as_str())?;
 
         let missing = StoredSecretRecord {

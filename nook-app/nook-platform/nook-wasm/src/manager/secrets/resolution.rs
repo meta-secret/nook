@@ -59,8 +59,8 @@ mod tests {
     use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
     use crate::{NookDatabase, NookReplacementConflict};
     use nook_core::{
-        AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId, SecretType,
-        SecretValue, StoreId, VaultOperation,
+        AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId,
+        SecretPayloadYaml, SecretType, SecretValue, StoreId, VaultOperation,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -99,7 +99,7 @@ mod tests {
                 .add_secret(
                     original.to_string(),
                     SecretType::Login,
-                    Self::login("original").to_yaml()?.into_inner(),
+                    SecretPayloadYaml::try_from(&Self::login("original"))?.into_inner(),
                 )
                 .await
                 .map_err(|_| anyhow::anyhow!("create fixture"))?;
@@ -109,7 +109,7 @@ mod tests {
                 .vault
                 .crypto
                 .get()?
-                .encrypt_value(offline.to_yaml()?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&offline)?.as_str())?;
             let operation = VaultOperation::SecretReplaced {
                 old_id: original.clone(),
                 new_secret: EncryptedSecretPayload::from_armored(
@@ -135,7 +135,7 @@ mod tests {
                     original.to_string(),
                     left.to_string(),
                     SecretType::Login,
-                    Self::login("local").to_yaml()?.into_inner(),
+                    SecretPayloadYaml::try_from(&Self::login("local"))?.into_inner(),
                 )
                 .await
                 .map_err(|_| anyhow::anyhow!("local branch"))?;
@@ -187,7 +187,7 @@ mod tests {
                 fork.left.to_string(),
                 successor.to_string(),
                 SecretType::Login,
-                Fork::login("successor").to_yaml()?.into_inner(),
+                SecretPayloadYaml::try_from(&Fork::login("successor"))?.into_inner(),
             )
             .await
             .map_err(|_| anyhow::anyhow!("successor edit"))?;
@@ -323,7 +323,7 @@ mod tests {
                     fork.right.to_string(),
                     SecretId::generate()?.to_string(),
                     SecretType::Login,
-                    Fork::login("stale").to_yaml()?.into_inner()
+                    SecretPayloadYaml::try_from(&Fork::login("stale"))?.into_inner()
                 )
                 .await
                 .is_err()
@@ -393,7 +393,8 @@ mod tests {
         let mut fork = Fork::new().await?;
         let initial = fork.manager.event_log.heads.clone();
         let before = fork.manager.vault.meta.secrets.clone();
-        let collision = Fork::login("colliding version").to_yaml()?.into_inner();
+        let collision =
+            SecretPayloadYaml::try_from(&Fork::login("colliding version"))?.into_inner();
         assert!(
             fork.manager
                 .add_secret(

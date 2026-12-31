@@ -4,6 +4,7 @@ use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields,
     SecretImportUnsupportedRecordCount, TranslationLookup,
 };
+use nook_i18n::keys::ImportFeedbackKey;
 use serde::de::DeserializeOwned;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -27,7 +28,7 @@ impl NookSecretPage {
                 .into_iter()
                 .zip(group_keys)
                 .map(|(item, group_key)| {
-                    NookSecretListItem::from_core(item, group_key.into_string())
+                    NookSecretListItem::from_core(item, String::from(group_key))
                 })
                 .collect(),
             total: u32::try_from(usize::from(page.total)).unwrap_or(u32::MAX),
@@ -107,7 +108,7 @@ impl NookPasskeySkip {
     #[wasm_bindgen(getter, js_name = translationKey)]
     #[must_use]
     pub fn translation_key(&self) -> String {
-        self.skip.translation_key().as_str().to_owned()
+        ImportFeedbackKey::from(self.skip).as_str().to_owned()
     }
 
     /// Localize this reason and its count with the active vault catalog.

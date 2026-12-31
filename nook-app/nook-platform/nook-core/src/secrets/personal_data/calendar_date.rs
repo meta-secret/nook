@@ -42,6 +42,14 @@ impl YearLength {
     }
 }
 
+impl From<&CalendarDate> for CalendarMonth {
+    /// The month containing this date.
+    fn from(date: &CalendarDate) -> Self {
+        let CalendarDate { year, month, .. } = *date;
+        Self { year, month }
+    }
+}
+
 impl CalendarDate {
     /// ISO `YYYY-MM-DD` text.
     #[must_use]
@@ -68,13 +76,6 @@ impl CalendarDate {
     pub fn day_text(&self) -> String {
         let Self { day, .. } = self;
         format!("{day:02}")
-    }
-
-    /// The month containing this date.
-    #[must_use]
-    pub fn calendar_month(&self) -> CalendarMonth {
-        let Self { year, month, .. } = *self;
-        CalendarMonth { year, month }
     }
 
     /// Parse a strict ISO `YYYY-MM-DD` date and verify that the day exists.
@@ -122,20 +123,22 @@ pub(super) enum DateEntry {
     Date(CalendarDate),
 }
 
+impl From<DateEntry> for String {
+    /// Canonical stored text: empty when unset, otherwise `YYYY-MM-DD`.
+    fn from(entry: DateEntry) -> Self {
+        match entry {
+            DateEntry::Unset => Self::new(),
+            DateEntry::Date(date) => date.to_string(),
+        }
+    }
+}
+
 impl DateEntry {
     /// Trim the field; blank means unset, anything else must be a real date.
     pub(super) fn parse(raw: &str) -> Result<Self, CalendarDateError> {
         match raw.trim() {
             "" => Ok(Self::Unset),
             text => CalendarDate::parse(text).map(Self::Date),
-        }
-    }
-
-    /// Canonical stored text: empty when unset, otherwise `YYYY-MM-DD`.
-    pub(super) fn into_string(self) -> String {
-        match self {
-            Self::Unset => String::new(),
-            Self::Date(date) => date.to_string(),
         }
     }
 }
@@ -178,6 +181,17 @@ pub(super) enum DocumentDateEntry {
     Month(CalendarMonth),
 }
 
+impl From<DocumentDateEntry> for String {
+    /// Canonical stored text at the recorded precision.
+    fn from(entry: DocumentDateEntry) -> Self {
+        match entry {
+            DocumentDateEntry::Unset => Self::new(),
+            DocumentDateEntry::Day(date) => date.to_string(),
+            DocumentDateEntry::Month(month) => month.to_string(),
+        }
+    }
+}
+
 impl DocumentDateEntry {
     /// Trim the field; blank means unset, otherwise a real day or month.
     pub(super) fn parse(raw: &str) -> Result<Self, CalendarDateError> {
@@ -189,23 +203,14 @@ impl DocumentDateEntry {
         }
     }
 
-    /// Canonical stored text at the recorded precision.
-    pub(super) fn into_string(self) -> String {
-        match self {
-            Self::Unset => String::new(),
-            Self::Day(date) => date.to_string(),
-            Self::Month(month) => month.to_string(),
-        }
-    }
-
     /// Chronological order of two set dates. A month-only side compares by
     /// month, so `2030-01` neither precedes nor follows `2030-01-15`.
     pub(super) fn chronology(self, other: Self) -> Option<Ordering> {
         match (self, other) {
             (Self::Unset, _) | (_, Self::Unset) => None,
             (Self::Day(left), Self::Day(right)) => Some(left.cmp(&right)),
-            (Self::Day(left), Self::Month(right)) => Some(left.calendar_month().cmp(&right)),
-            (Self::Month(left), Self::Day(right)) => Some(left.cmp(&right.calendar_month())),
+            (Self::Day(left), Self::Month(right)) => Some(CalendarMonth::from(&left).cmp(&right)),
+            (Self::Month(left), Self::Day(right)) => Some(left.cmp(&CalendarMonth::from(&right))),
             (Self::Month(left), Self::Month(right)) => Some(left.cmp(&right)),
         }
     }
@@ -244,14 +249,14 @@ mod tests {
             assert_eq!(CalendarMonth::parse(raw), Err(CalendarDateError), "{raw}");
         }
         assert_eq!(
-            DocumentDateEntry::parse(" 2030-12 ")?.into_string(),
+            String::from(DocumentDateEntry::parse(" 2030-12 ")?),
             "2030-12"
         );
         assert_eq!(
-            DocumentDateEntry::parse("2030-12-31")?.into_string(),
+            String::from(DocumentDateEntry::parse("2030-12-31")?),
             "2030-12-31"
         );
-        assert_eq!(DocumentDateEntry::parse("")?.into_string(), "");
+        assert_eq!(String::from(DocumentDateEntry::parse("")?), "");
         for raw in ["2030", "30-12", "2030-02-30", "12/2030", "2030-12-"] {
             assert!(DocumentDateEntry::parse(raw).is_err(), "{raw}");
         }
@@ -315,10 +320,10 @@ mod tests {
     fn date_entry_treats_blank_as_unset_and_trims_dates() -> anyhow::Result<()> {
         assert!(DateEntry::parse("  ")? == DateEntry::Unset);
         assert_eq!(
-            DateEntry::parse(" 2030-06-01 ")?.into_string(),
+            String::from(DateEntry::parse(" 2030-06-01 ")?),
             "2030-06-01"
         );
-        assert_eq!(DateEntry::parse("").map(DateEntry::into_string)?, "");
+        assert_eq!(String::from(DateEntry::parse("")?), "");
         assert!(DateEntry::parse("2030-06-31").is_err());
         Ok(())
     }

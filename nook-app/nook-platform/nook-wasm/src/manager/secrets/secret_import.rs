@@ -270,7 +270,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = LastPassCsvInput::new(csv.as_str())
+        let plan = LastPassCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -321,7 +321,7 @@ impl NookVaultManager {
         archive: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let archive = Zeroizing::new(archive);
-        let plan = OnePasswordExport::from_bytes(archive.as_slice())
+        let plan = OnePasswordExport::from(archive.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(archive);
@@ -350,7 +350,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
+        let plan = ApplePasswordsExportInput::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -371,7 +371,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = ChromePasswordsCsvInput::new(csv.as_str())
+        let plan = ChromePasswordsCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -399,7 +399,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = DashlaneExport::from_bytes(export.as_slice())
+        let plan = DashlaneExport::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -420,7 +420,7 @@ impl NookVaultManager {
         migration_uris: Vec<String>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let migration_uris = Zeroizing::new(migration_uris);
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
+        let plan = GoogleAuthenticatorMigrationInput::from(migration_uris.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(migration_uris);
@@ -449,7 +449,7 @@ impl NookVaultManager {
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
-        let plan = ProtonPassImportInput::from_bytes(export.as_slice())
+        let plan = ProtonPassImportInput::from(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await?;
         drop(password);

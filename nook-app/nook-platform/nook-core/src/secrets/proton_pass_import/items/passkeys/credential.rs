@@ -41,7 +41,7 @@ impl MessagePack<'_> {
     fn decode<T: DeserializeOwned>(&self) -> Result<T, Failure> {
         let mut decoder = rmp_serde::Deserializer::new(Cursor::new(self.0));
         decoder.set_max_depth(12);
-        let value = T::deserialize(&mut decoder).map_err(|error| Failure::from_rmp(&error))?;
+        let value = T::deserialize(&mut decoder).map_err(|error| Failure::from(&error))?;
         if decoder.position() != self.0.len() as u64 {
             return Err(Failure::TrailingBytes);
         }
@@ -49,10 +49,10 @@ impl MessagePack<'_> {
     }
 }
 
-impl Failure {
+impl From<&DecodeError> for Failure {
     /// Keep the decoder's category. Serde messages are classified by their
     /// fixed prefix; only required member names from this format survive.
-    fn from_rmp(error: &DecodeError) -> Self {
+    fn from(error: &DecodeError) -> Self {
         match error {
             DecodeError::InvalidMarkerRead(_) | DecodeError::InvalidDataRead(_) => Self::Truncated,
             DecodeError::TypeMismatch(_) => Self::TypeMismatch,
@@ -65,7 +65,9 @@ impl Failure {
             }
         }
     }
+}
 
+impl Failure {
     /// The one named string classification in this decoder, kept because no
     /// typed alternative exists: `rmp_serde::decode::Error` does not override
     /// serde's `de::Error::{missing_field, duplicate_field, invalid_type,
@@ -80,7 +82,7 @@ impl Failure {
         let member = |rest: &str| {
             rest.split('`')
                 .nth(1)
-                .map_or(Err(Self::Malformed), Member::from_wire_name)
+                .map_or(Err(Self::Malformed), Member::try_from)
         };
         if let Some(rest) = message.strip_prefix("missing field ") {
             return member(rest).map_or_else(|failure| failure, Self::MissingMember);
@@ -235,7 +237,14 @@ impl From<String> for AssignedKeyType {
     fn from(label: String) -> Self {
         match label.as_str() {
             "EC2" => Self::Ec2,
-            name => Self::Unsupported(KeyType::from_assigned(name)),
+            "OKP" => Self::Unsupported(KeyType::Okp),
+            "RSA" => Self::Unsupported(KeyType::Rsa),
+            "Symmetric" => Self::Unsupported(KeyType::Symmetric),
+            "AKP" => Self::Unsupported(KeyType::Akp),
+            "HSS_LMS" => Self::Unsupported(KeyType::HssLms),
+            "WalnutDSA" => Self::Unsupported(KeyType::WalnutDsa),
+            "Reserved" => Self::Unsupported(KeyType::Reserved),
+            _ => Self::Unsupported(KeyType::Unrecognized),
         }
     }
 }
@@ -255,7 +264,16 @@ impl From<String> for AssignedAlgorithm {
             "ES256" => Self::Es256,
             "ESP256" => Self::Esp256,
             "Reserved" => Self::LegacyReserved,
-            name => Self::Unsupported(Algorithm::from_assigned(name)),
+            "EdDSA" => Self::Unsupported(Algorithm::EdDsa),
+            "Ed25519" => Self::Unsupported(Algorithm::Ed25519),
+            "ES384" => Self::Unsupported(Algorithm::Es384),
+            "ES512" => Self::Unsupported(Algorithm::Es512),
+            "ES256K" => Self::Unsupported(Algorithm::Es256K),
+            "RS1" | "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" => {
+                Self::Unsupported(Algorithm::Rsa)
+            }
+            "ML_DSA_44" | "ML_DSA_65" | "ML_DSA_87" => Self::Unsupported(Algorithm::MlDsa),
+            _ => Self::Unsupported(Algorithm::Unrecognized),
         }
     }
 }
@@ -360,6 +378,14 @@ impl IntegerBytes {
     }
 }
 
+impl<'a> TryFrom<&'a Credential> for ImportedEs256Key<'a> {
+    type Error = Reason;
+
+    fn try_from(credential: &'a Credential) -> Result<Self, Self::Error> {
+        Self::try_from(&credential.key)
+    }
+}
+
 impl Credential {
     /// Decode `content` bytes: the version envelope, then the credential.
     pub(super) fn open(bytes: &[u8]) -> Result<Self, Reason> {
@@ -396,10 +422,6 @@ impl Credential {
     pub(super) fn check_extensions(&self) -> Result<(), Reason> {
         self.ext.check()
     }
-
-    pub(super) fn key(&self) -> Result<ImportedEs256Key<'_>, Reason> {
-        self.key.es256()
-    }
 }
 
 struct Ec2Parameters<'a> {
@@ -409,20 +431,22 @@ struct Ec2Parameters<'a> {
     d: &'a ParameterValue,
 }
 
-impl Key {
+impl<'a> TryFrom<&'a Key> for ImportedEs256Key<'a> {
+    type Error = Reason;
+
     /// Admit only a P-256 key. `ESP256` signs exactly like `ES256`, and an
     /// EC2 `Reserved` algorithm is the label upstream `repair_key` restores
     /// to `ES256` for keys saved by older clients.
-    fn es256(&self) -> Result<ImportedEs256Key<'_>, Reason> {
-        self.kops.require_signing()?;
-        match &self.kty {
+    fn try_from(key: &'a Key) -> Result<Self, Self::Error> {
+        key.kops.require_signing()?;
+        match &key.kty {
             KeyTypeLabel::Assigned(AssignedKeyType::Ec2) => {}
             KeyTypeLabel::Assigned(AssignedKeyType::Unsupported(kind)) => {
                 return Err(Reason::KeyType(*kind));
             }
             KeyTypeLabel::Text(_) => return Err(Reason::KeyType(KeyType::Text)),
         }
-        match &self.alg {
+        match &key.alg {
             Some(AlgorithmLabel::Assigned(
                 AssignedAlgorithm::Es256
                 | AssignedAlgorithm::Esp256
@@ -437,29 +461,44 @@ impl Key {
             Some(AlgorithmLabel::Text(_)) => return Err(Reason::Algorithm(Algorithm::Text)),
             None => return Err(Reason::Algorithm(Algorithm::Absent)),
         }
-        let Ec2Parameters { crv, x, y, d } = self.parameters()?;
+        let Ec2Parameters { crv, x, y, d } = Ec2Parameters::try_from(key)?;
         let curve = crv.integer(Parameter::Crv)?.value()?;
         if curve != P256 {
-            return Err(Reason::Curve(Curve::from_cose(curve)));
+            return Err(Reason::Curve(match curve {
+                2 => Curve::P384,
+                3 => Curve::P521,
+                4 => Curve::X25519,
+                5 => Curve::X448,
+                6 => Curve::Ed25519,
+                7 => Curve::Ed448,
+                8 => Curve::Secp256k1,
+                _ => Curve::Unrecognized,
+            }));
         }
-        Ok(ImportedEs256Key::Coordinates {
+        Ok(Self::Coordinates {
             scalar: d.bytes(Parameter::D)?,
             x: x.bytes(Parameter::X)?,
             y: y.bytes(Parameter::Y)?,
         })
     }
+}
+
+impl<'a> TryFrom<&'a Key> for Ec2Parameters<'a> {
+    type Error = Reason;
 
     /// The EC2 parameters `crv`, `x`, `y`, `d` (COSE labels -1..-4), each
     /// exactly once. Other labels are ignored.
-    fn parameters(&self) -> Result<Ec2Parameters<'_>, Reason> {
-        Ok(Ec2Parameters {
-            crv: self.parameter(Parameter::Crv)?,
-            x: self.parameter(Parameter::X)?,
-            y: self.parameter(Parameter::Y)?,
-            d: self.parameter(Parameter::D)?,
+    fn try_from(key: &'a Key) -> Result<Self, Self::Error> {
+        Ok(Self {
+            crv: key.parameter(Parameter::Crv)?,
+            x: key.parameter(Parameter::X)?,
+            y: key.parameter(Parameter::Y)?,
+            d: key.parameter(Parameter::D)?,
         })
     }
+}
 
+impl Key {
     fn parameter(&self, parameter: Parameter) -> Result<&ParameterValue, Reason> {
         let label = match parameter {
             Parameter::Crv => -1,

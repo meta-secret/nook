@@ -165,6 +165,7 @@ impl FileAttachmentSecret {
 mod tests {
     use super::super::{SecretType, SecretValue};
     use super::*;
+    use crate::SecretPayloadYaml;
 
     fn file_attachment() -> FileAttachmentSecret {
         let content = b"hello vault file";
@@ -180,7 +181,7 @@ mod tests {
     #[test]
     fn file_attachment_payload_round_trips_as_yaml() -> anyhow::Result<()> {
         let value = SecretValue::FileAttachment(file_attachment());
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         let decoded = SecretValue::from_yaml(SecretType::FileAttachment, &yaml)?;
         assert_eq!(decoded, value);
         assert!(yaml.as_str().contains("fileName: recovery.pdf"));

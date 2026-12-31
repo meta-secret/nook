@@ -317,7 +317,7 @@ impl From<nook_core::LoginAccountMetadata> for NookLoginAccount {
             secret_id: projection.secret_id.to_string(),
             username: projection.username.into(),
             website_url: projection.website_url.into(),
-            website_host: projection.website_host.into_string(),
+            website_host: String::from(projection.website_host),
         }
     }
 }
@@ -566,7 +566,7 @@ mod browser_tests {
             secret_id: id.clone(),
             website_url: "https://login.example.test/path".to_owned().into(),
             username: "alice".to_owned().into(),
-            website_host: WebsiteHost::normalize("https://login.example.test/path")?,
+            website_host: WebsiteHost::try_from("https://login.example.test/path")?,
         });
         assert_eq!(account.secret_id(), "secret_hhhhhhhhhhh");
         assert_eq!(account.username(), "alice");

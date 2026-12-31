@@ -6,7 +6,9 @@
 //! Keeper CSV schema admission into typed plaintext secrets.
 mod columns;
 mod records;
-use super::import_support::{CsvImportConversion, CsvImportReader, MAX_CSV_BYTES};
+use super::import_support::{
+    CsvImportConversion, CsvImportReader, ImportItemDisposition, MAX_CSV_BYTES,
+};
 use crate::SecretValue;
 use columns::{KeeperColumns, KeeperHeaders};
 use csv::StringRecord;
@@ -34,36 +36,33 @@ pub struct KeeperImportPlan {
 /// The CSV remains borrowed until its admitted reader is consumed.
 /// ```
 /// use nook_core::KeeperCsvInput;
-/// let plan = KeeperCsvInput::new("Title,Login,Password,Website Address,Notes\n").plan()?;
+/// let plan = KeeperCsvInput::from("Title,Login,Password,Website Address,Notes\n").plan()?;
 /// assert!(plan.items.is_empty());
 /// # Ok::<(), nook_core::KeeperImportError>(())
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::KeeperCsvInput;
 /// let mut csv = String::new();
-/// let input = KeeperCsvInput::new(&csv);
+/// let input = KeeperCsvInput::from(csv.as_str());
 /// csv.clear();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::KeeperCsvInput;
-/// let input = KeeperCsvInput::new("");
+/// let input = KeeperCsvInput::from("");
 /// let duplicate = input.clone();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::KeeperCsvInput;
-/// let input = KeeperCsvInput::new("");
+/// let input = KeeperCsvInput::from("");
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct KeeperCsvInput<'a> {
     text: &'a str,
 }
 impl<'a> KeeperCsvInput<'a> {
-    #[must_use]
-    pub fn new(text: &'a str) -> Self {
-        Self { text }
-    }
     pub fn plan(self) -> Result<KeeperImportPlan, KeeperImportError> {
         self.check()?.collect()
     }
@@ -71,10 +70,10 @@ impl<'a> KeeperCsvInput<'a> {
         if self.text.len() > MAX_CSV_BYTES {
             return Err(KeeperImportError::CsvTooLarge);
         }
-        let reader = CsvImportReader::new(self.text);
+        let reader = CsvImportReader::from(self.text);
         let read = reader.headers()?;
         let reader = read.reader;
-        let columns = KeeperHeaders::new(&read.headers).admit()?;
+        let columns = KeeperColumns::try_from(KeeperHeaders::from(&read.headers))?;
         Ok(CheckedKeeperCsv { reader, columns })
     }
 }
@@ -91,11 +90,10 @@ impl CheckedKeeperCsv<'_> {
         let collection = self.reader.collect(CsvImportConversion {
             too_many_records: KeeperImportError::TooManyRecords,
             convert: |record: &StringRecord| {
-                KeeperRecord {
+                ImportItemDisposition::from(KeeperRecord {
                     record,
                     columns: &self.columns,
-                }
-                .convert()
+                })
                 .collected()
             },
         })?;
@@ -114,7 +112,7 @@ mod tests {
     #[test]
     fn checked_reader_keeps_original_schema_and_password_bytes() -> anyhow::Result<()> {
         let csv = "Password,Notes,Login,Title,Website Address\n\"  sécret 🔑  \",, alice ,Example,https://example.com\n";
-        let checked = KeeperCsvInput::new(csv).check()?;
+        let checked = KeeperCsvInput::from(csv).check()?;
         assert_eq!(checked.columns.password, 0);
         assert_eq!(checked.columns.login, 2);
         let plan = checked.collect()?;
@@ -135,7 +133,7 @@ mod tests {
             ("Title,Login,Password\n", "website address"),
             ("Title,Login,Password,Website Address\n", "notes"),
         ] {
-            match KeeperCsvInput::new(csv).plan() {
+            match KeeperCsvInput::from(csv).plan() {
                 Err(KeeperImportError::MissingColumn(name)) => {
                     assert_eq!(name, missing);
                 }
@@ -151,7 +149,7 @@ mod tests {
             ",,,,\n".repeat(100_001)
         );
         assert!(matches!(
-            KeeperCsvInput::new(&csv).plan(),
+            KeeperCsvInput::from(csv.as_str()).plan(),
             Err(KeeperImportError::TooManyRecords)
         ));
     }
@@ -166,7 +164,7 @@ mod tests {
             "Personal,Recovery,,,,\"# Offline note\",Team,,,,\n",
         );
 
-        let plan = KeeperCsvInput::new(csv).plan()?;
+        let plan = KeeperCsvInput::from(csv).plan()?;
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert_eq!(
@@ -209,7 +207,7 @@ mod tests {
             "Wi-Fi memo,,,,Guest network details,general,\n",
         );
 
-        let plan = KeeperCsvInput::new(csv).plan()?;
+        let plan = KeeperCsvInput::from(csv).plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         assert_eq!(plan.items.len(), 2);
@@ -246,12 +244,12 @@ mod tests {
     #[test]
     fn rejects_missing_columns_and_oversized_exports() {
         assert!(matches!(
-            KeeperCsvInput::new("Title,Login,Password\n").plan(),
+            KeeperCsvInput::from("Title,Login,Password\n").plan(),
             Err(KeeperImportError::MissingColumn(_))
         ));
         let export = "x".repeat(MAX_CSV_BYTES + 1);
         assert!(matches!(
-            KeeperCsvInput::new(&export).plan(),
+            KeeperCsvInput::from(export.as_str()).plan(),
             Err(KeeperImportError::CsvTooLarge)
         ));
     }

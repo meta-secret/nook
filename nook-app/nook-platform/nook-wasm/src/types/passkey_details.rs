@@ -1,6 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use nook_core::{ResolvedPasskeyDetails, SecretId};
+use nook_i18n::keys::VaultKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether an optional passkey name adds information to the detail panel.
@@ -82,7 +83,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = algorithmLabelKey)]
     #[must_use]
     pub fn algorithm_label_key(&self) -> String {
-        self.inner.algorithm.translation_key().as_str().to_owned()
+        VaultKey::from(self.inner.algorithm).as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = publicKeyFingerprint)]
@@ -107,9 +108,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = discoverableLabelKey)]
     #[must_use]
     pub fn discoverable_label_key(&self) -> String {
-        self.inner
-            .discoverability
-            .translation_key()
+        VaultKey::from(self.inner.discoverability)
             .as_str()
             .to_owned()
     }
@@ -117,11 +116,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = backupStatusLabelKey)]
     #[must_use]
     pub fn backup_status_label_key(&self) -> String {
-        self.inner
-            .backup_status
-            .translation_key()
-            .as_str()
-            .to_owned()
+        VaultKey::from(self.inner.backup_status).as_str().to_owned()
     }
 }
 
@@ -130,8 +125,8 @@ mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
-        PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
-        PasskeySecret,
+        PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyDetails, PasskeyPrivateKeyPkcs8,
+        PasskeyPublicKeyCose, PasskeySecret,
     };
     use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -161,7 +156,7 @@ mod tests {
         let record_id = SecretId::generate()?;
         let details = NookPasskeyDetails::from_core(ResolvedPasskeyDetails {
             current_record_id: record_id.clone(),
-            details: passkey.details()?,
+            details: PasskeyDetails::try_from(&passkey)?,
         });
 
         assert_eq!(details.current_record_id(), record_id.as_str());

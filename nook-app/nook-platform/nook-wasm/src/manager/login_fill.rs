@@ -103,9 +103,9 @@ mod tests {
     use nook_companion_core::{BrowserTabTarget, BrowserTabUrl, BrowserTabUrlObservation};
     use nook_core::{
         AuthenticatorSecret, CredentialKind, FocusedLoginFillOrigin, LoginHostMatch, LoginSecret,
-        SecretId, SecretSearchCatalog, SecretType, SecretValue, SecureNoteSecret,
-        StoredRecordPayload, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret, VaultCrypto,
-        VaultKeys, WebsiteHost,
+        SecretId, SecretPayloadYaml, SecretSearchCatalog, SecretType, SecretValue,
+        SecureNoteSecret, StoredRecordPayload, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret,
+        VaultCrypto, VaultKeys, WebsiteHost,
     };
 
     /// Unlocked manager fixture whose catalog is reconciled from the inserted records.
@@ -179,11 +179,11 @@ mod tests {
         fn with_record(mut self, record: &LoginFillVaultRecord) -> anyhow::Result<Self> {
             let ciphertext = self
                 .crypto
-                .encrypt_value(record.value.to_yaml()?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&record.value)?.as_str())?;
             self.manager.vault.meta.secrets.insert(
                 SecretId::parse(record.id)?,
                 (
-                    record.value.secret_type(),
+                    SecretType::from(&record.value),
                     StoredRecordPayload::from_age_armored(ciphertext),
                 ),
             );
@@ -264,7 +264,7 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (
@@ -322,7 +322,7 @@ mod tests {
                 password: "synthetic-chase-password".to_owned(),
                 notes: "never-projected".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (
@@ -342,7 +342,7 @@ mod tests {
                 assert_eq!(account.website_url(), website_url);
                 assert_eq!(
                     account.website_host(),
-                    WebsiteHost::normalize(website_url)?.as_str()
+                    WebsiteHost::try_from(website_url)?.as_str()
                 );
                 let credential = manager.reveal_matching_login_for_fill(&RevealLoginRequest {
                     secret_id: "secret_SMypl8K0w9a",
@@ -402,7 +402,7 @@ mod tests {
             password: "selected-password".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
         manager.vault.meta.secrets.insert(
             selected,
             (

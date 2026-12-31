@@ -40,29 +40,33 @@ pub(super) struct KeeperHeaders<'a> {
     record: &'a StringRecord,
     headers: CsvHeaders,
 }
-impl<'a> KeeperHeaders<'a> {
-    #[must_use]
-    pub(super) fn new(record: &'a StringRecord) -> Self {
+impl<'a> From<&'a StringRecord> for KeeperHeaders<'a> {
+    fn from(record: &'a StringRecord) -> Self {
         Self {
             record,
             headers: CsvHeaders::from(record),
         }
     }
-    pub(super) fn admit(self) -> Result<KeeperColumns, KeeperImportError> {
-        let folder = self.headers.find(&["folder"]);
-        let title = self
+}
+
+impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
+    type Error = KeeperImportError;
+
+    fn try_from(input: KeeperHeaders<'_>) -> Result<Self, Self::Error> {
+        let folder = input.headers.find(&["folder"]);
+        let title = input
             .headers
             .find(&["title", "name"])
             .required(KeeperImportError::MissingColumn("title"))?;
-        let login = self
+        let login = input
             .headers
             .find(&["login", "username", "user name"])
             .required(KeeperImportError::MissingColumn("login"))?;
-        let password = self
+        let password = input
             .headers
             .find(&["password"])
             .required(KeeperImportError::MissingColumn("password"))?;
-        let website = self
+        let website = input
             .headers
             .find(&[
                 "website address",
@@ -72,11 +76,11 @@ impl<'a> KeeperHeaders<'a> {
                 "website url",
             ])
             .required(KeeperImportError::MissingColumn("website address"))?;
-        let notes = self
+        let notes = input
             .headers
             .find(&["notes", "note"])
             .required(KeeperImportError::MissingColumn("notes"))?;
-        let shared_folder = self.headers.find(&["shared folder", "sharedfolder"]);
+        let shared_folder = input.headers.find(&["shared folder", "sharedfolder"]);
 
         let known = [
             folder,
@@ -94,7 +98,7 @@ impl<'a> KeeperHeaders<'a> {
         })
         .collect::<collections::HashSet<_>>();
 
-        Ok(KeeperColumns {
+        Ok(Self {
             folder,
             title,
             login,
@@ -102,10 +106,12 @@ impl<'a> KeeperHeaders<'a> {
             website,
             notes,
             shared_folder,
-            custom_fields: self.custom_columns(&known),
+            custom_fields: input.custom_columns(&known),
         })
     }
+}
 
+impl<'a> KeeperHeaders<'a> {
     fn custom_columns(&self, known: &collections::HashSet<usize>) -> Vec<CustomFieldColumn> {
         let mut paired = collections::BTreeMap::<usize, KeeperCustomPairColumns>::new();
         let mut named = Vec::new();
@@ -132,7 +138,7 @@ impl<'a> KeeperHeaders<'a> {
                 }
                 continue;
             }
-            let normalized_header = CsvHeader::new(raw).normalized();
+            let normalized_header = CsvHeader::from(raw).normalized();
             if normalized_header == "customfields" {
                 blob = CsvExportColumn::Exported(index);
                 continue;
@@ -223,7 +229,8 @@ impl KeeperCustomPairHeader {
 #[cfg(test)]
 mod tests {
     use super::{
-        CustomFieldColumn, KeeperCustomPairComponent, KeeperCustomPairHeader, KeeperHeaders,
+        CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent, KeeperCustomPairHeader,
+        KeeperHeaders,
     };
     use csv::StringRecord;
 
@@ -241,7 +248,7 @@ mod tests {
             "Notes",
             "Title",
         ]);
-        let columns = KeeperHeaders::new(&headers).admit()?;
+        let columns = KeeperColumns::try_from(KeeperHeaders::from(&headers))?;
         assert_eq!(columns.title, 4);
         assert_eq!(columns.login, 5);
         assert_eq!(columns.website, 7);
@@ -282,7 +289,7 @@ mod tests {
             "Custom Field3 Name",
             "$type",
         ]);
-        let columns = KeeperHeaders::new(&headers).admit()?;
+        let columns = KeeperColumns::try_from(KeeperHeaders::from(&headers))?;
         assert!(matches!(
             columns.custom_fields.as_slice(),
             [

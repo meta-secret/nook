@@ -172,7 +172,7 @@ impl PersonalFillProjection<'_> {
     }
 
     fn admitted_record(&self) -> Result<GroupRecord<'_>, PersonalFillError> {
-        let secret_type = self.record.data.secret_type();
+        let secret_type = SecretType::from(&self.record.data);
         let mismatch = PersonalFillError::GroupMismatch {
             secret_type,
             group: self.group,
@@ -338,13 +338,13 @@ mod tests {
     fn record(data: SecretValue) -> SecretRecord {
         SecretRecord {
             id: SecretId::from_vault_record("secret_personal"),
-            secret_type: data.secret_type(),
+            secret_type: SecretType::from(&data),
             data,
         }
     }
 
     fn person() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::Person(PersonSecret::from_fields(
+        Ok(record(SecretValue::Person(PersonSecret::try_from(
             PersonFields {
                 given_name: "Ada",
                 middle_name: "Augusta",
@@ -359,7 +359,7 @@ mod tests {
     }
 
     fn address(address_line2: &str) -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::Address(AddressSecret::from_fields(
+        Ok(record(SecretValue::Address(AddressSecret::try_from(
             AddressFields {
                 label: "Home",
                 address_line1: "12 Analytical Row",
@@ -378,8 +378,8 @@ mod tests {
     }
 
     fn card(expiry: &CardExpiry<'_>) -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::CreditCard(
-            CreditCardSecret::from_fields(CreditCardFields {
+        Ok(record(SecretValue::CreditCard(CreditCardSecret::try_from(
+            CreditCardFields {
                 title: "Personal Visa",
                 cardholder_name: "ADA LOVELACE",
                 number: "4111 1111 1111 1111",
@@ -387,8 +387,8 @@ mod tests {
                 expiration_year: expiry.year,
                 cvv: "123",
                 notes: "never projected",
-            })?,
-        )))
+            },
+        )?)))
     }
 
     const UNDATED: CardExpiry<'static> = CardExpiry {
@@ -622,18 +622,16 @@ mod tests {
 
     #[test]
     fn empty_values_are_omitted_and_duplicate_kinds_fill_once() -> anyhow::Result<()> {
-        let record = record(SecretValue::Person(PersonSecret::from_fields(
-            PersonFields {
-                given_name: "Ada",
-                middle_name: "",
-                family_name: "",
-                birth_date: "",
-                email: "",
-                mobile_phone: "",
-                home_phone: "",
-                work_phone: "",
-            },
-        )?));
+        let record = record(SecretValue::Person(PersonSecret::try_from(PersonFields {
+            given_name: "Ada",
+            middle_name: "",
+            family_name: "",
+            birth_date: "",
+            email: "",
+            mobile_phone: "",
+            home_phone: "",
+            work_phone: "",
+        })?));
         let filled = Reveal {
             record,
             group: PersonalFieldGroup::Person,
@@ -653,7 +651,7 @@ mod tests {
     #[test]
     fn rejects_records_outside_the_requested_group() -> anyhow::Result<()> {
         let document = record(SecretValue::IdentityDocument(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
                 number: "X1234567",

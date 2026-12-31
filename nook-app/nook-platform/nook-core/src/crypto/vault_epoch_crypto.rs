@@ -287,8 +287,8 @@ mod tests {
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
         JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
-        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation,
-        VaultRecordView, VaultResult,
+        SecretPayloadYaml, SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
+        VaultOperation, VaultRecordView, VaultResult,
     };
 
     #[test]
@@ -336,14 +336,13 @@ mod tests {
             key: SecretId::from_vault_record("secret_testtoken10"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
             value: StoredRecordPayload::from_age_armored(
-                VaultCrypto::new(&old_key)?.encrypt_value(
-                    SecretValue::ApiKey(ApiKeySecret {
+                VaultCrypto::new(&old_key)?.encrypt_value(SecretPayloadYaml::try_from(
+                    &SecretValue::ApiKey(ApiKeySecret {
                         website_url: "https://example.com".to_owned(),
                         key: "hunter2".to_owned(),
                         expires_at: String::new(),
-                    })
-                    .to_yaml()?,
-                )?,
+                    }),
+                )?)?,
             ),
         };
         let new_key = SymmetricKey::parse(
