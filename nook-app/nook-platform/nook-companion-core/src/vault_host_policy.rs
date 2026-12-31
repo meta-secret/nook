@@ -61,11 +61,16 @@ pub enum VaultHostPolicyError {
 
 /// A parsed Simple URL admitted once for matching, URL composition and
 /// deployment resolution. The browser's candidate URL is never stored here.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, tsify::Tsify)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, tsify::Tsify)]
 #[tsify(into_wasm_abi, type = "string")]
 pub struct SimpleVaultBaseUrl {
     normalized: Url,
+}
+
+impl serde::Serialize for SimpleVaultBaseUrl {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.normalized.as_str())
+    }
 }
 
 impl TryFrom<&str> for SimpleVaultBaseUrl {

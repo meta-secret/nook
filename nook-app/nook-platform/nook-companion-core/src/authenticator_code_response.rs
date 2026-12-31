@@ -49,6 +49,13 @@ impl TryFrom<AuthenticatorCodeExpiryWire> for AuthenticatorCodeExpiryEpochMillis
 #[serde(transparent)]
 pub(crate) struct AuthenticatorCodeWire(Zeroizing<String>);
 
+impl zeroize::Zeroize for AuthenticatorCodeWire {
+    fn zeroize(&mut self) {
+        let Self(code) = self;
+        zeroize::Zeroize::zeroize(code);
+    }
+}
+
 impl fmt::Debug for AuthenticatorCodeWire {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[REDACTED]")
@@ -180,9 +187,9 @@ mod tests {
             serde_json::to_string(&secret)?.cmp(&serde_json::to_string("819260")?),
             Ordering::Equal
         );
-        let AuthenticatorCodeSecret(mut protected) = secret;
-        zeroize::Zeroize::zeroize(&mut protected);
-        assert!(protected.is_empty());
+        let mut discarded = AuthenticatorCodeWire(Zeroizing::new("819260".to_owned()));
+        zeroize::Zeroize::zeroize(&mut discarded);
+        assert!(AuthenticatorCodeSecret::try_from(discarded).is_err());
         Ok(())
     }
 
