@@ -16,18 +16,31 @@ use zeroize::{Zeroize, Zeroizing};
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// Absolute expiry for an ephemeral TOTP value, expressed in Unix milliseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, Tsify)]
+/// JavaScript numbers are untrusted until the response has been admitted.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct AuthenticatorCodeExpiryWire(f64);
+
+/// A positive integral Unix millisecond that JavaScript can represent exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "number")]
 pub struct AuthenticatorCodeExpiryEpochMilliseconds(f64);
 
-impl AuthenticatorCodeExpiryEpochMilliseconds {
-    pub(crate) fn is_valid(self) -> bool {
-        self.0.is_finite()
-            && self.0 > 0.0
-            && self.0.fract() == 0.0
-            && self.0 <= MAX_SAFE_JAVASCRIPT_INTEGER
+impl TryFrom<AuthenticatorCodeExpiryWire> for AuthenticatorCodeExpiryEpochMilliseconds {
+    type Error = AuthenticatorCodeResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorCodeExpiryWire) -> Result<Self, Self::Error> {
+        let AuthenticatorCodeExpiryWire(value) = wire;
+        if value.is_finite()
+            && value > 0.0
+            && value.fract() == 0.0
+            && value <= MAX_SAFE_JAVASCRIPT_INTEGER
+        {
+            Ok(Self(value))
+        } else {
+            Err(AuthenticatorCodeResponseDecodeError)
+        }
     }
 }
 
@@ -67,7 +80,8 @@ pub struct AuthenticatorCodeReadyWire {
     ok: bool,
     code: AuthenticatorCodeSecret,
     #[serde(rename = "expiresAt")]
-    expires_at: AuthenticatorCodeExpiryEpochMilliseconds,
+    #[tsify(type = "AuthenticatorCodeExpiryEpochMilliseconds")]
+    expires_at: AuthenticatorCodeExpiryWire,
 }
 
 #[derive(Debug, Deserialize, Tsify)]
@@ -125,13 +139,11 @@ impl TryFrom<AuthenticatorCodeResponseWire> for AuthenticatorCodeResponse {
                 ok: true,
                 code,
                 expires_at,
-            }) if code.is_valid() && expires_at.is_valid() => {
-                Ok(AuthenticatorCodeResponse::Ready {
-                    kind: AuthenticatorCodeResponseKind::Ready,
-                    code,
-                    expires_at,
-                })
-            }
+            }) if code.is_valid() => Ok(AuthenticatorCodeResponse::Ready {
+                kind: AuthenticatorCodeResponseKind::Ready,
+                code,
+                expires_at: expires_at.try_into()?,
+            }),
             AuthenticatorCodeResponseWire::Rejected(AuthenticatorCodeRejectedWire {
                 ok: false,
                 reason,
@@ -171,7 +183,7 @@ mod tests {
             let wire = AuthenticatorCodeResponseWire::Ready(AuthenticatorCodeReadyWire {
                 ok: true,
                 code: AuthenticatorCodeSecret(code.to_owned()),
-                expires_at: AuthenticatorCodeExpiryEpochMilliseconds(1_725_000_030_000.0),
+                expires_at: AuthenticatorCodeExpiryWire(1_725_000_030_000.0),
             });
             assert!(matches!(
                 AuthenticatorCodeResponse::try_from(wire),

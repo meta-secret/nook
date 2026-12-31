@@ -4,6 +4,7 @@ use super::{
     SubmissionTrigger, TrustedSubmission,
 };
 use crate::AutocompleteDetail;
+use crate::SessionSecretText;
 use crate::credential_fill::field::{
     Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
 };
@@ -14,7 +15,6 @@ use crate::{
     AuthenticationWorkflowMatch, AuthenticationWorkflowStage, AutocompleteTokenQuery,
     PageInputFieldObservation,
 };
-use zeroize::Zeroizing;
 
 /// Registration wording on the submitted control, form, or route.
 pub(super) const REGISTRATION_WORDS: [&str; 6] = [
@@ -39,35 +39,28 @@ enum LoginCapturedValueGroup {
     Value(usize),
 }
 
-impl LoginCapturedValueMatches {
-    #[must_use]
-    pub fn from_values<V: AsRef<str>>(values: &[V]) -> Self {
+impl From<&[SessionSecretText]> for LoginCapturedValueMatches {
+    fn from(values: &[SessionSecretText]) -> Self {
         let groups = values
             .iter()
             .enumerate()
             .map(|(position, value)| {
-                let value = value.as_ref();
                 if value.is_empty() {
                     return LoginCapturedValueGroup::Empty;
                 }
                 LoginCapturedValueGroup::Value(
                     values
                         .iter()
-                        .position(|other| other.as_ref() == value)
+                        .position(|other| other == value)
                         .unwrap_or(position),
                 )
             })
             .collect();
         Self { groups }
     }
+}
 
-    /// Derive matches from browser-owned values, then wipe this copy.
-    #[must_use]
-    pub fn from_owned_values(values: Vec<String>) -> Self {
-        let values = Zeroizing::new(values);
-        Self::from_values(values.as_slice())
-    }
-
+impl LoginCapturedValueMatches {
     #[must_use]
     pub(crate) fn len(&self) -> usize {
         self.groups.len()
@@ -321,6 +314,11 @@ mod tests {
 
     struct Fixture;
     impl Fixture {
+        fn matches(values: &[&str]) -> LoginCapturedValueMatches {
+            let captured: Vec<_> = values.iter().copied().map(str::to_owned).collect();
+            LoginCapturedValueMatches::from(captured)
+        }
+
         fn input(
             input_type: PageInputType,
             tokens: &[&str],
@@ -419,8 +417,7 @@ mod tests {
 
     #[test]
     fn value_matches_pair_identical_nonempty_values_without_keeping_them() {
-        let matches =
-            LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw", "", ""]);
+        let matches = Fixture::matches(&["a@example.test", "pw", "pw", "", ""]);
         assert_eq!(matches.len(), 5);
         assert!(matches.same_nonempty_value(Index::ONE, Index::TWO));
         assert!(!matches.same_nonempty_value(Index::ZERO, Index::ONE));
@@ -431,7 +428,7 @@ mod tests {
 
     #[test]
     fn password_typed_twice_captures_signup_on_submit_click_and_enter() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         for (event, label) in [
             (LoginSubmissionEvent::FormSubmit, ""),
             (LoginSubmissionEvent::Click, "Create account"),
@@ -451,8 +448,8 @@ mod tests {
     #[test]
     fn mismatched_or_empty_confirmation_and_untrusted_events_are_not_saved() -> anyhow::Result<()> {
         for values in [
-            LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pW"]),
-            LoginCapturedValueMatches::from_values(&["a@example.test", "", ""]),
+            Fixture::matches(&["a@example.test", "pw", "pW"]),
+            Fixture::matches(&["a@example.test", "", ""]),
         ] {
             let observation =
                 Fixture::submission(LoginSubmissionEvent::FormSubmit, "", Fixture::confirmed())?;
@@ -461,7 +458,7 @@ mod tests {
                 LoginSubmissionDecision::Ignored
             );
         }
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         let mut observation =
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", Fixture::confirmed())?;
         observation.intent.trust = LoginSubmissionTrust::Untrusted;
@@ -481,7 +478,7 @@ mod tests {
 
     #[test]
     fn signup_click_keeps_provider_reveal_and_destructive_vetoes() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         for label in [
             "Sign up with Google",
             "Show password",
@@ -500,7 +497,7 @@ mod tests {
 
     #[test]
     fn single_password_is_signup_only_with_registration_wording() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw"]);
         let fields = || vec![Fixture::email(), Fixture::password("Password")];
         assert_eq!(
             Fixture::submission(LoginSubmissionEvent::Click, "Create account", fields())?
@@ -544,7 +541,7 @@ mod tests {
     #[test]
     fn account_identifier_prefers_username_token_then_nearest_preceding_field() -> anyhow::Result<()>
     {
-        let values = LoginCapturedValueMatches::from_values(&["a", "b", "pw", "pw"]);
+        let values = Fixture::matches(&["a", "b", "pw", "pw"]);
         let tokened = vec![
             Fixture::email(),
             Fixture::input(PageInputType::Text, &["username"], "Username"),
@@ -565,7 +562,7 @@ mod tests {
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", untokened)?.classify(&values),
             Fixture::captured(Index::ONE, Index::TWO)
         );
-        let values = LoginCapturedValueMatches::from_values(&["pw", "pw"]);
+        let values = Fixture::matches(&["pw", "pw"]);
         let passwords_only = vec![Fixture::password("Password"), Fixture::password("Confirm")];
         assert_eq!(
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", passwords_only)?
@@ -577,7 +574,7 @@ mod tests {
 
     #[test]
     fn current_password_keeps_password_change_out_of_signup_capture() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a", "old", "pw", "pw"]);
+        let values = Fixture::matches(&["a", "old", "pw", "pw"]);
         let fields = vec![
             Fixture::email(),
             Fixture::input(

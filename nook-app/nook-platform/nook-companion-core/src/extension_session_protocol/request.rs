@@ -86,7 +86,7 @@ impl Debug for SessionSecretText {
 }
 
 impl SessionSecretText {
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         let Self(value) = self;
         value.is_empty()
     }
@@ -96,6 +96,14 @@ impl SessionSecretText {
     pub(crate) fn protect(mut self) -> SecretBox<String> {
         let Self(value) = &mut self;
         SecretBox::new(Box::new(std::mem::take(value)))
+    }
+}
+
+/// Compare the browser's owned values under the session's zeroization policy.
+impl From<Vec<String>> for crate::LoginCapturedValueMatches {
+    fn from(values: Vec<String>) -> Self {
+        let protected: Vec<_> = values.into_iter().map(SessionSecretText).collect();
+        Self::from(protected.as_slice())
     }
 }
 

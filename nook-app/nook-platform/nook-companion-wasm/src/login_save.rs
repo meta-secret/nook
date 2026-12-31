@@ -65,7 +65,7 @@ pub fn classify_companion_login_submission(
     observation: &NookLoginSubmissionObservation,
     captured_values: Vec<String>,
 ) -> Result<Ts<LoginSubmissionDecision>, JsError> {
-    let values = LoginCapturedValueMatches::from_owned_values(captured_values);
+    let values = LoginCapturedValueMatches::from(captured_values);
     Ok(observation.inner.classify(&values).into_ts()?)
 }
 
@@ -95,7 +95,7 @@ pub fn classify_companion_login_save_capture(
     capture: &Ts<LoginSubmissionCapture>,
     captured_values: Vec<String>,
 ) -> Result<Ts<LoginSaveCaptureDecision>, JsError> {
-    let values = LoginCapturedValueMatches::from_owned_values(captured_values);
+    let values = LoginCapturedValueMatches::from(captured_values);
     Ok(capture.to_rust()?.classify(&values)?.into_ts()?)
 }
 

@@ -574,7 +574,7 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn unmatched() -> LoginCapturedValueMatches {
-            LoginCapturedValueMatches::from_values::<&str>(&[])
+            LoginCapturedValueMatches::from(Vec::new())
         }
 
         fn login(

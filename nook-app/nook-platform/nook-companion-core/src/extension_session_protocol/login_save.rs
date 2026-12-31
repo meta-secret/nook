@@ -309,10 +309,9 @@ mod tests {
             &serde_json::from_str::<Vec<SessionSecretText>>(r#"["user"," password "]"#)?
         );
 
+        let matches = LoginCapturedValueMatches::from(payload.captured_values.as_slice());
         assert!(
-            matches!(payload.capture.clone().classify(&LoginCapturedValueMatches::from_values(
-                &["user", " password "],
-            ))?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
+            matches!(payload.capture.clone().classify(&matches)?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
             if username_field_index == LoginCapturedFieldIndex::from(Index::ZERO)
                 && password_field_index == LoginCapturedFieldIndex::from(Index::ONE)
                 && baseline.source == LoginSaveCaptureSource::SubmittedLogin)
@@ -373,7 +372,8 @@ mod tests {
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("password fixture"))?
             .autocomplete_tokens = vec!["new-password".to_owned()];
-        let values = LoginCapturedValueMatches::from_values(&["user", "password"]);
+        let values =
+            LoginCapturedValueMatches::from(vec!["user".to_owned(), "password".to_owned()]);
         for candidate in [
             LoginExplicitCandidatePresence::Absent,
             LoginExplicitCandidatePresence::Present,
@@ -407,7 +407,7 @@ mod tests {
         assert!(matches!(
             capture
                 .clone()
-                .classify(&LoginCapturedValueMatches::from_values(&["user"])),
+                .classify(&LoginCapturedValueMatches::from(vec!["user".to_owned()])),
             Err(crate::LoginCaptureError::MismatchedValues)
         ));
         capture.intent.trust = LoginSubmissionTrust::Untrusted;
