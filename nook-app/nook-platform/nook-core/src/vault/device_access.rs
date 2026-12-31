@@ -534,7 +534,7 @@ mod tests {
             },
         )?;
         assert_eq!(
-            anti_hacker.device_mode(),
+            Option::<PasskeyDeviceProtectionMode>::from(&anti_hacker),
             Some(PasskeyDeviceProtectionMode::AntiHacker)
         );
 

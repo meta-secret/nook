@@ -65,7 +65,7 @@ impl<'a> SecretEpochReencryption<'a> {
             out.push(EncryptedSecretPayload {
                 id: record.key.clone(),
                 secret_type,
-                ciphertext: OpaqueCiphertext::from(ciphertext.as_str().to_owned()),
+                ciphertext: OpaqueCiphertext::from(ciphertext),
                 identity_fingerprint,
                 fingerprint,
             });
@@ -105,7 +105,7 @@ impl<'a> VaultNameEpochReencryption<'a> {
         let ciphertext = VaultCrypto::new(self.new_secrets_key)?.encrypt_value(&plaintext)?;
         plaintext.zeroize_plaintext();
         Ok(crate::EpochVaultName::Named(OpaqueCiphertext::from(
-            ciphertext.as_str().to_owned(),
+            ciphertext,
         )))
     }
 }

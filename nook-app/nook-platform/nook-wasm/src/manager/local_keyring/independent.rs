@@ -79,9 +79,9 @@ impl NookVaultManager {
                 prf_output: &prf,
             })?;
             PasskeyRegistration::from(PasskeyRegistrationInput {
-                credential_id: &record.credential_id()?,
-                user_handle: &record.user_handle()?,
-                prf_input: &record.prf_input()?,
+                credential_id: &nook_core::WebAuthnCredentialId::try_from(&record)?,
+                user_handle: &nook_core::WebAuthnUserHandle::try_from(&record)?,
+                prf_input: &nook_core::WebAuthnPrfInput::try_from(&record)?,
                 mode: PasskeyDeviceProtectionMode::AntiHacker,
             })
             .complete(&prf)?

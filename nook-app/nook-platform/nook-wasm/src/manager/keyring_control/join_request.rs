@@ -368,8 +368,9 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::PasskeyRequired).into(),
             );
         };
-        let credential_id = entry.wrapped_app_key().credential_id()?;
-        let user_handle = entry.wrapped_app_key().user_handle()?;
+        let record = entry.wrapped_app_key();
+        let credential_id = nook_core::WebAuthnCredentialId::try_from(&record)?;
+        let user_handle = nook_core::WebAuthnUserHandle::try_from(&record)?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let request_options =
             BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {

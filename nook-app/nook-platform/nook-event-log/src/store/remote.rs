@@ -67,13 +67,9 @@ pub enum RemoteStoreIdentity<'a> {
 }
 
 /// Borrowed provider records; classification validates every envelope before reporting scope.
+#[derive(derive_more::From)]
 pub struct RemoteEventBatch<'a> {
     events: &'a [(EventId, EventStorageBytes)],
-}
-impl<'a> From<&'a [(EventId, EventStorageBytes)]> for RemoteEventBatch<'a> {
-    fn from(events: &'a [(EventId, EventStorageBytes)]) -> Self {
-        Self { events }
-    }
 }
 
 impl RemoteEventBatch<'_> {

@@ -181,8 +181,8 @@ mod tests {
             let [vault] = invite.vaults.as_mut_slice() else {
                 anyhow::bail!("the fixture invite opens one vault");
             };
-            vault.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
-            vault.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
+            vault.keys.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
+            vault.keys.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
             Ok(Self {
                 providers: EnrollmentProviders::from(EnrollmentProvider::from(
                     PersonalEnrollmentProvider::github(
@@ -629,6 +629,7 @@ mod tests {
         let decrypted = checked.decrypt("  vault-pass-99  ")?;
         assert_eq!(decrypted.providers, input.providers);
         assert_eq!(decrypted.keyring.label, "Team vault");
+        assert_eq!(decrypted.invite, input.invite);
         assert_eq!(decrypted.entry_id, input.entry_id);
         assert_eq!(decrypted.issued_at, input.issued_at);
         Ok(())

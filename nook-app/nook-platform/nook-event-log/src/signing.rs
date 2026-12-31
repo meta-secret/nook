@@ -53,7 +53,7 @@ impl SigningIdentity {
 
     #[must_use]
     pub fn public_key(&self) -> DeviceSigningPublicKey {
-        DeviceSigningPublicKey::from_trusted(self.public_key_hex())
+        DeviceSigningPublicKey::from(&self.signing_key)
     }
 
     #[must_use]

@@ -100,6 +100,16 @@ impl EncryptedSecretPayload {
     }
 }
 
+impl From<EncryptedSecretPayload> for StoredSecretRecord {
+    fn from(secret: EncryptedSecretPayload) -> Self {
+        Self {
+            key: secret.id,
+            secret_type: RecordTypeDeclarationV1::Secret(secret.secret_type),
+            value: secret.ciphertext.into(),
+        }
+    }
+}
+
 impl From<&EncryptedSecretPayload> for StoredSecretRecord {
     fn from(secret: &EncryptedSecretPayload) -> Self {
         Self {
@@ -481,8 +491,7 @@ impl VaultEventV2 {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
         })?;
-        let stored = serde_yaml::from_str::<VaultEventV2>(text)
-            .map_err(|error| EventError::invalid_event_yaml(&error))?;
+        let stored = serde_yaml::from_str::<VaultEventV2>(text)?;
         stored.body.schema_version.require_supported()?;
         Ok(VaultEventVersions::V2(stored).curr())
     }

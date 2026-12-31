@@ -44,6 +44,7 @@ pub struct PasskeyRegistrationInput<'a> {
 ///     let _ = PasskeyRegistration { input };
 /// };
 /// ```
+#[derive(derive_more::From)]
 pub struct PasskeyRegistration<'a> {
     input: PasskeyRegistrationInput<'a>,
 }
@@ -93,11 +94,6 @@ pub struct AwaitingPasskeyAssertion<'a> {
 pub enum PasskeyRegistrationOutcome<'a> {
     Complete(Box<PasskeyDeviceIdentityMaterial>),
     NeedsAssertion(AwaitingPasskeyAssertion<'a>),
-}
-impl<'a> From<PasskeyRegistrationInput<'a>> for PasskeyRegistration<'a> {
-    fn from(input: PasskeyRegistrationInput<'a>) -> Self {
-        Self { input }
-    }
 }
 
 impl<'a> PasskeyRegistration<'a> {
@@ -303,10 +299,19 @@ mod tests {
             assert_eq!(pending.registration.input.user_handle, &user_handle);
             assert_eq!(pending.registration.input.mode, mode);
             let material = pending.complete(&output)?;
-            assert_eq!(material.record().credential_id()?, credential_id);
-            assert_eq!(material.record().user_handle()?, user_handle);
-            assert_eq!(material.record().prf_input()?, prf_input);
-            assert_eq!(material.record().device_mode(), Some(mode));
+            assert_eq!(
+                WebAuthnCredentialId::try_from(material.record())?,
+                credential_id
+            );
+            assert_eq!(
+                WebAuthnUserHandle::try_from(material.record())?,
+                user_handle
+            );
+            assert_eq!(WebAuthnPrfInput::try_from(material.record())?, prf_input);
+            assert_eq!(
+                Option::<PasskeyDeviceProtectionMode>::from(material.record()),
+                Some(mode)
+            );
             assert_eq!(
                 material.record().unlock_passkey(&PasskeyIdentityUnlock {
                     stored_device_id: material.device_id(),
@@ -325,12 +330,12 @@ mod tests {
                 anyhow::bail!("available PRF must complete registration");
             };
             assert_eq!(
-                immediate.record().device_mode(),
-                material.record().device_mode()
+                Option::<PasskeyDeviceProtectionMode>::from(immediate.record()),
+                Option::<PasskeyDeviceProtectionMode>::from(material.record())
             );
             assert_eq!(
-                immediate.record().credential_id()?,
-                material.record().credential_id()?
+                WebAuthnCredentialId::try_from(immediate.record())?,
+                WebAuthnCredentialId::try_from(material.record())?
             );
             match mode {
                 PasskeyDeviceProtectionMode::Standard => assert_eq!(*immediate, material),
@@ -382,11 +387,17 @@ mod tests {
         let (setup, registration, material) = fixture.complete_mock_registration()?;
 
         assert_eq!(
-            material.record().credential_id()?.as_ref(),
+            WebAuthnCredentialId::try_from(material.record())?.as_ref(),
             registration.credential_id()
         );
-        assert_eq!(material.record().user_handle()?, *setup.user_handle());
-        assert_eq!(material.record().prf_input()?, *setup.prf_input());
+        assert_eq!(
+            WebAuthnUserHandle::try_from(material.record())?,
+            *setup.user_handle()
+        );
+        assert_eq!(
+            WebAuthnPrfInput::try_from(material.record())?,
+            *setup.prf_input()
+        );
         assert_eq!(
             material.identity_secret(),
             &setup
@@ -464,7 +475,7 @@ mod tests {
         )?)?;
 
         assert_eq!(
-            material.record().credential_id()?.as_ref(),
+            WebAuthnCredentialId::try_from(material.record())?.as_ref(),
             registration.credential_id()
         );
         assert_eq!(
@@ -538,11 +549,11 @@ mod tests {
         assert_eq!(recovered.device_id(), original.device_id());
         assert_eq!(recovered.identity_secret(), original.identity_secret());
         assert_eq!(
-            recovered.record().credential_id()?.as_ref(),
+            WebAuthnCredentialId::try_from(recovered.record())?.as_ref(),
             registration.credential_id()
         );
         assert_eq!(
-            recovered.record().prf_input()?,
+            WebAuthnPrfInput::try_from(recovered.record())?,
             WebAuthnPrfInput::deterministic()
         );
         Ok(())

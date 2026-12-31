@@ -464,21 +464,34 @@ impl InviteSigningSeed {
     }
 }
 
-/// One vault an invite opens: its DEK pair at its current key epoch.
+/// One vault an invite opens with the DEK pair at its current key epoch.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "EnrollmentInviteVaultFields")]
 pub struct EnrollmentInviteVault {
     pub store_id: crate::StoreId,
     pub key_epoch: crate::KeyringVaultEventId,
-    pub secrets_key: crate::SymmetricKey,
-    pub members_key: crate::SymmetricKey,
+    pub keys: crate::VaultKeys,
 }
 
-impl EnrollmentInviteVault {
-    #[must_use]
-    pub fn keys(&self) -> crate::VaultKeys {
-        crate::VaultKeys {
-            secrets_key: self.secrets_key.clone(),
-            members_key: self.members_key.clone(),
+// Keep the flat wire shape private to this invitation. VaultKeys has no general decoder.
+#[derive(Deserialize)]
+#[serde(rename = "EnrollmentInviteVault")]
+struct EnrollmentInviteVaultFields {
+    store_id: crate::StoreId,
+    key_epoch: crate::KeyringVaultEventId,
+    secrets_key: crate::SymmetricKey,
+    members_key: crate::SymmetricKey,
+}
+
+impl From<EnrollmentInviteVaultFields> for EnrollmentInviteVault {
+    fn from(fields: EnrollmentInviteVaultFields) -> Self {
+        Self {
+            store_id: fields.store_id,
+            key_epoch: fields.key_epoch,
+            keys: crate::VaultKeys {
+                secrets_key: fields.secrets_key,
+                members_key: fields.members_key,
+            },
         }
     }
 }
@@ -515,8 +528,10 @@ impl EnrollmentInvite {
                 key_epoch: crate::KeyringVaultEventId::parse(
                     "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                 )?,
-                secrets_key: crate::SymmetricKey::generate()?,
-                members_key: crate::SymmetricKey::generate()?,
+                keys: crate::VaultKeys {
+                    secrets_key: crate::SymmetricKey::generate()?,
+                    members_key: crate::SymmetricKey::generate()?,
+                },
             }],
         })
     }

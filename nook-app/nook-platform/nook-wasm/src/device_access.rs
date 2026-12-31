@@ -452,14 +452,12 @@ impl NookDeviceAccessSnapshot {
                 ProtectedKeyringLookup::Configured(keyring) => {
                     let device_id = &keyring.app_id;
                     let record = &keyring.wrapped_identity;
-                    let credential_id = record
-                        .credential_id()
+                    let credential_id = nook_core::WebAuthnCredentialId::try_from(record)
                         .map(|bytes| {
                             nook_core::PasskeyAccessProfile::credential_identifier(bytes.as_ref())
                         })
                         .unwrap_or_default();
-                    let user_handle_id = record
-                        .user_handle()
+                    let user_handle_id = nook_core::WebAuthnUserHandle::try_from(record)
                         .map(|bytes| {
                             nook_core::PasskeyAccessProfile::user_handle_identifier(bytes.as_ref())
                         })

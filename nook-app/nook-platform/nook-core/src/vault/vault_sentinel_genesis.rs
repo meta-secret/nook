@@ -252,9 +252,10 @@ mod tests {
                 label: "Peer".to_owned(),
             })
             .and_then(CheckedSentinelGenesisResponse::sign)?;
-        let session = session
-            .collect(response)
-            .map_err(|rejected| rejected.into_parts().1)?;
+        let session = session.collect(response).map_err(|rejected| {
+            let (_, error) = <(_, _)>::from(rejected);
+            error
+        })?;
         assert_eq!(
             SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::ReadyToFinalize
@@ -262,7 +263,10 @@ mod tests {
         let output = SentinelGenesisOutput::from_ready(
             session
                 .prepare(owner_signing.signing_key())
-                .map_err(|rejected| rejected.into_parts().1)?,
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?,
         )?;
         assert_eq!(output.participant_deliveries.len(), 2);
         let operations = Vec::from(&output);

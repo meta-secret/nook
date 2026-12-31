@@ -20,7 +20,7 @@ use nook_core::{
     EnrollmentIssuance, EnrollmentLinkInput, EventId, InviteSigningSeed, IsoTimestamp,
     KeyringControlOperation, KeyringControlState, KeyringEventInsertStatus, KeyringEventSigning,
     KeyringId, KeyringInviteId, KeyringInviteIssue, KeyringInviteJoin, KeyringMemberKeys,
-    KeyringVaultEventId, OpenedVaultDek, ReplicatedKeyringStanding, StorageMode, VaultKeys,
+    KeyringVaultEventId, OpenedVaultDek, ReplicatedKeyringStanding, StorageMode,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -89,21 +89,15 @@ impl InviteJoinOperation<'_> {
             .iter()
             .map(|vault| EventId::parse(vault.key_epoch.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
-        let keys = self
-            .invite
-            .vaults
-            .iter()
-            .map(EnrollmentInviteVault::keys)
-            .collect::<Vec<VaultKeys>>();
         let vaults = self
             .invite
             .vaults
             .iter()
-            .zip(epochs.iter().zip(keys.iter()))
-            .map(|(vault, (key_epoch, keys))| OpenedVaultDek {
+            .zip(&epochs)
+            .map(|(vault, key_epoch)| OpenedVaultDek {
                 store_id: &vault.store_id,
                 key_epoch,
-                keys,
+                keys: &vault.keys,
             })
             .collect::<Vec<_>>();
         Ok(KeyringInviteJoin {
@@ -349,8 +343,7 @@ impl NookVaultManager {
                 Ok(EnrollmentInviteVault {
                     store_id,
                     key_epoch: KeyringVaultEventId::parse(key_epoch.as_str())?,
-                    secrets_key: keys.secrets_key,
-                    members_key: keys.members_key,
+                    keys,
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;

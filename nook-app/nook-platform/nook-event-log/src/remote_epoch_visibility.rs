@@ -337,13 +337,9 @@ impl VaultEventV2 {
 /// records.clear();
 /// let _ = writes.order();
 /// ```
+#[derive(derive_more::From)]
 pub struct RemoteEventWrites<'a> {
     events: &'a mut [(EventId, EventStorageBytes)],
-}
-impl<'a> From<&'a mut [(EventId, EventStorageBytes)]> for RemoteEventWrites<'a> {
-    fn from(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
-        Self { events }
-    }
 }
 
 impl RemoteEventWrites<'_> {

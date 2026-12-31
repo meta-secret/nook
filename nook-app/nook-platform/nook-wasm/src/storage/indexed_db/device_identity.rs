@@ -207,14 +207,17 @@ mod tests {
             DeviceProtectionStatus::Passkey
         );
         assert_eq!(
-            reloaded.device_mode(),
+            Option::<nook_core::PasskeyDeviceProtectionMode>::from(&reloaded),
             Some(nook_core::PasskeyDeviceProtectionMode::Standard)
         );
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,
             DeviceProtectionDeviceModeState::Standard
         );
-        assert_eq!(reloaded.user_handle()?, *setup.user_handle());
+        assert_eq!(
+            nook_core::WebAuthnUserHandle::try_from(&reloaded)?,
+            *setup.user_handle()
+        );
         Ok(())
     }
 

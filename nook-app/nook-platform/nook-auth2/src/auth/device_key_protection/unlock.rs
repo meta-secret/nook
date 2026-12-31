@@ -38,10 +38,11 @@ impl PasskeyRecoveryInput<'_> {
         let prf_input = WebAuthnPrfInput::deterministic();
         for entry in store.entries() {
             let record = entry.wrapped_app_key();
-            if record.device_mode() != Some(PasskeyDeviceProtectionMode::AntiHacker)
-                || &record.credential_id()? != self.credential_id
-                || &record.user_handle()? != self.user_handle
-                || record.prf_input()? != prf_input
+            if Option::<PasskeyDeviceProtectionMode>::from(&record)
+                != Some(PasskeyDeviceProtectionMode::AntiHacker)
+                || &WebAuthnCredentialId::try_from(&record)? != self.credential_id
+                || &WebAuthnUserHandle::try_from(&record)? != self.user_handle
+                || WebAuthnPrfInput::try_from(&record)? != prf_input
             {
                 continue;
             }
@@ -116,7 +117,10 @@ impl TryFrom<&WrappedDeviceIdentityV3> for PasskeyAssertionRequest {
     type Error = DeviceKeyProtectionError;
 
     fn try_from(record: &WrappedDeviceIdentityV3) -> DeviceKeyProtectionResult<Self> {
-        Ok(Self::new(record.credential_id()?, record.prf_input()?))
+        Ok(Self::new(
+            WebAuthnCredentialId::try_from(record)?,
+            WebAuthnPrfInput::try_from(record)?,
+        ))
     }
 }
 
@@ -139,7 +143,7 @@ impl WrappedDeviceIdentityV3 {
                 if inner.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(inner.version));
                 }
-                let user_handle = record.user_handle()?;
+                let user_handle = WebAuthnUserHandle::try_from(record)?;
                 user_handle.derive_identity(prf_output)?
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,

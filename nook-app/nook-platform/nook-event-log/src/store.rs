@@ -184,15 +184,6 @@ mod tests {
     const STORE: &str = "store_testtoken11";
 
     impl SignedEventFixture<'_> {
-        fn public_key(&self) -> DeviceSigningPublicKey {
-            let signing_key = self.signing_key;
-            DeviceSigningPublicKey::from_trusted(hex::encode(
-                signing_key.verifying_key().as_bytes(),
-            ))
-        }
-    }
-
-    impl SignedEventFixture<'_> {
         fn signed_child(&self, parent: EventId, secret_id: &str) -> EventResult<VaultEvent> {
             let signing_key = self.signing_key;
             let body = VaultEventBody {
@@ -201,7 +192,7 @@ mod tests {
                 actor_id: SigningIdentity::actor_id_for_verifying_key(
                     &signing_key.verifying_key(),
                 )?,
-                actor_signing_public_key: self.public_key(),
+                actor_signing_public_key: DeviceSigningPublicKey::from(signing_key),
                 parents: vec![parent],
                 created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
                 key_epoch: EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,

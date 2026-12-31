@@ -134,7 +134,7 @@ mod tests {
         manager
             .vault
             .meta
-            .apply_record(&nook_core::StoredSecretRecord::from(&encrypted))?;
+            .apply_record(&nook_core::StoredSecretRecord::from(encrypted))?;
         manager.vault.meta.secrets.insert(
             SecretId::generate()?,
             (

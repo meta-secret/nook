@@ -150,7 +150,7 @@ impl VaultCrypto {
         reader
             .read_to_end(&mut decrypted)
             .map_err(|e| VaultCryptoError::Read(e.to_string()))?;
-        DecryptedPlaintext::from_utf8(decrypted).map_err(|e| VaultCryptoError::Read(e.to_string()))
+        DecryptedPlaintext::try_from(decrypted).map_err(|e| VaultCryptoError::Read(e.to_string()))
     }
 }
 

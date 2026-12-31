@@ -172,12 +172,14 @@ mod tests {
                 epoch,
             })
         }
+    }
 
-        fn opened(&self) -> OpenedVaultDek<'_> {
-            OpenedVaultDek {
-                store_id: &self.store_id,
-                key_epoch: &self.epoch,
-                keys: &self.keys,
+    impl<'a> From<&'a Vault> for OpenedVaultDek<'a> {
+        fn from(vault: &'a Vault) -> Self {
+            Self {
+                store_id: &vault.store_id,
+                key_epoch: &vault.epoch,
+                keys: &vault.keys,
             }
         }
     }
@@ -236,7 +238,7 @@ mod tests {
             Err(EventError::KeyringApprovalIncomplete { .. })
         ));
         assert_eq!(
-            add_recovery(&mut fixture, &recovery, &[first.opened()])?,
+            add_recovery(&mut fixture, &recovery, &[OpenedVaultDek::from(&first)])?,
             KeyringEventInsertStatus::Applied
         );
         // A vault registered later wraps its DEK to every member, the
@@ -275,7 +277,7 @@ mod tests {
         let vault = Vault::register(&mut fixture)?;
         let paper = Recovery::new()?;
         let drawer = Recovery::new()?;
-        add_recovery(&mut fixture, &paper, &[vault.opened()])?;
+        add_recovery(&mut fixture, &paper, &[OpenedVaultDek::from(&vault)])?;
         let operations =
             fixture
                 .state()?
@@ -283,7 +285,7 @@ mod tests {
                     member: &drawer.keys("Desk drawer"),
                     sealed_secret: &drawer.secret.seal(&drawer.phrase)?,
                     strength: RecoveryStrength::High,
-                    vaults: &[vault.opened()],
+                    vaults: &[OpenedVaultDek::from(&vault)],
                 })?;
         let founder = fixture.founder();
         fixture.append(&founder, operations)?;
@@ -308,7 +310,11 @@ mod tests {
         let first = Vault::register(&mut fixture)?;
         let second = Vault::register(&mut fixture)?;
         let recovery = Recovery::new()?;
-        add_recovery(&mut fixture, &recovery, &[first.opened(), second.opened()])?;
+        add_recovery(
+            &mut fixture,
+            &recovery,
+            &[OpenedVaultDek::from(&first), OpenedVaultDek::from(&second)],
+        )?;
 
         // Every device is lost. A new one opens the vaults with the recovery
         // member's keys and approves its own fresh app key with them.
@@ -455,7 +461,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let vault = Vault::register(&mut fixture)?;
         let recovery = Recovery::new()?;
-        add_recovery(&mut fixture, &recovery, &[vault.opened()])?;
+        add_recovery(&mut fixture, &recovery, &[OpenedVaultDek::from(&vault)])?;
         let founder = fixture.founder();
         // A keyring always keeps one app key; a passphrase does not count.
         assert!(
@@ -525,7 +531,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let vault = Vault::register(&mut fixture)?;
         let recovery = Recovery::new()?;
-        add_recovery(&mut fixture, &recovery, &[vault.opened()])?;
+        add_recovery(&mut fixture, &recovery, &[OpenedVaultDek::from(&vault)])?;
 
         // The approval the words could sign while the passphrase was a member.
         let before_removal = fixture.log.clone();
