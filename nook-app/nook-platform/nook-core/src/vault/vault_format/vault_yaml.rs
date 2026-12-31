@@ -565,7 +565,10 @@ secrets:
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
             value: StoredRecordPayload::from("encrypted".to_owned()),
         };
-        let architecture = VaultArchitecture::simple_personal(DeviceMode::AntiHacker);
+        let architecture = VaultArchitecture {
+            device_mode: DeviceMode::AntiHacker,
+            ..VaultArchitecture::default()
+        };
         let stored = VaultRecordSet::serialize_yaml_with_name_architecture(
             slice::from_ref(&record),
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),

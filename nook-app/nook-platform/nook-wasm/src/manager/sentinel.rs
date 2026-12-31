@@ -717,7 +717,7 @@ mod tests {
             VaultStoreIdentityRef::Assigned("store_simple_arch"),
             VaultNameRef::Unnamed,
             VaultVersionWrite::Initial,
-            &VaultArchitecture::simple_personal(DeviceMode::Standard),
+            &VaultArchitecture::default(),
         )?
         .into_inner();
         let mut manager = NookVaultManager::new();

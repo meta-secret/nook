@@ -53,11 +53,6 @@ impl SigningIdentity {
     }
 
     #[must_use]
-    pub fn public_key_hex(&self) -> String {
-        hex::encode(self.verifying_key().as_bytes())
-    }
-
-    #[must_use]
     pub fn signing_key(&self) -> &SigningKey {
         &self.signing_key
     }

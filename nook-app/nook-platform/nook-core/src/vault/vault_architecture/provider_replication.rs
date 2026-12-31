@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn grouped_architecture_matrix_validates_provider_replication() -> anyhow::Result<()> {
         let drive = ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive);
-        let simple_personal = VaultArchitecture::simple_personal(DeviceMode::Standard);
+        let simple_personal = VaultArchitecture::default();
         simple_personal.validate_for_provider(ProviderKind::Github)?;
         simple_personal.validate_for_provider(drive)?;
 

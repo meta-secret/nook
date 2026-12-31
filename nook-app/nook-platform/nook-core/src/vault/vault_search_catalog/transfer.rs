@@ -132,12 +132,27 @@ impl SearchCatalogHintBody {
     }
 }
 
-/// Signed advisory data only. It carries no grant or credential authority.
+/// Untrusted wire data. Decoding checks the size and shape only.
+/// Admission verifies the signature and current graph before exposing buckets.
+/// A hint carries no grant or credential authority.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedSearchCatalogHint {
     body: SearchCatalogHintBody,
     signature: Ed25519Signature,
+}
+
+impl TryFrom<&EncodedSearchCatalogHint> for SignedSearchCatalogHint {
+    type Error = VaultError;
+
+    fn try_from(EncodedSearchCatalogHint(encoded): &EncodedSearchCatalogHint) -> VaultResult<Self> {
+        if encoded.len() > EncodedSearchCatalogHint::MAX_BYTES {
+            return Err(Self::invalid());
+        }
+        let signed: Self = serde_json::from_str(encoded).map_err(|_| Self::invalid())?;
+        signed.body.verify_shape()?;
+        Ok(signed)
+    }
 }
 
 impl SignedSearchCatalogHint {
@@ -190,7 +205,7 @@ impl SignedSearchCatalogHint {
         request: SearchCatalogHintAdmitRequest<'_>,
     ) -> VaultResult<Vec<EncryptedSearchCatalogBucket>> {
         let graph = request.context.graph;
-        Self::decode(request.encoded)?.verify(SearchCatalogHintVerification {
+        Self::try_from(request.encoded)?.verify(SearchCatalogHintVerification {
             context: request.context,
             heads: ObservedHeads::from(graph.heads()),
             epoch: graph.current_epoch_checkpoint()?,
@@ -202,7 +217,7 @@ impl SignedSearchCatalogHint {
     pub fn admit_published(
         request: PublishedSearchCatalogHintRequest<'_>,
     ) -> VaultResult<Vec<EncryptedSearchCatalogBucket>> {
-        let signed = Self::decode(request.hint.encoded)?;
+        let signed = Self::try_from(request.hint.encoded)?;
         let graph = request.hint.context.graph;
         if !EventGraphDeviceAccess::from(graph).has_access(request.recipient)? {
             return Err(Self::invalid());
@@ -271,15 +286,6 @@ impl SignedSearchCatalogHint {
             heads: ObservedHeads::from(heads),
             epoch,
         })
-    }
-
-    fn decode(encoded: &EncodedSearchCatalogHint) -> VaultResult<Self> {
-        if encoded.0.len() > EncodedSearchCatalogHint::MAX_BYTES {
-            return Err(Self::invalid());
-        }
-        let signed: Self = serde_json::from_str(&encoded.0).map_err(|_| Self::invalid())?;
-        signed.body.verify_shape()?;
-        Ok(signed)
     }
 
     fn verify(
