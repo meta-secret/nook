@@ -5,7 +5,7 @@ use super::{
     NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration, SimpleVaultMigrationStatus,
     TransactionMode, VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore,
 };
-use nook_core::{VaultGenerationMigrationError, VaultMigrationPlan};
+use nook_core::{VaultGenerationFormatV1, VaultGenerationMigrationError, VaultMigrationPlan};
 
 mod cutover;
 pub(super) use cutover::GenerationCopy;
@@ -16,11 +16,11 @@ enum SourceLayout {
     Managed,
 }
 
-impl From<VaultGenerationFormat> for SourceLayout {
-    fn from(origin: VaultGenerationFormat) -> Self {
+impl From<VaultGenerationFormatV1> for SourceLayout {
+    fn from(origin: VaultGenerationFormatV1) -> Self {
         match origin {
-            VaultGenerationFormat::Baseline => Self::Baseline,
-            VaultGenerationFormat::Isolated => Self::Managed,
+            VaultGenerationFormatV1::Baseline => Self::Baseline,
+            VaultGenerationFormatV1::Isolated => Self::Managed,
         }
     }
 }

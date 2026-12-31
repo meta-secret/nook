@@ -1,3 +1,4 @@
+use super::{AdmittedEventRow, AdmittedEventRows};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventGraph, EventId, EventLookup, EventStorageBytes, EventStorageDocument, VaultEvent,
@@ -77,11 +78,13 @@ impl CheckedEventAppend<'_> {
     pub(super) fn event_id(&self) -> &EventId {
         &self.event_id
     }
+}
 
-    pub(super) fn bind(self) -> super::AdmittedEventRow {
-        super::AdmittedEventRow {
-            event_id: self.event_id,
-            document: self.matched.document,
+impl From<CheckedEventAppend<'_>> for AdmittedEventRow {
+    fn from(request: CheckedEventAppend<'_>) -> Self {
+        Self {
+            event_id: request.event_id,
+            document: request.matched.document,
         }
     }
 }
@@ -145,9 +148,11 @@ impl CheckedEpochPair<'_> {
     pub(super) fn checkpoint(&self) -> &CheckedEventAppend<'_> {
         &self.checkpoint
     }
+}
 
-    pub(super) fn bind(self) -> super::AdmittedEventRows {
-        super::AdmittedEventRows::EpochPair([self.trigger.bind(), self.checkpoint.bind()])
+impl From<CheckedEpochPair<'_>> for AdmittedEventRows {
+    fn from(request: CheckedEpochPair<'_>) -> Self {
+        Self::EpochPair([request.trigger.into(), request.checkpoint.into()])
     }
 }
 impl RemoteEventUnion<'_> {
