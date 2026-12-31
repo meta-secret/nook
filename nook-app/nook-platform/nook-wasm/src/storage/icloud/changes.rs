@@ -334,12 +334,19 @@ impl ZoneIndex {
                 );
             };
 
-            let EventIdentity::Declared(id) = record.event_id() else {
-                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
+            let id = match record.event_id() {
+                EventIdentity::Declared(id) | EventIdentity::Padded(id) => id,
+                EventIdentity::Missing => {
+                    return Err(
+                        ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape)
+                    );
+                }
+                EventIdentity::Invalid => {
+                    return Err(
+                        ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
+                    );
+                }
             };
-            let id = EventId::parse(&id).map_err(|_| {
-                ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
-            })?;
             if record.record_name != ICloudEventStore::icloud_event_record_name(&location, &id) {
                 return Err(
                     ICloudRequest::ChangesFetch.violation(ICloudViolation::RecordNameMismatch)

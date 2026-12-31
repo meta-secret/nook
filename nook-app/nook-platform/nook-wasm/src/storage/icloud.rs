@@ -211,9 +211,7 @@ impl ICloudEventStore<'_> {
                 "CloudKit event query parsed"
             );
             for record in &records {
-                if let EventIdentity::Declared(event_id) = record.event_id()
-                    && let Ok(id) = EventId::parse(&event_id)
-                {
+                if let EventIdentity::Declared(id) | EventIdentity::Padded(id) = record.event_id() {
                     if record.location() != FieldText::Text(namespace.clone())
                         || record.record_name != Self::icloud_event_record_name(&namespace, &id)
                     {
@@ -248,14 +246,14 @@ impl ICloudEventStore<'_> {
                 ICloudRequest::RecordLookup.violation(ICloudViolation::EventLocationMismatch)
             );
         }
-        let stored_event_id = match record.event_id() {
-            EventIdentity::Declared(id) => id,
+        match record.event_id() {
+            EventIdentity::Declared(id) if &id == event_id => {}
             EventIdentity::Missing => {
                 return Err(ICloudRequest::RecordLookup.malformed(AnswerDefect::UnexpectedShape));
             }
-        };
-        if stored_event_id != event_id.as_str() {
-            return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
+            EventIdentity::Declared(_) | EventIdentity::Padded(_) | EventIdentity::Invalid => {
+                return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
+            }
         }
         let content = match record.content() {
             FieldText::Text(content) => content,
@@ -441,10 +439,7 @@ mod tests {
             record.location(),
             FieldText::Text("vault:store_abcdefghijk".to_owned())
         );
-        assert_eq!(
-            record.event_id(),
-            EventIdentity::Declared(event_id.to_string())
-        );
+        assert_eq!(record.event_id(), EventIdentity::Declared(event_id));
 
         // An event id is only ever read from its field, never from the name.
         let undisclosed = ICloudRecord {
@@ -501,7 +496,8 @@ mod fetch_tests {
         );
         let second = format!(
             r#"{{"records":[{},{}]}}"#,
-            event_record(a.as_str(), "a"),
+            // Listing accepts a padded field while the record name remains canonical.
+            event_record(a.as_str(), "a").replace("sha256u:", " sha256u:"),
             event_record(b.as_str(), "b")
         );
         let stub = FetchStub::install(vec![
@@ -569,6 +565,20 @@ mod fetch_tests {
         assert_eq!(
             store.read(&wanted).await?,
             RemoteEventRead::Retrieved(b"body".to_vec().into())
+        );
+        drop(stub);
+
+        // Addressed reads require the exact field, even for a valid record name.
+        let padded = found.replace("sha256u:", " sha256u:");
+        let stub = FetchStub::install(vec![FetchRoute::ok("POST", LOOKUP, &padded)])?;
+        let Err(NookError::Provider(failure)) = store.read(&wanted).await else {
+            anyhow::bail!("expected an event identity mismatch")
+        };
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Protocol(nook_core::ProtocolViolation::ICloud(
+                ICloudViolation::EventIdMismatch,
+            ))
         );
         drop(stub);
 

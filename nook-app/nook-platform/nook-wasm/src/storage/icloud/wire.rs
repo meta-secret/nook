@@ -315,8 +315,26 @@ pub(super) enum RecordLookup {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum EventIdentity {
     Missing,
-    Declared(String),
+    Invalid,
+    Declared(EventId),
+    /// Listings and change feeds accept the parsed ID. An addressed read
+    /// or write acknowledgement requires the original canonical spelling.
+    Padded(EventId),
 }
+
+impl From<FieldText> for EventIdentity {
+    fn from(field: FieldText) -> Self {
+        let FieldText::Text(raw) = field else {
+            return Self::Missing;
+        };
+        match EventId::parse(&raw) {
+            Ok(id) if raw.trim() == raw => Self::Declared(id),
+            Ok(id) => Self::Padded(id),
+            Err(_) => Self::Invalid,
+        }
+    }
+}
+
 impl ICloudRecord {
     pub(super) fn content(&self) -> FieldText {
         self.field(super::ICLOUD_CONTENT_FIELD)
@@ -331,10 +349,7 @@ impl ICloudRecord {
         }
     }
     pub(super) fn event_id(&self) -> EventIdentity {
-        match self.field(super::ICLOUD_EVENT_ID_FIELD) {
-            FieldText::Text(id) => EventIdentity::Declared(id),
-            FieldText::Unset => EventIdentity::Missing,
-        }
+        self.field(super::ICLOUD_EVENT_ID_FIELD).into()
     }
     pub(super) fn location(&self) -> FieldText {
         self.field(super::ICLOUD_LOCATION_FIELD)

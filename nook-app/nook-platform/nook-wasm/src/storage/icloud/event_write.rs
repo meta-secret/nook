@@ -53,7 +53,7 @@ impl CloudKitWrite<'_> {
     fn verify_record(self, record: &ICloudRecord) -> Result<(), ProtocolViolation> {
         let content = match (record.location(), record.event_id()) {
             (FieldText::Text(location), EventIdentity::Declared(id))
-                if location == self.store.namespace() && id == self.event_id().to_string() =>
+                if location == self.store.namespace() && &id == self.event_id() =>
             {
                 record.content()
             }
@@ -312,6 +312,24 @@ mod fetch_tests {
             .confirm()
             .await?;
         assert_eq!(stub.calls().len(), 1);
+        drop(stub);
+
+        let padded = fixture.existing(content)?.replace(
+            r#""event_id":{"value":"sha256u:"#,
+            r#""event_id":{"value":" sha256u:"#,
+        );
+        let stub = FetchStub::install(vec![FetchRoute::ok("POST", LOOKUP, &padded)])?;
+        let Err(NookError::Provider(failure)) = store
+            .bind(&fixture.checked(location.location())?)?
+            .confirm()
+            .await
+        else {
+            anyhow::bail!("expected rejection of the padded replay identity")
+        };
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged)
+        );
         drop(stub);
 
         let _stub = FetchStub::install(vec![FetchRoute::ok(
