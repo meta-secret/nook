@@ -53,9 +53,9 @@ impl KeyringId {
 
     pub(super) fn canonical(self) -> ValidationResult<Self> {
         let Self(encoded) = &self;
-        match Self::parse(encoded)? == self {
-            true => Ok(self),
-            false => Err(ValidationError::StoreIdInvalid),
+        match Self::parse(encoded)? {
+            canonical if canonical == self => Ok(canonical),
+            _ => Err(ValidationError::StoreIdInvalid),
         }
     }
 
