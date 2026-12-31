@@ -115,13 +115,13 @@ impl LoginSaveCaptureSelection {
                 },
                 LoginSaveCaptureSource::SubmittedLogin,
             ) => {
-                let true = (username_field_index != password_field_index
-                    && username_field_index.is_bounded()
-                    && password_field_index.is_bounded())
-                else {
-                    return Err(LoginSaveSelectionError::InvalidIndices);
-                };
-                Ok(())
+                (username_field_index != password_field_index)
+                    .then_some(())
+                    .ok_or(LoginSaveSelectionError::InvalidIndices)?;
+                [username_field_index, password_field_index]
+                    .into_iter()
+                    .try_for_each(LoginCapturedFieldIndex::require_in_scope)
+                    .map_err(|_| LoginSaveSelectionError::InvalidIndices)
             }
             (Self::ExplicitAuthentication, LoginSaveCaptureSource::ExplicitAuthentication) => {
                 Ok(())

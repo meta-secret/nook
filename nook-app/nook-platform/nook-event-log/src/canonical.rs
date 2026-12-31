@@ -69,10 +69,9 @@ impl EventId {
     /// Automerge indexes the exact key. A padded spelling would create a
     /// second entry even though regular event-ID ingress trims whitespace.
     pub(crate) fn verify_manifest_key(&self, key: &str) -> EventResult<()> {
-        if self.0 != key {
-            return Err(EventError::InvalidManifestChange);
-        }
-        Ok(())
+        (self.0 == key)
+            .then_some(())
+            .ok_or(EventError::InvalidManifestChange)
     }
 
     #[must_use]

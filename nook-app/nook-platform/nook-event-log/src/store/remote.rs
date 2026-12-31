@@ -144,27 +144,25 @@ impl RemoteEventBatch<'_> {
             .collect::<EventResult<BTreeSet<_>>>()?
             .into_iter()
             .collect::<Vec<_>>();
-        Ok(match stores.as_slice() {
-            [] => RemoteEventLogClassification::Empty,
-            [remote] => match active_store_id {
-                RemoteStoreIdentity::Identified(local) if !local.trim().is_empty() => {
-                    match LocalStoreClaim::from(local.trim()) {
-                        LocalStoreClaim::Assigned(active) if &active == remote => {
-                            RemoteEventLogClassification::SameStore { store_id: active }
-                        }
-                        local_store_id => RemoteEventLogClassification::DifferentStore {
-                            local_store_id,
-                            remote_store_id: remote.clone(),
-                        },
+        Ok(match (stores.as_slice(), active_store_id) {
+            ([], _) => RemoteEventLogClassification::Empty,
+            ([remote], RemoteStoreIdentity::Identified(local)) if !local.trim().is_empty() => {
+                match LocalStoreClaim::from(local.trim()) {
+                    LocalStoreClaim::Assigned(active) if &active == remote => {
+                        RemoteEventLogClassification::SameStore { store_id: active }
                     }
+                    local_store_id => RemoteEventLogClassification::DifferentStore {
+                        local_store_id,
+                        remote_store_id: remote.clone(),
+                    },
                 }
-                RemoteStoreIdentity::Identified(_) | RemoteStoreIdentity::Empty => {
-                    RemoteEventLogClassification::SameStore {
-                        store_id: remote.clone(),
-                    }
+            }
+            ([remote], RemoteStoreIdentity::Identified(_) | RemoteStoreIdentity::Empty) => {
+                RemoteEventLogClassification::SameStore {
+                    store_id: remote.clone(),
                 }
-            },
-            _ => RemoteEventLogClassification::MultipleStores { store_ids: stores },
+            }
+            ([_, _, ..], _) => RemoteEventLogClassification::MultipleStores { store_ids: stores },
         })
     }
 }

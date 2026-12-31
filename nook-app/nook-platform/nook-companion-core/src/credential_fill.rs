@@ -75,9 +75,7 @@ pub mod field {
     pub struct CredentialFieldPosition(u32);
 
     impl CredentialFieldPosition {
-        pub(crate) const fn is_within_scope(self) -> bool {
-            self.0 < crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT
-        }
+        pub(crate) const SCOPE_LIMIT: Self = Self(crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT);
     }
 
     /// Host-assigned identity for one field inside the observed scope.
