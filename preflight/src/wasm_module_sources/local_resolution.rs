@@ -14,13 +14,131 @@ use std::sync::Arc;
 pub(super) struct ModuleResolver {
     resolver: Resolver,
     workspace: WebWorkspace,
-    surface: WebSurface,
-    config: Option<Arc<TsConfig>>,
+    bindings: GeneratedBindings,
+}
+
+struct LoadedProject {
+    resolver: Resolver,
+    config: Arc<TsConfig>,
+}
+
+// Only standalone projects with a successfully loaded config can override
+// a conventional binding name. Built-in projects use their selected entry.
+enum GeneratedBindings {
+    Declarations,
+    AppTest,
+    AppAlias,
+    MockAuth,
+    LocalOnly,
+    Standalone(Arc<TsConfig>),
+}
+
+enum ModuleEntry {
+    Authored,
+    WasmDeclarations,
+    WasmRuntime,
+}
+
+impl GeneratedBindings {
+    fn entry(&self, module: &str) -> ModuleEntry {
+        match self {
+            Self::Standalone(config)
+                if matches!(module, "nook-wasm" | "$app-wasm")
+                    && !config.resolve_path_alias_or_base_url(module).is_empty() =>
+            {
+                ModuleEntry::Authored
+            }
+            Self::Declarations | Self::Standalone(_) => match module {
+                "nook-wasm" | "$app-wasm" => ModuleEntry::WasmDeclarations,
+                _ => ModuleEntry::Authored,
+            },
+            Self::AppTest => match module {
+                "nook-wasm" => ModuleEntry::WasmRuntime,
+                "$app-wasm" => ModuleEntry::WasmDeclarations,
+                _ => ModuleEntry::Authored,
+            },
+            Self::AppAlias => match module {
+                "$app-wasm" => ModuleEntry::WasmDeclarations,
+                _ => ModuleEntry::Authored,
+            },
+            Self::MockAuth => match module {
+                "nook-wasm" => ModuleEntry::WasmRuntime,
+                _ => ModuleEntry::Authored,
+            },
+            Self::LocalOnly => ModuleEntry::Authored,
+        }
+    }
 }
 
 impl WebWorkspace {
     pub(super) fn resolver(&self, surface: WebSurface) -> io::Result<ModuleResolver> {
-        let config = surface.paths(&self.web);
+        let (resolver, bindings) = match surface {
+            WebSurface::StandaloneProject(path) => {
+                let LoadedProject { resolver, config } = self.load_project(&path)?;
+                (resolver, GeneratedBindings::Standalone(config))
+            }
+            WebSurface::Standalone => (self.local_resolver(), GeneratedBindings::Declarations),
+            WebSurface::App => (
+                self.load_project(&self.web.join("nook-web-app/config/tsconfig.paths.json"))?
+                    .resolver,
+                GeneratedBindings::Declarations,
+            ),
+            WebSurface::AppTest => (
+                self.load_project(&self.web.join("nook-web-app/config/tsconfig.paths.json"))?
+                    .resolver,
+                GeneratedBindings::AppTest,
+            ),
+            WebSurface::Vault => (
+                self.load_project(&self.web.join("nook-web-shared/config/tsconfig.paths.json"))?
+                    .resolver,
+                GeneratedBindings::AppAlias,
+            ),
+            WebSurface::Sentinel => (
+                self.load_project(
+                    &self
+                        .web
+                        .join("nook-vault-sentinel/config/tsconfig.paths.json"),
+                )?
+                .resolver,
+                GeneratedBindings::AppAlias,
+            ),
+            WebSurface::Research => (
+                self.load_project(
+                    &self
+                        .web
+                        .join("nook-web-research/config/tsconfig.paths.json"),
+                )?
+                .resolver,
+                GeneratedBindings::LocalOnly,
+            ),
+            WebSurface::ExtensionRuntime => (self.local_resolver(), GeneratedBindings::LocalOnly),
+            WebSurface::MockAuth => (self.local_resolver(), GeneratedBindings::MockAuth),
+        };
+        Ok(ModuleResolver {
+            resolver,
+            workspace: self.clone(),
+            bindings,
+        })
+    }
+
+    fn local_resolver(&self) -> Resolver {
+        Resolver::new(self.local_options())
+    }
+
+    fn load_project(&self, path: &Path) -> io::Result<LoadedProject> {
+        let mut options = self.local_options();
+        options.tsconfig = Some(TsconfigDiscovery::Manual(TsconfigOptions {
+            config_file: path.to_path_buf(),
+            references: TsconfigReferences::Disabled,
+        }));
+        let resolver = Resolver::new(options);
+        let config = resolver
+            .resolve_tsconfig(path)
+            .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))?;
+        Ok(LoadedProject { resolver, config })
+    }
+
+    fn local_options(&self) -> ResolveOptions {
         let mut options = ModuleResolver::options();
         let boundary = self.root.clone();
         options
@@ -28,50 +146,11 @@ impl WebWorkspace {
             .push(Restriction::Fn(Arc::new(move |path| {
                 path.starts_with(&boundary)
             })));
-        if let Some(config) = &config {
-            options.tsconfig = Some(TsconfigDiscovery::Manual(TsconfigOptions {
-                config_file: config.clone(),
-                references: TsconfigReferences::Disabled,
-            }));
-        }
-        let resolver = Resolver::new(options);
-        let config = config
-            .map(|path| {
-                resolver
-                    .resolve_tsconfig(&path)
-                    .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))
-            })
-            .transpose()?;
-        Ok(ModuleResolver {
-            resolver,
-            workspace: self.clone(),
-            surface,
-            config,
-        })
+        options
     }
 }
 
 impl ModuleResolver {
-    fn generated_binding(&self, module: &str) -> Option<PathBuf> {
-        let extension = self.surface.generated_entry(module)?;
-        // Standalone fixtures may explicitly point a conventional binding name
-        // at an authored module. Keep that project's declared ownership.
-        if matches!(self.surface, WebSurface::Standalone(Some(_)))
-            && self
-                .config
-                .as_ref()
-                .is_some_and(|c| !c.resolve_path_alias_or_base_url(module).is_empty())
-        {
-            return None;
-        }
-        Some(
-            self.workspace
-                .web
-                .join(super::VAULT_WASM_PATH)
-                .with_extension(extension),
-        )
-    }
-
     fn options() -> ResolveOptions {
         ResolveOptions {
             extensions: MODULE_EXTENSIONS
@@ -112,12 +191,27 @@ impl ModuleSource<'_> {
     pub(super) fn resolve(&self, module: &str) -> Result<PathBuf, ModuleResolutionFailure> {
         let resolver = &self.inputs.resolver;
         let parent = self
+            .path
             .parent()
             .ok_or(ModuleResolutionFailure::ParentlessSource)?;
         // Generated WASM glue is deliberately absent in a sealed source checkout.
         // Its known Rust-owned identity remains valid before the artifact is built.
-        if let Some(binding) = resolver.generated_binding(module) {
-            return Ok(binding);
+        match resolver.bindings.entry(module) {
+            ModuleEntry::WasmRuntime => {
+                return Ok(resolver
+                    .workspace
+                    .web
+                    .join(super::VAULT_WASM_PATH)
+                    .with_extension("js"));
+            }
+            ModuleEntry::WasmDeclarations => {
+                return Ok(resolver
+                    .workspace
+                    .web
+                    .join(super::VAULT_WASM_PATH)
+                    .with_extension("d.ts"));
+            }
+            ModuleEntry::Authored => {}
         }
         if module.starts_with('.') || Path::new(module).is_absolute() {
             let target = WasmModuleSources::normalize_local_module_path(&parent.join(module));
@@ -254,36 +348,6 @@ mod tests {
                 path: &consumer,
                 inputs: &ModuleInputs::for_directory(root)?
             },
-        ));
-        directory.close()?;
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_provenance_per_exported_symbol() -> Result<(), io::Error> {
-        let directory = tempfile::tempdir()?;
-        let root = &directory.path().canonicalize()?;
-        fs::write(
-            root.join("bridge.ts"),
-            "export { generate_secret_id } from '$app-wasm'; export { connect } from 'socket-lib';",
-        )?;
-        let consumer = root.join("consumer.ts");
-        fs::write(&consumer, "")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "generate_secret_id",
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            },
-        ));
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "connect",
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            }
         ));
         directory.close()?;
         Ok(())

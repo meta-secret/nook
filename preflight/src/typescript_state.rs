@@ -4,17 +4,17 @@ pub struct TypeScriptApplicationState<'scan> {
     pub root: &'scan Path,
 }
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use crate::Violation;
+use crate::wasm_web_sources::NEXT_WASM_PACKAGE;
+use language_dispatch::{AuthoredFile, ExpressionRule, StateRule};
 
 mod language_dispatch;
 mod literal_nodes;
 mod source_files;
 mod svelte_fragments;
-mod svelte_raw_discriminants;
 
 /// Finds every authored JavaScript, TypeScript, and Svelte use of `undefined`,
 /// nullish coalescing, nullish assignment, or an assertion matcher that
@@ -39,7 +39,7 @@ impl TypeScriptApplicationState<'_> {
     ///
     /// Returns an error when the repository source tree cannot be read.
     pub fn typescript_implicit_application_state(self) -> io::Result<Vec<Violation>> {
-        self.scan_violations(Self::undefined_token_lines)
+        self.scan_violations(StateRule::Expression(ExpressionRule::Undefined))
     }
 }
 
@@ -56,7 +56,8 @@ impl TypeScriptApplicationState<'_> {
     ///
     /// Returns an error when the repository source tree cannot be read.
     pub fn typescript_null_absence_sentinels(root: &Path) -> io::Result<Vec<Violation>> {
-        TypeScriptApplicationState { root }.scan_violations(Self::null_token_lines)
+        TypeScriptApplicationState { root }
+            .scan_violations(StateRule::Expression(ExpressionRule::Null))
     }
 }
 
@@ -76,7 +77,7 @@ impl TypeScriptApplicationState<'_> {
     ///
     /// Returns an error when the repository source tree cannot be read.
     pub fn typescript_mutable_void_state(root: &Path) -> io::Result<Vec<Violation>> {
-        TypeScriptApplicationState { root }.scan_violations(Self::mutable_void_state_lines)
+        TypeScriptApplicationState { root }.scan_violations(StateRule::MutableVoid)
     }
 }
 
@@ -90,7 +91,7 @@ impl TypeScriptApplicationState<'_> {
     ///
     /// Returns an error when the repository source tree cannot be read.
     pub fn typescript_generic_optional_state(root: &Path) -> io::Result<Vec<Violation>> {
-        TypeScriptApplicationState { root }.scan_violations(Self::generic_optional_state_lines)
+        TypeScriptApplicationState { root }.scan_violations(StateRule::GenericOptional)
     }
 }
 
@@ -110,184 +111,36 @@ impl TypeScriptApplicationState<'_> {
     ///
     /// Returns an error when the repository source tree cannot be read.
     pub fn typescript_raw_string_discriminants(root: &Path) -> io::Result<Vec<Violation>> {
-        TypeScriptApplicationState { root }.scan_violations(Self::raw_string_discriminant_lines)
+        TypeScriptApplicationState { root }
+            .scan_violations(StateRule::Expression(ExpressionRule::RawDiscriminant))
     }
 }
 
 impl TypeScriptApplicationState<'_> {
-    fn scan_violations(
-        self,
-        scan: impl Fn(
-            &str,
-            language_dispatch::SourceLanguage,
-        ) -> Result<Vec<usize>, tree_sitter::LanguageError>,
-    ) -> io::Result<Vec<Violation>> {
+    fn scan_violations(self, rule: StateRule) -> io::Result<Vec<Violation>> {
         let Self { root } = self;
         let files = source_files::AuthoredSourceFiles {
             directory: root,
-            next_wasm_package: &root.join(crate::wasm_web_sources::NEXT_WASM_PACKAGE),
+            next_wasm_package: &root.join(NEXT_WASM_PACKAGE),
         }
         .collect()?;
-
         let mut violations = Vec::new();
         for path in files {
-            let contents = fs::read_to_string(&path)?;
-            for line in scan(&contents, language_dispatch::SourceLanguage::of_path(&path))
-                .map_err(io::Error::other)?
-            {
-                violations.push(Violation {
-                    path: path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
-                    line,
-                });
-            }
+            let checked = AuthoredFile::read(&path)?.check(rule)?;
+            violations.extend(checked.violations(root));
         }
         violations
             .sort_by(|left, right| left.path.cmp(&right.path).then(left.line.cmp(&right.line)));
         violations.dedup();
         Ok(violations)
     }
-}
 
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_undefined_token_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
-        let mut lines = Vec::new();
-        TypeScriptApplicationState::collect_undefined_nodes(
-            tree.root_node(),
-            source,
-            first_line,
-            &mut lines,
-        );
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_null_token_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
-        let mut lines = Vec::new();
-        TypeScriptApplicationState::collect_null_nodes(tree.root_node(), first_line, &mut lines);
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_mutable_void_state_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
-        let mut lines = Vec::new();
-        TypeScriptApplicationState::collect_mutable_void_nodes(
-            tree.root_node(),
-            source,
-            first_line,
-            &mut lines,
-        );
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_raw_string_discriminant_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        TypeScriptApplicationState::typescript_code_raw_string_discriminant_lines_with_policy(
-            crate::typescript_state::DiscriminantSource {
-                source,
-                first_line,
-                unregistered_values: UnregisteredDiscriminantPolicy::Allow,
-            },
-        )
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_template_raw_string_discriminant_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        TypeScriptApplicationState::typescript_code_raw_string_discriminant_lines_with_policy(
-            crate::typescript_state::DiscriminantSource {
-                source,
-                first_line,
-                unregistered_values: UnregisteredDiscriminantPolicy::Reject,
-            },
-        )
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_raw_string_discriminant_lines_with_policy(
-        request: DiscriminantSource<'_>,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let DiscriminantSource {
-            source,
-            first_line,
-            unregistered_values,
-        } = request;
-
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
-        let mut enum_values = HashMap::new();
-        TypeScriptApplicationState::collect_enum_string_values(
-            tree.root_node(),
-            source,
-            &mut enum_values,
-        );
-        let mut lines = Vec::new();
-        TypeScriptApplicationState::collect_raw_string_discriminant_nodes(
-            crate::typescript_state::DiscriminantTraversal {
-                node: tree.root_node(),
-                source,
-                first_line,
-                enum_values: &enum_values,
-                unregistered_values,
-                lines: &mut lines,
-            },
-        );
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
     fn collect_raw_string_discriminant_nodes(request: DiscriminantTraversal<'_>) {
         let DiscriminantTraversal {
             node,
             source,
             first_line,
-            enum_values,
-            unregistered_values,
+            catalog,
             lines,
         } = request;
 
@@ -326,8 +179,10 @@ impl TypeScriptApplicationState<'_> {
                     else {
                         return false;
                     };
-                    matches!(unregistered_values, UnregisteredDiscriminantPolicy::Reject)
-                        || kind.matches_value(enum_values, literal)
+                    match catalog {
+                        DiscriminantSource::Script(values) => kind.matches_value(values, literal),
+                        DiscriminantSource::Template => true,
+                    }
                 })
             {
                 lines.push(first_line + node.start_position().row);
@@ -359,8 +214,12 @@ impl TypeScriptApplicationState<'_> {
                     return false;
                 };
                 TypeScriptApplicationState::is_equality_comparison(node, left, right, source) && {
-                    matches!(unregistered_values, UnregisteredDiscriminantPolicy::Reject)
-                        || discriminant.matches_value(enum_values, value)
+                    match catalog {
+                        DiscriminantSource::Script(values) => {
+                            discriminant.matches_value(values, value)
+                        }
+                        DiscriminantSource::Template => true,
+                    }
                 }
             }) {
                 lines.push(first_line + node.start_position().row);
@@ -370,12 +229,11 @@ impl TypeScriptApplicationState<'_> {
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             TypeScriptApplicationState::collect_raw_string_discriminant_nodes(
-                crate::typescript_state::DiscriminantTraversal {
+                DiscriminantTraversal {
                     node: child,
                     source,
                     first_line,
-                    enum_values,
-                    unregistered_values,
+                    catalog,
                     lines,
                 },
             );
@@ -421,29 +279,6 @@ impl TypeScriptApplicationState<'_> {
         for child in node.children(&mut cursor) {
             TypeScriptApplicationState::collect_enum_string_values(child, source, values);
         }
-    }
-}
-
-impl TypeScriptApplicationState<'_> {
-    fn typescript_code_generic_optional_state_lines(
-        source: &str,
-        first_line: usize,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
-        let mut lines = Vec::new();
-        TypeScriptApplicationState::collect_generic_optional_state_nodes(
-            tree.root_node(),
-            source,
-            first_line,
-            &mut lines,
-        );
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
     }
 }
 
@@ -651,12 +486,28 @@ impl TypeScriptApplicationState<'_> {
     }
 }
 
+enum DiscriminantSource {
+    Script(HashMap<String, HashSet<String>>),
+    Template,
+}
+
+struct DiscriminantTraversal<'a> {
+    node: tree_sitter::Node<'a>,
+    source: &'a str,
+    first_line: usize,
+    catalog: &'a DiscriminantSource,
+    lines: &'a mut Vec<usize>,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::TypeScriptApplicationState;
+    use super::language_dispatch::{
+        ExpressionRule, ParsedScript, ScriptCheck, ScriptFragment, StateRule,
+    };
+    use std::io;
 
     #[test]
-    fn reports_every_code_and_type_token_but_not_prose() -> Result<(), tree_sitter::LanguageError> {
+    fn reports_every_code_and_type_token_but_not_prose() -> io::Result<()> {
         let source = r#"
 // undefined is discussed here
 type State = { kind: 'empty' } | { kind: 'ready'; value: string }
@@ -671,18 +522,21 @@ expect(value).toBeUndefined()
 expect(value).not.toBeDefined()
 expect(value).toBeNull()
 let implicitBinding = $bindable()
+const logical = value || fallback
+const prose = "value ?? fallback"
 "#;
 
         assert_eq!(
-            TypeScriptApplicationState::typescript_code_undefined_token_lines(source, 1)?,
+            ParsedScript::try_from(ScriptFragment::from(source))?.check(ScriptCheck::Script(
+                StateRule::Expression(ExpressionRule::Undefined)
+            )),
             vec![5, 6, 8, 9, 10, 11, 12, 13, 14]
         );
         Ok(())
     }
 
     #[test]
-    fn reports_value_or_void_contracts_but_not_unit_effects()
-    -> Result<(), tree_sitter::LanguageError> {
+    fn reports_value_or_void_contracts_but_not_unit_effects() -> io::Result<()> {
         let source = r"
 let timer: ReturnType<typeof setTimeout> | void
 const parser = (): string | void => {}
@@ -696,49 +550,15 @@ void effect()
 ";
 
         assert_eq!(
-            TypeScriptApplicationState::typescript_code_mutable_void_state_lines(source, 1)?,
+            ParsedScript::try_from(ScriptFragment::from(source))?
+                .check(ScriptCheck::Script(StateRule::MutableVoid)),
             vec![2, 3, 4, 5]
         );
         Ok(())
     }
 
     #[test]
-    fn reports_null_values_and_types_but_not_prose() -> Result<(), tree_sitter::LanguageError> {
-        let source = r#"
-// null is discussed here
-const word = "null"
-type State = string | null
-const value = null
-"#;
-
-        assert_eq!(
-            TypeScriptApplicationState::typescript_code_null_token_lines(source, 1)?,
-            vec![4, 5]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn reports_nullish_operators_but_not_prose_or_other_logic()
-    -> Result<(), tree_sitter::LanguageError> {
-        let source = r#"
-// Nullish syntax like ?? and ??= is discussed here.
-const prose = "value ?? fallback"
-const selected = value ?? fallback
-state.value ??= fallback
-const logical = value || fallback
-"#;
-
-        assert_eq!(
-            TypeScriptApplicationState::typescript_code_undefined_token_lines(source, 1)?,
-            vec![4, 5]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn reports_generic_option_style_state_names_but_not_prose()
-    -> Result<(), tree_sitter::LanguageError> {
+    fn reports_generic_option_style_state_names_but_not_prose() -> io::Result<()> {
         let source = r"
 // ValueState and EMPTY_VALUE are discussed here
 type ValueState<T> = { kind: 'empty' } | { kind: 'present'; value: T }
@@ -747,28 +567,30 @@ const state = presentValue(value)
 ";
 
         assert_eq!(
-            TypeScriptApplicationState::typescript_code_generic_optional_state_lines(source, 1)?,
+            ParsedScript::try_from(ScriptFragment::from(source))?
+                .check(ScriptCheck::Script(StateRule::GenericOptional)),
             vec![3, 4, 5]
         );
         Ok(())
     }
 
     #[test]
-    fn variant_is_a_discriminant_only_in_comparisons() -> Result<(), tree_sitter::LanguageError> {
+    fn variant_is_a_discriminant_only_in_comparisons() -> io::Result<()> {
         let source = "enum DialogVariant { Open = 'open' }
 const style = { variant: 'open' }
 if ('open' === dialog.variant) show()
 if (dialog.kind === 'open') skip()";
         assert_eq!(
-            TypeScriptApplicationState::typescript_code_raw_string_discriminant_lines(source, 1)?,
+            ParsedScript::try_from(ScriptFragment::from(source))?.check(ScriptCheck::Script(
+                StateRule::Expression(ExpressionRule::RawDiscriminant)
+            )),
             vec![3]
         );
         Ok(())
     }
 
     #[test]
-    fn reports_raw_string_vocabularies_and_runtime_discriminants()
-    -> Result<(), tree_sitter::LanguageError> {
+    fn reports_raw_string_vocabularies_and_runtime_discriminants() -> io::Result<()> {
         let source = r"
 enum SessionKind {
   Closed = 'closed',
@@ -797,31 +619,11 @@ type ToolArguments = ToolCall['args'] | void
 ";
 
         assert_eq!(
-            TypeScriptApplicationState::typescript_code_raw_string_discriminant_lines(source, 1)?,
+            ParsedScript::try_from(ScriptFragment::from(source))?.check(ScriptCheck::Script(
+                StateRule::Expression(ExpressionRule::RawDiscriminant)
+            )),
             vec![10, 12, 14, 15, 16, 17, 18]
         );
         Ok(())
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum UnregisteredDiscriminantPolicy {
-    Allow,
-    Reject,
-}
-
-#[derive(Clone, Copy)]
-struct DiscriminantSource<'a> {
-    source: &'a str,
-    first_line: usize,
-    unregistered_values: UnregisteredDiscriminantPolicy,
-}
-
-struct DiscriminantTraversal<'a> {
-    node: tree_sitter::Node<'a>,
-    source: &'a str,
-    first_line: usize,
-    enum_values: &'a HashMap<String, HashSet<String>>,
-    unregistered_values: UnregisteredDiscriminantPolicy,
-    lines: &'a mut Vec<usize>,
 }

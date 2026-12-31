@@ -14,7 +14,8 @@ pub(super) enum WebSurface {
     Research,
     ExtensionRuntime,
     MockAuth,
-    Standalone(Option<PathBuf>),
+    Standalone,
+    StandaloneProject(PathBuf),
 }
 
 #[derive(Clone)]
@@ -64,35 +65,10 @@ impl WebWorkspace {
             .and_then(|p| p.components().next())
             .map(|member| self.web.join(member).join("tsconfig.json"))
             .filter(|path| path.is_file());
-        vec![WebSurface::Standalone(config)]
-    }
-}
-
-impl WebSurface {
-    pub(super) fn paths(&self, web: &Path) -> Option<PathBuf> {
-        let config = match self {
-            Self::App | Self::AppTest => "nook-web-app/config/tsconfig.paths.json",
-            Self::Vault => "nook-web-shared/config/tsconfig.paths.json",
-            Self::Sentinel => "nook-vault-sentinel/config/tsconfig.paths.json",
-            Self::Research => "nook-web-research/config/tsconfig.paths.json",
-            Self::ExtensionRuntime | Self::MockAuth => return None,
-            Self::Standalone(config) => return config.clone(),
-        };
-        Some(web.join(config))
-    }
-
-    // Only wasm-bindgen outputs may be absent in a sealed source checkout.
-    // Keep TypeScript's declarations and Vitest/mock-auth's JavaScript entries distinct.
-    pub(super) fn generated_entry(&self, module: &str) -> Option<&'static str> {
-        match (self, module) {
-            (Self::AppTest | Self::MockAuth, "nook-wasm") => Some("js"),
-            (Self::App | Self::Standalone(_), "nook-wasm")
-            | (
-                Self::App | Self::AppTest | Self::Vault | Self::Sentinel | Self::Standalone(_),
-                "$app-wasm",
-            ) => Some("d.ts"),
-            _ => None,
-        }
+        vec![match config {
+            Some(path) => WebSurface::StandaloneProject(path),
+            None => WebSurface::Standalone,
+        }]
     }
 }
 

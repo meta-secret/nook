@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::fs;
 #[cfg(test)]
 use std::io;
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -19,14 +18,6 @@ pub(crate) struct ModuleInputs {
 pub(crate) struct ModuleSource<'scan> {
     pub(crate) path: &'scan Path,
     pub(crate) inputs: &'scan ModuleInputs,
-}
-
-impl Deref for ModuleSource<'_> {
-    type Target = Path;
-
-    fn deref(&self) -> &Path {
-        self.path
-    }
 }
 
 pub(super) struct ParsedModule {
@@ -75,7 +66,7 @@ impl ModuleInputs {
     pub(crate) fn for_directory(root: &Path) -> io::Result<Self> {
         Ok(Self {
             modules: Rc::default(),
-            resolver: WebWorkspace::at(root)?.resolver(WebSurface::Standalone(None))?,
+            resolver: WebWorkspace::at(root)?.resolver(WebSurface::Standalone)?,
         })
     }
 
@@ -136,7 +127,10 @@ mod tests {
 
         fn inputs(&self, files: &[PathBuf]) -> anyhow::Result<ModuleInputs> {
             let config = self.root.join("tsconfig.json");
-            let surface = WebSurface::Standalone(config.is_file().then_some(config));
+            let surface = match config.is_file() {
+                true => WebSurface::StandaloneProject(config),
+                false => WebSurface::Standalone,
+            };
             Ok(ModuleInputs {
                 modules: Rc::new(ModuleInputs::parse(files.iter().cloned())),
                 resolver: WebWorkspace::at(self.directory.path())?.resolver(surface)?,

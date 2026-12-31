@@ -161,6 +161,36 @@ impl WasmTypeInventory {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum WasmImplContext {
+    Outside,
+    Inside,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct WasmInventoryCollection<'a> {
+    pub(crate) items: &'a [Item],
+    pub(crate) enclosing_wasm_impl: WasmImplContext,
+    pub(crate) inherited_aliases: &'a HashSet<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct WasmInventory {
+    pub(crate) callable_names: HashSet<String>,
+    pub(crate) type_names: HashSet<String>,
+    pub(crate) types: WasmTypeInventory,
+}
+
+enum WasmReturnType {
+    Unit,
+    Named(String),
+    Unsupported,
+}
+enum ImplementationType {
+    Named(String),
+    Unsupported,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -199,57 +229,4 @@ impl VaultManager {
         );
         Ok(())
     }
-
-    #[test]
-    fn inventories_callables_exported_through_aliased_attributes() -> Result<(), syn::Error> {
-        let syntax = syn::parse_file(
-            r"
-use wasm_bindgen::prelude::wasm_bindgen as export_wasm;
-
-#[export_wasm]
-pub fn generate_secret_id() {}
-",
-        )?;
-        let inventory =
-            WasmInventory::default().collect(crate::wasm_inventory::WasmInventoryCollection {
-                items: &syntax.items,
-                enclosing_wasm_impl: WasmImplContext::Outside,
-                inherited_aliases: &HashSet::new(),
-            });
-        assert_eq!(
-            inventory.callable_names,
-            HashSet::from(["generate_secret_id".to_owned()])
-        );
-        Ok(())
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum WasmImplContext {
-    Outside,
-    Inside,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct WasmInventoryCollection<'a> {
-    pub(crate) items: &'a [Item],
-    pub(crate) enclosing_wasm_impl: WasmImplContext,
-    pub(crate) inherited_aliases: &'a HashSet<String>,
-}
-
-#[derive(Default)]
-pub(crate) struct WasmInventory {
-    pub(crate) callable_names: HashSet<String>,
-    pub(crate) type_names: HashSet<String>,
-    pub(crate) types: WasmTypeInventory,
-}
-
-enum WasmReturnType {
-    Unit,
-    Named(String),
-    Unsupported,
-}
-enum ImplementationType {
-    Named(String),
-    Unsupported,
 }

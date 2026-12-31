@@ -31,7 +31,7 @@ mod boundary_reason;
 mod function_ownership;
 mod implementation_surface;
 mod trusted_value_declarations;
-use boundary_reason::{Boundary, BoundaryReason};
+use boundary_reason::{ExpectationReview, ExpectationSite, LintControl};
 use implementation_surface::{ImplementationSurface, NumericNewtype, NumericNewtypePrimitive};
 
 dylint_linting::dylint_library!();
@@ -851,6 +851,15 @@ enum SuppressionScope {
     Broad,
 }
 
+impl From<SuppressionScope> for ExpectationSite {
+    fn from(scope: SuppressionScope) -> Self {
+        match scope {
+            SuppressionScope::BoundaryItem => Self::NumericBoundary,
+            SuppressionScope::Broad => Self::Blanket,
+        }
+    }
+}
+
 struct BoundarySuppression<'cx, 'tcx> {
     cx: &'cx LateContext<'tcx>,
     attributes: &'cx [Attribute],
@@ -858,44 +867,39 @@ struct BoundarySuppression<'cx, 'tcx> {
 }
 impl BoundarySuppression<'_, '_> {
     fn check(self) {
-        let Self {
-            cx,
-            attributes,
-            scope,
-        } = self;
-        for attribute in attributes {
-            if !attribute_mentions_api_lint(attribute) || attribute.span().from_expansion() {
-                continue;
-            }
-
-            let problem = if attribute.has_name(sym::allow) {
-                "use `expect`, not `allow`, for a reviewed boundary exception"
-            } else if !attribute.has_name(sym::expect) {
-                continue;
-            } else if matches!(scope, SuppressionScope::Broad) {
-                "crate, module, type, variant, and other blanket expectations are forbidden"
-            } else {
-                match BoundaryReason::from(attribute) {
-                    BoundaryReason::Undeclared => "a nonempty boundary reason must be present",
-                    BoundaryReason::Declared(
-                        Boundary::Serialization | Boundary::Database | Boundary::Ffi,
-                    ) => continue,
-                    BoundaryReason::Declared(Boundary::Invalid | Boundary::Framework) => {
-                        "reason must identify exactly a serialization, database, or FFI boundary"
-                    }
-                }
-            };
-
-            let diagnostic_span = attribute.path_span().unwrap_or_else(|| attribute.span());
-            span_lint_and_help(
-                cx,
-                INVALID_RAW_NUMERIC_API_SUPPRESSION,
-                diagnostic_span,
-                "invalid suppression of `raw_numeric_public_api`",
-                None,
-                problem,
-            );
+        for attribute in self.attributes {
+            self.check_attribute(attribute);
         }
+    }
+
+    fn check_attribute(&self, attribute: &Attribute) {
+        if !attribute_mentions_api_lint(attribute) || attribute.span().from_expansion() {
+            return;
+        }
+        let problem = match LintControl::from(attribute) {
+            LintControl::Enforcement => return,
+            LintControl::Allow => "use `expect`, not `allow`, for a reviewed boundary exception",
+            LintControl::Expect(expectation) => match expectation.review(self.scope.into()) {
+                ExpectationReview::Justified => return,
+                ExpectationReview::Blanket => {
+                    "crate, module, type, variant, and other blanket expectations are forbidden"
+                }
+                ExpectationReview::MissingReason => "a nonempty boundary reason must be present",
+                ExpectationReview::WrongBoundary => {
+                    "reason must identify exactly a serialization, database, or FFI boundary"
+                }
+            },
+        };
+
+        let diagnostic_span = attribute.path_span().unwrap_or_else(|| attribute.span());
+        span_lint_and_help(
+            self.cx,
+            INVALID_RAW_NUMERIC_API_SUPPRESSION,
+            diagnostic_span,
+            "invalid suppression of `raw_numeric_public_api`",
+            None,
+            problem,
+        );
     }
 }
 
@@ -923,15 +927,18 @@ fn emit_api_diagnostic(cx: &LateContext<'_>, span: Span, boundary: &str) {
     );
 }
 
-#[test]
-fn ui() {
-    use dylint_testing::ui::Test as UiTest;
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ui() {
+        use dylint_testing::ui::Test as UiTest;
 
-    UiTest::src_base(env!("CARGO_PKG_NAME"), "ui")
-        .rustc_flags([
-            "--edition=2024",
-            "--warn=raw_numeric_public_api",
-            "--warn=invalid_raw_numeric_api_suppression",
-        ])
-        .run();
+        UiTest::src_base(env!("CARGO_PKG_NAME"), "ui")
+            .rustc_flags([
+                "--edition=2024",
+                "--warn=raw_numeric_public_api",
+                "--warn=invalid_raw_numeric_api_suppression",
+            ])
+            .run();
+    }
 }

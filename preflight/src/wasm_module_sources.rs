@@ -3,7 +3,7 @@ pub(crate) mod projects;
 use crate::javascript_literals::JavaScriptLiteralFailure;
 use inputs::ModuleSource;
 mod traversal;
-use traversal::ModuleTraversal;
+use traversal::{ModuleTraversal, SymbolTraversal};
 pub struct WasmModuleSources<'scan> {
     pub module: &'scan str,
     pub source_path: &'scan ModuleSource<'scan>,
@@ -51,7 +51,7 @@ enum ForwardedExport {
 
 impl WasmModuleSources<'_> {
     pub fn is_wasm_callable_source(&self) -> bool {
-        ModuleTraversal::new(self.source_path.inputs)
+        ModuleTraversal::default()
             .any(self.module, self.source_path)
             .1
     }
@@ -63,7 +63,7 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
+        SymbolTraversal::default()
             .symbol(module, exported_name, source_path)
             .1
     }
@@ -76,7 +76,7 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         callable_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
+        SymbolTraversal::default()
             .callable(module, exported_name, source_path, callable_names)
             .1
     }
@@ -88,7 +88,7 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
+        SymbolTraversal::default()
             .symbol(module, exported_name, source_path)
             .1
     }
@@ -100,7 +100,7 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
+        SymbolTraversal::default()
             .namespace(module, exported_name, source_path)
             .1
     }
@@ -113,7 +113,7 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         wasm_type_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
+        SymbolTraversal::default()
             .factory(module, exported_name, source_path, wasm_type_names)
             .1
     }

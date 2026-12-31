@@ -86,7 +86,7 @@ impl AuthoredSourceFiles<'_> {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::AuthoredSourceFiles;
     use std::fs;
     use std::path::Path;
@@ -102,18 +102,12 @@ pub mod tests {
     }
 
     #[test]
-    fn excludes_installed_meta_cortex_and_keeps_nook_sources_scannable() {
-        assert!(AuthoredSourceFiles::is_excluded_directory(Path::new(
-            "/repo/.meta-cortex"
-        )));
-        assert!(!AuthoredSourceFiles::is_excluded_directory(Path::new(
-            "/repo/nook-app/nook-web/src"
-        )));
-    }
-
-    #[test]
     fn collect_excludes_external_meta_cortex_source_and_keeps_nook_sources() -> anyhow::Result<()> {
         let fixture = tempfile::tempdir()?;
+        let installed = fixture.path().join(".meta-cortex");
+        fs::create_dir(&installed)?;
+        fs::write(installed.join("articles.ts"), "const installed = null;\n")?;
+
         let external_directory = fixture.path().join(".meta-cortex-source");
         fs::create_dir(&external_directory)?;
         let external_source = external_directory.join("articles.ts");
@@ -132,8 +126,7 @@ pub mod tests {
         }
         .collect()?;
 
-        assert!(!files.contains(&external_source));
-        assert!(files.contains(&nook_source));
+        assert_eq!(files, [nook_source]);
         Ok(())
     }
 }

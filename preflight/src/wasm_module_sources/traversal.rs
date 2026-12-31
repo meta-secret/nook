@@ -1,23 +1,20 @@
-use super::inputs::{ModuleInputs, ModuleSource};
-use super::{ExportResolutionFailure, ForwardedExport, HashSet, Path, PathBuf, WasmModuleSources};
+use super::inputs::ModuleSource;
+use super::{ExportResolutionFailure, ForwardedExport, HashSet, PathBuf, WasmModuleSources};
 
 /// Each recursive branch returns its visited set before the next sibling starts.
-pub(super) struct ModuleTraversal<'scan> {
-    inputs: &'scan ModuleInputs,
+#[derive(Default)]
+pub(super) struct ModuleTraversal {
     modules: HashSet<PathBuf>,
+}
+
+#[derive(Default)]
+pub(super) struct SymbolTraversal {
     symbols: HashSet<(PathBuf, String)>,
 }
-impl<'scan> ModuleTraversal<'scan> {
-    pub(super) fn new(inputs: &'scan ModuleInputs) -> Self {
-        Self {
-            inputs,
-            modules: HashSet::new(),
-            symbols: HashSet::new(),
-        }
-    }
 
-    pub(super) fn any(mut self, module: &str, source_path: &Path) -> (Self, bool) {
-        let Ok(resolved) = self.inputs.source(source_path).resolve(module) else {
+impl ModuleTraversal {
+    pub(super) fn any(mut self, module: &str, source_path: &ModuleSource<'_>) -> (Self, bool) {
+        let Ok(resolved) = source_path.resolve(module) else {
             return (self, false);
         };
         if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
@@ -28,10 +25,8 @@ impl<'scan> ModuleTraversal<'scan> {
         if !self.modules.insert(resolved.clone()) {
             return (self, false);
         }
-        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) else {
+        let next = source_path.inputs.source(&resolved);
+        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&next) else {
             return (self, false);
         };
         for export in exports {
@@ -41,20 +36,23 @@ impl<'scan> ModuleTraversal<'scan> {
                 | ForwardedExport::Namespace { module, .. } => module,
             };
             let found;
-            (self, found) = self.any(&module, &resolved);
+            (self, found) = self.any(&module, &next);
             if found {
                 return (self, true);
             }
         }
         (self, false)
     }
+}
+
+impl SymbolTraversal {
     pub(super) fn symbol(
         mut self,
         module: &str,
         exported_name: &str,
-        source_path: &Path,
+        source_path: &ModuleSource<'_>,
     ) -> (Self, bool) {
-        let Ok(resolved) = self.inputs.source(source_path).resolve(module) else {
+        let Ok(resolved) = source_path.resolve(module) else {
             return (self, false);
         };
         if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
@@ -68,10 +66,8 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, false);
         }
-        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) else {
+        let next = source_path.inputs.source(&resolved);
+        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&next) else {
             return (self, false);
         };
         let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
@@ -83,10 +79,10 @@ impl<'scan> ModuleTraversal<'scan> {
                     imported,
                     module,
                 } if exported == exported_name => {
-                    (self, found) = self.symbol(&module, &imported, &resolved);
+                    (self, found) = self.symbol(&module, &imported, &next);
                 }
                 ForwardedExport::All { module } if !explicit => {
-                    (self, found) = self.symbol(&module, exported_name, &resolved);
+                    (self, found) = self.symbol(&module, exported_name, &next);
                 }
                 _ => continue,
             }
@@ -100,10 +96,10 @@ impl<'scan> ModuleTraversal<'scan> {
         mut self,
         module: &str,
         exported_name: &str,
-        source_path: &Path,
+        source_path: &ModuleSource<'_>,
         callable_names: &HashSet<String>,
     ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
@@ -125,10 +121,8 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let next = source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
@@ -141,11 +135,10 @@ impl<'scan> ModuleTraversal<'scan> {
                     imported,
                     module,
                 } if exported == exported_name => {
-                    (self, found) = self.callable(&module, &imported, &resolved, callable_names);
+                    (self, found) = self.callable(&module, &imported, &next, callable_names);
                 }
                 ForwardedExport::All { module } if !explicit => {
-                    (self, found) =
-                        self.callable(&module, exported_name, &resolved, callable_names);
+                    (self, found) = self.callable(&module, exported_name, &next, callable_names);
                 }
                 _ => continue,
             }
@@ -159,9 +152,9 @@ impl<'scan> ModuleTraversal<'scan> {
         mut self,
         module: &str,
         exported_name: &str,
-        source_path: &Path,
+        source_path: &ModuleSource<'_>,
     ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
@@ -171,10 +164,8 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let next = source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
@@ -182,11 +173,9 @@ impl<'scan> ModuleTraversal<'scan> {
             let found;
             match export {
                 ForwardedExport::Namespace { exported, module } if exported == exported_name => {
-                    found = if Self::new(self.inputs).any(&module, &resolved).1 {
+                    found = if ModuleTraversal::default().any(&module, &next).1 {
                         Ok({
-                            self.inputs
-                                .source(&resolved)
-                                .resolve(&module)
+                            next.resolve(&module)
                                 .map_or(module, |path| path.to_string_lossy().into_owned())
                         })
                     } else {
@@ -198,10 +187,10 @@ impl<'scan> ModuleTraversal<'scan> {
                     imported,
                     module,
                 } if exported == exported_name => {
-                    (self, found) = self.namespace(&module, &imported, &resolved);
+                    (self, found) = self.namespace(&module, &imported, &next);
                 }
                 ForwardedExport::All { module } => {
-                    (self, found) = self.namespace(&module, exported_name, &resolved);
+                    (self, found) = self.namespace(&module, exported_name, &next);
                 }
                 _ => continue,
             }
@@ -215,10 +204,10 @@ impl<'scan> ModuleTraversal<'scan> {
         mut self,
         module: &str,
         exported_name: &str,
-        source_path: &Path,
+        source_path: &ModuleSource<'_>,
         wasm_type_names: &HashSet<String>,
     ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
@@ -228,20 +217,13 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        if let Ok(found) = WasmModuleSources::local_factory_return_type(
-            &ModuleSource {
-                path: &resolved,
-                inputs: self.inputs,
-            },
-            exported_name,
-            wasm_type_names,
-        ) {
+        let next = source_path.inputs.source(&resolved);
+        if let Ok(found) =
+            WasmModuleSources::local_factory_return_type(&next, exported_name, wasm_type_names)
+        {
             return (self, Ok(found));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
@@ -249,8 +231,7 @@ impl<'scan> ModuleTraversal<'scan> {
             match export {
                 ForwardedExport::All { module } => {
                     let found;
-                    (self, found) =
-                        self.factory(&module, exported_name, &resolved, wasm_type_names);
+                    (self, found) = self.factory(&module, exported_name, &next, wasm_type_names);
                     if found.is_ok() {
                         return (self, found);
                     }
@@ -260,7 +241,7 @@ impl<'scan> ModuleTraversal<'scan> {
                     imported,
                     module,
                 } if exported == exported_name => {
-                    return self.factory(&module, &imported, &resolved, wasm_type_names);
+                    return self.factory(&module, &imported, &next, wasm_type_names);
                 }
                 _ => {}
             }
