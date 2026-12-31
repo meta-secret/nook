@@ -50,6 +50,7 @@ import {
   VaultApplication,
   type CompanionPairingRequest,
   type NookFailure,
+  type NookStorageConnection,
 } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js'
 import { WebsiteAuthenticatorBackupAttachMessageMode } from '../src/lib/enrollment-messages'
 import {
@@ -374,6 +375,72 @@ class PairingActivationScenario {
     expect(() => invalidApproval.with_event_log(invalidRecords)).toThrow()
   }
 }
+
+type ProtectedCompositionContext = {
+  readonly self: ProtectedCompositionVault
+}
+
+class ProtectedCompositionVault {
+  private readonly context: ProtectedCompositionContext = { self: this }
+
+  constructor(private readonly manager: NookVaultManager) {}
+
+  readonly connect = Effect.fn(this.context, function* () {
+    const setup = yield* Effect.tryPromise(() =>
+      this.manager.begin_device_protection(),
+    )
+    yield* Effect.ensuring(
+      Effect.tryPromise(() =>
+        this.manager.finish_device_protection(
+          new Uint8Array(32).fill(7),
+          setup.userHandle,
+          setup.prfInput,
+          new Uint8Array(32).fill(11),
+        ),
+      ),
+      Effect.sync(() => setup.free()),
+    )
+    const connection: NookStorageConnection = { mode: 'local' }
+    yield* Effect.tryPromise(() => this.manager.connect_fresh(connection))
+  })
+
+  readonly verifyImport = Effect.fn(this.context, function* () {
+    yield* this.connect()
+    const store = this.manager.vaultStoreId
+    const signingKey = yield* Effect.tryPromise(() =>
+      this.manager.device_signing_public_key_js(),
+    )
+    const rows = yield* Effect.map(
+      Effect.tryPromise(() => this.manager.export_event_log_records_js()),
+      (records) => {
+        using exported = records
+        return exported.to_array()
+      },
+    )
+    using status = yield* Effect.tryPromise(() =>
+      this.manager.import_extension_event_log_records_js(
+        store,
+        this.manager.device_id,
+        this.manager.device_public_key,
+        signingKey,
+        NookExternalEventLogRecords.from_array(rows),
+      ),
+    )
+    const receipt: nook_companion_wasm.ImportedExtensionEventLog =
+      status.to_object()
+    expect(receipt.vaultStoreId).toBe(store)
+    expect(receipt.eventCount).toBe(rows.length)
+    expect(receipt.accessGranted).toBe(true)
+    expect(Array.isArray(receipt.heads)).toBe(true)
+    expect(receipt.heads.length).toBeGreaterThan(0)
+    const eventIds = rows.map((row) => row.eventId)
+    for (const head of receipt.heads) {
+      expect(typeof head).toBe('string')
+      expect(eventIds).toContain(head)
+    }
+  })
+}
+
 const compositionIndexedDBRuntime = {
   IDBCursor,
   IDBCursorWithValue,
@@ -407,18 +474,8 @@ beforeAll(() => {
     configure_vault_application(VaultApplication.Extension)
     extension = new NookVaultManager()
     extensionOwned = true
-    const setup = await extension.begin_device_protection()
-    try {
-      await extension.finish_device_protection(
-        new Uint8Array(32).fill(7),
-        setup.userHandle,
-        setup.prfInput,
-        new Uint8Array(32).fill(11),
-      )
-    } finally {
-      setup.free()
-    }
-    await extension.connect_fresh({ mode: 'local' })
+    const vault = new ProtectedCompositionVault(extension)
+    await Effect.runPromise(vault.connect())
     await extension.set_vault_name('Composition Vault')
     extensionAppId = extension.device_id
     extensionSigningPublicKey = await extension.device_signing_public_key_js()
@@ -441,49 +498,147 @@ afterAll(async () => {
   }
 })
 
-const attachReviewedCodes = Effect.gen(function* () {
-  const origin = 'https://recovery.example'
-  const original = yield* Effect.tryPromise(() =>
-    extension.add_authenticator_from_otpauth_js(
-      'otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example',
-      origin,
-      'Example',
-      'alice',
-    ),
-  )
-  const sample = 'A1B2-C3D4-E5F6'
-  const companion = nook_companion_wasm.extract_backup_code_candidates(sample)
-  const vault = nook_wasm.extract_backup_code_candidates(sample)
-  const attach = Effect.ensuring(
-    Effect.tryPromise(() => {
-      expect(companion.length).toBe(1)
-      expect(vault.length).toBe(1)
-      expect(companion[0] === sample).toBe(true)
-      expect(vault[0] === sample).toBe(true)
-      return extension.attach_authenticator_backup_codes_js(
-        original,
-        companion,
-        WebsiteAuthenticatorBackupAttachMessageMode.Replace,
-      )
-    }),
-    Effect.sync(() => {
-      companion.fill('')
-      vault.fill('')
-    }),
-  )
-  const replacement = yield* Effect.map(attach, (result) => {
-    using receipt = result
-    expect(receipt.backupCodesVerified).toBe(true)
-    expect(receipt.reviewed_input_persisted).toBe(true)
-    return receipt.secretId
+test('imported extension receipts identify the granted store and exported event heads', async () => {
+  const previous = globalThis.indexedDB
+  try {
+    globalThis.indexedDB = new IDBFactory()
+    using manager = new NookVaultManager()
+    const vault = new ProtectedCompositionVault(manager)
+    await Effect.runPromise(vault.verifyImport())
+  } finally {
+    globalThis.indexedDB = previous
+  }
+})
+
+type ReviewedBackupContext = {
+  readonly self: ReviewedBackupScenario
+}
+
+class ReviewedBackupScenario {
+  private readonly context: ReviewedBackupContext = { self: this }
+
+  constructor(private readonly manager: NookVaultManager) {}
+
+  readonly verify = Effect.fn(this.context, function* () {
+    const origin = 'https://recovery.example'
+    const original = yield* Effect.tryPromise(() =>
+      this.manager.add_authenticator_from_otpauth_js(
+        'otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example',
+        origin,
+        'Example',
+        'alice',
+      ),
+    )
+    const sample = 'A1B2-C3D4-E5F6'
+    const companion = nook_companion_wasm.extract_backup_code_candidates(sample)
+    const vault = nook_wasm.extract_backup_code_candidates(sample)
+    const attach = Effect.ensuring(
+      Effect.tryPromise(() => {
+        expect(companion.length).toBe(1)
+        expect(vault.length).toBe(1)
+        expect(companion[0] === sample).toBe(true)
+        expect(vault[0] === sample).toBe(true)
+        return this.manager.attach_authenticator_backup_codes_js(
+          original,
+          companion,
+          WebsiteAuthenticatorBackupAttachMessageMode.Replace,
+        )
+      }),
+      Effect.sync(() => {
+        companion.fill('')
+        vault.fill('')
+      }),
+    )
+    const replacement = yield* Effect.map(attach, (result) => {
+      using receipt = result
+      expect(receipt.backupCodesVerified).toBe(true)
+      expect(receipt.reviewed_input_persisted).toBe(true)
+      return receipt.secretId
+    })
+    expect(typeof replacement).toBe('string')
+    expect(replacement).not.toBe(original)
+    const listed = yield* Effect.tryPromise(() =>
+      this.manager.list_website_site_secrets(origin),
+    )
+    expect(listed.items).toHaveLength(1)
+    expect(listed.items[0]?.secret_id).toBe(replacement)
   })
-  expect(typeof replacement).toBe('string')
-  expect(replacement).not.toBe(original)
-  const listed = yield* Effect.tryPromise(() =>
-    extension.list_website_site_secrets(origin),
+}
+
+type VaultUrlRejection = {
+  readonly url: string
+  readonly cause: NookFailure
+  readonly message: string
+}
+
+type VaultUrlFailureExpectation = {
+  readonly name: 'NookFailure'
+  readonly cause: NookFailure
+}
+
+type CompanionUrlFailureExpectation = {
+  readonly message: string
+}
+
+test('both packages reject an insecure scheme before embedded credentials and redact rejected targets', () => {
+  const insecure = 'http://private:marker@example.test/'
+  const httpsRequired =
+    'The Simple Vault URL must use HTTPS, except for localhost development.'
+  const credentials: NookFailure = {
+    kind: 'vault',
+    detail: { kind: 'vaultHost', detail: 'embeddedCredentials' },
+  }
+  const noCredentials =
+    'The Simple Vault URL must not contain a username or password.'
+  const cases: readonly VaultUrlRejection[] = [
+    {
+      url: insecure,
+      cause: {
+        kind: 'vault',
+        detail: { kind: 'vaultHost', detail: 'insecureNonLocalhost' },
+      },
+      message: httpsRequired,
+    },
+    {
+      url: 'https://private:marker@example.test/',
+      cause: credentials,
+      message: noCredentials,
+    },
+    {
+      url: 'http://private:marker@127.0.0.1:5174/',
+      cause: credentials,
+      message: noCredentials,
+    },
+  ]
+  for (const { url, cause, message } of cases) {
+    const vault: VaultUrlFailureExpectation = { name: 'NookFailure', cause }
+    const companion: CompanionUrlFailureExpectation = { message }
+    throws(() => nook_wasm.normalize_simple_vault_base_url(url), vault)
+    throws(
+      () => nook_companion_wasm.normalize_simple_vault_base_url(url),
+      companion,
+    )
+  }
+
+  const hint =
+    'use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.'
+  const rejected: CompanionUrlFailureExpectation = {
+    message: `Simple vault target [redacted] is not a usable Simple vault URL (${httpsRequired}): ${hint}`,
+  }
+  const malformed: CompanionUrlFailureExpectation = {
+    message: `Unknown Simple vault target [redacted]: ${hint}`,
+  }
+  throws(
+    () => nook_companion_wasm.resolve_simple_vault_target(insecure),
+    rejected,
   )
-  expect(listed.items).toHaveLength(1)
-  expect(listed.items[0]?.secret_id).toBe(replacement)
+  throws(
+    () =>
+      nook_companion_wasm.resolve_simple_vault_target(
+        'https://private:marker@[bad-host/',
+      ),
+    malformed,
+  )
 })
 
 describe('generated companion protocol composition', () => {
@@ -558,8 +713,10 @@ describe('generated companion protocol composition', () => {
     expect(snapshot.observationIndex).toBe(0)
   })
 
-  test('reviewed backup codes yield the replacement authenticator ID listed by the vault', () =>
-    Effect.runPromise(attachReviewedCodes))
+  test('reviewed backup codes yield the replacement authenticator ID listed by the vault', () => {
+    const scenario = new ReviewedBackupScenario(extension)
+    return Effect.runPromise(scenario.verify())
+  })
 
   test('generated login listing rejects invalid origins as JavaScript errors and allows valid unmatched origins', async () => {
     for (const origin of ['', 'https://']) {
