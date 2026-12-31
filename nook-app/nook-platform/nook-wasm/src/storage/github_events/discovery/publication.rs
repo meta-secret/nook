@@ -7,7 +7,7 @@ use super::{
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
 use crate::storage::provider_request::ProviderRequestExt;
-use crate::storage::remote_event::{ConfirmedHistory, PublicationObservation};
+use crate::storage::remote_event::{ConfirmedHistory, PendingPublication};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
@@ -441,9 +441,10 @@ impl GitHubEventStore<'_> {
         Ok(additions)
     }
 
-    pub(crate) async fn publish_events(
+    pub(in crate::storage) async fn publish_scoped(
         &self,
         request: GitHubPublication<'_>,
+        confirmation: PendingPublication,
     ) -> Result<ConfirmedHistory, NookError> {
         let scope = Scope::new(
             &GitHubRepository::prepared(self.token, self.repo),
@@ -471,12 +472,7 @@ impl GitHubEventStore<'_> {
             .await?;
         let pending = match head.plan(&additions)? {
             PublicationPlan::AlreadyPresent => {
-                return PublicationObservation {
-                    approved: request.approved,
-                    submitted: request.events,
-                    observed: inventory.blobs.keys().cloned().collect(),
-                }
-                .try_into();
+                return confirmation.confirm(inventory.blobs.keys().cloned().collect());
             }
             PublicationPlan::Initialize { first, remaining } => PendingChanges {
                 parent: self.create_root(first).await?,
@@ -518,11 +514,7 @@ impl GitHubEventStore<'_> {
                 .entry(event.event_id().clone())
                 .or_insert_with(|| GitBlobChecksum::from(event.storage()).into());
         }
-        let confirmed = ConfirmedHistory::try_from(PublicationObservation {
-            approved: request.approved,
-            submitted: request.events,
-            observed: blobs.keys().cloned().collect(),
-        })?;
+        let confirmed = confirmation.confirm(blobs.keys().cloned().collect())?;
         *request.discovery = GitHubDiscovery::Complete(Box::new(ObservedListing {
             scope,
             commit: parent.oid,
@@ -577,7 +569,9 @@ mod tests {
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{KeyringId, PlacedNamespace, StoreId};
+    use nook_core::{
+        CloudInventory, CloudInventoryUpdate, KeyringId, PlacedNamespace, Sha256Hex, StoreId,
+    };
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use std::collections::BTreeMap;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -660,13 +654,26 @@ mod tests {
                 .await,
             Err(NookError::CloudInventoryConflict)
         ));
-        store
+        let confirmed = store
             .publish_events(GitHubPublication {
                 events: &events,
                 approved: &approved,
                 discovery: &mut discovery,
             })
             .await?;
+        let elsewhere = PlacedNamespace::vault(
+            KeyringId::parse("idn_abcdefghijl")?,
+            StoreId::parse("store_testtoken11")?,
+        );
+        let unrelated = CloudInventory::default().observe(CloudInventoryUpdate {
+            scope: &Sha256Hex::from_bytes(b"github:owner/repo:"),
+            placement: &elsewhere,
+            ids: &approved,
+        })?;
+        assert!(matches!(
+            confirmed.reconcile(unrelated),
+            Err(NookError::CloudInventoryConflict)
+        ));
         assert_eq!(stub.calls().len(), 2);
         Ok(())
     }

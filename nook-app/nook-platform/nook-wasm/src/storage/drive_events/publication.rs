@@ -7,8 +7,8 @@ use super::{
 };
 use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
-use crate::storage::remote_event::{ConfirmedHistory, PublicationObservation, RemoteEventRead};
-use nook_core::{DriveRequest, ProtocolViolation};
+use crate::storage::remote_event::{ConfirmedHistory, PendingPublication, RemoteEventRead};
+use nook_core::{DriveEventParent, DriveRequest, PlacedNamespace, ProtocolViolation};
 use nook_core::{EventCopyComparison, EventStorageText, MultipartEvent, Sha256Hex};
 use reqwest::Body;
 use serde::{Deserialize, Serialize};
@@ -215,20 +215,24 @@ impl CreatedDriveEvent {
 }
 
 pub(crate) struct DrivePublication<'a> {
+    pub(crate) root: &'a DriveEventParent,
+    pub(crate) placed: &'a PlacedNamespace,
     pub(crate) events: &'a [CheckedEventWrite<'a>],
     pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) discovery: &'a mut DriveDiscovery,
 }
 
 impl DriveEventStore<'_> {
-    pub(crate) async fn publish_events(
+    pub(in crate::storage) async fn publish_scoped(
         &self,
         request: DrivePublication<'_>,
+        confirmation: PendingPublication,
     ) -> Result<ConfirmedHistory, NookError> {
         let DrivePublication {
             events,
             approved,
             discovery,
+            ..
         } = request;
         let writes = events
             .iter()
@@ -264,12 +268,7 @@ impl DriveEventStore<'_> {
                 return Err(NookError::CloudInventoryConflict);
             }
         }
-        PublicationObservation {
-            approved,
-            submitted: events,
-            observed: current,
-        }
-        .try_into()
+        confirmation.confirm(current)
     }
 }
 
@@ -277,7 +276,7 @@ impl DriveEventStore<'_> {
 mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use nook_core::{DriveEventParent, EventLogLocation, StoreId};
+    use nook_core::{EventLogLocation, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]

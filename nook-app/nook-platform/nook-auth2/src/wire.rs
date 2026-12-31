@@ -476,7 +476,7 @@ impl From<&ProviderSecretText> for CredentialGeneration {
     }
 }
 
-/// CloudKit sends the current web credential trimmed as a query field.
+/// `CloudKit` sends the current web credential trimmed as a query field.
 /// The stored provider credential retains its original spelling.
 pub struct CloudKitWebAuthToken<'a>(&'a ProviderSecretText);
 

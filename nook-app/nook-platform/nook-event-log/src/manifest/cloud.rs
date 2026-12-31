@@ -79,6 +79,22 @@ enum InventoryEvidence {
 }
 
 impl CloudInventory {
+    /// Confirm the staged target, placement and complete history after a write.
+    /// The receipt cannot initialize a new inventory or add missing entries.
+    pub fn confirm(self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
+        let observed = self
+            .observed
+            .as_ref()
+            .ok_or(EventError::InvalidManifestChange)?;
+        if &observed.target != update.scope
+            || observed.placement != ManifestPlacement::for_namespace(update.placement)
+            || &observed.materialized != update.ids
+        {
+            return Err(EventError::InvalidManifestChange);
+        }
+        Ok(self)
+    }
+
     /// Stage only previously unseen additions. A provider omitting an
     /// admitted immutable event cannot silently authorize a smaller history.
     pub fn observe(&self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {

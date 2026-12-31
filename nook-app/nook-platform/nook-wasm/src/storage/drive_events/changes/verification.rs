@@ -209,6 +209,8 @@ mod tests {
         assert!(matches!(
             store
                 .publish_events(crate::storage::drive_events::DrivePublication {
+                    root: &fixture.root,
+                    placed: &fixture.placed,
                     events: &[event.checked(store.location)?],
                     approved: &BTreeSet::new(),
                     discovery: &mut discovery,

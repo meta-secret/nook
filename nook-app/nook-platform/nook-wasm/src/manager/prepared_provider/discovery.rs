@@ -385,6 +385,8 @@ impl ProviderInventories {
                 .scoped();
                 store
                     .publish_events(DrivePublication {
+                        root: &drive.root,
+                        placed,
                         events,
                         approved,
                         discovery,

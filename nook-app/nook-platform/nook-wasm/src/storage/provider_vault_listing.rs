@@ -505,6 +505,8 @@ impl DriveVaultListing<'_> {
             location: write.namespace.placed.location(),
         }
         .publish_events(DrivePublication {
+            root: &self.root,
+            placed: &write.namespace.placed,
             events: slice::from_ref(&write.event),
             approved: write.approved,
             discovery: &mut DriveDiscovery::default(),
