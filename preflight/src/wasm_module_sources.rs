@@ -11,6 +11,7 @@ pub struct WasmModuleSources<'scan> {
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use crate::javascript_literals::JavaScriptLiteral;
 use crate::javascript_scopes::ScopedBinding;
@@ -869,7 +870,7 @@ struct FactoryReturnTraversal<'a> {
     reason = "typed export resolution causes are retained for diagnostics"
 )]
 pub(super) enum ExportResolutionFailure {
-    Read(inputs::ModuleReadFailure),
+    Read(Arc<inputs::ModuleReadFailure>),
     InvalidSource,
     Literal(JavaScriptLiteralFailure),
     NoMatchingFactory,

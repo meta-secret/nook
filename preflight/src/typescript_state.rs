@@ -1,5 +1,5 @@
-use crate::typescript_discriminants::DiscriminantName;
 use crate::typescript_discriminants::EnumContext;
+use crate::typescript_discriminants::{Discriminant, DiscriminantName};
 pub struct TypeScriptApplicationState<'scan> {
     pub root: &'scan Path,
 }
@@ -171,57 +171,32 @@ impl TypeScriptApplicationState<'_> {
                 .child_by_field_name("key")
                 .and_then(|value| value.utf8_text(source.as_bytes()).ok())
                 .map(DiscriminantName::property);
-            let value = node.child_by_field_name("value");
             if let Some(DiscriminantName::Recognized(kind)) = name
-                && value.is_some_and(|literal| {
-                    let literal_nodes::LiteralValue::Text(literal) =
-                        TypeScriptApplicationState::string_literal_value(literal, source)
-                    else {
-                        return false;
-                    };
-                    match catalog {
-                        DiscriminantSource::Script(values) => kind.matches_value(values, literal),
-                        DiscriminantSource::Template => true,
-                    }
-                })
+                && let Some(value) = node.child_by_field_name("value")
+                && let literal_nodes::LiteralValue::Text(literal) =
+                    Self::string_literal_value(value, source)
+                && let LiteralUse::RawDiscriminant =
+                    catalog.classify(DiscriminantLiteral { kind, literal })
             {
                 lines.push(first_line + node.start_position().row);
                 return;
             }
         }
-        if node.kind() == "binary_expression" {
-            let left = node.child_by_field_name("left");
-            let right = node.child_by_field_name("right");
-            if left.zip(right).is_some_and(|(left, right)| {
-                let (literal, discriminant) = if let DiscriminantName::Recognized(discriminant) =
-                    TypeScriptApplicationState::discriminant_name(left, source)
-                {
-                    (
-                        TypeScriptApplicationState::string_literal_value(right, source),
-                        discriminant,
-                    )
-                } else if let DiscriminantName::Recognized(discriminant) =
-                    TypeScriptApplicationState::discriminant_name(right, source)
-                {
-                    (
-                        TypeScriptApplicationState::string_literal_value(left, source),
-                        discriminant,
-                    )
-                } else {
-                    return false;
-                };
-                let literal_nodes::LiteralValue::Text(value) = literal else {
-                    return false;
-                };
-                TypeScriptApplicationState::is_equality_comparison(node, left, right, source) && {
-                    match catalog {
-                        DiscriminantSource::Script(values) => {
-                            discriminant.matches_value(values, value)
-                        }
-                        DiscriminantSource::Template => true,
-                    }
-                }
-            }) {
+        if node.kind() == "binary_expression"
+            && let Some(left) = node.child_by_field_name("left")
+            && let Some(right) = node.child_by_field_name("right")
+            && Self::is_equality_comparison(node, left, right, source)
+        {
+            let (name, value) = match Self::discriminant_name(left, source) {
+                name @ DiscriminantName::Recognized(_) => (name, right),
+                DiscriminantName::Unrecognized => (Self::discriminant_name(right, source), left),
+            };
+            if let DiscriminantName::Recognized(kind) = name
+                && let literal_nodes::LiteralValue::Text(literal) =
+                    Self::string_literal_value(value, source)
+                && let LiteralUse::RawDiscriminant =
+                    catalog.classify(DiscriminantLiteral { kind, literal })
+            {
                 lines.push(first_line + node.start_position().row);
                 return;
             }
@@ -489,6 +464,28 @@ impl TypeScriptApplicationState<'_> {
 enum DiscriminantSource {
     Script(HashMap<String, HashSet<String>>),
     Template,
+}
+
+#[derive(Clone, Copy)]
+struct DiscriminantLiteral<'a> {
+    kind: Discriminant,
+    literal: &'a str,
+}
+
+enum LiteralUse {
+    RawDiscriminant,
+    Unrelated,
+}
+
+impl DiscriminantSource {
+    fn classify(&self, candidate: DiscriminantLiteral<'_>) -> LiteralUse {
+        match self {
+            Self::Script(values) if !candidate.kind.matches_value(values, candidate.literal) => {
+                LiteralUse::Unrelated
+            }
+            Self::Script(_) | Self::Template => LiteralUse::RawDiscriminant,
+        }
+    }
 }
 
 struct DiscriminantTraversal<'a> {

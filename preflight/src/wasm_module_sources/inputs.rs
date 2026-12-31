@@ -10,6 +10,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use thiserror::Error;
 
 /// Parsed authored modules are shared by all application contexts in this scan.
 pub(crate) struct ModuleInputs {
@@ -17,7 +19,7 @@ pub(crate) struct ModuleInputs {
     pub(super) resolver: ModuleResolver,
     // Probes may continue through other exports. Never publish findings when
     // a resolved authored dependency was unreadable, even outside the web tree.
-    pub(super) unreadable: OnceCell<io::Error>,
+    pub(super) unreadable: OnceCell<Arc<ModuleReadFailure>>,
 }
 
 pub(crate) struct ModuleSource<'scan> {
@@ -32,29 +34,35 @@ pub(super) struct ParsedModule {
     pub(super) exports: Vec<ForwardedExport>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub(crate) enum ModuleReadFailure {
-    SourceRead(io::Error),
-    Language(tree_sitter::LanguageError),
-    ParseUnavailable,
+    #[error("cannot read {}: {source}", .path.display())]
+    SourceRead { path: PathBuf, source: io::Error },
+    #[error("cannot initialize the parser for {}: {source}", .path.display())]
+    Language {
+        path: PathBuf,
+        source: tree_sitter::LanguageError,
+    },
+    #[error("missing syntax tree for {}", .path.display())]
+    ParseUnavailable { path: PathBuf },
 }
 
-impl ModuleReadFailure {
-    fn diagnostic(&self, path: &Path) -> io::Error {
-        let (kind, detail) = match self {
-            Self::SourceRead(error) => (error.kind(), error.to_string()),
-            Self::Language(error) => (io::ErrorKind::Other, error.to_string()),
-            Self::ParseUnavailable => {
-                (io::ErrorKind::InvalidData, "missing syntax tree".to_owned())
-            }
-        };
-        io::Error::new(kind, format!("cannot inspect {}: {detail}", path.display()))
+impl From<&ModuleReadFailure> for io::ErrorKind {
+    fn from(cause: &ModuleReadFailure) -> Self {
+        match cause {
+            ModuleReadFailure::SourceRead { source, .. } => source.kind(),
+            ModuleReadFailure::Language { .. } => Self::Other,
+            ModuleReadFailure::ParseUnavailable { .. } => Self::InvalidData,
+        }
     }
 }
 
 impl ParsedModule {
     fn read(path: &Path) -> Result<Self, ModuleReadFailure> {
-        let source = fs::read_to_string(path).map_err(ModuleReadFailure::SourceRead)?;
+        let source = fs::read_to_string(path).map_err(|source| ModuleReadFailure::SourceRead {
+            path: path.to_path_buf(),
+            source,
+        })?;
         let language = match path.extension().and_then(|extension| extension.to_str()) {
             Some("tsx" | "jsx") => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Some(_) | None => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -62,10 +70,16 @@ impl ParsedModule {
         let mut parser = tree_sitter::Parser::new();
         parser
             .set_language(&language)
-            .map_err(ModuleReadFailure::Language)?;
-        let tree = parser
-            .parse(&source, None)
-            .ok_or(ModuleReadFailure::ParseUnavailable)?;
+            .map_err(|source| ModuleReadFailure::Language {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let tree =
+            parser
+                .parse(&source, None)
+                .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
+                    path: path.to_path_buf(),
+                })?;
         let imports =
             WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
         let exports = WasmModuleSources::collect_forwarded_exports(
@@ -118,7 +132,7 @@ impl ModuleInputs {
     fn read_resolved(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
         let cause = match ParsedModule::read(path) {
             Ok(module) => return Ok(Rc::new(module)),
-            Err(cause) => cause,
+            Err(cause) => Arc::new(cause),
         };
         let stem = WasmModuleSources::strip_module_extension(path.to_path_buf());
         if path
@@ -129,12 +143,12 @@ impl ModuleInputs {
                 .iter()
                 .any(|generated| stem.ends_with(generated))
         {
-            self.unreadable.get_or_init(|| cause.diagnostic(path));
+            self.unreadable.get_or_init(|| Arc::clone(&cause));
         }
         Err(ExportResolutionFailure::Read(cause))
     }
 
-    pub(crate) fn finish(self) -> io::Result<()> {
+    pub(crate) fn finish(self) -> Result<(), Arc<ModuleReadFailure>> {
         match self.unreadable.into_inner() {
             Some(error) => Err(error),
             None => Ok(()),
