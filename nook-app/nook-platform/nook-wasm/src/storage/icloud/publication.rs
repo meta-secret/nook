@@ -106,6 +106,7 @@ impl ICloudEventStore<'_> {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
+    use super::super::wire::{ICloudCreate, ICloudCreateOperation, ZoneRequest};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
@@ -137,8 +138,10 @@ mod tests {
         fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
             let checked = fixture.checked(store.placed.location())?;
             let write = store.bind(&checked)?;
-            let [super::super::wire::ICloudCreateOperation::Create { record }] =
-                write.create_body()?.payload.operations;
+            let [ICloudCreateOperation::Create { record }] =
+                ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
+                    .payload
+                    .operations;
             Ok(serde_json::to_string(&record)?)
         }
     }

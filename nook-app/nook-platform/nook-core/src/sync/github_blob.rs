@@ -14,22 +14,21 @@ pub enum GitHubObject<'a> {
 impl GitHubObject<'_> {
     pub fn endpoint(self, repository: &Url) -> Result<Url, InvalidGitObjectId> {
         let mut url = repository.clone();
-        if matches!(self, Self::RecursiveTree(_)) {
-            url.set_query(Some("recursive=1"));
-        }
-        let mut path = url.path_segments_mut().map_err(|()| InvalidGitObjectId)?;
         match self {
             Self::RecursiveTree(id) => {
+                url.set_query(Some("recursive=1"));
+                let mut path = url.path_segments_mut().map_err(|()| InvalidGitObjectId)?;
                 GitObjectReference::Object(id).append_to(path.extend(["git", "trees"]));
             }
             Self::Blob(id) => {
+                let mut path = url.path_segments_mut().map_err(|()| InvalidGitObjectId)?;
                 GitObjectReference::Object(id).append_to(path.extend(["git", "blobs"]));
             }
             Self::Comparison { base, head } => {
+                let mut path = url.path_segments_mut().map_err(|()| InvalidGitObjectId)?;
                 GitObjectReference::Range { base, head }.append_to(path.push("compare"));
             }
         }
-        drop(path);
         Ok(url)
     }
 }

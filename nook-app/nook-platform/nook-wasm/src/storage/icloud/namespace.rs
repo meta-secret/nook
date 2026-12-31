@@ -269,6 +269,7 @@ impl Deletion {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod fetch_tests {
+    use super::super::wire::{ICloudCreate, ICloudCreateOperation, ZoneRequest};
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
@@ -375,8 +376,10 @@ mod fetch_tests {
         );
         let checked = event.checked(location.location())?;
         let write = store.bind(&checked)?;
-        let [super::super::wire::ICloudCreateOperation::Create { record }] =
-            write.create_body()?.payload.operations;
+        let [ICloudCreateOperation::Create { record }] =
+            ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
+                .payload
+                .operations;
         let row = serde_json::to_string(&record)?;
         let removed = format!(r#"{{"recordName":"{name}","deleted":true}}"#);
         let ack = format!(r#"{{"records":[{removed}]}}"#);
