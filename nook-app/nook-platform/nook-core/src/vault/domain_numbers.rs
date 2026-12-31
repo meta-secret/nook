@@ -130,12 +130,6 @@ impl From<SecretRecordCount> for usize {
 pub struct SecretPageOffset(usize);
 
 impl SecretPageOffset {
-    pub(super) const fn end_of_page(self, limit: SecretPageLimit) -> Self {
-        let Self(offset) = self;
-        let SecretPageLimit(width) = limit;
-        Self(offset.saturating_add(width))
-    }
-
     pub(crate) const fn normalized_for(
         self,
         total: SecretRecordCount,
