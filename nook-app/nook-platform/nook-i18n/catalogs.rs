@@ -469,7 +469,7 @@ pub struct Selection {
 }
 
 impl Selection {
-    fn project_group<'a>(self, children: &'a BTreeMap<String, CatalogNode>) -> Projection<'a> {
+    fn project_group(self, children: &BTreeMap<String, CatalogNode>) -> Projection<'_> {
         let mut visible = BTreeMap::new();
         for (name, child) in children {
             if let Projection::Included(entry) = child.project(self) {
