@@ -482,8 +482,11 @@ mod tests {
         use crate::test_fixtures::WasmFixture;
         use nook_core::{KeyringId, StoreId};
 
-        const PRIMARY: &str = "owner/repo";
-        const OTHER: &str = "other/repo";
+        #[derive(Clone, Copy)]
+        struct TreeRoute<'a> {
+            repository: &'a str,
+            reply: &'a PinnedTree,
+        }
 
         struct Revision {
             sha: GitSha,
@@ -492,6 +495,9 @@ mod tests {
         }
 
         impl Revision {
+            const PRIMARY: &str = "owner/repo";
+            const OTHER: &str = "other/repo";
+
             fn original() -> anyhow::Result<Self> {
                 Ok(Self {
                     sha: GitSha::try_from("a".repeat(40))?,
@@ -532,7 +538,8 @@ mod tests {
                 })
             }
 
-            fn route(&self, repository: &str, reply: &PinnedTree) -> anyhow::Result<FetchRoute> {
+            fn route(&self, route: TreeRoute<'_>) -> anyhow::Result<FetchRoute> {
+                let TreeRoute { repository, reply } = route;
                 let root = Url::parse(&format!("https://api.github.com/repos/{repository}"))?;
                 Ok(FetchRoute::ok(
                     "GET",
@@ -575,17 +582,26 @@ mod tests {
             };
             let stub = FetchStub::install(vec![
                 first.tip()?,
-                first.route(PRIMARY, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
                 moved.tip()?,
                 FetchRoute::failing("GET", "/compare/", 404),
-                moved.route(PRIMARY, &moved.tree()?)?,
+                moved.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &moved.tree()?,
+                })?,
                 moved.tip()?,
                 FetchRoute::failing("GET", "/compare/", 404),
-                moved.route(PRIMARY, &moved.tree()?)?,
+                moved.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &moved.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, PRIMARY);
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             for revision in [&first, &first] {
                 let listing = repository.discover(first.request(&mut discovery)).await?;
@@ -623,15 +639,24 @@ mod tests {
             let first = Revision::original()?;
             let stub = FetchStub::install(vec![
                 first.tip()?,
-                first.route(PRIMARY, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
-                first.route(OTHER, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::OTHER,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
-                first.route(OTHER, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::OTHER,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, PRIMARY);
-            let other = GitHubRepository::prepared(&token, OTHER);
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
+            let other = GitHubRepository::prepared(&token, Revision::OTHER);
             let mut discovery = GitHubDiscovery::default();
             repository.discover(first.request(&mut discovery)).await?;
             other.discover(first.request(&mut discovery)).await?;
@@ -649,7 +674,11 @@ mod tests {
             assert!(listing.ids.is_empty());
             let calls = stub.calls();
             assert_eq!(calls.len(), 6);
-            for (pair, path) in calls.chunks_exact(2).zip([PRIMARY, OTHER, OTHER]) {
+            for (pair, path) in
+                calls
+                    .chunks_exact(2)
+                    .zip([Revision::PRIMARY, Revision::OTHER, Revision::OTHER])
+            {
                 let [tip, tree] = pair else {
                     anyhow::bail!("expected a tip and its pinned tree")
                 };
@@ -691,18 +720,30 @@ mod tests {
             let stub = FetchStub::install(vec![
                 FetchRoute::failing("GET", "/commits?", 403),
                 first.tip()?,
-                first.route(PRIMARY, &truncated)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &truncated,
+                })?,
                 first.tip()?,
-                first.route(PRIMARY, &mismatch)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &mismatch,
+                })?,
                 first.tip()?,
-                first.route(PRIMARY, &ambiguous)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &ambiguous,
+                })?,
                 first.tip()?,
                 FetchRoute::failing("GET", "/git/trees/", 404),
                 first.tip()?,
-                first.route(PRIMARY, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, PRIMARY);
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             for _ in 0..5 {
                 assert!(
@@ -738,10 +779,13 @@ mod tests {
                     ..FetchRoute::failing("GET", "/commits?", 409)
                 },
                 first.tip()?,
-                first.route(PRIMARY, &first.tree()?)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, PRIMARY);
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             let listing = repository.discover(first.request(&mut discovery)).await?;
             assert_eq!(listing.placement, VaultPlacement::Unfiled);

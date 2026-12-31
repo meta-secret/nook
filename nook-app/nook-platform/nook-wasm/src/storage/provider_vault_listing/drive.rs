@@ -50,7 +50,7 @@ mod tests {
     use super::super::{ProviderLocation, UnheldVault, VaultInspection};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::{
         AppKey, DriveEventParent, DriveRequest, EventId, InspectedVaults, KeyringId, ListingAppKey,
@@ -148,7 +148,12 @@ mod tests {
             Ok(ListedVault {
                 store_id: store_id.clone(),
                 namespace: ListedNamespaceFolder {
-                    target: ResolvedDriveFolder::fixture(&listing.root, &placed, "observed-vault"),
+                    target: DriveFolderFixture {
+                        root: &listing.root,
+                        placed: &placed,
+                        folder: "observed-vault",
+                    }
+                    .into(),
                     created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                 },
             })

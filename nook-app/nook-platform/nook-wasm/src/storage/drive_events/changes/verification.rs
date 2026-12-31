@@ -9,8 +9,7 @@ use nook_core::{EventId, LocalEventBytes, Sha256Hex};
 use reqwest::Client;
 
 use super::{
-    DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, IndexedEvent,
-    NookError,
+    DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, NookError,
 };
 use crate::storage::drive_events::{
     ListedEventFiles, ListedEventRead, LogDocument, VerifiedDriveWrite,
@@ -50,22 +49,8 @@ impl DriveDiscovery {
         {
             return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::EventContentDiverged));
         }
-        index.verified.insert(id.clone(), write.digest().clone());
-        for (file, checksum) in write.into_files() {
-            if index
-                .files
-                .insert(
-                    file,
-                    IndexedEvent {
-                        id: id.clone(),
-                        checksum,
-                    },
-                )
-                .is_some_and(|prior| prior.id != id)
-            {
-                return Err(NookError::CloudInventoryConflict);
-            }
-        }
+        index.verified.insert(id, write.digest().clone());
+        write.record_files(&mut index.files)?;
         Ok(Self(DiscoveryState::Current(index)))
     }
 }
@@ -172,7 +157,7 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::drive_events::DriveFileId;
-    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::event_db::EventDbSaveEventBytes;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
@@ -244,11 +229,15 @@ mod tests {
         let token = WasmFixture::secret("drive-test")?;
         let store = DriveEventStore {
             token: &token,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &PlacedNamespace::vault(KeyringId::parse("idn_abcdefghijk")?, store_id.clone()),
-                "vault",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &PlacedNamespace::vault(
+                    KeyringId::parse("idn_abcdefghijk")?,
+                    store_id.clone(),
+                ),
+                folder: "vault",
+            }
+            .into(),
         };
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: store_id.as_str(),

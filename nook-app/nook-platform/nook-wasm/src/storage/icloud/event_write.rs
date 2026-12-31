@@ -7,7 +7,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::diagnostics::CloudKitRequest;
+use super::diagnostics::{CloudKitQuery, CloudKitRequest};
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{EventCopyComparison, EventStorageText, ICloudRequest, ProtocolViolation};
 use reqwest::Client;
@@ -114,9 +114,7 @@ impl CloudKitWrite<'_> {
                 self.store.target,
                 "records/modify",
             ))
-            .query(&ICloudEventStore::icloud_auth_query(
-                self.store.web_auth_token,
-            ))
+            .query(&CloudKitQuery::from(self.store.web_auth_token))
             .json(&self.create_body()?);
         let response = operation.send(request).await?;
         let reply: ICloudRecordsResponse = match response.status() {
