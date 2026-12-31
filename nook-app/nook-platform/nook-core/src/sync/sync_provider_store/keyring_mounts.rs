@@ -40,7 +40,6 @@ pub enum DeviceJoinReach {
 /// The full snapshot a guided invite can persist and the one cloud row
 /// the following sync can reach. The ID names a local provider row.
 #[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
 pub struct GuidedInviteSnapshot {
     pub(super) mount_id: String,
     pub(super) snapshot: AuthProvidersSnapshot,
