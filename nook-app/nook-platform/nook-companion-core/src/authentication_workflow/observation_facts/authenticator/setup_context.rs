@@ -210,23 +210,11 @@ pub mod tests {
     }
 
     #[test]
-    fn square_landing_artwork_is_not_authenticator_setup()
-    -> Result<(), AuthenticationAuthenticatorSetupCopyError> {
-        let page = SetupPage {
-            copy: "Skykoi\nSign in\nDiscover your next adventure",
-            media: AuthenticationQrMediaObservation::Present,
-        };
-        assert_eq!(
-            page.classify()?,
-            AuthenticationAuthenticatorSetupObservation::Absent
-        );
-        Ok(())
-    }
-
-    #[test]
     fn unrelated_qr_and_security_marketing_are_not_setup()
     -> Result<(), AuthenticationAuthenticatorSetupCopyError> {
         for copy in [
+            "Skykoi\nSign in\nDiscover your next adventure",
+            "Sign in\nWelcome to Skykoi",
             "Scan the QR code to download our app",
             "Scan this QR code to download the authenticator app",
             "Download the authenticator app\nScan QR code",

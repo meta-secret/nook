@@ -85,7 +85,7 @@ impl TryFrom<DecisionWire> for AuthenticationOutcomeDecision {
 
 impl AuthenticationOutcomeDecision {
     #[must_use]
-    pub const fn classify(
+    pub fn classify(
         observation: AuthenticationOutcomeObservation,
         timeout_ms: AuthenticationOutcomeTimeoutMilliseconds,
     ) -> Self {
@@ -159,44 +159,52 @@ impl TryFrom<u32> for AuthenticationOutcomeVerdict {
     }
 }
 
-/// Classify bounded outcome evidence.
-///
-/// Navigation alone is never Sufficient. Error and success together are
-/// Conflicting. Without an explicit success marker the verdict stays
-/// Insufficient until the timeout budget elapses.
+/// Only the explicit outcome markers can establish success. Timing belongs to
+/// the unconfirmed branch, never to conflicting, successful or failed evidence.
+enum OutcomeEvidence {
+    Success,
+    Error,
+    Conflicting,
+    Unconfirmed(AuthenticationOutcomeElapsedMilliseconds),
+}
+
+impl From<AuthenticationOutcomeObservation> for OutcomeEvidence {
+    fn from(observation: AuthenticationOutcomeObservation) -> Self {
+        match (
+            observation.success_marker_present,
+            observation.error_marker_present,
+        ) {
+            (true, true) => Self::Conflicting,
+            (true, false) => Self::Success,
+            (false, true) => Self::Error,
+            (false, false) => Self::Unconfirmed(observation.elapsed_ms),
+        }
+    }
+}
+
+impl OutcomeEvidence {
+    fn verdict(
+        self,
+        timeout: AuthenticationOutcomeTimeoutMilliseconds,
+    ) -> AuthenticationOutcomeVerdict {
+        match self {
+            Self::Conflicting => AuthenticationOutcomeVerdict::Conflicting,
+            Self::Success => AuthenticationOutcomeVerdict::Sufficient,
+            Self::Unconfirmed(elapsed) if elapsed.has_reached(timeout) => {
+                AuthenticationOutcomeVerdict::Timeout
+            }
+            Self::Error | Self::Unconfirmed(_) => AuthenticationOutcomeVerdict::Insufficient,
+        }
+    }
+}
+
 impl AuthenticationOutcomeObservation {
     #[must_use]
-    pub const fn classify_authentication_outcome(
+    pub fn classify_authentication_outcome(
         self,
         timeout_ms: AuthenticationOutcomeTimeoutMilliseconds,
     ) -> AuthenticationOutcomeVerdict {
-        let observation = self;
-        if observation.success_marker_present && observation.error_marker_present {
-            return AuthenticationOutcomeVerdict::Conflicting;
-        }
-
-        if observation.error_marker_present {
-            return AuthenticationOutcomeVerdict::Insufficient;
-        }
-
-        if observation.success_marker_present {
-            return AuthenticationOutcomeVerdict::Sufficient;
-        }
-
-        // Explicit policy: leaving the auth path, clearing fields, SPA mutation,
-        // or iframe context without a success marker is never enough to commit.
-        let _ = (
-            observation.navigated_away_from_auth_path,
-            observation.auth_fields_present,
-            observation.same_document_mutation,
-            observation.in_iframe,
-        );
-
-        if observation.elapsed_ms.has_reached(timeout_ms) {
-            return AuthenticationOutcomeVerdict::Timeout;
-        }
-
-        AuthenticationOutcomeVerdict::Insufficient
+        OutcomeEvidence::from(self).verdict(timeout_ms)
     }
 }
 
@@ -269,6 +277,39 @@ mod tests {
     }
 
     #[test]
+    fn browser_context_cannot_change_the_marker_verdict() {
+        // Exhaust all six independent sensors against the marker-only decision.
+        for bits in 0_u8..64 {
+            let [
+                success_marker_present,
+                error_marker_present,
+                navigated_away_from_auth_path,
+                auth_fields_present,
+                same_document_mutation,
+                in_iframe,
+            ] = [1, 2, 4, 8, 16, 32].map(|mask| bits & mask != 0);
+            let markers = AuthenticationOutcomeObservation {
+                success_marker_present,
+                error_marker_present,
+                elapsed_ms: 500.into(),
+                ..base()
+            };
+            let browser = AuthenticationOutcomeObservation {
+                navigated_away_from_auth_path,
+                auth_fields_present,
+                same_document_mutation,
+                in_iframe,
+                ..markers
+            };
+            assert_eq!(
+                browser.classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
+                markers.classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
+                "{browser:?}"
+            );
+        }
+    }
+
+    #[test]
     fn success_marker_is_sufficient() {
         let observation = AuthenticationOutcomeObservation {
             success_marker_present: true,
@@ -324,61 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn spa_mutation_without_success_is_insufficient() {
-        let observation = AuthenticationOutcomeObservation {
-            same_document_mutation: true,
-            auth_fields_present: false,
-            elapsed_ms: 400.into(),
-            ..base()
-        };
-        assert_eq!(
-            (observation).classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
-            AuthenticationOutcomeVerdict::Insufficient
-        );
-    }
-
-    #[test]
-    fn spa_success_marker_is_sufficient() {
-        let observation = AuthenticationOutcomeObservation {
-            same_document_mutation: true,
-            success_marker_present: true,
-            auth_fields_present: false,
-            elapsed_ms: 250.into(),
-            ..base()
-        };
-        assert_eq!(
-            (observation).classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
-            AuthenticationOutcomeVerdict::Sufficient
-        );
-    }
-
-    #[test]
-    fn iframe_success_requires_explicit_marker() {
-        let navigated_only = AuthenticationOutcomeObservation {
-            in_iframe: true,
-            navigated_away_from_auth_path: true,
-            auth_fields_present: false,
-            elapsed_ms: 300.into(),
-            ..base()
-        };
-        assert_eq!(
-            (navigated_only).classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
-            AuthenticationOutcomeVerdict::Insufficient
-        );
-
-        let with_marker = AuthenticationOutcomeObservation {
-            in_iframe: true,
-            success_marker_present: true,
-            elapsed_ms: 300.into(),
-            ..base()
-        };
-        assert_eq!(
-            (with_marker).classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
-            AuthenticationOutcomeVerdict::Sufficient
-        );
-    }
-
-    #[test]
     fn timeout_when_budget_elapses_without_success() {
         let observation = AuthenticationOutcomeObservation {
             navigated_away_from_auth_path: true,
@@ -391,21 +377,6 @@ mod tests {
             AuthenticationOutcomeVerdict::Timeout
         );
         assert!(!AuthenticationOutcomeVerdict::Timeout.allows_credential_commit());
-    }
-
-    #[test]
-    fn multi_page_redirect_still_needs_success_marker() {
-        let observation = AuthenticationOutcomeObservation {
-            navigated_away_from_auth_path: true,
-            auth_fields_present: false,
-            same_document_mutation: false,
-            elapsed_ms: 1_200.into(),
-            ..base()
-        };
-        assert_eq!(
-            (observation).classify_authentication_outcome(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
-            AuthenticationOutcomeVerdict::Insufficient
-        );
     }
 
     #[test]

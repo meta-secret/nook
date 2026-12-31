@@ -53,46 +53,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn setup_batch_bridge_preserves_typed_instruction_metadata() -> serde_json::Result<()> {
-        for (copies, media, expected) in [
-            (
-                vec!["Sign in", "Scan this QR code with your authenticator app"],
-                "present",
-                AuthenticationAuthenticatorSetupObservation::Present,
-            ),
-            (
-                vec!["Scan this QR code with your authenticator app"],
-                "absent",
-                AuthenticationAuthenticatorSetupObservation::Absent,
-            ),
-            (
-                vec![],
-                "absent",
-                AuthenticationAuthenticatorSetupObservation::Absent,
-            ),
-        ] {
-            let input = serde_json::from_value::<AuthenticationAuthenticatorSetupBatch>(
-                serde_json::json!({"visibleInstructionCopies":copies,"qrMedia":media}),
-            )?;
-            assert_eq!(input.classify(), expected);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn setup_bridge_preserves_portable_context_decision() -> Result<(), JsError> {
-        let request = AuthenticationAuthenticatorSetupRequest::new(
-            "Sign in\nWelcome to Skykoi",
-            AuthenticationQrMediaObservation::Present,
-        )?;
-        assert_eq!(
-            AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&request.evidence),
-            AuthenticationAuthenticatorSetupObservation::Absent
-        );
-        Ok(())
-    }
-
-    #[test]
     fn setup_bridge_preserves_media_and_instruction_evidence() -> Result<(), JsError> {
         let request = AuthenticationAuthenticatorSetupRequest::new(
             "Scan this QR code with your authenticator app",

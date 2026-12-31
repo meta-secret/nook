@@ -2,15 +2,14 @@ use super::{AuthenticationPageObservation, AuthenticationPageObservationFacts};
 
 impl AuthenticationPageObservationFacts {
     /// Fill eligibility does not grant permission to advance or submit the page.
-    pub(super) fn into_workflow_observation(self) -> AuthenticationPageObservation {
+    pub(super) fn workflow_observation(&self) -> AuthenticationPageObservation {
         match self {
             facts
-                if facts.is_bounded()
-                    && (facts.has_progression()
-                        || facts
-                            .ceremony
-                            .authentication_context
-                            .is_authenticated(facts.fields)) =>
+                if facts.has_progression()
+                    || facts
+                        .ceremony
+                        .authentication_context
+                        .is_authenticated(facts.fields) =>
             {
                 AuthenticationPageObservation::from(facts)
             }

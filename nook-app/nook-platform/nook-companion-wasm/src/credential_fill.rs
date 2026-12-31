@@ -24,8 +24,7 @@ impl FocusedCredentialRecognition {
         &self,
     ) -> Result<tsify::Ts<FocusedCredentialSelection>, wasm_bindgen::JsError> {
         use tsify::Tsify;
-        self.opportunity
-            .credential_selection()?
+        FocusedCredentialSelection::try_from(self.opportunity)?
             .into_ts()
             .map_err(Into::into)
     }
@@ -68,7 +67,7 @@ pub fn classify_companion_focused_credential_field(
     field: &NookPageInputFieldObservation,
 ) -> FocusedCredentialRecognition {
     FocusedCredentialRecognition {
-        opportunity: FocusedCredentialOpportunity::from_page_input(field.as_core()),
+        opportunity: FocusedCredentialOpportunity::from(field.as_core()),
     }
 }
 
@@ -148,13 +147,9 @@ pub struct CredentialFillFieldIndex {
     inner: field::Index,
 }
 
-impl CredentialFillFieldIndex {
-    const fn from_core(value: field::Index) -> Self {
+impl From<field::Index> for CredentialFillFieldIndex {
+    fn from(value: field::Index) -> Self {
         Self { inner: value }
-    }
-
-    const fn as_core(&self) -> field::Index {
-        self.inner
     }
 }
 
@@ -162,22 +157,22 @@ impl CredentialFillFieldIndex {
 impl CredentialFillFieldIndex {
     #[must_use]
     pub fn zero() -> Self {
-        Self::from_core(field::Index::ZERO)
+        Self::from(field::Index::ZERO)
     }
 
     #[must_use]
     pub fn one() -> Self {
-        Self::from_core(field::Index::ONE)
+        Self::from(field::Index::ONE)
     }
 
     #[must_use]
     pub fn two() -> Self {
-        Self::from_core(field::Index::TWO)
+        Self::from(field::Index::TWO)
     }
 
     #[must_use]
     pub fn three() -> Self {
-        Self::from_core(field::Index::THREE)
+        Self::from(field::Index::THREE)
     }
 
     #[wasm_bindgen(constructor)]
@@ -215,8 +210,8 @@ pub struct CredentialFillObservationCount {
     inner: field::Count,
 }
 
-impl CredentialFillObservationCount {
-    const fn from_core(value: field::Count) -> Self {
+impl From<field::Count> for CredentialFillObservationCount {
+    fn from(value: field::Count) -> Self {
         Self { inner: value }
     }
 }
@@ -243,19 +238,13 @@ pub struct CredentialFillObservation {
     inner: field::Observation,
 }
 
-impl CredentialFillObservation {
-    const fn as_core(&self) -> field::Observation {
-        self.inner
-    }
-}
-
 #[wasm_bindgen]
 pub struct CredentialFillFieldClassification {
     inner: field::Classification,
 }
 
-impl CredentialFillFieldClassification {
-    const fn from_core(value: field::Classification) -> Self {
+impl From<field::Classification> for CredentialFillFieldClassification {
+    fn from(value: field::Classification) -> Self {
         Self { inner: value }
     }
 }
@@ -286,10 +275,7 @@ impl CredentialFillFieldClassification {
     field_index: &CredentialFillFieldIndex,
     field: &NookPageInputFieldObservation,
 ) -> CredentialFillFieldClassification {
-    CredentialFillFieldClassification::from_core(field::Classification::from_page_input(
-        field_index.as_core(),
-        field.as_core(),
-    ))
+    CredentialFillFieldClassification::from(field_index.inner.classify(field.as_core()))
 }
 
 #[wasm_bindgen]
@@ -303,7 +289,7 @@ impl CredentialFillObservation {
     ) -> Self {
         Self {
             inner: field::Credential {
-                field_index: field_index.as_core(),
+                field_index: field_index.inner,
                 role: role.inner,
                 editability: editability.inner,
             }
@@ -315,7 +301,7 @@ impl CredentialFillObservation {
     #[must_use]
     pub fn new_password(field_index: &CredentialFillFieldIndex) -> Self {
         Self {
-            inner: field::NewPassword::from(field_index.as_core()).into(),
+            inner: field::NewPassword::from(field_index.inner).into(),
         }
     }
 
@@ -323,28 +309,28 @@ impl CredentialFillObservation {
     #[must_use]
     pub fn one_time_code(field_index: &CredentialFillFieldIndex) -> Self {
         Self {
-            inner: field::OneTimeCode::from(field_index.as_core()).into(),
+            inner: field::OneTimeCode::from(field_index.inner).into(),
         }
     }
 }
 
 #[wasm_bindgen]
 pub struct CredentialFillObservations {
-    inner: Result<Vec<field::Observation>, credential_fill::CredentialFillRejection>,
+    inner: Result<credential_fill::Observations, credential_fill::CredentialFillRejection>,
 }
 
 #[wasm_bindgen]
 impl CredentialFillObservations {
     #[must_use]
     pub fn max_count() -> CredentialFillObservationCount {
-        CredentialFillObservationCount::from_core(Self::maximum_count())
+        CredentialFillObservationCount::from(field::Count::MAXIMUM)
     }
 
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
         Self {
-            inner: Ok(Vec::new()),
+            inner: Ok(credential_fill::Observations::default()),
         }
     }
 
@@ -353,26 +339,12 @@ impl CredentialFillObservations {
         clippy::should_implement_trait,
         reason = "the established wasm-bindgen API exposes add to JavaScript"
     )]
-    pub fn add(mut self, observation: &CredentialFillObservation) -> Self {
-        let Ok(fields) = &mut self.inner else {
-            return self;
-        };
-        if fields.len() >= u32::from(Self::maximum_count()) as usize {
-            self.inner = Err(credential_fill::CredentialFillRejection::TooManyObservedFields);
-            return self;
+    pub fn add(self, observation: &CredentialFillObservation) -> Self {
+        Self {
+            inner: self
+                .inner
+                .and_then(|fields| fields.observe(observation.inner)),
         }
-        fields.push(observation.as_core());
-        self
-    }
-}
-
-impl CredentialFillObservations {
-    const fn maximum_count() -> field::Count {
-        field::Count::MAXIMUM
-    }
-
-    fn as_core(&self) -> Result<&[field::Observation], credential_fill::CredentialFillRejection> {
-        self.inner.as_deref().map_err(|rejection| *rejection)
     }
 }
 
@@ -387,8 +359,8 @@ pub struct CredentialFillAssignment {
     inner: credential_fill::Assignment,
 }
 
-impl CredentialFillAssignment {
-    const fn from_core(value: credential_fill::Assignment) -> Self {
+impl From<credential_fill::Assignment> for CredentialFillAssignment {
+    fn from(value: credential_fill::Assignment) -> Self {
         Self { inner: value }
     }
 }
@@ -398,7 +370,7 @@ impl CredentialFillAssignment {
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn field_index(&self) -> CredentialFillFieldIndex {
-        CredentialFillFieldIndex::from_core(self.inner.field_index)
+        CredentialFillFieldIndex::from(self.inner.field_index)
     }
 
     #[wasm_bindgen(getter)]
@@ -413,10 +385,10 @@ pub struct CredentialFillPlan {
     assignments: Vec<credential_fill::Assignment>,
 }
 
-impl CredentialFillPlan {
-    fn from_core(value: credential_fill::Plan) -> Self {
+impl From<&credential_fill::Plan> for CredentialFillPlan {
+    fn from(plan: &credential_fill::Plan) -> Self {
         Self {
-            assignments: value.assignments,
+            assignments: plan.into_iter().cloned().collect(),
         }
     }
 }
@@ -435,7 +407,7 @@ impl CredentialFillPlan {
     pub fn take_assignments(self) -> Vec<CredentialFillAssignment> {
         self.assignments
             .into_iter()
-            .map(CredentialFillAssignment::from_core)
+            .map(CredentialFillAssignment::from)
             .collect()
     }
 }
@@ -450,8 +422,10 @@ pub struct CredentialFillResult {
     inner: CredentialFillResultState,
 }
 
-impl CredentialFillResult {
-    fn from_core(
+impl From<Result<credential_fill::Plan, credential_fill::CredentialFillRejection>>
+    for CredentialFillResult
+{
+    fn from(
         value: Result<credential_fill::Plan, credential_fill::CredentialFillRejection>,
     ) -> Self {
         let inner = match value {
@@ -483,7 +457,7 @@ impl CredentialFillResult {
                 "a rejected credential-fill result has no plan",
             ));
         };
-        Ok(CredentialFillPlan::from_core(plan.clone()))
+        Ok(CredentialFillPlan::from(plan))
     }
 
     pub fn rejection(
@@ -500,11 +474,10 @@ impl CredentialFillResult {
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn plan_companion_credential_fill(fields: &CredentialFillObservations) -> CredentialFillResult {
-    CredentialFillResult::from_core(
-        fields
-            .as_core()
-            .and_then(credential_fill::Plan::from_fields),
-    )
+    let plan = fields.inner.as_ref().map_err(|rejection| *rejection)
+        .and_then(credential_fill::LoginScope::try_from)
+        .and_then(credential_fill::LoginScope::plan);
+    CredentialFillResult::from(plan)
 }
 
 #[cfg(test)]
@@ -575,23 +548,10 @@ mod tests {
     impl CredentialObservationFixture<'_> {
         fn observation(self) -> CredentialFillObservation {
             CredentialFillObservation::credential(
-                &CredentialFillFieldIndex::from_core(self.field_index),
+                &CredentialFillFieldIndex::from(self.field_index),
                 self.role,
                 &CredentialFillEditability::writable(),
             )
-        }
-    }
-
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn field_index_factories_match_the_core_constants() {
-        for (field_index, expected) in [
-            (CredentialFillFieldIndex::zero(), field::Index::ZERO),
-            (CredentialFillFieldIndex::one(), field::Index::ONE),
-            (CredentialFillFieldIndex::two(), field::Index::TWO),
-            (CredentialFillFieldIndex::three(), field::Index::THREE),
-        ] {
-            assert_eq!(field_index.as_core(), expected);
         }
     }
 
@@ -620,14 +580,14 @@ mod tests {
         );
         let observation = classification.observation()?;
         assert_eq!(
-            observation.as_core(),
+            observation.inner,
             field::Observation::from(field::Credential {
                 field_index: field::Index::TWO,
                 role: field::CredentialRole::Password(field::Password::Current,),
                 editability: field::Editability::Readonly,
             },)
         );
-        assert_eq!(field_index.as_core(), field::Index::TWO);
+        assert_eq!(field_index.inner, field::Index::TWO);
         assert_eq!(
             page_field.as_core().input_type,
             nook_companion_core::PageInputType::Password
@@ -668,21 +628,17 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn wasm_owned_objects_delegate_to_core_policy() -> Result<(), wasm_bindgen::JsError> {
-        let mut fields = CredentialFillObservations::new();
-        fields = fields.add(
-            &(CredentialObservationFixture {
-                field_index: field::Index::ZERO,
-                role: &CredentialFillFieldRole::username(),
-            })
-            .observation(),
-        );
-        fields = fields.add(
-            &(CredentialObservationFixture {
-                field_index: field::Index::ONE,
-                role: &CredentialFillFieldRole::current_password(),
-            })
-            .observation(),
-        );
+        let fields = CredentialFillObservations::new()
+            .add(&CredentialFillObservation::credential(
+                &CredentialFillFieldIndex::zero(),
+                &CredentialFillFieldRole::username(),
+                &CredentialFillEditability::writable(),
+            ))
+            .add(&CredentialFillObservation::credential(
+                &CredentialFillFieldIndex::one(),
+                &CredentialFillFieldRole::current_password(),
+                &CredentialFillEditability::writable(),
+            ));
 
         let result = plan_companion_credential_fill(&fields);
         assert_eq!(
@@ -698,18 +654,12 @@ mod tests {
         let password_assignment = assignments
             .get(1)
             .ok_or_else(|| wasm_bindgen::JsError::new("missing password assignment"))?;
-        assert_eq!(
-            username_assignment.field_index().as_core(),
-            field::Index::ZERO
-        );
+        assert_eq!(username_assignment.field_index().inner, field::Index::ZERO);
         assert_eq!(
             username_assignment.credential(),
             credential_fill::CredentialKind::Username
         );
-        assert_eq!(
-            password_assignment.field_index().as_core(),
-            field::Index::ONE
-        );
+        assert_eq!(password_assignment.field_index().inner, field::Index::ONE);
         assert_eq!(
             password_assignment.credential(),
             credential_fill::CredentialKind::CurrentPassword
@@ -750,15 +700,15 @@ mod tests {
             role: &CredentialFillFieldRole::username(),
         })
         .observation();
-        let expected_observation = observation.as_core();
+        let expected_observation = observation.inner;
         let mut fields = CredentialFillObservations::new();
-        for _ in 0..u32::from(CredentialFillObservations::maximum_count()) {
+        for _ in 0..nook_companion_core::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT {
             fields = fields.add(&observation);
         }
 
         fields = fields.add(&observation);
         fields = fields.add(&observation);
-        assert_eq!(observation.as_core(), expected_observation);
+        assert_eq!(observation.inner, expected_observation);
 
         for _ in 0..2 {
             let result = plan_companion_credential_fill(&fields);

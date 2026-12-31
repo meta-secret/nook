@@ -63,27 +63,19 @@ impl ApprovedAuthenticationWorkflowRevalidation {
                 0u32.into()
             };
         }
-        let AuthenticationWorkflowMatch::Matched(snapshot) = self.live.classify() else {
-            return Rejected;
-        };
-        let Some(selected) = self
-            .live
-            .observations
-            .get(u32::from(snapshot.observation_index) as usize)
+        let Ok(selection) =
+            super::BoundedFacts::try_from(&self.live).and_then(super::BoundedFacts::select)
         else {
             return Rejected;
         };
+        let selected = selection.selected;
         let approved = AuthenticationPageObservationFactsBatch {
             observations: vec![self.approved],
         };
         let live = AuthenticationPageObservationFactsBatch {
             observations: vec![selected.clone()],
         };
-        let Ok(binding) =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &approved,
-            )
-        else {
+        let Ok(binding) = AuthenticationObservationBindingToken::try_from(&approved) else {
             return Rejected;
         };
         if !AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(&binding, &live) {
@@ -113,7 +105,7 @@ impl ApprovedAuthenticationWorkflowRevalidation {
         {
             ApprovedObservationCompatibility::Changed => Rejected,
             ApprovedObservationCompatibility::Unchanged => Matched {
-                observation_index: snapshot.observation_index,
+                observation_index: selection.index,
             },
         }
     }

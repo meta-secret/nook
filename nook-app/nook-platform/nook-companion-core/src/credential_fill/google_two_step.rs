@@ -10,7 +10,6 @@ use crate::{
     AuthenticationWorkflowStage,
 };
 use serde::{Deserialize, Serialize};
-use std::mem;
 use tsify::Tsify;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,16 +33,9 @@ impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
     }
 }
 
-impl From<GoogleLoginAuthorizationGeneration> for String {
-    fn from(value: GoogleLoginAuthorizationGeneration) -> Self {
-        let GoogleLoginAuthorizationGeneration(mut value) = value;
-        mem::take(&mut *value)
-    }
-}
-
 /// Parsed browser URL; origin and route decisions never use text prefixes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct GoogleLoginPageUrl(Url);
 
@@ -69,10 +61,10 @@ impl TryFrom<String> for GoogleLoginPageUrl {
     }
 }
 
-impl From<GoogleLoginPageUrl> for String {
-    fn from(value: GoogleLoginPageUrl) -> Self {
-        let GoogleLoginPageUrl(url) = value;
-        url.into()
+impl Serialize for GoogleLoginPageUrl {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(url) = self;
+        serializer.serialize_str(url.as_str())
     }
 }
 

@@ -5,7 +5,7 @@ use crate::AuthenticationUsernameEvidence;
 use crate::credential_fill::field::{
     Classification, Credential, CredentialRole, Editability, Index, Observation, Password,
 };
-use crate::credential_fill::{Assignment, CredentialKind, Plan};
+use crate::credential_fill::{CredentialKind, LoginScope, Plan, SubmittedLoginTargets};
 use crate::page_field_classification::{
     SubmittedCredentialIntent, SubmittedLoginControlAdmission, SubmittedLoginControlRequest,
 };
@@ -118,7 +118,7 @@ impl LoginSubmissionField {
                 | PageInputType::Other => {}
             },
         }
-        Classification::from_page_input(index, &observed)
+        index.classify(&observed)
     }
 }
 
@@ -295,7 +295,7 @@ impl LoginSubmissionObservation {
             | AuthenticationWorkflowKind::TotpEnrollment
             | AuthenticationWorkflowKind::Manual => return LoginSubmissionDecision::Ignored,
         }
-        let Ok(plan) = Plan::from_fields(&fields) else {
+        let Ok(plan) = LoginScope::try_from(fields.as_slice()).and_then(LoginScope::plan) else {
             return LoginSubmissionDecision::Ignored;
         };
         let AuthenticationWorkflowMatch::Matched(_) = self.intent.classify_login_workflow(&plan)
@@ -307,22 +307,15 @@ impl LoginSubmissionObservation {
         else {
             return LoginSubmissionDecision::Ignored;
         };
-        match plan.assignments.as_slice() {
-            [
-                Assignment {
-                    field_index: username,
-                    credential: CredentialKind::Username,
-                },
-                Assignment {
-                    field_index: password,
-                    credential: CredentialKind::CurrentPassword,
-                },
-            ] => self.intent.classify_selected_fields(LoginSelectedFields {
-                username: LoginCapturedFieldIndex::from(*username),
-                password: LoginCapturedFieldIndex::from(*password),
-                workflow: workflow.kind,
-            }),
-            _ => LoginSubmissionDecision::Ignored,
+        match SubmittedLoginTargets::from(plan) {
+            SubmittedLoginTargets::Pair { username, password } => {
+                self.intent.classify_selected_fields(LoginSelectedFields {
+                    username: LoginCapturedFieldIndex::from(username),
+                    password: LoginCapturedFieldIndex::from(password),
+                    workflow: workflow.kind,
+                })
+            }
+            SubmittedLoginTargets::Partial => LoginSubmissionDecision::Ignored,
         }
     }
 
@@ -464,7 +457,7 @@ impl LoginSubmissionIntent {
             return AuthenticationWorkflowMatch::Rejected;
         };
         let mut facts = self.context.clone();
-        facts.fields = plan.assignments.iter().fold(
+        facts.fields = plan.into_iter().fold(
             AuthenticationFieldObservationFacts::default(),
             |mut fields, assignment| {
                 match assignment.credential {

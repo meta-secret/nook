@@ -390,7 +390,7 @@ impl AuthenticationWorkflowRoutingResponse {
                 AuthenticationWorkflowSnapshotResponse::Matched { .. },
                 AuthenticationWorkflowSelectedFactsWire::Selected { facts },
             ) => {
-                AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
+                AuthenticationObservationBindingToken::try_from(
                     &AuthenticationPageObservationFactsBatch {
                         observations: vec![facts.as_ref().clone()],
                     },

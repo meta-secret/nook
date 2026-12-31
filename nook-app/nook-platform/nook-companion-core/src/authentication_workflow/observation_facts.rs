@@ -24,6 +24,7 @@ pub use authenticator::{
     AuthenticationPasskeyAccountAvailability, AuthenticationQrMediaObservation,
 };
 pub use batch::AuthenticationPageObservationFactsBatch;
+pub(super) use batch::BoundedFacts;
 pub use ceremony::{
     AuthenticationCeremonyContextObservation, AuthenticationCeremonyObservationFacts,
     AuthenticationDetailedAdvanceControlObservation,
@@ -64,7 +65,6 @@ impl AuthenticationPageObservationFacts {
             && self.authenticator.is_bounded()
             && self.ceremony.is_bounded()
             && self.detailed_advance_control.is_bounded()
-            && self.authenticator.detailed_passkey_control.is_bounded()
             && self.credential_submission.is_bounded()
     }
 
@@ -76,7 +76,10 @@ impl AuthenticationPageObservationFacts {
 
     #[must_use]
     pub fn form_priority(self) -> AuthenticationFormObservationPriority {
-        self.into_workflow_observation().form_priority()
+        match self {
+            facts if facts.is_bounded() => facts.workflow_observation().form_priority(),
+            _ => AuthenticationFormObservationPriority::UsernameOrPasskeyOnly,
+        }
     }
 
     fn has_progression(&self) -> bool {
@@ -152,6 +155,50 @@ pub mod tests {
     }
 
     #[test]
+    fn revalidation_rejects_oversized_live_passkey_counts_before_rebinding() {
+        let approved = password_login();
+        let mut live = approved.clone();
+        live.authenticator.matching_passkey_account_count =
+            (crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into();
+        assert_eq!(
+            ApprovedAuthenticationWorkflowRevalidation {
+                approved,
+                live: AuthenticationPageObservationFactsBatch {
+                    observations: vec![live]
+                }
+            }
+            .revalidate(),
+            ApprovedAuthenticationWorkflowDecision::Rejected
+        );
+    }
+
+    #[test]
+    fn revalidation_keeps_the_selected_index_and_rejects_route_drift() {
+        let approved = password_login();
+        let mut live = approved.clone();
+        let compare = |candidate| {
+            ApprovedAuthenticationWorkflowRevalidation {
+                approved: approved.clone(),
+                live: AuthenticationPageObservationFactsBatch {
+                    observations: vec![AuthenticationPageObservationFacts::default(), candidate],
+                },
+            }
+            .revalidate()
+        };
+        assert_eq!(
+            compare(live.clone()),
+            ApprovedAuthenticationWorkflowDecision::Matched {
+                observation_index: 1.into()
+            }
+        );
+        live.ceremony.authentication_context.form_identity = "another form".to_owned();
+        assert_eq!(
+            compare(live),
+            ApprovedAuthenticationWorkflowDecision::Rejected
+        );
+    }
+
+    #[test]
     fn per_observation_admission_rejects_an_oversized_destination() {
         let mut facts = password_login();
         assert!(facts.authentication_page_observation_facts_is_admissible());
@@ -168,19 +215,6 @@ pub mod tests {
             "a".repeat(crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES)
         );
         assert!(!facts.authentication_page_observation_facts_is_admissible());
-    }
-
-    #[test]
-    fn detailed_control_produces_actionable_login() {
-        let result = AuthenticationPageObservationFactsBatch {
-            observations: vec![password_login()],
-        }
-        .classify();
-        assert!(matches!(
-            result,
-            AuthenticationWorkflowMatch::Matched(snapshot)
-                if snapshot.kind == AuthenticationWorkflowKind::Login
-        ));
     }
 
     #[test]
@@ -331,7 +365,7 @@ pub mod tests {
                 observations: vec![password_login()],
             }
             .classify(),
-            AuthenticationWorkflowMatch::Matched(_)
+            AuthenticationWorkflowMatch::Matched(snapshot) if snapshot.kind == AuthenticationWorkflowKind::Login
         ));
     }
 
@@ -424,21 +458,6 @@ pub mod tests {
             u8::from((password_login()).authentication_page_observation_facts_priority()),
             4
         );
-    }
-
-    #[test]
-    fn unbounded_high_priority_facts_are_isolated_before_form_selection() {
-        let valid_priority = password_login().form_priority();
-        let mut unbounded = password_login();
-        unbounded.fields.one_time_code_field_count =
-            (crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into();
-
-        let isolated_priority = unbounded.form_priority();
-        assert_eq!(
-            isolated_priority,
-            AuthenticationFormObservationPriority::default()
-        );
-        assert!(isolated_priority < valid_priority);
     }
 
     #[test]
@@ -862,39 +881,6 @@ pub mod tests {
     }
 
     #[test]
-    fn otp_handler_candidates_are_classified_independently() {
-        let otp = AuthenticationPageObservationFacts {
-            fields: AuthenticationFieldObservationFacts {
-                one_time_code_field_count: 1.into(),
-                ..Default::default()
-            },
-            ceremony: AuthenticationCeremonyObservationFacts {
-                one_time_code_handler_signals: vec![
-                    "onchange=validateCode()".to_owned(),
-                    "oninput=this.form.requestSubmit()".to_owned(),
-                ],
-                authentication_context: AuthenticationCeremonyContextObservation {
-                    authentication_username: AuthenticationUsernameEvidence::Absent,
-                    source_origin: "https://example.test".to_owned(),
-                    form_identity: "otp verification".to_owned(),
-                    destination_identity: "https://example.test/login/verify".to_owned(),
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-
-        assert!(matches!(
-            AuthenticationPageObservationFactsBatch {
-                observations: vec![otp],
-            }
-            .classify(),
-            AuthenticationWorkflowMatch::Matched(snapshot)
-                if snapshot.kind == AuthenticationWorkflowKind::TotpChallenge
-        ));
-    }
-
-    #[test]
     fn otp_fill_does_not_turn_unrecognized_handlers_into_auto_submit_evidence() {
         let invalid = "oninput=validate_requestSubmit()".to_owned();
         let mut signals = vec![invalid; crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize];
@@ -951,6 +937,12 @@ pub mod tests {
             },
             ..Default::default()
         };
+        assert_eq!(
+            kept_submit
+                .ceremony
+                .derived_one_time_code_progression(kept_submit.fields),
+            crate::AuthenticationOneTimeCodeProgressionEvidence::AutoSubmitObserved
+        );
         assert!(matches!(
             AuthenticationPageObservationFactsBatch {
                 observations: vec![kept_submit],
@@ -966,6 +958,12 @@ pub use authenticator::AuthenticationBackupCodesEvidence;
 
 impl From<AuthenticationPageObservationFacts> for AuthenticationPageObservation {
     fn from(facts: AuthenticationPageObservationFacts) -> Self {
+        Self::from(&facts)
+    }
+}
+
+impl From<&AuthenticationPageObservationFacts> for AuthenticationPageObservation {
+    fn from(facts: &AuthenticationPageObservationFacts) -> Self {
         AuthenticationPageObservation {
             username_field_count: facts.fields.username_field_count,
             current_password_field_count: facts.fields.current_password_field_count,

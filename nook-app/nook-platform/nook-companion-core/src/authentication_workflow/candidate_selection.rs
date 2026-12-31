@@ -149,145 +149,62 @@ impl AuthenticationPageObservation {
     }
 }
 
-/// Select the highest-priority valid workflow candidate in observation order.
-impl AuthenticationWorkflowMatch {
-    /// Keep the first candidate at the highest priority. Rejection of the
-    /// selection is terminal; an individual rejected candidate is ignored.
-    #[must_use]
-    fn select_candidate(self, candidate: Self) -> Self {
-        match (self, candidate) {
-            (Self::Rejected, _) => Self::Rejected,
-            (selected, Self::NoMatch | Self::Rejected) => selected,
-            (Self::NoMatch, candidate @ Self::Matched(_)) => candidate,
-            (Self::Matched(current), Self::Matched(candidate)) => {
-                if candidate.candidate_priority() > current.candidate_priority() {
-                    Self::Matched(candidate)
-                } else {
-                    Self::Matched(current)
-                }
-            }
-        }
-    }
+/// Only admitted observations enter ranking. A rejected batch is never a candidate.
+pub(super) struct IndexedObservation {
+    pub(super) page: AuthenticationPageObservation,
+    pub(super) index: AuthenticationWorkflowObservationIndex,
+}
 
-    /// Attribute a detected workflow to its source without manufacturing a match.
+pub(super) enum CandidateSelection {
+    Undetected,
+    Selected(AuthenticationWorkflowSnapshot),
+}
+
+impl CandidateSelection {
     #[must_use]
-    const fn with_observation_index(self, index: AuthenticationWorkflowObservationIndex) -> Self {
+    pub(super) fn consider(self, source: &IndexedObservation) -> Self {
+        let AuthenticationWorkflowMatch::Matched(mut candidate) =
+            source.page.classify_authentication_workflow()
+        else {
+            return self;
+        };
+        candidate.observation_index = source.index;
         match self {
-            Self::Matched(mut snapshot) => {
-                snapshot.observation_index = index;
-                Self::Matched(snapshot)
+            Self::Selected(current)
+                if current.candidate_priority() >= candidate.candidate_priority() =>
+            {
+                self
             }
-            Self::NoMatch => Self::NoMatch,
-            Self::Rejected => Self::Rejected,
+            Self::Undetected | Self::Selected(_) => Self::Selected(candidate),
         }
     }
+}
 
+impl From<CandidateSelection> for AuthenticationWorkflowMatch {
+    fn from(selection: CandidateSelection) -> Self {
+        match selection {
+            CandidateSelection::Undetected => Self::NoMatch,
+            CandidateSelection::Selected(snapshot) => Self::Matched(snapshot),
+        }
+    }
+}
+
+impl AuthenticationWorkflowMatch {
     #[must_use]
     pub fn classify_authentication_workflow_candidates(
         observations: &[AuthenticationPageObservation],
-    ) -> AuthenticationWorkflowMatch {
-        if !AuthenticationPageObservation::authentication_page_observations_are_valid(observations)
-        {
-            return AuthenticationWorkflowMatch::Rejected;
+    ) -> Self {
+        use super::observation_validation::ReducedCandidates;
+        match ReducedCandidates::try_from(observations) {
+            Ok(batch) => batch.select(),
+            Err(_) => Self::Rejected,
         }
-
-        observations.iter().copied().enumerate().fold(
-            Self::NoMatch,
-            |selected, (index, observation)| {
-                let candidate = observation
-                    .classify_authentication_workflow()
-                    .with_observation_index(AuthenticationWorkflowObservationIndex(
-                        u32::try_from(index).unwrap_or(u32::MAX),
-                    ));
-                selected.select_candidate(candidate)
-            },
-        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct CandidateSelectionScenario {
-        selected: AuthenticationWorkflowMatch,
-        candidate: AuthenticationWorkflowMatch,
-        expected: AuthenticationWorkflowMatch,
-    }
-
-    impl CandidateSelectionScenario {
-        fn assert_selection(self) {
-            assert_eq!(
-                self.selected.select_candidate(self.candidate),
-                self.expected
-            );
-        }
-    }
-
-    #[test]
-    fn selection_retains_rejection_and_first_equal_priority_candidate() {
-        let first = AuthenticationPageObservation {
-            new_password_field_count: 1.into(),
-            ..Default::default()
-        }
-        .classify_authentication_workflow()
-        .with_observation_index(3.into());
-        let tied = first.with_observation_index(7.into());
-        let higher = AuthenticationPageObservation {
-            one_time_code_field_count: 1.into(),
-            ..Default::default()
-        }
-        .classify_authentication_workflow()
-        .with_observation_index(9.into());
-        for (selected, candidate, expected) in [
-            (AuthenticationWorkflowMatch::NoMatch, first, first),
-            (first, AuthenticationWorkflowMatch::NoMatch, first),
-            (first, AuthenticationWorkflowMatch::Rejected, first),
-            (
-                AuthenticationWorkflowMatch::Rejected,
-                first,
-                AuthenticationWorkflowMatch::Rejected,
-            ),
-            (
-                AuthenticationWorkflowMatch::NoMatch,
-                AuthenticationWorkflowMatch::Rejected,
-                AuthenticationWorkflowMatch::NoMatch,
-            ),
-            (
-                AuthenticationWorkflowMatch::Rejected,
-                AuthenticationWorkflowMatch::NoMatch,
-                AuthenticationWorkflowMatch::Rejected,
-            ),
-            (
-                AuthenticationWorkflowMatch::Rejected,
-                AuthenticationWorkflowMatch::Rejected,
-                AuthenticationWorkflowMatch::Rejected,
-            ),
-            (
-                AuthenticationWorkflowMatch::NoMatch,
-                AuthenticationWorkflowMatch::NoMatch,
-                AuthenticationWorkflowMatch::NoMatch,
-            ),
-            (first, tied, first),
-            (first, higher, higher),
-            (higher, first, higher),
-        ] {
-            CandidateSelectionScenario {
-                selected,
-                candidate,
-                expected,
-            }
-            .assert_selection();
-        }
-        assert_eq!(
-            AuthenticationWorkflowMatch::NoMatch.with_observation_index(4.into()),
-            AuthenticationWorkflowMatch::NoMatch
-        );
-        assert_eq!(
-            AuthenticationWorkflowMatch::Rejected.with_observation_index(4.into()),
-            AuthenticationWorkflowMatch::Rejected
-        );
-    }
 
     #[test]
     fn priority_default_and_deserialization_stay_within_the_closed_ranking() -> anyhow::Result<()> {
@@ -334,7 +251,7 @@ mod tests {
                 snapshot.action,
                 AuthenticationWorkflowAction::GeneratePassword
             );
-            assert_eq!(u32::from(snapshot.observation_index), expected_index);
+            assert_eq!(snapshot.observation_index, expected_index.into());
         }
         Ok(())
     }
@@ -359,7 +276,7 @@ mod tests {
         .snapshot()?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpEnrollment);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::FillTotp);
-        assert_eq!(u32::from(snapshot.observation_index), 1);
+        assert_eq!(snapshot.observation_index, 1.into());
         Ok(())
     }
 }

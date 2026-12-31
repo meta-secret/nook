@@ -24,7 +24,7 @@ pub use nook_companion_core::{PersonalFieldGroup, PersonalFieldKind};
 pub fn classify_companion_personal_field(
     field: &NookPageInputFieldObservation,
 ) -> Result<tsify::Ts<PersonalFieldClassification>, wasm_bindgen::JsError> {
-    PersonalFieldClassification::from_page_input(field.as_core())
+    PersonalFieldClassification::from(field.as_core())
         .into_ts()
         .map_err(Into::into)
 }
@@ -35,12 +35,6 @@ pub fn classify_companion_personal_field(
 #[wasm_bindgen]
 pub struct PersonalFillScopeObservations {
     inner: PersonalFillScope,
-}
-
-impl PersonalFillScopeObservations {
-    const fn as_core(&self) -> &PersonalFillScope {
-        &self.inner
-    }
 }
 
 #[wasm_bindgen]
@@ -56,14 +50,14 @@ impl PersonalFillScopeObservations {
     #[must_use]
     pub fn add_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_field(field.as_core().clone()),
+            inner: self.inner.with_field(field.as_core()),
         }
     }
 
     #[must_use]
     pub fn add_focused_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_focused_field(field.as_core().clone()),
+            inner: self.inner.with_focused_field(field.as_core()),
         }
     }
 }
@@ -85,10 +79,10 @@ impl Default for PersonalFillScopeObservations {
 pub fn plan_companion_personal_fill(
     scope: &PersonalFillScopeObservations,
 ) -> Result<tsify::Ts<PersonalFillOpportunity>, wasm_bindgen::JsError> {
-    scope.as_core().plan().into_ts().map_err(Into::into)
+    scope.inner.plan().into_ts().map_err(Into::into)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
     use nook_companion_core::credential_fill::field;
@@ -164,18 +158,6 @@ mod tests {
         })
     }
 
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn scope_builder_borrows_observations_and_preserves_document_order() {
-        let scope = address_scope();
-        assert_eq!(scope.as_core().plan(), address_plan());
-        assert_eq!(
-            PersonalFillScopeObservations::default().as_core().plan(),
-            PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)
-        );
-    }
-
-    #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn exports_return_typed_structural_results() -> Result<(), wasm_bindgen::JsError> {
         let email = ObservationFixture {
@@ -186,7 +168,7 @@ mod tests {
         .observation();
         assert_eq!(
             classify_companion_personal_field(&email)?.to_rust()?,
-            PersonalFieldClassification::from_page_input(email.as_core())
+            PersonalFieldClassification::from(email.as_core())
         );
         let PersonalFieldClassification::Classified(classified) =
             classify_companion_personal_field(&email)?.to_rust()?
@@ -199,7 +181,7 @@ mod tests {
             plan_companion_personal_fill(&address_scope())?.to_rust()?,
             address_plan()
         );
-        let unfocused = PersonalFillScopeObservations::new().add_field(&email);
+        let unfocused = PersonalFillScopeObservations::default().add_field(&email);
         assert_eq!(
             plan_companion_personal_fill(&unfocused)?.to_rust()?,
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)

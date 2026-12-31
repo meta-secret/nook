@@ -130,11 +130,11 @@ pub struct ClassifiedPersonalField {
     pub evidence: PersonalFieldEvidence,
 }
 
-impl ClassifiedPersonalField {
-    const fn new(kind: PersonalFieldKind, evidence: PersonalFieldEvidence) -> Self {
-        Self {
-            kind,
-            group: kind.group(),
+impl PersonalFieldKind {
+    const fn classified(self, evidence: PersonalFieldEvidence) -> ClassifiedPersonalField {
+        ClassifiedPersonalField {
+            kind: self,
+            group: self.group(),
             evidence,
         }
     }
@@ -147,10 +147,9 @@ pub enum PersonalFieldClassification {
     Classified(ClassifiedPersonalField),
 }
 
-impl PersonalFieldClassification {
-    /// Classify one live input without workflow or fill authority.
-    #[must_use]
-    pub fn from_page_input(input: &PageInputFieldObservation) -> Self {
+/// Classify one live input without workflow or fill authority.
+impl From<&PageInputFieldObservation> for PersonalFieldClassification {
+    fn from(input: &PageInputFieldObservation) -> Self {
         let (PageInputType::Text
         | PageInputType::Email
         | PageInputType::Tel
@@ -175,23 +174,22 @@ impl PersonalFieldClassification {
             ) => Self::from_declaration(input),
         }
     }
+}
 
+impl PersonalFieldClassification {
     fn from_declaration(input: &PageInputFieldObservation) -> Self {
         match AutocompleteDeclaration::from_tokens(&input.autocomplete_tokens) {
             AutocompleteDeclaration::Declared(AutocompleteFieldName::Personal(kind)) => {
-                Self::Classified(ClassifiedPersonalField::new(
-                    kind,
-                    PersonalFieldEvidence::Autocomplete,
-                ))
+                Self::Classified(kind.classified(PersonalFieldEvidence::Autocomplete))
             }
             AutocompleteDeclaration::Declared(AutocompleteFieldName::Other(_)) => {
                 Self::Unclassified
             }
             AutocompleteDeclaration::Absent | AutocompleteDeclaration::Unrecognized => {
                 match IdentityTextKind::from_page_input(input) {
-                    IdentityTextKind::Matched(kind) => Self::Classified(
-                        ClassifiedPersonalField::new(kind, PersonalFieldEvidence::IdentityText),
-                    ),
+                    IdentityTextKind::Matched(kind) => {
+                        Self::Classified(kind.classified(PersonalFieldEvidence::IdentityText))
+                    }
                     IdentityTextKind::Unmatched => Self::Unclassified,
                 }
             }
@@ -232,7 +230,7 @@ mod tests {
         kind: PersonalFieldKind,
         evidence: PersonalFieldEvidence,
     ) -> PersonalFieldClassification {
-        PersonalFieldClassification::Classified(ClassifiedPersonalField::new(kind, evidence))
+        PersonalFieldClassification::Classified(kind.classified(evidence))
     }
 
     #[test]
@@ -291,7 +289,7 @@ mod tests {
             ..InputFixture::tokens(&["postal-code"])
         };
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&field),
+            PersonalFieldClassification::from(&field),
             classified(
                 PersonalFieldKind::PostalCode,
                 PersonalFieldEvidence::Autocomplete
@@ -311,7 +309,7 @@ mod tests {
         };
         for field in [organization, nickname] {
             assert_eq!(
-                PersonalFieldClassification::from_page_input(&field),
+                PersonalFieldClassification::from(&field),
                 PersonalFieldClassification::Unclassified
             );
         }
@@ -331,7 +329,7 @@ mod tests {
                 ..InputFixture::tokens(tokens)
             };
             assert_eq!(
-                PersonalFieldClassification::from_page_input(&field),
+                PersonalFieldClassification::from(&field),
                 classified(
                     PersonalFieldKind::GivenName,
                     PersonalFieldEvidence::IdentityText
@@ -371,7 +369,7 @@ mod tests {
             read_only_card,
         ] {
             assert_eq!(
-                PersonalFieldClassification::from_page_input(&field),
+                PersonalFieldClassification::from(&field),
                 PersonalFieldClassification::Unclassified
             );
         }
@@ -407,7 +405,7 @@ mod tests {
         ] {
             assert!(field.looks_like_username_field() || field.looks_like_one_time_code_field());
             assert_eq!(
-                PersonalFieldClassification::from_page_input(&field),
+                PersonalFieldClassification::from(&field),
                 PersonalFieldClassification::Unclassified
             );
         }
@@ -421,7 +419,7 @@ mod tests {
         };
         assert!(signup_email.looks_like_username_field());
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&signup_email),
+            PersonalFieldClassification::from(&signup_email),
             classified(
                 PersonalFieldKind::Email,
                 PersonalFieldEvidence::Autocomplete
@@ -432,7 +430,7 @@ mod tests {
             ..InputFixture::text("Mobile")
         };
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&phone),
+            PersonalFieldClassification::from(&phone),
             classified(
                 PersonalFieldKind::Phone,
                 PersonalFieldEvidence::IdentityText
@@ -447,7 +445,7 @@ mod tests {
             ..InputFixture::tokens(&["shipping", "postal-code"])
         };
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&field),
+            PersonalFieldClassification::from(&field),
             classified(
                 PersonalFieldKind::PostalCode,
                 PersonalFieldEvidence::Autocomplete
@@ -462,7 +460,7 @@ mod tests {
             ..InputFixture::tokens(&["bday"])
         };
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&date),
+            PersonalFieldClassification::from(&date),
             classified(
                 PersonalFieldKind::BirthDate,
                 PersonalFieldEvidence::Autocomplete
@@ -473,7 +471,7 @@ mod tests {
             ..InputFixture::text("same as shipping address")
         };
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&checkbox),
+            PersonalFieldClassification::from(&checkbox),
             PersonalFieldClassification::Unclassified
         );
     }
@@ -486,20 +484,20 @@ mod tests {
             ..InputFixture::tokens(&["username"])
         };
         assert_eq!(
-            FocusedCredentialOpportunity::from_page_input(&login_username),
+            FocusedCredentialOpportunity::from(&login_username),
             FocusedCredentialOpportunity::Username
         );
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&login_username),
+            PersonalFieldClassification::from(&login_username),
             PersonalFieldClassification::Unclassified
         );
         let card = InputFixture::tokens(&["cc-number"]);
         assert_eq!(
-            FocusedCredentialOpportunity::from_page_input(&card),
+            FocusedCredentialOpportunity::from(&card),
             FocusedCredentialOpportunity::Unavailable
         );
         assert_eq!(
-            PersonalFieldClassification::from_page_input(&card),
+            PersonalFieldClassification::from(&card),
             classified(
                 PersonalFieldKind::CardNumber,
                 PersonalFieldEvidence::Autocomplete

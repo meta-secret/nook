@@ -1,7 +1,7 @@
 //! Workflow progress owns its stable numeric presentation encoding.
 use super::{
-    AuthenticationWorkflowAction, AuthenticationWorkflowCurrentStep, AuthenticationWorkflowKind,
-    AuthenticationWorkflowSnapshot, AuthenticationWorkflowStage, AuthenticationWorkflowTotalSteps,
+    AuthenticationWorkflowCurrentStep, AuthenticationWorkflowKind, AuthenticationWorkflowSnapshot,
+    AuthenticationWorkflowStage, AuthenticationWorkflowTotalSteps,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,10 +90,19 @@ impl AuthenticationWorkflowProgress {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct AuthenticationWorkflowSnapshotDraft {
-    pub kind: AuthenticationWorkflowKind,
-    pub stage: AuthenticationWorkflowStage,
-    pub action: AuthenticationWorkflowAction,
-    pub progress: AuthenticationWorkflowProgress,
+impl From<AuthenticationWorkflowProgress> for AuthenticationWorkflowKind {
+    fn from(progress: AuthenticationWorkflowProgress) -> Self {
+        use AuthenticationWorkflowProgress::{
+            Challenge, Enrollment, LoginCredentials, Manual, PasswordChangeCredentials,
+            SignupCredentials,
+        };
+        match progress {
+            LoginCredentials => Self::Login,
+            SignupCredentials => Self::Signup,
+            PasswordChangeCredentials => Self::PasswordChange,
+            Challenge => Self::TotpChallenge,
+            Enrollment(_) => Self::TotpEnrollment,
+            Manual => Self::Manual,
+        }
+    }
 }
