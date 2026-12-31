@@ -19,8 +19,10 @@ impl NookPairingVaultId {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> String {
-        self.store_id.as_str().to_owned()
+    pub fn value(&self) -> Result<tsify::Ts<StoreId>, JsError> {
+        self.store_id
+            .into_ts()
+            .map_err(|_| JsError::new("Typed WASM output could not be encoded."))
     }
 }
 
@@ -109,7 +111,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn generated_pairing_vault_id_validates_and_projects_its_string_edge() -> Result<(), JsError> {
         let vault_id = NookPairingVaultId::new("store_abcdefghijk")?;
-        assert_eq!(vault_id.value(), "store_abcdefghijk");
+        assert_eq!(
+            vault_id.value()?.js_value(),
+            JsValue::from_str("store_abcdefghijk")
+        );
         assert!(NookPairingVaultId::new("vault").is_err());
         Ok(())
     }

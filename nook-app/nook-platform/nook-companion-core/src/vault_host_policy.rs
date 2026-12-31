@@ -61,7 +61,9 @@ pub enum VaultHostPolicyError {
 
 /// A parsed Simple URL admitted once for matching, URL composition and
 /// deployment resolution. The browser's candidate URL is never stored here.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(into_wasm_abi, type = "string")]
 pub struct SimpleVaultBaseUrl {
     normalized: Url,
 }
@@ -99,17 +101,6 @@ impl TryFrom<Url> for SimpleVaultBaseUrl {
     }
 }
 
-impl std::fmt::Display for SimpleVaultBaseUrl {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{}{}",
-            self.normalized.origin().ascii_serialization(),
-            self.normalized.path()
-        )
-    }
-}
-
 impl SimpleVaultBaseUrl {
     pub(crate) fn known_deployment(&self) -> Option<KnownSimpleVault> {
         KnownSimpleVault::ALL
@@ -123,15 +114,11 @@ impl SimpleVaultBaseUrl {
     }
 
     fn manifest_pattern(&self) -> String {
-        format!("{self}*")
+        format!("{}*", self.normalized)
     }
 }
 
 impl VaultHostPolicy<'_> {
-    pub fn normalize_simple_vault_base_url(&self) -> Result<String, VaultHostPolicyError> {
-        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.to_string())
-    }
-
     pub fn simple_vault_url(&self, path: &str) -> Result<String, VaultHostPolicyError> {
         let base = SimpleVaultBaseUrl::try_from(self.base_url)?;
         Ok(base
@@ -351,7 +338,7 @@ mod tests {
     #[test]
     fn normalizes_and_matches_simple_and_sentinel_hosts() -> anyhow::Result<()> {
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh").normalize_simple_vault_base_url()?,
+            serde_json::to_value(SimpleVaultBaseUrl::try_from("https://simple.nokey.sh")?)?,
             "https://simple.nokey.sh/"
         );
         assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
@@ -370,7 +357,7 @@ mod tests {
             )?
         );
         assert!(matches!(
-            VaultHostPolicy::new("http://example.com/").normalize_simple_vault_base_url(),
+            SimpleVaultBaseUrl::try_from("http://example.com/"),
             Err(VaultHostPolicyError::InsecureNonLocalhost)
         ));
         Ok(())
@@ -385,7 +372,7 @@ mod tests {
             "http://u:p@127.0.0.1:5174/",
         ] {
             assert_eq!(
-                VaultHostPolicy::new(base).normalize_simple_vault_base_url(),
+                SimpleVaultBaseUrl::try_from(base),
                 Err(VaultHostPolicyError::EmbeddedCredentials),
                 "{base}"
             );

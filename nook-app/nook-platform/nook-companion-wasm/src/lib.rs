@@ -75,7 +75,7 @@ pub use vault_host_policy::*;
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn page_has_backup_code_hint(text: &str) -> bool {
-    BackupCodePageText::new(text).page_has_backup_code_hint()
+    BackupCodePageText::from(text).page_has_backup_code_hint()
 }
 
 #[wasm_bindgen]
@@ -85,7 +85,7 @@ pub fn page_has_backup_code_hint(text: &str) -> bool {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn contains_backup_code_candidate(text: &str) -> bool {
-    BackupCodePageText::new(text).contains_backup_code_candidate()
+    BackupCodePageText::from(text).contains_backup_code_candidate()
 }
 
 #[wasm_bindgen]
@@ -95,13 +95,9 @@ pub fn contains_backup_code_candidate(text: &str) -> bool {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
+pub fn extract_backup_code_candidates(text: String) -> nook_companion_core::BackupCodeCandidates {
     let text = zeroize::Zeroizing::new(text);
-    BackupCodePageText::new(&text)
-        .extract_backup_code_candidates()
-        .into_iter()
-        .map(|mut code| std::mem::take(&mut *code))
-        .collect()
+    BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
 }
 
 #[wasm_bindgen]

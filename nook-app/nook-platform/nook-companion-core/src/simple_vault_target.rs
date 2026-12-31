@@ -88,7 +88,7 @@ impl KnownSimpleVault {
         }
     }
 
-    fn name_list() -> String {
+    pub(crate) fn name_list() -> String {
         Self::ALL.map(Self::name).join(", ")
     }
 }
@@ -162,35 +162,48 @@ impl FromStr for SimpleVaultTarget {
     }
 }
 
-/// Rejected vault target text, echoed in diagnostics.
+/// Keep only simple build names in diagnostics. A malformed or rejected
+/// URL can include credentials, path tokens or a query before parsing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SimpleVaultTargetInput {
-    text: String,
+pub struct SimpleVaultTargetInput(TargetDiagnostic);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TargetDiagnostic {
+    Name(String),
+    Redacted,
 }
 
 impl From<&str> for SimpleVaultTargetInput {
     fn from(text: &str) -> Self {
-        Self {
-            text: text.to_owned(),
+        if text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        {
+            Self(TargetDiagnostic::Name(text.to_owned()))
+        } else {
+            Self(TargetDiagnostic::Redacted)
         }
     }
 }
 
 impl fmt::Display for SimpleVaultTargetInput {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.text)
+        match &self.0 {
+            TargetDiagnostic::Name(name) => write!(formatter, "Simple vault target \"{name}\""),
+            TargetDiagnostic::Redacted => formatter.write_str("Simple vault target [redacted]"),
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SimpleVaultTargetError {
     #[error(
-        "Unknown Simple vault target \"{input}\": use one of {known}, or an absolute Simple vault URL.",
+        "Unknown {input}: use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
     UnknownTarget { input: SimpleVaultTargetInput },
     #[error(
-        "Simple vault target \"{input}\" is not a usable Simple vault URL ({reason}): use one of {known}, or an absolute Simple vault URL.",
+        "{input} is not a usable Simple vault URL ({reason}): use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
     RejectedUrl {
@@ -257,7 +270,7 @@ mod tests {
                 case.name
             );
             assert_eq!(
-                SimpleVaultBaseUrl::try_from(target)?.to_string(),
+                serde_json::to_value(SimpleVaultBaseUrl::try_from(target)?)?,
                 case.base_url,
                 "{}",
                 case.name
@@ -271,12 +284,11 @@ mod tests {
     fn absent_target_selects_the_nokey_production_vault() -> anyhow::Result<()> {
         assert_eq!(KnownSimpleVault::DEFAULT, KnownSimpleVault::Nokey);
         assert_eq!(
-            SimpleVaultBaseUrl::try_from(
+            serde_json::to_value(SimpleVaultBaseUrl::try_from(
                 KnownSimpleVault::DEFAULT
                     .name()
                     .parse::<SimpleVaultTarget>()?
-            )?
-            .to_string(),
+            )?)?,
             crate::DEFAULT_SIMPLE_VAULT_URL
         );
         Ok(())
@@ -310,7 +322,7 @@ mod tests {
                 case.input
             );
             assert_eq!(
-                SimpleVaultBaseUrl::try_from(target)?.to_string(),
+                serde_json::to_value(SimpleVaultBaseUrl::try_from(target)?)?,
                 case.base_url,
                 "{}",
                 case.input
@@ -370,7 +382,7 @@ mod tests {
             "http://example.com/"
                 .parse::<SimpleVaultTarget>()
                 .map_err(|error| error.to_string()),
-            Err("Simple vault target \"http://example.com/\" is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
+            Err("Simple vault target [redacted] is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
         );
     }
 
@@ -393,6 +405,27 @@ mod tests {
                 "{message:?}"
             );
         }
+    }
+
+    #[test]
+    fn target_diagnostics_never_retain_rejected_url_secrets() -> anyhow::Result<()> {
+        for (input, malformed) in [
+            ("https://sensitive:password@[bad-host/", true),
+            ("http://example.test/?token=sensitive", false),
+            ("https://[bad-host/?token=sensitive", true),
+        ] {
+            let error = input
+                .parse::<SimpleVaultTarget>()
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("rejected target expected"))?;
+            assert!(matches!(
+                (&error, malformed),
+                (SimpleVaultTargetError::UnknownTarget { .. }, true)
+                    | (SimpleVaultTargetError::RejectedUrl { .. }, false)
+            ));
+            assert!(!format!("{error} {error:?}").contains("sensitive"));
+        }
+        Ok(())
     }
 
     struct DownloadsCase {

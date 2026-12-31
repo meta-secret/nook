@@ -1,5 +1,7 @@
 //! Session-specific authenticator replies: typed admission before browser use.
-use crate::authenticator_code_response::{AuthenticatorCodeExpiryWire, AuthenticatorCodeSecret};
+use crate::authenticator_code_response::{
+    AuthenticatorCodeExpiryWire, AuthenticatorCodeSecret, AuthenticatorCodeWire,
+};
 use crate::{AuthenticatorCodeExpiryEpochMilliseconds, AuthenticatorEnrollmentPreview};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -20,7 +22,7 @@ pub enum AuthenticatorSessionResponseError {
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticatorCodeSessionWire {
     ok: bool,
-    code: AuthenticatorCodeSecret,
+    code: AuthenticatorCodeWire,
     expires_at: AuthenticatorCodeExpiryWire,
 }
 #[derive(Serialize, Tsify)]
@@ -39,7 +41,10 @@ impl TryFrom<AuthenticatorCodeSessionWire> for AuthenticatorCodeSessionResponse 
         }
         Ok(Self {
             ok: true,
-            code: wire.code,
+            code: wire
+                .code
+                .try_into()
+                .map_err(|_| AuthenticatorSessionResponseError::InvalidCode)?,
             expires_at: wire
                 .expires_at
                 .try_into()
@@ -179,6 +184,27 @@ mod tests {
             AuthenticatorCodeExpiryEpochMilliseconds::try_from(roundtrip.expires_at)?,
             response.expires_at
         );
+        Ok(())
+    }
+
+    #[test]
+    fn session_code_rejects_invalid_digits_even_with_valid_expiry() -> anyhow::Result<()> {
+        for code in [
+            "",
+            "12345",
+            "123456789",
+            "12a456",
+            "１２３４５６",
+            "123456 ",
+        ] {
+            let wire: AuthenticatorCodeSessionWire = serde_json::from_value(
+                serde_json::json!({"ok":true, "code":code, "expiresAt":1700000030000_u64}),
+            )?;
+            assert!(matches!(
+                AuthenticatorCodeSessionResponse::try_from(wire),
+                Err(AuthenticatorSessionResponseError::InvalidCode)
+            ));
+        }
         Ok(())
     }
 

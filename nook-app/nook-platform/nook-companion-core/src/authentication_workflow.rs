@@ -246,7 +246,7 @@ impl AuthenticationWorkflowSnapshot {
     }
 
     /// Apply an eligible passkey proposal without displacing an available password login.
-    const fn with_passkey_proposal(mut self, observation: AuthenticationWorkflowEvidence) -> Self {
+    fn with_passkey_proposal(mut self, observation: AuthenticationWorkflowEvidence) -> Self {
         let passkey_control_present = if matches!(
             self.saved_login_capability,
             AuthenticationSavedLoginCapability::FillSavedLogin

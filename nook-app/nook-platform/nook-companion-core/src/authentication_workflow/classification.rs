@@ -55,7 +55,7 @@ impl AuthenticationWorkflowAction {
 impl AuthenticationWorkflowEvidence {
     #[must_use]
     #[allow(clippy::too_many_lines)] // One exhaustive decision table keeps workflow precedence visible.
-    pub(super) const fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
+    pub(super) fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
         let observation = self;
         if !observation.has_authentication_fields() {
             return AuthenticationWorkflowMatch::NoMatch;

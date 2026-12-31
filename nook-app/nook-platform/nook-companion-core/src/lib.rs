@@ -279,7 +279,8 @@ pub use authentication_workflow::{
 
 pub use backup_code_candidates::{
     AuthenticationBackupCodeExtraction, AuthenticationBackupCodeExtractionRequest,
-    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodePageText,
+    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodeCandidates,
+    BackupCodePageText,
 };
 
 pub use vault_host_policy::{

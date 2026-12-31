@@ -111,11 +111,12 @@ pub fn default_simple_vault_target_name() -> String {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn resolve_simple_vault_target(input: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(
-        nook_companion_core::SimpleVaultBaseUrl::try_from(input.parse::<SimpleVaultTarget>()?)?
-            .to_string(),
-    )
+pub fn resolve_simple_vault_target(
+    input: &str,
+) -> Result<nook_companion_core::SimpleVaultBaseUrl, wasm_bindgen::JsError> {
+    Ok(nook_companion_core::SimpleVaultBaseUrl::try_from(
+        input.parse::<SimpleVaultTarget>()?,
+    )?)
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -204,8 +205,10 @@ pub fn admit_simple_vault_target_for_production(input: &str) -> Result<(), wasm_
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn normalize_simple_vault_base_url(value: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(value).normalize_simple_vault_base_url()?)
+pub fn normalize_simple_vault_base_url(
+    value: &str,
+) -> Result<nook_companion_core::SimpleVaultBaseUrl, wasm_bindgen::JsError> {
+    Ok(nook_companion_core::SimpleVaultBaseUrl::try_from(value)?)
 }
 
 #[wasm_bindgen]
@@ -331,25 +334,21 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn vault_target_exports_resolve_names_and_explicit_urls() -> Result<(), String> {
         assert_eq!(default_simple_vault_target_name(), "nokey");
-        assert_eq!(
-            resolve_simple_vault_target(&default_simple_vault_target_name())
-                .map_err(|_| "default target failed".to_owned())?,
-            default_simple_vault_url()
-        );
-        assert_eq!(
-            resolve_simple_vault_target("meta-secret")
-                .map_err(|_| "meta-secret failed".to_owned())?,
-            "https://simple.meta-secret.io/"
-        );
-        assert_eq!(
-            resolve_simple_vault_target("localhost").map_err(|_| "localhost failed".to_owned())?,
-            "https://localhost:5173/"
-        );
-        assert_eq!(
-            resolve_simple_vault_target("https://pr-12.nokey-simple.pages.dev")
-                .map_err(|_| "preview failed".to_owned())?,
-            "https://pr-12.nokey-simple.pages.dev/"
-        );
+        for (input, expected) in [
+            ("nokey", "https://simple.nokey.sh/"),
+            ("meta-secret", "https://simple.meta-secret.io/"),
+            ("localhost", "https://localhost:5173/"),
+            (
+                "https://pr-12.nokey-simple.pages.dev",
+                "https://pr-12.nokey-simple.pages.dev/",
+            ),
+        ] {
+            let base = resolve_simple_vault_target(input).map_err(|_| format!("{input} failed"))?;
+            assert_eq!(
+                serde_json::to_value(&base).map_err(|error| error.to_string())?,
+                expected
+            );
+        }
         assert_eq!(
             matching_sentinel_vault_base_url("https://simple.meta-secret.io/")
                 .map_err(|_| "sentinel failed".to_owned())?,

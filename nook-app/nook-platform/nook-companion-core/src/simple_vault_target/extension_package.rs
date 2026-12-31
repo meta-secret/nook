@@ -10,7 +10,7 @@ use thiserror::Error;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use super::{KnownSimpleVault, SimpleVaultBaseUrl, SimpleVaultTarget};
+use super::{KnownSimpleVault, SimpleVaultTarget};
 
 /// Identity a build derives its extension key, ID, and name from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
@@ -138,13 +138,8 @@ pub enum ExtensionPackageHost {
 /// A production-channel build would bind the production identity to an
 /// arbitrary origin.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error(
-    "A production extension build must target a named Simple vault ({known}), not \"{base_url}\".",
-    known = KnownSimpleVault::name_list()
-)]
-pub struct ProductionSimpleVaultTargetError {
-    base_url: SimpleVaultBaseUrl,
-}
+#[error("A production extension build must target a named Simple vault ({known}).", known = KnownSimpleVault::name_list())]
+pub struct ProductionSimpleVaultTargetError;
 
 impl KnownSimpleVault {
     /// Only a non-default production vault serves its package from its own host.
@@ -213,9 +208,7 @@ impl TryFrom<SimpleVaultTarget> for KnownSimpleVault {
     fn try_from(target: SimpleVaultTarget) -> Result<Self, Self::Error> {
         match target {
             SimpleVaultTarget::Known(known) => Ok(known),
-            SimpleVaultTarget::ExplicitUrl(base_url) => {
-                Err(ProductionSimpleVaultTargetError { base_url })
-            }
+            SimpleVaultTarget::ExplicitUrl(_) => Err(ProductionSimpleVaultTargetError),
         }
     }
 }
@@ -458,18 +451,12 @@ mod tests {
             "https://attacker.example/",
         ] {
             let admission = KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?);
-            assert_eq!(
-                admission,
-                Err(ProductionSimpleVaultTargetError {
-                    base_url: SimpleVaultBaseUrl::try_from(input)?,
-                }),
-                "{input}"
-            );
+            assert_eq!(admission, Err(ProductionSimpleVaultTargetError), "{input}");
         }
         assert_eq!(
             KnownSimpleVault::try_from("https://attacker.example".parse::<SimpleVaultTarget>()?)
                 .map_err(|error| error.to_string()),
-            Err("A production extension build must target a named Simple vault (nokey, meta-secret, localhost), not \"https://attacker.example/\".".to_owned())
+            Err("A production extension build must target a named Simple vault (nokey, meta-secret, localhost).".to_owned())
         );
         Ok(())
     }

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const MAX_SAFE_JAVASCRIPT_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -44,10 +44,21 @@ impl TryFrom<AuthenticatorCodeExpiryWire> for AuthenticatorCodeExpiryEpochMillis
     }
 }
 
-#[derive(Deserialize, Serialize, Tsify)]
+/// Own untrusted code bytes under redaction and zeroization during admission.
+#[derive(Deserialize)]
+#[serde(transparent)]
+pub(crate) struct AuthenticatorCodeWire(Zeroizing<String>);
+
+impl fmt::Debug for AuthenticatorCodeWire {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+#[derive(Serialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "string")]
-pub struct AuthenticatorCodeSecret(String);
+pub struct AuthenticatorCodeSecret(Zeroizing<String>);
 
 impl fmt::Debug for AuthenticatorCodeSecret {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -55,22 +66,16 @@ impl fmt::Debug for AuthenticatorCodeSecret {
     }
 }
 
-impl AuthenticatorCodeSecret {
-    fn is_valid(&self) -> bool {
-        let Self(code) = self;
-        (6..=8).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_digit())
-    }
-}
+impl TryFrom<AuthenticatorCodeWire> for AuthenticatorCodeSecret {
+    type Error = AuthenticatorCodeResponseDecodeError;
 
-impl Zeroize for AuthenticatorCodeSecret {
-    fn zeroize(&mut self) {
-        self.0.zeroize();
-    }
-}
-
-impl Drop for AuthenticatorCodeSecret {
-    fn drop(&mut self) {
-        self.zeroize();
+    fn try_from(wire: AuthenticatorCodeWire) -> Result<Self, Self::Error> {
+        let AuthenticatorCodeWire(code) = wire;
+        if (6..=8).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_digit()) {
+            Ok(Self(code))
+        } else {
+            Err(AuthenticatorCodeResponseDecodeError)
+        }
     }
 }
 
@@ -78,7 +83,8 @@ impl Drop for AuthenticatorCodeSecret {
 #[serde(deny_unknown_fields)]
 pub struct AuthenticatorCodeReadyWire {
     ok: bool,
-    code: AuthenticatorCodeSecret,
+    #[tsify(type = "AuthenticatorCodeSecret")]
+    code: AuthenticatorCodeWire,
     #[serde(rename = "expiresAt")]
     #[tsify(type = "AuthenticatorCodeExpiryEpochMilliseconds")]
     expires_at: AuthenticatorCodeExpiryWire,
@@ -139,9 +145,9 @@ impl TryFrom<AuthenticatorCodeResponseWire> for AuthenticatorCodeResponse {
                 ok: true,
                 code,
                 expires_at,
-            }) if code.is_valid() => Ok(AuthenticatorCodeResponse::Ready {
+            }) => Ok(AuthenticatorCodeResponse::Ready {
                 kind: AuthenticatorCodeResponseKind::Ready,
-                code,
+                code: code.try_into()?,
                 expires_at: expires_at.try_into()?,
             }),
             AuthenticatorCodeResponseWire::Rejected(AuthenticatorCodeRejectedWire {
@@ -166,14 +172,17 @@ mod tests {
 
     #[test]
     fn browser_secret_preserves_wire_and_redacts_diagnostics() -> anyhow::Result<()> {
-        let mut secret = AuthenticatorCodeSecret("819260".to_owned());
+        let wire = AuthenticatorCodeWire(Zeroizing::new("819260".to_owned()));
+        assert_eq!(format!("{wire:?}"), "[REDACTED]");
+        let secret = AuthenticatorCodeSecret::try_from(wire)?;
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
         assert_eq!(
             serde_json::to_string(&secret)?.cmp(&serde_json::to_string("819260")?),
             Ordering::Equal
         );
-        secret.zeroize();
-        assert!(secret.0.is_empty());
+        let AuthenticatorCodeSecret(mut protected) = secret;
+        zeroize::Zeroize::zeroize(&mut protected);
+        assert!(protected.is_empty());
         Ok(())
     }
 
@@ -182,7 +191,7 @@ mod tests {
         for code in ["123456", "1234567", "12345678"] {
             let wire = AuthenticatorCodeResponseWire::Ready(AuthenticatorCodeReadyWire {
                 ok: true,
-                code: AuthenticatorCodeSecret(code.to_owned()),
+                code: AuthenticatorCodeWire(Zeroizing::new(code.to_owned())),
                 expires_at: AuthenticatorCodeExpiryWire(1_725_000_030_000.0),
             });
             assert!(matches!(
