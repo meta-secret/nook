@@ -541,6 +541,7 @@ pub use vault_connect::{
     VaultContentMetadata,
 };
 pub use vault_crypto::VaultCrypto;
+pub(crate) use vault_epoch_crypto::EpochCheckpointContents;
 pub use vault_epoch_crypto::{
     MembersCheckpointHash, SecretEpochReencryption, VaultKeyRotation, VaultMetaRecordRewrap,
     VaultMetaRewrap, VaultNameEpochReencryption,

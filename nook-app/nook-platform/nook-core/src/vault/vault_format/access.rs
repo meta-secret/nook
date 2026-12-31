@@ -82,14 +82,13 @@ impl TryFrom<Projection> for SentinelRecords {
 
     fn try_from(projection: Projection) -> Result<Self, Self::Error> {
         match projection {
-            Projection::Stored(vault) if vault.architecture.vault_type == VaultType::Sentinel => {
-                Ok(Self {
+            Projection::Empty => Err(MultiDeviceError::InvalidSentinelThreshold),
+            Projection::Stored(vault) => match vault.architecture.vault_type {
+                VaultType::Simple => Err(MultiDeviceError::InvalidSentinelThreshold),
+                VaultType::Sentinel => Ok(Self {
                     records: vault.records,
-                })
-            }
-            Projection::Stored(_) | Projection::Empty => {
-                Err(MultiDeviceError::InvalidSentinelThreshold)
-            }
+                }),
+            },
         }
     }
 }

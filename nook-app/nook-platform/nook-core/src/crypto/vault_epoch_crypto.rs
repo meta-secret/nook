@@ -7,7 +7,9 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use crate::RecordTypeDeclarationV1;
-use crate::{EncryptedSecretPayload, SecretValue};
+use crate::{
+    EncryptedSecretPayload, EpochMetadataState, EpochVaultName, SecretValue, VaultOperation,
+};
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest, VaultMember};
 
 use crate::errors::{VaultEpochError, VaultEpochResult, VaultResult};
@@ -179,6 +181,11 @@ impl<'a> MembersCheckpointHash<'a> {
     }
 }
 
+pub(crate) struct EpochCheckpointContents {
+    pub(crate) secrets: Vec<EncryptedSecretPayload>,
+    pub(crate) vault_name: EpochVaultName,
+}
+
 /// Build replacement auth + member rows for every active device after epoch rotation.
 pub struct VaultMetaRecordRewrap<'a> {
     records_snapshot: &'a [StoredSecretRecord],
@@ -198,6 +205,49 @@ impl<'a> VaultMetaRecordRewrap<'a> {
             old_members_key,
             new_keys,
         }
+    }
+
+    pub(crate) fn checkpoint(
+        self,
+        contents: EpochCheckpointContents,
+    ) -> VaultResult<VaultOperation> {
+        let Self {
+            records_snapshot,
+            old_members_key,
+            new_keys,
+        } = self;
+        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+            records: records_snapshot,
+            members_key: old_members_key,
+        })?;
+        let mut records = Vec::with_capacity(roster.len().saturating_mul(2));
+        for member in &roster {
+            records.push(
+                AuthRecordIssuance::new(
+                    &member.auth_id,
+                    &new_keys.secrets_key,
+                    &new_keys.members_key,
+                    &member.public_key,
+                )
+                .issue()?,
+            );
+        }
+        // Encrypt the roster exactly once. Its digest covers the very same
+        // encrypted records that become part of the signed checkpoint.
+        let members = VaultMember::build_members_records(BuildMembersRecordsRequest {
+            roster,
+            members_key: &new_keys.members_key,
+        })?;
+        let serialized =
+            serde_json::to_vec(&members).map_err(VaultEpochError::MemberRecordsSerialize)?;
+        let members_checkpoint_hash = Sha256Hex::from_bytes(&serialized);
+        records.extend(members);
+        Ok(VaultOperation::EpochCheckpoint {
+            secrets: contents.secrets,
+            members_checkpoint_hash,
+            rotated_meta_records: EpochMetadataState::from(records),
+            vault_name: contents.vault_name,
+        })
     }
 
     pub fn rewrap(self) -> VaultResult<Vec<StoredSecretRecord>> {

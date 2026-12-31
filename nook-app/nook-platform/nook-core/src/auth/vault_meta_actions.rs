@@ -245,6 +245,27 @@ impl<'a> VaultMetaGraphProjection<'a> {
         self.replay()?.project_member_records(state, members_key)
     }
 
+    /// Only authorized Simple history can issue direct grants. A Sentinel
+    /// vault requires its ceremony even after the last share is revoked.
+    pub(crate) fn rotation_members(
+        self,
+        members_key: &SymmetricKey,
+    ) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
+        let replay = self.replay()?;
+        let EventGraphVaultArchitecture::Simple = replay.architecture else {
+            return Err(MultiDeviceError::SentinelCeremonyRequired);
+        };
+        match replay.project_member_records(&replay.state, members_key)? {
+            MemberRecordProjection::Updated(records) => Ok(records),
+            MemberRecordProjection::Unchanged => replay
+                .state
+                .members
+                .into_iter()
+                .map(|(id, value)| VaultMetaRecord::Member(id, value).to_stored())
+                .collect(),
+        }
+    }
+
     /// Replay an unlocked Simple vault and restore its member rows in one pass.
     pub fn materialize_unlocked(
         &self,
