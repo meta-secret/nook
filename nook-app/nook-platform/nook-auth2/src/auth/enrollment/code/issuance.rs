@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Checked enrollment issuance retains the exact provider input until encryption.
-use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
+use super::{EnrollmentKeyDerivation, IV_LEN, SALT_LEN};
 use crate::auth::enrollment::{
     EnrollmentCipher, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput, EnrollmentKdf,
     EnrollmentKeyringTarget, EnrollmentProviders,
@@ -199,10 +199,11 @@ impl CheckedEnrollmentIssuance<'_> {
         getrandom::fill(&mut salt).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
         getrandom::fill(&mut iv).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
 
-        let cipher = PBKDF2_ITERATIONS.cipher(EnrollmentKeyDerivation {
-            password: self.password,
-            salt: &salt,
-        })?;
+        let cipher =
+            EnrollmentKeyDerivationIterations::CURRENT.cipher(EnrollmentKeyDerivation {
+                password: self.password,
+                salt: &salt,
+            })?;
         let ciphertext = self.transfer.encrypt(EnrollmentEncryption {
             cipher: &cipher,
             nonce: &Array(iv),
@@ -211,7 +212,7 @@ impl CheckedEnrollmentIssuance<'_> {
         let envelope = IssuedEnrollmentCode {
             header: self.header,
             kdf: EnrollmentKdf::Pbkdf2Sha256,
-            iterations: PBKDF2_ITERATIONS,
+            iterations: EnrollmentKeyDerivationIterations::CURRENT,
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
             cipher: EnrollmentCipher::AesGcm256,
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),

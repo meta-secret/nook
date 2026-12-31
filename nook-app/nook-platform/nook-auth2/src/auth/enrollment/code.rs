@@ -7,7 +7,6 @@
 use super::super::domain_numbers::EnrollmentKeyDerivation;
 #[cfg(test)]
 use super::EnrollmentCodeEnvelope;
-use crate::EnrollmentKeyDerivationIterations;
 #[cfg(test)]
 use crate::{EnrollmentError, EnrollmentResult};
 #[cfg(test)]
@@ -20,8 +19,6 @@ pub(crate) use issuance::EnrollmentTransfer;
 pub use issuance::{CheckedEnrollmentIssuance, EnrollmentIssuance};
 pub use links::EnrollmentLinkInput;
 
-const PBKDF2_ITERATIONS: EnrollmentKeyDerivationIterations =
-    EnrollmentKeyDerivationIterations::CURRENT;
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 
