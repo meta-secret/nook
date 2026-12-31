@@ -135,12 +135,15 @@ impl Graph {
                 "nook_auth2::auth::keyring_directory::KeyringSelection"
                 | "nook_auth2::auth::keyring::KeyringVaultDekEpoch"
                 | "nook_auth2::member_label::MemberLabelState",
+            )
+            | (
+                "nook_core::vault::device_access::DeviceAccessProfileV1",
+                "nook_auth2::wire::keyring::PasskeyObservedPlatform",
             ) => true,
             ("nook_core::vault::device_access::DeviceAccessProfileV1", component) => matches!(
                 component.strip_prefix("nook_core::vault::device_access::"),
                 Some(
                     "credential_profile::DeviceCredentialProfile"
-                        | "passkey_observation::PasskeyObservedPlatform"
                         | "passkey_observation::PasskeyObservedBrowser"
                         | "passkey_observation::AuthenticatorGuidEvidence"
                         | "passkey_observation::PasskeyBackupState"
@@ -236,5 +239,18 @@ mod tests {
         for other in ["event", body] {
             assert!(graph.fixed_child(("event", other, "evidence")).is_err());
         }
+        let profile = "nook_core::vault::device_access::DeviceAccessProfileV1";
+        let platform = "nook_auth2::wire::keyring::PasskeyObservedPlatform";
+        assert!(graph.frozen_component((profile, platform)));
+        assert!(!graph.frozen_component((DIRECTORY_V1, platform)));
+        assert!(!graph.frozen_component((
+            "nook_core::vault::device_access::DeviceAccessProfileV2",
+            platform,
+        )));
+        assert!(!graph.frozen_component((
+            profile,
+            "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform",
+        )));
+        assert!(!graph.frozen_component((profile, "other::PasskeyObservedPlatform")));
     }
 }
