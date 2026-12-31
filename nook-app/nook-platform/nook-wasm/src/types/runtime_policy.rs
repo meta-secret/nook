@@ -472,7 +472,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn policy_wrappers_project_edit_and_sync_start_paths() {
+    fn policy_wrappers_project_edit_and_sync_start_paths() -> Result<(), crate::NookRejection> {
         let policy = NookVaultClientPolicy::new();
 
         assert_eq!(
@@ -481,6 +481,21 @@ mod tests {
         );
         assert!(policy.edits_blocked(0, false));
         assert!(!policy.edits_blocked(0, true));
+        let catalog = nook_core::AppLocale::get_translation_catalog("en");
+        assert_eq!(
+            policy.edit_block_message(1, false, catalog, "en")?,
+            "Security conflict detected. Sync from all devices before editing."
+        );
+        assert!(
+            policy
+                .edit_block_message(0, true, catalog, "en")
+                .is_err_and(|error| matches!(
+                    error.failure(),
+                    nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                        nook_core::EnginePrecondition::StateInvariant
+                    ))
+                ))
+        );
 
         assert!(policy.should_sync_from_providers(false, false, false, false, false, 1));
         assert!(policy.should_sync_from_providers(true, true, true, true, true, 1));
@@ -515,6 +530,7 @@ mod tests {
             ),
             nook_core::VaultSyncTimerTickDecision::SkipNoRemoteUpdates
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]

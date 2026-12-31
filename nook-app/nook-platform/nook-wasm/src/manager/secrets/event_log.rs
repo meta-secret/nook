@@ -373,6 +373,27 @@ mod wasm_tests {
         Ok(())
     }
 
+    #[wasm_bindgen_test]
+    async fn website_import_rejects_malformed_vault_store_id() -> Result<(), crate::NookRejection> {
+        let mut manager = NookVaultManager::new();
+        manager.application = nook_core::VaultApplication::Extension;
+        let (event, event_id, _) = event_fixture()?;
+        let result = manager
+            .import_extension_event_log_records_js(
+                "store-fixture",
+                "device-fixture",
+                "public-key-fixture",
+                "signing-key-fixture",
+                NookExternalEventLogRecords(vec![ExternalEventLogRecord { event_id, event }]),
+            )
+            .await;
+        assert!(result.is_err_and(|error| matches!(
+            error.failure(),
+            nook_core::NookFailure::Validation(nook_core::ValidationKind::StoreIdInvalid)
+        )));
+        Ok(())
+    }
+
     struct ExtensionImportCase {
         application: nook_core::VaultApplication,
         records: Vec<ExternalEventLogRecord>,

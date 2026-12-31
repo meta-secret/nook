@@ -5,7 +5,7 @@ use crate::keyring::NookKeyringDirectorySelectionKind;
 use crate::manager::search_catalog::extension_hint::{
     NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
 };
-use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
+use crate::manager::{NookExternalEventLogRecords, OutboxTarget, ProviderCacheRef, SyncOutbox};
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::test_fixtures::WasmFixture;
 use crate::{
@@ -708,7 +708,6 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
 
 #[wasm_bindgen_test]
 async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> anyhow::Result<()> {
-    use crate::manager::NookExternalEventLogRecords;
     use nook_core::{
         AgeArmoredCiphertext, AppId, EncryptedSearchCatalogBucket, ExtensionEventCount,
         SearchCatalogHintContext, SearchCatalogHintSignRequest, SignedSearchCatalogHint,
@@ -782,20 +781,24 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
     let fixture = import_fixture(false).await?;
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
     let previous_keys = replacement.vault.crypto.keys()?.clone();
-    let unrelated_signing_key = SigningIdentity::generate()?.0.public_key();
-    let status = replacement
-        .import_extension_event_log_records(ExtensionImportRequest {
-            source: ExtensionImportSource::Update(NookExtensionLocalEventLogUpdate {
-                vault_store_id: StoreId::parse(&fixture.store_id)?,
-                device_id: nook_core::AppId::parse(&fixture.device_id)?,
-                device_public_key: fixture.device_public_key,
-                device_signing_public_key: unrelated_signing_key,
-                catalog_hint: NookEncryptedSearchCatalogHint::Absent,
-            }),
-            records: fixture.records,
-        })
-        .await?;
-    let receipt = nook_companion_core::ExtensionEventLogProjection::try_from(&status)?;
+    let expected_count = u32::try_from(fixture.records.len())?;
+    let unrelated_signing_key = "cd".repeat(32);
+    let status = WasmFixture::js(
+        replacement
+            .import_extension_event_log_records_js(
+                &fixture.store_id,
+                &fixture.device_id,
+                &replacement.device_public_key(),
+                &unrelated_signing_key,
+                NookExternalEventLogRecords(fixture.records),
+            )
+            .await,
+    )?;
+    let receipt: nook_core::ImportedExtensionEventLog =
+        serde_wasm_bindgen::from_value(WasmFixture::js(status.to_object())?.into())
+            .map_err(crate::NookError::from)?;
+    assert_eq!(receipt.vault_store_id, StoreId::parse(&fixture.store_id)?);
+    assert_eq!(receipt.event_count, expected_count.into());
     assert!(!receipt.access_granted);
     assert!(receipt.heads.is_empty());
     assert_rollback(&replacement, &previous_keys, &previous_store_id).await
