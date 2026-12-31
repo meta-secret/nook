@@ -36,12 +36,13 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
-use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider};
 use super::cloud_floor::CloudFloor;
 use super::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
 use super::drive_namespace::{DriveNamespace, ListedNamespaceFolder};
 use super::event_store::EventStore;
 use crate::{NookDatabase, NookError};
+use std::borrow::Cow;
 
 /// The vault namespaces under one Google Drive Nook root.
 pub(crate) struct DriveVaultListing<'a> {
@@ -77,7 +78,7 @@ pub(crate) trait ProviderLocation {
     type Namespace;
 
     /// Names the location in a refused write ("Drive event parse: …").
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider;
+    const PROVIDER: EventWriteProvider;
 
     /// A transport that checks history during metadata discovery can defer
     /// vault downloads until there is an app key to check.
@@ -222,7 +223,7 @@ pub(crate) trait ProviderLocation {
     async fn put_keyring_event(&self, put: KeyringEventPut<'_>) -> Result<(), NookError> {
         let namespace = PlacedNamespace::keyring_log(put.keyring_id.clone());
         let event = CheckedEventWrite::try_from(CheckedEventWriteRequest {
-            bytes: std::borrow::Cow::Borrowed(put.bytes),
+            bytes: Cow::Borrowed(put.bytes),
             event_id: put.event_id,
             location: namespace.location(),
             provider: Self::PROVIDER,
@@ -402,8 +403,7 @@ struct DriveFolderWrite<'a> {
 
 impl ProviderLocation for DriveVaultListing<'_> {
     type Namespace = ListedNamespaceFolder;
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-        crate::storage::checked_event_write::EventWriteProvider::Drive;
+    const PROVIDER: EventWriteProvider = EventWriteProvider::Drive;
     const UNHELD_VAULTS: UnheldVaultRead = UnheldVaultRead::CheckAccess;
 
     async fn namespaces(
@@ -836,8 +836,7 @@ mod tests {
 
     impl ProviderLocation for RefusingLocation<'_> {
         type Namespace = PlacedNamespace;
-        const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-            crate::storage::checked_event_write::EventWriteProvider::Test;
+        const PROVIDER: EventWriteProvider = EventWriteProvider::Test;
 
         async fn namespaces(
             &self,

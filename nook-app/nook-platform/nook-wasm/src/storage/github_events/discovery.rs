@@ -10,7 +10,9 @@ use super::{
     EntryKind, FileMode, GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead,
     TreeConflict,
 };
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use crate::storage::checked_event_write::{
+    CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider,
+};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookDatabase, NookError};
@@ -25,6 +27,7 @@ use reqwest::Response;
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
@@ -165,10 +168,10 @@ impl Inventory {
                     && GitSha::from(GitBlobChecksum::from(&bytes)) != *sha
                 {
                     let local = CheckedEventWrite::try_from(CheckedEventWriteRequest {
-                        bytes: std::borrow::Cow::Owned(bytes),
+                        bytes: Cow::Owned(bytes),
                         event_id: id,
                         location: placed.location(),
-                        provider: crate::storage::checked_event_write::EventWriteProvider::GitHub,
+                        provider: EventWriteProvider::GitHub,
                     })?;
                     if local.compare(&store.blob(sha).await?)
                         == nook_core::EventCopyComparison::Diverged

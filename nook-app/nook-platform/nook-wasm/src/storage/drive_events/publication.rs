@@ -11,7 +11,7 @@ use nook_core::{DriveRequest, ProtocolViolation};
 use nook_core::{EventCopyComparison, EventStorageText, Sha256Hex};
 use reqwest::{Body, Client};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::mem;
 #[cfg(test)]
 use std::str;
@@ -170,10 +170,10 @@ impl DriveEventUpload<'_> {
         }
         let ConfirmedDriveEvent { file_id, digest } = confirmed;
         match self.files.entry(file_id) {
-            std::collections::btree_map::Entry::Occupied(_) => {
+            Entry::Occupied(_) => {
                 Err(DriveRequest::EventCreate.protocol(ProtocolViolation::DuplicateId))
             }
-            std::collections::btree_map::Entry::Vacant(slot) => {
+            Entry::Vacant(slot) => {
                 slot.insert(DriveChecksum::Known(digest.clone()));
                 Ok(VerifiedDriveWrite {
                     event_id: self.write.checked.event_id().clone(),
