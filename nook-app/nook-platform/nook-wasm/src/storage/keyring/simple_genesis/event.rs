@@ -199,7 +199,9 @@ impl PreparedSimpleGenesisEvent<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use super::{NookError, PendingSimpleGenesis, SimpleGenesisEventInput};
+    use super::{
+        NookError, PendingSimpleGenesis, PendingSimpleGenesisEvent, SimpleGenesisEventInput,
+    };
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::keyring;
 
@@ -207,7 +209,9 @@ mod tests {
     use keyring::{
         CheckedKeyringSigningMaterial, LocalKeyringSigner, OrdinarySimpleGenesisRequest,
     };
-    use nook_core::{AppKey, IsoTimestamp, KeyringId, VaultEvent, VaultEventBody};
+    use nook_core::{
+        AppKey, EventStorageBytes, IsoTimestamp, KeyringId, VaultEvent, VaultEventBody,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
     struct PinningFixture {
         app_key: AppKey,
@@ -401,9 +405,12 @@ mod tests {
             fixture.signer.identity().public_key()
         );
         let stored = fixture.marker().await?;
-        let marker: serde_json::Value = serde_json::from_str(&stored)
-            .map_err(|_| NookError::invariant("Malformed genesis marker"))?;
-        assert!(marker["eventState"]["eventYaml"].is_string());
+        let PendingSimpleGenesisEvent::EventPinned { event_yaml, .. } =
+            PendingSimpleGenesis::decode(&stored)?.event_state
+        else {
+            return Err(NookError::invariant("Expected a pinned genesis event"));
+        };
+        assert_eq!(EventStorageBytes::from(&event_yaml), pinned.event);
         assert!(stored.contains("signingSeedEnvelope"));
         assert!(!stored.contains("signingSeed\""));
         let mut different = fixture.input();
