@@ -20,13 +20,13 @@ use nook_auth2::{
 };
 use nook_event_log::{
     EventError, KeyringControlLog, KeyringControlOperation, KeyringControlState, KeyringEvent,
-    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringRecoveryAddition,
-    KeyringRecoveryApproval, KeyringResealing, SigningIdentity,
+    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringResealing,
+    SigningIdentity,
 };
 use secrecy::SecretString;
 
 use super::keyring_join::KeyringJoinProgress;
-use super::opened_keyring_vaults::OpenedKeyringVaults;
+use super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults, RecoveryEnrollment};
 use crate::errors::VaultResult;
 
 /// The member keys a recovery secret publishes, under its label.
@@ -122,14 +122,11 @@ impl ConfirmedRecoveryPassphrase<'_> {
             label: &self.pending.label,
         }
         .keys()?;
-        Ok(recording
-            .state
-            .recovery_addition_operations(&KeyringRecoveryAddition {
-                member: &member,
-                sealed_secret: &self.pending.secret.seal(&self.pending.phrase)?,
-                strength: self.pending.phrase.strength(),
-                vaults: &Vec::from(&vaults),
-            })?)
+        vaults.enroll(RecoveryEnrollment {
+            member: &member,
+            sealed_secret: self.pending.secret.seal(&self.pending.phrase)?,
+            strength: self.pending.phrase.strength(),
+        })
     }
 }
 
@@ -309,14 +306,7 @@ impl VerifiedRecovery<'_> {
             return Ok(RecoveredKeyring::AlreadyMember { label });
         }
         let vaults = OpenedKeyringVaults::open(&self.state, self.secret.app_key())?;
-        let operation = self
-            .state
-            .recovery_approval_operation(&KeyringRecoveryApproval {
-                recovery: request.recovery,
-                member: request.member,
-                vaults: &Vec::from(&vaults),
-            })?;
-        drop(vaults);
+        let operation = vaults.approve(Applicant::Recovered(request.member))?;
         drop(self.secret);
         let approval = request.log.build_append(
             vec![operation],
@@ -640,14 +630,21 @@ mod tests {
             name
         );
         assert_eq!(state.vaults.len(), 3);
-        let opened = OpenedKeyringVaults::open(&state, &phone.app)?;
-        let opened = Vec::from(&opened);
         for (store_id, keys) in &keyring.vaults {
-            let vault = opened
+            let vault = state
+                .vaults
                 .iter()
-                .find(|vault| vault.store_id == store_id)
-                .ok_or_else(|| anyhow::anyhow!("the phone opens {store_id}"))?;
-            assert_eq!(vault.keys, keys);
+                .find(|vault| &vault.store_id == store_id)
+                .ok_or_else(|| anyhow::anyhow!("missing registered vault {store_id}"))?;
+            let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(phone.app.app_id())
+            else {
+                anyhow::bail!("the phone lacks its envelope for {store_id}");
+            };
+            let opened = VaultKeys {
+                secrets_key: phone.app.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                members_key: phone.app.decrypt_envelope(&dek.members_key_ciphertext)?,
+            };
+            assert!(opened == *keys, "the phone opens both current keys");
         }
         let member = state
             .member(phone.app.app_id())

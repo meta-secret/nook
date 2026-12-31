@@ -24,8 +24,9 @@ use nook_event_log::{
 
 mod admission;
 use super::keyring_control::InstallationStanding;
+use super::opened_keyring_vaults::Applicant;
 use crate::errors::VaultResult;
-use admission::{Applicant, OpenedGrants, RespondingInstallation, RespondingMember};
+use admission::{OpenedGrants, RespondingInstallation, RespondingMember};
 
 /// A member's answer to one installation asking to join its keyring.
 pub struct KeyringJoinAnswer<'a> {

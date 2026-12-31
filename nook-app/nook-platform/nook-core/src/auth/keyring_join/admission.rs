@@ -1,12 +1,9 @@
 //! Only a current member can answer. Only a member who opened every DEK
 //! may grant access, and only an approved member can receive the name.
 use nook_auth2::{AppId, AppKey, KeyringPublicName, SealableKeyringName};
-use nook_event_log::{
-    EventError, KeyringApprovalRequest, KeyringControlOperation, KeyringControlState,
-    KeyringMemberAddition, KeyringMemberKeys, KeyringResealing, MemberDevice,
-};
+use nook_event_log::{EventError, KeyringControlOperation, KeyringControlState, KeyringResealing};
 
-use super::super::opened_keyring_vaults::OpenedKeyringVaults;
+use super::super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults};
 use crate::{VaultError, VaultResult};
 
 pub(super) struct RespondingInstallation<'a> {
@@ -44,14 +41,9 @@ impl RespondingMember<'_> {
     }
 }
 
-pub(super) enum Applicant<'a> {
-    Requested(&'a AppId),
-    SameDevice(&'a KeyringMemberKeys),
-}
-
 pub(super) struct OpenedGrants<'a> {
     member: RespondingMember<'a>,
-    opened: OpenedKeyringVaults,
+    opened: OpenedKeyringVaults<'a>,
 }
 
 impl<'a> TryFrom<RespondingMember<'a>> for OpenedGrants<'a> {
@@ -68,20 +60,7 @@ impl OpenedGrants<'_> {
         self,
         applicant: Applicant<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
-        let state = self.member.installation.state;
-        let vaults = &Vec::from(&self.opened);
-        let approval = match applicant {
-            Applicant::Requested(app_id) => {
-                state.approval_operation(&KeyringApprovalRequest { app_id, vaults })?
-            }
-            Applicant::SameDevice(member) => state.addition_operation(&KeyringMemberAddition {
-                member,
-                vaults,
-                device: &MemberDevice::SameAs {
-                    app_id: self.member.app_id.clone(),
-                },
-            })?,
-        };
+        let approval = self.opened.approve(applicant)?;
         self.member.share_name(approval)
     }
 }
