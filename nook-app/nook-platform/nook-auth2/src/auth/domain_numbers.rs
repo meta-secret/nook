@@ -3,6 +3,9 @@ use std::{
     num::TryFromIntError,
 };
 
+use crate::{EnrollmentError, EnrollmentResult};
+use aes_gcm::{Aes256Gcm, aead::KeyInit};
+use pbkdf2::{pbkdf2_hmac, sha2::Sha256};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -61,7 +64,32 @@ impl From<MockPasskeyCredentialCount> for usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct EnrollmentKeyDerivationIterations(pub(crate) u32);
+pub struct EnrollmentKeyDerivationIterations(u32);
+
+pub(super) struct EnrollmentKeyDerivation<'a> {
+    pub(super) password: &'a str,
+    pub(super) salt: &'a [u8],
+}
+
+impl EnrollmentKeyDerivationIterations {
+    pub(super) const CURRENT: Self = Self(210_000);
+
+    /// Keep the wire count private and initialize the cipher before the
+    /// derived bytes leave this scope.
+    pub(super) fn cipher(self, input: EnrollmentKeyDerivation<'_>) -> EnrollmentResult<Aes256Gcm> {
+        let Self(iterations) = self;
+        let mut key = zeroize::Zeroizing::new([0u8; 32]);
+        pbkdf2_hmac::<Sha256>(
+            input.password.as_bytes(),
+            input.salt,
+            iterations,
+            key.as_mut_slice(),
+        );
+        Aes256Gcm::new_from_slice(key.as_slice())
+            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)
+    }
+}
+
 impl From<u32> for EnrollmentKeyDerivationIterations {
     fn from(value: u32) -> Self {
         Self(value)

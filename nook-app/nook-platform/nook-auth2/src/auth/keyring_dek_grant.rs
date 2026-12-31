@@ -5,8 +5,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::keyring::{KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, MemberDekEnvelope};
+use super::keyring::{
+    KeyringMember, KeyringVaultAppEnvelopes, KeyringVaultDek, KeyringVaultDekEpoch,
+    MemberDekEnvelope,
+};
 use super::multi_device::{AppKey, VaultKeys};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyringVaultGrantReconciliation {
@@ -46,21 +50,19 @@ impl<'a> KeyringVaultGrantComparison<'a> {
         if &grant.key_epoch != key_epoch {
             return GrantCoverage::Incomplete;
         }
-        let recipients: std::collections::HashSet<_> =
-            members.iter().map(|member| &member.app_id).collect();
+        let recipients: HashSet<_> = members.iter().map(|member| &member.app_id).collect();
         if recipients.len() != members.len() {
             return GrantCoverage::Incomplete;
         }
         for envelopes in [&grant.secrets_envelopes, &grant.members_envelopes] {
-            let supplied: std::collections::HashSet<_> =
-                envelopes.iter().map(|entry| &entry.app_id).collect();
+            let supplied: HashSet<_> = envelopes.iter().map(|entry| &entry.app_id).collect();
             if envelopes.len() != members.len() || supplied != recipients {
                 return GrantCoverage::Incomplete;
             }
         }
         match grant.app_envelopes(app_key.app_id()) {
-            super::keyring::KeyringVaultAppEnvelopes::NotGranted => GrantCoverage::Incomplete,
-            super::keyring::KeyringVaultAppEnvelopes::Granted { secrets, members } => {
+            KeyringVaultAppEnvelopes::NotGranted => GrantCoverage::Incomplete,
+            KeyringVaultAppEnvelopes::Granted { secrets, members } => {
                 GrantCoverage::Covered(CoveredGrant {
                     app_key,
                     expected: keys,

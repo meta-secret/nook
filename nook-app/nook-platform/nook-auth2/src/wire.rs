@@ -20,8 +20,8 @@ pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
     KeyringVaultEventId, Sha256Hex,
 };
+pub(crate) use sealed_payload::EnrollmentEncryption;
 pub use sealed_payload::EpochRecoverySeal;
-pub(crate) use sealed_payload::{DevicePassphraseEncryption, EnrollmentEncryption};
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;

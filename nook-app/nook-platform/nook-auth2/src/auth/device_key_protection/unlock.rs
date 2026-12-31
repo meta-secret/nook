@@ -62,7 +62,7 @@ impl PasskeyRecoveryInput<'_> {
     pub fn protect_invited_device(
         &self,
     ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        PasskeyRegistration::new(PasskeyRegistrationInput {
+        PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: self.credential_id,
             user_handle: self.user_handle,
             prf_input: &WebAuthnPrfInput::deterministic(),
@@ -163,7 +163,7 @@ impl PasskeyRecoveryRequest {
         &self,
         input: &PasskeyRecoveryInput<'_>,
     ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        PasskeyRegistration::new(PasskeyRegistrationInput {
+        PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: input.credential_id,
             user_handle: input.user_handle,
             prf_input: &self.prf_input,
@@ -184,7 +184,7 @@ mod tests {
         let user_handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let output = WebAuthnPrfOutput::try_from(vec![10; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
@@ -285,7 +285,7 @@ mod tests {
         mode: PasskeyDeviceProtectionMode,
         prf_output: &WebAuthnPrfOutput,
     ) -> anyhow::Result<PasskeyDeviceIdentityMaterial> {
-        Ok(PasskeyRegistration::new(PasskeyRegistrationInput {
+        Ok(PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
             user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
             prf_input: &WebAuthnPrfInput::deterministic(),

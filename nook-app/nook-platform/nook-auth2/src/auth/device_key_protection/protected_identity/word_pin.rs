@@ -7,15 +7,14 @@
 //! Local app-key protection. Only the random word sampler and input parser
 //! are shared with recovery. This operation never creates a recovery member.
 use super::{
-    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
+    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
     DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, ProtectionField,
     Serialize, URL_SAFE_NO_PAD, WrappedDeviceIdentity, WrappedDeviceIdentityV3, Zeroizing,
 };
-use crate::ids::DevicePassphraseBinding;
+use crate::ids::DevicePassphraseEncryption;
 use crate::{AppId, AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
 use scrypt::{Params, scrypt};
 use secrecy::SecretString;
-use std::str;
 
 const SALT_LEN: usize = 32;
 
@@ -154,7 +153,7 @@ impl ConfirmedDevicePassphrase {
             salt: &salt,
         }
         .derive()?;
-        let ciphertext = crate::wire::DevicePassphraseEncryption {
+        let ciphertext = DevicePassphraseEncryption {
             cipher: &cipher,
             nonce: &Array(nonce),
         }
@@ -162,7 +161,7 @@ impl ConfirmedDevicePassphrase {
         Ok(WrappedDeviceIdentity::WordPin(WordPinEnvelope {
             salt: URL_SAFE_NO_PAD.encode(salt),
             nonce: URL_SAFE_NO_PAD.encode(nonce),
-            ciphertext: URL_SAFE_NO_PAD.encode(ciphertext),
+            ciphertext: URL_SAFE_NO_PAD.encode(ciphertext.as_slice()),
         }))
     }
 }
@@ -214,25 +213,13 @@ impl WrappedDeviceIdentityV3 {
             salt: &sealed.salt,
         }
         .derive()?;
-        let plaintext = Zeroizing::new(
-            cipher
-                .decrypt(
-                    &Array(sealed.nonce),
-                    DevicePassphraseBinding::from(input.stored_device_id)
-                        .payload(&sealed.ciphertext),
-                )
-                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
-        );
-        let text = str::from_utf8(&plaintext)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let secret = DeviceIdentitySecret::parse(text)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let app = AppKey::from_secret_str(&secret)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if app.app_id() != input.stored_device_id {
-            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
-        }
-        Ok(secret)
+        input
+            .stored_device_id
+            .bind_passphrase(DevicePassphraseEncryption {
+                cipher: &cipher,
+                nonce: &Array(sealed.nonce),
+            })
+            .open(&sealed.ciphertext)
     }
 }
 

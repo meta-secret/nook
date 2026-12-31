@@ -379,7 +379,7 @@ impl NookVaultManager {
             })?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,

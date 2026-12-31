@@ -11,10 +11,7 @@ use crate::auth::enrollment::{
     EnrollmentKdf, EnrollmentProviderPayload,
 };
 use crate::errors::{EnrollmentError, EnrollmentResult};
-use aes_gcm::{
-    Aes256Gcm,
-    aead::{Aead, KeyInit, array::Array},
-};
+use aes_gcm::aead::{Aead, array::Array};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 /// Structurally checked encrypted input, consumed by decryption.
@@ -116,14 +113,10 @@ impl CheckedEnrollmentEnvelope {
             .map_err(|_| EnrollmentError::InvalidCode)?;
         let ciphertext = Engine::decode(&URL_SAFE_NO_PAD, envelope.ct.as_str())
             .map_err(|_| EnrollmentError::InvalidCode)?;
-        let key = EnrollmentKeyDerivation {
+        let cipher = envelope.iterations.cipher(EnrollmentKeyDerivation {
             password,
             salt: &salt,
-            iterations: envelope.iterations,
-        }
-        .derive();
-        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
-            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
+        })?;
         // The payload holds vault DEKs and the invite seed: wipe it once parsed.
         let plaintext = zeroize::Zeroizing::new(
             cipher

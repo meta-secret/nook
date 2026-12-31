@@ -80,7 +80,7 @@ impl NookVaultManager {
                 stored_device_id: key.app_id(),
                 prf_output: &prf,
             })?;
-            PasskeyRegistration::new(PasskeyRegistrationInput {
+            PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &record.credential_id()?,
                 user_handle: &record.user_handle()?,
                 prf_input: &record.prf_input()?,

@@ -17,6 +17,7 @@ use crate::errors::{EnrollmentError, EnrollmentResult};
 
 mod code;
 mod providers;
+pub(crate) use code::EnrollmentTransfer;
 pub use code::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, EnrollmentIssuance, EnrollmentLinkInput,
 };
@@ -583,13 +584,6 @@ pub(crate) struct EnrollmentProviderPayload {
     #[serde(rename = "identity")]
     pub(crate) keyring: EnrollmentKeyringTarget,
     pub(crate) invite: EnrollmentInvite,
-}
-
-/// Borrow the checked credentials and keys through the sealing operation.
-pub(crate) struct EnrollmentTransfer<'a> {
-    pub(crate) providers: &'a EnrollmentProviders,
-    pub(crate) keyring: EnrollmentKeyringTarget,
-    pub(crate) invite: &'a EnrollmentInvite,
 }
 
 impl EnrollmentProvider {
