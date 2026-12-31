@@ -315,6 +315,15 @@ impl VerifiedAuthenticatorReplacement<'_> {
 /// An ordinary encrypted candidate holds the live projection exclusively until
 /// commit or drop. Dropping it leaves the projection unchanged.
 ///
+/// The type cannot be substituted after encrypting the admitted value.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{PreparedEncryptedSecretReplacement, SecretType};
+/// fn retag(prepared: PreparedEncryptedSecretReplacement<'_>) {
+///     let _ = PreparedEncryptedSecretReplacement { kind: SecretType::Login, ..prepared };
+/// }
+/// ```
+///
 /// ```compile_fail,E0599
 /// use nook_core::PreparedEncryptedSecretReplacement;
 /// let duplicate = |prepared: PreparedEncryptedSecretReplacement<'_>| prepared.clone();

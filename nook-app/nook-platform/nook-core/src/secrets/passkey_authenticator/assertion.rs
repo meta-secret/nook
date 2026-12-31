@@ -4,12 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Assertion selection binds the credential, counter, and request before signing.
-use super::encoding::AssertionReport;
 use super::{
     AssertionAuthenticatorData, HashSet, PasskeyAssertionRequest, PasskeyAssertionResult,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyInput,
     PasskeySecret, PasskeySignatureCount, Signature, Signer, SigningKey, URL_SAFE_NO_PAD,
 };
+use super::{AssertionReport, Digest, Sha256, Zeroizing};
 use base64::Engine;
 /// A locally selected credential and its next counter, not a global counter reservation.
 ///
@@ -33,6 +33,15 @@ use base64::Engine;
 ///     credentials[0].credential_id.clear();
 ///     checked.sign()
 /// };
+/// ```
+///
+/// The caller cannot overwrite a checked counter while retaining the selected key.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{CheckedPasskeyAssertion, PasskeySignatureCount};
+/// fn change_count(checked: CheckedPasskeyAssertion<'_>) {
+///     let _ = CheckedPasskeyAssertion { next_count: PasskeySignatureCount::ZERO, ..checked };
+/// }
 /// ```
 pub struct CheckedPasskeyAssertion<'a> {
     request: &'a PasskeyAssertionRequest,
@@ -91,7 +100,7 @@ impl CheckedPasskeyAssertion<'_> {
             request,
             credential,
             next_count,
-            client_data,
+            client_data: AssertionReport(client_data),
         } = self;
         let authenticator_data = AssertionAuthenticatorData {
             rp_id: &credential.rp_id,
@@ -99,7 +108,9 @@ impl CheckedPasskeyAssertion<'_> {
             verification: request.user_verification,
         }
         .encode();
-        let signed_bytes = client_data.signing_input(&authenticator_data);
+        let mut signed_bytes = Zeroizing::new(Vec::with_capacity(authenticator_data.len() + 32));
+        signed_bytes.extend_from_slice(&authenticator_data);
+        signed_bytes.extend_from_slice(&Sha256::digest(client_data.as_slice()));
         let PasskeyCredentialKey::Es256 {
             private_key_pkcs8, ..
         } = &credential.key;
@@ -109,7 +120,7 @@ impl CheckedPasskeyAssertion<'_> {
         updated_credential.signature_count = next_count;
         Ok(PasskeyAssertionResult {
             credential_id: credential.credential_id.clone(),
-            client_data_json: client_data.encode(),
+            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data.as_slice()),
             authenticator_data: Engine::encode(&URL_SAFE_NO_PAD, authenticator_data),
             signature: Engine::encode(&URL_SAFE_NO_PAD, signature.to_der().as_bytes()),
             user_handle: credential.user_handle.clone(),
@@ -138,8 +149,8 @@ impl crate::PasskeySecretV1 {
 mod tests {
     use super::super::encoding::CoseKeyBytes;
     use super::super::{
-        CheckedPasskeyRegistration, Deserialize, Digest, PasskeyCredentialDescriptor,
-        PasskeyRegistrationRequest, PasskeyRequestField, PasskeyUserVerification, Sha256,
+        CheckedPasskeyRegistration, Deserialize, PasskeyCredentialDescriptor,
+        PasskeyRegistrationRequest, PasskeyRequestField, PasskeyUserVerification,
     };
     use super::*;
     use p256::ecdsa::{VerifyingKey, signature::Verifier};

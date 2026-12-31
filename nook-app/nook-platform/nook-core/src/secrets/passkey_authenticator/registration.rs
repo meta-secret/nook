@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Registration admission precedes credential randomness and generation.
-use super::encoding::CreationReport;
+use super::CreationReport;
 use super::{
     AttestationObject, CoseEncodedPoint, EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey,
@@ -36,6 +36,15 @@ use base64::Engine;
 ///     checked.generate()
 /// };
 /// ```
+///
+/// Another request cannot be paired with an admitted creation report.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{CheckedPasskeyRegistration, PasskeyRegistrationRequest};
+/// fn swap<'a>(checked: CheckedPasskeyRegistration<'a>, request: &'a PasskeyRegistrationRequest) {
+///     let _ = CheckedPasskeyRegistration { request, ..checked };
+/// }
+/// ```
 pub struct CheckedPasskeyRegistration<'a> {
     request: &'a PasskeyRegistrationRequest,
     _existing_credentials: &'a [PasskeySecret],
@@ -59,7 +68,7 @@ impl CheckedPasskeyRegistration<'_> {
     pub fn generate(self) -> PasskeyAuthenticatorResult<PasskeyRegistrationResult> {
         let Self {
             request,
-            client_data,
+            client_data: CreationReport(client_data),
             ..
         } = self;
         let mut credential_id = Zeroizing::new([0_u8; 32]);
@@ -107,7 +116,7 @@ impl CheckedPasskeyRegistration<'_> {
         .encode()?;
         Ok(PasskeyRegistrationResult {
             credential,
-            client_data_json: client_data.encode(),
+            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data.as_slice()),
             attestation_object: Engine::encode(
                 &URL_SAFE_NO_PAD,
                 AttestationObject(authenticator_data).encode()?,

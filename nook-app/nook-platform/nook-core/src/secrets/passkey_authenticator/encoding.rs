@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Encoded ceremony data and ES256 credential material.
-use super::PasskeyRequestField;
+use super::{AssertionReport, CreationReport, PasskeyRequestField};
 use super::{
     DecodePrivateKey, Digest, ES256_ALGORITHM, MAX_CHALLENGE_BYTES, MIN_CHALLENGE_BYTES,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyPrivateKeyPkcs8,
@@ -68,18 +68,6 @@ struct ClientData<'a> {
     cross_origin: bool,
 }
 
-impl ClientData<'_> {
-    fn serialize_report(self) -> PasskeyAuthenticatorResult<Zeroizing<Vec<u8>>> {
-        PasskeyInput::Challenge(self.challenge).validate()?;
-        serde_json::to_vec(&self)
-            .map(Zeroizing::new)
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)
-    }
-}
-
-/// Only checked origin, algorithm, handle and challenge can contribute to a registration.
-pub(super) struct CreationReport(Zeroizing<Vec<u8>>);
-
 impl TryFrom<&super::PasskeyRegistrationRequest> for CreationReport {
     type Error = PasskeyAuthenticatorError;
 
@@ -97,19 +85,19 @@ impl TryFrom<&super::PasskeyRegistrationRequest> for CreationReport {
             return Err(PasskeyAuthenticatorError::UnsupportedAlgorithm);
         };
         PasskeyInput::UserHandle(&request.user.id).validate()?;
-        ClientData {
+        PasskeyInput::Challenge(&request.challenge).validate()?;
+        let client_data = ClientData {
             ceremony_type: CeremonyType::Create,
             challenge: &request.challenge,
             origin: &request.origin,
             cross_origin: false,
-        }
-        .serialize_report()
-        .map(Self)
+        };
+        serde_json::to_vec(&client_data)
+            .map(Zeroizing::new)
+            .map(Self)
+            .map_err(|_| PasskeyAuthenticatorError::Serialization)
     }
 }
-
-/// Assertions can only sign a validated webauthn.get report.
-pub(super) struct AssertionReport(Zeroizing<Vec<u8>>);
 
 impl TryFrom<&super::PasskeyAssertionRequest> for AssertionReport {
     type Error = PasskeyAuthenticatorError;
@@ -120,36 +108,17 @@ impl TryFrom<&super::PasskeyAssertionRequest> for AssertionReport {
             origin: &request.origin,
         }
         .validate()?;
-        ClientData {
+        PasskeyInput::Challenge(&request.challenge).validate()?;
+        let client_data = ClientData {
             ceremony_type: CeremonyType::Get,
             challenge: &request.challenge,
             origin: &request.origin,
             cross_origin: false,
-        }
-        .serialize_report()
-        .map(Self)
-    }
-}
-
-impl AssertionReport {
-    pub(super) fn signing_input(&self, authenticator_data: &[u8]) -> Zeroizing<Vec<u8>> {
-        let Self(report) = self;
-        let mut signed = Zeroizing::new(Vec::with_capacity(authenticator_data.len() + 32));
-        signed.extend_from_slice(authenticator_data);
-        signed.extend_from_slice(&Sha256::digest(report.as_slice()));
-        signed
-    }
-
-    pub(super) fn encode(self) -> String {
-        let Self(report) = self;
-        Engine::encode(&URL_SAFE_NO_PAD, report.as_slice())
-    }
-}
-
-impl CreationReport {
-    pub(super) fn encode(self) -> String {
-        let Self(report) = self;
-        Engine::encode(&URL_SAFE_NO_PAD, report.as_slice())
+        };
+        serde_json::to_vec(&client_data)
+            .map(Zeroizing::new)
+            .map(Self)
+            .map_err(|_| PasskeyAuthenticatorError::Serialization)
     }
 }
 
