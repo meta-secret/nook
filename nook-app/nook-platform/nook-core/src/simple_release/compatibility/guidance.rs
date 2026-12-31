@@ -1,15 +1,15 @@
 //! Per-copy navigation choices. A migration link only requests a fresh check
 //! by the destination build. It is never authority to admit or write a vault.
+use super::review::{CopyReview, ReaderCatalog, ReaderVerdict};
 use super::{
     SimpleCompatibilityReport, SimpleCompatibilityStatus, SimpleKeyringHeader,
-    SimpleKeyringStorage, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalInventory,
-    SimpleLocalState, SimpleReleaseCapabilities, SimpleVaultStorage,
+    SimpleKeyringStorage, SimpleLocalContents, SimpleLocalInventory, SimpleLocalState,
+    SimpleVaultStorage,
 };
 use crate::VaultGenerationFormat;
 use crate::simple_release::{BuildDocument, SimpleReleaseBuild, SimpleReleaseRow};
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use tsify::Tsify;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
@@ -89,20 +89,18 @@ pub struct SimpleStartupCompatibility {
     pub(super) mount: String,
 }
 
-impl SimpleStartupCompatibility {
-    #[must_use]
-    pub fn report(self) -> SimpleCompatibilityReport {
-        let build = BuildDocument {
-            build_json: &self.build_json,
-            mount: &self.mount,
-        }
-        .identify();
-        SimpleCompatibilityReport::check(SimpleCompatibilityCheck {
-            catalog_text: &self.catalog_text,
-            inventory: self.inventory,
+impl From<SimpleStartupCompatibility> for SimpleCompatibilityReport {
+    fn from(request: SimpleStartupCompatibility) -> Self {
+        let build = SimpleReleaseBuild::from(BuildDocument {
+            build_json: &request.build_json,
+            mount: &request.mount,
+        });
+        Self::check(SimpleCompatibilityCheck {
+            catalog_text: &request.catalog_text,
+            inventory: request.inventory,
             context: SimpleCompatibilityContext::FailedStartup(SimpleFailedStartup {
                 build,
-                mount: self.mount,
+                mount: request.mount,
             }),
         })
     }
@@ -133,14 +131,18 @@ pub(super) enum ArchiveDestination {
     Candidate,
 }
 
-impl SimpleCompatibilityContext {
-    pub(super) fn build(&self) -> &SimpleReleaseBuild {
-        match self {
-            Self::FailedStartup(startup) => &startup.build,
-            Self::Archives | Self::Simple(_) => &SimpleReleaseBuild::Unknown,
+impl<'a> From<&'a SimpleCompatibilityContext> for &'a SimpleReleaseBuild {
+    fn from(context: &'a SimpleCompatibilityContext) -> Self {
+        match context {
+            SimpleCompatibilityContext::FailedStartup(startup) => &startup.build,
+            SimpleCompatibilityContext::Archives | SimpleCompatibilityContext::Simple(_) => {
+                &SimpleReleaseBuild::Unknown
+            }
         }
     }
+}
 
+impl SimpleCompatibilityContext {
     pub(super) fn destination(&self, row: &SimpleReleaseRow) -> ArchiveDestination {
         match self {
             // The active tag may also be served at the root. A pinned mount
@@ -159,63 +161,96 @@ impl SimpleCompatibilityContext {
     }
 }
 
-pub(super) struct CopyCandidates<'a> {
-    pub rows: Vec<SimpleCompatibilityRow>,
-    pub context: &'a SimpleCompatibilityContext,
-    pub generation: &'a SimpleLocalGeneration,
-    pub observed: &'a BTreeMap<VaultGenerationFormat, SimpleLocalGeneration>,
-    pub latest: SimpleLatestReader,
-}
-
-impl CopyCandidates<'_> {
-    fn migration(&self) -> SimpleMigrationChoice {
-        if let Some(release) = self
-            .rows
-            .iter()
-            .find(|row| row.status == SimpleCompatibilityStatus::Migration)
-        {
-            return SimpleMigrationChoice::Archive {
-                release: release.clone(),
-            };
-        }
-        let format = match self.context {
-            SimpleCompatibilityContext::Simple(format) => *format,
-            SimpleCompatibilityContext::Archives | SimpleCompatibilityContext::FailedStartup(_) => {
-                return SimpleMigrationChoice::Unavailable;
-            }
+impl ReaderVerdict {
+    // Only the wire projection splits migration status from its destination.
+    fn project(&self, row: &SimpleReleaseRow) -> SimpleCompatibilityRow {
+        let status = match self {
+            Self::Direct => SimpleCompatibilityStatus::Direct,
+            Self::Migration(_) => SimpleCompatibilityStatus::Migration,
+            Self::Incompatible => SimpleCompatibilityStatus::Incompatible,
+            Self::Unknown => SimpleCompatibilityStatus::Unknown,
         };
-        let reader = SimpleReleaseCapabilities::compiled(format);
-        match self.generation.classify(Some(&reader), self.observed) {
-            SimpleCompatibilityStatus::Migration => SimpleMigrationChoice::Current {
-                version: format.schema_version(),
+        let migration_target = match self {
+            Self::Migration(target) => SimpleMigrationTarget::Available {
+                version: target.schema_version().to_string(),
             },
-            SimpleCompatibilityStatus::Direct
-            | SimpleCompatibilityStatus::Incompatible
-            | SimpleCompatibilityStatus::Unknown => SimpleMigrationChoice::Unavailable,
+            Self::Direct | Self::Incompatible | Self::Unknown => SimpleMigrationTarget::Unavailable,
+        };
+        SimpleCompatibilityRow {
+            tag: row.tag.clone(),
+            path: row.path.clone(),
+            commit: row.commit.clone(),
+            status,
+            baseline_reader: row.baseline && matches!(self, Self::Direct),
+            migration_target,
         }
     }
 }
 
-impl SimpleCompatibilityReport {
-    pub(super) fn group(&self, candidates: CopyCandidates<'_>) -> SimpleCompatibilityGroup {
-        // Catalog validation supplies descending SemVer order for both independent choices.
-        let direct_reader = match candidates
-            .rows
-            .iter()
-            .find(|row| row.status == SimpleCompatibilityStatus::Direct)
-        {
-            Some(release) => SimpleDirectReader::Available {
-                release: release.clone(),
-            },
-            None if self.catalog_available => SimpleDirectReader::NoVerifiedMatch,
-            None => SimpleDirectReader::CatalogUnavailable,
+impl CopyReview<'_> {
+    fn local_migration(&self, context: &SimpleCompatibilityContext) -> SimpleMigrationChoice {
+        let SimpleCompatibilityContext::Simple(format) = context else {
+            return SimpleMigrationChoice::Unavailable;
         };
-        let generation = candidates.generation;
+        match self.compiled(*format) {
+            ReaderVerdict::Migration(target) => SimpleMigrationChoice::Current {
+                version: target.schema_version(),
+            },
+            ReaderVerdict::Direct | ReaderVerdict::Incompatible | ReaderVerdict::Unknown => {
+                SimpleMigrationChoice::Unavailable
+            }
+        }
+    }
+
+    pub(super) fn group(self, sources: &GuidanceSources<'_>) -> SimpleCompatibilityGroup {
+        // Archive ranking is descending. Choose the first eligible reader for
+        // each action independently, without joining on a second row index.
+        let mut releases = Vec::new();
+        let mut latest = SimpleLatestReader::Unavailable;
+        let mut migration = SimpleMigrationChoice::Unavailable;
+        let mut direct_reader = match sources.readers {
+            ReaderCatalog::Unavailable => SimpleDirectReader::CatalogUnavailable,
+            ReaderCatalog::Reviewed(_) => SimpleDirectReader::NoVerifiedMatch,
+        };
+        for reader in sources.readers.archives() {
+            let verdict = reader.assess(&self);
+            let release = verdict.project(&reader.row);
+            match verdict {
+                ReaderVerdict::Direct
+                    if matches!(direct_reader, SimpleDirectReader::NoVerifiedMatch) =>
+                {
+                    direct_reader = SimpleDirectReader::Available {
+                        release: release.clone(),
+                    }
+                }
+                ReaderVerdict::Migration(_)
+                    if matches!(migration, SimpleMigrationChoice::Unavailable) =>
+                {
+                    migration = SimpleMigrationChoice::Archive {
+                        release: release.clone(),
+                    }
+                }
+                ReaderVerdict::Direct
+                | ReaderVerdict::Migration(_)
+                | ReaderVerdict::Incompatible
+                | ReaderVerdict::Unknown => {}
+            }
+            if let SimpleReleaseRow { latest: true, .. } = reader.row {
+                latest = SimpleLatestReader::Available {
+                    release: release.clone(),
+                };
+            }
+            releases.push(release);
+        }
+        if let SimpleMigrationChoice::Unavailable = migration {
+            migration = self.local_migration(sources.context);
+        }
+        let generation = self.generation;
         SimpleCompatibilityGroup {
             guidance: SimpleReleaseGuidance {
                 direct_reader,
-                migration: candidates.migration(),
-                latest: candidates.latest,
+                migration,
+                latest,
             },
             vault_storage: generation.contents.vault_storage(generation.format),
             keyring_storage: generation.keyring.storage(generation.keyring_evidence),
@@ -223,16 +258,23 @@ impl SimpleCompatibilityReport {
             state: generation.state,
             contents: generation.contents,
             keyring: generation.keyring,
-            releases: candidates.rows,
+            releases,
         }
     }
+}
+
+pub(super) struct GuidanceSources<'a> {
+    pub(super) readers: &'a ReaderCatalog,
+    pub(super) context: &'a SimpleCompatibilityContext,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::VaultGenerationFormatV1::{Baseline, Isolated};
-    use crate::simple_release::compatibility::{SimpleKeyringEvidence, SimpleLocalMigration};
+    use crate::simple_release::compatibility::{
+        SimpleKeyringEvidence, SimpleLocalGeneration, SimpleLocalMigration,
+    };
 
     impl SimpleLocalGeneration {
         fn original(migration: SimpleLocalMigration) -> Self {

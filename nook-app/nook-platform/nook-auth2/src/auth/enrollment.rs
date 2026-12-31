@@ -463,8 +463,7 @@ impl InviteSigningSeed {
     /// The invite uses an Ed25519 seed and retains its original validation error.
     pub fn signing_key(&self) -> ValidationResult<SigningKey> {
         let Self(seed) = self;
-        seed.signing_key()
-            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+        SigningKey::try_from(seed).map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
 }
 

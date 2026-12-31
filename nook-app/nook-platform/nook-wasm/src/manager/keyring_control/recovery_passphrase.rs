@@ -192,13 +192,14 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::RecoveryNotPending).into(),
             );
         };
-        if let Err(refusal) = pending.confirm(&typed) {
-            return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
-        }
+        let confirmed = match pending.confirm(&typed) {
+            Ok(confirmed) => confirmed,
+            Err(refusal) => return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?),
+        };
         drop(typed);
         let state = self.current_keyring_state().await?;
         let app_key = self.unlocked_app_key()?;
-        let operations = pending.recording(&RecoveryPassphraseRecording {
+        let operations = confirmed.recording(&RecoveryPassphraseRecording {
             state: &state,
             adder: &app_key,
         })?;

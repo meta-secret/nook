@@ -15,10 +15,10 @@ use nook_event_log::{
 use crate::errors::VaultResult;
 
 /// One vault's DEK at its current key epoch.
-pub(crate) struct OpenedKeyringVault {
-    pub(crate) store_id: StoreId,
-    pub(crate) key_epoch: EventId,
-    pub(crate) keys: VaultKeys,
+struct OpenedKeyringVault {
+    store_id: StoreId,
+    key_epoch: EventId,
+    keys: VaultKeys,
 }
 
 /// Every vault of the keyring, opened.
@@ -48,10 +48,11 @@ impl OpenedKeyringVaults {
             .collect::<VaultResult<Vec<_>>>()
             .map(Self)
     }
+}
 
-    /// The opened vaults, as the operation builders take them.
-    pub(crate) fn deks(&self) -> Vec<OpenedVaultDek<'_>> {
-        self.vaults()
+impl<'a> From<&'a OpenedKeyringVaults> for Vec<OpenedVaultDek<'a>> {
+    fn from(OpenedKeyringVaults(vaults): &'a OpenedKeyringVaults) -> Self {
+        vaults
             .iter()
             .map(|vault| OpenedVaultDek {
                 store_id: &vault.store_id,
@@ -59,10 +60,5 @@ impl OpenedKeyringVaults {
                 keys: &vault.keys,
             })
             .collect()
-    }
-
-    pub(crate) fn vaults(&self) -> &[OpenedKeyringVault] {
-        let Self(vaults) = self;
-        vaults
     }
 }

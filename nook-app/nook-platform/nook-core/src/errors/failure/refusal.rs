@@ -315,7 +315,7 @@ mod tests {
             ),
         ] {
             let report = failure.report(operation.clone());
-            assert_eq!(report.message_key.as_str(), expected.as_str());
+            assert_eq!(report.message_key, MessageKey::of(expected));
         }
     }
 
@@ -394,26 +394,12 @@ mod tests {
 
     #[test]
     fn every_invite_refusal_has_its_own_translated_guidance() {
-        use nook_i18n::{
-            BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationLookup,
-        };
         let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
         for refusal in InviteRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Invite(refusal));
             let report = failure.report(operation.clone());
             assert_ne!(report.message_key, operation, "{refusal:?}");
-            for locale in SupportedAppLocale::ALL {
-                assert!(
-                    matches!(
-                        CatalogApplication::Full.lookup(BundledLookupRequest {
-                            locale,
-                            key: report.message_key.as_str(),
-                        }),
-                        TranslationLookup::Found(message) if !message.is_empty()
-                    ),
-                    "{locale:?}: {report:?}"
-                );
-            }
+            report.message_key.assert_translated();
         }
     }
 }

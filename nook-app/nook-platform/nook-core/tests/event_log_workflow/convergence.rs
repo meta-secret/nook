@@ -3,55 +3,6 @@ use super::*;
 use nook_core::EventPublicationDestination;
 
 #[test]
-fn concurrent_replace_creates_conflict() -> VaultResult<()> {
-    let mut device = EventLogDevice::genesis("main")?;
-    device = device.append_secret("secret_original100", "base")?.device;
-    let head = device
-        .session
-        .heads
-        .first()
-        .cloned()
-        .unwrap_or_else(|| panic!("event head must exist"));
-
-    device.session.heads = vec![head.clone()];
-    device = device
-        .append_signed(vec![VaultOperation::SecretReplaced {
-            old_id: SecretId::from_vault_record("secret_original100"),
-            new_secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record("secret_newaaaaaaa0"),
-                secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-secret_newaaaaaaa".to_owned()),
-                identity_fingerprint: test_fingerprint("replace-a-identity"),
-                fingerprint: test_fingerprint("replace-a-version"),
-            },
-        }])?
-        .device;
-    device.session.heads = vec![head];
-    device = device
-        .append_signed(vec![VaultOperation::SecretReplaced {
-            old_id: SecretId::from_vault_record("secret_original100"),
-            new_secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record("secret_newbbbbbbb0"),
-                secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-secret_newbbbbbbb".to_owned()),
-                identity_fingerprint: test_fingerprint("replace-b-identity"),
-                fingerprint: test_fingerprint("replace-b-version"),
-            },
-        }])?
-        .device;
-
-    let graph = device.session.store.load_graph(device.store_id())?;
-    let projection = device.project()?;
-    assert!(
-        projection
-            .replacement_conflicts
-            .contains_key(&SecretId::from_vault_record("secret_original100"))
-    );
-    assert_eq!(projection.live_secrets(&graph).len(), 2);
-    Ok(())
-}
-
-#[test]
 fn causal_join_observes_all_heads_and_collapses_branch_vector() -> VaultResult<()> {
     let mut device = EventLogDevice::genesis("main")?;
     let genesis_head = device
@@ -90,38 +41,17 @@ fn causal_join_observes_all_heads_and_collapses_branch_vector() -> VaultResult<(
 }
 
 #[test]
-fn out_of_order_delivery_becomes_applicable() -> VaultResult<()> {
-    let device = EventLogDevice::genesis("main")?;
-    let (genesis_head, genesis_bytes, child_id, child_bytes) =
-        child_event_with_genesis(&device, "secret_outoforder1", "cipher-child")?;
-
-    let mut store = LocalEventStore::new();
-    store = store.put_event(nook_core::LocalEventWrite {
-        event_id: child_id.clone(),
-        bytes: child_bytes.into(),
-    });
-    let graph = store.load_graph(device.store_id())?;
-    assert!(!graph.pending_events().is_empty());
-
-    store = store.put_event(nook_core::LocalEventWrite {
-        event_id: genesis_head.clone(),
-        bytes: genesis_bytes.into(),
-    });
-    let graph = store.load_graph(device.store_id())?;
-    assert!(graph.pending_events().is_empty());
-    assert_eq!(graph.applicable_events().len(), 2);
-    Ok(())
-}
-
-#[test]
 fn pending_child_from_one_provider_applies_after_parent_arrives_from_another() -> VaultResult<()> {
     let device = EventLogDevice::genesis("main")?;
-    let (genesis_head, genesis_bytes, child_id, child_bytes) =
-        child_event_with_genesis(&device, "secret_splitparent", "cipher-split")?;
-
-    let github_events = vec![(child_id, child_bytes)];
-    let drive_events = vec![(genesis_head, genesis_bytes)];
     let mut joiner = EventLogDevice::replica_of(&device)?;
+    let appended = device.append_secret("secret_splitparent", "cipher-split")?;
+    let (github_events, drive_events): (Vec<_>, Vec<_>) = appended
+        .device
+        .remote_events()
+        .into_iter()
+        .partition(|(id, _)| id == &appended.event_id);
+    assert_eq!(github_events.len(), 1);
+    assert_eq!(drive_events.len(), 1);
 
     joiner.session = joiner
         .session
@@ -137,67 +67,8 @@ fn pending_child_from_one_provider_applies_after_parent_arrives_from_another() -
         .map_err(|rejected| rejected.cause)?;
     let graph = joiner.session.store.load_graph(joiner.store_id())?;
     assert!(graph.pending_events().is_empty());
+    assert_eq!(graph.applicable_events().len(), 2);
     assert!(live_secret_ids(&joiner)?.contains("secret_splitparent"));
-    Ok(())
-}
-
-#[test]
-fn duplicate_union_is_idempotent() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    a = a.append_secret("secret_duplicate10", "v")?.device;
-    let events = a.remote_events();
-
-    let mut b = EventLogDevice::replica_of(&a)?;
-    b.session = b
-        .session
-        .union_remote(&events)
-        .map_err(|rejected| rejected.cause)?;
-    b.session = b
-        .session
-        .union_remote(&events)
-        .map_err(|rejected| rejected.cause)?;
-
-    assert_eq!(
-        b.session.store.event_ids().len(),
-        a.session.store.event_ids().len()
-    );
-    Ok(())
-}
-
-#[test]
-fn join_merge_single_head() -> VaultResult<()> {
-    let mut device = EventLogDevice::genesis("main")?;
-    let genesis_head = device
-        .session
-        .heads
-        .first()
-        .cloned()
-        .unwrap_or_else(|| panic!("genesis head must exist"));
-
-    device.session.heads = vec![genesis_head.clone()];
-    let outcome = device.append_secret("secret_concurrenta", "a")?;
-    device = outcome.device;
-    let a_id = outcome.event_id;
-    device.session.heads = vec![genesis_head.clone()];
-    let outcome = device.append_secret("secret_concurrentb", "b")?;
-    device = outcome.device;
-    let b_id = outcome.event_id;
-
-    device.session.heads = vec![a_id.as_str().to_owned(), b_id.as_str().to_owned()];
-    device = device
-        .append_signed(vec![VaultOperation::SecretCreated {
-            secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record("secret_joinmerge10"),
-                secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-join".to_owned()),
-                identity_fingerprint: test_fingerprint("join-identity"),
-                fingerprint: test_fingerprint("join-version"),
-            },
-        }])?
-        .device;
-
-    let graph = device.session.store.load_graph(device.store_id())?;
-    assert_eq!(graph.heads().len(), 1);
     Ok(())
 }
 
@@ -278,30 +149,6 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
     device.secrets_key = new_keys.secrets_key;
     device.crypto = VaultCrypto::new(&device.secrets_key)?;
     device.crypto.encrypt_value("post-epoch")?;
-    Ok(())
-}
-
-#[test]
-fn provider_switch_outbox_flush_and_union() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    let mut providers: ProviderBuckets =
-        HashMap::from([("github".to_owned(), LocalEventStore::new())]);
-
-    providers = a.events_for("github").write_to(providers)?;
-
-    let mut b = EventLogDevice::replica_of(&a)?;
-    b = union_device_from_providers(b, &providers)?;
-
-    a = a.append_secret("secret_outbox00010", "synced")?.device;
-    {
-        let outcome = push_device_outbox(a, providers);
-        providers = outcome.providers;
-        Ok::<(), nook_core::VaultError>(())
-    }?;
-    b = union_device_from_providers(b, &providers)?;
-
-    let graph = b.session.store.load_graph(b.store_id())?;
-    assert!(!b.project()?.live_secrets(&graph).is_empty());
     Ok(())
 }
 

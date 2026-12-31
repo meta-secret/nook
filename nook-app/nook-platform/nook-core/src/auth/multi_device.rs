@@ -7,7 +7,7 @@
 )]
 
 use crate::MemberLabelState;
-use crate::{MemberLabel, VaultOperation};
+use crate::{KeyringMember, MemberLabel, VaultOperation};
 use nook_auth2::{Keyring, KeyringVaultGenesisRecordsRequest, MultiDeviceError};
 
 pub use nook_auth2::multi_device_api::*;
@@ -28,63 +28,82 @@ impl SimpleKeyringGenesisOperationsInput<'_> {
     /// carry the complete roster because encrypted metadata projections are
     /// disposable.
     pub fn operations(&self) -> nook_auth2::MultiDeviceResult<Vec<VaultOperation>> {
-        let keyring = self.keyring;
-        let keys = self.keys;
-        let current_app_id = self.current_app_id;
-        let current_signing_public_key = self.current_signing_public_key;
-        let created_at = self.created_at;
-        if keyring
+        GenesisRoster::try_from(self)?.authorize()
+    }
+}
+
+/// Only a roster that contains this installation and whose member identities
+/// were checked by the keyring can supply grants for signed genesis.
+struct GenesisRoster<'a> {
+    request: &'a SimpleKeyringGenesisOperationsInput<'a>,
+    grants: VaultMetaState,
+}
+
+impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<'a> {
+    type Error = MultiDeviceError;
+
+    fn try_from(request: &'a SimpleKeyringGenesisOperationsInput<'a>) -> Result<Self, Self::Error> {
+        if request
+            .keyring
             .members
             .iter()
-            .all(|member| &member.app_id != current_app_id)
+            .all(|member| &member.app_id != request.current_app_id)
         {
             return Err(MultiDeviceError::KeyringEnrollmentRequired);
         }
+        // Issuance checks both app and auth ids against every public key.
         let records = Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
-            keyring,
-            keys,
-            enrolled_at: created_at,
+            keyring: request.keyring,
+            keys: request.keys,
+            enrolled_at: request.created_at,
         })?;
-        keyring
+        let grants = VaultMetaState::from_stored_records(&records)?;
+        Ok(Self { request, grants })
+    }
+}
+
+impl GenesisRoster<'_> {
+    fn authorize(self) -> nook_auth2::MultiDeviceResult<Vec<VaultOperation>> {
+        self.request
+            .keyring
             .members
             .iter()
-            .map(|member| {
-                if member.public_key.try_app_id()? != member.app_id
-                    || member.public_key.auth_id()? != member.auth_id
-                {
-                    return Err(MultiDeviceError::InvalidMemberId);
-                }
-                let record = records
-                    .iter()
-                    .find(|record| record.key.as_str() == member.auth_id.as_str())
-                    .ok_or_else(|| {
-                        MultiDeviceError::InvalidDeviceIdentity(
-                            "keyring genesis is missing a member authorization envelope".to_owned(),
-                        )
-                    })?;
-                let envelopes = crate::AuthEnvelopes::parse(record.value.as_str())?;
-                Ok(VaultOperation::JoinApproved {
-                    device_id: member.app_id.clone(),
-                    encryption_public_key: member.public_key.clone(),
-                    signing_public_key: if &member.app_id == current_app_id {
-                        current_signing_public_key.clone()
-                    } else if member.signing_public_key.is_empty() {
-                        return Err(MultiDeviceError::InvalidDeviceIdentity(
-                            "keyring member is missing its event signing public key".to_owned(),
-                        ));
-                    } else {
-                        member.signing_public_key.clone()
-                    },
-                    label: MemberLabel::from_trusted(match member.label.clone() {
-                        MemberLabelState::Named(label) => label,
-                        // This default label is part of the signed genesis operation.
-                        MemberLabelState::Unnamed => "Identity app key".to_owned(),
-                    }),
-                    secrets_key_ciphertext: envelopes.secrets_key,
-                    members_key_ciphertext: envelopes.members_key,
-                })
-            })
+            .map(|member| self.authorize_member(member))
             .collect()
+    }
+
+    fn authorize_member(
+        &self,
+        member: &KeyringMember,
+    ) -> nook_auth2::MultiDeviceResult<VaultOperation> {
+        let envelopes = self.grants.auth.get(&member.auth_id).ok_or_else(|| {
+            MultiDeviceError::InvalidDeviceIdentity(
+                "keyring genesis is missing a member authorization envelope".to_owned(),
+            )
+        })?;
+        let signing_public_key = match &member.signing_public_key {
+            _ if &member.app_id == self.request.current_app_id => {
+                self.request.current_signing_public_key
+            }
+            key if key.is_empty() => {
+                return Err(MultiDeviceError::InvalidDeviceIdentity(
+                    "keyring member is missing its event signing public key".to_owned(),
+                ));
+            }
+            key => key,
+        };
+        Ok(VaultOperation::JoinApproved {
+            device_id: member.app_id.clone(),
+            encryption_public_key: member.public_key.clone(),
+            signing_public_key: signing_public_key.clone(),
+            label: MemberLabel::from(match &member.label {
+                MemberLabelState::Named(label) => label.clone(),
+                // This default label is part of the signed genesis operation.
+                MemberLabelState::Unnamed => "Identity app key".to_owned(),
+            }),
+            secrets_key_ciphertext: envelopes.secrets_key.clone(),
+            members_key_ciphertext: envelopes.members_key.clone(),
+        })
     }
 }
 
@@ -98,7 +117,7 @@ mod tests {
 
     use crate::{
         AppId, AppKey, EpochMetadataState, Keyring, SecretId, SecretType, StoredRecordPayload,
-        StoredSecretRecord,
+        StoredSecretRecord, VaultMetaRecord,
     };
 
     use std::{io, mem};
@@ -118,6 +137,13 @@ mod tests {
     struct Fixtures;
 
     impl Fixtures {
+        fn envelopes(record: &StoredSecretRecord) -> anyhow::Result<AuthEnvelopes> {
+            let VaultMetaRecord::Auth(_, envelopes) = record.classify()? else {
+                anyhow::bail!("expected a device authorization record");
+            };
+            Ok(envelopes)
+        }
+
         fn signed_event(
             signing: &SigningIdentity,
             store_id: &StoreId,
@@ -154,14 +180,14 @@ mod tests {
                 vec![],
                 vec![
                     VaultOperation::VaultImported {
-                        source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
+                        source_content_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
                         secrets: vec![],
                     },
                     VaultOperation::JoinApproved {
                         device_id: owner.app_id().clone(),
                         encryption_public_key: owner.public_key(),
                         signing_public_key: signing.public_key(),
-                        label: MemberLabel::from_trusted("Owner".to_owned()),
+                        label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: envelopes.secrets_key,
                         members_key_ciphertext: envelopes.members_key,
                     },
@@ -196,7 +222,7 @@ mod tests {
             let replacement_keys = crate::VaultKeys::generate()?;
             let replacement_record =
                 device.auth_record(&replacement_keys.secrets_key, &replacement_keys.members_key)?;
-            let replacement_auth = crate::AuthEnvelopes::parse(replacement_record.value.as_str())?;
+            let replacement_auth = Fixtures::envelopes(&replacement_record)?;
             let mut records =
                 VaultMember::build_members_records(nook_auth2::BuildMembersRecordsRequest {
                     roster: vec![VaultMember {
@@ -238,9 +264,7 @@ mod tests {
                     operations: vec![VaultOperation::EpochCheckpoint {
                         vault_name: crate::EpochVaultName::Unnamed,
                         secrets: Vec::new(),
-                        members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted(
-                            "0".repeat(64),
-                        ),
+                        members_checkpoint_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
                         rotated_meta_records: EpochMetadataState::from(records),
                     }],
                 },
@@ -305,11 +329,8 @@ mod tests {
             let (owner_signing, _) = SigningIdentity::generate()?;
             let store_id = StoreId::generate()?;
             let owner_keys = VaultKeys::generate()?;
-            let owner_auth = AuthEnvelopes::parse(
-                owner
-                    .auth_record(&owner_keys.secrets_key, &owner_keys.members_key)?
-                    .value
-                    .as_str(),
+            let owner_auth = Fixtures::envelopes(
+                &owner.auth_record(&owner_keys.secrets_key, &owner_keys.members_key)?,
             )?;
             let (mut graph, root_id) =
                 Fixtures::owner_access_graph(&owner, &owner_signing, &store_id, owner_auth)?;
@@ -357,9 +378,7 @@ mod tests {
                     operations: vec![VaultOperation::EpochCheckpoint {
                         vault_name: crate::EpochVaultName::Unnamed,
                         secrets: Vec::new(),
-                        members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted(
-                            "0".repeat(64),
-                        ),
+                        members_checkpoint_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
                         rotated_meta_records: EpochMetadataState::from(share_records),
                     }],
                 },
@@ -415,11 +434,8 @@ mod tests {
             let joiner = AppKey::generate()?;
             let (joiner_signing, _) = SigningIdentity::generate()?;
             let joiner_keys = VaultKeys::generate()?;
-            let joiner_envelopes = AuthEnvelopes::parse(
-                joiner
-                    .auth_record(&joiner_keys.secrets_key, &joiner_keys.members_key)?
-                    .value
-                    .as_str(),
+            let joiner_envelopes = Fixtures::envelopes(
+                &joiner.auth_record(&joiner_keys.secrets_key, &joiner_keys.members_key)?,
             )?;
             Fixtures::signed_event(
                 &joiner_signing,
@@ -429,7 +445,7 @@ mod tests {
                     device_id: joiner.app_id().clone(),
                     encryption_public_key: joiner.public_key(),
                     signing_public_key: joiner_signing.public_key(),
-                    label: MemberLabel::from_trusted("Joiner".to_owned()),
+                    label: MemberLabel::from("Joiner".to_owned()),
                     secrets_key_ciphertext: joiner_envelopes.secrets_key,
                     members_key_ciphertext: joiner_envelopes.members_key,
                 }],
@@ -446,7 +462,7 @@ mod tests {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Owner".to_owned()),
+            label: MemberLabel::from("Owner".to_owned()),
         };
         let mut state = VaultMetaState::default();
         VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
@@ -482,7 +498,7 @@ mod tests {
 
         let operation = VaultOperation::MemberRenamed {
             device_id: identity.app_id().clone(),
-            label: MemberLabel::from_trusted("Renamed".to_owned()),
+            label: MemberLabel::from("Renamed".to_owned()),
         };
         VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
             operation: &operation,
@@ -570,7 +586,7 @@ mod tests {
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = extension.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let envelopes = crate::AuthEnvelopes::parse(auth.value.as_str())?;
+        let envelopes = Fixtures::envelopes(&auth)?;
         let store_id = crate::StoreId::generate()?;
         let mut graph = EventGraph::new();
         let approval = Fixtures::signed_event(
@@ -579,14 +595,14 @@ mod tests {
             vec![],
             vec![
                 VaultOperation::VaultImported {
-                    source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
+                    source_content_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
                     secrets: vec![],
                 },
                 VaultOperation::JoinApproved {
                     device_id: extension.app_id().clone(),
                     encryption_public_key: extension.public_key(),
                     signing_public_key: signing.public_key(),
-                    label: MemberLabel::from_trusted("Browser extension".to_owned()),
+                    label: MemberLabel::from("Browser extension".to_owned()),
                     secrets_key_ciphertext: envelopes.secrets_key,
                     members_key_ciphertext: envelopes.members_key,
                 },
@@ -610,7 +626,7 @@ mod tests {
                 device_id: owner.app_id().clone(),
                 encryption_public_key: owner.public_key(),
                 signing_public_key: other_signing.public_key(),
-                label: MemberLabel::from_trusted("Unapproved".to_owned()),
+                label: MemberLabel::from("Unapproved".to_owned()),
             }],
             "2026-07-14T00:00:30Z",
         )?;
@@ -719,7 +735,7 @@ mod tests {
             secret_id.clone(),
             (
                 SecretType::Login,
-                StoredRecordPayload::from_trusted("ciphertext".to_owned()),
+                serde_json::from_str::<StoredRecordPayload>(r#""ciphertext""#)?,
             ),
         );
         assert!(!meta.auth.is_empty());
@@ -738,13 +754,13 @@ mod tests {
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let envelopes = crate::AuthEnvelopes::parse(auth.value.as_str())?;
+        let envelopes = Fixtures::envelopes(&auth)?;
         let mut meta = VaultMetaState::from_stored_records(&[auth])?;
         let operation = VaultOperation::JoinApproved {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Owner".to_owned()),
+            label: MemberLabel::from("Owner".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
@@ -757,7 +773,7 @@ mod tests {
         let operation = VaultOperation::EpochCheckpoint {
             vault_name: crate::EpochVaultName::Unnamed,
             secrets: Vec::new(),
-            members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
+            members_checkpoint_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
             rotated_meta_records: EpochMetadataState::from(Vec::new()),
         };
         VaultMetaOperationApplier::new(&mut meta).apply(&VaultMetaOperationRequest {
@@ -781,12 +797,12 @@ mod tests {
         let invalid = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
+            value: serde_json::from_str::<StoredRecordPayload>(r#""{\"version\":3}""#)?,
         };
         let operation = VaultOperation::EpochCheckpoint {
             vault_name: crate::EpochVaultName::Unnamed,
             secrets: Vec::new(),
-            members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
+            members_checkpoint_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
             rotated_meta_records: EpochMetadataState::from(vec![invalid]),
         };
         match VaultMetaOperationApplier::new(&mut meta).apply(&VaultMetaOperationRequest {
@@ -851,21 +867,15 @@ mod tests {
         let (extension_signing, _) = SigningIdentity::generate()?;
         let store_id = crate::StoreId::generate()?;
         let owner_keys = crate::VaultKeys::generate()?;
-        let owner_auth = crate::AuthEnvelopes::parse(
-            owner
-                .auth_record(&owner_keys.secrets_key, &owner_keys.members_key)?
-                .value
-                .as_str(),
+        let owner_auth = Fixtures::envelopes(
+            &owner.auth_record(&owner_keys.secrets_key, &owner_keys.members_key)?,
         )?;
         let (mut graph, root_id) =
             Fixtures::owner_access_graph(&owner, &owner_signing, &store_id, owner_auth)?;
 
         let old_keys = crate::VaultKeys::generate()?;
-        let old_auth = crate::AuthEnvelopes::parse(
-            extension
-                .auth_record(&old_keys.secrets_key, &old_keys.members_key)?
-                .value
-                .as_str(),
+        let old_auth = Fixtures::envelopes(
+            &extension.auth_record(&old_keys.secrets_key, &old_keys.members_key)?,
         )?;
         let approval = Fixtures::signed_event(
             &owner_signing,
@@ -875,7 +885,7 @@ mod tests {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
                 signing_public_key: extension_signing.public_key(),
-                label: MemberLabel::from_trusted("Extension".to_owned()),
+                label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: old_auth.secrets_key,
                 members_key_ciphertext: old_auth.members_key,
             }],
@@ -953,11 +963,8 @@ mod tests {
         );
 
         let replacement_keys = crate::VaultKeys::generate()?;
-        let replacement_auth = crate::AuthEnvelopes::parse(
-            extension
-                .auth_record(&replacement_keys.secrets_key, &replacement_keys.members_key)?
-                .value
-                .as_str(),
+        let replacement_auth = Fixtures::envelopes(
+            &extension.auth_record(&replacement_keys.secrets_key, &replacement_keys.members_key)?,
         )?;
         let expected = replacement_auth.clone();
         let reapproval = Fixtures::signed_event(
@@ -968,7 +975,7 @@ mod tests {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
                 signing_public_key: extension_signing.public_key(),
-                label: MemberLabel::from_trusted("Extension".to_owned()),
+                label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: replacement_auth.secrets_key,
                 members_key_ciphertext: replacement_auth.members_key,
             }],

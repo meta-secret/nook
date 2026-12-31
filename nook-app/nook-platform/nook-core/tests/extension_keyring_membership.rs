@@ -23,9 +23,7 @@ use nook_core::{
     SigningIdentity, StoreId, VaultError, VaultKeys,
 };
 
-fn at() -> IsoTimestamp {
-    IsoTimestamp::from_trusted("2026-10-16T12:00:00Z".to_owned())
-}
+const AT: &str = "2026-10-16T12:00:00Z";
 
 fn epoch(seed: char) -> anyhow::Result<EventId> {
     // 32 digest bytes: the 43rd base64url character carries no stray bits.
@@ -68,7 +66,7 @@ impl Member {
             app_id: self.app.app_id().clone(),
             encryption_public_key: self.app.public_key(),
             signing_public_key: self.signer.public_key(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            label: MemberLabel::from(label.to_owned()),
         }
     }
 }
@@ -85,7 +83,7 @@ impl WebKeyring {
     fn found() -> anyhow::Result<Self> {
         let keyring_id = KeyringId::generate()?;
         let founder = Member::new()?;
-        let created_at = at();
+        let created_at = IsoTimestamp::parse(AT)?;
         let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
             keyring_id: &keyring_id,
             founder: founder.keys("Laptop"),
@@ -110,7 +108,7 @@ impl WebKeyring {
         signer: &Member,
         operation: KeyringControlOperation,
     ) -> anyhow::Result<()> {
-        let created_at = at();
+        let created_at = IsoTimestamp::parse(AT)?;
         let event = self.log.build_append(
             vec![operation],
             &KeyringEventSigning {
@@ -334,11 +332,21 @@ fn the_web_app_adds_the_extension_and_it_joins_from_the_keyring_log() -> anyhow:
 #[test]
 fn the_extension_runs_in_the_web_apps_browser_so_it_adds_no_device() -> anyhow::Result<()> {
     let mut family = WebKeyring::found()?;
+    assert_eq!(
+        family
+            .snapshot_for(&family.founder)?
+            .extension_on_this_device,
+        BrowserExtensionMembership::NotJoined
+    );
     let mut extension = Extension::new();
     let key = extension.protect()?;
     family.add(&key)?;
 
     let snapshot = family.snapshot_for(&family.founder)?;
+    assert_eq!(
+        snapshot.extension_on_this_device,
+        BrowserExtensionMembership::Joined
+    );
     assert_eq!(snapshot.members.len(), 2);
     assert_eq!(snapshot.device_count, 1);
     // The device lists both apps, the web app that added the extension first.
@@ -378,29 +386,6 @@ fn the_extension_runs_in_the_web_apps_browser_so_it_adds_no_device() -> anyhow::
         health.checklist.extension,
         KeyringExtensionStep::Offered(step) if step.state == KeyringProtectionTaskState::Done
     ));
-    Ok(())
-}
-
-#[test]
-fn the_web_app_sees_when_its_browser_extension_has_joined() -> anyhow::Result<()> {
-    let mut family = WebKeyring::found()?;
-    assert_eq!(
-        family
-            .snapshot_for(&family.founder)?
-            .extension_on_this_device,
-        BrowserExtensionMembership::NotJoined
-    );
-
-    let mut extension = Extension::new();
-    let key = extension.protect()?;
-    family.add(&key)?;
-
-    assert_eq!(
-        family
-            .snapshot_for(&family.founder)?
-            .extension_on_this_device,
-        BrowserExtensionMembership::Joined
-    );
     Ok(())
 }
 

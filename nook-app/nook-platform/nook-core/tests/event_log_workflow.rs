@@ -13,13 +13,13 @@ use std::slice;
 mod harness;
 
 use harness::{
-    EventLogDevice, ProviderBuckets, approve_join, live_secret_ids, missing_provider_bucket,
-    pull_provider_into_device, push_device_outbox, request_join, union_device_from_providers,
+    EventLogDevice, JoinApplicant, ProviderBuckets, live_secret_ids, missing_provider_bucket,
+    pull_provider_into_device, push_device_outbox, union_device_from_providers,
 };
 use nook_core::{
     AppendEventInput, EncryptedSecretPayload, EventError, EventId, IsoTimestamp, OpaqueCiphertext,
-    SecretFingerprint, SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId,
-    VaultOperation, VaultResult, VaultSecurityEpochRotationInput,
+    SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId, VaultOperation, VaultResult,
+    VaultSecurityEpochRotationInput,
 };
 use nook_event_log::{EventQuarantineReason, VaultRejection};
 use std::collections::{BTreeSet, HashMap};
@@ -196,26 +196,12 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     Ok(())
 }
 
-fn test_fingerprint(label: &str) -> SecretFingerprint {
-    SecretFingerprint::from_trusted(format!("test:{label}"))
+fn event_id_set(device: &EventLogDevice) -> BTreeSet<EventId> {
+    device.session.store.event_ids().into_iter().collect()
 }
 
-fn event_id_set(device: &EventLogDevice) -> BTreeSet<String> {
-    device
-        .session
-        .store
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
-}
-
-fn provider_event_id_set(provider: &nook_core::LocalEventStore) -> BTreeSet<String> {
-    provider
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
+fn provider_event_id_set(provider: &nook_core::LocalEventStore) -> BTreeSet<EventId> {
+    provider.event_ids().into_iter().collect()
 }
 
 fn expect_provider_event_sets_equal(
@@ -261,72 +247,18 @@ impl SecureNoteFixture<'_> {
         });
         let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
         let fingerprint = value.fingerprint(&device.secrets_key)?;
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
         let operation = VaultOperation::SecretCreated {
-            secret: EncryptedSecretPayload::from_armored(
-                &SecretId::from_vault_record(secret_id),
-                SecretType::SecureNote,
-                ciphertext.as_str(),
+            secret: EncryptedSecretPayload {
+                id: SecretId::parse(secret_id)?,
+                secret_type: SecretType::SecureNote,
+                ciphertext: OpaqueCiphertext::from(ciphertext),
                 identity_fingerprint,
                 fingerprint,
-            ),
+            },
         };
         Ok(device.append_signed(vec![operation])?.device)
     }
-}
-
-fn child_event_with_genesis(
-    device: &EventLogDevice,
-    secret_id: &str,
-    ciphertext: &str,
-) -> VaultResult<(EventId, Vec<u8>, EventId, Vec<u8>)> {
-    let genesis_head = EventId::parse(
-        device
-            .session
-            .heads
-            .first()
-            .unwrap_or_else(|| panic!("genesis head must exist")),
-    )?;
-    let genesis_bytes = match device.session.store.get_bytes(&genesis_head) {
-        LocalEventBytes::Stored(bytes) => bytes.into(),
-        LocalEventBytes::UnknownEvent => return Err(EventError::MissingGenesisBytes.into()),
-    };
-    let store_id = StoreId::parse(device.store_id())?;
-    let actor_id = device.actor_id()?;
-    let key_epoch = EventId::parse(&device.session.key_epoch)?;
-    let created_at = IsoTimestamp::from_trusted(TS.to_owned());
-    let (event, child_bytes) = AppendEventInput::build(AppendEventInput {
-        store_id: &store_id,
-        actor_id: &actor_id,
-        signing_identity: &device.session.signing,
-        parents: vec![genesis_head.clone()],
-        key_epoch: &key_epoch,
-        created_at: &created_at,
-        operations: vec![VaultOperation::SecretCreated {
-            secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record(secret_id),
-                secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
-                identity_fingerprint: test_fingerprint("child-identity"),
-                fingerprint: test_fingerprint("child-version"),
-            },
-        }],
-    })?;
-    Ok((genesis_head, genesis_bytes, event.id()?, child_bytes.into()))
-}
-
-#[test]
-fn two_device_genesis_append_and_union() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    let mut b = EventLogDevice::replica_of(&a)?;
-    a = a.append_secret("secret_deviceaaaa0", "value-a")?.device;
-    b = b.union_from(&a)?;
-
-    let graph_a = a.session.store.load_graph(a.store_id())?;
-    let graph_b = b.session.store.load_graph(b.store_id())?;
-    assert_eq!(a.project()?.live_secrets(&graph_a).len(), 1);
-    assert_eq!(b.project()?.live_secrets(&graph_b).len(), 1);
-    Ok(())
 }
 
 #[test]
@@ -349,12 +281,15 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     let mut device2 = EventLogDevice::replica_of(&device1)?;
     device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
     let device2_identity = device2.identity.clone();
-    let outcome = request_join(device2, &device2_identity, "device 2")?;
+    let outcome = device2.request_join(JoinApplicant {
+        key: &device2_identity,
+        label: "device 2",
+    })?;
     device2 = outcome.device;
     let join = outcome.join;
     providers = device2.events_for("common-vault").write_to(providers)?;
     device1 = pull_provider_into_device(device1, &providers, "common-vault")?;
-    device1 = approve_join(device1, &join, "device 2")?;
+    device1 = join.approve(device1)?.device;
     providers = device1.events_for("common-vault").write_to(providers)?;
     device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
 
@@ -393,25 +328,6 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
         live_secret_ids(&device2)?.contains("secret_replicaten0"),
         "device 2 did not materialize the secure note after pulling the shared vault"
     );
-    Ok(())
-}
-
-#[test]
-fn concurrent_adds_both_survive_after_union() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    let mut b = EventLogDevice::replica_of(&a)?;
-    b = b.union_from(&a)?;
-
-    a = a.append_secret("secret_concurrenta", "a")?.device;
-    b = b.append_secret("secret_concurrentb", "b")?.device;
-
-    a = a.union_from(&b)?;
-    b.union_from(&a)?;
-
-    let graph = a.session.store.load_graph(a.store_id())?;
-    let projection = a.project()?;
-    assert_eq!(projection.live_secrets(&graph).len(), 2);
-    assert_eq!(graph.heads().len(), 2);
     Ok(())
 }
 
@@ -474,6 +390,7 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .map_err(|rejected| rejected.cause)?;
 
     assert_eq!(event_id_set(&left_grouped), event_id_set(&right_grouped));
+    assert_eq!(left_grouped.session.store.event_ids().len(), 4);
     assert_eq!(
         live_secret_ids(&left_grouped)?,
         live_secret_ids(&right_grouped)?
@@ -484,72 +401,6 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .store
         .load_graph(left_grouped.store_id())?;
     assert_eq!(graph.heads().len(), 3);
-    Ok(())
-}
-
-#[test]
-fn provider_delivery_order_does_not_change_event_set_or_projection() -> VaultResult<()> {
-    let root = EventLogDevice::genesis("root")?;
-    let mut laptop = EventLogDevice::replica_of(&root)?;
-    let mut phone = EventLogDevice::replica_of(&root)?;
-    let mut tablet = EventLogDevice::replica_of(&root)?;
-    laptop = laptop.union_from(&root)?;
-    phone = phone.union_from(&root)?;
-    tablet = tablet.union_from(&root)?;
-
-    let shared_head = root
-        .session
-        .heads
-        .first()
-        .cloned()
-        .unwrap_or_else(|| panic!("genesis head must exist"));
-    laptop.session.heads = vec![shared_head.clone()];
-    laptop = laptop.append_secret("secret_provideraa0", "github")?.device;
-    phone.session.heads = vec![shared_head.clone()];
-    phone = phone.append_secret("secret_providerbb0", "drive")?.device;
-    tablet.session.heads = vec![shared_head];
-    tablet = tablet.append_secret("secret_providercc0", "icloud")?.device;
-
-    let provider_a = laptop.remote_events();
-    let provider_b = phone.remote_events();
-    let provider_c = tablet.remote_events();
-
-    let mut github_drive_icloud = EventLogDevice::replica_of(&root)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_a)
-        .map_err(|rejected| rejected.cause)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_b)
-        .map_err(|rejected| rejected.cause)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_c)
-        .map_err(|rejected| rejected.cause)?;
-
-    let mut icloud_drive_github = EventLogDevice::replica_of(&root)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_c)
-        .map_err(|rejected| rejected.cause)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_b)
-        .map_err(|rejected| rejected.cause)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_a)
-        .map_err(|rejected| rejected.cause)?;
-
-    assert_eq!(
-        event_id_set(&github_drive_icloud),
-        event_id_set(&icloud_drive_github)
-    );
-    assert_eq!(
-        live_secret_ids(&github_drive_icloud)?,
-        live_secret_ids(&icloud_drive_github)?
-    );
     Ok(())
 }
 

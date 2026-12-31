@@ -15,7 +15,7 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
     AgeArmoredCiphertext, AppId, AppKey, Keyring, KeyringId, KeyringMember,
     KeyringMemberKeyBinding, KeyringPublicName, KeyringVaultDek, KeyringVaultDekEpoch,
-    MemberDekEnvelope, MemberLabelState, PublicKeyringLabel, StoreId,
+    MemberDekEnvelope, MemberLabelState, PublicKeyringLabel, SealableKeyringName, StoreId,
 };
 
 /// This installation's envelopes for one vault at the vault's current epoch.
@@ -54,6 +54,8 @@ pub enum AdoptedKeyringLabel<'a> {
     /// The name an invite carried replaces the one the local keyring got
     /// before it joined.
     Invited(&'a str),
+    /// A private name recovered by opening this keyring’s sealed label.
+    Recovered(&'a SealableKeyringName),
     /// The latest explicitly published name from the signed log.
     Published(&'a PublicKeyringLabel),
 }
@@ -301,6 +303,7 @@ impl KeyringDirectoryV1 {
             record.control_epoch = record.control_epoch.next();
             match request.label {
                 AdoptedKeyringLabel::Kept => {}
+                AdoptedKeyringLabel::Recovered(name) => name.adopt_into(record),
                 AdoptedKeyringLabel::Published(name) => {
                     name.as_str().clone_into(&mut record.label);
                 }
