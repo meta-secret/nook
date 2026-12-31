@@ -10,7 +10,8 @@ use nook_auth2::{KeyringId, StoreId};
 use nook_event_log::{EventLogLocation, KeyringMountTarget, KeyringProviderMount, ProviderMountId};
 
 use crate::{
-    LocalFolderHandleId, ProviderRows, StorageConnection, StorageProvider, StoredProvider,
+    AuthProvidersSnapshot, EnginePrecondition, LocalFolderHandleId, ProviderRows,
+    ProviderSaveOutcome, StorageConnection, StorageProvider, StoredProvider,
 };
 
 /// Whether a provider row can carry a keyring's control log.
@@ -30,6 +31,52 @@ pub enum DeviceJoinReach {
     OtherDevices,
     /// The row lives on this device only.
     ThisDeviceOnly,
+}
+
+/// A guided invite names a local provider row ID, not a replicated
+/// keyring mount ID. Match its exact spelling after rejecting blank input.
+#[derive(Clone, Copy)]
+pub struct InviteMountId<'a>(&'a str);
+
+impl<'a> TryFrom<&'a str> for InviteMountId<'a> {
+    type Error = EnginePrecondition;
+
+    fn try_from(id: &'a str) -> Result<Self, Self::Error> {
+        match id.trim() {
+            "" => Err(EnginePrecondition::ProviderRequired),
+            _ => Ok(Self(id)),
+        }
+    }
+}
+
+impl ProviderSaveOutcome {
+    /// A guided invite syncs by row ID. Before committing this save,
+    /// require that ID to reach exactly one mount and that mount to be a
+    /// cloud. A folder is a second destination, a browser row is not.
+    pub fn snapshot_for_invite(
+        &self,
+        id: InviteMountId<'_>,
+    ) -> Result<&AuthProvidersSnapshot, EnginePrecondition> {
+        let Self::Saved { snapshot, .. } = self else {
+            return Err(EnginePrecondition::ProviderRequired);
+        };
+        let mut mounts = snapshot.providers.iter().filter(|row| {
+            row.id == id.0
+                && matches!(
+                    row.keyring_mount_capability(),
+                    KeyringMountCapability::Mountable(_)
+                )
+        });
+        let Some(selected) = mounts.next() else {
+            return Err(EnginePrecondition::ProviderRequired);
+        };
+        match (selected.device_join_reach(), mounts.next()) {
+            (DeviceJoinReach::OtherDevices, None) => Ok(snapshot),
+            (DeviceJoinReach::ThisDeviceOnly, _) | (DeviceJoinReach::OtherDevices, Some(_)) => {
+                Err(EnginePrecondition::ProviderRequired)
+            }
+        }
+    }
 }
 
 /// Where a row keeps one vault's events.

@@ -456,6 +456,59 @@ mod tests {
     }
 
     #[test]
+    fn a_guided_invite_requires_one_cloud_destination_for_the_selected_id() -> anyhow::Result<()> {
+        use crate::{EnginePrecondition, InviteMountId};
+
+        assert!(matches!(
+            InviteMountId::try_from(" \t"),
+            Err(EnginePrecondition::ProviderRequired)
+        ));
+        let Ok(id) = InviteMountId::try_from("new-row") else {
+            anyhow::bail!("the selected ID is nonblank");
+        };
+        let cloud = StorageProvider::fixture("new-row", StoredProvider::google_drive_fixture()?);
+        let folder = StorageProvider::fixture("new-row", StoredProvider::local_folder_fixture()?);
+        let browser = StorageProvider::fixture("new-row", StoredProvider::Local {});
+        let other = StorageProvider::fixture("new-row", StoredProvider::icloud_fixture()?);
+        let mut request = ProviderSaveRequest::fixture(ProviderDraft::from(cloud.provider.clone()));
+        request.duplicates = DuplicateProviderHandling::KeepExisting;
+        // The web callback may either add the mount or keep a duplicate.
+        for rows in [vec![browser.clone()], vec![browser, cloud.clone()]] {
+            request.snapshot.providers = rows;
+            let saved = request.clone().apply();
+            let ProviderSaveOutcome::Saved { snapshot, .. } = &saved else {
+                anyhow::bail!("the provider is saved");
+            };
+            assert_eq!(saved.snapshot_for_invite(id), Ok(snapshot));
+        }
+        for rows in [
+            vec![other.clone()],
+            vec![other, cloud.clone()],
+            vec![folder.clone(), cloud],
+        ] {
+            request.snapshot.providers = rows;
+            let saved = request.clone().apply();
+            assert!(matches!(saved, ProviderSaveOutcome::Saved { .. }));
+            assert_eq!(
+                saved.snapshot_for_invite(id),
+                Err(EnginePrecondition::ProviderRequired)
+            );
+        }
+        let local = ProviderSaveRequest::fixture(ProviderDraft::from(folder.provider)).apply();
+        assert_eq!(
+            local.snapshot_for_invite(id),
+            Err(EnginePrecondition::ProviderRequired)
+        );
+        request.snapshot.providers.clear();
+        request.new_provider_id = "another".to_owned();
+        assert_eq!(
+            request.apply().snapshot_for_invite(id),
+            Err(EnginePrecondition::ProviderRequired)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn an_oauth_sign_in_refreshes_the_saved_row_it_reaches() -> anyhow::Result<()> {
         let account = OAuthAccountIdentity::Email("owner@example.com".to_owned());
         let (first, _) = saved(

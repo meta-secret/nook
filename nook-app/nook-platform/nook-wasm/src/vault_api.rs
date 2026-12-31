@@ -117,6 +117,19 @@ impl NookProviderSaveOutcome {
         Ok(result.encode()?)
     }
 
+    /// The saved snapshot only when a guided invite can safely sync by this ID.
+    pub fn snapshot_for_invite(
+        &self,
+        mount_id: &str,
+    ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
+        let id = nook_core::InviteMountId::try_from(mount_id).map_err(NookError::Precondition)?;
+        let snapshot = self
+            .0
+            .snapshot_for_invite(id)
+            .map_err(NookError::Precondition)?;
+        Ok(snapshot.encode()?)
+    }
+
     /// The draft the setup continues with: the merged row's, or the one saved.
     #[wasm_bindgen(getter)]
     pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
@@ -669,6 +682,7 @@ mod projection_tests {
         let duplicate = NookProviderSaveOutcome(ProviderSaveOutcome::Duplicate);
         assert_eq!(duplicate.state(), NookProviderSaveOutcomeState::Duplicate);
         assert!(duplicate.snapshot().is_err());
+        assert!(duplicate.snapshot_for_invite("cloud").is_err());
         assert!(duplicate.draft().is_err());
         assert!(duplicate.gap().is_err());
 
