@@ -244,8 +244,8 @@ mod tests {
         };
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: store_id.as_str(),
-            event_id: fixture.event_id.as_str(),
-            bytes: &fixture.bytes,
+            event_id: &fixture.event_id,
+            bytes: &fixture.bytes.into(),
         })
         .await?;
         let signed = NookDatabase::local_event_bytes(&location, &fixture.event_id).await?;

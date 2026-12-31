@@ -182,8 +182,7 @@ impl NookVaultManager {
 
     pub(super) async fn queue_event_outbox_for_current_provider(
         &mut self,
-        event_id: &EventId,
-        bytes: &[u8],
+        event: super::QueuedVaultEvent<'_>,
     ) -> Result<(), NookError> {
         let provider_id = match (&self.storage.provider, &self.sync_outbox) {
             (PreparedProvider::Remote(remote), _) => remote.cache_ref(),
@@ -194,8 +193,8 @@ impl NookVaultManager {
         .to_owned();
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: &provider_id,
-            event_id: event_id.as_str(),
-            bytes,
+            event_id: event.event_id,
+            bytes: event.bytes,
         })
         .await
     }

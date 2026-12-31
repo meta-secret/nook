@@ -1,30 +1,12 @@
 //! A single append or a complete trigger/checkpoint pair shares its index and frontier write.
+use super::super::indexed_events::IndexName;
 use super::{
     AdmittedEventRow, AdmittedEventRows, EventString, PersistedEventIds, PreparedEventAppend,
     PreparedRemoteUnion, TransactionEvents,
 };
 use crate::NookError;
 use nook_core::{EventGraph, EventId, EventStorageText, LocalEventBytes, LocalEventStore};
-use serde::Serialize;
 use std::slice;
-
-/// Existing wire names may include corrupt rows. Preserve them verbatim during
-/// an append until an admitted remote union explicitly retires those rows.
-#[derive(Serialize)]
-#[serde(untagged)]
-enum IndexName<'a> {
-    Persisted(&'a str),
-    Appended(&'a EventId),
-}
-
-impl IndexName<'_> {
-    fn record_key(&self, vault: super::VaultEventPersistence<'_>) -> String {
-        match self {
-            Self::Persisted(raw) => vault.event_key(raw),
-            Self::Appended(id) => format!("event:{}:{id}", vault.store_id),
-        }
-    }
-}
 
 impl EventString<'_> {
     /// Derive both wire projections from the exact graph admitted in this transaction.
@@ -39,7 +21,7 @@ impl EventString<'_> {
     }
 }
 
-impl PreparedEventAppend<'_, '_> {
+impl PreparedEventAppend<'_> {
     pub(super) async fn commit(self) -> Result<Vec<EventId>, NookError> {
         let Self {
             vault,
@@ -63,7 +45,7 @@ impl PreparedEventAppend<'_, '_> {
                 .collect::<Vec<_>>();
             for AdmittedEventRow { event_id, document } in rows {
                 let name = IndexName::Appended(event_id);
-                let key = name.record_key(vault);
+                let key = name.record_key(vault.store_id);
                 EventString {
                     store: events,
                     key: &key,
@@ -72,7 +54,7 @@ impl PreparedEventAppend<'_, '_> {
                 .put(document)
                 .await?;
                 if let Err(at) =
-                    index.binary_search_by(|existing| existing.record_key(vault).cmp(&key))
+                    index.binary_search_by(|existing| existing.record_key(vault.store_id).cmp(&key))
                 {
                     index.insert(at, name);
                 }
@@ -127,7 +109,7 @@ impl PreparedRemoteUnion<'_> {
                     .map_err(|error| NookError::Serialization(error.to_string()))?;
                 EventString {
                     store: events,
-                    key: &IndexName::Appended(&event_id).record_key(vault),
+                    key: &IndexName::Appended(&event_id).record_key(vault.store_id),
                     context: "Remote event",
                 }
                 .put(&value)

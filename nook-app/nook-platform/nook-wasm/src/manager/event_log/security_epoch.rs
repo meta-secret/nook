@@ -268,11 +268,11 @@ impl PersistedSecurityEpochRecoveryPlan {
             .append_epoch_pair(EpochPairAppend {
                 trigger: EventAppend {
                     event: &pair.material.trigger_event.event,
-                    bytes: pair.material.trigger_event.bytes.as_ref(),
+                    bytes: pair.material.trigger_event.bytes.clone(),
                 },
                 checkpoint: EventAppend {
                     event: &pair.material.checkpoint_event.event,
-                    bytes: pair.material.checkpoint_event.bytes.as_ref(),
+                    bytes: pair.material.checkpoint_event.bytes.clone(),
                 },
             })
             .await;
@@ -389,16 +389,16 @@ impl CommittedSecurityEpochExecution {
                 manager.apply_vault_keys(material.keys)?;
                 manager.apply_event_projection_to_session().await?;
                 manager
-                    .queue_event_outbox_for_current_provider(
-                        &material.checkpoint_id,
-                        material.checkpoint_event.bytes.as_ref(),
-                    )
+                    .queue_event_outbox_for_current_provider(super::QueuedVaultEvent {
+                        event_id: &material.checkpoint_id,
+                        bytes: &material.checkpoint_event.bytes,
+                    })
                     .await?;
                 manager
-                    .queue_event_outbox_for_current_provider(
-                        &material.trigger_event_id,
-                        material.trigger_event.bytes.as_ref(),
-                    )
+                    .queue_event_outbox_for_current_provider(super::QueuedVaultEvent {
+                        event_id: &material.trigger_event_id,
+                        bytes: &material.trigger_event.bytes,
+                    })
                     .await?;
                 manager.persist_projection_cache().await?;
                 epoch_commit.commit_checkpoint(&receipt.checkpoint).await?;

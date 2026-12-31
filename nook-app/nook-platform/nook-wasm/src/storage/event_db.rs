@@ -17,9 +17,9 @@ pub(crate) use security_epoch::{
     VaultEventPersistence,
 };
 
-use indexed_events::IndexedEvents;
+use indexed_events::{IndexName, IndexedEvents};
 
-use nook_core::{EventId, LocalEventStore};
+use nook_core::{EventId, EventStorageBytes, EventStorageText, LocalEventStore};
 
 const EVENT_LOG_MODE_KEY: &str = "event_log:mode";
 #[derive(strum::EnumString, strum::AsRefStr)]
@@ -43,7 +43,7 @@ pub(crate) struct EventDbEventKey<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct EventDbOutboxKey<'a> {
     pub(crate) provider_id: &'a str,
-    pub(crate) event_id: &'a str,
+    pub(crate) event_id: &'a EventId,
 }
 
 /// Named values required by `NookDatabase::store_get`.
@@ -106,7 +106,14 @@ pub(crate) struct EventDbLoadLocalEventStoreFromStore<'a> {
 /// Named values required by `NookDatabase::save_event_bytes`.
 pub(crate) struct EventDbSaveEventBytes<'a> {
     pub(crate) store_id: &'a str,
-    pub(crate) event_id: &'a str,
+    pub(crate) event_id: &'a EventId,
+    pub(crate) bytes: &'a EventStorageBytes,
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+pub(crate) struct CorruptEventFixture<'a> {
+    pub(crate) store_id: &'a str,
+    pub(crate) event_id: &'a EventId,
     pub(crate) bytes: &'a [u8],
 }
 
@@ -114,21 +121,21 @@ pub(crate) struct EventDbSaveEventBytes<'a> {
 pub(crate) struct EventDbSaveEventBytesToStore<'a> {
     pub(crate) store: &'a rexie::Store,
     pub(crate) store_id: &'a str,
-    pub(crate) event_id: &'a str,
-    pub(crate) bytes: &'a [u8],
+    pub(crate) event_id: &'a EventId,
+    pub(crate) bytes: &'a EventStorageBytes,
 }
 
 /// Named values required by `NookDatabase::queue_outbox_entry`.
 pub(crate) struct EventDbQueueOutboxEntry<'a> {
     pub(crate) provider_id: &'a str,
-    pub(crate) event_id: &'a str,
-    pub(crate) bytes: &'a [u8],
+    pub(crate) event_id: &'a EventId,
+    pub(crate) bytes: &'a EventStorageBytes,
 }
 
 /// Named values required by `NookDatabase::remove_outbox_entry`.
 pub(crate) struct EventDbRemoveOutboxEntry<'a> {
     pub(crate) provider_id: &'a str,
-    pub(crate) event_id: &'a str,
+    pub(crate) event_id: &'a EventId,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -470,9 +477,13 @@ impl NookDatabase {
             event_id,
             bytes,
         } = request;
-        let value = str::from_utf8(bytes)
+        let value = EventStorageText::try_from(bytes)
             .map_err(|e| NookError::Serialization(format!("Event bytes not UTF-8: {e}")))?;
-        Self::checked_vault_event(&bytes.to_vec().into())?;
+        if Self::checked_vault_event(bytes)?.id()? != *event_id {
+            return Err(NookError::Serialization(
+                "Stored event ID does not match its body".to_owned(),
+            ));
+        }
         let index_key = serde_wasm_bindgen::to_value(&format!("event_index:{store_id}"))
             .map_err(|error| NookError::IndexedDb(format!("Event index key error: {error:?}")))?;
         let index_value = store
@@ -490,12 +501,11 @@ impl NookDatabase {
                         .map_err(|error| NookError::Serialization(error.to_string()))?
                 }
             };
-        let event_key = serde_wasm_bindgen::to_value(&NookDatabase::event_key(EventDbEventKey {
-            store_id,
-            event_id,
-        }))
-        .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
-        let event_value = serde_wasm_bindgen::to_value(value)
+        let name = IndexName::Appended(event_id);
+        let key = name.record_key(store_id);
+        let event_key = serde_wasm_bindgen::to_value(&key)
+            .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
+        let event_value = serde_wasm_bindgen::to_value(&value)
             .map_err(|error| NookError::IndexedDb(format!("Event value error: {error:?}")))?;
         store
             .put(&event_value, Some(&event_key))
@@ -503,11 +513,19 @@ impl NookDatabase {
             .map_err(|error| {
                 NookError::IndexedDb(format!("Event transaction write error: {error:?}"))
             })?;
-        if !ids.iter().any(|id| id == event_id) {
-            ids.push(event_id.to_owned());
+        if !ids
+            .iter()
+            .any(|raw| IndexName::Persisted(raw).record_key(store_id) == key)
+        {
             ids.sort();
-            let json =
-                serde_json::to_string(&ids).map_err(|e| NookError::Serialization(e.to_string()))?;
+            let mut names = ids
+                .iter()
+                .map(|raw| IndexName::Persisted(raw))
+                .collect::<Vec<_>>();
+            let at = names.partition_point(|existing| existing.record_key(store_id) < key);
+            names.insert(at, name);
+            let json = serde_json::to_string(&names)
+                .map_err(|e| NookError::Serialization(e.to_string()))?;
             let index_value = serde_wasm_bindgen::to_value(&json).map_err(|error| {
                 NookError::IndexedDb(format!("Event index value error: {error:?}"))
             })?;
@@ -700,8 +718,8 @@ mod tests {
     async fn malformed_index_is_rejected_before_event_row_write() -> anyhow::Result<()> {
         let event = EventFixture::new()?;
         let store_id = "malformed-save-test";
-        let event_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
-        let row_key = NookDatabase::event_key(EventDbEventKey { store_id, event_id });
+        let event_id = &event.event_id;
+        let row_key = IndexName::Appended(event_id).record_key(store_id);
         let index_key = format!("event_index:{store_id}");
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
@@ -714,7 +732,7 @@ mod tests {
             NookDatabase::save_event_bytes(EventDbSaveEventBytes {
                 store_id,
                 event_id,
-                bytes: &event.bytes
+                bytes: &event.bytes.into()
             })
             .await
             .is_err()
@@ -813,8 +831,8 @@ mod tests {
     async fn event_projection_rejects_non_utf8_before_persisting() -> Result<(), NookError> {
         let error = NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: "non-utf8-projection",
-            event_id: "event",
-            bytes: &[0xff],
+            event_id: &EventId::from_sha256_hex(&"00".repeat(32))?,
+            bytes: &vec![0xff].into(),
         })
         .await;
         assert!(matches!(

@@ -60,7 +60,7 @@ mod fixture {
         fn append(&self) -> EventAppend<'_> {
             EventAppend {
                 event: &self.event,
-                bytes: self.bytes.as_ref(),
+                bytes: self.bytes.clone(),
             }
         }
     }

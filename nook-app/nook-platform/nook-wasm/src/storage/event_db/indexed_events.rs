@@ -4,7 +4,26 @@ use super::{EventDbEventKey, EventDbLoadLocalEventStoreFromStore, STORE_EVENTS};
 use crate::{NookDatabase, NookError};
 use nook_core::{EventId, LocalEventStore, VaultEvent};
 use rexie::TransactionMode;
+use serde::Serialize;
 use std::collections::HashSet;
+
+/// Existing wire names may include corrupt rows. Preserve them verbatim during
+/// an append until an admitted remote union explicitly retires those rows.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum IndexName<'a> {
+    Persisted(&'a str),
+    Appended(&'a EventId),
+}
+
+impl IndexName<'_> {
+    pub(super) fn record_key(&self, store_id: &str) -> String {
+        match self {
+            Self::Persisted(raw) => format!("event:{store_id}:{raw}"),
+            Self::Appended(id) => format!("event:{store_id}:{id}"),
+        }
+    }
+}
 
 impl NookDatabase {
     pub(crate) async fn load_local_event_store_strict(

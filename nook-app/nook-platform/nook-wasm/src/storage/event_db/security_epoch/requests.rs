@@ -1,16 +1,17 @@
 use crate::{NookDatabase, NookError};
-use nook_core::{EventGraph, EventId, EventLookup, VaultEvent, VaultOperation};
+use nook_core::{
+    EventGraph, EventId, EventLookup, EventStorageBytes, EventStorageDocument, VaultEvent,
+    VaultOperation,
+};
 use std::slice;
 
-/// One admitted event and its exact serialized storage bytes.
-#[derive(Clone, Copy)]
+/// An event proposal and its exact serialized storage bytes.
 pub(crate) struct EventAppend<'a> {
     pub(crate) event: &'a VaultEvent,
-    pub(crate) bytes: &'a [u8],
+    pub(crate) bytes: EventStorageBytes,
 }
 
 /// Atomic trigger and checkpoint append for one security-epoch transition.
-#[derive(Clone, Copy)]
 pub(crate) struct EpochPairAppend<'a> {
     pub(crate) trigger: EventAppend<'a>,
     pub(crate) checkpoint: EventAppend<'a>,
@@ -25,19 +26,19 @@ pub(crate) struct RemoteEventUnion<'a> {
 /// Only matched, storage-ready bytes can enter causal graph admission.
 pub(super) struct CheckedEventAppend<'a> {
     event: &'a VaultEvent,
-    document: &'a str,
+    document: EventStorageDocument,
 }
 
 impl<'a> TryFrom<EventAppend<'a>> for CheckedEventAppend<'a> {
     type Error = NookError;
 
     fn try_from(request: EventAppend<'a>) -> Result<Self, Self::Error> {
-        if NookDatabase::checked_vault_event(&request.bytes.to_vec().into())? != *request.event {
+        if NookDatabase::checked_vault_event(&request.bytes)? != *request.event {
             return Err(NookError::Serialization(
                 "Stored bytes do not match the admitted event".to_owned(),
             ));
         }
-        let document = str::from_utf8(request.bytes)
+        let document = EventStorageDocument::try_from(request.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         Ok(Self {
             event: request.event,
@@ -46,12 +47,12 @@ impl<'a> TryFrom<EventAppend<'a>> for CheckedEventAppend<'a> {
     }
 }
 
-impl<'a> CheckedEventAppend<'a> {
+impl CheckedEventAppend<'_> {
     pub(super) fn event(&self) -> &VaultEvent {
         self.event
     }
 
-    pub(super) fn bind(self, event_id: EventId) -> super::AdmittedEventRow<'a> {
+    pub(super) fn bind(self, event_id: EventId) -> super::AdmittedEventRow {
         super::AdmittedEventRow {
             event_id,
             document: self.document,
@@ -114,7 +115,7 @@ impl<'a> TryFrom<EpochPairDocuments<'a>> for CheckedEpochPair<'a> {
     }
 }
 
-impl<'a> CheckedEpochPair<'a> {
+impl CheckedEpochPair<'_> {
     pub(super) fn trigger(&self) -> (&EventId, &VaultEvent) {
         (&self.trigger_id, self.documents.trigger.event())
     }
@@ -122,7 +123,7 @@ impl<'a> CheckedEpochPair<'a> {
         (&self.checkpoint_id, self.documents.checkpoint.event())
     }
 
-    pub(super) fn bind(self) -> super::AdmittedEventRows<'a> {
+    pub(super) fn bind(self) -> super::AdmittedEventRows {
         super::AdmittedEventRows::EpochPair([
             self.documents.trigger.bind(self.trigger_id),
             self.documents.checkpoint.bind(self.checkpoint_id),

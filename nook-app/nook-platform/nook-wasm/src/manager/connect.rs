@@ -38,6 +38,8 @@ mod tests {
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use crate::storage::event_db::CorruptEventFixture;
     use crate::test_fixtures::WasmFixture;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use nook_core::{EventId, StoreId};
@@ -332,9 +334,9 @@ mod tests {
             ))
         ));
         let event = EventId::from_sha256_hex(&"ab".repeat(32))?;
-        NookDatabase::install_corrupt_event_fixture(crate::EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(CorruptEventFixture {
             store_id: store.as_str(),
-            event_id: event.as_str(),
+            event_id: &event,
             bytes: b"invalid event",
         })
         .await?;

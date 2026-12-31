@@ -1,3 +1,4 @@
+use super::super::QueuedVaultEvent;
 use super::*;
 use crate::EventDbRemoveOutboxEntry;
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
@@ -296,14 +297,20 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
     let (event_id, bytes, _) = event_fixture()?;
 
     manager
-        .queue_event_outbox_for_current_provider(&event_id, b"no provider")
+        .queue_event_outbox_for_current_provider(QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &b"no provider".to_vec().into(),
+        })
         .await?;
     manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
         provider: ProviderCacheRef::fixture("local-outbox-test"),
         connection: nook_core::StorageConnection::Local,
     });
     let rejected = manager
-        .queue_event_outbox_for_current_provider(&event_id, b"queued")
+        .queue_event_outbox_for_current_provider(QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &b"queued".to_vec().into(),
+        })
         .await;
     assert!(matches!(
         rejected,
@@ -316,15 +323,18 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
     );
 
     manager
-        .queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
+        .queue_event_outbox_for_current_provider(QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &bytes,
+        })
         .await?;
     assert_eq!(
         NookDatabase::load_outbox("local-outbox-test").await?,
-        vec![(event_id.to_string(), Vec::from(bytes))]
+        vec![(event_id.clone(), bytes)]
     );
     NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
         provider_id: "local-outbox-test",
-        event_id: event_id.as_str(),
+        event_id: &event_id,
     })
     .await?;
     assert!(
