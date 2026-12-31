@@ -22,26 +22,30 @@ pub(super) enum AppendKind {
     EpochPair,
     Remote,
 }
-impl AppendKind {
-    fn event_context(self) -> &'static str {
-        match self {
-            Self::Single => "Event store error",
-            Self::EpochPair => "Epoch events store error",
-            Self::Remote => "Remote events store error",
-        }
-    }
-    fn projection_context(self) -> &'static str {
-        match self {
-            Self::Single => "Projection store error",
-            Self::EpochPair => "Epoch projections store error",
-            Self::Remote => "Remote projections store error",
-        }
-    }
-    fn completion_context(self) -> &'static str {
-        match self {
-            Self::Single => "Event transaction completion error",
-            Self::EpochPair => "Epoch transaction completion error",
-            Self::Remote => "Remote event transaction completion error",
+struct AppendContext {
+    event: &'static str,
+    projection: &'static str,
+    completion: &'static str,
+}
+
+impl From<AppendKind> for AppendContext {
+    fn from(kind: AppendKind) -> Self {
+        match kind {
+            AppendKind::Single => Self {
+                event: "Event store error",
+                projection: "Projection store error",
+                completion: "Event transaction completion error",
+            },
+            AppendKind::EpochPair => Self {
+                event: "Epoch events store error",
+                projection: "Epoch projections store error",
+                completion: "Epoch transaction completion error",
+            },
+            AppendKind::Remote => Self {
+                event: "Remote events store error",
+                projection: "Remote projections store error",
+                completion: "Remote event transaction completion error",
+            },
         }
     }
 }
@@ -52,7 +56,7 @@ pub(super) struct EventTransaction {
     transaction: Transaction,
     pub(super) events: Store,
     pub(super) projections: Store,
-    kind: AppendKind,
+    completion: &'static str,
 }
 impl EventTransaction {
     pub(super) async fn begin(kind: AppendKind) -> Result<Self, NookError> {
@@ -63,18 +67,23 @@ impl EventTransaction {
                 TransactionMode::ReadWrite,
             )
             .map_err(|error| NookError::IndexedDb(format!("Event transaction error: {error:?}")))?;
-        let events = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {error:?}", kind.event_context()))
-        })?;
-        let projections = transaction.store(STORE_PROJECTIONS).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {error:?}", kind.projection_context()))
-        })?;
+        let AppendContext {
+            event,
+            projection,
+            completion,
+        } = kind.into();
+        let events = transaction
+            .store(STORE_EVENTS)
+            .map_err(|error| NookError::IndexedDb(format!("{event}: {error:?}")))?;
+        let projections = transaction
+            .store(STORE_PROJECTIONS)
+            .map_err(|error| NookError::IndexedDb(format!("{projection}: {error:?}")))?;
         Ok(Self {
             _connection: connection,
             transaction,
             events,
             projections,
-            kind,
+            completion,
         })
     }
     pub(super) async fn complete(self) -> Result<(), NookError> {
@@ -82,9 +91,7 @@ impl EventTransaction {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("{}: {error:?}", self.kind.completion_context()))
-            })?;
+            .map_err(|error| NookError::IndexedDb(format!("{}: {error:?}", self.completion)))?;
         Ok(())
     }
 }

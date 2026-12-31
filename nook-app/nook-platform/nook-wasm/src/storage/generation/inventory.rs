@@ -94,7 +94,9 @@ impl DeviceInventory {
             return SimpleLocalInventory::Unavailable;
         }
         Self::inspect_names(
-            Self::FORMATS.map(|format| GenerationDatabase::from(format).name()),
+            Self::FORMATS
+                .map(GenerationDatabase::from)
+                .map(<&str>::from),
             Self::names().await,
         )
         .await
@@ -119,7 +121,7 @@ impl DeviceInventory {
             let group = if list.iter().any(|item| item == &JsString::from(name)) {
                 Self::inspect_existing(format, name)
                     .await
-                    .unwrap_or_else(|_| Self::unknown(format))
+                    .unwrap_or_else(|_| Observed::from(format))
             } else {
                 Self::absent(format, SimpleLocalState::Missing)
             };
@@ -177,9 +179,11 @@ impl DeviceInventory {
             source_locator: false,
         }
     }
+}
 
-    fn unknown(format: VaultGenerationFormat) -> Observed {
-        Observed {
+impl From<VaultGenerationFormat> for Observed {
+    fn from(format: VaultGenerationFormat) -> Self {
+        Self {
             group: SimpleLocalGeneration {
                 format,
                 state: SimpleLocalState::Unknown,
@@ -191,7 +195,9 @@ impl DeviceInventory {
             source_locator: false,
         }
     }
+}
 
+impl DeviceInventory {
     async fn inspect_existing(
         format: VaultGenerationFormat,
         name: &str,
@@ -289,8 +295,8 @@ impl DeviceInventory {
                     .await?
                     .ok_or(InventoryError::InvalidState)?;
                 Self::finish(tx).await?;
-                let GenerationState::Retired =
-                    GenerationState::decode(&stored).map_err(|_| InventoryError::InvalidState)?
+                let GenerationState::Retired = GenerationState::try_from(stored.as_str())
+                    .map_err(|_| InventoryError::InvalidState)?
                 else {
                     return Err(InventoryError::InvalidState);
                 };
@@ -332,7 +338,7 @@ impl DeviceInventory {
         if managed {
             state = match Self::marker(&tx, CONTROL, STATE).await?.as_deref() {
                 None if Self::count(&tx, CONTROL, None).await? == 0 => SimpleLocalState::Empty,
-                Some(stored) => match GenerationState::decode(stored)
+                Some(stored) => match GenerationState::try_from(stored)
                     .map_err(|_| InventoryError::InvalidState)?
                 {
                     GenerationState::Active => SimpleLocalState::Active,
@@ -346,7 +352,7 @@ impl DeviceInventory {
             };
         }
         if state == SimpleLocalState::Staged {
-            let mut result = Self::unknown(format);
+            let mut result = Observed::from(format);
             result.group.state = state;
             Self::finish(tx).await?;
             return Ok(result);

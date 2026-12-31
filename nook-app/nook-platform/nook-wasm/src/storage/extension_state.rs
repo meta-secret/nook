@@ -31,19 +31,6 @@ pub(crate) struct ExtensionPairingReconciliation<'a> {
 }
 
 impl ExtensionPairingDatabase {
-    pub(crate) fn validate_entries<'a>(
-        entries: impl IntoIterator<Item = (&'a String, &'a ExtensionPairingRecord)>,
-    ) -> Result<(), NookError> {
-        for (key, record) in entries {
-            record
-                .validate_for_key(key)
-                .map_err(|error| NookError::Database(error.to_string()))?;
-        }
-        Ok(())
-    }
-}
-
-impl ExtensionPairingDatabase {
     async fn open_db() -> Result<ExtensionPairingDatabase, NookError> {
         Rexie::builder(DB_NAME)
             .version(1)
@@ -101,8 +88,11 @@ impl ExtensionPairingDatabase {
                 })?;
             entries.insert(key, value);
         }
-        ExtensionPairingDatabase::validate_entries(&entries)?;
-        Ok(ExtensionPairingState::from(entries))
+        let state = ExtensionPairingState::from(entries);
+        state
+            .validate()
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        Ok(state)
     }
 }
 
@@ -124,10 +114,10 @@ impl ExtensionPairingDatabase {
             state,
             removed_keys,
         } = request;
+        state
+            .validate()
+            .map_err(|error| NookError::Database(error.to_string()))?;
         let entries = HashMap::<_, _>::from(state);
-        ExtensionPairingDatabase::validate_entries(
-            entries.iter().map(|(&key, &record)| (key, record)),
-        )?;
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
@@ -224,7 +214,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn writes_reads_and_removes_extension_pairing_state() -> anyhow::Result<()> {
         let vault_store_id = StoreId::generate()?;
-        let key = format!("{GRANT_KEY_PREFIX}{}", vault_store_id.as_str());
+        let key = format!("{GRANT_KEY_PREFIX}{vault_store_id}");
         let mut entries = HashMap::new();
         entries.insert(
             key.clone(),
@@ -245,12 +235,24 @@ mod wasm_idb_tests {
                 last_local_sync_at: "2026-07-25T00:00:01.000Z".to_owned(),
             }),
         );
-        ExtensionPairingDatabase::write_all(&ExtensionPairingState::from(entries.clone())).await?;
+        let mut state = ExtensionPairingState::from(entries);
+        ExtensionPairingDatabase::write_all(&state).await?;
+        let stored = ExtensionPairingDatabase::read_all().await?;
         assert_eq!(
-            HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).get(&key),
-            entries.get(&key)
+            HashMap::<_, _>::from(&stored).get(&key),
+            HashMap::<_, _>::from(&state).get(&key)
         );
         ExtensionPairingDatabase::remove(slice::from_ref(&key)).await?;
+        assert!(
+            !HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key)
+        );
+
+        // A map would collapse the duplicate before the domain can reject it.
+        state.entries.extend(stored.entries);
+        assert!(matches!(
+            ExtensionPairingDatabase::write_all(&state).await,
+            Err(NookError::Database(_))
+        ));
         assert!(
             !HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key)
         );
@@ -264,8 +266,8 @@ mod tests {
     use nook_auth2::StoreId;
     use nook_companion_core::{
         EXTENSION_GRANT_KEY_PREFIX as GRANT_KEY_PREFIX, ExtensionConnectScope,
-        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType,
-        StoredExtensionPairingGrant,
+        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingStateError,
+        ExtensionPairingVaultType, StoredExtensionPairingGrant,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -292,12 +294,16 @@ mod tests {
             }),
         );
 
-        assert!(ExtensionPairingDatabase::validate_entries(&entries).is_err());
+        let state = ExtensionPairingState::from(entries);
+        assert_eq!(
+            state.validate(),
+            Err(ExtensionPairingStateError::InvalidGrant)
+        );
     }
 
     #[wasm_bindgen_test]
     fn accepts_an_empty_pairing_state() {
-        let entries = HashMap::new();
-        assert!(ExtensionPairingDatabase::validate_entries(&entries).is_ok());
+        let state = ExtensionPairingState::from(HashMap::new());
+        assert_eq!(state.validate(), Ok(()));
     }
 }

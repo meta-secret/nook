@@ -17,7 +17,7 @@ impl NookDatabase {
         {
             StoredStringRecord::MissingKey => Ok(SimpleGenesisProgress::NotPending),
             StoredStringRecord::Stored(raw) => {
-                PendingSimpleGenesis::decode(&raw).map(SimpleGenesisProgress::from)
+                PendingSimpleGenesis::try_from(raw.as_str()).map(SimpleGenesisProgress::from)
             }
         }
     }

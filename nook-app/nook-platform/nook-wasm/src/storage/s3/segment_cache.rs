@@ -153,7 +153,7 @@ impl RemovalSnapshot {
         let mut missing: BTreeSet<_> = self.0.difference(current).cloned().collect();
         if !missing.is_empty() {
             for segment in lineage {
-                missing.remove(&Sha256Hex::from_trusted(segment.cache_key()));
+                missing.remove(&Sha256Hex::try_from(segment.cache_key())?);
                 if missing.is_empty() {
                     break;
                 }
@@ -197,10 +197,11 @@ impl TryFrom<&Array> for RemovalSnapshot {
                     failure: S3RequestFailure::ManifestRollback,
                 });
             }
-            let key = Sha256Hex::parse(&String::from(text)).map_err(|_| NookError::S3Request {
-                request: S3Request::HeadRead,
-                failure: S3RequestFailure::ManifestRollback,
-            })?;
+            let key =
+                Sha256Hex::try_from(String::from(text)).map_err(|_| NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                })?;
             if !pins.insert(key) {
                 return Err(NookError::S3Request {
                     request: S3Request::HeadRead,
@@ -267,8 +268,9 @@ impl SegmentCache {
     ) -> Result<(), NookError> {
         let prior = RemovalSnapshot::snapshot(&S3HeadNamespace::from(store).cache_key()).await?;
         let current = tips
-            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
-            .collect();
+            .map(S3Segment::cache_key)
+            .map(Sha256Hex::try_from)
+            .collect::<Result<BTreeSet<_>, _>>()?;
         prior.validate(&current, lineage)
     }
 
@@ -281,9 +283,10 @@ impl SegmentCache {
         lineage: impl Iterator<Item = &'a S3Segment>,
     ) -> Result<(), NookError> {
         let scope = S3HeadNamespace::from(store).cache_key();
-        let current: BTreeSet<_> = tips
-            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
-            .collect();
+        let current = tips
+            .map(S3Segment::cache_key)
+            .map(Sha256Hex::try_from)
+            .collect::<Result<BTreeSet<_>, _>>()?;
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if current.len() > MAX_PUBLISHERS as usize {
             return Err(NookError::S3Request {
@@ -298,7 +301,7 @@ impl SegmentCache {
         prior.validate(&current, lineage)?;
         let pins: Array = current
             .iter()
-            .map(|digest| JsString::from(digest.as_str()))
+            .map(|digest| JsString::from(digest.to_string()))
             .collect();
         db.rows
             .put(&pins, Some(&RemovalSnapshot::key(&scope)))

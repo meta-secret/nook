@@ -5,7 +5,7 @@ use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
-use crate::storage::icloud::ICloudLocation;
+use crate::storage::icloud::{ICloudFloorRef, ICloudLocation};
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventLogLocation, PlacedNamespace, Sha256Hex,
 };
@@ -27,11 +27,13 @@ impl TryFrom<&PreparedRemote> for ProviderFloorRef {
                 "github:{}:",
                 <&str>::from(&github.repository).to_ascii_lowercase()
             ),
-            RemoteProvider::ICloud(icloud) => ICloudLocation {
-                token: &icloud.token,
-                share: Cow::Borrowed(&icloud.share),
+            RemoteProvider::ICloud(icloud) => {
+                ICloudFloorRef::try_from(&ICloudLocation {
+                    token: &icloud.token,
+                    share: Cow::Borrowed(&icloud.share),
+                })?
+                .target
             }
-            .floor_ref()?,
             RemoteProvider::GoogleDrive(_) => {
                 let ProviderCacheRef(name) = ProviderCacheRef::from(remote);
                 name

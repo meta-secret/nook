@@ -59,22 +59,21 @@ impl GenerationDatabase {
             Self::IsolatedV2 => Ok(COMMITTED_LOCATOR),
         }
     }
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Baseline | Self::BaselineInspection => "nook_db",
-            Self::IsolatedV2 => "nook_simple_generation_2",
+}
+impl From<GenerationDatabase> for &'static str {
+    fn from(database: GenerationDatabase) -> Self {
+        match database {
+            GenerationDatabase::Baseline | GenerationDatabase::BaselineInspection => "nook_db",
+            GenerationDatabase::IsolatedV2 => "nook_simple_generation_2",
         }
     }
 }
 
-#[derive(PartialEq, Eq, strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
+#[derive(PartialEq, Eq)]
 pub(crate) enum GenerationStateV2 {
     Empty,
     Staged,
     Active,
-    #[strum(disabled)]
     Retained(nook_core::Sha256Hex),
     Retired,
 }
@@ -84,21 +83,6 @@ pub(crate) type GenerationState = Current<GenerationStateVersions>;
 impl Versioned for GenerationStateV2 {
     type Family = GenerationStateVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
-}
-
-impl TryFrom<&GenerationStateV2> for String {
-    type Error = NookError;
-
-    /// An empty generation has no control row and cannot be persisted as a marker.
-    fn try_from(state: &GenerationStateV2) -> Result<Self, Self::Error> {
-        match state {
-            GenerationStateV2::Empty => Err(SimpleGeneration::failure()),
-            GenerationStateV2::Staged => Ok("staged".to_owned()),
-            GenerationStateV2::Active => Ok("active".to_owned()),
-            GenerationStateV2::Retained(seal) => Ok(format!("retained:{seal}")),
-            GenerationStateV2::Retired => Ok("retired".to_owned()),
-        }
-    }
 }
 
 enum MigrationChoice {
@@ -146,7 +130,9 @@ impl SimpleGeneration {
             .map_err(Self::database_error)?;
         match value {
             None => Ok(GenerationState::Empty),
-            Some(value) => GenerationState::decode(&value.as_string().ok_or_else(Self::failure)?),
+            Some(value) => {
+                GenerationState::try_from(value.as_string().ok_or_else(Self::failure)?.as_str())
+            }
         }
     }
 
@@ -519,7 +505,9 @@ impl SimpleGeneration {
         let names = history
             .formats()
             .iter()
-            .map(|format| GenerationDatabase::from(*format).name());
+            .copied()
+            .map(GenerationDatabase::from)
+            .map(<&str>::from);
         Self::delete_all(names).await
     }
 

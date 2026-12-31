@@ -201,7 +201,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
         let StoredStringRecord::Stored(marker) = stored else {
             return Ok(ReconciliationJournal::Absent);
         };
-        let pending = PendingKeyringReconciliation::decode(&marker)?;
+        let pending = PendingKeyringReconciliation::try_from(marker.as_str())?;
         if pending.store_id != *self.store_id {
             return Err(NookError::IndexedDb(
                 "Keyring reconciliation marker names another vault.".to_owned(),
@@ -383,9 +383,9 @@ mod browser_tests {
     async fn invalid_journal_or_directory_preserves_both_records() -> Result<(), NookError> {
         let fixture = PersistenceFixture::install().await?;
         let before = NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?;
-        let mut forged = PendingKeyringReconciliation::decode(&fixture.marker)?;
+        let mut forged = PendingKeyringReconciliation::try_from(fixture.marker.as_str())?;
         forged.previous_checkpoint = KeyringVaultEventId::try_from(&fixture.committed.checkpoint)?;
-        let forged = forged.encode()?;
+        let forged = String::try_from(&forged)?;
         fixture.replace_marker(&forged).await?;
         assert!(
             fixture
@@ -478,7 +478,7 @@ mod browser_tests {
                 plan_envelope: fixture.vault.app_key.seal_utf8("successor")?,
             },
         };
-        let successor_raw = successor.encode()?;
+        let successor_raw = String::try_from(&successor)?;
         fixture.replace_marker(&successor_raw).await?;
         persisted.complete().await?;
         assert_eq!(

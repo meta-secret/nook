@@ -36,7 +36,7 @@ mod diagnostics;
 mod event_write;
 mod namespace;
 mod publication;
-pub(crate) use publication::ICloudPublication;
+pub(crate) use publication::{ICloudFloorRef, ICloudPublication};
 mod vault_listing;
 pub(crate) use vault_listing::ICloudLocation;
 mod wire;

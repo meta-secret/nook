@@ -89,7 +89,7 @@ impl PreparedSimpleGenesisEvent {
                         ));
                     }
                 };
-                let mut current = PendingSimpleGenesis::decode(&raw)?;
+                let mut current = PendingSimpleGenesis::try_from(raw.as_str())?;
                 if current.store_id != expected.store_id
                     || current.keyring_id != expected.keyring_id
                     || current.created_at != expected.created_at
@@ -123,7 +123,7 @@ impl PreparedSimpleGenesisEvent {
                     },
                 };
                 *captured.borrow_mut() = Ok(pinned);
-                current.encode()
+                String::try_from(&current)
             },
         })
         .await?;
@@ -276,7 +276,7 @@ mod tests {
             })
             .await?;
             let prepared = fixture.pending.prepare_event((&fixture).into())?;
-            let replacement = replacement.encode()?;
+            let replacement = String::try_from(&replacement)?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: super::PENDING_SIMPLE_GENESIS_KEY,
                 value: &replacement,
