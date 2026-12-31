@@ -69,7 +69,7 @@ fn local_save_then_fan_out_replicates_to_all_providers() -> anyhow::Result<()> {
     assert_eq!(alpha.blob(), v3);
     assert_eq!(beta.blob(), v3);
     assert_eq!(
-        u64::from(VaultFormatDocument::new(alpha.blob()).version()?),
+        u64::from(VaultFormatDocument::from(alpha.blob()).version()?),
         3
     );
     Ok(())
@@ -86,7 +86,7 @@ fn remote_ahead_adopts_into_local_on_reconcile() -> anyhow::Result<()> {
     assert_eq!(action, VaultSyncAction::AdoptRemote);
     assert_eq!(local.blob(), remote_blob);
     assert_eq!(
-        u64::from(VaultFormatDocument::new(local.blob()).version()?),
+        u64::from(VaultFormatDocument::from(local.blob()).version()?),
         4
     );
     assert_eq!(
@@ -220,15 +220,15 @@ fn sequential_fan_out_stops_updating_local_when_remote_is_newer() -> anyhow::Res
         .unwrap_or_else(|| panic!("stale remote must exist"));
     assert_eq!(local.blob(), ahead.blob());
     assert_eq!(
-        u64::from(VaultFormatDocument::new(local.blob()).version()?),
+        u64::from(VaultFormatDocument::from(local.blob()).version()?),
         5
     );
     assert_eq!(
-        u64::from(VaultFormatDocument::new(stale.blob()).version()?),
+        u64::from(VaultFormatDocument::from(stale.blob()).version()?),
         5
     );
     assert_eq!(
-        VaultFormatDocument::new(local.blob()).store_id()?,
+        VaultFormatDocument::from(local.blob()).store_id()?,
         VaultStoreIdentity::Assigned(store_id.to_owned())
     );
     Ok(())

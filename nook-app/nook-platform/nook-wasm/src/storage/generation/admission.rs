@@ -122,7 +122,7 @@ mod browser_tests {
         ] {
             let candidate = BrowserFixture::database().await?;
             let empty = SimpleGeneration::snapshot(&candidate).await?;
-            SimpleGeneration::stage(&candidate, &empty, "source").await?;
+            BrowserFixture::route()?.seal(&candidate, &empty).await?;
             BrowserFixture::put(&candidate, key, value).await?;
             let stale = SimpleGeneration::snapshot(&candidate).await?;
             assert!(
@@ -131,7 +131,8 @@ mod browser_tests {
                     .is_err()
             );
             assert!(
-                SimpleGeneration::stage(&candidate, &empty, "source")
+                BrowserFixture::route()?
+                    .seal(&candidate, &empty)
                     .await
                     .is_err()
             );
@@ -145,11 +146,12 @@ mod browser_tests {
     async fn unknown_vault_row_blocks_copy_and_restaging_without_erasure() -> anyhow::Result<()> {
         let candidate = BrowserFixture::database().await?;
         let empty = SimpleGeneration::snapshot(&candidate).await?;
-        SimpleGeneration::stage(&candidate, &empty, "source").await?;
+        BrowserFixture::route()?.seal(&candidate, &empty).await?;
         BrowserFixture::put(&candidate, "unknown_row", "preserved").await?;
         assert!(SimpleGeneration::snapshot(&candidate).await.is_err());
         assert!(
-            SimpleGeneration::stage(&candidate, &empty, "source")
+            BrowserFixture::route()?
+                .seal(&candidate, &empty)
                 .await
                 .is_err()
         );

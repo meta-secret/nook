@@ -1,6 +1,7 @@
 //! Typed wire strings for vault storage and auth/key-access exports.
 
-use crate::{SecretValue, VaultFormat};
+use super::vault_format::StoredVaultYamlVersions;
+use crate::SecretValue;
 
 use std::{fmt, mem};
 
@@ -20,9 +21,46 @@ pub use nook_auth2::{
     SymmetricKey,
 };
 
+/// Exact transport bytes. Decoding, record admission and storage protection
+/// remain separate operations on the document these bytes describe.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
-#[serde(try_from = "String")]
+#[serde(transparent)]
 pub struct StoredVaultYaml(String);
+
+impl TryFrom<StoredVaultYamlVersions> for StoredVaultYaml {
+    type Error = errors::VaultFormatError;
+
+    fn try_from(projection: StoredVaultYamlVersions) -> Result<Self, Self::Error> {
+        serde_yaml::to_string(&projection)
+            .map(Self)
+            .map_err(errors::VaultFormatError::YamlSerialize)
+    }
+}
+
+impl StoredVaultYaml {
+    /// Replace only the physical row selected by the baseline migration.
+    pub(in crate::vault) fn replace_projection(self, row: &mut crate::VaultGenerationValueV1) {
+        *row = crate::VaultGenerationValueV1::Text(self.0);
+    }
+}
+
+impl<'a> From<&'a StoredVaultYaml> for crate::VaultFormatDocument<'a> {
+    fn from(StoredVaultYaml(text): &'a StoredVaultYaml) -> Self {
+        Self::from(text.as_str())
+    }
+}
+
+impl<'a> From<&'a StoredVaultYaml> for crate::VaultContent<'a> {
+    fn from(StoredVaultYaml(text): &'a StoredVaultYaml) -> Self {
+        Self::from(text.as_str())
+    }
+}
+
+impl<'a> From<&'a StoredVaultYaml> for crate::VaultProjectionCache<'a> {
+    fn from(StoredVaultYaml(text): &'a StoredVaultYaml) -> Self {
+        Self::from(text.as_str())
+    }
+}
 
 impl StoredVaultYaml {
     #[must_use]
@@ -33,11 +71,6 @@ impl StoredVaultYaml {
     #[must_use]
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
     }
 }
 
@@ -162,37 +195,12 @@ impl StoredVaultBlob {
             Self::Yaml(blob) => blob.as_str(),
         }
     }
-
-    #[must_use]
-    pub fn format(&self) -> crate::VaultFormat {
-        match self {
-            Self::Yaml(_) => VaultFormat::Yaml,
-        }
-    }
-
-    pub fn parse_auto(raw: &str) -> errors::DatabaseResult<Self> {
-        crate::VaultFormatDocument::new(raw).detect()?;
-        Ok(Self::Yaml(StoredVaultYaml::parse(raw)?))
-    }
-}
-
-impl StoredVaultYaml {
-    pub fn parse(raw: &str) -> errors::ValidationResult<Self> {
-        Ok(Self(raw.to_owned()))
-    }
 }
 
 impl SecretPayloadYaml {
     pub fn parse(secret_type: crate::SecretType, raw: &str) -> errors::SecretPayloadResult<Self> {
         SecretValue::from_yaml_str(secret_type, raw)?;
         Ok(Self::from_trusted(raw.to_owned()))
-    }
-}
-
-impl TryFrom<String> for StoredVaultYaml {
-    type Error = errors::ValidationError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
     }
 }
 

@@ -72,8 +72,9 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let (signing, _) = SigningIdentity::generate()?;
     device.session.signing = signing;
     let before = device.session.clone();
+    let revoked = AppId::parse("abcd1234ef567890")?;
     let trigger = VaultOperation::DeviceRevoked {
-        device_id: AppId::parse("abcd1234ef567890")?,
+        device_id: revoked.clone(),
     };
     let store_id = StoreId::parse(device.store_id())?;
     let signed = nook_core::AppendEventInput::build(AppendEventInput {
@@ -89,7 +90,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let result = match device
         .session
         .append_operations(nook_core::VaultEventAppend {
-            operations: vec![trigger.clone()],
+            operations: vec![trigger],
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -109,7 +110,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
             vault_name: &nook_core::ProjectedVaultName::Unnamed,
-            trigger,
+            revoked,
             new_keys: &new_keys,
             user_records: &[],
             old_secrets_key: &device.secrets_key,
@@ -128,6 +129,60 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         }
     };
     device.expect_quarantine_unchanged(result.map(|_| ()), &expected_id, &before)?;
+    Ok(())
+}
+
+fn rotation_input<'a>(
+    old_secrets_key: &'a nook_core::SymmetricKey,
+    new_keys: &'a nook_core::VaultKeys,
+) -> VaultResult<VaultSecurityEpochRotationInput<'a>> {
+    Ok(VaultSecurityEpochRotationInput {
+        vault_name: &nook_core::ProjectedVaultName::Unnamed,
+        revoked: AppId::parse("abcd1234ef567890")?,
+        new_keys,
+        user_records: &[],
+        old_secrets_key,
+        members_records: &[],
+        rotated_meta_records: Vec::new(),
+        created_at: TS,
+        destination: EventPublicationDestination::Provider("github"),
+    })
+}
+
+#[test]
+fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
+    let device = EventLogDevice::genesis("owner")?;
+    let before = device.session.store.event_ids();
+    let unchanged = nook_core::VaultKeys {
+        secrets_key: device.secrets_key.clone(),
+        members_key: device.members_key,
+    };
+    let Err(reused) = device
+        .session
+        .rotate_security_epoch(rotation_input(&device.secrets_key, &unchanged)?)
+    else {
+        panic!("rotation must replace the secrets key");
+    };
+    assert!(matches!(
+        reused.cause,
+        VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+    ));
+    let independent = nook_core::VaultKeys::generate()?;
+    let shared = nook_core::VaultKeys {
+        members_key: independent.secrets_key.clone(),
+        secrets_key: independent.secrets_key,
+    };
+    let Err(collision) = reused
+        .session
+        .rotate_security_epoch(rotation_input(&device.secrets_key, &shared)?)
+    else {
+        panic!("the new key roles must be independent");
+    };
+    assert!(matches!(
+        collision.cause,
+        VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+    ));
+    assert_eq!(collision.session.store.event_ids(), before);
     Ok(())
 }
 
@@ -177,6 +232,25 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     assert_eq!(
         LocalEventBytes::Stored(pending_event.1.clone()),
         applied.session.store.get_bytes(&event_id)
+    );
+
+    let new_keys = nook_core::VaultKeys::generate()?;
+    let Err(unresolved) = pending
+        .session
+        .rotate_security_epoch(rotation_input(&pending.secrets_key, &new_keys)?)
+    else {
+        panic!("rotation must wait for the missing ancestor");
+    };
+    assert!(matches!(
+        unresolved.cause,
+        VaultError::Event(EventError::IncompleteEventManifest)
+    ));
+    pending.session = unresolved.session;
+    assert_eq!(pending.session.key_epoch, epoch);
+    assert_eq!(pending.session.store.event_ids(), vec![pending_id]);
+    assert_eq!(
+        pending.session.store.pending_outbox("github"),
+        pending_outbox
     );
 
     let before_events = applied.remote_events();

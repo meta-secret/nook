@@ -1,14 +1,14 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
-use nook_core::RecordTypeDeclarationV1;
 use nook_core::{SecretRecord, SecretRecordFilter, SessionError};
 use std::io;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_core::{
-    ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
-    PasswordGenerationOptions, PlaintextSecretSession, ReplaceSecretInput, SecretId, SecretType,
-    SecretValue, SymmetricKey, VaultCrypto, VaultFormat, VaultFormatDocument, VaultMetaState,
+    AgeArmoredCiphertext, ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty,
+    PasskeyUser, PasswordGenerationOptions, PlaintextSecretSession, RecordTypeDeclarationV1,
+    ReplaceSecretInput, SecretId, SecretType, SecretValue, StoredSecretRecord,
+    StoredVaultYaml, SymmetricKey, VaultCrypto, VaultFormatDocument, VaultMetaState,
     VaultRecordSet,
 };
 use std::collections::HashMap;
@@ -35,11 +35,16 @@ fn test_key() -> anyhow::Result<SymmetricKey> {
     Ok(SymmetricKey::parse(TEST_PASSPHRASE)?)
 }
 
-fn encrypted_api_key(crypto: &VaultCrypto, value: &str) -> anyhow::Result<String> {
-    Ok(crypto
-        .encrypt_value(api_key(value).to_yaml()?.as_str())?
-        .as_str()
-        .to_owned())
+type ArmoredCache = HashMap<SecretId, (SecretType, AgeArmoredCiphertext)>;
+
+fn encrypted_api_key(
+    crypto: &VaultCrypto,
+    value: &str,
+) -> anyhow::Result<(SecretType, AgeArmoredCiphertext)> {
+    Ok((
+        SecretType::ApiKey,
+        crypto.encrypt_value(api_key(value).to_yaml()?)?,
+    ))
 }
 
 fn sample_db() -> Database {
@@ -75,39 +80,36 @@ fn passkey() -> anyhow::Result<SecretValue> {
     Ok(SecretValue::Passkey(passkey))
 }
 
-fn armored_cache_from_db(
-    db: &Database,
-    crypto: &VaultCrypto,
-) -> anyhow::Result<HashMap<SecretId, String>> {
-    Ok(db
-        .to_stored_records_with_crypto(crypto)?
-        .into_iter()
-        .map(|record| (record.key, record.value.as_str().to_owned()))
-        .collect())
+fn armored_cache(records: &[StoredSecretRecord]) -> anyhow::Result<ArmoredCache> {
+    let mut armored = HashMap::with_capacity(records.len());
+    for record in records {
+        let RecordTypeDeclarationV1::Secret(kind) = record.secret_type else {
+            anyhow::bail!("expected a declared user record");
+        };
+        armored.insert(
+            record.key.clone(),
+            (kind, AgeArmoredCiphertext::try_from(&record.value)?),
+        );
+    }
+    Ok(armored)
 }
 
-fn save_armored_cache(armored: &HashMap<SecretId, String>) -> anyhow::Result<String> {
-    let secret_types = armored
-        .keys()
-        .map(|key| (key.clone(), SecretType::ApiKey))
-        .collect();
-    let records = Database::stored_records_from_armored(armored, &secret_types);
-    Ok(VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
-        .as_str()
-        .to_owned())
+fn armored_cache_from_db(db: &Database, crypto: &VaultCrypto) -> anyhow::Result<ArmoredCache> {
+    armored_cache(&db.to_stored_records_with_crypto(crypto)?)
+}
+
+fn save_armored_cache(armored: &ArmoredCache) -> anyhow::Result<StoredVaultYaml> {
+    let records = Database::stored_records_from_armored(armored);
+    Ok(VaultRecordSet::serialize_yaml(&records)?)
 }
 
 fn load_vault(
-    yaml: &str,
+    yaml: &StoredVaultYaml,
     crypto: &VaultCrypto,
-) -> anyhow::Result<(Database, HashMap<SecretId, String>)> {
-    let records = VaultFormatDocument::new(yaml).deserialize(VaultFormat::Yaml)?;
-    let mut armored = HashMap::with_capacity(records.len());
-    for record in &records {
-        armored.insert(record.key.clone(), record.value.as_str().to_owned());
-    }
+) -> anyhow::Result<(Database, ArmoredCache)> {
+    let records = VaultFormatDocument::from(yaml).deserialize_yaml()?;
     let db = Database::from_stored_records_with_crypto(&records, crypto)?;
-    Ok((db, armored))
+    Ok((db, armored_cache(&records)?))
 }
 
 #[test]
@@ -131,8 +133,8 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
     assert!(!stored_record.value.as_str().contains("alice@example.com"));
     assert!(!stored_record.value.as_str().contains("login.example.com"));
 
-    let yaml = VaultRecordSet::serialize(&stored, VaultFormat::Yaml)?;
-    let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&stored)?;
+    let parsed = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
     let restored = Database::from_stored_records_with_crypto(&parsed, &crypto)?;
 
     assert_eq!(
@@ -378,11 +380,7 @@ fn yaml_vault_survives_add_delete_add_cycle() -> anyhow::Result<()> {
 fn stored_records_from_armored_matches_serialize_order() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
     let armored = armored_cache_from_db(&sample_db(), &crypto)?;
-    let secret_types = armored
-        .keys()
-        .map(|key| (key.clone(), SecretType::ApiKey))
-        .collect();
-    let records = Database::stored_records_from_armored(&armored, &secret_types);
+    let records = Database::stored_records_from_armored(&armored);
 
     let first = records
         .first()
@@ -392,6 +390,7 @@ fn stored_records_from_armored_matches_serialize_order() -> anyhow::Result<()> {
         .unwrap_or_else(|| panic!("record fixture must contain second record"));
     assert_eq!(first.key, sid("github.com"));
     assert_eq!(second.key, sid("work-vpn"));
+    assert_ne!(first.value, second.value);
     assert!(first.value.as_str().contains("BEGIN AGE ENCRYPTED FILE"));
     Ok(())
 }

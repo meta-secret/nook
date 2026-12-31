@@ -6,6 +6,7 @@ use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
+    VerifiedVaultGeneration,
 };
 use rexie::{Transaction, TransactionMode};
 use state::GenerationStateVersions;
@@ -333,21 +334,21 @@ impl SimpleGeneration {
 
     async fn stage(
         database: &NookDatabase,
-        image: &VaultGenerationImage,
-        source_database: &str,
+        verified: &VerifiedVaultGeneration<'_>,
     ) -> Result<(), NookError> {
         let tx = database
             .transaction(&ALL_STORES, TransactionMode::ReadWrite)
             .map_err(Self::database_error)?;
-        let result = Self::write_candidate(&tx, image, source_database).await;
+        let result = Self::write_candidate(&tx, verified).await;
         Self::finish_write(tx, result).await
     }
 
     async fn write_candidate(
         tx: &Transaction,
-        image: &VaultGenerationImage,
-        source_database: &str,
+        verified: &VerifiedVaultGeneration<'_>,
     ) -> Result<(), NookError> {
+        let image = verified.candidate();
+        let source_database = GenerationDatabase::for_format(verified.source()).name();
         Self::validate_image(image)?;
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
@@ -552,7 +553,7 @@ pub(super) mod browser_tests {
     pub(super) struct BrowserFixture;
 
     impl BrowserFixture {
-        fn route() -> Result<GenerationRoute<'static, VaultGenerationFormat>, NookError> {
+        pub(super) fn route() -> Result<GenerationRoute, NookError> {
             GenerationRoute::between(
                 VaultGenerationFormat::Baseline,
                 VaultGenerationFormat::Isolated,
@@ -881,7 +882,7 @@ pub(super) mod browser_tests {
         );
         let image = VaultGenerationImage::from_stores(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
-        SimpleGeneration::stage(&db, &image, "fixture").await?;
+        BrowserFixture::route()?.seal(&db, &image).await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
         let tx = db.transaction(
             &[VaultGenerationStore::ProviderReceipts.as_str()],

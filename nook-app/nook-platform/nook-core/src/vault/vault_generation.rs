@@ -8,7 +8,7 @@ mod fingerprint;
 mod local_key_store;
 mod migration;
 mod vault_key;
-pub use migration::{VaultMigrationPlan, VaultMigrationStep};
+pub use migration::{VaultMigrationPlan, VerifiedVaultGeneration};
 
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     AgeArmoredCiphertext, EventStorageBytes, KeyringDirectory, KeyringEvent, KeyringId, StoreId,
-    VaultCrypto, VaultEvent, VaultFormatDocument, VaultStoreIdentity,
+    VaultCrypto, VaultEvent, VaultFormatDocument,
 };
 
 /// Physical format identity is independent of the projection schema and save revision.
@@ -424,12 +424,10 @@ impl VaultGenerationImage {
                 }
             }
             if let Some(id) = key.strip_prefix("vault:") {
-                let document = VaultFormatDocument::new(value.text()?);
-                if document.store_id().ok() != Some(VaultStoreIdentity::Assigned(id.to_owned())) {
-                    return Err(VaultGenerationMigrationError::InvalidRecord);
-                }
-                document
-                    .validate_for_storage()
+                let expected =
+                    StoreId::parse(id).map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                VaultFormatDocument::from(value.text()?)
+                    .validate_for_store(&expected)
                     .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
             }
         }
@@ -519,6 +517,7 @@ impl VaultGenerationImage {
 mod tests {
     use super::*;
     use crate::{Database, EventId, SecretValue, Sha256Hex};
+    use std::ptr;
 
     struct SourceFixture;
     impl SourceFixture {
@@ -527,7 +526,7 @@ mod tests {
         ) -> Result<&VaultGenerationImage, VaultGenerationMigrationError> {
             let plan =
                 VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
-            if plan.execute(source)?.is_some() {
+            if !ptr::eq(plan.execute(source)?.candidate(), source) {
                 return Err(VaultGenerationMigrationError::ImageMismatch);
             }
             Ok(source)

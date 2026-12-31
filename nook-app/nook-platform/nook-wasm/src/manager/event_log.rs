@@ -501,8 +501,9 @@ impl NookVaultManager {
         &self,
         prior: &str,
     ) -> Result<nook_core::StoredVaultYaml, NookError> {
-        let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
-        let records = records.replacing(&nook_core::VaultFormatDocument::new(prior))?;
+        let stored = self.vault.meta.to_stored_records();
+        let records = nook_core::VaultRecordSet::from(stored.as_slice());
+        let records = records.replacing(&nook_core::VaultFormatDocument::from(prior))?;
         let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
             match &self.vault.vault_name {

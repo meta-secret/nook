@@ -632,7 +632,7 @@ async fn assert_rollback(
         }
     };
     assert_eq!(
-        nook_core::VaultFormatDocument::new(&projection).store_id()?,
+        nook_core::VaultFormatDocument::from(projection.as_str()).store_id()?,
         VaultStoreIdentity::Assigned(previous_store_id.to_owned())
     );
     Ok(())

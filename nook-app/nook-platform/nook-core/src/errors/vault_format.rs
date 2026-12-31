@@ -13,8 +13,8 @@ pub type VaultFormatResult<T> = Result<T, VaultFormatError>;
     doc = "Why a stored vault could not be read or written, without its contents."
 )]
 pub enum VaultFormatError {
-    #[error("Unrecognized vault format (first non-empty line: {first_line:?})")]
-    UnrecognizedFormat { first_line: String },
+    #[error("Unrecognized vault format")]
+    UnrecognizedFormat,
 
     #[error("Failed to serialize stored YAML")]
     YamlSerialize(#[source] serde_yaml::Error),

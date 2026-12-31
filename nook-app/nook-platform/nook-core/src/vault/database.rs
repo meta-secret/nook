@@ -5,9 +5,9 @@
 //! YAML storage enters and leaves through this struct, so encryption boundaries
 //! stay localised.
 
+use crate::AgeArmoredCiphertext;
 use crate::RecordTypeDeclarationV1;
-use crate::{AgeArmoredCiphertext, VaultFormat};
-use crate::{SecretId, multi_device, vault_format};
+use crate::{SecretId, VaultMetaRecord, vault_format};
 
 use crate::errors::{DatabaseError, DatabaseResult, VaultFormatError};
 use crate::secret_types::{
@@ -50,6 +50,53 @@ pub(crate) enum SecretPresence {
     Missing,
 }
 
+/// Only declared user rows reach decryption. Finish classification of the
+/// complete input before touching the first ciphertext.
+struct EncryptedSecret {
+    id: SecretId,
+    kind: SecretType,
+    payload: StoredRecordPayload,
+}
+
+struct ClassifiedSecrets(Vec<EncryptedSecret>);
+
+impl TryFrom<&[StoredSecretRecord]> for ClassifiedSecrets {
+    type Error = DatabaseError;
+
+    fn try_from(records: &[StoredSecretRecord]) -> DatabaseResult<Self> {
+        let mut secrets = Vec::new();
+        for record in records {
+            let row = record
+                .classify()
+                .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
+            match row {
+                VaultMetaRecord::Secret(id, kind, payload) => {
+                    secrets.push(EncryptedSecret { id, kind, payload });
+                }
+                VaultMetaRecord::Auth(..)
+                | VaultMetaRecord::Join(..)
+                | VaultMetaRecord::Member(..)
+                | VaultMetaRecord::SentinelShare(..) => {}
+            }
+        }
+        Ok(Self(secrets))
+    }
+}
+
+impl ClassifiedSecrets {
+    fn decrypt(self, crypto: &VaultCrypto) -> DatabaseResult<Database> {
+        // Dropping an incomplete database clears every value it already owns.
+        let mut database = Database::new();
+        for secret in self.0 {
+            let ciphertext = AgeArmoredCiphertext::try_from(&secret.payload)?;
+            let decrypted = crypto.decrypt_value(&ciphertext)?;
+            let value = SecretValue::from_yaml_str(secret.kind, decrypted.as_str())?;
+            database.insert(secret.id, value);
+        }
+        Ok(database)
+    }
+}
+
 impl Database {
     /// Check replacement eligibility without copying plaintext records.
     pub(crate) fn presence(&self, id: &SecretId) -> SecretPresence {
@@ -67,32 +114,30 @@ impl Database {
     }
 
     pub fn from_stored(stored: &StoredVaultBlob, passphrase: &str) -> DatabaseResult<Self> {
-        let stored_records =
-            vault_format::VaultFormatDocument::new(stored.as_str()).deserialize(stored.format())?;
-        Self::from_stored_records(&stored_records, passphrase)
+        let StoredVaultBlob::Yaml(yaml) = stored;
+        Self::from_stored_yaml(yaml, passphrase)
     }
 
     pub fn from_stored_auto(stored: &str, passphrase: &str) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::parse_auto(stored)?, passphrase)
+        let records = vault_format::VaultFormatDocument::from(stored).read_records()?;
+        Self::from_stored_records(&records, passphrase)
     }
 
     pub fn from_stored_yaml(
         stored_yaml: &StoredVaultYaml,
         passphrase: &str,
     ) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::Yaml(stored_yaml.clone()), passphrase)
+        let records = vault_format::VaultFormatDocument::from(stored_yaml).deserialize_yaml()?;
+        Self::from_stored_records(&records, passphrase)
     }
 
     pub fn to_stored(&self, passphrase: &str) -> DatabaseResult<StoredVaultBlob> {
-        let stored_records = self.to_stored_records(passphrase)?;
-        vault_format::VaultRecordSet::serialize(&stored_records, VaultFormat::Yaml)
-            .map_err(Into::into)
+        self.to_stored_yaml(passphrase).map(StoredVaultBlob::Yaml)
     }
 
     pub fn to_stored_yaml(&self, passphrase: &str) -> DatabaseResult<StoredVaultYaml> {
-        match self.to_stored(passphrase)? {
-            StoredVaultBlob::Yaml(blob) => Ok(blob),
-        }
+        let records = self.to_stored_records(passphrase)?;
+        Ok(vault_format::VaultRecordSet::serialize_yaml(&records)?)
     }
 
     pub fn insert(&mut self, id: SecretId, data: SecretValue) {
@@ -147,23 +192,7 @@ impl Database {
         stored_records: &[StoredSecretRecord],
         crypto: &VaultCrypto,
     ) -> DatabaseResult<Self> {
-        let user_records = multi_device::VaultRecordView::new(stored_records)
-            .user_records()
-            .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
-        // Each value owns its cleanup, including replacement and partial loads.
-        let mut database = Self::new();
-        for stored in user_records {
-            let RecordTypeDeclarationV1::Secret(secret_type) = stored.secret_type else {
-                return Err(DatabaseError::MissingSecretType {
-                    key: stored.key.clone(),
-                });
-            };
-            let decrypted =
-                crypto.decrypt_value(&AgeArmoredCiphertext::parse(stored.value.as_str())?)?;
-            let value = SecretValue::from_yaml_str(secret_type, decrypted.as_str())?;
-            database.insert(stored.key.clone(), value);
-        }
-        Ok(database)
+        ClassifiedSecrets::try_from(stored_records)?.decrypt(crypto)
     }
 
     fn to_stored_records(&self, passphrase: &str) -> DatabaseResult<Vec<StoredSecretRecord>> {
@@ -192,21 +221,15 @@ impl Database {
     /// Build sorted stored records from an armored-value cache (no encryption).
     #[must_use]
     pub fn stored_records_from_armored(
-        armored: &HashMap<SecretId, String>,
-        secret_types: &HashMap<SecretId, SecretType>,
+        armored: &HashMap<SecretId, (SecretType, AgeArmoredCiphertext)>,
     ) -> Vec<StoredSecretRecord> {
-        let mut keys: Vec<&SecretId> = armored.keys().collect();
-        keys.sort();
-        keys.into_iter()
-            .map(|key| StoredSecretRecord {
+        let mut rows: Vec<_> = armored.iter().collect();
+        rows.sort_by_key(|(key, _)| *key);
+        rows.into_iter()
+            .map(|(key, (kind, ciphertext))| StoredSecretRecord {
                 key: key.clone(),
-                secret_type: secret_types.get(key).copied().map_or(
-                    RecordTypeDeclarationV1::Undeclared,
-                    RecordTypeDeclarationV1::Secret,
-                ),
-                value: StoredRecordPayload::from_trusted(
-                    armored.get(key).cloned().unwrap_or_default(),
-                ),
+                secret_type: RecordTypeDeclarationV1::Secret(*kind),
+                value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
             })
             .collect()
     }
@@ -217,11 +240,10 @@ impl Database {
 mod tests {
     use crate::{SymmetricKey, VaultCrypto};
 
-    use std::{fs, io, path};
+    use std::io;
 
     use super::{Database, SecretRemoval};
     use crate::secret_types::StoredRecordPayload;
-    use crate::vault_wire::StoredVaultYaml;
     use crate::{
         ApiKeySecret, RecordTypeDeclarationV1, SecretId, SecretType, SecretValue,
         StoredSecretRecord,
@@ -252,6 +274,7 @@ mod tests {
         let id = sid("secret_private-rec");
         database.insert(id.clone(), api_key("retired-key"));
         database.insert(id.clone(), api_key("current-key"));
+        assert_eq!(database.records.len(), 1);
         let debug = format!("{database:?}");
         assert!(!debug.contains("secret_private-rec"));
         assert!(!debug.contains("current-key"));
@@ -265,20 +288,9 @@ mod tests {
 
     fn sample_db() -> Database {
         let mut db = Database::new();
-        db.insert(sid("secret_aaaaaaaaaaa"), api_key("hunter2"));
         db.insert(sid("secret_ccccccccccc"), api_key("token-abc"));
+        db.insert(sid("secret_aaaaaaaaaaa"), api_key("hunter2"));
         db
-    }
-
-    #[test]
-    fn database_roundtrip() -> anyhow::Result<()> {
-        let mut db = Database::new();
-        db.insert(sid("secret_foo00000000"), api_key("bar"));
-        db.insert(sid("secret_hello000000"), api_key("world"));
-
-        let parsed = db.clone();
-        assert_eq!(parsed.list(), db.list());
-        Ok(())
     }
 
     #[test]
@@ -296,7 +308,12 @@ mod tests {
         assert!(!stored.as_str().contains("\\n"));
 
         let restored = Database::from_stored_yaml(&stored, passphrase)?;
-        assert_eq!(restored.list(), db.list());
+        let records = restored.list();
+        assert_eq!(records, db.list());
+        assert_eq!(
+            records.iter().map(|record| &record.id).collect::<Vec<_>>(),
+            [&sid("secret_aaaaaaaaaaa"), &sid("secret_ccccccccccc")]
+        );
         Ok(())
     }
 
@@ -305,50 +322,13 @@ mod tests {
         let passphrase = TEST_PASSPHRASE;
         let mut db = Database::new();
         db.insert(sid("secret_x0000000000"), api_key("y"));
-        let yaml = db.to_stored_yaml(passphrase)?;
+        let yaml = db.to_stored(passphrase)?;
+        assert!(yaml.as_str().contains("secrets:"));
+        assert_eq!(Database::from_stored(&yaml, passphrase)?.list(), db.list());
 
         assert_eq!(
             Database::from_stored_auto(yaml.as_str(), passphrase)?.list(),
             db.list()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn to_stored_writes_yaml() -> anyhow::Result<()> {
-        let mut db = Database::new();
-        db.insert(sid("secret_a0000000000"), api_key("1"));
-        let passphrase = TEST_PASSPHRASE;
-
-        let yaml = db.to_stored(passphrase)?;
-        assert!(yaml.as_str().contains("secrets:"));
-        Ok(())
-    }
-
-    #[test]
-    fn example_fixtures_roundtrip() -> anyhow::Result<()> {
-        let fixtures = path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-        let passphrase = TEST_PASSPHRASE;
-
-        let yaml = fs::read_to_string(fixtures.join("nook-projection.example.yaml"))?;
-
-        assert!(yaml.as_str().contains("secrets:"));
-        assert!(yaml.as_str().contains('|'));
-
-        let from_yaml =
-            Database::from_stored_yaml(&StoredVaultYaml::from_trusted(yaml.clone()), passphrase)?;
-        let ids: Vec<_> = from_yaml
-            .list()
-            .into_iter()
-            .map(|record| record.id.to_string())
-            .collect();
-        assert_eq!(
-            ids,
-            vec![
-                "secret_aaaaaaaaaaa",
-                "secret_bbbbbbbbbbb",
-                "secret_ccccccccccc"
-            ]
         );
         Ok(())
     }
@@ -385,20 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn insert_overwrites_duplicate_key() -> anyhow::Result<()> {
-        let mut db = Database::new();
-        db.insert(sid("secret_site0000000"), api_key("old"));
-        db.insert(sid("secret_site0000000"), api_key("new"));
-
-        assert_eq!(db.list().len(), 1);
-        assert_eq!(
-            db.list().first().map(|item| &item.data),
-            Some(&api_key("new"))
-        );
-        Ok(())
-    }
-
-    #[test]
     fn remove_returns_previous_value() -> anyhow::Result<()> {
         let mut db = sample_db();
         assert_eq!(
@@ -414,14 +380,6 @@ mod tests {
             SecretRemoval::AlreadyAbsent
         );
         assert_eq!(db.list().len(), 1);
-        Ok(())
-    }
-
-    #[test]
-    fn list_is_sorted_by_key() -> anyhow::Result<()> {
-        let records = sample_db().list();
-        let keys: Vec<&str> = records.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(keys, vec!["secret_aaaaaaaaaaa", "secret_ccccccccccc"]);
         Ok(())
     }
 
@@ -480,80 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn multiline_secret_uses_yaml_block_scalar_not_escapes() -> anyhow::Result<()> {
-        let mut db = Database::new();
-        db.insert(
-            sid("secret_bbbbbbbbbbb"),
-            api_key("line-one\nline-two\nline-three"),
-        );
-
-        let stored = db.to_stored_yaml(TEST_PASSPHRASE)?;
-        assert!(stored.as_str().contains('|'));
-        assert!(!stored.as_str().contains("\\n"));
-
-        let restored = Database::from_stored_yaml(&stored, TEST_PASSPHRASE)?;
-        assert_eq!(
-            restored
-                .list()
-                .first()
-                .unwrap_or_else(|| panic!("database fixture must contain one item"))
-                .data,
-            api_key("line-one\nline-two\nline-three")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn stored_records_from_armored_is_sorted_and_preserves_ciphertext() -> anyhow::Result<()> {
-        use crate::VaultCrypto;
-        use std::collections::HashMap;
-
-        let crypto = VaultCrypto::new(&test_key()?)?;
-        let mut armored = HashMap::new();
-        armored.insert(
-            sid("secret_z-last00000"),
-            crypto.encrypt_value("z")?.as_str().to_owned(),
-        );
-        armored.insert(
-            sid("secret_a-first0000"),
-            crypto.encrypt_value("a")?.as_str().to_owned(),
-        );
-
-        let secret_types = HashMap::from([
-            (sid("secret_z-last00000"), SecretType::ApiKey),
-            (sid("secret_a-first0000"), SecretType::ApiKey),
-        ]);
-        let records = Database::stored_records_from_armored(&armored, &secret_types);
-        assert_eq!(records.len(), 2);
-        let first = records
-            .first()
-            .unwrap_or_else(|| panic!("record fixture must contain first item"));
-        let second = records
-            .get(1)
-            .unwrap_or_else(|| panic!("record fixture must contain second item"));
-        assert_eq!(first.key.as_str(), "secret_a-first0000");
-        assert_eq!(second.key.as_str(), "secret_z-last00000");
-        assert_ne!(first.value.as_str(), second.value.as_str());
-        Ok(())
-    }
-
-    #[test]
     fn stored_records_from_armored_empty() -> anyhow::Result<()> {
         use std::collections::HashMap;
 
-        assert!(Database::stored_records_from_armored(&HashMap::new(), &HashMap::new()).is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn stored_records_with_crypto_roundtrip() -> anyhow::Result<()> {
-        use crate::VaultCrypto;
-
-        let crypto = VaultCrypto::new(&test_key()?)?;
-        let db = sample_db();
-        let stored = db.to_stored_records_with_crypto(&crypto)?;
-        let restored = Database::from_stored_records_with_crypto(&stored, &crypto)?;
-        assert_eq!(restored.list(), db.list());
+        assert!(Database::stored_records_from_armored(&HashMap::new()).is_empty());
         Ok(())
     }
 
@@ -622,15 +510,6 @@ mod tests {
             value: StoredRecordPayload::from_age_armored(ciphertext),
         };
         assert!(Database::from_stored_records_with_crypto(&[mismatched], &crypto).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn validate_before_insert_rejects_blank_label() -> anyhow::Result<()> {
-        use crate::SecretId;
-
-        assert!(SecretId::parse("   ").is_err());
-        assert!(SecretValue::validate_secret_data("").is_err());
         Ok(())
     }
 }

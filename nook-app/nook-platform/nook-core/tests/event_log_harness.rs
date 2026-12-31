@@ -7,33 +7,29 @@
     clippy::result_large_err
 )]
 
-use nook_auth2::{GenesisMembersRecordsRequest, VaultMember};
 use nook_core::EventPublicationDestination;
 use nook_core::RecordTypeDeclarationV1;
 use nook_core::{LocalEventBytes, OpaqueCiphertext};
 use nook_core::{
-    SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat, VaultStoreIdentityRef,
-    VaultSyncError, VaultVersionWrite,
+    Database, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultSyncError,
 };
 
 use nook_core::{
-    AppKey, AuthKeyId, Database, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore,
-    LoginSecret, MemberLabel, SecretId, SecretType, SecretValue, SigningIdentity, StoreId,
-    VaultCrypto, VaultEventSession, VaultKeys, VaultOperation, VaultProjection,
-    VaultProjectionCache, VaultRecordSet, VaultResult,
+    AppKey, AuthKeyId, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore, LoginSecret,
+    MemberLabel, SecretId, SecretType, SecretValue, SigningIdentity, StoreId, VaultCrypto,
+    VaultEventSession, VaultKeys, VaultOperation, VaultProjection, VaultResult,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::slice;
 
 const TS: &str = "2026-06-28T00:00:00Z";
 
-/// Simulated device with local event store, signing identity, and projection YAML cache.
+/// Simulated device with local event store and signing identity.
 pub struct EventLogDevice {
     pub session: VaultEventSession,
     pub identity: AppKey,
     pub secrets_key: SymmetricKey,
     pub members_key: SymmetricKey,
-    pub projection_cache_yaml: String,
     pub crypto: VaultCrypto,
 }
 
@@ -71,14 +67,12 @@ impl EventLogDevice {
         let store_id = StoreId::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = VaultEventSession::new(store_id.to_string(), signing);
-        let projection_cache_yaml = genesis_yaml(&keys, &identity, store_id.as_str())?.into_inner();
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut device = Self {
             session,
             identity,
             secrets_key: keys.secrets_key,
             members_key: keys.members_key,
-            projection_cache_yaml,
             crypto,
         };
         device = device
@@ -102,7 +96,6 @@ impl EventLogDevice {
             identity: AppKey::generate()?,
             secrets_key: peer.secrets_key.clone(),
             members_key: peer.members_key.clone(),
-            projection_cache_yaml: peer.projection_cache_yaml.clone(),
             crypto: VaultCrypto::new(&peer.secrets_key)?,
         })
     }
@@ -237,48 +230,6 @@ impl EventLogDevice {
             })
             .collect()
     }
-
-    pub fn drop_crypto_simulating_sync(mut self) -> Result<Self, DeviceRejection> {
-        let prepared: VaultResult<_> = (|| {
-            let (secrets_key, members_key) =
-                VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
-            let crypto = VaultCrypto::new(&secrets_key)?;
-            Ok((secrets_key, members_key, crypto))
-        })();
-        match prepared {
-            Ok((secrets_key, members_key, crypto)) => {
-                self.secrets_key = secrets_key;
-                self.members_key = members_key;
-                self.crypto = crypto;
-                Ok(self)
-            }
-            Err(cause) => Err(DeviceRejection {
-                device: self,
-                cause,
-            }),
-        }
-    }
-}
-
-fn genesis_yaml(
-    keys: &VaultKeys,
-    identity: &AppKey,
-    store_id: &str,
-) -> VaultResult<nook_core::StoredVaultYaml> {
-    let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
-    records.extend(VaultMember::genesis_members_records(
-        GenesisMembersRecordsRequest {
-            identity,
-            members_key: &keys.members_key,
-            enrolled_at: TS,
-        },
-    )?);
-    VaultRecordSet::serialize_yaml_with_store(
-        &records,
-        VaultStoreIdentityRef::Assigned(store_id),
-        VaultVersionWrite::Initial,
-    )
-    .map_err(Into::into)
 }
 
 /// Remote provider bucket keyed by provider id.
@@ -551,22 +502,4 @@ pub fn union_device_from_providers(
         }
     }
     device.union_events(&remote)
-}
-
-pub fn sample_stored_vault_yaml(crypto: &VaultCrypto) -> VaultResult<String> {
-    let mut db = Database::new();
-    db.insert(
-        SecretId::from_vault_record("secret_imported000"),
-        SecretValue::ApiKey(nook_core::ApiKeySecret {
-            website_url: "https://example.com".to_owned(),
-            key: "import-value".to_owned(),
-            expires_at: String::new(),
-        }),
-    );
-    let records = db.to_stored_records_with_crypto(crypto)?;
-    Ok(
-        nook_core::VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
-            .as_str()
-            .to_owned(),
-    )
 }
