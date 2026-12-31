@@ -6,7 +6,7 @@ use crate::{
     check,
     extension::ChromeMessages,
     landing::{LandingCatalog, Selector},
-    render::{CATEGORY_DIR, CatalogOutputs, Output},
+    render::{CATEGORY_DIR, CatalogOutputs, Identifiers, Output},
     web_surfaces::WebSurfaces,
 };
 use std::{
@@ -147,7 +147,7 @@ impl Output {
 struct SynchronizedCatalog<'a> {
     action: Action,
     root: &'a Path,
-    keys: BTreeSet<String>,
+    keys: Identifiers,
     paths: BTreeSet<PathBuf>,
 }
 
@@ -166,6 +166,15 @@ impl<'a> CheckedCatalog<'a> {
     }
 }
 
+struct ObsoleteCategory(PathBuf);
+
+impl ObsoleteCategory {
+    fn remove(self) -> Result<(), OutputError> {
+        let Self(path) = self;
+        fs::remove_file(&path).map_err(|source| OutputError::RemoveCategory { path, source })
+    }
+}
+
 impl SynchronizedCatalog<'_> {
     fn finish(self) -> Result<(), CodegenError> {
         let directory = self.root.join(CATEGORY_DIR);
@@ -175,14 +184,12 @@ impl SynchronizedCatalog<'_> {
         };
         for entry in fs::read_dir(&directory).map_err(list)? {
             let path = entry.map_err(list)?.path();
-            if path.extension().is_some_and(|ext| ext == "rs") && !self.paths.contains(&path) {
-                match self.action {
-                    Action::Generate => fs::remove_file(&path)
-                        .map_err(|source| OutputError::RemoveCategory { path, source })?,
-                    Action::Check => {
-                        return Err(OutputError::ObsoleteCategory(path).into());
-                    }
-                }
+            if path.extension().is_none_or(|ext| ext != "rs") || self.paths.contains(&path) {
+                continue;
+            }
+            match self.action {
+                Action::Generate => ObsoleteCategory(path).remove()?,
+                Action::Check => return Err(OutputError::ObsoleteCategory(path).into()),
             }
         }
         if let Action::Check = self.action {
@@ -204,11 +211,12 @@ mod tests {
             path: path.clone(),
             content: "first".to_owned(),
         };
+        let keys = Identifiers::try_from(BTreeSet::from(["sample.title".to_owned()]))?;
         let draft = |files| CatalogDraft {
             root,
             outputs: CatalogOutputs {
                 files,
-                keys: BTreeSet::new(),
+                keys: keys.clone(),
             },
         };
         let run = |action| CheckedCatalog::try_from(draft(vec![output()]))?.sync(action);

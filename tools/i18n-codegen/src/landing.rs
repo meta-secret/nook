@@ -221,6 +221,44 @@ struct LandingMessage {
     russian: LandingText,
 }
 
+struct LandingCandidate<'a> {
+    key: &'a str,
+    identifier: String,
+    english: String,
+    russian: String,
+}
+
+impl TryFrom<LandingCandidate<'_>> for LandingMessage {
+    type Error = LandingError;
+
+    fn try_from(candidate: LandingCandidate<'_>) -> Result<Self, Self::Error> {
+        let LandingCandidate {
+            key,
+            identifier,
+            english,
+            russian,
+        } = candidate;
+        let expected = LandingLabel::ALL
+            .iter()
+            .find(|label| label.key == key)
+            .map(|label| label.placeholders)
+            .unwrap_or_default();
+        for message in [&english, &russian] {
+            if !placeholders(message)?
+                .into_iter()
+                .eq(expected.iter().copied())
+            {
+                return Err(LandingError::UnexpectedPlaceholders(key.to_owned()));
+            }
+        }
+        Ok(Self {
+            identifier,
+            english: LandingText(english),
+            russian: LandingText(russian),
+        })
+    }
+}
+
 impl LandingMessage {
     fn translated(&self, locale: Locale) -> &LandingText {
         match locale {
@@ -255,27 +293,13 @@ impl TryFrom<LandingSources> for LandingCatalog {
                 return Err(LandingError::DuplicateVariant(identifier));
             }
             let translated = russian.remove(&key).ok_or(LandingError::LocaleMismatch)?;
-            let expected = LandingLabel::ALL
-                .iter()
-                .find(|label| label.key == key)
-                .map(|label| label.placeholders)
-                .unwrap_or_default();
-            for message in [&text, &translated] {
-                if !placeholders(message)?
-                    .into_iter()
-                    .eq(expected.iter().copied())
-                {
-                    return Err(LandingError::UnexpectedPlaceholders(key));
-                }
-            }
-            messages.insert(
-                key,
-                LandingMessage {
-                    identifier,
-                    english: LandingText(text),
-                    russian: LandingText(translated),
-                },
-            );
+            let message = LandingMessage::try_from(LandingCandidate {
+                key: &key,
+                identifier,
+                english: text,
+                russian: translated,
+            })?;
+            messages.insert(key, message);
         }
         Ok(Self { messages })
     }

@@ -40,7 +40,8 @@ pub(crate) struct Output {
 }
 
 /// Key paths with collision-free generated names.
-struct Identifiers {
+#[cfg_attr(test, derive(Clone))]
+pub(crate) struct Identifiers {
     paths: BTreeSet<String>,
 }
 
@@ -105,6 +106,10 @@ const IMPORT_FIELDS: &[&str] = &[
 ];
 
 impl Identifiers {
+    pub(crate) fn recognizes(&self, key: &str) -> bool {
+        self.paths.contains(key)
+    }
+
     fn unique_names<'a>(keys: impl Iterator<Item = &'a str>) -> Result<(), RenderError> {
         let mut names = BTreeMap::new();
         for key in keys {
@@ -300,7 +305,7 @@ impl Identifiers {
 
 pub(crate) struct CatalogOutputs {
     pub(crate) files: Vec<Output>,
-    pub(crate) keys: BTreeSet<String>,
+    pub(crate) keys: Identifiers,
 }
 
 impl Catalogs {
@@ -322,7 +327,7 @@ impl Catalogs {
         });
         Ok(CatalogOutputs {
             files,
-            keys: identifiers.paths,
+            keys: identifiers,
         })
     }
 }

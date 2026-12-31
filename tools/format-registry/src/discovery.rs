@@ -115,9 +115,9 @@ const ROOTS: &[(RootFormat, &str)] = &[
     ),
 ];
 
-enum Traversal {
-    DurableRoot,
-    SinglePayload,
+enum Traversal<'a> {
+    DurableRoot(&'a str),
+    SinglePayload(&'a str),
 }
 
 impl Graph {
@@ -133,21 +133,24 @@ impl Graph {
                 source: source.clone(),
             })
     }
-    fn closure(&self, start: &str, scope: Traversal) -> Result<BTreeSet<String>> {
+    fn closure(&self, scope: Traversal<'_>) -> Result<BTreeSet<String>> {
+        let start = match scope {
+            Traversal::DurableRoot(root) | Traversal::SinglePayload(root) => root,
+        };
         let mut seen = BTreeSet::new();
         let mut queue = vec![start.to_owned()];
         while let Some(path) = queue.pop() {
             if !seen.insert(path.to_string()) {
                 continue;
             }
-            if matches!(scope, Traversal::SinglePayload)
+            if matches!(scope, Traversal::SinglePayload(_))
                 && path != start
                 && self.versions.contains_key(&path)
             {
                 continue;
             }
             let shape = self.shape(&path)?;
-            if matches!(scope, Traversal::SinglePayload)
+            if matches!(scope, Traversal::SinglePayload(_))
                 && shape.kind == ShapeKind::Enum
                 && !self.versions.contains_key(&path)
                 && !self.frozen_component((start, &path))
@@ -162,7 +165,7 @@ impl Graph {
                 // Resolve family membership only after every compiler document is loaded.
                 if self.families.contains_key(dependency) {
                     let family = self.tagged_family(dependency)?;
-                    if matches!(scope, Traversal::DurableRoot) {
+                    if matches!(scope, Traversal::DurableRoot(_)) {
                         queue.push(family.current.clone());
                     }
                     continue;
@@ -173,7 +176,7 @@ impl Graph {
                         path: path.to_string(),
                     });
                 }
-                if matches!(scope, Traversal::SinglePayload)
+                if matches!(scope, Traversal::SinglePayload(_))
                     && self.versions.contains_key(dependency)
                 {
                     self.fixed_child((start, &path, dependency))?;
@@ -199,7 +202,7 @@ impl Graph {
 fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<DiscoveredType>> {
     let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for &(family, start) in roots {
-        for path in graph.closure(start, Traversal::DurableRoot)? {
+        for path in graph.closure(Traversal::DurableRoot(start))? {
             if graph.shape(&path)?.kind == ShapeKind::Enum
                 && !graph.versions.contains_key(&path)
                 && !graph.frozen_component((start, &path))
@@ -229,7 +232,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             }
         };
         let mut definitions = BTreeMap::new();
-        for dependency in graph.closure(path, Traversal::SinglePayload)? {
+        for dependency in graph.closure(Traversal::SinglePayload(path))? {
             let archived = graph.archive_path(&dependency);
             if definitions.contains_key(archived) {
                 return Err(DiscoveryError::AmbiguousPath {
@@ -831,12 +834,12 @@ impl VersionFamily for RootVersions {
         );
         assert!(
             !graph
-                .closure("models::Skipped", Traversal::DurableRoot)?
+                .closure(Traversal::DurableRoot("models::Skipped"))?
                 .contains("models::OnlyOnWire")
         );
         assert!(
             graph
-                .closure("models::ReadOnly", Traversal::DurableRoot)?
+                .closure(Traversal::DurableRoot("models::ReadOnly"))?
                 .contains("models::OnlyOnWire")
         );
         let converted = inventory(root, &graph, &[("fixture", "models::Converted")]);

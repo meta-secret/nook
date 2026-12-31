@@ -23,15 +23,22 @@ pub(super) struct WebSurfaces<'a> {
     pub(super) root: &'a Path,
 }
 
+impl ReleaseRoute {
+    fn verify(self) -> Result<(), WebSurfaceError> {
+        for &path in self.relative_paths() {
+            if Self::from_relative_path(path) != Some(self) {
+                return Err(WebSurfaceError::ConflictingRoute(path));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl WebSurfaces<'_> {
     pub(super) fn render(self) -> Result<Vec<Output>, WebSurfaceError> {
         let mut routes = Vec::new();
         for route in ReleaseRoute::ALL {
-            for &path in route.relative_paths() {
-                if ReleaseRoute::from_relative_path(path) != Some(route) {
-                    return Err(WebSurfaceError::ConflictingRoute(path));
-                }
-            }
+            route.verify()?;
             routes.push(serde_json::json!({
                 "file": route.file(),
                 "suffix": route.suffix(),
