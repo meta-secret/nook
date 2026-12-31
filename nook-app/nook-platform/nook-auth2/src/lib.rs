@@ -59,9 +59,9 @@ pub use auth::device_key_protection::{
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
-    UserHandleFingerprint, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
-    WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2, WrappedDeviceIdentityV3,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, UserHandleFingerprint,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
+    WrappedDeviceIdentity, WrappedDeviceIdentityV2, WrappedDeviceIdentityV3,
     WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };
 pub use auth::enrollment::{
@@ -167,8 +167,8 @@ pub use wire::{
     AgeArmoredCiphertext, BlankKeyringName, DecryptedPlaintext, DeviceIdentitySecret,
     DevicePublicKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
     DeviceSigningPublicKeyVersions, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId,
-    MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderDisplayName, ProviderSecretText,
-    SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
+    MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderDisplayName,
+    ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;

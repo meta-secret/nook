@@ -13,8 +13,8 @@ use crate::storage::keyring::{
 use nook_core::VaultEvent;
 use nook_core::{
     AppId, EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash,
-    ProjectionEpoch, RotatedVaultSecrets, StoreId, SymmetricKey, VaultKeyRotation, VaultKeys, VaultMetaGraphProjection,
-    VaultMetaRecordRewrap,
+    ProjectionEpoch, RotatedVaultSecrets, StoreId, SymmetricKey, VaultKeyRotation, VaultKeys,
+    VaultMetaGraphProjection, VaultMetaRecordRewrap,
 };
 use serde::Deserialize;
 

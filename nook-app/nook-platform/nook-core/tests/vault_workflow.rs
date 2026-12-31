@@ -7,9 +7,8 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_core::{
     AgeArmoredCiphertext, ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty,
     PasskeyUser, PasswordGenerationOptions, PlaintextSecretSession, RecordTypeDeclarationV1,
-    ReplaceSecretInput, SecretId, SecretType, SecretValue, StoredSecretRecord,
-    StoredVaultYaml, SymmetricKey, VaultCrypto, VaultFormatDocument, VaultMetaState,
-    VaultRecordSet,
+    ReplaceSecretInput, SecretId, SecretType, SecretValue, StoredSecretRecord, StoredVaultYaml,
+    SymmetricKey, VaultCrypto, VaultFormatDocument, VaultMetaState, VaultRecordSet,
 };
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};

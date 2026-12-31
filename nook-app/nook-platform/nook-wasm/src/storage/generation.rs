@@ -887,7 +887,13 @@ pub(super) mod browser_tests {
         let image = VaultGenerationImage::from_stores(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
         let source = BrowserFixture::database().await?;
-        BrowserFixture::route()?.seal(GenerationCopy { source: &source, target: &db, original: &image }).await?;
+        BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &db,
+                original: &image,
+            })
+            .await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
         let tx = db.transaction(
             &[VaultGenerationStore::ProviderReceipts.as_str()],

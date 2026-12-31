@@ -9,10 +9,8 @@
 
 use nook_core::EventPublicationDestination;
 use nook_core::RecordTypeDeclarationV1;
+use nook_core::{Database, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultSyncError};
 use nook_core::{LocalEventBytes, OpaqueCiphertext};
-use nook_core::{
-    Database, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultSyncError,
-};
 
 use nook_core::{
     AppKey, AuthKeyId, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore, LoginSecret,

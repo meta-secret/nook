@@ -398,8 +398,15 @@ mod tests {
         BrowserFixture::put(&original, "active_vault_id", "A").await?;
         let route = BrowserFixture::route()?;
         let snapshot = SimpleGeneration::snapshot(&original).await?;
-        route.seal(GenerationCopy { source: &original, target: &target, original: &snapshot })
-            .await?.publish().await?;
+        route
+            .seal(GenerationCopy {
+                source: &original,
+                target: &target,
+                original: &snapshot,
+            })
+            .await?
+            .publish()
+            .await?;
         BrowserFixture::put(&original, "active_vault_id", "B").await?;
         let resolved = GenerationRoute::recover_bound(&target, async |source_name| {
             if source_name != GenerationDatabase::for_format(VaultGenerationFormat::Baseline).name()

@@ -3,9 +3,7 @@
 use super::{
     LoginSaveCommitRequest, LoginSavePlanRequest, LoginSaveTarget, NookError, NookVaultManager,
 };
-use crate::manager::secrets::{
-    SecretAdditionInput, SecretReplacementInput,
-};
+use crate::manager::secrets::{SecretAdditionInput, SecretReplacementInput};
 use nook_companion_core::{
     LoginSaveEligibility, SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
 };

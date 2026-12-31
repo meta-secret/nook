@@ -126,7 +126,13 @@ mod browser_tests {
             let candidate = BrowserFixture::database().await?;
             let source = BrowserFixture::database().await?;
             let empty = SimpleGeneration::snapshot(&source).await?;
-            BrowserFixture::route()?.seal(GenerationCopy { source: &source, target: &candidate, original: &empty }).await?;
+            BrowserFixture::route()?
+                .seal(GenerationCopy {
+                    source: &source,
+                    target: &candidate,
+                    original: &empty,
+                })
+                .await?;
             BrowserFixture::put(&candidate, key, value).await?;
             let stale = SimpleGeneration::snapshot(&candidate).await?;
             let tx = source.transaction(&["projections"], TransactionMode::ReadWrite)?;
@@ -153,7 +159,11 @@ mod browser_tests {
             );
             assert!(
                 BrowserFixture::route()?
-                    .seal(GenerationCopy { source: &source, target: &candidate, original: &empty })
+                    .seal(GenerationCopy {
+                        source: &source,
+                        target: &candidate,
+                        original: &empty
+                    })
                     .await
                     .is_err()
             );
@@ -167,13 +177,23 @@ mod browser_tests {
     async fn unknown_vault_row_blocks_copy_and_restaging_without_erasure() -> anyhow::Result<()> {
         let candidate = BrowserFixture::database().await?;
         let source = BrowserFixture::database().await?;
-            let empty = SimpleGeneration::snapshot(&source).await?;
-        BrowserFixture::route()?.seal(GenerationCopy { source: &source, target: &candidate, original: &empty }).await?;
+        let empty = SimpleGeneration::snapshot(&source).await?;
+        BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &empty,
+            })
+            .await?;
         BrowserFixture::put(&candidate, "unknown_row", "preserved").await?;
         assert!(SimpleGeneration::snapshot(&candidate).await.is_err());
         assert!(
             BrowserFixture::route()?
-                .seal(GenerationCopy { source: &source, target: &candidate, original: &empty })
+                .seal(GenerationCopy {
+                    source: &source,
+                    target: &candidate,
+                    original: &empty
+                })
                 .await
                 .is_err()
         );
