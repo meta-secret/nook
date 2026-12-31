@@ -103,7 +103,7 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
             }),
             ReplicatedKeyringStanding::PendingJoin | ReplicatedKeyringStanding::NotListed => {
                 Err(MultiDeviceError::AppKeyNotKeyringMember {
-                    keyring_id: request.keyring_id.to_string(),
+                    keyring_id: request.keyring_id.clone(),
                 })
             }
         }?;
@@ -116,20 +116,24 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
             }
             .into());
         }
-        if !matches!(member.kind, KeyringMemberKind::App { .. })
-            || member.keys.encryption_public_key != request.app_key.public_key()
-        {
-            return Err(MultiDeviceError::AppKeyNotKeyringMember {
-                keyring_id: request.keyring_id.to_string(),
+        match &member.kind {
+            KeyringMemberKind::App { .. }
+                if member.keys.encryption_public_key == request.app_key.public_key() =>
+            {
+                Ok(Self {
+                    directory: request.directory,
+                    app_key: request.app_key,
+                    log,
+                    state,
+                })
             }
-            .into());
+            KeyringMemberKind::App { .. } | KeyringMemberKind::Recovery(_) => {
+                Err(MultiDeviceError::AppKeyNotKeyringMember {
+                    keyring_id: request.keyring_id.clone(),
+                }
+                .into())
+            }
         }
-        Ok(Self {
-            directory: request.directory,
-            app_key: request.app_key,
-            log,
-            state,
-        })
     }
 }
 
@@ -395,7 +399,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(VaultError::MultiDevice(MultiDeviceError::AppKeyNotKeyringMember { keyring_id }))
-                if keyring_id == family.keyring_id.to_string()
+                if keyring_id == family.keyring_id
         ));
         let elsewhere = ProviderKeyring {
             keyring_id: KeyringId::generate()?,
