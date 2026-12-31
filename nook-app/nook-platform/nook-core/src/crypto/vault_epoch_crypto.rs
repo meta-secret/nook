@@ -139,7 +139,7 @@ impl From<&RotatedVaultSecrets> for VaultOperationV2 {
 }
 
 impl RotatedVaultSecrets {
-    pub fn complete(self, events: SignedRotationEvents<'_>) -> VaultResult<VaultKeys> {
+    pub fn complete(self, events: &SignedRotationEvents<'_>) -> VaultResult<VaultKeys> {
         let SignedRotationEvents {
             trigger,
             checkpoint,
@@ -147,20 +147,23 @@ impl RotatedVaultSecrets {
         let store = &trigger.body.store_id;
         let trigger_id = trigger.validate_envelope(store)?;
         checkpoint.validate_envelope(store)?;
-        if !matches!(
-            trigger.body.operations.as_slice(),
-            [VaultOperation::DeviceRevoked { device_id }] if device_id == &self.revoked
-        ) {
-            return Err(EventError::InvalidEpochCheckpointStructure {
-                reason: EpochCheckpointIssue::ParentNotRotation,
+        match trigger.body.operations.as_slice() {
+            [VaultOperation::DeviceRevoked { device_id }] if device_id == &self.revoked => {}
+            _ => {
+                return Err(EventError::InvalidEpochCheckpointStructure {
+                    reason: EpochCheckpointIssue::ParentNotRotation,
+                }
+                .into());
             }
-            .into());
         }
-        if checkpoint.body.actor_id != trigger.body.actor_id {
-            return Err(EventError::UnauthorizedActor {
-                actor_id: checkpoint.body.actor_id.clone(),
+        match &checkpoint.body.actor_id {
+            actor if actor == &trigger.body.actor_id => {}
+            actor_id => {
+                return Err(EventError::UnauthorizedActor {
+                    actor_id: actor_id.clone(),
+                }
+                .into());
             }
-            .into());
         }
         match checkpoint.body.epoch_checkpoint_requirement()? {
             EpochCheckpointRequirement::SecurityRotationParent(parent)
@@ -279,10 +282,12 @@ impl<'a> VaultMetaRecordRewrap<'a> {
         // A causal merge can restore an earlier projection containing the
         // departing app. The validated roster derives each id from its public
         // key. Keyring-only holders need not have a row in this vault.
-        if matches!(roster.as_slice(), [last] if &last.device_id == revoked) {
-            return Err(MultiDeviceError::CannotRemoveLastAccess.into());
+        match roster.as_slice() {
+            [last] if &last.device_id == revoked => {
+                return Err(MultiDeviceError::CannotRemoveLastAccess.into());
+            }
+            _ => roster.retain(|member| &member.device_id != revoked),
         }
-        roster.retain(|member| &member.device_id != revoked);
         let mut records = Vec::with_capacity(roster.len().saturating_mul(2));
         for member in &roster {
             records.push(
@@ -442,7 +447,7 @@ mod tests {
         let trigger = actor.revoke(&revoked)?;
         let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotated))?;
         assert!(matches!(
-            other.complete(SignedRotationEvents {
+            other.complete(&SignedRotationEvents {
                 trigger: &trigger,
                 checkpoint: &checkpoint
             }),
@@ -452,7 +457,7 @@ mod tests {
                 }
             ))
         ));
-        let keys = rotated.complete(SignedRotationEvents {
+        let keys = rotated.complete(&SignedRotationEvents {
             trigger: &trigger,
             checkpoint: &checkpoint,
         })?;
@@ -570,7 +575,7 @@ mod tests {
             let actor = EpochSigner::new()?;
             let trigger = actor.revoke(&self.joiner)?;
             let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotation))?;
-            let keys = rotation.complete(SignedRotationEvents {
+            let keys = rotation.complete(&SignedRotationEvents {
                 trigger: &trigger,
                 checkpoint: &checkpoint,
             })?;
@@ -611,7 +616,7 @@ mod tests {
         let wrong_trigger = actor.revoke(&vault.owner)?;
         let checkpoint = actor.sign(wrong_trigger.id()?, VaultOperation::from(&rotation))?;
         assert!(matches!(
-            rotation.complete(SignedRotationEvents {
+            rotation.complete(&SignedRotationEvents {
                 trigger: &wrong_trigger,
                 checkpoint: &checkpoint,
             }),

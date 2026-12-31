@@ -249,13 +249,10 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
     type Error = ProviderAnswerMismatch;
 
     fn try_from(wire: ProviderAnswerWire) -> Result<Self, Self::Error> {
-        let answer = StatusCode::from_u16(wire.status)
-            .map(Self::from)
-            .map_err(|_| ProviderAnswerMismatch::InvalidStatus)?;
-        if wire.meaning == StatusMeaning::from(answer) {
-            Ok(answer)
-        } else {
-            Err(ProviderAnswerMismatch::MeaningMismatch)
+        match StatusCode::from_u16(wire.status).map(Self::from) {
+            Ok(answer) if wire.meaning == StatusMeaning::from(answer) => Ok(answer),
+            Ok(_) => Err(ProviderAnswerMismatch::MeaningMismatch),
+            Err(_) => Err(ProviderAnswerMismatch::InvalidStatus),
         }
     }
 }

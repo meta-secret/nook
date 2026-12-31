@@ -250,8 +250,8 @@ impl CopyReview<'_> {
         SimpleCompatibilityGroup {
             guidance: SimpleReleaseGuidance {
                 direct_reader,
-                migration,
                 latest,
+                migration,
             },
             vault_storage: generation.contents.vault_storage(generation.format),
             keyring_storage: generation.keyring.storage(generation.keyring_evidence),

@@ -45,7 +45,7 @@ impl KeyringJoinAnswer<'_> {
             state: self.state,
             key: self.approver,
         })?;
-        OpenedGrants::try_from(member)?.grant(Applicant::Requested(self.app_id))
+        OpenedGrants::try_from(member)?.grant(&Applicant::Requested(self.app_id))
     }
 
     /// Deny the request. The app key stays outside the keyring.
@@ -77,7 +77,7 @@ impl KeyringMemberAdd<'_> {
             state: self.state,
             key: self.approver,
         })?;
-        OpenedGrants::try_from(member)?.grant(Applicant::SameDevice(self.member))
+        OpenedGrants::try_from(member)?.grant(&Applicant::SameDevice(self.member))
     }
 }
 

@@ -79,7 +79,7 @@ impl<'a> OpenedKeyringVaults<'a> {
         })
     }
 
-    pub(super) fn approve(self, applicant: Applicant<'_>) -> VaultResult<KeyringControlOperation> {
+    pub(super) fn approve(self, applicant: &Applicant<'_>) -> VaultResult<KeyringControlOperation> {
         let vaults = &self
             .vaults
             .iter()
@@ -111,7 +111,7 @@ impl<'a> OpenedKeyringVaults<'a> {
 
     pub(super) fn enroll(
         self,
-        enrollment: RecoveryEnrollment<'_>,
+        enrollment: &RecoveryEnrollment<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
         let vaults = &self
             .vaults

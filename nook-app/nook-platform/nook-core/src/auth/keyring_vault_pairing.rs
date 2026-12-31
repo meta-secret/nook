@@ -81,11 +81,17 @@ impl KeyringVaultPairingRequest<'_> {
             .iter()
             .filter(|vault| !paired.contains(&vault.store_id))
         {
-            if vault.granted_to_current_installation {
-                plan.to_pair.push(vault.store_id.clone());
-            } else {
-                plan.awaiting_grant.push(vault.store_id.clone());
-            }
+            let destination = match vault {
+                KeyringVaultView {
+                    granted_to_current_installation: true,
+                    ..
+                } => &mut plan.to_pair,
+                KeyringVaultView {
+                    granted_to_current_installation: false,
+                    ..
+                } => &mut plan.awaiting_grant,
+            };
+            destination.push(vault.store_id.clone());
         }
         plan
     }

@@ -63,14 +63,14 @@ impl<'a> TryFrom<RespondingMember<'a>> for OpenedGrants<'a> {
 impl OpenedGrants<'_> {
     pub(in crate::auth) fn enroll(
         self,
-        enrollment: RecoveryEnrollment<'_>,
+        enrollment: &RecoveryEnrollment<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
         self.opened.enroll(enrollment)
     }
 
     pub(super) fn grant(
         self,
-        applicant: Applicant<'_>,
+        applicant: &Applicant<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
         let approval = self.opened.approve(applicant)?;
         self.member.share_name(approval)

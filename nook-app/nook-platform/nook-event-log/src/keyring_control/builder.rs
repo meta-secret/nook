@@ -82,11 +82,14 @@ impl KeyringResealing<'_> {
         keys: &KeyringMemberKeys,
         recipients: &mut Vec<MemberSealedName>,
     ) -> EventResult<()> {
-        if recipients.iter().any(|sealed| sealed.app_id == keys.app_id) {
-            return Ok(());
-        }
-        let name = match self {
-            Self::Members(name) | Self::Joining { name, .. } => name,
+        let name = match recipients
+            .iter()
+            .find(|sealed| sealed.app_id == keys.app_id)
+        {
+            Some(_) => return Ok(()),
+            None => match self {
+                Self::Members(name) | Self::Joining { name, .. } => name,
+            },
         };
         recipients.push(MemberSealedName {
             app_id: keys.app_id.clone(),

@@ -162,14 +162,15 @@ impl NookVaultManager {
         // Only a member of a replicated keyring can add one.
         let state = self.current_keyring_state().await?;
         let app_key = self.unlocked_app_key()?;
-        if !state.app_members().any(|(app, _)| {
-            &app.keys.app_id == app_key.app_id()
-                && app.keys.encryption_public_key == app_key.public_key()
-        }) {
-            return Err(
-                NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
-            );
-        }
+        state
+            .app_members()
+            .find(|(app, _)| {
+                &app.keys.app_id == app_key.app_id()
+                    && app.keys.encryption_public_key == app_key.public_key()
+            })
+            .ok_or(NookError::Precondition(
+                nook_core::EnginePrecondition::NotKeyringMember,
+            ))?;
         let pending = PendingRecoveryPassphrase::begin(&RecoveryPassphraseStart {
             label: &label,
             strength,

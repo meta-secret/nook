@@ -182,7 +182,7 @@ impl NookVaultManager {
                 trigger_event_id,
             )
             .await?;
-        let new_keys = prepared.rotation.complete(SignedRotationEvents {
+        let new_keys = prepared.rotation.complete(&SignedRotationEvents {
             trigger: &trigger_event.event,
             checkpoint: &checkpoint_event.event,
         })?;

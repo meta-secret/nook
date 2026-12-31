@@ -80,12 +80,10 @@ enum RecoveryPublication {
     AlreadyMember { label: RecoveredKeyringLabel },
 }
 
-impl<'a> IntoIterator for &'a RecoveredKeyring {
-    type Item = &'a KeyringEvent;
-    type IntoIter = vec::IntoIter<Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        let RecoveredKeyring(publication) = self;
+impl RecoveredKeyring {
+    /// Publish the signed approval before its dependent naming event.
+    pub fn iter(&self) -> vec::IntoIter<&KeyringEvent> {
+        let Self(publication) = self;
         match publication {
             RecoveryPublication::Named {
                 approval, naming, ..
@@ -94,6 +92,15 @@ impl<'a> IntoIterator for &'a RecoveredKeyring {
             RecoveryPublication::AlreadyMember { .. } => Vec::new(),
         }
         .into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a RecoveredKeyring {
+    type Item = &'a KeyringEvent;
+    type IntoIter = vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
     }
 }
 
@@ -194,13 +201,15 @@ impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
             )
             .into());
         }
-        let public_key = request.device_signer.public_key();
-        if public_key != request.member.signing_public_key {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "the recovery applicant does not match its signing key".to_owned(),
-            )
-            .into());
-        }
+        let public_key = match request.device_signer.public_key() {
+            key if key == request.member.signing_public_key => key,
+            _ => {
+                return Err(MultiDeviceError::InvalidDeviceIdentity(
+                    "the recovery applicant does not match its signing key".to_owned(),
+                )
+                .into());
+            }
+        };
         let applicant = match state.member(&request.member.app_id) {
             Some(active)
                 if matches!(active.kind, KeyringMemberKind::App { .. })
@@ -253,7 +262,7 @@ impl VerifiedRecovery<'_> {
             return Ok(RecoveryPublication::AlreadyMember { label });
         };
         let vaults = OpenedKeyringVaults::open(&self.state, self.secret.app_key())?;
-        let operation = vaults.approve(Applicant::Recovered(member))?;
+        let operation = vaults.approve(&Applicant::Recovered(member))?;
         drop(self.secret);
         let approval = self.log.build_append(
             vec![operation],
@@ -634,11 +643,9 @@ mod tests {
             anyhow::bail!("the named keyring is recovered with its name");
         };
         assert_eq!(name, &RecoveredKeyringName::try_from("Personal")?);
-        let applied = (&recovered)
-            .into_iter()
-            .try_fold(provider_log, |log, event| {
-                log.insert(event.clone()).map(|inserted| inserted.log)
-            })?;
+        let applied = recovered.iter().try_fold(provider_log, |log, event| {
+            log.insert(event.clone()).map(|inserted| inserted.log)
+        })?;
         let state = KeyringControlState::project(&applied)?;
         // The phone reads the name with every other device lost.
         let sealed = state
@@ -817,7 +824,7 @@ mod tests {
             label,
             &RecoveredKeyringLabel::Named(RecoveredKeyringName::try_from("Personal")?)
         );
-        assert!((&recovered).into_iter().next().is_none());
+        assert!(recovered.iter().next().is_none());
         assert_eq!(
             AdoptedKeyringLabel::from(&recovered),
             AdoptedKeyringLabel::Recovered(&RecoveredKeyringName::try_from("Personal")?)

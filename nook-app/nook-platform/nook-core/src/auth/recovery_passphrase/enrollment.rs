@@ -146,7 +146,7 @@ impl ConfirmedRecoveryPassphrase {
             secret: &self.pending.secret,
             label: &self.pending.label,
         })?;
-        vaults.enroll(RecoveryEnrollment {
+        vaults.enroll(&RecoveryEnrollment {
             member: &member,
             sealed_secret: self.pending.secret.seal(&self.pending.phrase)?,
             strength: self.pending.phrase.strength(),
