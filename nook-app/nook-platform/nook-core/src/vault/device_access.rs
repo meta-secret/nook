@@ -300,9 +300,12 @@ impl EditablePasskey {
 }
 
 impl DeviceAccessProfileV1 {
-    #[expect(
-        clippy::result_large_err,
-        reason = "rejection returns the original profile unchanged"
+    #[cfg_attr(
+        target_pointer_width = "64",
+        expect(
+            clippy::result_large_err,
+            reason = "rejection returns the original profile unchanged"
+        )
     )]
     fn bind_passkey(
         self,
