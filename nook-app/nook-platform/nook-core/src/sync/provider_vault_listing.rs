@@ -24,6 +24,7 @@ use crate::{
     KeyringId, KeyringPublicName, KeyringWords, ListedKeyringLog, ProviderKeyringLog,
     ProviderListedKeyring, StoreId,
 };
+use nook_auth2::ProviderDisplayName;
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use tsify::Tsify;
@@ -114,18 +115,23 @@ pub enum ProviderVaultName {
     /// This browser does not know the name; the short id tells it apart.
     Unknown,
     Named {
-        name: String,
+        #[tsify(type = "string")]
+        name: ProviderDisplayName,
     },
 }
 
 impl From<&str> for ProviderVaultName {
     /// A decrypted or kept name; a blank one is none.
     fn from(name: &str) -> Self {
-        match name.trim() {
-            "" => Self::Unknown,
-            name => Self::Named {
-                name: name.to_owned(),
-            },
+        ProviderDisplayName::from(name).into()
+    }
+}
+
+impl From<ProviderDisplayName> for ProviderVaultName {
+    fn from(name: ProviderDisplayName) -> Self {
+        match name {
+            blank if blank.is_blank() => Self::Unknown,
+            name => Self::Named { name },
         }
     }
 }
@@ -198,9 +204,10 @@ impl FilingKeyring {
         let listed = known
             .logs
             .iter()
+            .map(ListedKeyringLog::listing)
             .find(|listed| listed.keyring_id == keyring_id);
         let name = match listed.map(|listed| &listed.public_name) {
-            Some(KeyringPublicName::Published(name)) => ProviderVaultName::from(name.as_str()),
+            Some(KeyringPublicName::Published(name)) => ProviderDisplayName::from(name).into(),
             Some(KeyringPublicName::Unpublished) | None => known
                 .names
                 .keyrings
@@ -374,6 +381,7 @@ impl ProviderVaultListingRequest<'_> {
         vaults.sort_by(ProviderVaultSummary::listing_order);
         let keyrings = keyring_logs
             .iter()
+            .map(ListedKeyringLog::listing)
             .map(|listed| ProviderListedKeyring {
                 keyring: FilingKeyring::of(listed.keyring_id.clone(), known),
                 details: listed.details.named(names.vaults),
@@ -416,6 +424,7 @@ impl ProviderVaultListing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider_keyring_log::KeyringListing;
     use crate::{InspectedVaults, ProviderVaultStanding};
     use crate::{
         ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringJoin, ProviderKeyringVault,
@@ -653,7 +662,7 @@ mod tests {
         assert_eq!(
             name_of(&own),
             Some(ProviderVaultName::Named {
-                name: "Family".to_owned()
+                name: ProviderDisplayName::from("Family")
             })
         );
         // Another keyring's vault keeps its name sealed; a blank name is none.
@@ -679,8 +688,7 @@ mod tests {
             this_browser: false,
             join: ProviderKeyringJoin::NotAsked,
         };
-        let theirs_log = [ListedKeyringLog {
-            request_events: Vec::new(),
+        let theirs_log = [KeyringListing {
             public_name: KeyringPublicName::Unpublished,
             keyring_id: theirs.clone(),
             log: theirs_facts,
@@ -693,7 +701,8 @@ mod tests {
                 }],
                 ..ProviderKeyringDetails::default()
             },
-        }];
+        }
+        .into()];
         let observation = |keyring: &KeyringId, token: &str| -> anyhow::Result<_> {
             Ok(ProviderVaultObservation {
                 store_id: store(token)?,
@@ -730,7 +739,7 @@ mod tests {
                 keyring_id: mine,
                 short_id: "personal".to_owned(),
                 name: ProviderVaultName::Named {
-                    name: "Personal".to_owned()
+                    name: ProviderDisplayName::from("Personal")
                 },
             })
         );
@@ -763,13 +772,13 @@ mod tests {
                 store_id: store("store_abcdefghijk")?,
                 short_id: "abcdefgh".to_owned(),
                 name: ProviderVaultName::Named {
-                    name: "Family".to_owned(),
+                    name: ProviderDisplayName::from("Family"),
                 },
                 keyring: FilingKeyring {
                     keyring_id: filer()?,
                     short_id: "filerfil".to_owned(),
                     name: ProviderVaultName::Named {
-                        name: "Personal".to_owned(),
+                        name: ProviderDisplayName::from("Personal"),
                     },
                     words: KeyringWords::of(&filer()?),
                     log: ProviderKeyringLog::Read {
@@ -827,8 +836,7 @@ mod tests {
 
     /// A keyring's control log as a provider lists it, owning `vaults`.
     fn keyring_log(keyring_id: &KeyringId, vaults: &[StoreId]) -> anyhow::Result<ListedKeyringLog> {
-        Ok(ListedKeyringLog {
-            request_events: Vec::new(),
+        Ok(KeyringListing {
             public_name: KeyringPublicName::Unpublished,
             keyring_id: keyring_id.clone(),
             details: ProviderKeyringDetails {
@@ -851,7 +859,8 @@ mod tests {
                 this_browser: false,
                 join: ProviderKeyringJoin::NotAsked,
             },
-        })
+        }
+        .into())
     }
 
     fn filed_vault(token: &str) -> anyhow::Result<ProviderVaultObservation> {

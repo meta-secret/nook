@@ -4,23 +4,11 @@
 //! create the Drive vault folder and manage its authorized accounts; the account
 //! lists themselves are the providers' own sharing state.
 use crate::DriveStorageClient;
-use crate::DriveStorageClientShareFolderWithEmail;
 use crate::NookError;
 use crate::NookGoogleDriveFolder;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{AuthorizedAccountEmail, AuthorizedAccountList, JoinerAccountCheck};
 use wasm_bindgen::prelude::wasm_bindgen;
-
-impl DriveStorageClient<'_> {
-    async fn authorized_accounts(
-        &self,
-        folder_id: &str,
-    ) -> Result<AuthorizedAccountList, crate::NookError> {
-        Ok(AuthorizedAccountList::from_drive_permissions(
-            &self.list_folder_permissions(folder_id).await?,
-        ))
-    }
-}
 
 /// The typed account list every export returns to the web layer.
 struct AccountListOutput<'a>(&'a AuthorizedAccountList);
@@ -55,9 +43,9 @@ impl AccountListOutput<'_> {
 ) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
     let accounts = DriveStorageClient::new(&token)
-        .authorized_accounts(folder_id)
+        .list_folder_permissions(folder_id)
         .await?;
-    AccountListOutput(&accounts).encode().map_err(Into::into)
+    AccountListOutput(accounts.accounts()).encode().map_err(Into::into)
 }
 
 /// Share the vault folder with one more Google account as a writer, then
@@ -69,15 +57,12 @@ impl AccountListOutput<'_> {
     email: &str,
 ) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
-    let client = DriveStorageClient::new(&token);
-    let email = client.authorized_accounts(folder_id).await?.addition(email)?;
-    client
-        .share_folder_with_email(DriveStorageClientShareFolderWithEmail {
-            folder_id,
-            email: &email,
-        })
+    let updated = DriveStorageClient::new(&token)
+        .list_folder_permissions(folder_id)
+        .await?
+        .share_folder_with_email(email)
         .await?;
-    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
+    AccountListOutput(updated.accounts()).encode().map_err(Into::into)
 }
 
 /// Revoke one account's access to the vault folder, then return the
@@ -89,13 +74,12 @@ impl AccountListOutput<'_> {
     email: &str,
 ) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let token = DriveStorageClient::access_token(access_token)?;
-    let client = DriveStorageClient::new(&token);
-    let accounts = client.authorized_accounts(folder_id).await?;
-    let account = accounts.removal(email)?;
-    client
-        .delete_folder_permission(folder_id, account)
+    let updated = DriveStorageClient::new(&token)
+        .list_folder_permissions(folder_id)
+        .await?
+        .delete_folder_permission(email)
         .await?;
-    AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
+    AccountListOutput(updated.accounts()).encode().map_err(Into::into)
 }
 
 /// The iCloud accounts a fetched `CloudKit` share names.

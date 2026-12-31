@@ -166,7 +166,7 @@ pub use wire::{
     AgeArmoredCiphertext, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
     EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId, MemberLabel, OpaqueCiphertext,
-    ProviderSecretText, Sha256Hex, SigningSeedHex, SymmetricKey,
+    ProviderDisplayName, ProviderSecretText, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;

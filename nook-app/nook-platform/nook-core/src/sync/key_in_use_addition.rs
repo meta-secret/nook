@@ -17,12 +17,12 @@
 )]
 
 use crate::errors::VaultResult;
+use crate::provider_keyring_join::{JoinPublisher, SignedJoin};
 use crate::{
-    AppKey, EventError, EventId, EventStorageBytes, IsoTimestamp, KeyringControlLog,
-    KeyringControlState, KeyringEventInsertStatus, KeyringEventSigning, KeyringId,
-    KeyringMemberAdd, KeyringMemberKeys, SigningIdentity,
+    AppKey, AppliedKeyringWrite, EventError, EventStorageBytes, IsoTimestamp, KeyringControlLog,
+    KeyringControlState, KeyringEventSigning, KeyringId, KeyringMemberAdd, KeyringMemberKeys,
+    KeyringMemberKind, SigningIdentity,
 };
-use std::collections::BTreeSet;
 
 /// One keyring's log at a provider and the key in use here.
 pub struct ProviderKeyringKeyInUse<'a> {
@@ -48,17 +48,6 @@ pub struct KeyInUseAddition<'a> {
     pub created_at: &'a IsoTimestamp,
 }
 
-/// The addition to put into the keyring's log at the provider. The new key
-/// is a member once it is there.
-#[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct KeyringJoinAdditionWrite {
-    /// Verified provider inventory before this write, for detecting concurrent changes.
-    pub approved: BTreeSet<EventId>,
-    pub event_id: EventId,
-    pub bytes: EventStorageBytes,
-}
-
 impl<'a> ProviderKeyringKeyInUse<'a> {
     /// Verify the provider's log and require the key in use among its
     /// members. A log the provider does not hold is refused too.
@@ -73,7 +62,11 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
-        if state.member(self.key_in_use.app_id()).is_none() {
+        if !matches!(
+            state.member(self.key_in_use.app_id()),
+            Some(member) if matches!(member.kind, KeyringMemberKind::App { .. })
+                && member.keys.encryption_public_key == self.key_in_use.public_key()
+        ) {
             return Err(KeyInUseMembership::refused(
                 "the key in use here is not a member of this keyring",
             )
@@ -94,10 +87,7 @@ impl KeyInUseMembership<'_> {
 
     /// Sign the addition of the new key on the log's heads, with every vault
     /// DEK the key in use opens wrapped to it. It must apply there.
-    pub fn addition(
-        self,
-        addition: &KeyInUseAddition<'_>,
-    ) -> VaultResult<KeyringJoinAdditionWrite> {
+    pub fn addition(self, addition: &KeyInUseAddition<'_>) -> VaultResult<AppliedKeyringWrite> {
         let operations = KeyringMemberAdd {
             state: &self.state,
             approver: self.key_in_use,
@@ -111,25 +101,12 @@ impl KeyInUseMembership<'_> {
                 created_at: addition.created_at,
             },
         )?;
-        let event_id = event.id()?;
-        let bytes = event.serialize_storage_yaml()?;
-        let approved = self.log.event_ids().into_iter().collect();
-        let inserted = self
-            .log
-            .insert(event)
-            .map_err(|rejection| rejection.cause)?;
-        match inserted.status {
-            KeyringEventInsertStatus::Applied => Ok(KeyringJoinAdditionWrite {
-                approved,
-                event_id,
-                bytes,
-            }),
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => {
-                Err(Self::refused("the addition does not apply to the keyring log").into())
-            }
+        SignedJoin {
+            log: self.log,
+            event,
+            publisher: JoinPublisher::Member(self.key_in_use.app_id()),
         }
+        .try_into()
     }
 }
 
@@ -138,8 +115,8 @@ mod tests {
     use super::*;
     use crate::{
         AddedKeyringSelection, AppKeyMembership, KeyringCreation, KeyringDirectory, KeyringEvent,
-        KeyringGenesisRequest, KeyringMemberKind, MemberDevice, MemberLabelState,
-        PasskeyKeyringAddition, ProviderKeyringLogEvents,
+        KeyringGenesisRequest, MemberDevice, MemberLabelState, PasskeyKeyringAddition,
+        ProviderKeyringLogEvents,
     };
     use nook_auth2::MemberLabel;
 
@@ -220,12 +197,12 @@ mod tests {
         })?;
 
         assert_eq!(
-            write.approved,
-            provider.log.event_ids().into_iter().collect()
+            write.approved(),
+            &provider.log.event_ids().into_iter().collect()
         );
-        assert!(!write.approved.contains(&write.event_id));
-        let event = KeyringEvent::parse_storage_bytes(&write.bytes)?;
-        assert_eq!(event.id()?, write.event_id);
+        assert!(!write.approved().contains(write.event_id()));
+        let event = KeyringEvent::parse_storage_bytes(write.bytes())?;
+        assert_eq!(&event.id()?, write.event_id());
         provider.log = provider.log.clone().insert(event)?.log;
         let state = KeyringControlState::project(&provider.log)?;
         let added = state
@@ -273,7 +250,7 @@ mod tests {
             signing: &provider.founder.signer,
             created_at: &provider.at,
         })?;
-        events.push(write.bytes);
+        events.push(write.bytes().clone());
 
         let added = PasskeyKeyringAddition {
             app_key: &new_key,

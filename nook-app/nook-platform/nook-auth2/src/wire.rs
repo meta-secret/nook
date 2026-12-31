@@ -230,6 +230,67 @@ impl DevicePublicKey {
 #[serde(from = "String")]
 pub struct MemberLabel(String);
 
+/// A visible keyring or vault name. Decrypted source material is wiped
+/// before the display value crosses the provider boundary.
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify, ZeroizeOnDrop,
+)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct ProviderDisplayName(String);
+
+impl From<&str> for ProviderDisplayName {
+    fn from(name: &str) -> Self {
+        Self(name.trim().to_owned())
+    }
+}
+
+impl ProviderDisplayName {
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.0.trim().is_empty()
+    }
+
+    pub(crate) fn replicated_keyring(
+        &self,
+        app_key: &crate::AppKey,
+    ) -> MultiDeviceResult<crate::Keyring> {
+        match self.0.trim() {
+            "" => Err(MultiDeviceError::KeyringLabelEmpty),
+            label => crate::Keyring::create_with_app_key(
+                label,
+                app_key,
+                crate::MemberLabelState::Unnamed,
+            ),
+        }
+    }
+}
+
+impl crate::AppKey {
+    /// Open the member-specific label without retaining decrypted source bytes.
+    pub fn open_keyring_name(
+        &self,
+        sealed: &AgeArmoredCiphertext,
+    ) -> MultiDeviceResult<ProviderDisplayName> {
+        let DecryptedPlaintext(label) = &self.open_utf8(sealed)?;
+        Ok(ProviderDisplayName::from(label.as_str()))
+    }
+}
+
+impl crate::VaultCrypto {
+    /// A projected name carries opaque event text. Age validates the armor
+    /// and decrypts it before any text can be used for display.
+    pub fn decrypt_vault_name(
+        &self,
+        encrypted: &OpaqueCiphertext,
+    ) -> crate::VaultCryptoResult<ProviderDisplayName> {
+        let OpaqueCiphertext(armor) = encrypted;
+        let DecryptedPlaintext(label) =
+            &self.decrypt_value(&AgeArmoredCiphertext::from_trusted_armored(armor.clone()))?;
+        Ok(ProviderDisplayName::from(label.as_str()))
+    }
+}
+
 impl MemberLabel {
     /// The provider's device list omits surrounding whitespace without
     /// changing the signed member label.

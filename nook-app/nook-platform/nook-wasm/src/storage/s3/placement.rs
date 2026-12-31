@@ -6,7 +6,7 @@ use crate::NookError;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
     S3HeadPayload, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval, S3Request,
-    S3RequestFailure, StoreId, VaultPlacement,
+    S3RequestFailure, S3VerifiedPlacementDelete, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
 
@@ -97,17 +97,22 @@ impl S3EventStore<'_> {
                 failure: S3RequestFailure::ManifestRollback,
             });
         };
-        let get = removal
+        let read = removal
             .read(self.storage.signer())
-            .signed_for(S3Request::PlacementRead)?;
-        let proof = get.receive_head(S3HeadPayload::Marker).await?;
-        if !proof.status.is_success() {
-            return Err(S3Request::PlacementRead.answered(proof.status));
-        }
+            .map_err(|reason| NookError::S3Signing(S3Request::PlacementRead, reason))?;
+        let answer = read
+            .receive(async |request| {
+                let get = Ok(request).signed_for(S3Request::PlacementRead)?;
+                let response = get.receive_head(S3HeadPayload::Marker).await?;
+                if !response.status.is_success() {
+                    return Err(S3Request::PlacementRead.answered(response.status));
+                }
+                Ok(response)
+            })
+            .await?;
         Ok(PlacementRemoval::Vault(Box::new(
-            removal
-                .verify(proof)
-                .and_then(|verified| verified.delete(self.storage.signer()))
+            S3VerifiedPlacementDelete::try_from(answer)
+                .and_then(S3VerifiedPlacementDelete::delete)
                 .signed_for(S3Request::ObjectDelete)?,
         )))
     }

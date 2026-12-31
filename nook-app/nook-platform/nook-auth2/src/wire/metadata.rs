@@ -54,6 +54,34 @@ impl Sha256Hex {
     }
 }
 
+impl crate::EnrollmentIssueInput {
+    /// Drive discovery uses a digest in the existing text field. Other
+    /// enrollment channels keep their original entry identifiers.
+    #[must_use]
+    pub fn with_drive_hint(mut self, hint: Sha256Hex) -> Self {
+        let Sha256Hex(entry_id) = hint;
+        self.entry_id = entry_id;
+        self
+    }
+
+    /// Preserve the precise timestamp spelling used by the discovery hint.
+    #[must_use]
+    pub fn issued_at(mut self, timestamp: &IsoTimestamp) -> Self {
+        let IsoTimestamp(issued_at) = timestamp;
+        self.issued_at.clone_from(issued_at);
+        self
+    }
+}
+
+impl crate::EnrollmentCodeEnvelope {
+    /// A discovery hint is an exact wire comparison, never an access grant.
+    #[must_use]
+    pub fn has_drive_hint(&self, hint: &Sha256Hex) -> bool {
+        let Sha256Hex(expected) = hint;
+        &self.entry_id == expected
+    }
+}
+
 impl fmt::Display for Sha256Hex {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)

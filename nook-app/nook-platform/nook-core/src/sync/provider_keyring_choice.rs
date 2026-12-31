@@ -722,6 +722,38 @@ mod tests {
         assert_eq!(choice.standing, KeyringStanding::JoinDenied);
         assert_eq!(choice.setup, KeyringSetup::RequestToJoin);
         assert_eq!(choice.decisions, vec![KeyringDecision::AskToJoin]);
+
+        // An existing session does not hide passphrase recovery after denial.
+        let mut keyring = choice.keyring;
+        let ProviderKeyringLog::Read {
+            recovery_passphrases,
+            ..
+        } = &mut keyring.log
+        else {
+            anyhow::bail!("a denial requires a listed keyring");
+        };
+        *recovery_passphrases = 1.into();
+        let choices = ProviderKeyringChoices {
+            vaults: &[],
+            keyrings: &[ProviderListedKeyring {
+                keyring,
+                details: choice.details,
+            }],
+            checks: &[],
+            session: KeyringSession::KeyringInUse,
+        }
+        .choices();
+        let denied = Fixture::at(&choices, 0)?;
+        assert_eq!(denied.standing, KeyringStanding::JoinDenied);
+        assert_eq!(denied.setup, KeyringSetup::RequestToJoin);
+        assert_eq!(denied.recovery, KeyringRecoveryOffer::Offered);
+        assert_eq!(
+            denied.decisions,
+            [
+                KeyringDecision::RecoverWithPassphrase,
+                KeyringDecision::AskToJoin
+            ]
+        );
         Ok(())
     }
 

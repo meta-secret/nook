@@ -15,7 +15,7 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
     AgeArmoredCiphertext, AppId, AppKey, Keyring, KeyringId, KeyringMember,
     KeyringMemberKeyBinding, KeyringPublicName, KeyringVaultDek, KeyringVaultDekEpoch,
-    MemberDekEnvelope, MemberLabelState, PublicKeyringLabel, StoreId,
+    MemberDekEnvelope, ProviderDisplayName, PublicKeyringLabel, StoreId,
 };
 
 /// This installation's envelopes for one vault at the vault's current epoch.
@@ -62,7 +62,7 @@ pub enum AdoptedKeyringLabel<'a> {
 /// under the keyring's own id.
 pub struct ReplicatedKeyringAddition<'a> {
     /// The keyring's name on this installation.
-    pub label: &'a str,
+    pub label: ProviderDisplayName,
     pub membership: ReplicatedKeyringMembership<'a>,
 }
 
@@ -355,14 +355,7 @@ impl KeyringDirectoryV1 {
                     keyring_id: keyring_id.to_string(),
                 });
             }
-            let label = request.label.trim();
-            if label.is_empty() {
-                return Err(MultiDeviceError::KeyringLabelEmpty);
-            }
-            // The record starts as this app key's own and takes the
-            // replicated keyring's id, as adoption renames one.
-            let mut record =
-                Keyring::create_with_app_key(label, membership.app_key, MemberLabelState::Unnamed)?;
+            let mut record = request.label.replicated_keyring(membership.app_key)?;
             record.keyring_id = membership.keyring_id.clone();
             record.apply_replicated_membership(&MembershipMirror {
                 request: membership,
@@ -672,7 +665,7 @@ mod tests {
     ) -> anyhow::Result<ReplicatedKeyringAddition<'a>> {
         let (store_id, keys) = vault;
         Ok(ReplicatedKeyringAddition {
-            label: "Family",
+            label: ProviderDisplayName::from("Family"),
             membership: ReplicatedKeyringMembership {
                 public_name: &KeyringPublicName::Unpublished,
                 keyring_id,

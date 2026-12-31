@@ -11,11 +11,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::errors::VaultResult;
+use crate::errors::{VaultError, VaultResult};
 use crate::{
-    EventError, EventId, EventStorageBytes, IsoTimestamp, KeyringControlLog,
-    KeyringControlOperation, KeyringControlState, KeyringEventInsertStatus, KeyringEventSigning,
-    KeyringId, KeyringMemberKeys, ReplicatedKeyringStanding, SigningIdentity,
+    AppId, EventError, EventId, EventStorageBytes, IsoTimestamp, KeyringControlLog,
+    KeyringControlOperation, KeyringControlState, KeyringEvent, KeyringEventInsertStatus,
+    KeyringEventSigning, KeyringId, KeyringMemberKeys, ReplicatedKeyringStanding, SigningIdentity,
 };
 use std::collections::BTreeSet;
 
@@ -31,15 +31,121 @@ pub struct ProviderKeyringJoinRequest<'a> {
     pub created_at: &'a IsoTimestamp,
 }
 
-/// The signed request to put into the keyring's log at the provider.
+/// All inputs for one provider write, taken from the same successful insertion.
+/// Transport can borrow the typed fields but cannot replace or mint any of them.
 #[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
+pub struct AppliedKeyringWrite {
+    keyring_id: KeyringId,
+    publisher: AppId,
+    approved: BTreeSet<EventId>,
+    event_id: EventId,
+    bytes: EventStorageBytes,
+}
+
+impl AppliedKeyringWrite {
+    #[must_use]
+    pub fn keyring_id(&self) -> &KeyringId {
+        &self.keyring_id
+    }
+
+    #[must_use]
+    pub fn publisher(&self) -> &AppId {
+        &self.publisher
+    }
+
+    #[must_use]
+    pub fn approved(&self) -> &BTreeSet<EventId> {
+        &self.approved
+    }
+
+    #[must_use]
+    pub fn event_id(&self) -> &EventId {
+        &self.event_id
+    }
+
+    #[must_use]
+    pub fn bytes(&self) -> &EventStorageBytes {
+        &self.bytes
+    }
+}
+
+/// A member publishes its own device's addition. A join request, by
+/// contrast, is published by the self-signing applicant.
+pub(super) struct SignedJoin<'a> {
+    pub(super) log: KeyringControlLog,
+    pub(super) event: KeyringEvent,
+    pub(super) publisher: JoinPublisher<'a>,
+}
+
+pub(super) enum JoinPublisher<'a> {
+    Member(&'a AppId),
+    Applicant(&'a AppId),
+}
+
+impl TryFrom<SignedJoin<'_>> for AppliedKeyringWrite {
+    type Error = VaultError;
+
+    fn try_from(signed: SignedJoin<'_>) -> VaultResult<Self> {
+        let SignedJoin {
+            log,
+            event,
+            publisher,
+        } = signed;
+        let keyring_id = log.keyring_id().clone();
+        let event_id = event.id()?;
+        let bytes = event.serialize_storage_yaml()?;
+        let approved = log.event_ids().into_iter().collect();
+        let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
+        match inserted.status {
+            KeyringEventInsertStatus::Applied => Ok(Self {
+                keyring_id,
+                publisher: match publisher {
+                    JoinPublisher::Member(app) | JoinPublisher::Applicant(app) => app.clone(),
+                },
+                approved,
+                event_id,
+                bytes,
+            }),
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => {
+                Err(ProviderKeyringJoinRequest::refused(match publisher {
+                    JoinPublisher::Member(_) => "the addition does not apply to the keyring log",
+                    JoinPublisher::Applicant(_) => {
+                        "the join request does not apply to the keyring log"
+                    }
+                })
+                .into())
+            }
+        }
+    }
+}
+
+/// Only a self-signed request can enter the request plan.
+#[derive(Debug, PartialEq, Eq)]
 pub struct KeyringJoinRequestWrite {
-    /// Verified provider inventory before this write, for detecting concurrent changes.
-    pub approved: BTreeSet<EventId>,
-    pub event_id: EventId,
-    pub bytes: EventStorageBytes,
-    pub requested_at: IsoTimestamp,
+    publication: AppliedKeyringWrite,
+    requested_at: IsoTimestamp,
+}
+
+impl KeyringJoinRequestWrite {
+    #[must_use]
+    pub fn publication(&self) -> &AppliedKeyringWrite {
+        &self.publication
+    }
+}
+
+impl From<KeyringJoinRequestWrite> for AppliedKeyringWrite {
+    fn from(request: KeyringJoinRequestWrite) -> Self {
+        request.publication
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PendingKeyringJoin {
+    applicant: AppId,
+    event_id: EventId,
+    requested_at: IsoTimestamp,
 }
 
 /// What asking to join writes.
@@ -48,10 +154,33 @@ pub enum KeyringJoinRequestPlan {
     /// Put this self-signed request into the keyring's log.
     Write(KeyringJoinRequestWrite),
     /// The app key already asked, and no member answered yet.
-    AlreadyPending {
-        requested_at: IsoTimestamp,
-        event_id: EventId,
-    },
+    AlreadyPending(PendingKeyringJoin),
+}
+
+impl KeyringJoinRequestPlan {
+    #[must_use]
+    pub fn applicant(&self) -> &AppId {
+        match self {
+            Self::Write(request) => request.publication.publisher(),
+            Self::AlreadyPending(request) => &request.applicant,
+        }
+    }
+
+    #[must_use]
+    pub fn event_id(&self) -> &EventId {
+        match self {
+            Self::Write(request) => request.publication.event_id(),
+            Self::AlreadyPending(request) => &request.event_id,
+        }
+    }
+
+    #[must_use]
+    pub fn requested_at(&self) -> &IsoTimestamp {
+        match self {
+            Self::Write(request) => &request.requested_at,
+            Self::AlreadyPending(request) => &request.requested_at,
+        }
+    }
 }
 
 /// A pending request has an event to reuse. Only a previously unlisted
@@ -90,10 +219,11 @@ impl ProviderKeyringJoinRequest<'_> {
                 let request = state
                     .pending_join(app_id)
                     .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
-                Ok(KeyringJoinRequestPlan::AlreadyPending {
+                Ok(KeyringJoinRequestPlan::AlreadyPending(PendingKeyringJoin {
+                    applicant: app_id.clone(),
                     requested_at: request.requested_at.clone(),
                     event_id: request.request_event.clone(),
-                })
+                }))
             }
             ReplicatedKeyringStanding::NotListed => EligibleApplicant {
                 log,
@@ -118,34 +248,24 @@ impl EligibleApplicant<'_> {
                 created_at: self.created_at,
             },
         )?;
-        let event_id = event.id()?;
-        let bytes = event.serialize_storage_yaml()?;
-        let approved = self.log.event_ids().into_iter().collect();
-        let inserted = self
-            .log
-            .insert(event)
-            .map_err(|rejection| rejection.cause)?;
-        match inserted.status {
-            KeyringEventInsertStatus::Applied => Ok(KeyringJoinRequestWrite {
-                approved,
-                event_id,
-                bytes,
-                requested_at: self.created_at.clone(),
-            }),
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => Err(ProviderKeyringJoinRequest::refused(
-                "the join request does not apply to the keyring log",
-            )
-            .into()),
+        let requested_at = event.body.created_at.clone();
+        let publication = SignedJoin {
+            log: self.log,
+            event,
+            publisher: JoinPublisher::Applicant(&self.member.app_id),
         }
+        .try_into()?;
+        Ok(KeyringJoinRequestWrite {
+            publication,
+            requested_at,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AppKey, KeyringEvent, KeyringGenesisRequest};
+    use crate::{AppKey, KeyringGenesisRequest};
     use nook_auth2::MemberLabel;
 
     struct Device {
@@ -215,9 +335,9 @@ mod tests {
             .plan()?)
         }
 
-        fn put(&mut self, write: &KeyringJoinRequestWrite) -> anyhow::Result<()> {
-            let event = KeyringEvent::parse_storage_bytes(&write.bytes)?;
-            assert_eq!(event.id()?, write.event_id);
+        fn put(&mut self, write: &AppliedKeyringWrite) -> anyhow::Result<()> {
+            let event = KeyringEvent::parse_storage_bytes(write.bytes())?;
+            assert_eq!(&event.id()?, write.event_id());
             self.log = self.log.clone().insert(event)?.log;
             Ok(())
         }
@@ -232,11 +352,16 @@ mod tests {
             anyhow::bail!("a browser outside the keyring must write its request");
         };
         assert_eq!(
-            write.approved,
-            provider.log.event_ids().into_iter().collect()
+            write.publication().approved(),
+            &provider.log.event_ids().into_iter().collect()
         );
-        assert!(!write.approved.contains(&write.event_id));
-        provider.put(&write)?;
+        assert!(
+            !write
+                .publication()
+                .approved()
+                .contains(write.publication().event_id())
+        );
+        provider.put(write.publication())?;
         let state = KeyringControlState::project(&provider.log)?;
         let pending = state
             .pending_join(asking.app.app_id())
@@ -249,10 +374,11 @@ mod tests {
         // Asking again reports the unanswered request instead of a second one.
         assert_eq!(
             provider.ask(&asking)?,
-            KeyringJoinRequestPlan::AlreadyPending {
+            KeyringJoinRequestPlan::AlreadyPending(PendingKeyringJoin {
+                applicant: asking.app.app_id().clone(),
                 requested_at: write.requested_at,
-                event_id: write.event_id,
-            }
+                event_id: write.publication.event_id,
+            })
         );
         Ok(())
     }
