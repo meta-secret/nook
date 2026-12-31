@@ -60,17 +60,19 @@ impl Graph {
             attribute: "#[serde(transparent)]",
             links: &[],
         })?;
-        if label.kind != ShapeKind::Struct
-            || label.definition["body"]
-                != json!({"style":"tuple","fields":[
-                    {"name":"0","attrs":[],"ty":{"path":STRING,"args":null}}
-                ]})
-            || label.links != BTreeSet::from([STRING.to_owned()])
-            || self.versions.contains_key(Self::CREDENTIAL_LABEL)
-        {
-            return Err(DiscoveryError::ReleasedCodec {
-                path: Self::CREDENTIAL_LABEL.to_owned(),
-            });
+        let scalar = json!({"style":"tuple","fields":[
+            {"name":"0","attrs":[],"ty":{"path":STRING,"args":null}}
+        ]});
+        match label.kind {
+            ShapeKind::Struct
+                if label.definition["body"] == scalar
+                    && label.links == BTreeSet::from([STRING.to_owned()])
+                    && !self.versions.contains_key(Self::CREDENTIAL_LABEL) => {}
+            ShapeKind::Struct | ShapeKind::Enum | ShapeKind::TypeAlias => {
+                return Err(DiscoveryError::ReleasedCodec {
+                    path: Self::CREDENTIAL_LABEL.to_owned(),
+                });
+            }
         }
         self.derived(DerivedCodec {
             path: Self::PASSKEY_PROFILE,
@@ -83,25 +85,27 @@ impl Graph {
         let Some(Ok(profile)) = self.shapes.get_mut(Self::PASSKEY_PROFILE) else {
             return Err(invalid());
         };
-        if profile.kind != ShapeKind::Struct || profile.definition["body"]["style"] != "struct" {
-            return Err(invalid());
+        let field = match profile.kind {
+            ShapeKind::Struct if profile.definition["body"]["style"] == "struct" => {
+                profile.definition.pointer_mut("/body/fields/0")
+            }
+            ShapeKind::Struct | ShapeKind::Enum | ShapeKind::TypeAlias => None,
+        };
+        let fingerprint = json!({
+            "name":"credential_fingerprint","attrs":[],
+            "ty":{"path":Self::CREDENTIAL_LABEL,"args":null}
+        });
+        match field {
+            Some(field)
+                if *field == fingerprint && profile.links.contains(Self::CREDENTIAL_LABEL) =>
+            {
+                profile.links.remove(Self::CREDENTIAL_LABEL);
+                field["ty"]["path"] = STRING.into();
+                profile.links.insert(STRING.to_owned());
+                Ok(())
+            }
+            Some(_) | None => Err(invalid()),
         }
-        let field = profile
-            .definition
-            .pointer_mut("/body/fields/0")
-            .ok_or_else(invalid)?;
-        if *field
-            != json!({
-                "name":"credential_fingerprint","attrs":[],
-                "ty":{"path":Self::CREDENTIAL_LABEL,"args":null}
-            })
-            || !profile.links.remove(Self::CREDENTIAL_LABEL)
-        {
-            return Err(invalid());
-        }
-        field["ty"]["path"] = STRING.into();
-        profile.links.insert(STRING.to_owned());
-        Ok(())
     }
 
     // The first bucket descriptor recorded the Rust type even for the
