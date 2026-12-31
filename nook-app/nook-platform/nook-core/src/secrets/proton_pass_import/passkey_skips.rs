@@ -174,19 +174,6 @@ pub enum ProtonPassPasskeySkipDetail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProtonPassProtocolIdentifier(&'static str);
 
-impl ProtonPassProtocolIdentifier {
-    fn fill_detail(self, template: &mut String) {
-        let Self(name) = self;
-        *template = template.replace("{detail}", name);
-    }
-}
-impl ProtonPassPasskeyFormatVersion {
-    fn fill_detail(self, template: &mut String) {
-        let Self(version) = self;
-        *template = template.replace("{detail}", &version.to_string());
-    }
-}
-
 impl ProtonPassPasskeySkipReason {
     #[must_use]
     pub fn label(self) -> ProtonPassPasskeySkipLabel {

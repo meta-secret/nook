@@ -7,7 +7,7 @@
 use super::super::import_support::{CsvHeader, CsvHeaders};
 use super::KeeperImportError;
 use crate::secrets::import_support::CsvExportColumn;
-use crate::secrets::import_support::csv_reader::PasswordColumn;
+use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
 use std::collections;
 #[derive(Clone)]
@@ -15,7 +15,7 @@ pub(super) struct KeeperColumns {
     pub(super) folder: CsvExportColumn,
     pub(super) title: usize,
     pub(super) login: usize,
-    pub(super) password: PasswordColumn,
+    pub(super) password: OptionalPasswordColumn,
     pub(super) website: usize,
     pub(super) notes: usize,
     pub(super) shared_folder: CsvExportColumn,
@@ -66,10 +66,8 @@ impl KeeperHeaders<'_> {
             .headers
             .find(&["login", "username", "user name"])
             .required(KeeperImportError::MissingColumn("login"))?;
-        let password = self
-            .headers
-            .find(&["password"])
-            .required(KeeperImportError::MissingColumn("password"))?;
+        let password = OptionalPasswordColumn::try_from(&self.headers)
+            .map_err(|_| KeeperImportError::MissingColumn("password"))?;
         let website = self
             .headers
             .find(&[
@@ -90,7 +88,7 @@ impl KeeperHeaders<'_> {
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            CsvExportColumn::Exported(password),
+            self.headers.find(&["password"]),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,
@@ -106,7 +104,7 @@ impl KeeperHeaders<'_> {
             folder,
             title,
             login,
-            password: password.into(),
+            password,
             website,
             notes,
             shared_folder,

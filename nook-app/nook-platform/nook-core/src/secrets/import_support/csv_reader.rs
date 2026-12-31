@@ -1,11 +1,13 @@
 //! A size-checked source binds the header layout to exactly one CSV cursor.
 use super::{
-    ImportItemDisposition, SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
+    CsvHeaders, ImportItemDisposition, ImportSkipReason, SecretImportSourceRecordCount,
+    SecretImportUnsupportedRecordCount,
 };
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, LoginSecret, SecretValue, ValidationError,
 };
 use csv::{Reader, ReaderBuilder, StringRecord, Trim};
+use keepass::db::EntryRef;
 use std::mem;
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -123,52 +125,140 @@ impl From<ImportItemDisposition> for CsvRow {
     }
 }
 
-/// Never pass a password through a display field's whitespace normalization.
-#[derive(Clone, Copy, derive_more::From)]
-pub(crate) struct PasswordColumn(usize);
+/// Only the browser dialect accepts "secret" as an alias for "password".
+pub(crate) enum RequiredPasswordHeader<'a> {
+    Standard(&'a CsvHeaders),
+    Browser(&'a CsvHeaders),
+}
 
-impl PasswordColumn {
-    pub(crate) fn read(self, record: &StringRecord) -> ExportPassword<'_> {
+#[derive(Debug, Error)]
+#[error("missing exported password column")]
+pub(crate) struct MissingPasswordColumn;
+
+#[derive(Clone, Copy)]
+pub(crate) struct RequiredPasswordColumn(usize);
+impl TryFrom<RequiredPasswordHeader<'_>> for RequiredPasswordColumn {
+    type Error = MissingPasswordColumn;
+    fn try_from(header: RequiredPasswordHeader<'_>) -> Result<Self, Self::Error> {
+        let column = match header {
+            RequiredPasswordHeader::Standard(headers) => headers.find(&["password"]),
+            RequiredPasswordHeader::Browser(headers) => headers.find(&["password", "secret"]),
+        };
+        column.required(MissingPasswordColumn).map(Self)
+    }
+}
+impl RequiredPasswordColumn {
+    pub(crate) fn read(self, record: &StringRecord) -> RequiredPassword<'_> {
         let Self(index) = self;
-        ExportPassword::from(record.get(index).unwrap_or_default())
+        match record.get(index) {
+            None | Some("") => RequiredPassword::Missing,
+            Some(text) => RequiredPassword::Present(NonemptyPassword(text)),
+        }
     }
 }
 
-#[derive(derive_more::From)]
-pub(crate) struct ExportPassword<'a>(&'a str);
+pub(crate) enum RequiredPassword<'a> {
+    Missing,
+    Present(NonemptyPassword<'a>),
+}
+pub(crate) struct NonemptyPassword<'a>(&'a str);
+impl RequiredPassword<'_> {
+    pub(crate) fn login(self, fields: LoginFields) -> ImportItemDisposition {
+        match self {
+            Self::Missing => ImportItemDisposition::Skipped(ImportSkipReason::PasswordlessLogin),
+            Self::Present(password) => ImportItemDisposition::Imported(password.login(fields)),
+        }
+    }
+}
+impl NonemptyPassword<'_> {
+    fn login(self, mut fields: LoginFields) -> SecretValue {
+        let Self(text) = self;
+        SecretValue::Login(LoginSecret {
+            website_url: mem::take(&mut fields.website_url),
+            username: mem::take(&mut fields.username),
+            password: text.to_owned(),
+            notes: mem::take(&mut fields.notes),
+        })
+    }
+}
 
+/// Keeper, `KeePass` and `LastPass` require the column but permit empty values.
+#[derive(Clone, Copy)]
+pub(crate) struct OptionalPasswordColumn(usize);
+impl TryFrom<&CsvHeaders> for OptionalPasswordColumn {
+    type Error = MissingPasswordColumn;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        headers
+            .find(&["password"])
+            .required(MissingPasswordColumn)
+            .map(Self)
+    }
+}
+impl TryFrom<&StringRecord> for OptionalPasswordColumn {
+    type Error = MissingPasswordColumn;
+    fn try_from(lastpass: &StringRecord) -> Result<Self, Self::Error> {
+        lastpass
+            .iter()
+            .position(|name| {
+                name.trim_start_matches('\u{feff}')
+                    .trim()
+                    .eq_ignore_ascii_case("password")
+            })
+            .map(Self)
+            .ok_or(MissingPasswordColumn)
+    }
+}
+impl OptionalPasswordColumn {
+    pub(crate) fn read(self, record: &StringRecord) -> OptionalPassword<'_> {
+        let Self(index) = self;
+        OptionalPassword(record.get(index).unwrap_or_default())
+    }
+}
+pub(crate) struct OptionalPassword<'a>(&'a str);
+impl<'a> From<&'a EntryRef<'_>> for OptionalPassword<'a> {
+    fn from(entry: &'a EntryRef<'_>) -> Self {
+        Self(entry.get_password().unwrap_or_default())
+    }
+}
+pub(crate) enum OptionalLogin<'a> {
+    Login(OptionalPassword<'a>),
+    Note,
+}
+impl<'a> OptionalPassword<'a> {
+    pub(crate) fn keeper(self, login: &str, website: &str) -> OptionalLogin<'a> {
+        match (self.0.trim(), login, website) {
+            ("", "", "") => OptionalLogin::Note,
+            _ => OptionalLogin::Login(self),
+        }
+    }
+    pub(crate) fn keepass(self, username: &str, url: &str) -> OptionalLogin<'a> {
+        match (self.0, username, url) {
+            ("", "", "") => OptionalLogin::Note,
+            _ => OptionalLogin::Login(self),
+        }
+    }
+    pub(crate) fn login(self, mut fields: LoginFields) -> SecretValue {
+        let Self(text) = self;
+        SecretValue::Login(LoginSecret {
+            website_url: mem::take(&mut fields.website_url),
+            username: mem::take(&mut fields.username),
+            password: text.to_owned(),
+            notes: mem::take(&mut fields.notes),
+        })
+    }
+}
+
+#[derive(zeroize::ZeroizeOnDrop)]
 pub(crate) struct LoginFields {
     pub(crate) website_url: String,
     pub(crate) username: String,
     pub(crate) notes: String,
 }
 
-impl ExportPassword<'_> {
-    pub(crate) fn is_empty(&self) -> bool {
-        matches!(self, Self(""))
-    }
-
-    /// Keeper uses trimmed *presence* to distinguish notes from logins.
-    pub(crate) fn is_blank(&self) -> bool {
-        let Self(text) = self;
-        text.trim().is_empty()
-    }
-
-    pub(crate) fn login(self, fields: LoginFields) -> SecretValue {
-        let Self(text) = self;
-        SecretValue::Login(LoginSecret {
-            website_url: fields.website_url,
-            username: fields.username,
-            password: text.to_owned(),
-            notes: fields.notes,
-        })
-    }
-}
-
 /// Apple and Dashlane allow an OTP even if the login lacks a password.
 pub(crate) struct CsvCredential<'a> {
     pub(crate) fields: LoginFields,
-    pub(crate) password: ExportPassword<'a>,
+    pub(crate) password: RequiredPassword<'a>,
 }
 
 pub(crate) enum ExportedOtp {
@@ -195,34 +285,25 @@ impl CsvCredential<'_> {
         otp: ExportedOtp,
     ) -> Result<CsvRow, AuthenticatorIssuerHostsError> {
         let Self { fields, password } = self;
-        let mut items = Vec::new();
-        let mut skipped = SecretImportUnsupportedRecordCount::default();
-        // Resolve all fallible catalog work before making an owned copy of the password.
+        // Complete all fallible catalog work before taking an owned copy of the password.
         let authenticator = match otp {
-            ExportedOtp::Absent => None,
-            ExportedOtp::Unsupported => {
-                skipped = skipped.plus(1.into());
-                None
-            }
             ExportedOtp::Imported(mut authenticator) => {
-                if authenticator.website_url.trim().is_empty()
-                    && !fields.website_url.trim().is_empty()
-                {
-                    fields
-                        .website_url
-                        .clone_into(&mut authenticator.website_url);
+                if let ("", [_, ..]) = (
+                    authenticator.website_url.trim(),
+                    fields.website_url.trim().as_bytes(),
+                ) {
+                    authenticator.website_url.clone_from(&fields.website_url);
                 }
-                Some(authenticator.apply_inferred_website_url_if_empty()?)
+                ExportedOtp::Imported(authenticator.apply_inferred_website_url_if_empty()?)
             }
+            other => other,
         };
-        if password.is_empty() {
-            skipped = skipped.plus(1.into());
-        } else {
-            items.push(password.login(fields));
+        let mut row = CsvRow::from(password.login(fields));
+        match authenticator {
+            ExportedOtp::Absent => (),
+            ExportedOtp::Unsupported => row.skipped = row.skipped.plus(1.into()),
+            ExportedOtp::Imported(item) => row.items.push(SecretValue::Authenticator(item)),
         }
-        if let Some(authenticator) = authenticator {
-            items.push(SecretValue::Authenticator(authenticator));
-        }
-        Ok(CsvRow { items, skipped })
+        Ok(row)
     }
 }

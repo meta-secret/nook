@@ -3,12 +3,11 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Selected bounded data entry owns its archive and admitted entry index.
+//! Unique selected data is read only after checking for ambiguous entries.
 use super::{PreparedExport, ProtonPassImportError};
-use crate::secrets::import_support::archive::OpenedArchive;
-use std::io::Read;
+pub(super) use crate::secrets::import_support::archive::MAX_EXPORT_DATA_BYTES;
+use crate::secrets::import_support::archive::{ArchiveEntry, EntryError, OpenedArchive};
 use zeroize::Zeroizing;
-pub(super) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const DATA_FILE: &str = "Proton Pass/data.json";
 enum DataFormat {
     Json,
@@ -18,18 +17,15 @@ enum DataFormat {
 pub(super) struct ProtonPassArchive<'a> {
     archive: OpenedArchive<'a>,
 }
-impl<'a> ProtonPassArchive<'a> {
-    pub(super) fn select_data(
-        mut self,
-    ) -> Result<SelectedProtonPassData<'a>, ProtonPassImportError> {
+impl ProtonPassArchive<'_> {
+    pub(super) fn select_data(mut self) -> Result<SelectedProtonPassData, ProtonPassImportError> {
         let mut selected = None;
         for index in self.archive.indices() {
-            let file = self
+            let name = self
                 .archive
-                .by_index(index)
+                .name(index)
                 .map_err(ProtonPassImportError::invalid)?;
-            let name = file.name().map_err(ProtonPassImportError::invalid)?;
-            let format = match name.as_ref() {
+            let format = match name.as_str() {
                 DATA_FILE => DataFormat::Json,
                 "data.pgp" => DataFormat::Pgp,
                 _ if name.ends_with("/data.pgp") => DataFormat::Pgp,
@@ -42,56 +38,38 @@ impl<'a> ProtonPassArchive<'a> {
             }
         }
         let (index, format) = selected.ok_or(ProtonPassImportError::MissingDataFile)?;
-        if self
-            .archive
-            .by_index(index)
-            .map_err(ProtonPassImportError::invalid)?
-            .size()
-            > MAX_EXPORT_DATA_BYTES
-        {
-            return Err(ProtonPassImportError::ExportTooLarge);
-        }
-        Ok(SelectedProtonPassData {
-            archive: self,
-            index,
-            format,
-        })
+        let text =
+            self.archive
+                .read(ArchiveEntry::ProtonData(index))
+                .map_err(|error| match error {
+                    EntryError::TooLarge => ProtonPassImportError::ExportTooLarge,
+                    other => ProtonPassImportError::invalid(other),
+                })?;
+        Ok(SelectedProtonPassData(match format {
+            DataFormat::Json => SelectedContent::Json(text),
+            DataFormat::Pgp => SelectedContent::Pgp(text),
+        }))
     }
 }
 /// The selected entry is private and cannot be replaced by an unadmitted file.
 /// ```compile_fail,E0603
 /// use nook_core::proton_pass_import::archive::SelectedProtonPassData;
 /// ```
-pub(super) struct SelectedProtonPassData<'bytes> {
-    archive: ProtonPassArchive<'bytes>,
-    index: usize,
-    format: DataFormat,
+pub(super) struct SelectedProtonPassData(SelectedContent);
+enum SelectedContent {
+    Json(Zeroizing<String>),
+    Pgp(Zeroizing<String>),
 }
 
-impl SelectedProtonPassData<'_> {
+impl SelectedProtonPassData {
     pub(super) fn prepare(
         self,
         password: &str,
     ) -> Result<PreparedExport<'_>, ProtonPassImportError> {
-        match self.format {
-            DataFormat::Json => PreparedExport::plain(&self.read()?),
-            DataFormat::Pgp => PreparedExport::encrypted(self.read()?.as_bytes(), password),
+        match self.0 {
+            SelectedContent::Json(json) => PreparedExport::plain(&json),
+            SelectedContent::Pgp(armor) => PreparedExport::encrypted(armor.as_bytes(), password),
         }
-    }
-
-    fn read(mut self) -> Result<Zeroizing<String>, ProtonPassImportError> {
-        let mut json = Zeroizing::new(String::new());
-        self.archive
-            .archive
-            .by_index(self.index)
-            .map_err(ProtonPassImportError::invalid)?
-            .take(MAX_EXPORT_DATA_BYTES + 1)
-            .read_to_string(&mut json)
-            .map_err(ProtonPassImportError::invalid)?;
-        if u64::try_from(json.len()).unwrap_or(u64::MAX) > MAX_EXPORT_DATA_BYTES {
-            return Err(ProtonPassImportError::ExportTooLarge);
-        }
-        Ok(json)
     }
 }
 

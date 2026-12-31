@@ -11,17 +11,18 @@ use super::{ApplePasswordsImportError, ApplePasswordsImportPlan};
 use crate::AuthenticatorSecret;
 use crate::secrets::import_support::CsvExportColumn;
 use csv::StringRecord;
+use zeroize::Zeroizing;
 
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema, ExportedOtp, LoginFields,
-    PasswordColumn,
+    RequiredPasswordColumn, RequiredPasswordHeader,
 };
 #[derive(Clone, Copy)]
 struct ApplePasswordColumns {
     title: usize,
     url: usize,
     username: usize,
-    password: PasswordColumn,
+    password: RequiredPasswordColumn,
     notes: CsvExportColumn,
     otp_auth: CsvExportColumn,
 }
@@ -104,10 +105,8 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
             username: headers
                 .find(&["Username"])
                 .required(ApplePasswordsImportError::MissingColumn("Username"))?,
-            password: headers
-                .find(&["Password"])
-                .required(ApplePasswordsImportError::MissingColumn("Password"))?
-                .into(),
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(&headers))
+                .map_err(|_| ApplePasswordsImportError::MissingColumn("Password"))?,
             notes: headers.find(&["Notes"]),
             otp_auth: headers.find(&["OTPAuth"]),
         })
@@ -144,35 +143,32 @@ impl CsvSchema for ApplePasswordColumns {
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, ApplePasswordsImportError> {
         let csv_fields = CsvRecordFields::from(record);
-        let title = csv_fields.trimmed(self.title);
+        let title = Zeroizing::new(csv_fields.trimmed(self.title));
         let url = csv_fields.trimmed(self.url);
-        let username = csv_fields.trimmed(self.username);
+        let mut fields = LoginFields {
+            website_url: match url.as_str() {
+                "" => title.as_str().to_owned(),
+                _ => url,
+            },
+            username: csv_fields.trimmed(self.username),
+            notes: csv_fields.optional(self.notes),
+        };
         let password = self.password.read(record);
-        let mut notes = csv_fields.optional(self.notes);
-        let otp_auth = csv_fields.optional(self.otp_auth);
-
-        let website_url = if url.is_empty() { title.clone() } else { url };
+        let otp_auth = Zeroizing::new(csv_fields.optional(self.otp_auth));
         ApplePasswordTitle {
             title: &title,
-            website_url: &website_url,
+            website_url: &fields.website_url,
         }
-        .append_to(&mut notes);
+        .append_to(&mut fields.notes);
 
         let otp = if otp_auth.is_empty() {
             ExportedOtp::Absent
         } else {
             ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(&otp_auth))?
         };
-        CsvCredential {
-            fields: LoginFields {
-                website_url,
-                username,
-                notes,
-            },
-            password,
-        }
-        .with_otp(otp)
-        .map_err(Into::into)
+        CsvCredential { fields, password }
+            .with_otp(otp)
+            .map_err(Into::into)
     }
 }
 

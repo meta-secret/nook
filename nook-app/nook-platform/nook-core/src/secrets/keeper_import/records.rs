@@ -6,7 +6,7 @@
 //! Keeper record classification and exact ordered metadata.
 use super::super::import_support::{CsvRecordFields, ImportMetadata, SourceLabelMetadata};
 use super::columns::{CustomFieldColumn, KeeperColumns};
-use crate::secrets::import_support::csv_reader::LoginFields;
+use crate::secrets::import_support::csv_reader::{LoginFields, OptionalLogin};
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use crate::{SecretValue, SecureNoteSecret};
 use csv::StringRecord;
@@ -126,8 +126,7 @@ impl KeeperRecord<'_> {
         }
         .collect(record);
 
-        let looks_like_login = !login.is_empty() || !password.is_blank() || !website.is_empty();
-        if !looks_like_login {
+        let OptionalLogin::Login(password) = password.keeper(&login, &website) else {
             if title.is_empty() && notes.is_empty() && custom_fields.is_empty() {
                 return ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord);
             }
@@ -147,7 +146,7 @@ impl KeeperRecord<'_> {
                 },
                 note: notes,
             }));
-        }
+        };
 
         let website_url = if website.is_empty() {
             title.clone()

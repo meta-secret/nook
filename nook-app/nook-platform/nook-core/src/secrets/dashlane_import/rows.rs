@@ -14,11 +14,12 @@ use crate::CreditCardFields;
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema, ExportedOtp, LoginFields,
-    PasswordColumn,
+    RequiredPasswordColumn, RequiredPasswordHeader,
 };
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretValue, SecureNoteSecret};
 use csv::StringRecord;
 use personal::{BankPaymentColumns, IdColumns, PersonalInfoColumns};
+use zeroize::Zeroizing;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString)]
 pub(super) enum DashlaneCsvKind {
     #[strum(serialize = "credentials", serialize = "credential")]
@@ -87,7 +88,7 @@ impl CsvSchema for DashlaneColumns {
     fn admit(record: &StringRecord, selection: Self::Selection) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
         let kind = match selection {
-            DashlaneCsvSelection::Detect => DashlaneCsvKind::detect(&headers.names)?,
+            DashlaneCsvSelection::Detect => DashlaneCsvKind::try_from(&headers)?,
             DashlaneCsvSelection::Archive(kind) => kind,
         };
         let columns = match kind {
@@ -119,36 +120,31 @@ impl CsvSchema for DashlaneColumns {
     }
 }
 
-impl DashlaneCsvKind {
-    fn detect(names: &[String]) -> Result<Self, DashlaneImportError> {
-        if names.iter().any(|header| header == "username")
-            && names.iter().any(|header| header == "password")
-        {
-            return Ok(DashlaneCsvKind::Credentials);
+impl TryFrom<&CsvHeaders> for DashlaneCsvKind {
+    type Error = DashlaneImportError;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        use CsvExportColumn::{Exported, NotExported};
+        let username = headers.find(&["username"]);
+        if let (Exported(_), Exported(_)) = (username, headers.find(&["password"])) {
+            return Ok(Self::Credentials);
         }
-        if names.first().is_some_and(|header| header == "title")
-            && names.get(1).is_some_and(|header| header == "note")
-            && !names.iter().any(|header| header == "username")
+        if let (Exported(0), Exported(1), NotExported) =
+            (headers.find(&["title"]), headers.find(&["note"]), username)
         {
-            return Ok(DashlaneCsvKind::SecureNotes);
+            return Ok(Self::SecureNotes);
         }
-        if names.first().is_some_and(|header| header == "type")
-            && names.iter().any(|header| header == "number")
-            && names.iter().any(|header| header == "expirationdate")
-        {
-            return Ok(DashlaneCsvKind::Ids);
-        }
-        if names.first().is_some_and(|header| header == "type")
-            && names.iter().any(|header| header == "firstname")
-        {
-            return Ok(DashlaneCsvKind::PersonalInfo);
-        }
-        if names.first().is_some_and(|header| header == "type")
-            && names
-                .iter()
-                .any(|header| header == "accountname" || header == "ccnumber")
-        {
-            return Ok(DashlaneCsvKind::Payments);
+        if let Exported(0) = headers.find(&["type"]) {
+            if let (Exported(_), Exported(_)) =
+                (headers.find(&["number"]), headers.find(&["expirationdate"]))
+            {
+                return Ok(Self::Ids);
+            }
+            if let Exported(_) = headers.find(&["firstname"]) {
+                return Ok(Self::PersonalInfo);
+            }
+            if let Exported(_) = headers.find(&["accountname", "ccnumber"]) {
+                return Ok(Self::Payments);
+            }
         }
         Err(DashlaneImportError::MissingColumn("username"))
     }
@@ -159,7 +155,7 @@ struct CredentialColumns {
     username2: CsvExportColumn,
     username3: CsvExportColumn,
     title: CsvExportColumn,
-    password: PasswordColumn,
+    password: RequiredPasswordColumn,
     note: CsvExportColumn,
     url: CsvExportColumn,
     category: CsvExportColumn,
@@ -194,10 +190,8 @@ impl CredentialColumns {
             username2: headers.find(&["username2"]),
             username3: headers.find(&["username3"]),
             title: headers.find(&["title", "name"]),
-            password: headers
-                .find(&["password"])
-                .required(DashlaneImportError::MissingColumn("password"))?
-                .into(),
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))
+                .map_err(|_| DashlaneImportError::MissingColumn("password"))?,
             note: headers.find(&["note", "notes"]),
             url: headers.find(&["url", "website"]),
             category: headers.find(&["category", "folder"]),
@@ -207,24 +201,28 @@ impl CredentialColumns {
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, DashlaneImportError> {
         let csv_fields = CsvRecordFields::from(record);
-        let username = csv_fields.trimmed(self.username);
-        let username2 = csv_fields.optional(self.username2);
-        let username3 = csv_fields.optional(self.username3);
-        let title = csv_fields.optional(self.title);
-        let password = self.password.read(record);
-        let mut notes = csv_fields.optional(self.note);
+        let title = Zeroizing::new(csv_fields.optional(self.title));
         let url = csv_fields.optional(self.url);
-        let category = csv_fields.optional(self.category);
-        let otp_secret = csv_fields.optional(self.otp_secret);
-        let otp_url = csv_fields.optional(self.otp_url);
-
-        let website_url = if url.is_empty() { title.clone() } else { url };
+        let mut fields = LoginFields {
+            website_url: match url.as_str() {
+                "" => title.as_str().to_owned(),
+                _ => url,
+            },
+            username: csv_fields.trimmed(self.username),
+            notes: csv_fields.optional(self.note),
+        };
+        let password = self.password.read(record);
+        let username2 = Zeroizing::new(csv_fields.optional(self.username2));
+        let username3 = Zeroizing::new(csv_fields.optional(self.username3));
+        let category = Zeroizing::new(csv_fields.optional(self.category));
+        let otp_secret = Zeroizing::new(csv_fields.optional(self.otp_secret));
+        let otp_url = Zeroizing::new(csv_fields.optional(self.otp_url));
 
         let mut metadata = Vec::new();
         if let Ok(entry) = (SourceLabelMetadata {
             key: "title",
             label: &title,
-            website_url: &website_url,
+            website_url: &fields.website_url,
         })
         .entry()
         {
@@ -233,13 +231,16 @@ impl CredentialColumns {
         if !category.trim().is_empty() {
             metadata.push(("category".to_owned(), category.trim().to_owned()));
         }
-        if !username2.trim().is_empty() && username2.trim() != username.trim() {
+        if !username2.trim().is_empty() && username2.trim() != fields.username.trim() {
             metadata.push(("username2".to_owned(), username2.trim().to_owned()));
         }
-        if !username3.trim().is_empty() && username3.trim() != username.trim() {
+        if !username3.trim().is_empty() && username3.trim() != fields.username.trim() {
             metadata.push(("username3".to_owned(), username3.trim().to_owned()));
         }
-        DashlaneNotes { notes: &mut notes }.append(metadata);
+        DashlaneNotes {
+            notes: &mut fields.notes,
+        }
+        .append(metadata);
 
         let otp_value = if otp_url.is_empty() {
             otp_secret
@@ -254,27 +255,20 @@ impl CredentialColumns {
             } else {
                 AuthenticatorSecret::from_form_fields(
                     &title,
-                    &username,
+                    &fields.username,
                     &otp_value,
                     "SHA1",
                     "6",
                     "30",
                     "",
-                    &website_url,
+                    &fields.website_url,
                 )
             };
             ExportedOtp::try_from(authenticator)?
         };
-        CsvCredential {
-            fields: LoginFields {
-                website_url,
-                username,
-                notes,
-            },
-            password,
-        }
-        .with_otp(otp)
-        .map_err(Into::into)
+        CsvCredential { fields, password }
+            .with_otp(otp)
+            .map_err(Into::into)
     }
 }
 impl SecureNoteColumns {

@@ -8,8 +8,8 @@
 
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, ExportPassword, LoginFields,
-    PasswordColumn,
+    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, LoginFields, OptionalLogin,
+    OptionalPassword, OptionalPasswordColumn,
 };
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
@@ -47,7 +47,7 @@ struct KeePassXcColumns {
     group: usize,
     title: usize,
     username: usize,
-    password: PasswordColumn,
+    password: OptionalPasswordColumn,
     url: usize,
     notes: usize,
     totp: CsvExportColumn,
@@ -67,10 +67,8 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
             username: headers
                 .find(&["Username"])
                 .required(KeePassXcImportError::MissingColumn("Username"))?,
-            password: headers
-                .find(&["Password"])
-                .required(KeePassXcImportError::MissingColumn("Password"))?
-                .into(),
+            password: OptionalPasswordColumn::try_from(&headers)
+                .map_err(|_| KeePassXcImportError::MissingColumn("Password"))?,
             url: headers
                 .find(&["URL"])
                 .required(KeePassXcImportError::MissingColumn("URL"))?,
@@ -205,7 +203,7 @@ pub(super) struct KeePassFields<'a> {
     pub(super) group: String,
     pub(super) title: String,
     pub(super) username: String,
-    pub(super) password: ExportPassword<'a>,
+    pub(super) password: OptionalPassword<'a>,
     pub(super) url: String,
     pub(super) notes: String,
     pub(super) totp: String,
@@ -225,9 +223,7 @@ impl KeePassFields<'_> {
 
         let mut items = Vec::new();
         let mut skipped_unsupported = 0;
-        let is_login = !password.is_empty() || !username.is_empty() || !url.is_empty();
-
-        if is_login {
+        if let OptionalLogin::Login(password) = password.keepass(&username, &url) {
             let website_url = if url.is_empty() { title.clone() } else { url };
             let authenticator = KeePassXcTotp {
                 text: &totp,

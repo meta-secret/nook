@@ -8,7 +8,7 @@ mod archive;
 mod items;
 mod passkey_skips;
 mod protected;
-use super::import_support::archive::{ExportKind, MAX_ARCHIVE_BYTES, OpenedArchive};
+use super::import_support::archive::{BoundedExport, ExportRoute};
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
@@ -90,10 +90,7 @@ impl ProtonPassImportInput<'_> {
         )
     )]
     pub fn check_file_size(size: usize) -> Result<(), ProtonPassImportError> {
-        if size > MAX_ARCHIVE_BYTES {
-            return Err(ProtonPassImportError::ExportTooLarge);
-        }
-        Ok(())
+        BoundedExport::check_size(size).map_err(|_| ProtonPassImportError::ExportTooLarge)
     }
 
     pub fn plan(self) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
@@ -113,18 +110,20 @@ impl ProtonPassImportInput<'_> {
     }
 
     fn prepare(self, password: &str) -> Result<PreparedExport<'_>, ProtonPassImportError> {
-        Self::check_file_size(self.bytes.len())?;
-        if let ExportKind::Archive = ExportKind::from(self.bytes) {
-            let archive =
-                OpenedArchive::try_from(self.bytes).map_err(ProtonPassImportError::invalid)?;
-            let selected = ProtonPassArchive::from(archive).select_data()?;
-            return selected.prepare(password);
+        let export = BoundedExport::try_from(self.bytes)
+            .map_err(|_| ProtonPassImportError::ExportTooLarge)?;
+        match export.route().map_err(ProtonPassImportError::invalid)? {
+            ExportRoute::Archive(archive) => ProtonPassArchive::from(archive)
+                .select_data()?
+                .prepare(password),
+            ExportRoute::Standalone(_) if self.bytes.starts_with(PreparedExport::HEADER) => {
+                PreparedExport::encrypted(self.bytes, password)
+            }
+            ExportRoute::Standalone(_) => {
+                let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
+                PreparedExport::plain(json)
+            }
         }
-        if self.bytes.starts_with(PreparedExport::HEADER) {
-            return PreparedExport::encrypted(self.bytes, password);
-        }
-        let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
-        PreparedExport::plain(json)
     }
 }
 impl ProtonPassImportError {
@@ -139,7 +138,8 @@ pub(super) mod tests {
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
     use super::archive::DATA_FILE;
-    use super::{MAX_ARCHIVE_BYTES, ProtonPassImportError, ProtonPassImportInput};
+    use super::{ProtonPassImportError, ProtonPassImportInput};
+    use crate::secrets::import_support::archive::MAX_ARCHIVE_BYTES;
     use crate::{LoginSecret, ProtonPassImportRefusal, SecretValue, SecureNoteSecret};
     use nook_i18n::keys::PasswordImportKey;
     use std::io::Cursor;

@@ -107,7 +107,7 @@ impl Entries {
             group: group.to_owned(),
             title: entry.get_title().unwrap_or_default().to_owned(),
             username: entry.get_username().unwrap_or_default().to_owned(),
-            password: entry.get_password().unwrap_or_default().into(),
+            password: entry.into(),
             url: entry.get_url().unwrap_or_default().to_owned(),
             notes: entry.get(fields::NOTES).unwrap_or_default().to_owned(),
             totp: entry.get(fields::OTP).unwrap_or_default().to_owned(),

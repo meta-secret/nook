@@ -8,7 +8,7 @@ use super::parameters::OtpParameters;
 use super::{GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use prost::Message;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::iter;
 use zeroize::Zeroizing;
 const MAX_QR_CODES: usize = 100;
@@ -126,22 +126,32 @@ impl ParsedMigrationBatch {
     pub(super) fn complete(self) -> Result<CompleteMigrationBatch, GoogleAuthenticatorImportError> {
         let Self { first, remaining } = self;
         let batch = first.batch;
-        if remaining.iter().any(|part| part.batch != batch) {
-            return Err(GoogleAuthenticatorImportError::MixedBatches);
-        }
+        // Check every identity before inserting anything. Mixed batches
+        // must take precedence even if an earlier part is a duplicate.
+        remaining.iter().try_for_each(|part| match part.batch {
+            identity if identity == batch => Ok(()),
+            _ => Err(GoogleAuthenticatorImportError::MixedBatches),
+        })?;
         let mut parts = BTreeMap::new();
         for part in iter::once(first).chain(remaining) {
-            if parts.insert(part.index, part.parameters).is_some() {
-                return Err(GoogleAuthenticatorImportError::DuplicateBatchPart);
+            match parts.entry(part.index) {
+                Entry::Vacant(slot) => {
+                    slot.insert(part.parameters);
+                }
+                Entry::Occupied(_) => {
+                    return Err(GoogleAuthenticatorImportError::DuplicateBatchPart);
+                }
             }
         }
         // Unique indices in [0, size) cover every position exactly once
         // precisely when the number of distinct indices equals the size.
-        if batch.size != parts.len().into() {
-            return Err(GoogleAuthenticatorImportError::IncompleteBatch(batch.size));
+        match super::GoogleAuthenticatorMigrationQrCodeCount::from(parts.len()) {
+            observed if observed == batch.size => (),
+            _ => return Err(GoogleAuthenticatorImportError::IncompleteBatch(batch.size)),
         }
-        if parts.values().map(Vec::len).sum::<usize>() > MAX_ITEMS {
-            return Err(GoogleAuthenticatorImportError::TooManyItems);
+        match parts.values().map(Vec::len).sum::<usize>() {
+            0..=MAX_ITEMS => (),
+            _ => return Err(GoogleAuthenticatorImportError::TooManyItems),
         }
         let mut accounts = parts.into_values().flatten();
         let first = accounts

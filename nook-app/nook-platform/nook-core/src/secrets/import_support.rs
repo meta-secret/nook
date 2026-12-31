@@ -7,6 +7,9 @@
 )]
 
 use csv::StringRecord;
+use nook_i18n::{
+    LookupTranslationRequest, TranslationCatalog, TranslationLookup, keys::ImportFeedbackKey,
+};
 
 pub(crate) mod archive;
 pub(crate) mod csv_reader;
@@ -37,9 +40,17 @@ impl SecretImportSourceRecordCount {
 pub struct SecretImportUnsupportedRecordCount(usize);
 
 impl SecretImportUnsupportedRecordCount {
-    pub(crate) fn fill_count(self, template: &mut String) {
+    pub(crate) fn localize(
+        self,
+        message: LookupTranslationRequest<'_, ImportFeedbackKey>,
+    ) -> TranslationLookup {
         let Self(count) = self;
-        *template = template.replace("{count}", &count.to_string());
+        match TranslationCatalog::lookup_translation(message) {
+            TranslationLookup::Found(template) => {
+                TranslationLookup::Found(template.replace("{count}", &count.to_string()))
+            }
+            error => error,
+        }
     }
     #[must_use]
     pub(crate) fn plus(self, more: Self) -> Self {
@@ -72,7 +83,7 @@ impl CsvHeader<'_> {
 /// Resolves format-specific column names and aliases in their declared priority order.
 /// Duplicate headers select the first matching column in the original export.
 pub(crate) struct CsvHeaders {
-    pub(crate) names: Vec<String>,
+    names: Vec<String>,
 }
 
 impl From<&StringRecord> for CsvHeaders {

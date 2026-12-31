@@ -4,9 +4,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Stable Safari CSV candidate ordering and bounded reads.
-use super::super::import_support::{archive::OpenedArchive, csv_reader::BoundedCsv};
+use super::super::import_support::archive::{
+    ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive,
+};
 use super::{ApplePasswordsCsvInput, ApplePasswordsImportError, ApplePasswordsImportPlan};
-use std::{cmp::Ordering, io::Read};
+use std::cmp::Ordering;
 use zeroize::Zeroizing;
 #[derive(derive_more::From)]
 pub(super) struct SafariArchive<'a> {
@@ -18,11 +20,8 @@ impl<'a> SafariArchive<'a> {
         for index in self.archive.indices() {
             let name = self
                 .archive
-                .by_index(index)
-                .map_err(ApplePasswordsImportError::archive)?
-                .name()
-                .map_err(ApplePasswordsImportError::archive)?
-                .into_owned();
+                .name(index)
+                .map_err(ApplePasswordsImportError::archive)?;
             let entry = SafariEntryName { name: &name };
             if entry.is_csv() {
                 candidates.push(SafariCsvCandidate {
@@ -62,20 +61,13 @@ impl<'a> SafariArchive<'a> {
         mut self,
         candidate: &SafariCsvCandidate,
     ) -> Result<ReadSafariCandidate<'a>, ApplePasswordsImportError> {
-        let file = self
+        let csv = self
             .archive
-            .by_index(candidate.index)
-            .map_err(ApplePasswordsImportError::archive)?;
-        if file.size() > BoundedCsv::MAX_BYTES as u64 {
-            return Err(ApplePasswordsImportError::CsvTooLarge);
-        }
-        let mut csv = Zeroizing::new(String::new());
-        file.take(BoundedCsv::MAX_BYTES as u64 + 1)
-            .read_to_string(&mut csv)
-            .map_err(ApplePasswordsImportError::archive)?;
-        if csv.len() > BoundedCsv::MAX_BYTES {
-            return Err(ApplePasswordsImportError::CsvTooLarge);
-        }
+            .read(ArchiveEntry::Csv(candidate.index))
+            .map_err(|error| match error {
+                EntryError::TooLarge => ApplePasswordsImportError::CsvTooLarge,
+                other => ApplePasswordsImportError::archive(other),
+            })?;
         Ok(ReadSafariCandidate { archive: self, csv })
     }
 }
@@ -97,7 +89,7 @@ enum SafariCsvPriority {
 struct SafariCsvCandidate {
     priority: SafariCsvPriority,
     name: String,
-    index: usize,
+    index: ArchiveIndex,
 }
 impl SafariCsvCandidate {
     fn compare(&self, other: &Self) -> Ordering {
@@ -137,6 +129,7 @@ mod tests {
     use super::super::{ApplePasswordsExportInput, ApplePasswordsImportError};
     use super::{SafariArchive, SafariCsvPriority, SafariEntryName};
     use crate::SecretValue;
+    use crate::secrets::import_support::archive::BoundedExport;
 
     #[test]
     fn candidates_keep_password_priority_and_stable_lowercase_name_ties() -> anyhow::Result<()> {
@@ -150,7 +143,7 @@ mod tests {
             ],
         }
         .build()?;
-        let archive = SafariArchive::from(super::OpenedArchive::try_from(bytes.as_slice())?);
+        let archive = SafariArchive::from(BoundedExport::try_from(bytes.as_slice())?.open()?);
         let names = archive
             .candidates()?
             .candidates

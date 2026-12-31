@@ -247,8 +247,10 @@ impl BitwardenItems {
                 BitwardenItem::Login(description, mut login) => {
                     let credentials = mem::take(&mut login.passkeys).convert(&login.username);
                     skipped_passkeys += credentials.skipped;
-                    if description.has_independent_login(&login, &credentials) {
-                        converted.push(description.login(login));
+                    if let BitwardenLoginDisposition::Independent(login) =
+                        description.classify(login, &credentials)
+                    {
+                        converted.push(SecretValue::Login(login));
                     }
                     converted.extend(credentials.records);
                     continue;
@@ -275,25 +277,50 @@ impl BitwardenItems {
     }
 }
 
+enum BitwardenLoginDisposition {
+    Independent(LoginSecret),
+    PasskeysOnly,
+}
+
 impl BitwardenDescription {
-    fn has_independent_login(
-        &self,
-        login: &BitwardenLogin,
+    fn classify(
+        self,
+        login: BitwardenLogin,
         credentials: &passkeys::ConvertedCredentials,
-    ) -> bool {
-        // A provider may repeat the passkey's account and site on an
-        // otherwise empty login. Preserve independent user-entered data.
-        credentials.records.is_empty() && credentials.skipped == 0
-            || !login.password.is_empty()
-            || !login.totp.trim().is_empty()
-            || login.uris.iter().filter(|entry| !entry.uri.trim().is_empty()).nth(1).is_some()
-            || !self.notes.trim().is_empty()
-            || self.fields.iter().any(|field| !field.value.trim().is_empty())
-            || !login.username.trim().is_empty() && !credentials.records.iter().any(|value| {
-                matches!(value, SecretValue::Passkey(key) if key.user_name == *login.username)
-            })
+    ) -> BitwardenLoginDisposition {
+        // Only omit a login when a passkey is present and the account and
+        // site are the only information repeated from that passkey.
+        let passkeys = match (credentials.records.as_slice(), credentials.skipped) {
+            ([], 0) => return BitwardenLoginDisposition::Independent(self.login(login)),
+            (records, _) => records,
+        };
+        let mut sites = login
+            .uris
+            .iter()
+            .map(|entry| entry.uri.trim())
+            .filter(|site| !site.is_empty());
+        let extra_field = self
+            .fields
+            .iter()
+            .find(|field| !field.value.trim().is_empty());
+        if let ("", "", "", None, None) = (
+            login.password.as_str(),
+            login.totp.trim(),
+            self.notes.trim(),
+            sites.nth(1),
+            extra_field,
+        ) {
+            let repeated = passkeys.iter().find_map(|value| match value {
+                SecretValue::Passkey(key) if key.user_name == *login.username => Some(key),
+                _ => None,
+            });
+            if let ("", _) | (_, Some(_)) = (login.username.trim(), repeated) {
+                return BitwardenLoginDisposition::PasskeysOnly;
+            }
+        }
+        BitwardenLoginDisposition::Independent(self.login(login))
     }
-    fn login(mut self, mut login: BitwardenLogin) -> SecretValue {
+    fn login(mut self, mut login: BitwardenLogin) -> LoginSecret {
         let uris = login
             .uris
             .into_iter()
@@ -330,12 +357,12 @@ impl BitwardenDescription {
         let mut notes = mem::take(&mut *self.notes);
         BitwardenNotes { notes: &mut notes }.append(metadata);
 
-        SecretValue::Login(LoginSecret {
+        LoginSecret {
             website_url: website_url.trim().to_owned(),
             username: mem::take(&mut *login.username),
             password: mem::take(&mut *login.password),
             notes,
-        })
+        }
     }
 
     fn note(mut self) -> SecretValue {

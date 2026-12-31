@@ -7,10 +7,10 @@
 )]
 
 use crate::secrets::import_support::CsvExportColumn;
-use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, LoginFields, PasswordColumn,
+    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, LoginFields, RequiredPasswordColumn,
+    RequiredPasswordHeader,
 };
 use csv::StringRecord;
 use thiserror::Error;
@@ -42,7 +42,7 @@ struct ChromePasswordColumns {
     name: CsvExportColumn,
     url: usize,
     username: usize,
-    password: PasswordColumn,
+    password: RequiredPasswordColumn,
     note: CsvExportColumn,
 }
 
@@ -58,10 +58,8 @@ impl TryFrom<&StringRecord> for ChromePasswordColumns {
             username: headers
                 .find(&["username", "user name", "login"])
                 .required(ChromePasswordsImportError::MissingColumn("username"))?,
-            password: headers
-                .find(&["password", "secret"])
-                .required(ChromePasswordsImportError::MissingColumn("password"))?
-                .into(),
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Browser(&headers))
+                .map_err(|_| ChromePasswordsImportError::MissingColumn("password"))?,
             note: headers.find(&["note", "notes"]),
         })
     }
@@ -105,10 +103,6 @@ impl CsvSchema for ChromePasswordColumns {
         let password = self.password.read(record);
         let mut notes = csv_fields.optional(self.note);
 
-        if password.is_empty() {
-            return Ok(ImportItemDisposition::Skipped(ImportSkipReason::PasswordlessLogin).into());
-        }
-
         let website_url = if url.is_empty() { name.clone() } else { url };
         BrowserPasswordLabel {
             name: &name,
@@ -116,12 +110,13 @@ impl CsvSchema for ChromePasswordColumns {
         }
         .append_to(&mut notes);
 
-        Ok(ImportItemDisposition::Imported(password.login(LoginFields {
-            website_url,
-            username,
-            notes,
-        }))
-        .into())
+        Ok(password
+            .login(LoginFields {
+                website_url,
+                username,
+                notes,
+            })
+            .into())
     }
 }
 

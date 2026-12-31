@@ -1,10 +1,17 @@
-//! Size admission precedes ZIP parsing. Only an opened archive can yield entries.
+//! The archive owner enforces byte budgets before opening and while expanding entries.
 use super::csv_reader::BoundedCsv;
-use std::{io::Cursor, ops::Range, str};
+use std::{
+    borrow::Cow,
+    cmp::Ordering,
+    io::{Cursor, Read},
+    str,
+};
 use thiserror::Error;
-use zip::{ZipArchive, read::ZipFile, result::ZipResult};
+use zeroize::Zeroizing;
+use zip::{ZipArchive, result::ZipError};
 
 pub(crate) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
+pub(crate) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub(crate) enum ArchiveError {
@@ -14,43 +21,120 @@ pub(crate) enum ArchiveError {
     Invalid,
 }
 
-pub(crate) enum ExportKind {
-    Archive,
-    Standalone,
+pub(crate) struct BoundedExport<'a>(&'a [u8]);
+impl<'a> TryFrom<&'a [u8]> for BoundedExport<'a> {
+    type Error = ArchiveError;
+    fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
+        Self::check_size(bytes.len())?;
+        Ok(Self(bytes))
+    }
 }
-impl From<&[u8]> for ExportKind {
-    fn from(bytes: &[u8]) -> Self {
+impl<'a> BoundedExport<'a> {
+    pub(crate) fn check_size(bytes: usize) -> Result<(), ArchiveError> {
         match bytes {
-            [b'P', b'K', 3, 4, ..] | [b'P', b'K', 5, 6, ..] | [b'P', b'K', 7, 8, ..] => {
-                Self::Archive
-            }
-            _ => Self::Standalone,
+            0..=MAX_ARCHIVE_BYTES => Ok(()),
+            _ => Err(ArchiveError::TooLarge),
         }
     }
+    pub(crate) fn route(self) -> Result<ExportRoute<'a>, ArchiveError> {
+        match self.0 {
+            [b'P', b'K', 3, 4, ..] | [b'P', b'K', 5, 6, ..] | [b'P', b'K', 7, 8, ..] => {
+                self.open().map(ExportRoute::Archive)
+            }
+            _ => Ok(ExportRoute::Standalone(self)),
+        }
+    }
+    pub(crate) fn open(self) -> Result<OpenedArchive<'a>, ArchiveError> {
+        let Self(bytes) = self;
+        let archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ArchiveError::Invalid)?;
+        Ok(OpenedArchive { archive })
+    }
+}
+
+pub(crate) enum ExportRoute<'a> {
+    Archive(OpenedArchive<'a>),
+    Standalone(BoundedExport<'a>),
+}
+#[derive(Clone, Copy)]
+pub(crate) struct ArchiveIndex(usize);
+
+#[derive(Clone, Copy)]
+pub(crate) enum OnePasswordEntry {
+    Attributes,
+    Data,
+}
+
+pub(crate) enum ArchiveEntry {
+    Csv(ArchiveIndex),
+    ProtonData(ArchiveIndex),
+    OnePassword(OnePasswordEntry),
+}
+
+#[derive(Debug, Error)]
+pub(crate) enum EntryError {
+    #[error("invalid export contents")]
+    Invalid,
+    #[error("missing archive member")]
+    Missing(&'static str),
+    #[error("export member exceeds its size limit")]
+    TooLarge,
 }
 
 pub(crate) struct OpenedArchive<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
 }
-impl<'a> TryFrom<&'a [u8]> for OpenedArchive<'a> {
-    type Error = ArchiveError;
-    fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        if bytes.len() > MAX_ARCHIVE_BYTES {
-            return Err(ArchiveError::TooLarge);
+impl OpenedArchive<'_> {
+    pub(crate) fn indices(&self) -> impl Iterator<Item = ArchiveIndex> + use<> {
+        (0..self.archive.len()).map(ArchiveIndex)
+    }
+    pub(crate) fn name(&mut self, index: ArchiveIndex) -> Result<String, ArchiveError> {
+        let ArchiveIndex(index) = index;
+        let file = self
+            .archive
+            .by_index(index)
+            .map_err(|_| ArchiveError::Invalid)?;
+        file.name()
+            .map(Cow::into_owned)
+            .map_err(|_| ArchiveError::Invalid)
+    }
+    /// A caller selects a member, never a byte budget or an unrestricted stream.
+    pub(crate) fn read(&mut self, entry: ArchiveEntry) -> Result<Zeroizing<String>, EntryError> {
+        let (file, limit) = match entry {
+            ArchiveEntry::Csv(ArchiveIndex(index)) => (
+                self.archive
+                    .by_index(index)
+                    .map_err(|_| EntryError::Invalid)?,
+                BoundedCsv::MAX_BYTES as u64,
+            ),
+            ArchiveEntry::ProtonData(ArchiveIndex(index)) => (
+                self.archive
+                    .by_index(index)
+                    .map_err(|_| EntryError::Invalid)?,
+                MAX_EXPORT_DATA_BYTES,
+            ),
+            ArchiveEntry::OnePassword(member) => {
+                let (name, limit) = match member {
+                    OnePasswordEntry::Attributes => ("export.attributes", 64 * 1024),
+                    OnePasswordEntry::Data => ("export.data", MAX_EXPORT_DATA_BYTES),
+                };
+                let file = self.archive.by_name(name).map_err(|error| match error {
+                    ZipError::FileNotFound => EntryError::Missing(name),
+                    _ => EntryError::Invalid,
+                })?;
+                (file, limit)
+            }
+        };
+        if let Ordering::Greater = file.size().cmp(&limit) {
+            return Err(EntryError::TooLarge);
         }
-        let archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ArchiveError::Invalid)?;
-        Ok(Self { archive })
-    }
-}
-impl<'a> OpenedArchive<'a> {
-    pub(crate) fn indices(&self) -> Range<usize> {
-        0..self.archive.len()
-    }
-    pub(crate) fn by_index(&mut self, index: usize) -> ZipResult<ZipFile<'_, Cursor<&'a [u8]>>> {
-        self.archive.by_index(index)
-    }
-    pub(crate) fn by_name(&mut self, name: &str) -> ZipResult<ZipFile<'_, Cursor<&'a [u8]>>> {
-        self.archive.by_name(name)
+        let mut text = Zeroizing::new(String::new());
+        file.take(limit + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| EntryError::Invalid)?;
+        if let Ordering::Greater = u64::try_from(text.len()).unwrap_or(u64::MAX).cmp(&limit) {
+            return Err(EntryError::TooLarge);
+        }
+        Ok(text)
     }
 }
 
@@ -58,22 +142,21 @@ pub(crate) enum CsvExport<'a> {
     Archive(OpenedArchive<'a>),
     Standalone(BoundedCsv<'a>),
 }
+#[derive(Debug, Error)]
 pub(crate) enum CsvExportError {
-    Archive(ArchiveError),
+    #[error(transparent)]
+    Archive(#[from] ArchiveError),
+    #[error("expected UTF-8 CSV or a ZIP archive")]
     InvalidText,
+    #[error("CSV exceeds the import byte limit")]
     CsvTooLarge,
 }
 impl<'a> TryFrom<&'a [u8]> for CsvExport<'a> {
     type Error = CsvExportError;
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        match ExportKind::from(bytes) {
-            ExportKind::Archive => OpenedArchive::try_from(bytes)
-                .map(Self::Archive)
-                .map_err(CsvExportError::Archive),
-            ExportKind::Standalone => {
-                if bytes.len() > MAX_ARCHIVE_BYTES {
-                    return Err(CsvExportError::Archive(ArchiveError::TooLarge));
-                }
+        match BoundedExport::try_from(bytes)?.route()? {
+            ExportRoute::Archive(archive) => Ok(Self::Archive(archive)),
+            ExportRoute::Standalone(BoundedExport(bytes)) => {
                 let text = str::from_utf8(bytes).map_err(|_| CsvExportError::InvalidText)?;
                 BoundedCsv::try_from(text)
                     .map(Self::Standalone)

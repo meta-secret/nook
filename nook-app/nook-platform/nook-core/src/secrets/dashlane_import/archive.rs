@@ -4,10 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Archive traversal and per-entry byte bounds for Dashlane exports.
-use super::super::import_support::{CsvHeader, archive::OpenedArchive, csv_reader::BoundedCsv};
+use super::super::import_support::{
+    CsvHeader,
+    archive::{ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive},
+};
 use super::rows::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection};
 use super::{DashlaneImportError, DashlaneImportPlan};
-use std::io::Read;
 #[derive(derive_more::From)]
 pub(super) struct DashlaneArchive<'a> {
     archive: OpenedArchive<'a>,
@@ -22,11 +24,8 @@ impl<'a> DashlaneArchive<'a> {
         for index in self.archive.indices() {
             let name = self
                 .archive
-                .by_index(index)
-                .map_err(DashlaneImportError::archive)?
-                .name()
-                .map_err(DashlaneImportError::archive)?
-                .into_owned();
+                .name(index)
+                .map_err(DashlaneImportError::archive)?;
             if !(DashlaneEntryName { name: &name }).is_csv() {
                 continue;
             }
@@ -61,21 +60,17 @@ impl<'a> DashlaneArchive<'a> {
         }
         Ok(plan)
     }
-    fn read_entry(mut self, index: usize) -> Result<ReadDashlaneEntry<'a>, DashlaneImportError> {
-        let file = self
+    fn read_entry(
+        mut self,
+        index: ArchiveIndex,
+    ) -> Result<ReadDashlaneEntry<'a>, DashlaneImportError> {
+        let csv = self
             .archive
-            .by_index(index)
-            .map_err(DashlaneImportError::archive)?;
-        if file.size() > BoundedCsv::MAX_BYTES as u64 {
-            return Err(DashlaneImportError::CsvTooLarge);
-        }
-        let mut csv = zeroize::Zeroizing::new(String::new());
-        file.take(BoundedCsv::MAX_BYTES as u64 + 1)
-            .read_to_string(&mut csv)
-            .map_err(DashlaneImportError::archive)?;
-        if csv.len() > BoundedCsv::MAX_BYTES {
-            return Err(DashlaneImportError::CsvTooLarge);
-        }
+            .read(ArchiveEntry::Csv(index))
+            .map_err(|error| match error {
+                EntryError::TooLarge => DashlaneImportError::CsvTooLarge,
+                other => DashlaneImportError::archive(other),
+            })?;
         Ok(ReadDashlaneEntry { archive: self, csv })
     }
 }
@@ -110,10 +105,9 @@ impl DashlaneEntryName<'_> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::DashlaneExport;
-    use super::{
-        BoundedCsv, DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError,
-    };
+    use super::{DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError};
     use crate::SecretValue;
+    use crate::secrets::import_support::csv_reader::BoundedCsv;
     use std::io::{Cursor, Write};
     use zip::write::SimpleFileOptions;
     use zip::{CompressionMethod, ZipWriter};

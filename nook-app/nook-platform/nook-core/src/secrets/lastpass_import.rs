@@ -9,7 +9,7 @@
 mod personal;
 
 use super::import_support::{ImportMetadata, SourceLabelMetadata};
-use crate::secrets::import_support::csv_reader::{LoginFields, PasswordColumn};
+use crate::secrets::import_support::csv_reader::{LoginFields, OptionalPasswordColumn};
 use crate::secrets::import_support::{CsvExportColumn, ImportItemDisposition};
 use personal::LastPassTypedNote;
 
@@ -48,7 +48,7 @@ pub struct LastPassImportPlan {
 struct LastPassColumns {
     url: usize,
     username: usize,
-    password: PasswordColumn,
+    password: OptionalPasswordColumn,
     extra: usize,
     name: usize,
     grouping: usize,
@@ -75,15 +75,21 @@ impl TryFrom<&StringRecord> for LastPassColumns {
                 )));
             }
         }
-        let [
-            Some(url),
-            Some(username),
-            Some(password),
-            Some(extra),
-            Some(name),
-            Some(grouping),
-            Some(favorite),
-        ] = REQUIRED_COLUMNS.map(|name| indexes.get(name).copied())
+        let (
+            [
+                Some(url),
+                Some(username),
+                Some(_),
+                Some(extra),
+                Some(name),
+                Some(grouping),
+                Some(favorite),
+            ],
+            Ok(password),
+        ) = (
+            REQUIRED_COLUMNS.map(|name| indexes.get(name).copied()),
+            OptionalPasswordColumn::try_from(headers),
+        )
         else {
             let missing = REQUIRED_COLUMNS
                 .iter()
@@ -98,7 +104,7 @@ impl TryFrom<&StringRecord> for LastPassColumns {
         Ok(Self {
             url,
             username,
-            password: password.into(),
+            password,
             extra,
             name,
             grouping,

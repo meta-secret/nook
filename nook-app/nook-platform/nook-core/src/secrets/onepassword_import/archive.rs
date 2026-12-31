@@ -6,10 +6,10 @@
 //! Bounded archive reads and format admission bound to the original ZIP.
 use super::items::ExportData;
 use super::{OnePasswordImportError, OnePasswordImportPlan};
-use crate::secrets::import_support::archive::{ArchiveError, OpenedArchive};
+use crate::secrets::import_support::archive::{
+    ArchiveEntry, ArchiveError, BoundedExport, EntryError, OnePasswordEntry, OpenedArchive,
+};
 use serde::Deserialize;
-use std::io::Read;
-use zip::result;
 #[derive(Debug, Deserialize)]
 #[serde(from = "u32")]
 enum ExportVersion {
@@ -41,7 +41,6 @@ impl From<String> for ExportDescription {
         }
     }
 }
-const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExportAttributes {
@@ -55,21 +54,18 @@ pub(super) struct OnePasswordArchive<'a> {
 impl<'a> TryFrom<&'a [u8]> for OnePasswordArchive<'a> {
     type Error = OnePasswordImportError;
     fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
-        let archive = OpenedArchive::try_from(bytes).map_err(|error| match error {
-            ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
-            ArchiveError::Invalid => OnePasswordImportError::archive(error),
-        })?;
+        let archive = BoundedExport::try_from(bytes)
+            .and_then(BoundedExport::open)
+            .map_err(|error| match error {
+                ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
+                ArchiveError::Invalid => OnePasswordImportError::archive(error),
+            })?;
         Ok(Self { archive })
     }
 }
 impl<'a> OnePasswordArchive<'a> {
     pub(super) fn check(mut self) -> Result<CheckedOnePasswordArchive<'a>, OnePasswordImportError> {
-        let attributes_json = OnePasswordEntry {
-            name: "export.attributes",
-            max_bytes: 64 * 1024,
-            too_large: OnePasswordImportError::ArchiveTooLarge,
-        }
-        .read(&mut self.archive)?;
+        let attributes_json = OnePasswordEntry::Attributes.read(&mut self.archive)?;
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
             .map_err(|_| OnePasswordImportError::InvalidAttributes)?;
         if let ExportDescription::Unsupported = attributes.description {
@@ -94,52 +90,33 @@ pub(super) struct CheckedOnePasswordArchive<'a> {
 }
 impl CheckedOnePasswordArchive<'_> {
     pub(super) fn plan(mut self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
-        let data = OnePasswordEntry {
-            name: "export.data",
-            max_bytes: MAX_EXPORT_DATA_BYTES,
-            too_large: OnePasswordImportError::ExportDataTooLarge,
-        }
-        .read(&mut self.archive)?;
+        let data = OnePasswordEntry::Data.read(&mut self.archive)?;
         ExportData::try_from(data.as_str()).map(ExportData::plan)
     }
-}
-struct OnePasswordEntry {
-    name: &'static str,
-    max_bytes: u64,
-    too_large: OnePasswordImportError,
 }
 impl OnePasswordEntry {
     fn read(
         self,
         archive: &mut OpenedArchive<'_>,
     ) -> Result<zeroize::Zeroizing<String>, OnePasswordImportError> {
-        let Self {
-            name,
-            max_bytes,
-            too_large,
-        } = self;
-        let file = archive.by_name(name).map_err(|error| match error {
-            result::ZipError::FileNotFound => OnePasswordImportError::MissingEntry(name),
-            other => OnePasswordImportError::archive(other),
-        })?;
-        if file.size() > max_bytes {
-            return Err(too_large);
-        }
-        let mut text = zeroize::Zeroizing::new(String::new());
-        file.take(max_bytes + 1)
-            .read_to_string(&mut text)
-            .map_err(OnePasswordImportError::archive)?;
-        if u64::try_from(text.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(too_large);
-        }
-        Ok(text)
+        archive
+            .read(ArchiveEntry::OnePassword(self))
+            .map_err(|error| match error {
+                EntryError::Missing(name) => OnePasswordImportError::MissingEntry(name),
+                EntryError::TooLarge => match self {
+                    Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
+                    Self::Data => OnePasswordImportError::ExportDataTooLarge,
+                },
+                EntryError::Invalid => OnePasswordImportError::archive(error),
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::OnePasswordArchiveFixture;
-    use super::{MAX_EXPORT_DATA_BYTES, OnePasswordArchive, OnePasswordImportError};
+    use super::{OnePasswordArchive, OnePasswordImportError};
+    use crate::secrets::import_support::archive::MAX_EXPORT_DATA_BYTES;
 
     #[test]
     fn invalid_data_is_reported_after_valid_attributes() -> anyhow::Result<()> {
