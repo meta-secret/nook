@@ -101,10 +101,12 @@ impl NookVaultManager {
         {
             return Ok(false);
         }
-        match &inventory.epoch {
-            StoredStringRecord::MissingKey if !epoch.is_empty() => return Ok(false),
-            StoredStringRecord::Stored(value) if epoch != value => return Ok(false),
-            StoredStringRecord::MissingKey | StoredStringRecord::Stored(_) => {}
+        match (&inventory.epoch, epoch) {
+            (StoredStringRecord::MissingKey, StoredKeyEpoch::NotRecorded) => {}
+            (StoredStringRecord::Stored(value), StoredKeyEpoch::Recorded(expected))
+                if value.trim() == value
+                    && EventId::parse(value).is_ok_and(|id| &id == expected) => {}
+            _ => return Ok(false),
         }
         if self
             .session_projection_yaml(&self.vault.last_synced_content)?
@@ -178,6 +180,15 @@ mod tests {
         let heads = mem::take(&mut inventory.heads);
         assert!(!manager.can_retain_projection(&inventory).await?);
         inventory.heads = heads;
+        let epoch = mem::replace(&mut inventory.epoch, StoredStringRecord::MissingKey);
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        let StoredStringRecord::Stored(value) = &epoch else {
+            anyhow::bail!("expected a durable epoch");
+        };
+        inventory.epoch = StoredStringRecord::Stored(format!(" {value}"));
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        inventory.epoch = epoch;
+        assert!(manager.can_retain_projection(&inventory).await?);
         let saved = mem::take(&mut manager.vault.meta);
         assert!(!manager.can_retain_projection(&inventory).await?);
         manager.vault.meta = saved;

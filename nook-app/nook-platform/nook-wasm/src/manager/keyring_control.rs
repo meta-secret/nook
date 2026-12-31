@@ -698,7 +698,10 @@ mod browser_tests {
         let rotated = state
             .vault(&nook_core::StoreId::parse(&founder.store_id())?)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
-        assert_eq!(rotated.current_key_epoch.as_str(), epoch_after);
+        assert_eq!(
+            crate::storage::event_db::StoredKeyEpoch::Recorded(rotated.current_key_epoch.clone()),
+            epoch_after
+        );
         assert!(matches!(
             rotated.current_dek_for(phone.app.app_id()),
             nook_core::KeyringVaultDekLookup::NotGranted
