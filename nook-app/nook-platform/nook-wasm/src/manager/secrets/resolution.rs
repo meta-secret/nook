@@ -181,7 +181,7 @@ mod tests {
                 .iter()
                 .map(|id| EventId::parse(id))
                 .collect::<Result<Vec<_>, _>>()?;
-            let epoch = EventId::parse(&manager.event_log.key_epoch)?;
+            let epoch = manager.ensure_key_epoch().await?;
             let remote = manager
                 .build_vault_operations_event(vec![operation], parents, epoch)
                 .await?;
@@ -196,7 +196,7 @@ mod tests {
                 .map_err(|_| anyhow::anyhow!("local branch"))?;
             let (heads, _) = VaultEventPersistence::new(&manager.vault.store_id)
                 .union_remote(RemoteEventUnion {
-                    events: &[(remote.event.id()?, remote.bytes)],
+                    events: &[(remote.event.id()?, remote.bytes.into())],
                 })
                 .await?;
             manager.event_log.heads = heads;
@@ -338,7 +338,7 @@ mod tests {
         let mut fork = Fork::new().await?;
         let displayed = fork.conflict().await?;
         let old_heads = fork.manager.event_log.heads.clone();
-        let epoch = EventId::parse(&fork.manager.event_log.key_epoch)?;
+        let epoch = fork.manager.ensure_key_epoch().await?;
         let signed = fork
             .manager
             .build_vault_operations_event(

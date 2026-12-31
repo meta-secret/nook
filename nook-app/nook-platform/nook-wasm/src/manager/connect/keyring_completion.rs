@@ -4,7 +4,7 @@ use super::{
     SimpleGenesisCompletion, SimpleGenesisProgress, VaultNameState,
 };
 use crate::storage::keyring::{ConnectedVaultReconciliation, KeyringReconciliationProgress};
-use nook_core::{EventId, StoreId, VaultStoreIdentityRef};
+use nook_core::{StoreId, VaultStoreIdentityRef};
 
 impl NookVaultManager {
     pub(super) async fn complete_connected_keyring(
@@ -46,7 +46,7 @@ impl NookVaultManager {
                 nook_core::EnginePrecondition::VaultEventLogRequired,
             ));
         }
-        let key_epoch = EventId::try_from(self.ensure_key_epoch().await?)?;
+        let key_epoch = self.ensure_key_epoch().await?;
         let reconciliation = ConnectedVaultReconciliation {
             store_id: &store_id,
             app_key: identity,
@@ -102,7 +102,7 @@ mod tests {
         assert_eq!(
             dek.key_epoch,
             KeyringVaultDekEpoch::Known {
-                key_epoch: KeyringVaultEventId::parse(&manager.event_log.key_epoch)?,
+                key_epoch: KeyringVaultEventId::try_from(&manager.ensure_key_epoch().await?)?,
                 checkpoint: KeyringVaultEventId::try_from(&checkpoint)?,
             }
         );

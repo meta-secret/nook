@@ -9,7 +9,7 @@ use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::manager::prepared_provider::S3Pull;
 use crate::storage::ResumeEvidence;
-use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+use crate::storage::event_db::{RemoteEventUnion, StoredKeyEpoch, VaultEventPersistence};
 use crate::storage::remote_event::RemoteEventRead;
 use nook_core::{
     CheckedRemoteEvent, EventLogNamespaceKind, EventStorageBytes, MultiDeviceError,
@@ -86,13 +86,12 @@ impl NookVaultManager {
         let ProjectionEpoch::Current(nook_core::KeyEpoch(key_epoch)) = &projection.epoch else {
             return Ok(());
         };
-        let next_epoch = key_epoch.as_str().to_owned();
         NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id: &self.vault.store_id,
-            epoch: &next_epoch,
+            epoch: key_epoch,
         })
         .await?;
-        self.event_log.key_epoch = next_epoch;
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(key_epoch.clone());
         Ok(())
     }
 
@@ -119,7 +118,9 @@ impl NookVaultManager {
         let ProjectionEpoch::Current(nook_core::KeyEpoch(key_epoch)) = &projection.epoch else {
             return Ok(());
         };
-        if self.event_log.key_epoch == key_epoch.as_str() && self.vault.crypto.is_unlocked() {
+        if matches!(&self.event_log.key_epoch, StoredKeyEpoch::Recorded(current) if current == key_epoch)
+            && self.vault.crypto.is_unlocked()
+        {
             return Ok(());
         }
         if self.vault.architecture.vault_type == VaultType::Sentinel {
@@ -144,10 +145,9 @@ impl NookVaultManager {
                 return Err(error);
             }
         };
-        let next_epoch = key_epoch.as_str().to_owned();
         if let Err(error) = NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id: &self.vault.store_id,
-            epoch: &next_epoch,
+            epoch: key_epoch,
         })
         .await
         {
@@ -155,7 +155,7 @@ impl NookVaultManager {
             return Err(error);
         }
         self.vault.crypto = crypto;
-        self.event_log.key_epoch = next_epoch;
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(key_epoch.clone());
         Ok(())
     }
 

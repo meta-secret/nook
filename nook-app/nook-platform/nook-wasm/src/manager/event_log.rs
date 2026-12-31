@@ -38,7 +38,7 @@ use nook_core::{
 
 pub(super) struct BuiltVaultEvent {
     pub(super) event: VaultEvent,
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: nook_core::EventStorageBytes,
 }
 
 pub(super) enum LocalEventSnapshot {
@@ -209,29 +209,26 @@ impl NookVaultManager {
         Ok(self.event_log.heads.clone())
     }
 
-    pub(in crate::manager) async fn ensure_key_epoch(&mut self) -> Result<String, NookError> {
-        if !self.event_log.key_epoch.is_empty() {
-            return Ok(self.event_log.key_epoch.clone());
+    pub(in crate::manager) async fn ensure_key_epoch(&mut self) -> Result<EventId, NookError> {
+        if let StoredKeyEpoch::Recorded(epoch) = &self.event_log.key_epoch {
+            return Ok(epoch.clone());
         }
         if let StoredKeyEpoch::Recorded(epoch) =
             NookDatabase::load_key_epoch(&self.vault.store_id).await?
         {
-            self.event_log.key_epoch = epoch;
-            return Ok(self.event_log.key_epoch.clone());
+            self.event_log.key_epoch = StoredKeyEpoch::Recorded(epoch.clone());
+            return Ok(epoch);
         }
-        let epoch = EventId::from_sha256_hex(
-            nook_auth2::Sha256Hex::from_bytes(self.vault.store_id.as_bytes()).as_str(),
-        )?
-        .into_inner();
-        self.event_log.key_epoch = epoch;
+        let epoch = EventId::initial_key_epoch(&self.vault.store_id);
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(epoch.clone());
         if !self.vault.store_id.is_empty() {
             NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
                 store_id: &self.vault.store_id,
-                epoch: &self.event_log.key_epoch,
+                epoch: &epoch,
             })
             .await?;
         }
-        Ok(self.event_log.key_epoch.clone())
+        Ok(epoch)
     }
 
     pub(super) async fn local_event_snapshot(&self) -> Result<LocalEventSnapshot, NookError> {
@@ -311,7 +308,7 @@ impl NookVaultManager {
         operations: Vec<VaultOperation>,
         parents: Vec<EventId>,
     ) -> Result<EventId, NookError> {
-        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
+        let key_epoch = self.ensure_key_epoch().await?;
         let built = self
             .build_vault_operations_event(operations, parents, key_epoch)
             .await?;
@@ -354,10 +351,7 @@ impl NookVaultManager {
             created_at: &created_at,
             operations,
         })?;
-        Ok(BuiltVaultEvent {
-            event,
-            bytes: bytes.into(),
-        })
+        Ok(BuiltVaultEvent { event, bytes })
     }
 
     pub(super) async fn persist_built_vault_event(
@@ -374,7 +368,7 @@ impl NookVaultManager {
         self.event_log.heads = VaultEventPersistence::new(&self.vault.store_id)
             .append(EventAppend {
                 event: &event,
-                bytes: &bytes,
+                bytes: bytes.as_ref(),
             })
             .await?;
         if self.vault.crypto.is_unlocked() || self.ensure_vault_crypto_from_cache().await.is_ok() {
@@ -389,7 +383,7 @@ impl NookVaultManager {
                 )?;
             }
         }
-        self.queue_event_outbox_for_current_provider(&event_id, &bytes)
+        self.queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
             .await?;
         self.persist_projection_cache().await?;
         Ok(event_id)

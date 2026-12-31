@@ -39,8 +39,13 @@ pub(crate) struct SaveVaultBlobRequest<'a> {
 }
 
 pub(crate) enum SecretSearchBucketMutation {
-    Write { bucket: u8, ciphertext: String },
-    Delete { bucket: u8 },
+    Write {
+        bucket: u8,
+        ciphertext: nook_core::AgeArmoredCiphertext,
+    },
+    Delete {
+        bucket: u8,
+    },
 }
 
 impl SecretSearchBucketMutation {
@@ -53,7 +58,7 @@ impl SecretSearchBucketMutation {
 
 /// Named values required by `NookDatabase::save_secret_search_catalog_buckets`.
 pub(crate) struct SaveSecretSearchCatalogBucketsRequest<'a> {
-    pub(crate) store_id: &'a str,
+    pub(crate) store_id: &'a nook_core::StoreId,
     pub(crate) writes: &'a [SecretSearchBucketMutation],
 }
 
@@ -300,10 +305,12 @@ impl NookDatabase {
         request: SeedSecretSearchCatalogRequest<'_>,
     ) -> Result<(), NookError> {
         const BUCKET_COUNT: u8 = nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT;
-        let store_id = request.store_id.as_str();
+        let store_id = request.store_id;
         let key_for = |bucket| {
-            let key =
-                Self::secret_search_bucket_key(SecretSearchBucketKeyRequest { store_id, bucket });
+            let key = Self::secret_search_bucket_key(SecretSearchBucketKeyRequest::Write {
+                store_id,
+                bucket,
+            });
             serde_wasm_bindgen::to_value(&key).map_err(|_| {
                 NookError::IndexedDb("Failed to encode catalog bucket key.".to_owned())
             })
@@ -369,10 +376,11 @@ impl NookDatabase {
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         let mut buckets = Vec::new();
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
-                store_id,
-                bucket,
-            });
+            let key =
+                NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Existing {
+                    store_id,
+                    bucket,
+                });
             let id_key = serde_wasm_bindgen::to_value(&key)
                 .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
             let value = store
@@ -412,7 +420,7 @@ impl NookDatabase {
                     "Secret search bucket {bucket} is out of range."
                 )));
             }
-            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
+            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Write {
                 store_id,
                 bucket,
             });
@@ -665,7 +673,7 @@ impl NookDatabase {
         let mut keys = vec![NookDatabase::vault_blob_key(store_id)];
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             keys.push(NookDatabase::secret_search_bucket_key(
-                SecretSearchBucketKeyRequest { store_id, bucket },
+                SecretSearchBucketKeyRequest::Existing { store_id, bucket },
             ));
         }
         keys

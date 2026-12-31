@@ -6,6 +6,7 @@ use crate::manager::search_catalog::extension_hint::{
 };
 use crate::manager::sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 use crate::manager::{EventLogSessionState, SyncOutbox, VaultSessionState};
+use crate::storage::event_db::LocalEventRows;
 use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::{NookDatabase, NookError};
@@ -78,15 +79,14 @@ impl ExtensionImportRequest<'_> {
         // Check application authority and record presence before decoding host input.
         let target = NookExtensionLocalEventLogUpdate::try_from(self.source)?;
         let ProtectedKeyringLookup::Configured(protected) =
-            NookDatabase::load_wrapped_device_identity_for_app_id(target.device_id.as_str())
-                .await?
+            NookDatabase::load_wrapped_device_identity_for_app_id(&target.device_id).await?
         else {
             return Err(NookError::IndexedDb(
                 "Extension device protection must be configured before vault import.".to_owned(),
             ));
         };
         if protected.app_id != target.device_id
-            || manager.device.public_app_id() != target.device_id.as_str()
+            || !matches!(AppId::try_from(manager.device.public_app_id()), Ok(id) if id == target.device_id)
         {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch,
@@ -103,8 +103,7 @@ impl ExtensionImportRequest<'_> {
             if record_store_id != target.vault_store_id {
                 return Err(NookError::Database(format!(
                     "Approved vault store_id {} does not match imported store_id {}.",
-                    target.vault_store_id.as_str(),
-                    record_store_id.as_str()
+                    target.vault_store_id, record_store_id
                 )));
             }
             if matches!(
@@ -182,11 +181,11 @@ impl CheckedExtensionImport {
             .sync_external_event_log_records(self.records)
             .await?
             .len();
-        if manager.vault.store_id != self.target.vault_store_id.as_str() {
+        if !matches!(StoreId::parse(&manager.vault.store_id), Ok(id) if id == self.target.vault_store_id)
+        {
             return Err(NookError::Database(format!(
                 "Approved vault store_id {} does not match imported store_id {}.",
-                self.target.vault_store_id.as_str(),
-                manager.vault.store_id
+                self.target.vault_store_id, manager.vault.store_id
             )));
         }
         let store = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
@@ -221,13 +220,13 @@ impl GrantedExtensionImport {
             return Ok(());
         };
         let store_id = &self.target.vault_store_id;
-        if manager.vault.store_id != store_id.as_str() {
+        if !matches!(StoreId::parse(&manager.vault.store_id), Ok(id) if &id == store_id) {
             return Err(NookError::Database(
                 "Catalog scope did not match.".to_owned(),
             ));
         }
-        let store = NookDatabase::load_local_event_store(store_id.as_str()).await?;
-        let graph = store.load_graph(store_id.as_str())?;
+        let store = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
+        let graph = store.load_graph(&manager.vault.store_id)?;
         let recipient = EventGraphDeviceAccessRequest {
             expected_device_id: &self.target.device_id,
             expected_public_key: &self.target.device_public_key,
@@ -287,7 +286,7 @@ impl NookVaultManager {
             }
             Ok(MergedExtensionImport::Denied { event_count }) => {
                 // A denied import is not complete until quarantine cleanup succeeds.
-                NookDatabase::clear_local_event_store(vault_store_id.as_str()).await?;
+                LocalEventRows::from(&vault_store_id).clear().await?;
                 previous.restore(self).await?;
                 Ok(ExtensionEventLogImportStatus::Denied {
                     vault_store_id,
@@ -295,9 +294,7 @@ impl NookVaultManager {
                 })
             }
             Err(error) => {
-                NookDatabase::clear_local_event_store(vault_store_id.as_str())
-                    .await
-                    .ok();
+                LocalEventRows::from(&vault_store_id).clear().await.ok();
                 previous.restore(self).await?;
                 Err(error)
             }

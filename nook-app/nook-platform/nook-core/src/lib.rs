@@ -376,9 +376,10 @@ pub use nook_event_log::{
 pub use nook_event_log::{
     AppendEventInput, CanonicalEventBodyBytes, CheckedRemoteEvent, ConcurrentEpochRotations,
     Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint, EpochMetadataState, EpochRecord,
-    EpochRotationReason, EpochTransition, EpochVaultName, EventCount, EventGraph, EventGraphInsert,
-    EventGraphInsertion, EventGraphRejection, EventGraphVaultArchitecture, EventId,
-    EventInsertStatus, EventLookup, EventPendingReason, EventStorageBytes, GenesisImportPayload,
+    EpochRecoveryDocuments, EpochRotationReason, EpochTransition, EpochVaultName, EventCount,
+    EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
+    EventGraphVaultArchitecture, EventId, EventInsertStatus, EventLookup, EventPendingReason,
+    EventStorageBytes, EventStorageDocument, EventStorageText, GenesisImportPayload,
     GenesisImportRequest, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
     LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
     LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,

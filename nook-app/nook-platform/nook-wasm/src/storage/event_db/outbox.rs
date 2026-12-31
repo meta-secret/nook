@@ -242,7 +242,7 @@ mod tests {
         pub(crate) async fn install_corrupt_event_fixture(
             request: crate::EventDbSaveEventBytes<'_>,
         ) -> Result<(), NookError> {
-            use super::super::{EventDbStorePut, STORE_EVENTS};
+            use super::super::{EventDbStorePut, EventDbValue, STORE_EVENTS};
             let crate::EventDbSaveEventBytes {
                 store_id,
                 event_id,
@@ -253,7 +253,7 @@ mod tests {
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event:{store_id}:{event_id}"),
-                value,
+                value: EventDbValue::Text(value),
             })
             .await?;
             let ids = serde_json::to_string(&[event_id])
@@ -261,7 +261,7 @@ mod tests {
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event_index:{store_id}"),
-                value: &ids,
+                value: EventDbValue::Text(&ids),
             })
             .await
         }
@@ -287,14 +287,15 @@ mod tests {
         })
         .await?;
         assert_eq!(NookDatabase::load_heads(store_id).await?, heads);
+        let epoch = nook_core::EventId::from_sha256_hex(&"ab".repeat(32))?;
         NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id,
-            epoch: "epoch-2",
+            epoch: &epoch,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_key_epoch(store_id).await?,
-            StoredKeyEpoch::Recorded("epoch-2".to_owned())
+            StoredKeyEpoch::Recorded(epoch)
         );
 
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {

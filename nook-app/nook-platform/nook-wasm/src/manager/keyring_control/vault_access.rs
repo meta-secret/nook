@@ -8,7 +8,7 @@
 
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    AuthProvidersSnapshot, EventId, EventLogLocation, KeyringControlState, KeyringNameStatus,
+    AuthProvidersSnapshot, EventLogLocation, KeyringControlState, KeyringNameStatus,
     KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach, KeyringVaultRegistration,
     MultiDeviceError, OpenedVaultDek, ProviderRows, StorageConnection, StorageProvider, StoreId,
     VaultHolderRotation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
@@ -295,7 +295,7 @@ impl NookVaultManager {
             self.revoke_vault_member(auth_id.as_str().to_owned())
                 .await?;
         }
-        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
+        let key_epoch = self.ensure_key_epoch().await?;
         // A revoked member on no vault roster, as a recovery passphrase is,
         // can still hold this epoch's DEK: rotate it away before any write.
         let key_epoch = match (VaultRevokedHolders {
@@ -310,7 +310,7 @@ impl NookVaultManager {
                 self.rotate_security_epoch_classified(app_id)
                     .await
                     .map_err(NookError::from)?;
-                EventId::parse(&self.ensure_key_epoch().await?)?
+                self.ensure_key_epoch().await?
             }
         };
         let dek = OpenedVaultDek {

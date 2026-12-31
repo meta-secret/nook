@@ -182,7 +182,10 @@ async fn wasm_before_genesis_projection_is_a_safe_noop() -> anyhow::Result<()> {
     manager
         .persist_projected_key_epoch(&nook_core::VaultProjection::default())
         .await?;
-    assert!(manager.event_log.key_epoch.is_empty());
+    assert_eq!(
+        manager.event_log.key_epoch,
+        crate::storage::event_db::StoredKeyEpoch::NotRecorded
+    );
     Ok(())
 }
 
@@ -205,7 +208,10 @@ async fn wasm_current_projection_persists_its_key_epoch() -> anyhow::Result<()> 
 
     manager.persist_projected_key_epoch(&projection).await?;
 
-    assert_eq!(manager.event_log.key_epoch, epoch.as_str());
+    assert_eq!(
+        manager.event_log.key_epoch,
+        crate::storage::event_db::StoredKeyEpoch::Recorded(epoch)
+    );
     Ok(())
 }
 
@@ -221,8 +227,8 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
     let mut manager = NookVaultManager::new();
     let keys = nook_core::VaultKeys::generate()?;
     let epoch = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-    let epoch_name = epoch.to_string();
-    manager.event_log.key_epoch = epoch.to_string();
+    let previous = crate::storage::event_db::StoredKeyEpoch::Recorded(epoch.clone());
+    manager.event_log.key_epoch = previous.clone();
     manager.vault.crypto = VaultCryptoState::unlock(keys)?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
@@ -232,7 +238,7 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
     manager.adopt_projected_security_epoch(&projection).await?;
 
     assert!(manager.vault.crypto.is_unlocked());
-    assert_eq!(manager.event_log.key_epoch, epoch_name);
+    assert_eq!(manager.event_log.key_epoch, previous);
     Ok(())
 }
 

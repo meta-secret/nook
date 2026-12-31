@@ -12,9 +12,9 @@ use nook_core::{
     VaultProjection, VaultSessionProjection, VaultType, VaultUserRecordBatch,
 };
 
+use crate::storage::event_db::StoredKeyEpoch;
 use secrecy::{ExposeSecret, SecretString};
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::Zeroize;
 
 use crate::NookError;
 
@@ -323,7 +323,7 @@ pub(in crate::manager) struct EventLogSessionState {
     pub(in crate::manager) enabled: bool,
     /// Public binding for synchronous prevalidation and history display only.
     pub(in crate::manager) signing_public_key: nook_core::DeviceSigningPublicKey,
-    pub(in crate::manager) key_epoch: String,
+    pub(in crate::manager) key_epoch: StoredKeyEpoch,
     pub(in crate::manager) heads: Vec<String>,
 }
 
@@ -348,7 +348,9 @@ impl EventLogSessionState {
         self.clear_discovery();
         self.enabled = false;
         self.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
-        self.key_epoch.zeroize();
+        if let StoredKeyEpoch::Recorded(epoch) = std::mem::take(&mut self.key_epoch) {
+            epoch.zeroize();
+        }
         self.heads.clear();
     }
 }
@@ -563,11 +565,11 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn event_log_reset_zeroizes_and_disables_state() {
+    fn event_log_reset_zeroizes_and_disables_state() -> anyhow::Result<()> {
         let mut state = EventLogSessionState {
             enabled: true,
             signing_public_key: nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32)),
-            key_epoch: "epoch".to_owned(),
+            key_epoch: StoredKeyEpoch::Recorded(EventId::from_sha256_hex(&"11".repeat(32))?),
             heads: vec!["head".to_owned()],
             ..Default::default()
         };
@@ -577,7 +579,8 @@ mod tests {
             state.signing_public_key,
             nook_core::DeviceSigningPublicKey::Unavailable
         );
-        assert!(state.key_epoch.is_empty());
+        assert_eq!(state.key_epoch, StoredKeyEpoch::NotRecorded);
         assert!(state.heads.is_empty());
+        Ok(())
     }
 }

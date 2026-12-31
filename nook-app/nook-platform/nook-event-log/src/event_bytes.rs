@@ -1,8 +1,9 @@
 //! Typed byte representations owned by the signed event protocol.
 
 use crate::{EventError, EventResult};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::fmt;
+use std::{fmt, str};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -72,6 +73,86 @@ impl AsRef<[u8]> for CanonicalEventBodyBytes {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct EventStorageBytes(Vec<u8>);
+
+/// A borrowed storage document for a text-only protocol. Keep the original
+/// spelling, including newlines, even when other spellings decode identically.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct EventStorageText<'a>(&'a str);
+
+impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
+    type Error = str::Utf8Error;
+
+    fn try_from(EventStorageBytes(bytes): &'a EventStorageBytes) -> Result<Self, Self::Error> {
+        str::from_utf8(bytes).map(Self)
+    }
+}
+
+/// An exact stored document in a text-only persistence record. Deserializing
+/// this field supplies bytes to the normal admission checks on recovery.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EventStorageDocument(String);
+
+impl fmt::Debug for EventStorageDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("EventStorageDocument([REDACTED])")
+    }
+}
+
+impl TryFrom<&EventStorageBytes> for EventStorageDocument {
+    type Error = str::Utf8Error;
+
+    fn try_from(bytes: &EventStorageBytes) -> Result<Self, Self::Error> {
+        let EventStorageText(document) = EventStorageText::try_from(bytes)?;
+        Ok(Self(document.to_owned()))
+    }
+}
+
+impl TryFrom<EventStorageBytes> for EventStorageDocument {
+    type Error = std::string::FromUtf8Error;
+
+    fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
+        String::from_utf8(bytes).map(Self)
+    }
+}
+
+impl From<&EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): &EventStorageDocument) -> Self {
+        Self(document.as_bytes().to_vec())
+    }
+}
+
+impl From<EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): EventStorageDocument) -> Self {
+        Self(document.into_bytes())
+    }
+}
+
+/// Seal both exact signed documents and the replacement keys as one recovery plan.
+pub struct EpochRecoveryDocuments<'a> {
+    pub new_secrets_key: &'a nook_auth2::SymmetricKey,
+    pub new_members_key: &'a nook_auth2::SymmetricKey,
+    pub trigger: &'a EventStorageDocument,
+    pub checkpoint: &'a EventStorageDocument,
+}
+
+impl EpochRecoveryDocuments<'_> {
+    pub fn seal_for(
+        self,
+        identity: &nook_auth2::AppKey,
+    ) -> Result<nook_auth2::AgeArmoredCiphertext, nook_auth2::MultiDeviceError> {
+        let EventStorageDocument(trigger_event_yaml) = self.trigger;
+        let EventStorageDocument(checkpoint_event_yaml) = self.checkpoint;
+        nook_auth2::EpochRecoverySeal {
+            new_secrets_key: self.new_secrets_key,
+            new_members_key: self.new_members_key,
+            trigger_event_yaml,
+            checkpoint_event_yaml,
+        }
+        .seal_for(identity)
+    }
+}
 
 impl fmt::Debug for EventStorageBytes {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

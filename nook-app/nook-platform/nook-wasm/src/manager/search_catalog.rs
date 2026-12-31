@@ -117,10 +117,7 @@ impl PendingCatalogBuckets {
             let mutation = match catalog.bucket_json(bucket.into())? {
                 SearchCatalogBucketPayload::Json(json) => {
                     let ciphertext = crypto.encrypt_value(json.expose_secret())?;
-                    SecretSearchBucketMutation::Write {
-                        bucket,
-                        ciphertext: ciphertext.as_str().to_owned(),
-                    }
+                    SecretSearchBucketMutation::Write { bucket, ciphertext }
                 }
                 SearchCatalogBucketPayload::Empty => SecretSearchBucketMutation::Delete { bucket },
             };
@@ -137,7 +134,7 @@ impl PendingCatalogBuckets {
 impl PreparedSearchCatalogWrite<'_> {
     async fn persist(self, changes: &mut CatalogChanges) -> Result<(), NookError> {
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: self.store_id.as_str(),
+            store_id: self.store_id,
             writes: &self.writes,
         })
         .await?;
@@ -276,9 +273,9 @@ mod tests {
     -> anyhow::Result<()> {
         let fixture = CatalogFixture::new()?;
         let store_id = nook_core::StoreId::generate()?;
-        let ciphertext = fixture.crypto.encrypt_value("{}")?.as_str().to_owned();
+        let ciphertext = fixture.crypto.encrypt_value("{}")?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
+            store_id: &store_id,
             writes: &[
                 SecretSearchBucketMutation::Write {
                     bucket: 1,
@@ -321,8 +318,10 @@ mod tests {
             [SecretSearchBucketMutation::Delete { bucket: 5 }]
         ));
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await?,
-            vec![(5, ciphertext)]
+            serde_json::to_value(
+                NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await?
+            )?,
+            serde_json::json!([[5, ciphertext]])
         );
         pending.persist(&mut changes).await?;
         assert!(matches!(changes, CatalogChanges::Clean));
@@ -345,12 +344,10 @@ mod tests {
         let store_id = nook_core::StoreId::generate()?;
         manager.vault.store_id = store_id.to_string();
         manager.vault.crypto = VaultCryptoState::unlock(keys)?;
-        NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
-            writes: &[SecretSearchBucketMutation::Write {
-                bucket: 0,
-                ciphertext: "not-encrypted".to_owned(),
-            }],
+        // Simulate an invalid value left in IndexedDB. Normal writes require ciphertext.
+        NookDatabase::idb_put_string(crate::IdbPutStringRequest {
+            key: &format!("secret_search_v2:{store_id}:00"),
+            value: "not-encrypted",
         })
         .await?;
 
@@ -362,7 +359,7 @@ mod tests {
         ));
 
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
+            store_id: &store_id,
             writes: &[SecretSearchBucketMutation::Delete { bucket: 0 }],
         })
         .await?;

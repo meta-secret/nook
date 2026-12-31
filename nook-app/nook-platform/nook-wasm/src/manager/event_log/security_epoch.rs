@@ -6,16 +6,18 @@
 use super::{BuiltVaultEvent, NookError, NookVaultManager, VaultOperation};
 use crate::EventDbSaveKeyEpoch;
 use crate::NookDatabase;
-use crate::storage::event_db::{EpochPairAppend, EventAppend, VaultEventPersistence};
+use crate::storage::event_db::{
+    EpochPairAppend, EventAppend, StoredKeyEpoch, VaultEventPersistence,
+};
 use crate::storage::keyring::{
     KeyringReconciliationStore, PendingKeyringRotation, ReconciliationIntent,
 };
-use nook_core::VaultEvent;
 use nook_core::{
     AppId, EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash,
     ProjectionEpoch, StoreId, SymmetricKey, VaultKeyRotation, VaultKeys, VaultMetaGraphProjection,
     VaultMetaRecordRewrap,
 };
+use nook_core::{EventStorageBytes, EventStorageDocument, VaultEvent};
 use serde::Deserialize;
 
 enum EpochPublication {
@@ -52,7 +54,7 @@ struct RecoveredEpochTrigger {
     key_epoch: KeyringVaultEventId,
     trigger_event: BuiltVaultEvent,
     trigger_event_id: EventId,
-    checkpoint_event_yaml: String,
+    pending_checkpoint: EventStorageDocument,
 }
 
 struct RecoveredEpochPair {
@@ -104,8 +106,8 @@ impl From<SecurityEpochRotationFailure> for NookError {
 struct SecurityEpochRecoveryPlan {
     new_secrets_key: SymmetricKey,
     new_members_key: SymmetricKey,
-    trigger_event_yaml: String,
-    checkpoint_event_yaml: String,
+    trigger_event_yaml: EventStorageDocument,
+    checkpoint_event_yaml: EventStorageDocument,
 }
 
 impl SecurityEpochRecoveryPlan {
@@ -113,11 +115,11 @@ impl SecurityEpochRecoveryPlan {
         &self,
         identity: &nook_core::AppKey,
     ) -> Result<nook_core::AgeArmoredCiphertext, NookError> {
-        nook_auth2::EpochRecoverySeal {
+        nook_core::EpochRecoveryDocuments {
             new_secrets_key: &self.new_secrets_key,
             new_members_key: &self.new_members_key,
-            trigger_event_yaml: &self.trigger_event_yaml,
-            checkpoint_event_yaml: &self.checkpoint_event_yaml,
+            trigger: &self.trigger_event_yaml,
+            checkpoint: &self.checkpoint_event_yaml,
         }
         .seal_for(identity)
         .map_err(|error| match error {
@@ -127,12 +129,14 @@ impl SecurityEpochRecoveryPlan {
             other => NookError::from(other),
         })
     }
+}
+impl TryFrom<EventStorageDocument> for BuiltVaultEvent {
+    type Error = NookError;
 
-    fn built_event_from_yaml(yaml: String) -> Result<BuiltVaultEvent, NookError> {
-        let bytes = yaml.into_bytes();
-        let storage_bytes = nook_core::EventStorageBytes::from(bytes.clone());
-        let event = VaultEvent::parse_event_storage_bytes(&storage_bytes)?;
-        Ok(BuiltVaultEvent { event, bytes })
+    fn try_from(document: EventStorageDocument) -> Result<Self, Self::Error> {
+        let bytes = EventStorageBytes::from(document);
+        let event = VaultEvent::parse_event_storage_bytes(&bytes)?;
+        Ok(Self { event, bytes })
     }
 }
 
@@ -150,7 +154,7 @@ impl NookVaultManager {
         revoked: AppId,
     ) -> Result<PreparedEpochRotation, NookError> {
         self.activate_event_log_mode().await?;
-        let previous_key_epoch = EventId::try_from(self.ensure_key_epoch().await?)?;
+        let previous_key_epoch = self.ensure_key_epoch().await?;
         let previous_checkpoint = self
             .ensure_causal_event_checkpoint(&previous_key_epoch)
             .await?;
@@ -235,9 +239,9 @@ impl NookVaultManager {
                 trigger_event_id,
             )
             .await?;
-        let trigger_event_yaml = String::from_utf8(trigger_event.bytes)
+        let trigger_event_yaml = EventStorageDocument::try_from(trigger_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        let checkpoint_event_yaml = String::from_utf8(checkpoint_event.bytes)
+        let checkpoint_event_yaml = EventStorageDocument::try_from(checkpoint_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let plan = SecurityEpochRecoveryPlan {
             new_secrets_key: prepared.new_keys.secrets_key,
@@ -288,11 +292,11 @@ impl PersistedSecurityEpochRecoveryPlan {
             .append_epoch_pair(EpochPairAppend {
                 trigger: EventAppend {
                     event: &pair.material.trigger_event.event,
-                    bytes: &pair.material.trigger_event.bytes,
+                    bytes: pair.material.trigger_event.bytes.as_ref(),
                 },
                 checkpoint: EventAppend {
                     event: &pair.material.checkpoint_event.event,
-                    bytes: &pair.material.checkpoint_event.bytes,
+                    bytes: pair.material.checkpoint_event.bytes.as_ref(),
                 },
             })
             .await;
@@ -319,7 +323,7 @@ impl SecurityEpochRecoveryPlan {
         self,
         publication: EpochPublication,
     ) -> Result<RecoveredEpochTrigger, NookError> {
-        let trigger_event = Self::built_event_from_yaml(self.trigger_event_yaml)?;
+        let trigger_event = BuiltVaultEvent::try_from(self.trigger_event_yaml)?;
         let trigger_event_id = trigger_event.event.id()?;
         let key_epoch = KeyringVaultEventId::try_from(&trigger_event_id)?;
         if matches!(publication, EpochPublication::Published(persisted) if persisted != key_epoch) {
@@ -335,7 +339,7 @@ impl SecurityEpochRecoveryPlan {
             key_epoch,
             trigger_event,
             trigger_event_id,
-            checkpoint_event_yaml: self.checkpoint_event_yaml,
+            pending_checkpoint: self.checkpoint_event_yaml,
         })
     }
 }
@@ -344,8 +348,7 @@ impl TryFrom<RecoveredEpochTrigger> for RecoveredEpochPair {
     type Error = NookError;
 
     fn try_from(trigger: RecoveredEpochTrigger) -> Result<Self, Self::Error> {
-        let checkpoint_event =
-            SecurityEpochRecoveryPlan::built_event_from_yaml(trigger.checkpoint_event_yaml)?;
+        let checkpoint_event = BuiltVaultEvent::try_from(trigger.pending_checkpoint)?;
         let checkpoint_id = checkpoint_event.event.id()?;
         let checkpoint = KeyringVaultEventId::try_from(&checkpoint_id)?;
         Ok(Self {
@@ -400,10 +403,11 @@ impl CommittedSecurityEpochExecution {
                 let epoch_commit = KeyringReconciliationStore::new(&receipt.store_id)
                     .commit_epoch(&receipt.key_epoch)
                     .await?;
-                manager.event_log.key_epoch = material.trigger_event_id.as_str().to_owned();
+                manager.event_log.key_epoch =
+                    StoredKeyEpoch::Recorded(material.trigger_event_id.clone());
                 NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
                     store_id: &manager.vault.store_id,
-                    epoch: &manager.event_log.key_epoch,
+                    epoch: &material.trigger_event_id,
                 })
                 .await?;
                 manager.apply_vault_keys(material.keys)?;
@@ -411,13 +415,13 @@ impl CommittedSecurityEpochExecution {
                 manager
                     .queue_event_outbox_for_current_provider(
                         &material.checkpoint_id,
-                        &material.checkpoint_event.bytes,
+                        material.checkpoint_event.bytes.as_ref(),
                     )
                     .await?;
                 manager
                     .queue_event_outbox_for_current_provider(
                         &material.trigger_event_id,
-                        &material.trigger_event.bytes,
+                        material.trigger_event.bytes.as_ref(),
                     )
                     .await?;
                 manager.persist_projection_cache().await?;
@@ -516,7 +520,8 @@ mod tests {
                 },
                 signing.signing_key(),
             )?;
-            let yaml = String::from_utf8(VaultEvent::serialize_event_storage_yaml(&event)?.into())?;
+            let yaml =
+                EventStorageDocument::try_from(VaultEvent::serialize_event_storage_yaml(&event)?)?;
             Ok(Self {
                 new_secrets_key: SymmetricKey::generate()?,
                 new_members_key: SymmetricKey::generate()?,
@@ -535,7 +540,8 @@ mod tests {
         )
     )]
     fn preparation_rejects_persisted_epoch_before_decoding_checkpoint() -> anyhow::Result<()> {
-        let plan = SecurityEpochRecoveryPlan::fixture()?;
+        let mut plan = SecurityEpochRecoveryPlan::fixture()?;
+        plan.checkpoint_event_yaml = serde_json::from_str(r#""not an event""#)?;
         let persisted = KeyringVaultEventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
         match plan.recover_trigger(EpochPublication::Published(persisted)) {
             Err(NookError::Database(message)) => {
@@ -584,7 +590,7 @@ mod tests {
     )]
     fn recovery_plan_rejects_malformed_checkpoint_after_valid_trigger() -> anyhow::Result<()> {
         let mut plan = SecurityEpochRecoveryPlan::fixture()?;
-        plan.checkpoint_event_yaml = "not an event".to_owned();
+        plan.checkpoint_event_yaml = serde_json::from_str(r#""not an event""#)?;
         match RecoveredEpochPair::try_from(plan.recover_trigger(EpochPublication::Unpublished)?) {
             Err(NookError::Event(nook_core::EventError::ParseStoredEvent(_))) => {}
             Err(error) => return Err(error.into()),
@@ -603,7 +609,7 @@ mod tests {
     )]
     fn recovery_plan_rejects_a_malformed_trigger_before_checkpoint_decode() -> anyhow::Result<()> {
         let mut plan = SecurityEpochRecoveryPlan::fixture()?;
-        plan.trigger_event_yaml = "not an event".to_owned();
+        plan.trigger_event_yaml = serde_json::from_str(r#""not an event""#)?;
 
         let Err(error) = plan.recover_trigger(EpochPublication::Unpublished) else {
             anyhow::bail!("malformed triggers must fail closed");
@@ -626,8 +632,7 @@ mod tests {
     )]
     fn recovery_plan_preparation_accepts_a_matching_persisted_epoch() -> anyhow::Result<()> {
         let plan = SecurityEpochRecoveryPlan::fixture()?;
-        let trigger_event =
-            SecurityEpochRecoveryPlan::built_event_from_yaml(plan.trigger_event_yaml.clone())?;
+        let trigger_event = BuiltVaultEvent::try_from(plan.trigger_event_yaml.clone())?;
         let persisted = KeyringVaultEventId::try_from(&trigger_event.event.id()?)?;
         let trigger = plan.recover_trigger(EpochPublication::Published(persisted.clone()))?;
         let pair = RecoveredEpochPair::try_from(trigger)?;
@@ -652,7 +657,8 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = "store_committed_epoch_failure".to_owned();
         manager.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
-        manager.event_log.key_epoch = "old-key-epoch".to_owned();
+        manager.event_log.key_epoch =
+            StoredKeyEpoch::Recorded(EventId::from_sha256_hex(&"22".repeat(32))?);
 
         let failure = manager.fail_closed_after_committed_security_epoch(NookError::Database(
             "post-commit completion failed".to_owned(),
@@ -664,7 +670,7 @@ mod tests {
         ));
         assert!(manager.vault.store_id.is_empty());
         assert!(manager.vault.crypto.keys().is_err());
-        assert!(manager.event_log.key_epoch.is_empty());
+        assert_eq!(manager.event_log.key_epoch, StoredKeyEpoch::NotRecorded);
         Ok(())
     }
 

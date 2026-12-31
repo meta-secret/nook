@@ -57,7 +57,10 @@ pub use event::{
     SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
-pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
+pub use event_bytes::{
+    CanonicalEventBodyBytes, EpochRecoveryDocuments, EventStorageBytes, EventStorageDocument,
+    EventStorageText,
+};
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,

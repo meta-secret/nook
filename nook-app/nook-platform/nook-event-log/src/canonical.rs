@@ -39,6 +39,18 @@ impl TryFrom<&EventId> for KeyringVaultEventId {
 }
 
 impl EventId {
+    /// The first epoch is determined by the exact session store identifier.
+    #[must_use]
+    pub fn initial_key_epoch(store_id: &str) -> Self {
+        let digest: [u8; SHA256_BYTES_LEN] = Sha256::digest(store_id.as_bytes()).into();
+        Self::from_sha256_bytes(&digest)
+    }
+
+    /// Consume the session copy so a cleared ID cannot be reused as an event.
+    pub fn zeroize(mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+
     pub fn parse(raw: &str) -> EventResult<Self> {
         let trimmed = raw.trim();
         let encoded = trimmed.strip_prefix(EVENT_ID_PREFIX).ok_or_else(|| {

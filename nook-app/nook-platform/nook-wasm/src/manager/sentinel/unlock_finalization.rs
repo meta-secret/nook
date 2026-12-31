@@ -310,7 +310,10 @@ mod tests {
                 manager.event_log.signing_public_key,
                 nook_core::DeviceSigningPublicKey::Unavailable
             );
-            assert!(manager.event_log.key_epoch.is_empty());
+            assert_eq!(
+                manager.event_log.key_epoch,
+                crate::storage::event_db::StoredKeyEpoch::NotRecorded
+            );
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
