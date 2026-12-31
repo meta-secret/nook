@@ -132,6 +132,14 @@ mod tests {
             Ordering::Equal
         );
         assert_eq!(evidence.hint, AuthenticationBackupCodesObservation::Present);
+
+        // A heading and code in the same browser text must be omitted together,
+        // even when the two code groups are only recognizable after normalization.
+        let grouped: AuthenticationRecoveryCopyRequest =
+            serde_json::from_str(r#"{"texts":["Save your recovery codes\n1234\t  5678"]}"#)?;
+        let withheld = grouped.project();
+        assert!(withheld.copy.is_empty());
+        assert_eq!(withheld.hint, AuthenticationBackupCodesObservation::Absent);
         Ok(())
     }
     #[test]

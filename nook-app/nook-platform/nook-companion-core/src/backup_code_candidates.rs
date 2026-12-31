@@ -74,12 +74,12 @@ impl BackupCodePageText<'_> {
         )
     }
 
-    /// Inspect the unnormalized full line first, then inline tokens. Neither
-    /// branch retains a code or hands its bytes to the browser.
+    /// Apply the same bounded normalization as extraction, dropping the
+    /// zeroizing result immediately. Also detect inline tokens within prose.
     #[must_use]
     pub fn contains_backup_code_candidate(&self) -> bool {
         self.value.split(['\n', '\r']).any(|line| {
-            Self::from(line).is_candidate_line()
+            BackupCodeToken::try_from(line).is_ok()
                 || line
                     .split(|character: char| {
                         !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
@@ -158,7 +158,14 @@ mod tests {
 
     #[test]
     fn grouped_and_listed_codes_preserve_whole_line_normalization() -> anyhow::Result<()> {
-        for line in ["1234 5678", "• AB12-CD34", "* AB12-CD34", "- AB12-CD34"] {
+        for line in [
+            "1234 5678",
+            "1234\t  5678",
+            "1234\u{a0}5678",
+            "• AB12-CD34",
+            "* AB12-CD34",
+            "- AB12-CD34",
+        ] {
             assert!(BackupCodePageText::from(line).contains_backup_code_candidate());
         }
         let text = "1234 5678\r\n 1234\t  5678 \r•\u{a0}AB12-CD34\n*  AB12-CD34\n- AB12-CD34\n12 34 56\n- 1234 5678";
