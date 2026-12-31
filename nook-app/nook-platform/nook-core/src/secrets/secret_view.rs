@@ -9,7 +9,7 @@ use crate::{
 };
 use crate::{
     ApiKeySecret, AuthenticatorSecret, CreditCardSecret, FileAttachmentByteCount, LoginSecret,
-    SecretId, SecretRecord, SecretType, SecretValue, SecureNoteSecret, SeedPhraseSecret,
+    SecretId, SecretRecord, SecretValue, SecureNoteSecret, SeedPhraseSecret,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -271,7 +271,7 @@ pub enum SecretFormFields {
     DomesticAccount(DomesticAccountSecretForm),
 }
 
-impl From<&SecretFormFields> for SecretType {
+impl From<&SecretFormFields> for nook_auth2::SecretTypeV1 {
     fn from(form: &SecretFormFields) -> Self {
         match form {
             SecretFormFields::Login(_) => Self::Login,
@@ -395,8 +395,18 @@ mod tests {
     use base64::Engine as Base64Engine;
 
     use super::*;
-    use crate::SecretId;
+    use crate::{SecretId, SecretType};
     use base64::engine::general_purpose;
+
+    impl From<SecretValue> for SecretRecord {
+        fn from(data: SecretValue) -> Self {
+            Self {
+                id: SecretId::from_vault_record("secret_personal"),
+                secret_type: SecretType::from(&data),
+                data,
+            }
+        }
+    }
 
     #[test]
     fn build_secret_yaml_from_credit_card_form_validates_number() -> anyhow::Result<()> {

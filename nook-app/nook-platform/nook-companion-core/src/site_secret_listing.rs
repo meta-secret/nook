@@ -19,6 +19,7 @@ mod sections;
 pub use page_need::SitePageNeed;
 
 use nook_auth2::{SecretId, StoreId};
+use nook_i18n::keys;
 use sections::SiteSecretSectionGrouping;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -74,21 +75,21 @@ pub struct SiteSecretKeyringDevice(String);
 #[serde(transparent)]
 pub struct SiteSecretMessageKey(String);
 
-impl From<nook_i18n::keys::VaultKey> for SiteSecretMessageKey {
-    fn from(key: nook_i18n::keys::VaultKey) -> Self {
-        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
+impl From<keys::VaultKey> for SiteSecretMessageKey {
+    fn from(key: keys::VaultKey) -> Self {
+        Self(key.to_string())
     }
 }
 
-impl From<nook_i18n::keys::ExtensionKey> for SiteSecretMessageKey {
-    fn from(key: nook_i18n::keys::ExtensionKey) -> Self {
-        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
+impl From<keys::ExtensionKey> for SiteSecretMessageKey {
+    fn from(key: keys::ExtensionKey) -> Self {
+        Self(key.to_string())
     }
 }
 
-impl From<nook_i18n::keys::LoginKey> for SiteSecretMessageKey {
-    fn from(key: nook_i18n::keys::LoginKey) -> Self {
-        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
+impl From<keys::LoginKey> for SiteSecretMessageKey {
+    fn from(key: keys::LoginKey) -> Self {
+        Self(key.to_string())
     }
 }
 

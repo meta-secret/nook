@@ -215,7 +215,7 @@ impl OneTimeCodeRouteEvidence<'_> {
         match destination {
             destination
                 if [form_identity, destination.route_identity.as_str()]
-                    .map(RouteIdentity::new)
+                    .map(RouteIdentity::from)
                     .iter()
                     .any(RouteIdentity::indicates_authenticator_enrollment) =>
             {
@@ -223,7 +223,7 @@ impl OneTimeCodeRouteEvidence<'_> {
             }
             destination
                 if [form_identity, destination.path_identity.as_str()]
-                    .map(RouteIdentity::new)
+                    .map(RouteIdentity::from)
                     .iter()
                     .any(RouteIdentity::indicates_one_time_code_authentication) =>
             {

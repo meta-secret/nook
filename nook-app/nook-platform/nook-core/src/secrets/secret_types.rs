@@ -644,7 +644,7 @@ impl TryFrom<&SecretValue> for SecretPayloadYaml {
     }
 }
 
-impl From<&SecretValue> for SecretType {
+impl From<&SecretValue> for nook_auth2::SecretTypeV1 {
     fn from(value: &SecretValue) -> Self {
         match value {
             SecretValue::Login(_) => Self::Login,

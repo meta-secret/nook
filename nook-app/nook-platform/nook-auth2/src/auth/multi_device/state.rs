@@ -410,11 +410,7 @@ impl TryFrom<&DeviceIdentitySecret> for AppKey {
     type Error = MultiDeviceError;
 
     fn try_from(secret: &DeviceIdentitySecret) -> MultiDeviceResult<Self> {
-        secret
-            .as_ref()
-            .parse::<Identity>()
-            .map(Self::derive_app_id)
-            .map_err(|e| MultiDeviceError::InvalidDeviceIdentity(e.to_string()))
+        secret.parse_identity().map(Self::derive_app_id)
     }
 }
 

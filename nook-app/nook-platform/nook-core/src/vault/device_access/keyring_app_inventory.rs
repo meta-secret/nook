@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     AppId, EventError, EventGraph, EventLookup, Keyring, KeyringMember, KeyringVaultBinding,
-    MemberLabel, MemberLabelState, MultiDeviceError, StoreId, VaultOperation,
+    MemberLabelState, MultiDeviceError, StoreId, VaultOperation,
 };
 
 #[derive(Debug, thiserror::Error, strum::EnumDiscriminants)]
@@ -162,13 +162,13 @@ impl VaultAppRoster {
                         auth_id: encryption_public_key.auth_id()?,
                         public_key: encryption_public_key.clone(),
                         signing_public_key: signing_public_key.clone(),
-                        label: Self::observed_label(label),
+                        label: MemberLabelState::from(label.clone()),
                     },
                 );
             }
             VaultOperation::MemberRenamed { device_id, label } => {
                 if let Some(member) = self.members.get_mut(device_id) {
-                    member.label = Self::observed_label(label);
+                    member.label = MemberLabelState::from(label.clone());
                 }
             }
             VaultOperation::DeviceRevoked { device_id } => {
@@ -188,21 +188,14 @@ impl VaultAppRoster {
         }
         Ok(self)
     }
-
-    fn observed_label(label: &MemberLabel) -> MemberLabelState {
-        match label.as_str() {
-            "" => MemberLabelState::Unnamed,
-            text => MemberLabelState::Named(text.to_owned()),
-        }
-    }
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
     use crate::{
-        AppKey, AuthEnvelopes, EventGraphInsert, EventId, IsoTimestamp, Sha256Hex, SigningIdentity,
-        VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        AppKey, AuthEnvelopes, EventGraphInsert, EventId, IsoTimestamp, MemberLabel, Sha256Hex,
+        SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
     };
 
     struct InventoryFixture {

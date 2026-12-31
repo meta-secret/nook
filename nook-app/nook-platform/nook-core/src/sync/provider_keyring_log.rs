@@ -784,7 +784,7 @@ mod tests {
         };
         assert_eq!(
             entry.keyring.name,
-            ProviderVaultName::named(current.as_str())
+            ProviderVaultName::from(current.as_str())
         );
         assert_eq!(vault.keyring, entry.keyring);
         assert_eq!(vault.name, ProviderVaultName::Unknown);

@@ -54,7 +54,8 @@ pub enum KeyringVaultReach {
 }
 
 /// No saved row replicates the requested vault.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("No saved provider row replicates the requested vault")]
 pub struct ProviderRowNotFound;
 
 /// One provider row and the namespace one event log uses there.

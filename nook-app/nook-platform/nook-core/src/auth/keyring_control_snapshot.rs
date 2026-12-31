@@ -9,9 +9,8 @@ use std::iter;
 
 use nook_auth2::{KeyringId, RecoveryStrength};
 use nook_event_log::{
-    KeyringControlMember, KeyringControlState, KeyringJoinRequest, KeyringMemberApprover,
-    KeyringMountTarget, KeyringProviderMount, KeyringRecoveryMember, KeyringVaultDekLookup,
-    MemberDevice,
+    KeyringControlMember, KeyringJoinRequest, KeyringMemberApprover, KeyringMountTarget,
+    KeyringProviderMount, KeyringRecoveryMember, KeyringVaultDekLookup, MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;

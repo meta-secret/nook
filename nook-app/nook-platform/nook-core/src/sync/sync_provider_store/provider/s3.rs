@@ -13,7 +13,7 @@
 
 use std::iter;
 
-use nook_event_log::{KeyringMountTarget, S3MountTarget};
+use nook_event_log::S3MountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -142,7 +142,7 @@ impl From<&S3Connection> for S3MountTarget {
     }
 }
 
-impl From<&S3Connection> for KeyringMountTarget {
+impl From<&S3Connection> for nook_event_log::KeyringMountTargetV1 {
     /// The credential-free mount record of this location.
     fn from(connection: &S3Connection) -> Self {
         Self::S3(S3MountTarget::from(connection))

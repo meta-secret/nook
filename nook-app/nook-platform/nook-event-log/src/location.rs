@@ -213,7 +213,7 @@ impl PlacedNamespace {
     }
 }
 
-/// The CloudKit tag prefix of every namespace of one kind.
+/// The `CloudKit` tag prefix of every namespace of one kind.
 impl From<EventLogNamespaceKind> for &'static str {
     fn from(kind: EventLogNamespaceKind) -> Self {
         match kind {

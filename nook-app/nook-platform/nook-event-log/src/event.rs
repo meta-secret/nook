@@ -105,7 +105,7 @@ impl From<&EncryptedSecretPayload> for StoredSecretRecord {
         Self {
             key: secret.id.clone(),
             secret_type: RecordTypeDeclarationV1::Secret(secret.secret_type),
-            value: (&secret.ciphertext).into(),
+            value: secret.ciphertext.clone().into(),
         }
     }
 }

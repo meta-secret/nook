@@ -55,7 +55,7 @@ impl From<&GithubProvider> for ProviderTargetKey {
     }
 }
 
-impl From<&GithubProvider> for KeyringMountTarget {
+impl From<&GithubProvider> for nook_event_log::KeyringMountTargetV1 {
     fn from(github: &GithubProvider) -> Self {
         KeyringMountTarget::Github {
             repository: github.repository.name().to_owned(),

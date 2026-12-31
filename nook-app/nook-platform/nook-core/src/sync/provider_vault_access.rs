@@ -260,21 +260,6 @@ pub enum ProviderVaultAccess {
     Locked,
 }
 
-impl From<&ProviderVaultAccess> for u8 {
-    /// The order the listing shows vaults in: the ones that sync, then the
-    /// ones this device can bring in, then the ones it cannot open.
-    fn from(access: &ProviderVaultAccess) -> Self {
-        match access {
-            ProviderVaultAccess::Syncs => 0,
-            ProviderVaultAccess::Granted => 1,
-            ProviderVaultAccess::OtherKeyringHere { .. } => 2,
-            ProviderVaultAccess::Unchecked => 3,
-            ProviderVaultAccess::Requested => 4,
-            ProviderVaultAccess::Locked => 5,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

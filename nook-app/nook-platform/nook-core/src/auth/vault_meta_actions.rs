@@ -296,7 +296,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
                             device_id: device_id.clone(),
                             public_key: encryption_public_key.clone(),
                             enrolled_at: event.body.created_at.as_str().to_owned(),
-                            label: MemberLabelState::from(label),
+                            label: MemberLabelState::from(label.clone()),
                         };
                         active.insert(
                             device_id.clone(),
@@ -329,7 +329,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
                     }
                     VaultOperation::MemberRenamed { device_id, label } => {
                         if let Some(approved) = active.get_mut(device_id) {
-                            approved.member.label = MemberLabelState::from(label);
+                            approved.member.label = MemberLabelState::from(label.clone());
                             if approved.source == MemberSource::Checkpoint {
                                 approved.source = MemberSource::RenamedAfterCheckpoint;
                             }

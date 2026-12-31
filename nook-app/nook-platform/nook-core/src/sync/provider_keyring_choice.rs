@@ -524,7 +524,7 @@ mod tests {
                 keyrings: vec![KeyringCheck {
                     keyring_id: keyring.keyring_id.clone(),
                     words: keyring.words.clone(),
-                    name: ProviderVaultName::named("Personal"),
+                    name: ProviderVaultName::from("Personal"),
                     outcome: KeyringCheckOutcome::Opens,
                     devices: ProviderKeyringDevices::Listed {
                         creator: crate::ProviderKeyringDevice {
@@ -539,7 +539,7 @@ mod tests {
                         store_id: StoreId::parse(store)?,
                         short_id: store.to_owned(),
                         outcome: VaultCheckOutcome::Opens {
-                            name: ProviderVaultName::named("Family"),
+                            name: ProviderVaultName::from("Family"),
                         },
                     }],
                 }],
@@ -662,15 +662,15 @@ mod tests {
         );
         assert_eq!(choice.decisions, vec![KeyringDecision::AddToBrowser]);
         assert_eq!(choice.passkey_check, KeyringPasskeyCheck::Unavailable);
-        assert_eq!(choice.keyring.name, ProviderVaultName::named("Personal"));
+        assert_eq!(choice.keyring.name, ProviderVaultName::from("Personal"));
         assert_eq!(choice.details.devices, ProviderKeyringDevices::Unavailable);
         let [vault] = choice.details.vaults.as_slice() else {
             anyhow::bail!("one observed namespace supplies one vault link");
         };
-        assert_eq!(vault.name, ProviderVaultName::named("Family"));
+        assert_eq!(vault.name, ProviderVaultName::from("Family"));
         assert_eq!(
             Fixture::first_vault_name(choice),
-            Some(&ProviderVaultName::named("Family"))
+            Some(&ProviderVaultName::from("Family"))
         );
         Ok(())
     }
@@ -729,7 +729,7 @@ mod tests {
             anyhow::bail!("only the two registered vaults are linked");
         };
         assert_eq!(named.store_id, StoreId::parse(OTHER_VAULT)?);
-        assert_eq!(named.name, ProviderVaultName::named("Family"));
+        assert_eq!(named.name, ProviderVaultName::from("Family"));
         assert_eq!(unavailable.store_id, StoreId::parse(SECOND_VAULT)?);
         assert_eq!(unavailable.name, ProviderVaultName::Unknown);
         Ok(())

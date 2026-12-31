@@ -713,6 +713,24 @@ mod tests {
         other: EventId,
     }
 
+    impl<'a> From<&'a Fixture> for S3HeadNamespace<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                connection: &fixture.connection,
+                placed: &fixture.placed,
+            }
+        }
+    }
+
+    impl<'a> From<&'a Fixture> for S3RequestSigner<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                connection: &fixture.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+    }
+
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
@@ -725,20 +743,6 @@ mod tests {
                 first: EventId::from_sha256_hex(&"ac".repeat(32))?,
                 other: EventId::from_sha256_hex(&"de".repeat(32))?,
             })
-        }
-
-        fn scope(&self) -> S3HeadNamespace<'_> {
-            S3HeadNamespace {
-                connection: &self.connection,
-                placed: &self.placed,
-            }
-        }
-
-        fn signer(&self) -> S3RequestSigner<'_> {
-            S3RequestSigner {
-                connection: &self.connection,
-                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
-            }
         }
 
         fn page(entries: &str) -> S3Response {
@@ -755,28 +759,29 @@ mod tests {
         }
 
         fn inventory(&self, entries: &str) -> anyhow::Result<S3PublisherHeads> {
-            match S3ManifestPages::from(self.scope()).accept(Self::page(entries))? {
+            let scope = S3HeadNamespace::from(self);
+            match S3ManifestPages::from(scope).accept(Self::page(entries))? {
                 S3ManifestPage::More(_) => anyhow::bail!("unexpected continuation"),
                 S3ManifestPage::Complete(directory) => Ok(directory),
             }
         }
 
         fn new_marker(&self) -> anyhow::Result<S3HeadMarker> {
-            Ok(self.scope().publisher(&self.inventory("")?, &self.device)?)
+            Ok(S3HeadNamespace::from(self).publisher(&self.inventory("")?, &self.device)?)
         }
 
         fn entry(&self, tag: &str) -> anyhow::Result<String> {
             let publisher = self.new_marker()?.address.publisher;
             Ok(format!(
                 "<Contents><Key>{}{}.json</Key><ETag>{tag}</ETag></Contents>",
-                self.scope().listing().prefix,
+                S3HeadNamespace::from(self).listing().prefix,
                 publisher.0
             ))
         }
 
         fn existing(&self, tag: &str) -> anyhow::Result<S3HeadMarker> {
             let directory = self.inventory(&self.entry(tag)?)?;
-            Ok(self.scope().publisher(&directory, &self.device)?)
+            Ok(S3HeadNamespace::from(self).publisher(&directory, &self.device)?)
         }
     }
 
@@ -787,8 +792,8 @@ mod tests {
         let empty = fixture.new_marker()?;
         let winner = empty.first(&fixture.first)?;
         let loser = empty.first(&fixture.other)?;
-        let initial = winner.publish(fixture.signer())?;
-        let stale = loser.publish(fixture.signer())?;
+        let initial = winner.publish((&fixture).into())?;
+        let stale = loser.publish((&fixture).into())?;
         assert_eq!(initial.uri(), stale.uri());
         assert!(initial.uri().path().contains("/manifests/"));
         assert!(!initial.uri().path().contains(fixture.device.as_str()));
@@ -802,11 +807,11 @@ mod tests {
         assert!(installed.first(&fixture.other).is_err());
         assert!(installed.append(loser.segment(), &fixture.other).is_err());
         let rebased = installed.append(&tip, &fixture.other)?;
-        let put = rebased.publish(fixture.signer())?;
+        let put = rebased.publish((&fixture).into())?;
         for request in [
-            installed.read(fixture.signer())?,
+            installed.read((&fixture).into())?,
             put,
-            installed.delete(fixture.signer())?,
+            installed.delete((&fixture).into())?,
         ] {
             assert_eq!(
                 request.headers().get(IF_MATCH),
@@ -818,7 +823,7 @@ mod tests {
                 .ok_or_else(|| anyhow::anyhow!("unsigned condition"))?;
             assert!(auth.to_str()?.contains("if-match"));
         }
-        let segment = rebased.create(fixture.signer())?;
+        let segment = rebased.create((&fixture).into())?;
         assert!(segment.uri().path().contains("/segments/"));
         assert_eq!(
             segment.headers().get(IF_NONE_MATCH),
@@ -854,19 +859,19 @@ mod tests {
         let marker = fixture.new_marker()?;
         let first = marker.first(&fixture.first)?;
         let last = marker.append(first.segment(), &fixture.other)?;
-        let pointer = last.publish(fixture.signer())?;
+        let pointer = last.publish((&fixture).into())?;
         assert_eq!(
             pointer.body().len(),
-            first.publish(fixture.signer())?.body().len()
+            first.publish((&fixture).into())?.body().len()
         );
         let installed = fixture.existing("\"tag\"")?;
         let tip = installed.decode(Fixture::ok(pointer.into_body()))?;
         assert!(tip == S3Segment::from(last));
         assert!(
-            tip.decode_cached(first.create(fixture.signer())?.body())
+            tip.decode_cached(first.create((&fixture).into())?.body())
                 .is_err()
         );
-        let bytes = first.create(fixture.signer())?.into_body();
+        let bytes = first.create((&fixture).into())?.into_body();
         let event = first.segment().decode(Fixture::ok(bytes))?;
         assert_eq!(event.event, fixture.first);
         assert!(matches!(event.previous, S3PreviousSegment::First));
@@ -880,7 +885,7 @@ mod tests {
         let first = marker.first(&fixture.first)?;
         let second = marker.append(first.segment(), &fixture.other)?;
         let segment = second.segment().clone();
-        let body = second.create(fixture.signer())?.into_body();
+        let body = second.create((&fixture).into())?.into_body();
         let entry = segment.decode_cached(&body)?;
         assert_eq!(entry.change.head(), second.change().head());
         let doc = nook_event_log::ManifestDocument::default()
@@ -913,8 +918,8 @@ mod tests {
     {
         let fixture = Fixture::new()?;
         let first = fixture.new_marker()?.first(&fixture.first)?;
-        let pointer = first.publish(fixture.signer())?.into_body();
-        let bytes = first.create(fixture.signer())?.into_body();
+        let pointer = first.publish((&fixture).into())?.into_body();
+        let bytes = first.create((&fixture).into())?.into_body();
         let mut other = Fixture::new()?;
         other.device = AppId::parse("fedcba9876543210")?;
         let mut moved = Fixture::new()?;
@@ -922,7 +927,9 @@ mod tests {
             KeyringId::parse("idn_lmnopqrstuv")?,
             StoreId::parse("store_abcdefghijk")?,
         );
-        assert_eq!(moved.scope().cache_key(), fixture.scope().cache_key());
+        let moved_scope = S3HeadNamespace::from(&moved);
+        let scope = S3HeadNamespace::from(&fixture);
+        assert_eq!(moved_scope.cache_key(), scope.cache_key());
         for foreign in [&other, &moved] {
             let marker = foreign.existing("\"tag\"")?;
             assert!(marker.decode(Fixture::ok(pointer.clone())).is_err());
@@ -941,9 +948,9 @@ mod tests {
             placed: &fixture.placed,
         };
         assert!(!changed.matches_scope(&fixture.inventory("")?));
-        let original = fixture.scope().scope();
-        assert!(original == other.scope().scope());
-        assert!(original != moved.scope().scope());
+        let original = scope.scope();
+        assert!(original == S3HeadNamespace::from(&other).scope());
+        assert!(original != moved_scope.scope());
         assert!(original != changed.scope());
         Ok(())
     }
@@ -956,9 +963,10 @@ mod tests {
         }
         let entry = fixture.entry("\"valid\"")?;
         let prior = fixture.inventory(&entry)?;
-        assert!(fixture.scope().changed(&prior, &prior)?.is_empty());
+        let scope = S3HeadNamespace::from(&fixture);
+        assert!(scope.changed(&prior, &prior)?.is_empty());
         assert!(matches!(
-            fixture.scope().changed(&fixture.inventory("")?, &prior),
+            scope.changed(&fixture.inventory("")?, &prior),
             Err(S3RequestFailure::ManifestRollback)
         ));
         let mut truncated = Fixture::page(&entry);
@@ -966,15 +974,12 @@ mod tests {
             "<IsTruncated>false</IsTruncated>",
             "<IsTruncated>true</IsTruncated><NextContinuationToken>abc</NextContinuationToken>",
         ));
-        let S3ManifestPage::More(pages) =
-            S3ManifestPages::from(fixture.scope()).accept(truncated.clone())?
+        let S3ManifestPage::More(pages) = S3ManifestPages::from(scope).accept(truncated.clone())?
         else {
             anyhow::bail!("missing continuation")
         };
         assert!(pages.accept(Fixture::page(&entry)).is_err());
-        let S3ManifestPage::More(pages) =
-            S3ManifestPages::from(fixture.scope()).accept(truncated)?
-        else {
+        let S3ManifestPage::More(pages) = S3ManifestPages::from(scope).accept(truncated)? else {
             anyhow::bail!("missing continuation")
         };
         assert!(

@@ -404,20 +404,11 @@ mod tests {
         AddressFields, AddressSecret, DomesticAccountFields, DomesticAccountSecret,
         IdentityDocumentFields, IdentityDocumentKind, IdentityDocumentSecret,
         InternationalAccountFields, InternationalAccountSecret, PersonFields, PersonSecret,
-        SecretCategory, SecretId, SecretListItem, SecretListItemData, SecretRecord, SecretType,
-        SecretValue,
+        SecretCategory, SecretListItem, SecretListItemData, SecretRecord, SecretValue,
     };
 
-    fn record(data: SecretValue) -> SecretRecord {
-        SecretRecord {
-            id: SecretId::from_vault_record("secret_personal"),
-            secret_type: SecretType::from(&data),
-            data,
-        }
-    }
-
     fn document() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::IdentityDocument(
+        Ok(SecretRecord::from(SecretValue::IdentityDocument(
             IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
@@ -431,7 +422,7 @@ mod tests {
     }
 
     fn international_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::InternationalAccount(
+        Ok(SecretRecord::from(SecretValue::InternationalAccount(
             InternationalAccountSecret::try_from(InternationalAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Analytical Bank",
@@ -442,7 +433,7 @@ mod tests {
     }
 
     fn domestic_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::DomesticAccount(
+        Ok(SecretRecord::from(SecretValue::DomesticAccount(
             DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Federal Bank",
@@ -454,16 +445,17 @@ mod tests {
 
     #[test]
     fn person_list_item_keeps_name_and_email_only() -> anyhow::Result<()> {
-        let record = record(SecretValue::Person(PersonSecret::try_from(PersonFields {
-            given_name: "Ada",
-            middle_name: "Augusta",
-            family_name: "Lovelace",
-            birth_date: "1815-12-10",
-            email: "ada@example.com",
-            mobile_phone: "+44 20 7946 0958",
-            home_phone: "",
-            work_phone: "",
-        })?));
+        let record =
+            SecretRecord::from(SecretValue::Person(PersonSecret::try_from(PersonFields {
+                given_name: "Ada",
+                middle_name: "Augusta",
+                family_name: "Lovelace",
+                birth_date: "1815-12-10",
+                email: "ada@example.com",
+                mobile_phone: "+44 20 7946 0958",
+                home_phone: "",
+                work_phone: "",
+            })?));
         let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
@@ -487,7 +479,7 @@ mod tests {
 
     #[test]
     fn address_list_item_summarizes_locality_without_postal_details() -> anyhow::Result<()> {
-        let record = record(SecretValue::Address(AddressSecret::try_from(
+        let record = SecretRecord::from(SecretValue::Address(AddressSecret::try_from(
             AddressFields {
                 label: "",
                 address_line1: "12 Analytical Row",

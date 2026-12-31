@@ -37,7 +37,7 @@ fn test_key() -> anyhow::Result<SymmetricKey> {
 
 fn encrypted_api_key(crypto: &VaultCrypto, value: &str) -> anyhow::Result<String> {
     Ok(crypto
-        .encrypt_value(SecretPayloadYaml::try_from(&api_key(value))?.as_str())?
+        .encrypt_value(SecretPayloadYaml::try_from(&api_key(value))?)?
         .as_str()
         .to_owned())
 }
@@ -209,13 +209,13 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
 
     let old_secret_id = sid("github.com");
     let old_id = old_secret_id.as_str().to_owned();
-    let old_yaml = api_key_yaml("hunter2")?;
+    let old_yaml = SecretPayloadYaml::try_from(&api_key("hunter2"))?;
     db.insert(old_secret_id.clone(), api_key("hunter2"));
     state.secrets.insert(
         old_secret_id.clone(),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from(crypto.encrypt_value(&old_yaml)?.as_str().to_owned()),
+            StoredRecordPayload::from(crypto.encrypt_value(old_yaml)?),
         ),
     );
 
@@ -300,10 +300,7 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         (
             SecretType::ApiKey,
             StoredRecordPayload::from(
-                crypto
-                    .encrypt_value(api_key_yaml("a")?)?
-                    .as_str()
-                    .to_owned(),
+                crypto.encrypt_value(SecretPayloadYaml::try_from(&api_key("a"))?)?,
             ),
         ),
     );
@@ -312,10 +309,7 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         (
             SecretType::ApiKey,
             StoredRecordPayload::from(
-                crypto
-                    .encrypt_value(api_key_yaml("b")?)?
-                    .as_str()
-                    .to_owned(),
+                crypto.encrypt_value(SecretPayloadYaml::try_from(&api_key("b"))?)?,
             ),
         ),
     );

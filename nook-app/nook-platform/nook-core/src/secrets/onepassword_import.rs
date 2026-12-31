@@ -87,7 +87,7 @@ pub struct OnePasswordExport<'a> {
     bytes: &'a [u8],
 }
 
-impl<'a> OnePasswordExport<'a> {
+impl OnePasswordExport<'_> {
     pub fn plan(self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
         OnePasswordArchive::open(self.bytes)?.check()?.plan()
     }

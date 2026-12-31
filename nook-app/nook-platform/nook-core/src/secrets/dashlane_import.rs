@@ -68,7 +68,7 @@ pub struct DashlaneExport<'a> {
     bytes: &'a [u8],
 }
 
-impl<'a> DashlaneExport<'a> {
+impl DashlaneExport<'_> {
     pub fn plan(self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         if self.bytes.len() > MAX_ARCHIVE_BYTES {
             return Err(DashlaneImportError::ExportTooLarge);

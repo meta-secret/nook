@@ -894,7 +894,7 @@ mod tests {
         );
 
         for (lookup, expected) in [(ChildLookup::Existing, false), (ChildLookup::Create, true)] {
-            let options = Object::try_from(lookup)?;
+            let options: Object = lookup.try_into()?;
             assert_eq!(
                 Reflect::get(&options, &JsString::from("create"))
                     .map_err(|error| {

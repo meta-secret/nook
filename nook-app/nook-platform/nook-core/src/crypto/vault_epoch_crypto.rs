@@ -335,15 +335,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_testtoken10"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from(
-                VaultCrypto::new(&old_key)?.encrypt_value(SecretPayloadYaml::try_from(
-                    &SecretValue::ApiKey(ApiKeySecret {
-                        website_url: "https://example.com".to_owned(),
-                        key: "hunter2".to_owned(),
-                        expires_at: String::new(),
-                    }),
-                )?)?,
-            ),
+            value: StoredRecordPayload::from(VaultCrypto::new(&old_key)?.encrypt_value(
+                SecretPayloadYaml::try_from(&SecretValue::ApiKey(ApiKeySecret {
+                    website_url: "https://example.com".to_owned(),
+                    key: "hunter2".to_owned(),
+                    expires_at: String::new(),
+                }))?,
+            )?),
         };
         let new_key = SymmetricKey::parse(
             "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe",

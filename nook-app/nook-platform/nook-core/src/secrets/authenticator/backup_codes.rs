@@ -20,7 +20,7 @@ pub struct BackupCodeInput<'a> {
     codes: &'a [String],
 }
 
-impl<'a> BackupCodeInput<'a> {
+impl BackupCodeInput<'_> {
     /// Trim, deduplicate and enforce the recovery-code bounds in input order.
     pub fn normalize(&self) -> Result<Vec<String>, ValidationError> {
         self.normalize_with(&[])

@@ -118,15 +118,12 @@ impl StartSentinelGenesisArgs {
     }
 }
 
-/// Generate keys, encrypted member rows, and the complete encrypted share set
-/// as one result after all `N` signed participant responses are verified.
-impl SentinelGenesisOutput {
-    /// Complete public genesis operations for an event-log root. Member
-    /// enrollment and encrypted shares are emitted together so event-only
-    /// materialization never loses the Sentinel roster.
-    #[must_use]
-    pub fn operations(&self) -> Vec<crate::VaultOperation> {
-        let mut operations = self
+/// Complete public genesis operations for an event-log root. Member
+/// enrollment and encrypted shares are emitted together so event-only
+/// materialization never loses the Sentinel roster.
+impl From<&SentinelGenesisOutput> for Vec<VaultOperation> {
+    fn from(output: &SentinelGenesisOutput) -> Self {
+        let mut operations = output
             .participants
             .iter()
             .map(|participant| VaultOperation::SentinelParticipantEnrolled {
@@ -137,7 +134,7 @@ impl SentinelGenesisOutput {
             })
             .collect::<Vec<_>>();
         operations.push(VaultOperation::SentinelSharesIssued {
-            shares: self
+            shares: output
                 .participant_deliveries
                 .iter()
                 .map(|delivery| crate::SentinelShareIssuedPayload {
@@ -152,7 +149,11 @@ impl SentinelGenesisOutput {
         });
         operations
     }
+}
 
+impl SentinelGenesisOutput {
+    /// Generate keys, encrypted member rows, and the complete encrypted share set
+    /// as one result after all `N` signed participant responses are verified.
     pub fn from_ready(
         ready: ReadySentinelGenesis<'_>,
     ) -> Result<SentinelGenesisOutput, crate::MultiDeviceError> {
@@ -264,7 +265,7 @@ mod tests {
                 .map_err(|rejected| rejected.into_parts().1)?,
         )?;
         assert_eq!(output.participant_deliveries.len(), 2);
-        let operations = output.operations();
+        let operations = Vec::from(&output);
         assert_eq!(operations.len(), 3);
         let mut materialized = VaultMetaState::default();
         let requested_at = IsoTimestamp::parse("2026-07-09T00:00:00Z")?;

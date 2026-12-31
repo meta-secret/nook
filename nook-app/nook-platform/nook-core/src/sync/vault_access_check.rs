@@ -231,9 +231,9 @@ impl PasskeyAccessCheck<'_> {
             };
             let app_id = app_key.app_id();
             let name = match &state.public_name {
-                KeyringPublicName::Published(name) => ProviderVaultName::named(name.as_str()),
+                KeyringPublicName::Published(name) => ProviderVaultName::from(name.as_str()),
                 KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => ProviderVaultName::named(app_key.open_utf8(sealed)?.as_str()),
+                    Some(sealed) => ProviderVaultName::from(app_key.open_utf8(sealed)?.as_str()),
                     None => ProviderVaultName::Unknown,
                 },
             };
@@ -424,7 +424,7 @@ impl CheckedVaultSource {
             ProjectedVaultName::Named(ciphertext) => {
                 let armored =
                     AgeArmoredCiphertext::from_trusted_armored(ciphertext.as_str().to_owned());
-                ProviderVaultName::named(crypto.decrypt_value(&armored)?.as_str())
+                ProviderVaultName::from(crypto.decrypt_value(&armored)?.as_str())
             }
         })
     }
@@ -729,7 +729,7 @@ mod tests {
             [KeyringCheck {
                 words: KeyringWords::of(&keyring_id),
                 keyring_id: keyring_id.clone(),
-                name: ProviderVaultName::named("Personal"),
+                name: ProviderVaultName::from("Personal"),
                 outcome: KeyringCheckOutcome::Opens,
                 devices: ProviderKeyringDevices::Listed {
                     devices: vec![founder.clone()],
@@ -749,7 +749,7 @@ mod tests {
                     short_id: ProviderVaultSummary::short_id(&named.store_id),
                     store_id: named.store_id.clone(),
                     outcome: VaultCheckOutcome::Opens {
-                        name: ProviderVaultName::named("Family"),
+                        name: ProviderVaultName::from("Family"),
                     },
                 }],
             }]
@@ -792,7 +792,7 @@ mod tests {
 
         let name = granted(&named, events).name(&named.keys.secrets_key)?;
 
-        assert_eq!(name, ProviderVaultName::named("Family"));
+        assert_eq!(name, ProviderVaultName::from("Family"));
         Ok(())
     }
 

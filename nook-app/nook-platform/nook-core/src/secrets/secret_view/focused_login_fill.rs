@@ -123,13 +123,13 @@ mod tests {
         website_url: crate::LoginAccountWebsiteUrl,
     }
 
-    impl ChaseLoginFixture {
-        fn record(&self) -> SecretRecord {
-            SecretRecord {
+    impl From<ChaseLoginFixture> for SecretRecord {
+        fn from(fixture: ChaseLoginFixture) -> Self {
+            Self {
                 id: SecretId::from_vault_record("secret_chase_login"),
                 secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
-                    website_url: String::from(self.website_url.clone()),
+                    website_url: String::from(fixture.website_url),
                     username: "synthetic-chase-account".to_owned(),
                     password: "synthetic-chase-password".to_owned(),
                     notes: "never-projected".to_owned(),
@@ -175,13 +175,13 @@ mod tests {
             "https://secure05c.chase.com/login",
             "https://SECURE06EA.CHASE.COM:443/login?next=account#signin",
         ] {
-            let fixture = ChaseLoginFixture {
+            let fixture = || ChaseLoginFixture {
                 website_url: crate::LoginAccountWebsiteUrl::from(website_url.to_owned()),
             };
             for origin in ["https://www.chase.com", "https://secure.chase.com"] {
                 let origin = FocusedLoginFillOrigin::try_from(origin.to_owned())?;
                 let mut password = FocusedLoginFillProjection {
-                    record: fixture.record(),
+                    record: fixture().into(),
                     origin: &origin,
                     credential: CredentialKind::CurrentPassword,
                 }
@@ -200,7 +200,7 @@ mod tests {
                 let origin = FocusedLoginFillOrigin::try_from(origin.to_owned())?;
                 assert!(matches!(
                     FocusedLoginFillProjection {
-                        record: fixture.record(),
+                        record: fixture().into(),
                         origin: &origin,
                         credential: CredentialKind::CurrentPassword,
                     }

@@ -84,7 +84,7 @@ impl SegmentCache {
             None => Ok(Cached::Missing),
             Some(value) => {
                 if let Some(bytes) = value.dyn_ref::<Uint8Array>()
-                    && let Ok(entry) = Self::try_from(segment, bytes)
+                    && let Ok(entry) = Self::decode(segment, bytes)
                 {
                     Ok(Cached::Verified(Box::new(entry)))
                 } else {
@@ -221,7 +221,7 @@ impl RemovalSnapshot {
         {
             None => Ok(Self::default()),
             Some(value) => {
-                Self::decode(
+                Self::try_from(
                     value
                         .dyn_ref::<Array>()
                         .ok_or_else(|| NookError::S3Request {

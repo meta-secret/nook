@@ -124,7 +124,7 @@ impl ExtensionPairingDatabase {
             state,
             removed_keys,
         } = request;
-        let entries = HashMap::from(state);
+        let entries = HashMap::<_, _>::from(state);
         ExtensionPairingDatabase::validate_entries(
             entries.iter().map(|(&key, &record)| (key, record)),
         )?;
@@ -247,11 +247,13 @@ mod wasm_idb_tests {
         );
         ExtensionPairingDatabase::write_all(&ExtensionPairingState::from(entries.clone())).await?;
         assert_eq!(
-            HashMap::from(ExtensionPairingDatabase::read_all().await?).get(&key),
+            HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).get(&key),
             entries.get(&key)
         );
         ExtensionPairingDatabase::remove(slice::from_ref(&key)).await?;
-        assert!(!HashMap::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key));
+        assert!(
+            !HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key)
+        );
         Ok(())
     }
 }

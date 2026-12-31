@@ -778,7 +778,7 @@ mod tests {
                 (
                     Projections,
                     "extra",
-                    VaultGenerationValue::Text("".to_owned()),
+                    VaultGenerationValue::Text(String::new()),
                 ),
             ],
             vec![(

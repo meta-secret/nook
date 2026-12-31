@@ -1,4 +1,5 @@
 use crate::TypedInput;
+use nook_i18n::keys::ToastsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -56,7 +57,7 @@ pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(nook_i18n::keys::ToastsKey::from(kind).as_str().to_owned())
+    Ok(ToastsKey::from(kind).as_str().to_owned())
 }
 
 /// The name a setup heading gives a provider; this browser's own store takes

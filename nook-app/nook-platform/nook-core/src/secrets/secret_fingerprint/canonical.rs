@@ -92,40 +92,20 @@ impl CanonicalSecretBytes {
         match value {
             SecretValue::Login(login) => {
                 bytes.append("login");
-                bytes.append(
-                    FingerprintText::from(login.website_url.as_str())
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::from(login.username.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&login.website_url);
+                bytes.append_normalized(&login.username);
             }
             SecretValue::ApiKey(api_key) => {
                 bytes.append("api-key");
-                bytes.append(
-                    FingerprintText::from(api_key.website_url.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&api_key.website_url);
             }
             SecretValue::SeedPhrase(seed_phrase) => {
                 bytes.append("seed-phrase");
-                bytes.append(
-                    FingerprintText::from(seed_phrase.name.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&seed_phrase.name);
             }
             SecretValue::SecureNote(note) => {
                 bytes.append("secure-note");
-                bytes.append(
-                    FingerprintText::from(note.title.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&note.title);
             }
             SecretValue::Passkey(passkey) => {
                 bytes.append("passkey");
@@ -134,48 +114,20 @@ impl CanonicalSecretBytes {
             }
             SecretValue::Authenticator(authenticator) => {
                 bytes.append("authenticator");
-                bytes.append(
-                    FingerprintText::from(authenticator.issuer.as_str())
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::from(authenticator.account.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&authenticator.issuer);
+                bytes.append_normalized(&authenticator.account);
             }
             SecretValue::CreditCard(card) => {
                 bytes.append("credit-card");
-                bytes.append(
-                    FingerprintText::from(card.title.as_str())
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::from(card.cardholder_name.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&card.title);
+                bytes.append_normalized(&card.cardholder_name);
                 bytes.append(card.last4().as_str());
             }
             SecretValue::FileAttachment(file) => {
                 bytes.append("file-attachment");
-                bytes.append(
-                    FingerprintText::from(file.title.as_str())
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::from(file.file_name.as_str())
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::from(file.mime_type.as_str())
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&file.title);
+                bytes.append_normalized(&file.file_name);
+                bytes.append_normalized(&file.mime_type);
                 bytes.append(u64::from(file.size_bytes).to_string().as_str());
             }
             SecretValue::Person(person) => {

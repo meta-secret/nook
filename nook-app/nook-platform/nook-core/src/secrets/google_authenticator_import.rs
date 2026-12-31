@@ -94,7 +94,7 @@ pub struct GoogleAuthenticatorImportPlan {
 pub struct GoogleAuthenticatorMigrationInput<'a> {
     uris: &'a [String],
 }
-impl<'a> GoogleAuthenticatorMigrationInput<'a> {
+impl GoogleAuthenticatorMigrationInput<'_> {
     pub fn plan(self) -> Result<GoogleAuthenticatorImportPlan, GoogleAuthenticatorImportError> {
         ParsedMigrationBatch::parse(self.uris)?.complete()?.plan()
     }

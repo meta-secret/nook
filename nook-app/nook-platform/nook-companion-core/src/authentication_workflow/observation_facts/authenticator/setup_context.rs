@@ -79,7 +79,7 @@ impl AuthenticationAuthenticatorSetupCopy {
         Self::AUTHENTICATOR_REFERENCES
             .iter()
             .copied()
-            .map(crate::AuthenticationControlText::new)
+            .map(crate::AuthenticationControlText::from)
     }
 
     fn classify_setup_instructions(

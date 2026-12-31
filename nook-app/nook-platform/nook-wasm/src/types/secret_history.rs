@@ -1,6 +1,6 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use nook_core::{SecretHistory, SecretHistoryDevice, SecretRevision};
+use nook_core::{SecretHistory, SecretOriginDevice, SecretRevision};
 use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -41,9 +41,7 @@ impl NookSecretHistory {
     #[wasm_bindgen(getter, js_name = originLabelKey)]
     #[must_use]
     pub fn origin_label_key(&self) -> String {
-        keys::VaultKey::from(&self.history.origin)
-            .as_str()
-            .to_owned()
+        keys::VaultKey::from(&self.history.origin).to_string()
     }
 
     /// RFC 3339 time of the item's first recorded version.
@@ -56,32 +54,28 @@ impl NookSecretHistory {
     #[wasm_bindgen(getter, js_name = originDeviceState)]
     #[must_use]
     pub fn origin_device_state(&self) -> NookSecretOriginDeviceState {
-        self.history
-            .origin
-            .device()
-            .map_or(NookSecretOriginDeviceState::NotApplicable, |_| {
-                NookSecretOriginDeviceState::Recorded
-            })
+        match SecretOriginDevice::from(&self.history.origin) {
+            SecretOriginDevice::Recorded(_) => NookSecretOriginDeviceState::Recorded,
+            SecretOriginDevice::NotApplicable => NookSecretOriginDeviceState::NotApplicable,
+        }
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceLabelKey)]
     #[must_use]
     pub fn origin_device_label_key(&self) -> String {
-        self.history
-            .origin
-            .device()
-            .map_or_else(String::new, |device| {
-                keys::VaultKey::from(device).as_str().to_owned()
-            })
+        match SecretOriginDevice::from(&self.history.origin) {
+            SecretOriginDevice::Recorded(device) => keys::VaultKey::from(device).to_string(),
+            SecretOriginDevice::NotApplicable => String::new(),
+        }
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceValue)]
     #[must_use]
     pub fn origin_device_value(&self) -> String {
-        self.history
-            .origin
-            .device()
-            .map_or_else(String::new, SecretHistoryDevice::display_value)
+        match SecretOriginDevice::from(&self.history.origin) {
+            SecretOriginDevice::Recorded(device) => device.display_value(),
+            SecretOriginDevice::NotApplicable => String::new(),
+        }
     }
 
     #[wasm_bindgen(getter, js_name = revisionState)]
@@ -108,9 +102,7 @@ impl NookSecretHistory {
     pub fn modified_device_label_key(&self) -> String {
         match &self.history.revision {
             SecretRevision::Original => String::new(),
-            SecretRevision::Revised { device, .. } => {
-                keys::VaultKey::from(device).as_str().to_owned()
-            }
+            SecretRevision::Revised { device, .. } => keys::VaultKey::from(device).to_string(),
         }
     }
 
@@ -127,7 +119,7 @@ impl NookSecretHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{IsoTimestamp, SecretHistoryOrigin};
+    use nook_core::{IsoTimestamp, SecretHistoryDevice, SecretHistoryOrigin};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]

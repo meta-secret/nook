@@ -204,44 +204,30 @@ impl From<ProtonPassPasskeySkipReason> for ProtonPassPasskeySkipLabel {
             ProtonPassPasskeySkipReason::MalformedEntry => Plain(Key::PasskeyMalformedEntry),
             ProtonPassPasskeySkipReason::ContentTooLarge => Plain(Key::PasskeyContentTooLarge),
             ProtonPassPasskeySkipReason::Base64(field) => {
-                detailed(Key::PasskeyBase64, ProtonPassPasskeySkipDetail::from(field))
+                detailed(Key::PasskeyBase64, field.into())
             }
             ProtonPassPasskeySkipReason::EnvelopeDecode(Failure::MissingMember(member)) => {
-                detailed(
-                    Key::PasskeyEnvelopeMissingMember,
-                    ProtonPassPasskeySkipDetail::from(member),
-                )
+                detailed(Key::PasskeyEnvelopeMissingMember, member.into())
             }
             ProtonPassPasskeySkipReason::EnvelopeDecode(Failure::DuplicateMember(member)) => {
-                detailed(
-                    Key::PasskeyEnvelopeDuplicateMember,
-                    ProtonPassPasskeySkipDetail::from(member),
-                )
+                detailed(Key::PasskeyEnvelopeDuplicateMember, member.into())
             }
-            ProtonPassPasskeySkipReason::EnvelopeDecode(failure) => detailed(
-                Key::PasskeyEnvelopeDecode,
-                ProtonPassPasskeySkipDetail::from(failure),
-            ),
+            ProtonPassPasskeySkipReason::EnvelopeDecode(failure) => {
+                detailed(Key::PasskeyEnvelopeDecode, failure.into())
+            }
             ProtonPassPasskeySkipReason::EnvelopeVersion(version) => detailed(
                 Key::PasskeyEnvelopeVersion,
                 ProtonPassPasskeySkipDetail::Version(version),
             ),
             ProtonPassPasskeySkipReason::CredentialDecode(Failure::MissingMember(member)) => {
-                detailed(
-                    Key::PasskeyCredentialMissingMember,
-                    ProtonPassPasskeySkipDetail::from(member),
-                )
+                detailed(Key::PasskeyCredentialMissingMember, member.into())
             }
             ProtonPassPasskeySkipReason::CredentialDecode(Failure::DuplicateMember(member)) => {
-                detailed(
-                    Key::PasskeyCredentialDuplicateMember,
-                    ProtonPassPasskeySkipDetail::from(member),
-                )
+                detailed(Key::PasskeyCredentialDuplicateMember, member.into())
             }
-            ProtonPassPasskeySkipReason::CredentialDecode(failure) => detailed(
-                Key::PasskeyCredentialDecode,
-                ProtonPassPasskeySkipDetail::from(failure),
-            ),
+            ProtonPassPasskeySkipReason::CredentialDecode(failure) => {
+                detailed(Key::PasskeyCredentialDecode, failure.into())
+            }
             ProtonPassPasskeySkipReason::RpIdMismatch => Plain(Key::PasskeyRpIdMismatch),
             ProtonPassPasskeySkipReason::CredentialIdMismatch => {
                 Plain(Key::PasskeyCredentialIdMismatch)
@@ -252,7 +238,7 @@ impl From<ProtonPassPasskeySkipReason> for ProtonPassPasskeySkipLabel {
             ProtonPassPasskeySkipReason::UserIdMismatch => Plain(Key::PasskeyUserIdMismatch),
             ProtonPassPasskeySkipReason::MissingUserHandle => Plain(Key::PasskeyMissingUserHandle),
             ProtonPassPasskeySkipReason::KeyType(kind) => {
-                detailed(Key::PasskeyKeyType, ProtonPassPasskeySkipDetail::from(kind))
+                detailed(Key::PasskeyKeyType, kind.into())
             }
             ProtonPassPasskeySkipReason::InvalidKeyOperations => {
                 Plain(Key::PasskeyInvalidKeyOperations)
@@ -260,21 +246,16 @@ impl From<ProtonPassPasskeySkipReason> for ProtonPassPasskeySkipLabel {
             ProtonPassPasskeySkipReason::SigningNotPermitted => {
                 Plain(Key::PasskeySigningNotPermitted)
             }
-            ProtonPassPasskeySkipReason::Algorithm(algorithm) => detailed(
-                Key::PasskeyAlgorithm,
-                ProtonPassPasskeySkipDetail::from(algorithm),
-            ),
-            ProtonPassPasskeySkipReason::Curve(curve) => {
-                detailed(Key::PasskeyCurve, ProtonPassPasskeySkipDetail::from(curve))
+            ProtonPassPasskeySkipReason::Algorithm(algorithm) => {
+                detailed(Key::PasskeyAlgorithm, algorithm.into())
             }
-            ProtonPassPasskeySkipReason::MissingKeyParameter(parameter) => detailed(
-                Key::PasskeyMissingKeyParameter,
-                ProtonPassPasskeySkipDetail::from(parameter),
-            ),
-            ProtonPassPasskeySkipReason::InvalidKeyParameter(parameter) => detailed(
-                Key::PasskeyInvalidKeyParameter,
-                ProtonPassPasskeySkipDetail::from(parameter),
-            ),
+            ProtonPassPasskeySkipReason::Curve(curve) => detailed(Key::PasskeyCurve, curve.into()),
+            ProtonPassPasskeySkipReason::MissingKeyParameter(parameter) => {
+                detailed(Key::PasskeyMissingKeyParameter, parameter.into())
+            }
+            ProtonPassPasskeySkipReason::InvalidKeyParameter(parameter) => {
+                detailed(Key::PasskeyInvalidKeyParameter, parameter.into())
+            }
             ProtonPassPasskeySkipReason::CounterExhausted => Plain(Key::PasskeyCounterExhausted),
             ProtonPassPasskeySkipReason::InvalidKey
             | ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::Key) => {

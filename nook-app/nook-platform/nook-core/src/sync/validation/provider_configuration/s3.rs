@@ -14,6 +14,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use nook_event_log::S3MountTarget;
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use url::{Host, Url};
@@ -174,7 +175,7 @@ impl S3DraftField {
         S3DraftFieldError {
             field: self,
             failure,
-            error_key: failure.translation_key().to_string(),
+            error_key: keys::ErrorsKey::from(failure).to_string(),
         }
     }
 

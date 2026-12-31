@@ -480,12 +480,8 @@ impl NookKeyringDirectorySnapshot {
     async fn keyring_directory_snapshot_for_session(
         request: BrowserKeyringDirectorySnapshotForSession<'_>,
     ) -> Result<NookKeyringDirectorySnapshot, crate::NookError> {
-        let BrowserKeyringDirectorySnapshotForSession {
-            session_app_id,
-            session_unlocked,
-            selected_store_id,
-        } = request;
-        let session_app_id = session_app_id.trim();
+        let session_app_id = request.session_app_id.trim();
+        let selected_store_id = request.selected_store_id;
         let projection = NookDatabase::load_local_keyring_projection(session_app_id).await?;
         let protected = projection.protected;
         let current_app = if session_app_id.is_empty() {
@@ -508,7 +504,7 @@ impl NookKeyringDirectorySnapshot {
         let access = NookDeviceAccessSnapshot::device_access_snapshot_for_session_with_protected(
             BrowserDeviceAccessSnapshotForSessionWithProtected {
                 session_device_id: session_app_id,
-                session_unlocked,
+                session_unlocked: request.session_unlocked,
                 protected,
             },
         )

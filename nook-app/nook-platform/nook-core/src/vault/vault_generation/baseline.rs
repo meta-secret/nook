@@ -152,7 +152,7 @@ mod tests {
                     .or_default()
                     .push((key.to_owned(), value));
             }
-            Image::from_stores(stores)
+            Image::try_from(stores)
         }
 
         fn get<'a>(image: &'a Image, store: Store, name: &str) -> Result<&'a Value, Error> {

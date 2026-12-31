@@ -219,6 +219,15 @@ mod tests {
         store: StoreId,
         placement: PlacedNamespace,
     }
+    impl<'a> From<&'a Fixture> for S3RequestSigner<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                connection: &fixture.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+    }
+
     impl Fixture {
         fn new(keyring: &str) -> anyhow::Result<Self> {
             let store = StoreId::parse("store_abcdefghijk")?;
@@ -240,17 +249,10 @@ mod tests {
             }
         }
 
-        fn signer(&self) -> S3RequestSigner<'_> {
-            S3RequestSigner {
-                connection: &self.connection,
-                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
-            }
-        }
-
         fn stored(&self) -> anyhow::Result<S3Response> {
             Ok(S3Response {
                 status: StatusCode::OK,
-                body: self.claim()?.create(self.signer())?.into_body(),
+                body: self.claim()?.create(self.into())?.into_body(),
             })
         }
 
@@ -277,7 +279,7 @@ mod tests {
     -> anyhow::Result<()> {
         let winner = Fixture::new("idn_abcdefghijk")?;
         let competing = Fixture::new("idn_lmnopqrstuv")?;
-        let create = winner.claim()?.create(winner.signer())?;
+        let create = winner.claim()?.create((&winner).into())?;
         // The provider claim has a fixed byte representation across client releases.
         assert_eq!(
             create.body().as_ref(),
@@ -285,7 +287,7 @@ mod tests {
         );
         assert_eq!(
             create.uri(),
-            competing.claim()?.create(competing.signer())?.uri()
+            competing.claim()?.create((&competing).into())?.uri()
         );
         assert!(
             create
@@ -298,7 +300,7 @@ mod tests {
             Some(&HeaderValue::from_static("*"))
         );
         assert_eq!(
-            S3PlacementClaim::lookup(winner.signer(), &winner.store)?.uri(),
+            S3PlacementClaim::lookup((&winner).into(), &winner.store)?.uri(),
             create.uri()
         );
         assert_eq!(
@@ -332,8 +334,8 @@ mod tests {
     -> anyhow::Result<()> {
         let owner = Fixture::new("idn_abcdefghijk")?;
         let other = Fixture::new("idn_lmnopqrstuv")?;
-        let read = owner.removal()?.read(owner.signer())?;
-        let delete = owner.removal()?.delete(owner.signer(), owner.stored()?)?;
+        let read = owner.removal()?.read((&owner).into())?;
+        let delete = owner.removal()?.delete((&owner).into(), owner.stored()?)?;
         assert_eq!(read.uri(), delete.uri());
         for request in [read, delete] {
             assert_eq!(
@@ -344,7 +346,7 @@ mod tests {
         assert!(
             owner
                 .removal()?
-                .delete(owner.signer(), other.stored()?)
+                .delete((&owner).into(), other.stored()?)
                 .is_err()
         );
         assert!(

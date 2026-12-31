@@ -94,7 +94,8 @@ pub use vault::passkey_detail_read::{
 };
 pub use vault::secret_history::{
     SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryErrorKind,
-    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
+    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretOriginDevice,
+    SecretRevision,
 };
 pub use vault::vault_generation::{
     SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,

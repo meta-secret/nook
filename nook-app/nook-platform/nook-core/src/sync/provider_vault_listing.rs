@@ -109,28 +109,24 @@ pub enum ProviderVaultName {
     },
 }
 
-impl ProviderVaultName {
+impl From<&str> for ProviderVaultName {
     /// A decrypted or kept name; a blank one is none.
-    pub(crate) fn named(name: &str) -> Self {
-        let name = name.trim();
-        if name.is_empty() {
-            Self::Unknown
-        } else {
-            Self::Named {
+    fn from(name: &str) -> Self {
+        match name.trim() {
+            "" => Self::Unknown,
+            name => Self::Named {
                 name: name.to_owned(),
-            }
+            },
         }
     }
+}
 
+impl ProviderVaultName {
     pub(crate) fn of(store_id: &StoreId, names: &[KnownVaultName]) -> Self {
         names
             .iter()
             .find(|known| &known.store_id == store_id)
-            .map(|known| known.name.trim())
-            .filter(|name| !name.is_empty())
-            .map_or(Self::Unknown, |name| Self::Named {
-                name: name.to_owned(),
-            })
+            .map_or(Self::Unknown, |known| Self::from(known.name.as_str()))
     }
 }
 
@@ -195,13 +191,13 @@ impl FilingKeyring {
             .iter()
             .find(|listed| listed.keyring_id == keyring_id);
         let name = match listed.map(|listed| &listed.public_name) {
-            Some(KeyringPublicName::Published(name)) => ProviderVaultName::named(name.as_str()),
+            Some(KeyringPublicName::Published(name)) => ProviderVaultName::from(name.as_str()),
             Some(KeyringPublicName::Unpublished) | None => known
                 .names
                 .iter()
                 .find(|known| known.keyring_id == keyring_id)
                 .map_or(ProviderVaultName::Unknown, |known| {
-                    ProviderVaultName::named(&known.name)
+                    ProviderVaultName::from(known.name.as_str())
                 }),
         };
         Self {
@@ -232,6 +228,30 @@ pub struct ProviderVaultSummary {
     pub event_count: ProviderEventCount,
     /// How this device can open it.
     pub access: ProviderVaultAccess,
+}
+
+/// Listing order is independent of the labels on other keyrings.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ListingRank {
+    Syncs,
+    Granted,
+    OtherKeyringHere,
+    Unchecked,
+    Requested,
+    Locked,
+}
+
+impl From<&ProviderVaultAccess> for ListingRank {
+    fn from(access: &ProviderVaultAccess) -> Self {
+        match access {
+            ProviderVaultAccess::Syncs => Self::Syncs,
+            ProviderVaultAccess::Granted => Self::Granted,
+            ProviderVaultAccess::OtherKeyringHere { .. } => Self::OtherKeyringHere,
+            ProviderVaultAccess::Unchecked => Self::Unchecked,
+            ProviderVaultAccess::Requested => Self::Requested,
+            ProviderVaultAccess::Locked => Self::Locked,
+        }
+    }
 }
 
 impl ProviderVaultSummary {
@@ -288,8 +308,8 @@ impl ProviderVaultSummary {
 
     /// The vaults that sync first, then by access, then the most recently active.
     fn listing_order(&self, other: &Self) -> Ordering {
-        u8::from(&self.access)
-            .cmp(&u8::from(&other.access))
+        ListingRank::from(&self.access)
+            .cmp(&ListingRank::from(&other.access))
             .then_with(|| other.last_activity.cmp(&self.last_activity))
             .then_with(|| self.store_id.cmp(&other.store_id))
     }
@@ -902,7 +922,7 @@ mod tests {
         };
         assert_eq!(observed.name, ProviderVaultName::Unknown);
         assert_eq!(unavailable.store_id, absent);
-        assert_eq!(unavailable.name, ProviderVaultName::named("Local"));
+        assert_eq!(unavailable.name, ProviderVaultName::from("Local"));
         Ok(())
     }
 

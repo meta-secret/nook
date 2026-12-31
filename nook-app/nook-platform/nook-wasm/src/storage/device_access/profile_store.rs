@@ -83,7 +83,7 @@ impl DeviceAccessProfileKey {
     }
 }
 
-impl TryFrom<StoredStringRecord> for DeviceAccessProfile {
+impl TryFrom<StoredStringRecord> for nook_core::DeviceAccessProfileV1 {
     type Error = NookError;
     fn try_from(record: StoredStringRecord) -> Result<Self, Self::Error> {
         let StoredStringRecord::Stored(raw) = record else {

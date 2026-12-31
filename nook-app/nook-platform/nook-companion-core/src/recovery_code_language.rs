@@ -23,7 +23,7 @@ impl RecoveryCodeSubject {
         Self::ALL
             .into_iter()
             .map(Self::plural_phrase)
-            .map(AuthenticationControlText::new)
+            .map(AuthenticationControlText::from)
     }
 
     fn singular_phrase(self) -> &'static str {

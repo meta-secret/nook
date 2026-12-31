@@ -433,19 +433,18 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), crate::NookRejection>
     {
-        let local = NookProviderReplicationCapability::from(
-            ProviderReplicationCapability::from(ProviderKind::Local),
-        );
+        let local = NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
+            ProviderKind::Local,
+        ));
         assert_eq!(local.kind()?.to_rust()?, ProviderKind::Local);
         assert_eq!(
             local.supports(ReplicationType::Shared),
             ReplicationSupport::Unsupported
         );
         assert!(local.shared_joiner_identity().is_err());
-        let drive =
-            NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
-                ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
-            ));
+        let drive = NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
+            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
+        ));
         assert_eq!(
             drive.supports(ReplicationType::Personal),
             ReplicationSupport::Supported

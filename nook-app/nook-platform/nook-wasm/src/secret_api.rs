@@ -4,7 +4,6 @@ use super::types::{NookOtpauthPreview, NookTotpCode};
 use super::{NookError, NookSecretFormFields, types};
 use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
-use nook_core::SecretFormFields;
 use nook_core::{
     AuthenticatorSecret, BackupCodeAttachMode, NookReviewedAuthenticatorLabelsVerdict,
     PersonalFillRecordType, SecretCategory, SecretListItemData, SecretPayloadYaml, SecretType,
@@ -38,7 +37,7 @@ pub enum NookSecretTypeFilter {
     DomesticAccount,
 }
 
-impl From<SecretType> for NookSecretTypeFilter {
+impl From<nook_auth2::SecretTypeV1> for NookSecretTypeFilter {
     /// The per-type filter entry for one secret type.
     fn from(secret_type: SecretType) -> Self {
         match secret_type {
@@ -378,15 +377,14 @@ impl NookSecretListItem {
 }
 
 /// Serialize validated form fields into the YAML payload expected by `add_secret`.
-impl NookSecretFormFields {
-    fn build_secret_yaml_inner(&self) -> Result<String, NookError> {
-        Ok(SecretPayloadYaml::try_from(&self.inner)?.into_inner())
-    }
-}
-
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookRejection> {
-    (fields).build_secret_yaml_inner().map_err(Into::into)
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookRejection> {
+    let payload = SecretPayloadYaml::try_from(&fields.inner).map_err(NookError::from)?;
+    Ok(payload.into_inner())
 }
 
 #[wasm_bindgen]

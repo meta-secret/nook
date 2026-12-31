@@ -43,7 +43,7 @@ pub(super) enum GenerationDatabase {
     IsolatedV2,
 }
 
-impl From<VaultGenerationFormat> for GenerationDatabase {
+impl From<nook_core::VaultGenerationFormatV1> for GenerationDatabase {
     fn from(format: VaultGenerationFormat) -> Self {
         match format {
             VaultGenerationFormat::Baseline => Self::BaselineInspection,

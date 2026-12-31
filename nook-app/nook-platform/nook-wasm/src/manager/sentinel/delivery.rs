@@ -177,7 +177,7 @@ impl NookVaultManager {
         self.vault.store_id = delivery.store_id.as_str().to_owned();
         self.vault.architecture = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
-            nook_core::SentinelPolicy {
+            SentinelPolicy {
                 threshold: delivery.policy.threshold,
                 required_participants: delivery.policy.participant_count,
                 ready_participants: 1.into(),

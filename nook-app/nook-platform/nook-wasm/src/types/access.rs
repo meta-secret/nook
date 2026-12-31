@@ -80,7 +80,7 @@ pub struct NookPasskeyUnlockOptions {
     request: PasskeyAssertionRequest,
 }
 
-impl TryFrom<&nook_core::WrappedDeviceIdentity> for NookPasskeyUnlockOptions {
+impl TryFrom<&nook_auth2::WrappedDeviceIdentityV3> for NookPasskeyUnlockOptions {
     type Error = nook_core::DeviceKeyProtectionError;
 
     fn try_from(record: &nook_core::WrappedDeviceIdentity) -> Result<Self, Self::Error> {

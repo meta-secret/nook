@@ -333,8 +333,6 @@ impl TryFrom<S3Response> for () {
     }
 }
 
-impl S3Response {}
-
 /// A create-only write found the event's key already taken.
 #[derive(Clone, Copy)]
 pub struct S3ExistingEvent<'a> {
@@ -488,7 +486,11 @@ mod tests {
                 "{status}"
             );
         }
-        // Every other failure keeps its status and meaning, never its body.
+        Ok(())
+    }
+
+    #[test]
+    fn provider_failures_retain_status_and_meaning_without_response_bodies() -> anyhow::Result<()> {
         // A 403 names the key; any other status shows its operation's message.
         let operation = MessageKey::from(keys::ProviderSetupKey::S3ListFailed);
         for (status, meaning, shown) in [

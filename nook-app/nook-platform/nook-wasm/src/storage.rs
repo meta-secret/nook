@@ -104,7 +104,7 @@ impl NookDatabase {
 
         let mut builder = Rexie::builder(name);
         for store in nook_core::VaultGenerationStore::ALL {
-            builder = builder.add_object_store(ObjectStore::new(store.as_str()));
+            builder = builder.add_object_store(ObjectStore::new(<&str>::from(store)));
         }
         builder = match database {
             generation::GenerationDatabase::Baseline => builder.version(2),

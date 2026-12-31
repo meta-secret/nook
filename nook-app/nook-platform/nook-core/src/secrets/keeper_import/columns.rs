@@ -111,7 +111,7 @@ impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
     }
 }
 
-impl<'a> KeeperHeaders<'a> {
+impl KeeperHeaders<'_> {
     fn custom_columns(&self, known: &collections::HashSet<usize>) -> Vec<CustomFieldColumn> {
         let mut paired = collections::BTreeMap::<usize, KeeperCustomPairColumns>::new();
         let mut named = Vec::new();

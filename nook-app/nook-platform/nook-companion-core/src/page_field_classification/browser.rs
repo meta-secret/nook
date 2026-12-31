@@ -30,7 +30,7 @@ impl IdleAuthenticationTextDependencies {
             passkey_labels: super::PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS
                 .iter()
                 .copied()
-                .map(AuthenticationControlText::new)
+                .map(AuthenticationControlText::from)
                 .collect(),
             recovery_instructions: RecoveryCodeSubject::plural_phrases().collect(),
             setup_instructions:
@@ -365,8 +365,8 @@ mod tests {
         let terms = IdleAuthenticationTextDependencies::from_classifiers();
         let labels: Vec<_> = terms
             .passkey_labels
-            .iter()
-            .map(AuthenticationControlText::as_str)
+            .into_iter()
+            .map(|AuthenticationControlText { value }| value)
             .collect();
         assert!(!labels.contains(&"pass"));
         for label in [
@@ -417,7 +417,7 @@ mod tests {
                 terms
                     .recovery_instructions
                     .iter()
-                    .any(|term| normalized.contains(term.as_str()))
+                    .any(|AuthenticationControlText { value }| normalized.contains(*value))
             );
         }
         for copy in [
@@ -440,7 +440,7 @@ mod tests {
                 terms
                     .setup_instructions
                     .iter()
-                    .any(|term| normalized.contains(term.as_str()))
+                    .any(|AuthenticationControlText { value }| normalized.contains(*value))
             );
         }
         Ok(())

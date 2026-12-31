@@ -368,7 +368,7 @@ impl AuthenticationLoginChecklistState {
                 Self::Outcome { result } => return result.into(),
             },
         };
-        Self(browser_key.to_owned())
+        AuthenticationLoginChecklistMessageKey(browser_key.to_owned())
     }
 }
 

@@ -146,13 +146,21 @@ impl SecretHistoryOrigin {
             }
         }
     }
+}
 
-    /// The creating device; known only for items created in this vault.
-    #[must_use]
-    pub fn device(&self) -> Option<&SecretHistoryDevice> {
-        match self {
-            Self::Created { device, .. } => Some(device),
-            Self::Imported { .. } | Self::CarriedForwardSince { .. } => None,
+/// Only a creation event has a device, even if the signer is unrecorded.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SecretOriginDevice<'a> {
+    Recorded(&'a SecretHistoryDevice),
+    NotApplicable,
+}
+
+impl<'a> From<&'a SecretHistoryOrigin> for SecretOriginDevice<'a> {
+    fn from(origin: &'a SecretHistoryOrigin) -> Self {
+        match origin {
+            SecretHistoryOrigin::Created { device, .. } => Self::Recorded(device),
+            SecretHistoryOrigin::Imported { .. }
+            | SecretHistoryOrigin::CarriedForwardSince { .. } => Self::NotApplicable,
         }
     }
 }
@@ -531,8 +539,8 @@ mod tests {
 
         assert_eq!(history.revision, SecretRevision::Original);
         assert_eq!(
-            history.origin.device(),
-            Some(&SecretHistoryDevice::Unrecorded)
+            SecretOriginDevice::from(&history.origin),
+            SecretOriginDevice::Recorded(&SecretHistoryDevice::Unrecorded)
         );
         Ok(())
     }
@@ -574,7 +582,10 @@ mod tests {
                 at: IsoTimestamp::from_trusted("2026-05-05T00:00:00Z".to_owned()),
             }
         );
-        assert_eq!(history.origin.device(), None);
+        assert_eq!(
+            SecretOriginDevice::from(&history.origin),
+            SecretOriginDevice::NotApplicable
+        );
         assert_eq!(
             keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryInVaultSince
@@ -679,19 +690,19 @@ mod tests {
             "secret_laptop20000",
         )?;
 
-        let created_on = history.origin.device().cloned();
+        let created_on = SecretOriginDevice::from(&history.origin);
         assert_eq!(
             created_on,
-            Some(SecretHistoryDevice::Member {
+            SecretOriginDevice::Recorded(&SecretHistoryDevice::Member {
                 device_id: laptop_identity.app_id().clone(),
                 label: MemberLabelState::Named("Work laptop".to_owned()),
             })
         );
-        let Some(named) = created_on else {
+        let SecretOriginDevice::Recorded(named) = created_on else {
             anyhow::bail!("a created item must report its creating device");
         };
         assert_eq!(
-            keys::VaultKey::from(&named),
+            keys::VaultKey::from(named),
             keys::VaultKey::FieldsHistoryDeviceNamed
         );
         assert_eq!(named.display_value(), "Work laptop");

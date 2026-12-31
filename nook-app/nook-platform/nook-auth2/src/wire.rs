@@ -421,6 +421,13 @@ impl TryFrom<String> for AgeArmoredCiphertext {
 }
 
 impl DeviceIdentitySecret {
+    pub(crate) fn parse_identity(&self) -> MultiDeviceResult<Identity> {
+        let Self(encoded) = self;
+        encoded
+            .parse::<Identity>()
+            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         Self::validate(raw.trim()).map(|secret| Self(secret.to_owned()))
     }
@@ -526,11 +533,11 @@ impl TryFrom<String> for SigningSeedHex {
     }
 }
 
-impl From<&MemberLabel> for crate::MemberLabelState {
-    fn from(MemberLabel(label): &MemberLabel) -> Self {
+impl From<MemberLabel> for crate::MemberLabelState {
+    fn from(MemberLabel(label): MemberLabel) -> Self {
         match label.as_str() {
             "" => Self::Unnamed,
-            _ => Self::Named(label.clone()),
+            _ => Self::Named(label),
         }
     }
 }
@@ -547,9 +554,9 @@ impl From<AgeArmoredCiphertext> for crate::StoredRecordPayload {
     }
 }
 
-impl From<&OpaqueCiphertext> for crate::StoredRecordPayload {
-    fn from(OpaqueCiphertext(ciphertext): &OpaqueCiphertext) -> Self {
-        Self::from(ciphertext.clone())
+impl From<OpaqueCiphertext> for crate::StoredRecordPayload {
+    fn from(OpaqueCiphertext(ciphertext): OpaqueCiphertext) -> Self {
+        Self::from(ciphertext)
     }
 }
 

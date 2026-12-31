@@ -208,7 +208,7 @@ mod tests {
                 .get_mut(&VaultGenerationStore::Projections)
                 .ok_or(Error::MissingStore)?
                 .push(("order".into(), VaultGenerationValue::Bytes(bytes)));
-            Image::from_stores(stores)
+            Image::try_from(stores)
         }
         fn bytes(image: &Image) -> Result<&[u8], Error> {
             match image.rows(VaultGenerationStore::Projections).next() {

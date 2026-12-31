@@ -102,7 +102,7 @@ impl ImportMetadataPolicy {
 pub(super) struct FingerprintText<'a> {
     value: &'a str,
 }
-impl<'a> FingerprintText<'a> {
+impl FingerprintText<'_> {
     pub(super) fn normalized(&self) -> Zeroizing<String> {
         let replaced = Zeroizing::new(self.value.replace("\r\n", "\n"));
         Zeroizing::new(replaced.trim().to_owned())

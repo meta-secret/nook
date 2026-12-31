@@ -143,8 +143,8 @@ mod tests {
         }
     }
 
-    impl<'a> PasskeyImport<'a> {
-        fn fixture(key: ImportedEs256Key<'a>) -> Self {
+    impl<'a> From<ImportedEs256Key<'a>> for PasskeyImport<'a> {
+        fn from(key: ImportedEs256Key<'a>) -> Self {
             Self {
                 rp_id: "Example.com",
                 rp_name: "Example",
@@ -171,10 +171,10 @@ mod tests {
             y: point.y().ok_or_else(|| anyhow::anyhow!("missing y"))?,
         };
         let credential =
-            PasskeySecret::try_from(PasskeyImport::fixture(ImportedEs256Key::Pkcs8(&der)))?;
+            PasskeySecret::try_from(PasskeyImport::from(ImportedEs256Key::Pkcs8(&der)))?;
         assert_eq!(
             credential,
-            PasskeySecret::try_from(PasskeyImport::fixture(coordinates))?
+            PasskeySecret::try_from(PasskeyImport::from(coordinates))?
         );
         assert_eq!(credential.rp_id, "example.com");
         assert_eq!(credential.user_handle, "AQID");
@@ -213,7 +213,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                PasskeySecret::try_from(PasskeyImport::fixture(key)).err(),
+                PasskeySecret::try_from(PasskeyImport::from(key)).err(),
                 Some(PasskeyImportRejection::InvalidKey)
             );
         }
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn imported_passkeys_require_usable_metadata_and_counter() -> anyhow::Result<()> {
         let der = ImportedEs256Key::synthetic_pkcs8()?;
-        let fixture = || PasskeyImport::fixture(ImportedEs256Key::Pkcs8(&der));
+        let fixture = || PasskeyImport::from(ImportedEs256Key::Pkcs8(&der));
         for (record, rejection) in [
             (
                 PasskeyImport {

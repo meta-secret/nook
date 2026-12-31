@@ -478,7 +478,7 @@ mod tests {
                     source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
                     secrets: Vec::new(),
                 }];
-                operations.extend(fixture.output.operations());
+                operations.extend(Vec::<VaultOperation>::from(&fixture.output));
                 let epoch = EventId::from_sha256_hex(
                     nook_auth2::Sha256Hex::from_bytes(fixture.output.store_id.as_str().as_bytes())
                         .as_str(),

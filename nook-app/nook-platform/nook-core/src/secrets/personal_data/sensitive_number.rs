@@ -12,7 +12,7 @@ pub(crate) struct SensitiveNumber<'a> {
 const MASK: &str = "••••";
 const MAX_VISIBLE_TAIL: usize = 4;
 
-impl<'a> SensitiveNumber<'a> {
+impl SensitiveNumber<'_> {
     /// Last visible characters for safe list display (`4242`).
     pub(crate) fn last4(self) -> String {
         let characters = self.number.chars().count();

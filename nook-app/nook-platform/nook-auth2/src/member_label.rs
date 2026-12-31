@@ -35,11 +35,11 @@ mod tests {
     fn only_an_empty_event_label_is_unnamed() {
         use crate::MemberLabel;
         assert_eq!(
-            MemberLabelState::from(&MemberLabel::from(String::new())),
+            MemberLabelState::from(MemberLabel::from(String::new())),
             MemberLabelState::Unnamed
         );
         assert_eq!(
-            MemberLabelState::from(&MemberLabel::from(" ".to_owned())),
+            MemberLabelState::from(MemberLabel::from(" ".to_owned())),
             MemberLabelState::Named(" ".to_owned())
         );
     }

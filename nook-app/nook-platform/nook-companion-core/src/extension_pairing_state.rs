@@ -20,6 +20,7 @@ pub use imported_event_log::*;
 pub use joined_keyring::*;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 pub use value_types::*;
 
 use crate::{ExtensionEventCount, ExtensionSyncProviderCount};
@@ -202,7 +203,9 @@ impl From<HashMap<String, ExtensionPairingRecord>> for ExtensionPairingState {
     }
 }
 
-impl From<ExtensionPairingState> for HashMap<String, ExtensionPairingRecord> {
+impl<S: BuildHasher + Default> From<ExtensionPairingState>
+    for HashMap<String, ExtensionPairingRecord, S>
+{
     fn from(state: ExtensionPairingState) -> Self {
         state
             .entries
@@ -211,7 +214,9 @@ impl From<ExtensionPairingState> for HashMap<String, ExtensionPairingRecord> {
             .collect()
     }
 }
-impl<'a> From<&'a ExtensionPairingState> for HashMap<&'a String, &'a ExtensionPairingRecord> {
+impl<'a, S: BuildHasher + Default> From<&'a ExtensionPairingState>
+    for HashMap<&'a String, &'a ExtensionPairingRecord, S>
+{
     fn from(state: &'a ExtensionPairingState) -> Self {
         state
             .entries
@@ -586,11 +591,10 @@ mod tests {
             fields.insert(name.to_owned(), "synthetic-secret".into());
         }
 
-        let state = ExtensionPairingState::from(serde_json::from_value::<
-            HashMap<String, ExtensionPairingRecord>,
-        >(input)?);
+        let entries: HashMap<String, ExtensionPairingRecord> = serde_json::from_value(input)?;
+        let state = ExtensionPairingState::from(entries);
         state.validate()?;
-        let stored = HashMap::from(state);
+        let stored = HashMap::<_, _>::from(state);
         assert!(serde_json::to_value(stored)?.eq(&serde_json::to_value(expected)?));
         Ok(())
     }

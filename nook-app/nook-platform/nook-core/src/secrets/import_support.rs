@@ -158,7 +158,7 @@ impl<'a> CsvImportReader<'a> {
 pub(crate) struct CsvHeader<'a> {
     raw: &'a str,
 }
-impl<'a> CsvHeader<'a> {
+impl CsvHeader<'_> {
     pub(crate) fn normalized(&self) -> String {
         self.raw
             .trim_start_matches('\u{feff}')
@@ -218,7 +218,7 @@ impl CsvExportColumn {
 pub(crate) struct CsvRecordFields<'a> {
     record: &'a StringRecord,
 }
-impl<'a> CsvRecordFields<'a> {
+impl CsvRecordFields<'_> {
     pub(crate) fn trimmed(&self, index: usize) -> String {
         self.record.get(index).unwrap_or_default().trim().to_owned()
     }

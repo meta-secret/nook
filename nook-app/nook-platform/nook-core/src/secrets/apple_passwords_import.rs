@@ -70,7 +70,7 @@ pub struct ApplePasswordsExportInput<'a> {
     bytes: &'a [u8],
 }
 
-impl<'a> ApplePasswordsExportInput<'a> {
+impl ApplePasswordsExportInput<'_> {
     pub fn plan(self) -> Result<ApplePasswordsImportPlan, ApplePasswordsImportError> {
         if self.bytes.len() > MAX_ARCHIVE_BYTES {
             return Err(ApplePasswordsImportError::ExportTooLarge);

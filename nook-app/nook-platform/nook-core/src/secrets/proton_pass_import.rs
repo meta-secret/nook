@@ -81,7 +81,7 @@ pub struct ProtonPassImportInput<'a> {
     bytes: &'a [u8],
 }
 
-impl<'a> ProtonPassImportInput<'a> {
+impl ProtonPassImportInput<'_> {
     /// Check the declared file size before the browser allocates a byte buffer.
     /// The actual byte length is checked independently when planning.
     #[cfg_attr(

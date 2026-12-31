@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{SecretListItem, SecretListItemData, SecretType, Url};
+use super::{SecretListItem, SecretListItemData, Url};
 use crate::secrets::authenticator_issuer_hosts::{
     AuthenticatorHostResolution, AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError,
     AuthenticatorWebsiteHostRequest,
@@ -156,7 +156,7 @@ impl AuthenticatorGroupKeyRequest<'_> {
     }
 }
 
-impl From<&SecretListItem> for SecretType {
+impl From<&SecretListItem> for nook_auth2::SecretTypeV1 {
     fn from(item: &SecretListItem) -> Self {
         match &item.data {
             SecretListItemData::Login { .. } => Self::Login,

@@ -142,7 +142,7 @@ impl FolderObject<'_> {
         let parent = self.object;
         let ChildLookupRequest { name, lookup } = request;
         let create = matches!(lookup, ChildLookup::Create);
-        let options = Object::try_from(lookup)?;
+        let options: Object = lookup.try_into()?;
         let FolderMethod::Callable(function) =
             FolderObject::from(parent).method("getDirectoryHandle")?
         else {
@@ -315,7 +315,7 @@ impl FolderObject<'_> {
         let parent = self.object;
         let ChildLookupRequest { name, lookup } = request;
         let create = matches!(lookup, ChildLookup::Create);
-        let options = Object::try_from(lookup)?;
+        let options: Object = lookup.try_into()?;
         let FolderMethod::Callable(function) =
             FolderObject::from(parent).method("getFileHandle")?
         else {

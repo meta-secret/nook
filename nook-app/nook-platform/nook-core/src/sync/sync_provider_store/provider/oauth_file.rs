@@ -103,7 +103,7 @@ impl From<&OAuthFileProvider> for ProviderTargetKey {
     }
 }
 
-impl From<&OAuthFileProvider> for KeyringMountTarget {
+impl From<&OAuthFileProvider> for nook_event_log::KeyringMountTargetV1 {
     fn from(oauth: &OAuthFileProvider) -> Self {
         match oauth {
             OAuthFileProvider::GoogleDrive(drive) => KeyringMountTarget::GoogleDrive {

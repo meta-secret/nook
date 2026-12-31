@@ -9,6 +9,7 @@ use nook_core::{
     LocalFolderProvider, ProviderDraft, ProviderSelection, S3Draft, StagedStorageConnection,
     StorageConnection,
 };
+use nook_i18n::keys::ErrorsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -331,7 +332,7 @@ pub fn provider_draft_gap_translation_key(
     gap: &tsify::Ts<nook_core::ProviderDraftGap>,
 ) -> Result<String, crate::NookRejection> {
     let gap = gap.decode()?;
-    Ok(nook_i18n::keys::ErrorsKey::from(gap).as_str().to_owned())
+    Ok(ErrorsKey::from(gap).as_str().to_owned())
 }
 
 /// Return a masked GitHub PAT hint without exposing the full credential.

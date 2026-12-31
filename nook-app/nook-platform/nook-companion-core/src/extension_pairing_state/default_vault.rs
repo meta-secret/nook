@@ -43,6 +43,7 @@ mod tests {
     use super::super::tests::Fixture;
     use super::*;
     use crate::{SelectedExtensionPairingGrant, StoredExtensionPairingGrant};
+    use std::collections::HashMap;
 
     fn two_vault_state() -> anyhow::Result<(ExtensionPairingState, StoredExtensionPairingGrant)> {
         let selected = Fixture::grant();
@@ -89,8 +90,8 @@ mod tests {
     fn the_chosen_default_vault_leads_the_list_and_is_selected() -> anyhow::Result<()> {
         let (state, other) = two_vault_state()?;
         let written = state.select_default_vault(&Fixture::other_store())?;
-        let mut items = std::collections::HashMap::from(state);
-        items.extend(std::collections::HashMap::from(written));
+        let mut items = HashMap::<_, _>::from(state);
+        items.extend(HashMap::<_, _>::from(written));
         let updated = ExtensionPairingState::from(items);
 
         assert_eq!(
