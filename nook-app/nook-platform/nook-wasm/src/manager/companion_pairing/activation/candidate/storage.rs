@@ -128,7 +128,7 @@ impl PairingActivationStore {
         request: PairingActivationCommit<'_, Clock>,
     ) -> Result<StoredPairingActivationCandidate, CompanionPairingCandidateFailure> {
         let PairingActivationCommit { admission, clock } = request;
-        let encoded = EncodedCandidate::new(&admission.candidate)?;
+        let encoded = EncodedCandidate::try_from(&admission.candidate)?;
         let gate_json = CandidateSchema::encode(&encoded.gate)?;
         let connection = NookDatabase::open_nook_database()
             .await
@@ -199,14 +199,14 @@ mod tests {
     }
 
     struct InterruptedCommit<'a> {
-        encoded: &'a EncodedCandidate,
+        encoded: &'a EncodedCandidate<'a>,
         writes_before_failure: usize,
     }
 
     impl MemoryActivationStore {
         fn commit(
             &mut self,
-            encoded: EncodedCandidate,
+            encoded: EncodedCandidate<'_>,
         ) -> Result<(), CompanionPairingCandidateFailure> {
             if self.vault.contains_key(&encoded.gate_key) {
                 return Err(CompanionPairingCandidateFailure::Replay);
@@ -256,7 +256,7 @@ mod tests {
         ) -> Result<(), CompanionPairingCandidateFailure> {
             let PairingActivationCommit { admission, clock } = request;
             admission.validate_effect(clock.observe()?.epoch)?;
-            let encoded = EncodedCandidate::new(&admission.candidate)?;
+            let encoded = EncodedCandidate::try_from(&admission.candidate)?;
             let mut transaction = Self {
                 vault: self.vault.clone(),
             };
@@ -275,7 +275,7 @@ mod tests {
             let candidate = CandidateFixture::candidate()
                 .map_err(|failure| anyhow::anyhow!(failure.to_string()))?;
             let mut store = MemoryActivationStore::default();
-            store.commit(EncodedCandidate::new(&candidate)?)?;
+            store.commit(EncodedCandidate::try_from(&candidate)?)?;
             assert!(
                 store
                     .vault
@@ -287,9 +287,9 @@ mod tests {
 
         fn commit_rejects_replay() -> anyhow::Result<()> {
             let mut store = MemoryActivationStore::default();
-            store.commit(EncodedCandidate::new(&CandidateFixture::candidate()?)?)?;
+            store.commit(EncodedCandidate::try_from(&CandidateFixture::candidate()?)?)?;
             assert!(matches!(
-                store.commit(EncodedCandidate::new(&CandidateFixture::candidate()?)?),
+                store.commit(EncodedCandidate::try_from(&CandidateFixture::candidate()?)?),
                 Err(CompanionPairingCandidateFailure::Replay)
             ));
             Ok(())
@@ -297,7 +297,7 @@ mod tests {
 
         fn every_interrupted_write_rolls_back() -> anyhow::Result<()> {
             let candidate = CandidateFixture::candidate()?;
-            let encoded = EncodedCandidate::new(&candidate)?;
+            let encoded = EncodedCandidate::try_from(&candidate)?;
             for writes_before_failure in 0..(encoded.events.len() + 2) {
                 let mut store = MemoryActivationStore::default();
                 assert!(matches!(
@@ -327,7 +327,7 @@ mod tests {
                             envelopes: fixture.envelopes,
                             manager: &fixture.manager,
                         },
-                        clock: &DeterministicClock::new(observations),
+                        clock: &DeterministicClock::from(observations),
                     }),
                     Err(CompanionPairingCandidateFailure::Integrity)
                 ));
@@ -353,7 +353,7 @@ mod tests {
                             envelopes: fixture.envelopes,
                             manager: &fixture.manager,
                         },
-                        clock: &DeterministicClock::new(observations),
+                        clock: &DeterministicClock::from(observations),
                     }),
                     Err(CompanionPairingCandidateFailure::Expiry)
                 ));
@@ -369,7 +369,7 @@ mod tests {
                         envelopes: fixture.envelopes,
                         manager: &fixture.manager,
                     },
-                    clock: &DeterministicClock::new(vec![ActivationFixture::epoch("160")?]),
+                    clock: &DeterministicClock::from(vec![ActivationFixture::epoch("160")?]),
                 }),
                 Err(CompanionPairingCandidateFailure::ManagerBinding)
             ));
@@ -526,7 +526,7 @@ mod browser_tests {
         async fn late_expiry_aborts_payloads_and_gate() -> Result<(), NookError> {
             NookDatabase::clear_vault_db().await?;
             let fixture = Self::expiring_candidate()?;
-            let clock = DeterministicClock::new(vec![
+            let clock = DeterministicClock::from(vec![
                 Self::epoch("160")?,
                 Self::epoch("160")?,
                 Self::epoch("200")?,
@@ -557,7 +557,7 @@ mod browser_tests {
                         envelopes: fixture.envelopes,
                         manager: &fixture.manager,
                     },
-                    clock: &DeterministicClock::new(observations),
+                    clock: &DeterministicClock::from(observations),
                 })
                 .await;
                 assert!(matches!(

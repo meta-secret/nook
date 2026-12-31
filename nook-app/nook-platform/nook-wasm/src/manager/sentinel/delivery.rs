@@ -25,12 +25,6 @@ pub struct NookSentinelStoredDeliveriesRequest {
     identity: nook_core::AppKey,
 }
 
-impl NookSentinelStoredDeliveriesRequest {
-    fn new(identity: nook_core::AppKey) -> Self {
-        Self { identity }
-    }
-}
-
 #[wasm_bindgen]
 impl NookSentinelStoredDeliveriesRequest {
     pub async fn resolve(
@@ -131,9 +125,9 @@ impl NookVaultManager {
     pub fn sentinel_stored_deliveries_request(
         &self,
     ) -> Result<NookSentinelStoredDeliveriesRequest, crate::NookRejection> {
-        Ok(NookSentinelStoredDeliveriesRequest::new(
-            self.device_identity()?,
-        ))
+        Ok(NookSentinelStoredDeliveriesRequest {
+            identity: self.device_identity()?,
+        })
     }
 
     /// Select a previously accepted provider-free delivery after refresh.

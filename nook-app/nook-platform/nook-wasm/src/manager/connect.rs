@@ -93,7 +93,7 @@ mod tests {
         manager.storage.provider =
             PreparedProvider::drive_fixture("rejected-token", "rejected-folder")?;
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-            provider: manager.storage.provider.cache_ref(),
+            provider: (&manager.storage.provider).into(),
             connection: StorageConnection::GoogleDrive {
                 token: WasmFixture::secret("rejected-token")?,
                 folder_id: nook_core::GoogleDriveFolderId::parse("rejected-folder")?,
@@ -142,7 +142,7 @@ mod tests {
             VaultAccessStatus::NewVault
         );
         manager.restore_local_after_provider_assessment().await?;
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
 
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -397,7 +397,7 @@ impl NookVaultManager {
     ) -> Result<VaultAccessStatus, NookError> {
         self.prepare_storage(connection).await?;
         let identity = self.unlocked_app_key()?;
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             self.sync_events_from_current_provider().await?;
             if !self.vault.store_id.is_empty() && self.event_log_has_events().await? {
                 let status = VaultAccessStatus::from(VaultMetaState::assess_connect_access(
@@ -406,11 +406,11 @@ impl NookVaultManager {
                         identity: &identity,
                     },
                 )?);
-                drop(
-                    self.status
-                        .tx
-                        .send(format!("ASSESS_{}_{}", self.storage.mode(), status)),
-                );
+                drop(self.status.tx.send(format!(
+                    "ASSESS_{}_{}",
+                    StorageMode::from(&self.storage),
+                    status
+                )));
                 return Ok(status);
             }
             return Ok(VaultAccessStatus::RemoteMissing);
@@ -443,11 +443,11 @@ impl NookVaultManager {
                 )?)
             }
         };
-        drop(
-            self.status
-                .tx
-                .send(format!("ASSESS_{}_{}", self.storage.mode(), status)),
-        );
+        drop(self.status.tx.send(format!(
+            "ASSESS_{}_{}",
+            StorageMode::from(&self.storage),
+            status
+        )));
         tracing::info!(
             scope = "wasm-connect",
             status = %status,
@@ -515,7 +515,7 @@ impl NookVaultManager {
         self.prepare_storage(connection).await?;
         let identity = self.unlocked_app_key()?;
 
-        let has_content = if self.storage.mode() == StorageMode::Local {
+        let has_content = if StorageMode::from(&self.storage) == StorageMode::Local {
             let content = self.fetch_local_vault_content().await?;
             if content.trim().is_empty() {
                 false

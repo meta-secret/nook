@@ -27,8 +27,8 @@ pub struct NookEventLogRecords(Vec<EventLogStorageRecord>);
 impl NookEventLogRecords {
     #[wasm_bindgen]
     pub fn to_array(&self) -> Result<Vec<tsify::Ts<EventLogStorageRecord>>, crate::NookRejection> {
-        let result = { self.0.clone() };
-        Ok(result
+        Ok(self
+            .0
             .iter()
             .map(TypedOutput::encode)
             .collect::<Result<Vec<_>, _>>()?)
@@ -132,7 +132,11 @@ impl NookVaultManager {
         &self,
         record: &NookEventLogStorageRecord,
     ) -> Result<String, crate::NookRejection> {
-        Ok(Self::serialize_event_log_storage_record(&record.0)?)
+        let NookEventLogStorageRecord(record) = record;
+        let write = nook_core::LocalEventWrite::try_from(record)?;
+        Ok(String::from_utf8(write.bytes.into()).map_err(|e| {
+            NookError::Serialization(format!("Event storage content is not UTF-8: {e}"))
+        })?)
     }
 
     #[wasm_bindgen]

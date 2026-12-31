@@ -9,6 +9,7 @@ use crate::TypedOutput;
 use crate::storage::provider_vault_listing::{DriveVaultListing, ProviderLocation};
 use nook_core::{DriveEventParent, DriveVaultFolderSelection, ProviderVaultListing};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -63,7 +64,7 @@ pub enum NookGoogleDriveVaultListing {
             NookGoogleDriveVaultListing::Found {
                 listing: DriveVaultListing {
                     token: &token,
-                    root,
+                    root: Cow::Owned(root),
                 }
                 .listing(session_app_id)
                 .await?,

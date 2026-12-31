@@ -99,8 +99,8 @@ impl NookVaultManager {
         let Some(placed) = wakes.prior_placement(&provider, connection) else {
             return Ok(true);
         };
-        if placed.location() != &self.current_vault_location()?
-            || !NookDatabase::load_outbox(provider.as_str())
+        if placed.location() != &EventLogLocation::try_from(&self.vault)?
+            || !NookDatabase::load_outbox((&provider).into())
                 .await?
                 .is_empty()
         {

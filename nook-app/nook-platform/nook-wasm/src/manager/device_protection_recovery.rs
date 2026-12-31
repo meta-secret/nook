@@ -131,7 +131,7 @@ mod tests {
         manager.device.identity_private_key = "private-key".into();
         manager.event_log.signing_public_key =
             nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
 
         manager.quiesce_for_local_recovery();
 

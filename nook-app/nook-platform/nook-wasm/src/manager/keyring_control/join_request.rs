@@ -90,7 +90,7 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::ProviderRequired),
             ),
             (NookProviderSource::CurrentProvider, PreparedProvider::Remote(remote)) => {
-                Ok(remote.location())
+                Ok(OpenedLocation::from(remote))
             }
             (NookProviderSource::Remote(source), _) => source.open().await,
         }

@@ -350,7 +350,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<Vec<crate::NookJoinRequest>, crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
+        let restore_local = StorageMode::from(&self.storage) == StorageMode::Local;
         self.prepare_storage_preserving_vault_metadata(&connection)
             .await?;
         self.sync_events_from_current_provider().await?;
@@ -367,7 +367,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
+        let restore_local = StorageMode::from(&self.storage) == StorageMode::Local;
         let flush_result = async {
             self.prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
@@ -878,7 +878,7 @@ mod outbox_browser_tests {
             .await;
 
         assert!(result.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         Ok(())
     }
 }

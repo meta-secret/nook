@@ -33,12 +33,23 @@ struct SavedLoginCandidate {
     login: LoginSecret,
 }
 
-impl LoginSaveTarget {
-    fn from_external(raw: &str) -> Result<Self, NookError> {
-        if raw.is_empty() {
-            return Ok(Self::Create);
+impl From<SubmittedLoginSaveTarget> for LoginSaveTarget {
+    fn from(target: SubmittedLoginSaveTarget) -> Self {
+        match target {
+            SubmittedLoginSaveTarget::Create => Self::Create,
+            SubmittedLoginSaveTarget::Replace { secret_id } => Self::Replace(secret_id),
         }
-        Ok(Self::Replace(SecretId::parse(raw)?))
+    }
+}
+
+impl TryFrom<&str> for LoginSaveTarget {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        match raw {
+            "" => Ok(Self::Create),
+            id => Ok(Self::Replace(SecretId::parse(id)?)),
+        }
     }
 }
 
@@ -423,7 +434,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn save_commit_rejects_invalid_targets_before_storage() -> anyhow::Result<()> {
-        assert!(LoginSaveTarget::from_external("github.com").is_err());
+        assert!(LoginSaveTarget::try_from("github.com").is_err());
         let mut manager = manager_with_login("alice", "old")?;
         assert!(
             manager
@@ -593,7 +604,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let target = LoginSaveTarget::from_external(replace_secret_id)?;
+        let target = LoginSaveTarget::try_from(replace_secret_id)?;
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin,
             username,
@@ -624,16 +635,12 @@ impl NookVaultManager {
                 );
             }
         }
-        let target = match request.target {
-            SubmittedLoginSaveTarget::Create => LoginSaveTarget::Create,
-            SubmittedLoginSaveTarget::Replace { secret_id } => LoginSaveTarget::Replace(secret_id),
-        };
         let origin = String::from(request.origin);
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin: &origin,
             username: request.username.as_str(),
             password: request.password.as_str(),
-            target,
+            target: request.target.into(),
         })
         .await
         .map_err(Into::into)

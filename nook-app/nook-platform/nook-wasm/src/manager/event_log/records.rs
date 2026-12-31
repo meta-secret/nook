@@ -18,6 +18,15 @@ pub struct EventLogStorageRecord {
     pub event: VaultEvent,
 }
 
+impl From<EventLogStorageRecord> for ExternalEventLogRecord {
+    fn from(record: EventLogStorageRecord) -> Self {
+        Self {
+            event_id: record.event_id,
+            event: record.event,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::manager) struct ExtensionEventLogImportStatus {

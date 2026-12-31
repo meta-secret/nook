@@ -123,9 +123,11 @@ impl NookRemoteSource {
             }),
             Self::GoogleDrive { access_token } => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: access_token,
-                root: DriveStorageClient::new(access_token)
-                    .existing_nook_root()
-                    .await?,
+                root: Cow::Owned(
+                    DriveStorageClient::new(access_token)
+                        .existing_nook_root()
+                        .await?,
+                ),
             }),
             Self::LocalFolder { handle_id } => OpenedLocation::LocalFolder(LocalFolderLocation {
                 folder: LocalFolderHandles::current()

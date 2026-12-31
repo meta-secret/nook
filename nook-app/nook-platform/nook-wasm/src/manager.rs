@@ -32,8 +32,8 @@ use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
     AppKey, DeviceIdentitySecret, MultiDeviceError, SentinelGenesisPhase, StorageConnection,
-    SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
-    VaultType, VaultVersionWrite,
+    StorageMode, SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection,
+    VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{VaultMetaState, VaultOperation};
 use secrecy::{ExposeSecret, SecretString};
@@ -89,10 +89,8 @@ pub use session::{NookVaultManager, NookVaultNameState};
 pub use status::{NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver};
 mod grant_authority;
 
-#[cfg(test)]
-pub(in crate::manager) use prepared_provider::ProviderCacheRef;
 pub(in crate::manager) use prepared_provider::{
-    PreparedProvider, PreparedRemote, ProviderPreparation, ProviderSwitch,
+    PreparedProvider, PreparedRemote, ProviderCacheRef, ProviderPreparation, ProviderSwitch,
 };
 pub(in crate::manager) use session::{
     CeremonyState, EventLogSessionState, OutboxTarget, SearchCatalogRestore, SearchCatalogState,
@@ -107,7 +105,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     #[wasm_bindgen(getter)]
     pub fn storage_mode(&self) -> String {
-        self.storage.mode().to_string()
+        StorageMode::from(&self.storage).to_string()
     }
 
     #[wasm_bindgen(getter, js_name = vaultApplication)]
@@ -303,7 +301,7 @@ impl NookVaultManager {
         let offset = usize::try_from(offset).unwrap_or(usize::MAX);
         let limit = usize::try_from(limit).unwrap_or(nook_core::DEFAULT_SECRET_PAGE_SIZE);
         if let session::SessionCatalogAvailability::Ready(catalog) =
-            self.vault.catalog_availability()
+            session::SessionCatalogAvailability::from(&self.vault)
         {
             return Ok(catalog.query(query, secret_type_filter, offset.into(), limit.into()));
         }
@@ -367,10 +365,6 @@ impl NookVaultManager {
             )?
             .into_inner(),
         )
-    }
-
-    pub(in crate::manager) fn local_cache_ref(&self) -> String {
-        self.storage.provider.cache_ref().as_str().to_owned()
     }
 
     pub(crate) fn device_identity(&self) -> Result<nook_core::AppKey, NookError> {
@@ -571,16 +565,15 @@ impl NookVaultManager {
             connection,
         } = installation;
         let previous = mem::replace(&mut self.storage.provider, prepared);
-        if let ProviderSwitch::OtherStorage = previous
-            .cache_ref()
-            .switch_to(&self.storage.provider.cache_ref())
+        if let ProviderSwitch::OtherStorage = ProviderCacheRef::from(&previous)
+            .switch_to(&ProviderCacheRef::from(&self.storage.provider))
         {
             self.clear_keyring_passkey_check();
             self.vault.vault_name = VaultNameState::Unnamed;
         }
         if let PreparedProvider::Remote(remote) = &self.storage.provider {
             self.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-                provider: remote.cache_ref(),
+                provider: remote.into(),
                 connection: connection.clone(),
             });
         }
@@ -612,7 +605,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{StorageMode, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
+    use nook_core::{VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -654,7 +647,7 @@ mod tests {
             PreparedProvider::github_fixture("provider-token", "owner/repo")?;
         manager.vault.store_id = "store_sessionreset1".to_owned();
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-            provider: manager.storage.provider.cache_ref(),
+            provider: (&manager.storage.provider).into(),
             connection: StorageConnection::Local,
         });
 
@@ -662,7 +655,10 @@ mod tests {
 
         assert_eq!(manager.device.id, "device-stable");
         assert!(manager.device.has_private_key());
-        assert_eq!(manager.local_cache_ref(), "github:owner/repo:");
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("github:owner/repo:")
+        );
         assert!(manager.vault.store_id.is_empty());
         assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
         Ok(())
@@ -716,17 +712,29 @@ mod tests {
     /// The cache names stay the ones this browser has always stored under.
     fn local_cache_reference_names_each_prepared_storage() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        assert_eq!(manager.local_cache_ref(), "local");
-        manager.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
-        assert_eq!(manager.local_cache_ref(), "github:owner/repo:");
-        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-a")?;
-        assert_eq!(manager.local_cache_ref(), "drive:folder-a");
-        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-b")?;
-        assert_eq!(manager.local_cache_ref(), "drive:folder-b");
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("local")
+        );
+        manager.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("github:owner/repo:")
+        );
+        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-a")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("drive:folder-a")
+        );
+        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-b")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("drive:folder-b")
+        );
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         Ok(())
     }
@@ -742,18 +750,21 @@ mod tests {
             .prepare_storage(&connection)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(manager.storage.mode(), StorageMode::S3);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
         // The cache and the outbox name the location, never the key.
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         let SyncOutbox::Bound(target) = &manager.sync_outbox else {
             anyhow::bail!("preparing a provider binds the outbox");
         };
-        assert_eq!(target.provider.as_str(), manager.local_cache_ref());
+        assert_eq!(
+            target.provider,
+            ProviderCacheRef::from(&manager.storage.provider)
+        );
         assert_eq!(target.connection, connection);
-        assert!(!manager.local_cache_ref().contains("device-a"));
+        assert!(!<&str>::from(&target.provider).contains("device-a"));
 
         manager
             .prepare_storage(&StorageConnection::Local)
@@ -800,13 +811,13 @@ mod tests {
     async fn a_malformed_event_reaches_no_prepared_provider() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::FetchStub;
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         manager.vault.store_id = nook_core::StoreId::generate()?.as_str().to_owned();
         let stub = FetchStub::install(Vec::new()).map_err(|error| anyhow::anyhow!("{error}"))?;
         let event_id = nook_core::EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         match manager
             .publish_events_at(
-                &manager.current_vault_location()?,
+                &nook_core::EventLogLocation::try_from(&manager.vault)?,
                 super::event_log::ManifestWrite {
                     approved: &std::collections::BTreeSet::new(),
                     events: &[(event_id, b"not an event".to_vec().into())],
@@ -829,16 +840,16 @@ mod tests {
     async fn a_failed_prepare_keeps_the_previous_provider() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         let _stub =
             FetchStub::install(vec![FetchRoute::failing("GET", "api.github.com/user", 401)])
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
         let github = WasmFixture::github_connection("rejected-token", "repo")?;
         assert!(manager.prepare_storage(&github).await.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::S3);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         Ok(())
     }

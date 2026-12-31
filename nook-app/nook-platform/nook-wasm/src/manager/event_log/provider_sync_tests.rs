@@ -285,7 +285,7 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         .queue_event_outbox_for_current_provider(&event_id, b"no provider")
         .await?;
     manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-        provider: ProviderCacheRef::fixture("local-outbox-test"),
+        provider: ProviderCacheRef::from("local-outbox-test"),
         connection: nook_core::StorageConnection::Local,
     });
     let rejected = manager

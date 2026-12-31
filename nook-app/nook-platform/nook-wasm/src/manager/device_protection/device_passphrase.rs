@@ -3,6 +3,7 @@
 //! Explicit opt-in for newly generated local app keys only.
 
 use super::{NookError, NookVaultManager, ProtectedKeyringLookup};
+use crate::manager::local_keyring::LocalKeyringTarget;
 use crate::manager::session::LocalKeyringCreation;
 use crate::storage::keyring::{
     KeyringDbSaveProtectedMember, MemberSigner, NewKeyringScope, ProtectedKeyringTarget,
@@ -105,7 +106,7 @@ impl NookVaultManager {
         let confirmed = setup.generated.confirm(&confirmation)?;
         drop(confirmation);
         let (app_key, record) = confirmed.protect()?;
-        let (label, target) = Self::keyring_target(&setup.target);
+        let LocalKeyringTarget { label, target } = LocalKeyringTarget::from(&setup.target);
         // Recheck an empty installation in the same transaction as publication.
         let scope = match target {
             ProtectedKeyringTarget::Existing => NewKeyringScope::FirstDevice,

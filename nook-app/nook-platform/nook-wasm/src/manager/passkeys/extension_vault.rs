@@ -128,7 +128,7 @@ impl NookVaultManager {
         };
         let secrets_key = identity.decrypt_envelope(&envelopes.secrets_key)?;
         let members_key = identity.decrypt_envelope(&envelopes.members_key)?;
-        let mut vault = VaultSessionState::from_event_graph(&VaultSessionGraphProjection {
+        let mut vault = VaultSessionState::try_from(VaultSessionGraphProjection {
             graph,
             members_key: &members_key,
             store_id: &request.store_id,
@@ -325,14 +325,6 @@ mod tests {
             manager
         }
 
-        fn request(&self) -> ExtensionVaultProjectionRequest<'_> {
-            ExtensionVaultProjectionRequest {
-                grant: &self.grant,
-                identity: &self.identity,
-                graph: &self.graph,
-            }
-        }
-
         #[must_use = "retain the revoked durable graph fixture"]
         fn revoke(mut self) -> anyhow::Result<Self> {
             let trigger = self.event(ProjectionEventFixture {
@@ -364,6 +356,16 @@ mod tests {
                     .graph;
             }
             Ok(self)
+        }
+    }
+
+    impl<'a> From<&'a ExtensionProjectionFixture> for ExtensionVaultProjectionRequest<'a> {
+        fn from(fixture: &'a ExtensionProjectionFixture) -> Self {
+            Self {
+                grant: &fixture.grant,
+                identity: &fixture.identity,
+                graph: &fixture.graph,
+            }
         }
     }
 
@@ -404,18 +406,18 @@ mod tests {
     fn repeated_1300_item_projection_retains_warm_catalog_and_ciphertexts() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         manager.vault.search_catalog = SearchCatalogState::Ready(SecretSearchCatalog::default());
         manager.vault.search_catalog_dirty = false;
         for _ in 0..20 {
-            manager.hydrate_extension_vault_projection(fixture.request())?;
+            manager.hydrate_extension_vault_projection((&fixture).into())?;
             assert!(manager.vault.search_catalog.is_ready());
             assert!(!manager.vault.search_catalog_dirty);
             assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         }
         manager.vault.crypto = VaultCryptoState::Locked;
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert!(matches!(
             manager.vault.crypto,
             VaultCryptoState::Unlocked(_)
@@ -430,7 +432,7 @@ mod tests {
     fn a_failed_projection_refresh_leaves_the_loaded_session_intact() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.vault.search_catalog_dirty = false;
 
         // A replacement graph would clear the encrypted rows. Missing member
@@ -462,7 +464,7 @@ mod tests {
         ));
 
         // Reopening the original graph must hydrate it again.
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         Ok(())
     }
@@ -472,11 +474,11 @@ mod tests {
     fn fresh_revocation_blocks_an_already_hydrated_projection() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         let fixture = fixture.revoke()?;
         assert!(
             manager
-                .hydrate_extension_vault_projection(fixture.request())
+                .hydrate_extension_vault_projection((&fixture).into())
                 .is_err()
         );
         Ok(())
@@ -487,19 +489,19 @@ mod tests {
     fn clear_keys_reset_and_identity_lock_end_projection_reuse() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.clear_vault_keys();
         assert!(matches!(
             manager.vault.projection,
             VaultSessionProjection::Unhydrated
         ));
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.reset_vault_session();
         assert!(matches!(
             manager.vault.projection,
             VaultSessionProjection::Unhydrated
         ));
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.lock_device_identity();
         assert!(matches!(
             manager.vault.projection,
@@ -507,7 +509,7 @@ mod tests {
         ));
         assert!(
             manager
-                .hydrate_extension_vault_projection(fixture.request())
+                .hydrate_extension_vault_projection((&fixture).into())
                 .is_err()
         );
         Ok(())
@@ -521,7 +523,7 @@ mod tests {
         manager.vault.store_id = "prior vault".to_owned();
         manager.vault.search_catalog_dirty = false;
         assert!(matches!(
-            manager.hydrate_extension_vault_projection(fixture.request()),
+            manager.hydrate_extension_vault_projection((&fixture).into()),
             Err(NookError::MultiDevice(_))
         ));
         assert_eq!(manager.vault.store_id, "prior vault");

@@ -3,7 +3,7 @@
 mod restore;
 use super::S3Pull;
 use super::checkpoint::CheckpointAction;
-use super::cloud::{NativeInventories, NativeScope};
+use super::cloud::{NativeInventories, NativeScope, ProviderFloorRef};
 use super::{PreparedGoogleDrive, PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
@@ -129,7 +129,7 @@ impl PreparedRemote {
                 .inventories
                 .logs
                 .get(request.placed.location())
-                .and_then(|log| log.github.get(&self.cache_ref()))
+                .and_then(|log| log.github.get(&ProviderCacheRef::from(self)))
                 .filter(|entry| entry.generation == generation)
                 .ok_or(NookError::CloudInventoryConflict)?;
             return cursor.inventory.read(pinned, request.id).await;
@@ -156,7 +156,7 @@ impl PreparedRemote {
         self.begin_discovery(&mut request).await?;
         let location = request.location;
         let inventories = request.inventories;
-        let provider = self.cache_ref();
+        let provider = ProviderCacheRef::from(self);
         let log = inventories.logs.entry(location.clone()).or_default();
         self.forget_placement(location);
         let (placement, ids) = match &self.provider {
@@ -168,7 +168,7 @@ impl PreparedRemote {
                 }
                 .scoped();
                 let listing: GitHubListing =
-                    GitHubRepository::prepared(&github.token, github.repository.as_str())
+                    GitHubRepository::prepared(&github.token, (&github.repository).into())
                         .discover(GitHubDiscoveryRequest {
                             location,
                             discovery,
@@ -218,7 +218,7 @@ impl PreparedRemote {
                     .await;
             }
         };
-        let target = self.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(self)?;
         let state = inventories.native.log(&target, location);
         match placement {
             VaultPlacement::Filed(placed) => {
@@ -247,7 +247,7 @@ impl PreparedRemote {
     ) -> Result<BTreeSet<EventId>, NookError> {
         let location = request.location;
         let inventories = request.inventories;
-        let provider = self.cache_ref();
+        let provider = ProviderCacheRef::from(self);
         let inventory = inventories.s3.inventory(provider.clone(), location);
         let storage = S3Storage { connection };
         // The authenticated claim may be consumed once by this operation's
@@ -296,7 +296,7 @@ impl ProviderInventories {
             placed,
             ids,
         } = request;
-        let target = remote.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
         let action = match &device {
             ResumeEvidence::Cold => CheckpointAction::FloorOnly,
             ResumeEvidence::Available(device) => {
@@ -339,7 +339,7 @@ impl ProviderInventories {
             approved,
             events,
         } = request;
-        let target = remote.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
         let slot = self.native.log(&target, placed.location());
         let batch = events
             .iter()
@@ -359,7 +359,7 @@ impl ProviderInventories {
             .logs
             .get_mut(placed.location())
             .ok_or(NookError::CloudInventoryConflict)?;
-        let provider = remote.cache_ref();
+        let provider = ProviderCacheRef::from(remote);
         match (&remote.provider, remote.event_store(placed).await?) {
             (RemoteProvider::Github(github), RemoteEventStore::Github(store)) => {
                 let discovery = InventoryRequest {
@@ -442,8 +442,8 @@ mod tests {
         let mut inventories = BTreeMap::new();
         let token = ProviderSecretText::try_from("first-token".to_owned())?;
         let replacement = ProviderSecretText::try_from("second-token".to_owned())?;
-        let first = ProviderCacheRef::fixture("first");
-        let second = ProviderCacheRef::fixture("second");
+        let first = ProviderCacheRef::from("first");
+        let second = ProviderCacheRef::from("second");
         let state: &mut BTreeSet<ProviderCacheRef> = InventoryRequest {
             inventories: &mut inventories,
             provider: first.clone(),

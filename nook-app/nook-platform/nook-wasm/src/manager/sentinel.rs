@@ -461,7 +461,9 @@ impl NookVaultManager {
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         let mut architecture = metadata.architecture;
-        if let SentinelConfiguration::Enabled(policy) = Self::sentinel_policy_from_shares(&meta)? {
+        if let SentinelConfiguration::Enabled(policy) =
+            nook_core::SentinelPolicy::from_share_records(&meta)?
+        {
             architecture.vault_type = VaultType::Sentinel;
             architecture.sentinel = SentinelConfiguration::Enabled(policy);
         }

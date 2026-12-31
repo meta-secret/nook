@@ -549,10 +549,7 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     Ok(ImportFixture {
         records,
@@ -595,7 +592,7 @@ async fn replacement_manager(
         nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
     replacement.event_log.key_epoch = "previous-key-epoch".to_owned();
     replacement.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-        provider: ProviderCacheRef::fixture("previous-provider"),
+        provider: ProviderCacheRef::from("previous-provider"),
         connection: WasmFixture::github_connection("previous-access-token", "previous/repository")?,
     });
     Ok((replacement, previous_store_id))
@@ -616,7 +613,7 @@ async fn assert_rollback(
     let SyncOutbox::Bound(target) = &manager.sync_outbox else {
         anyhow::bail!("the rollback keeps the previous outbox");
     };
-    assert_eq!(target.provider.as_str(), "previous-provider");
+    assert_eq!(<&str>::from(&target.provider), "previous-provider");
     assert_eq!(
         target.connection,
         WasmFixture::github_connection("previous-access-token", "previous/repository")?
@@ -832,10 +829,7 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect::<Vec<_>>();
 
     let previous_store_id = nook_core::StoreId::generate()?.to_string();

@@ -68,7 +68,7 @@ impl NookVaultManager {
             )
             .into());
         }
-        let restore_local = self.storage.mode() == StorageMode::Local;
+        let restore_local = StorageMode::from(&self.storage) == StorageMode::Local;
         let result = async {
             self.prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
