@@ -55,9 +55,12 @@ impl AuthorizedAccountEmail {
         issued_at.drive_hint(EnrollmentEmail { value: address })
     }
 
-    pub(crate) fn matches_drive_hint(&self, envelope: &crate::EnrollmentCodeEnvelope) -> bool {
+    pub(crate) fn check_drive_hint(
+        &self,
+        envelope: &crate::EnrollmentCodeEnvelope,
+    ) -> nook_auth2::EnrollmentResult<()> {
         let Self(address) = self;
-        envelope.has_drive_hint(EnrollmentEmail { value: address })
+        envelope.check_drive_hint(EnrollmentEmail { value: address })
     }
 
     pub(crate) fn same_account(&self, other: &Self) -> bool {
@@ -153,17 +156,22 @@ impl AuthorizedAccountRemoval {
 
     /// The handle is an opaque path segment of the observed folder.
     pub fn permission_url(&self) -> Result<Url, ProtocolViolation> {
+        self.permission.url_in(&self.folder)
+    }
+}
+
+impl DrivePermissionId {
+    fn url_in(&self, folder: &GoogleDriveFolderId) -> Result<Url, ProtocolViolation> {
         const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
             .remove(b'-')
             .remove(b'.')
             .remove(b'_')
             .remove(b'~');
-        let DrivePermissionId(id) = &self.permission;
-        let id = match id.trim() {
+        let id = match self.0.trim() {
             "" | "." | ".." => return Err(ProtocolViolation::InvalidPermission),
             id => utf8_percent_encode(id, ESCAPE),
         };
-        let folder = self.folder.permissions_url()?;
+        let folder = folder.permissions_url()?;
         Url::parse(&format!("{folder}/{id}")).map_err(|_| ProtocolViolation::InvalidPermission)
     }
 }
@@ -700,7 +708,8 @@ mod tests {
         let list = || {
             folder.clone().permissions(&[
                 drive("o", User, Owner, "owner@example.com"),
-                drive("w", User, Writer, "member@example.com"),
+                drive("w+/?", User, Writer, "member@example.com"),
+                drive("..", User, Reader, "parent@example.com"),
             ])
         };
         let addition = list().addition(" new@example.com ")?;
@@ -726,8 +735,12 @@ mod tests {
         assert_eq!(
             removal.permission_url(),
             Ok(Url::parse(
-                "https://www.googleapis.com/drive/v3/files/folder-1/permissions/w"
+                "https://www.googleapis.com/drive/v3/files/folder-1/permissions/w%2B%2F%3F"
             )?)
+        );
+        assert_eq!(
+            list().removal("parent@example.com")?.permission_url(),
+            Err(ProtocolViolation::InvalidPermission)
         );
         assert_eq!(
             list().removal("owner@example.com"),

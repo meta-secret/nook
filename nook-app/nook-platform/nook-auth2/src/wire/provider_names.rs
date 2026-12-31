@@ -7,7 +7,6 @@
 
 use super::{AgeArmoredCiphertext, DecryptedPlaintext, OpaqueCiphertext, ProviderDisplayName};
 use crate::{AppId, AppKey, MultiDeviceResult, VaultCrypto, VaultCryptoError, VaultCryptoResult};
-use age::armor::ArmoredReader;
 use serde::{Deserialize, Serialize};
 
 /// The keyring's name sealed to one member's encryption public key, so a
@@ -38,8 +37,17 @@ impl AppKey {
         let Some(name) = names.iter().find(|name| &name.app_id == self.app_id()) else {
             return Ok(ProviderDisplayName::default());
         };
-        let DecryptedPlaintext(label) = &self.open_utf8(&name.name_ciphertext)?;
-        Ok(ProviderDisplayName::from(label.as_str()))
+        Ok(self.open_utf8(&name.name_ciphertext)?.publish_name())
+    }
+}
+
+impl DecryptedPlaintext {
+    /// Private to authenticated name reads. Wipe the source before publishing
+    /// its visible label, including any discarded surrounding whitespace.
+    fn publish_name(mut self) -> ProviderDisplayName {
+        let display = ProviderDisplayName::from(self.0.trim());
+        self.zeroize_plaintext();
+        display
     }
 }
 
@@ -48,12 +56,9 @@ impl ProjectedVaultName {
         let Self::Named(encrypted) = self else {
             return Ok(ProviderDisplayName::default());
         };
-        // Preserve age's header check and error before authenticated decryption.
-        let OpaqueCiphertext(armor) = encrypted;
-        age::Decryptor::new_buffered(ArmoredReader::new(armor.as_bytes()))
+        let armored = AgeArmoredCiphertext::try_from(encrypted)
             .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
-        let armored = AgeArmoredCiphertext(armor.clone());
-        let DecryptedPlaintext(label) = &crypto.decrypt_value(&armored)?;
-        Ok(ProviderDisplayName::from(label.as_str()))
+        // The decryptor checks the age header and authenticates the payload.
+        Ok(crypto.decrypt_value(&armored)?.publish_name())
     }
 }

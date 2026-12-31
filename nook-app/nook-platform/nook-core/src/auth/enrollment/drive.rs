@@ -171,12 +171,10 @@ impl DriveInvite {
         let checked = CheckedEnrollmentEnvelope::parse_current(file)?;
         let envelope = checked.envelope();
         let age = Self::instant(now.as_str())? - Self::instant(&envelope.issued_at)?;
-        if age.is_negative()
-            || envelope.entry_label != EnrollmentEntryLabel::Unlabeled
-            || !account.matches_drive_hint(envelope)
-        {
+        if age.is_negative() || envelope.entry_label != EnrollmentEntryLabel::Unlabeled {
             return Err(EnrollmentError::InvalidCode);
         }
+        account.check_drive_hint(envelope)?;
         Ok((age < Duration::hours(24)).then(|| file.trim().to_owned()))
     }
 
