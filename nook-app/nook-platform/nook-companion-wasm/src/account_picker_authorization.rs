@@ -27,7 +27,7 @@ impl AccountPickerAuthorizationTransition {
     #[must_use]
     pub fn into_lifecycle(self) -> AccountPickerAuthorizationLifecycle {
         AccountPickerAuthorizationLifecycle {
-            inner: self.inner.into_lifecycle(),
+            inner: self.inner.into(),
         }
     }
 }

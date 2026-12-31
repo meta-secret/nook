@@ -6,7 +6,7 @@ use tsify::Tsify;
 
 use super::{
     EXTENSION_SETUP_KEY, ExtensionPairingEntry, ExtensionPairingRecord, ExtensionPairingState,
-    ExtensionPairingStateError, ExtensionReadySetup, PairingGrantObservation,
+    ExtensionPairingStateError, ExtensionReadySetup, PairingDirectory, PairingGrantObservation,
 };
 use nook_auth2::StoreId;
 
@@ -18,7 +18,7 @@ pub struct ExtensionDefaultVaultSelectionInput {
     pub vault_store_id: StoreId,
 }
 
-impl ExtensionPairingState {
+impl PairingDirectory<'_> {
     /// Make a paired vault the default one: new logins are saved there and
     /// it leads every list. Returns the setup record to store; the vault's
     /// grant is kept as it is.
@@ -31,7 +31,7 @@ impl ExtensionPairingState {
             PairingGrantObservation::Stored(grant) => Ok(ExtensionPairingState {
                 entries: vec![ExtensionPairingEntry {
                     key: EXTENSION_SETUP_KEY.to_owned(),
-                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(grant)),
+                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(grant)),
                 }],
             }),
         }
@@ -54,9 +54,7 @@ mod tests {
             entries: vec![
                 ExtensionPairingEntry {
                     key: EXTENSION_SETUP_KEY.to_owned(),
-                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(
-                        &selected,
-                    )),
+                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(&selected)),
                 },
                 ExtensionPairingEntry {
                     key: StoredExtensionPairingGrant::storage_key_for(&selected.vault_store_id),
@@ -72,29 +70,23 @@ mod tests {
     }
 
     #[test]
-    fn choosing_a_default_vault_rewrites_only_the_setup() -> anyhow::Result<()> {
+    fn the_chosen_default_vault_leads_the_list_and_is_selected() -> anyhow::Result<()> {
         let (state, other) = two_vault_state()?;
-
-        let written = state.select_default_vault(&Fixture::other_store())?;
-
+        let written =
+            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::other_store())?;
         assert_eq!(
             written.entries,
             vec![ExtensionPairingEntry {
                 key: EXTENSION_SETUP_KEY.to_owned(),
-                record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(&other)),
+                record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(&other)),
             }]
         );
-        Ok(())
-    }
-
-    #[test]
-    fn the_chosen_default_vault_leads_the_list_and_is_selected() -> anyhow::Result<()> {
-        let (state, other) = two_vault_state()?;
-        let written = state.select_default_vault(&Fixture::other_store())?;
-        let mut items = state.to_entries();
-        items.extend(written.to_entries());
-        let updated = ExtensionPairingState::from_entries(items);
-
+        let mut merged = state;
+        merged
+            .entries
+            .retain(|entry| entry.key != EXTENSION_SETUP_KEY);
+        merged.entries.extend(written.entries);
+        let updated = PairingDirectory::try_from(&merged)?;
         assert_eq!(
             updated.selected_grant(),
             SelectedExtensionPairingGrant::Selected {
@@ -117,7 +109,7 @@ mod tests {
         let (state, _) = two_vault_state()?;
 
         assert_eq!(
-            state.select_default_vault(&Fixture::newer_store()),
+            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::newer_store()),
             Err(ExtensionPairingStateError::VaultNotPaired)
         );
         Ok(())

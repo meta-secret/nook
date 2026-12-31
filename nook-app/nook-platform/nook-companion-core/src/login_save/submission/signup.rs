@@ -1,7 +1,7 @@
 //! Select the account identifier and new password from one submitted sign-up scope.
 use super::{
-    LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionEvent, LoginSubmissionField,
-    LoginSubmissionIntent, LoginSubmissionObservation, LoginSubmissionTarget,
+    LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionField, LoginSubmissionIntent,
+    SubmissionTrigger, TrustedSubmission,
 };
 use crate::AutocompleteDetail;
 use crate::credential_fill::field::{
@@ -176,10 +176,11 @@ impl SignupScope<'_> {
     }
 
     fn registration_intent(&self) -> bool {
-        let label = String::from(self.intent.control_label.clone());
+        if self.intent.control_label.mentions(&REGISTRATION_WORDS) {
+            return true;
+        }
         let context = &self.intent.context.ceremony.authentication_context;
         [
-            label.as_str(),
             context.form_identity.as_str(),
             context.destination_identity.as_str(),
         ]
@@ -255,16 +256,16 @@ impl SignupSelection {
     }
 }
 
-impl LoginSubmissionObservation {
+impl TrustedSubmission<'_> {
     /// Capture a sign-up through the same submission intent rules as a login,
     /// with registration wording admitted on the submitting control.
     pub(super) fn classify_signup(
-        &self,
+        self,
         observed: &[Observation],
         selection: SignupSelection,
     ) -> LoginSubmissionDecision {
         let AuthenticationWorkflowMatch::Matched(workflow) =
-            self.intent.classify_signup_workflow(selection)
+            self.intent.details.classify_signup_workflow(selection)
         else {
             return LoginSubmissionDecision::Ignored;
         };
@@ -278,24 +279,10 @@ impl LoginSubmissionObservation {
         else {
             return LoginSubmissionDecision::Ignored;
         };
-        match (self.intent.event, self.intent.target) {
-            (
-                LoginSubmissionEvent::Enter,
-                LoginSubmissionTarget::CredentialField { field_index },
-            ) if selection.includes_target(field_index) => {}
-            (
-                LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
-                LoginSubmissionTarget::CredentialScope,
-            ) => {}
-            (
-                LoginSubmissionEvent::FormSubmit
-                | LoginSubmissionEvent::Click
-                | LoginSubmissionEvent::Enter
-                | LoginSubmissionEvent::Other,
-                LoginSubmissionTarget::CredentialScope
-                | LoginSubmissionTarget::CredentialField { .. }
-                | LoginSubmissionTarget::OutsideCredentialScope,
-            ) => return LoginSubmissionDecision::Ignored,
+        if let SubmissionTrigger::Enter(target) = self.intent.trigger
+            && !selection.includes_target(target)
+        {
+            return LoginSubmissionDecision::Ignored;
         }
         LoginSubmissionDecision::Captured {
             username_field_index: LoginCapturedFieldIndex::from(selection.username),
@@ -325,7 +312,8 @@ mod tests {
     use super::*;
     use crate::{
         AuthenticationAdvanceControlObservation, AuthenticationPageObservationFacts,
-        AuthenticationUsernameEvidence, LoginControlLabel, LoginSubmissionTrust,
+        AuthenticationUsernameEvidence, LoginControlLabel, LoginSubmissionEvent,
+        LoginSubmissionObservation, LoginSubmissionTarget, LoginSubmissionTrust,
         OneTimeCodeEntryEvidence, PageControlActionability, PageControlOwnership,
         PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
         PageInputType,

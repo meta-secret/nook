@@ -20,14 +20,15 @@ use super::vault_event_log::ExportVaultEventLogPayload;
 use crate::ExtensionVaultEventPayload;
 use crate::credential_fill::CredentialKind;
 use nook_auth2::StoreId;
+use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize, Serialize)]
-#[serde(try_from = "u32", into = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize)]
+#[serde(try_from = "u32")]
 #[tsify(type = "0 | 1")]
 pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
 
@@ -57,19 +58,13 @@ impl TryFrom<u32> for PasskeyDeviceModeWire {
     }
 }
 
-impl From<PasskeyDeviceModeWire> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the extension passkey setup mode as 0 or 1"
-        )
-    )]
-    fn from(value: PasskeyDeviceModeWire) -> Self {
-        match value.0 {
+impl Serialize for PasskeyDeviceModeWire {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(mode) = self;
+        serializer.serialize_u32(match mode {
             nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0,
             nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1,
-        }
+        })
     }
 }
 
@@ -91,10 +86,16 @@ impl Debug for SessionSecretText {
 }
 
 impl SessionSecretText {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(super) fn is_empty(&self) -> bool {
         let Self(value) = self;
-        value
+        value.is_empty()
+    }
+
+    /// Transfer the existing allocation to a zeroizing owner without
+    /// duplicating or resizing the credential buffer.
+    pub(crate) fn protect(mut self) -> SecretBox<String> {
+        let Self(value) = &mut self;
+        SecretBox::new(Box::new(std::mem::take(value)))
     }
 }
 
@@ -194,8 +195,9 @@ pub struct DevicePassphraseSetupResponse {
 
 impl DevicePassphraseSetupResponse {
     #[must_use]
-    pub fn into_words(self) -> Option<SessionSecretText> {
-        (self.ok && !self.words.as_str().trim().is_empty()).then_some(self.words)
+    pub fn into_words(self) -> Option<SecretBox<String>> {
+        let SessionSecretText(words) = &self.words;
+        (self.ok && !words.trim().is_empty()).then(|| self.words.protect())
     }
 }
 
@@ -368,21 +370,6 @@ pub struct BackupAttachPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct LoginSaveActionPayload {
-    origin: String,
-    offer_id: String,
-    queue: QueueDisposition,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct RequestPayload {
-    request_id: String,
-    queue: QueueDisposition,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DirectRequestPayload {
@@ -502,13 +489,13 @@ pub enum ExtensionSessionRequest {
 #[serde(transparent)]
 pub struct ExtensionSessionRequestWire(ExtensionSessionRequest);
 
-impl ExtensionSessionRequestWire {
-    #[must_use]
-    pub fn decoded(self) -> ExtensionSessionRequest {
-        self.0
+impl From<ExtensionSessionRequestWire> for ExtensionSessionRequest {
+    fn from(ExtensionSessionRequestWire(request): ExtensionSessionRequestWire) -> Self {
+        request
     }
 }
 
+#[cfg(test)]
 impl ExtensionSessionRequestValidation {
     #[must_use]
     pub fn validate_extension_session_request_json(
@@ -648,7 +635,7 @@ mod tests {
         ] {
             let serialized = serde_json::to_string(&request)?;
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
-            assert_eq!(wire.decoded(), request);
+            assert_eq!(ExtensionSessionRequest::from(wire), request);
             let injected = serialized.replace(r#""queue":"#, r#""pin":"injected","queue":"#);
             assert!(serde_json::from_str::<ExtensionSessionRequestWire>(&injected).is_err());
         }
@@ -659,11 +646,15 @@ mod tests {
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
             assert!(!format!("{wire:?}").contains("one two"));
             let (ExtensionSessionRequest::FinishDevicePassphraseSetup(payload)
-            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) = wire.decoded()
+            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) =
+                ExtensionSessionRequest::from(wire)
             else {
                 anyhow::bail!("unexpected PIN operation");
             };
-            assert_eq!(payload.pin.as_str(), "one two three four five");
+            assert_eq!(
+                payload.pin,
+                serde_json::from_str(r#""one two three four five""#)?
+            );
         }
         let response: DevicePassphraseSetupResponse =
             serde_json::from_str(r#"{"ok":true,"words":"one two three four five"}"#)?;
@@ -692,7 +683,7 @@ mod tests {
         let rendering = format!("{wire:?}");
         assert!(rendering.contains("[REDACTED]"));
         assert!(!rendering.contains("191"));
-        let mut decoded = wire.decoded();
+        let mut decoded = ExtensionSessionRequest::from(wire);
         let ExtensionSessionRequest::UnlockPasskey(payload) = &mut decoded else {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
@@ -986,7 +977,7 @@ mod tests {
     #[test]
     fn direct_session_requests_reject_deadline_queue_semantics() {
         for request in [
-            r#"{"type":"nook:extension-session-dismiss-login-save","payload":{"origin":"https://example.com","offerId":"offer","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
+            r#"{"type":"nook:extension-session-dismiss-login-save","payload":{"origin":"https://example.com","offerId":"offer","sender":{"tab_id":7,"frame_id":0},"queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
             r#"{"type":"nook:extension-session-cancel-passkey","payload":{"requestId":"request","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
         ] {
             assert_eq!(

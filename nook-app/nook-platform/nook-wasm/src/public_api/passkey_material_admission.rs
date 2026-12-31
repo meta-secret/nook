@@ -151,7 +151,7 @@ pub fn decode_device_passphrase_setup_response(
         NookError::invariant("Extension session rejected device passphrase setup.")
     })?;
     Ok(
-        nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?
+        nook_core::GeneratedDevicePassphrase::validate_display(words.expose_secret())?
             .expose_secret()
             .to_owned(),
     )
@@ -187,8 +187,14 @@ mod tests {
         let PasskeySetupAvailability::Available(setup) = setup.0.setup else {
             return Err(anyhow::anyhow!("complete setup response must be admitted"));
         };
-        assert_eq!(setup.user_handle.as_bytes(), &[1]);
-        assert_eq!(setup.prf_input.as_bytes(), &[2]);
+        assert_eq!(
+            setup.user_handle,
+            serde_json::from_str::<PasskeyByteMaterial>("[1]")?
+        );
+        assert_eq!(
+            setup.prf_input,
+            serde_json::from_str::<PasskeyByteMaterial>("[2]")?
+        );
 
         let unlock = serde_json::from_str::<PasskeyUnlockMaterialAdmission>(
             r#"{"material":{"credentialId":[3],"prfInput":[4]}}"#,
@@ -196,8 +202,14 @@ mod tests {
         let PasskeyUnlockAvailability::Available(unlock) = unlock.0.material else {
             return Err(anyhow::anyhow!("complete unlock response must be admitted"));
         };
-        assert_eq!(unlock.credential_id.as_bytes(), &[3]);
-        assert_eq!(unlock.prf_input.as_bytes(), &[4]);
+        assert_eq!(
+            unlock.credential_id,
+            serde_json::from_str::<PasskeyByteMaterial>("[3]")?
+        );
+        assert_eq!(
+            unlock.prf_input,
+            serde_json::from_str::<PasskeyByteMaterial>("[4]")?
+        );
 
         let status = serde_json::from_str::<ExtensionSessionOperationAdmission>(
             r#"{"ok":true,"status":1}"#,

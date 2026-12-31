@@ -18,6 +18,21 @@ use std::fmt;
 pub struct Sha256Hex(String);
 
 impl Sha256Hex {
+    /// Protocols that bind a canonical digest reject alternate hex spellings.
+    pub fn require_lowercase(&self) -> ValidationResult<()> {
+        let Self(text) = self;
+        match text.len() {
+            HEX_32_BYTE_LEN
+                if text
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                Ok(())
+            }
+            _ => Err(ValidationError::Sha256HexInvalid),
+        }
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();
         if hex.len() != HEX_32_BYTE_LEN || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {

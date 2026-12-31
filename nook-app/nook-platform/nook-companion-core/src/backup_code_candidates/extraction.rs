@@ -48,7 +48,7 @@ impl AuthenticationBackupCodeExtractionRequest {
     pub fn extract(self) -> AuthenticationBackupCodeExtraction {
         AuthenticationBackupCodeExtraction {
             codes: BackupCodePageText::new(&self.text.0)
-                .protected_candidates()
+                .extract_backup_code_candidates()
                 .into_iter()
                 .map(AuthenticationExtractedBackupCode)
                 .collect(),

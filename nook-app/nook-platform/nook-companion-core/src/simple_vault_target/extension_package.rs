@@ -38,13 +38,6 @@ pub struct ExtensionIdentitySeedQualifier {
     token: &'static str,
 }
 
-impl ExtensionIdentitySeedQualifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.token
-    }
-}
-
 /// Text that distinguishes the package's display name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
 #[serde(transparent)]
@@ -53,35 +46,39 @@ pub struct ExtensionIdentityDisplayQualifier {
     text: &'static str,
 }
 
-impl ExtensionIdentityDisplayQualifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.text
+/// Deployment metadata is computed from the same scope as the manifest
+/// identity. An arbitrary filename cannot be supplied for an issued scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionMetadataFileName {
+    scope: ExtensionIdentityScope,
+}
+
+impl std::fmt::Display for ExtensionMetadataFileName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "extension{}.json", self.scope.downloads_suffix())
     }
 }
 
-/// Deployment metadata file under a site's `downloads/` path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExtensionMetadataFileName {
-    file_name: String,
-}
-
-impl ExtensionMetadataFileName {
-    fn for_downloads_suffix(suffix: &str) -> Self {
-        Self {
-            file_name: format!("extension{suffix}.json"),
+impl ExtensionIdentityScope {
+    pub(super) const fn downloads_suffix(self) -> &'static str {
+        match self {
+            Self::ChannelIdentity => "",
+            Self::VaultIdentity { .. } => "-meta-secret",
         }
     }
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.file_name
+    pub(super) const fn distribution(self) -> super::ExtensionPackageDistribution {
+        match self {
+            Self::ChannelIdentity => super::ExtensionPackageDistribution::StoreOnProductionChannel,
+            Self::VaultIdentity { .. } => super::ExtensionPackageDistribution::ManualZip,
+        }
     }
-}
 
-impl From<ExtensionMetadataFileName> for String {
-    fn from(file_name: ExtensionMetadataFileName) -> Self {
-        file_name.file_name
+    const fn package_host(self) -> ExtensionPackageHost {
+        match self {
+            Self::ChannelIdentity => ExtensionPackageHost::Site,
+            Self::VaultIdentity { .. } => ExtensionPackageHost::SimpleVault,
+        }
     }
 }
 
@@ -109,18 +106,21 @@ impl SimpleVaultHost {
     /// Metadata file of the extension package this host's vault offers.
     #[must_use]
     pub fn extension_metadata_file_name(self) -> ExtensionMetadataFileName {
-        ExtensionMetadataFileName::for_downloads_suffix(match self {
-            Self::Known(known) => known.downloads_suffix(),
-            Self::Other => "",
-        })
+        ExtensionMetadataFileName {
+            scope: self.extension_identity_scope(),
+        }
     }
 
     /// Where this host's vault offers the extension package from.
     #[must_use]
     pub fn package_host(self) -> ExtensionPackageHost {
+        self.extension_identity_scope().package_host()
+    }
+
+    fn extension_identity_scope(self) -> ExtensionIdentityScope {
         match self {
-            Self::Known(known) => known.package_host(),
-            Self::Other => ExtensionPackageHost::Site,
+            Self::Known(known) => known.extension_identity_scope(),
+            Self::Other => ExtensionIdentityScope::ChannelIdentity,
         }
     }
 }
@@ -150,10 +150,7 @@ impl KnownSimpleVault {
     /// Only a non-default production vault serves its package from its own host.
     #[must_use]
     pub const fn package_host(self) -> ExtensionPackageHost {
-        match self {
-            Self::Nokey | Self::Localhost => ExtensionPackageHost::Site,
-            Self::MetaSecret => ExtensionPackageHost::SimpleVault,
-        }
+        self.extension_identity_scope().package_host()
     }
 }
 
@@ -198,25 +195,27 @@ impl SimpleVaultTarget {
     /// Metadata file this build publishes, the same one its vault host offers.
     #[must_use]
     pub fn extension_metadata_file_name(&self) -> ExtensionMetadataFileName {
-        ExtensionMetadataFileName::for_downloads_suffix(self.downloads_suffix())
+        ExtensionMetadataFileName {
+            scope: self.extension_identity_scope(),
+        }
     }
 
     /// Package download host; an explicit URL keeps the site.
     #[must_use]
     pub fn package_host(&self) -> ExtensionPackageHost {
-        match self {
-            Self::Known(known) => known.package_host(),
-            Self::ExplicitUrl(_) => ExtensionPackageHost::Site,
-        }
+        self.extension_identity_scope().package_host()
     }
+}
 
-    /// Named vault a production-channel build may pair with.
-    pub fn admit_for_production(
-        self,
-    ) -> Result<KnownSimpleVault, ProductionSimpleVaultTargetError> {
-        match self {
-            Self::Known(known) => Ok(known),
-            Self::ExplicitUrl(base_url) => Err(ProductionSimpleVaultTargetError { base_url }),
+impl TryFrom<SimpleVaultTarget> for KnownSimpleVault {
+    type Error = ProductionSimpleVaultTargetError;
+
+    fn try_from(target: SimpleVaultTarget) -> Result<Self, Self::Error> {
+        match target {
+            SimpleVaultTarget::Known(known) => Ok(known),
+            SimpleVaultTarget::ExplicitUrl(base_url) => {
+                Err(ProductionSimpleVaultTargetError { base_url })
+            }
         }
     }
 }
@@ -266,8 +265,18 @@ mod tests {
             else {
                 anyhow::bail!("{input} must have its own extension identity");
             };
-            assert_eq!(seed_qualifier.as_str(), "meta-secret");
-            assert_eq!(display_qualifier.as_str(), "meta-secret.io");
+            assert_eq!(
+                seed_qualifier,
+                ExtensionIdentitySeedQualifier {
+                    token: "meta-secret"
+                }
+            );
+            assert_eq!(
+                display_qualifier,
+                ExtensionIdentityDisplayQualifier {
+                    text: "meta-secret.io"
+                }
+            );
         }
         Ok(())
     }
@@ -337,7 +346,7 @@ mod tests {
             assert_eq!(
                 SimpleVaultHost::for_hostname(case.hostname)
                     .extension_metadata_file_name()
-                    .as_str(),
+                    .to_string(),
                 case.metadata,
                 "{}",
                 case.hostname
@@ -362,7 +371,7 @@ mod tests {
             "https://pr-12.nokey-simple.pages.dev/"
                 .parse::<SimpleVaultTarget>()?
                 .extension_metadata_file_name()
-                .as_str(),
+                .to_string(),
             "extension.json"
         );
         Ok(())
@@ -436,7 +445,7 @@ mod tests {
         for known in KnownSimpleVault::ALL {
             for input in [known.name(), known.base_url()] {
                 assert_eq!(
-                    input.parse::<SimpleVaultTarget>()?.admit_for_production(),
+                    KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?),
                     Ok(known),
                     "{input}"
                 );
@@ -448,7 +457,7 @@ mod tests {
             "https://simple.dev.nokey.sh/",
             "https://attacker.example/",
         ] {
-            let admission = input.parse::<SimpleVaultTarget>()?.admit_for_production();
+            let admission = KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?);
             assert_eq!(
                 admission,
                 Err(ProductionSimpleVaultTargetError {
@@ -458,9 +467,7 @@ mod tests {
             );
         }
         assert_eq!(
-            "https://attacker.example"
-                .parse::<SimpleVaultTarget>()?
-                .admit_for_production()
+            KnownSimpleVault::try_from("https://attacker.example".parse::<SimpleVaultTarget>()?)
                 .map_err(|error| error.to_string()),
             Err("A production extension build must target a named Simple vault (nokey, meta-secret, localhost), not \"https://attacker.example/\".".to_owned())
         );

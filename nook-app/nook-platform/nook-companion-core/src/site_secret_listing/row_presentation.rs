@@ -7,22 +7,6 @@ use super::{
 };
 use nook_i18n::keys;
 
-/// Whether a saved name is empty prose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SiteSecretNaming {
-    Named,
-    Unnamed,
-}
-
-impl SiteSecretNaming {
-    fn of(text: &str) -> Self {
-        match text.trim() {
-            "" => Self::Unnamed,
-            _ => Self::Named,
-        }
-    }
-}
-
 impl SiteSecretKind {
     pub(super) fn type_label_key(self) -> SiteSecretMessageKey {
         SiteSecretMessageKey::catalog(match self {
@@ -55,11 +39,11 @@ impl SiteSecretKind {
 impl From<SiteSecretVaultName> for SiteSecretVaultLabel {
     fn from(name: SiteSecretVaultName) -> Self {
         let SiteSecretVaultName(text) = &name;
-        match SiteSecretNaming::of(text) {
-            SiteSecretNaming::Named => Self::Named { name },
-            SiteSecretNaming::Unnamed => Self::Unnamed {
+        match text.trim() {
+            "" => Self::Unnamed {
                 message_key: SiteSecretMessageKey::catalog(keys::LoginKey::VaultPickerUnnamed),
             },
+            _ => Self::Named { name },
         }
     }
 }

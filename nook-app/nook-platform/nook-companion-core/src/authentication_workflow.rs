@@ -255,7 +255,7 @@ impl AuthenticationWorkflowSnapshot {
         } else {
             observation.passkey_control_present
         };
-        let action = match WebsitePasskeyProposal::propose_website_passkey(WebsitePasskeyEvidence {
+        let action = match WebsitePasskeyProposal::from(WebsitePasskeyEvidence {
             workflow_kind: self.kind,
             manual_checkpoint_present: observation.manual_checkpoint_present,
             passkey_control_present,

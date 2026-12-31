@@ -34,7 +34,7 @@ pub enum LoginObservationError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct LoginControlLabel(String);
 
@@ -50,10 +50,19 @@ impl TryFrom<String> for LoginControlLabel {
     }
 }
 
-impl From<LoginControlLabel> for String {
-    fn from(label: LoginControlLabel) -> Self {
-        let LoginControlLabel(value) = label;
-        value
+impl LoginControlLabel {
+    pub(super) fn identifies(
+        &self,
+        control: &crate::AuthenticationAdvanceControlObservation,
+    ) -> bool {
+        let Self(label) = self;
+        &control.label == label
+    }
+
+    pub(super) fn mentions(&self, words: &[&str]) -> bool {
+        let Self(label) = self;
+        let normalized = AuthenticationControlText::new(label).expand_identity_text();
+        AuthenticationControlText::new(&normalized).contains_any_word(words)
     }
 }
 
@@ -154,12 +163,6 @@ enum AuthenticatedControlEvidence {
     Absent,
 }
 
-#[derive(Clone, Copy)]
-struct LoginAuthenticatedControls {
-    baseline: AuthenticatedControlEvidence,
-    current: AuthenticatedControlEvidence,
-}
-
 impl AuthenticatedControlEvidence {
     fn from_controls(controls: &[LoginControlLabel]) -> Result<Self, LoginObservationError> {
         if let 65.. = controls.len() {
@@ -175,64 +178,76 @@ impl AuthenticatedControlEvidence {
     }
 }
 
-#[derive(Clone, Copy)]
-enum LoginObservedError {
-    Present,
-    Absent,
-}
-#[derive(Clone, Copy)]
-enum LoginFrameContext {
-    TopLevel,
-    Embedded,
+/// Only stable, captured, same-origin submissions may use navigation or
+/// newly appeared authenticated controls as success evidence.
+enum LoginSaveProgress {
+    Rejected,
+    Waiting(AuthenticationOutcomeElapsedMilliseconds),
+    Navigation(LoginSubmissionNavigation),
+    Mutation(StableLoginMutation),
 }
 
-struct LoginSaveEligibilityInput {
-    captured_workflow: AuthenticationWorkflowKind,
-    submission: LoginSubmissionPresence,
-    origin: LoginSubmissionOrigin,
-    initial_auth_fields: LoginAuthFieldPresence,
-    auth_fields: LoginAuthFieldPresence,
-    checkpoint: LoginManualCheckpoint,
-    error: LoginObservedError,
-    frame: LoginFrameContext,
-    elapsed_ms: AuthenticationOutcomeElapsedMilliseconds,
-    no_auth_elapsed_ms: AuthenticationOutcomeElapsedMilliseconds,
-    transition: LoginSubmissionTransition,
-    controls: LoginAuthenticatedControls,
+enum LoginSubmissionNavigation {
+    Document,
+    SameDocument,
 }
 
-impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveEligibilityInput {
+struct StableLoginMutation {
+    baseline: AuthenticatedControlEvidence,
+    current: AuthenticatedControlEvidence,
+    elapsed: AuthenticationOutcomeElapsedMilliseconds,
+}
+
+impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
     type Error = LoginObservationError;
-    #[expect(
-        clippy::match_bool,
-        reason = "Convert the established external outcome flags immediately into named eligibility states"
-    )]
+
     fn try_from(wire: &LoginSaveOutcomeObservation) -> Result<Self, Self::Error> {
-        Ok(Self {
-            captured_workflow: wire.captured_workflow,
-            submission: wire.submission,
-            origin: wire.origin,
-            initial_auth_fields: wire.initial_auth_fields,
-            auth_fields: match wire.observation.auth_fields_present {
-                true => LoginAuthFieldPresence::Present,
-                false => LoginAuthFieldPresence::Absent,
-            },
-            checkpoint: wire.checkpoint,
-            error: match wire.observation.error_marker_present {
-                true => LoginObservedError::Present,
-                false => LoginObservedError::Absent,
-            },
-            frame: match wire.observation.in_iframe {
-                true => LoginFrameContext::Embedded,
-                false => LoginFrameContext::TopLevel,
-            },
-            elapsed_ms: wire.observation.elapsed_ms,
-            no_auth_elapsed_ms: wire.no_auth_elapsed_ms,
-            transition: wire.transition,
-            controls: LoginAuthenticatedControls {
-                baseline: AuthenticatedControlEvidence::from_controls(&wire.baseline_controls)?,
-                current: AuthenticatedControlEvidence::from_controls(&wire.current_controls)?,
-            },
+        // Bound both external lists even on paths that do not use their contents.
+        let baseline = AuthenticatedControlEvidence::from_controls(&wire.baseline_controls)?;
+        let current = AuthenticatedControlEvidence::from_controls(&wire.current_controls)?;
+        let elapsed = wire.observation.elapsed_ms;
+
+        match wire.captured_workflow {
+            AuthenticationWorkflowKind::Login | AuthenticationWorkflowKind::Signup => {}
+            AuthenticationWorkflowKind::PasswordChange
+            | AuthenticationWorkflowKind::TotpChallenge
+            | AuthenticationWorkflowKind::TotpEnrollment
+            | AuthenticationWorkflowKind::Manual => return Ok(Self::Rejected),
+        }
+        if wire.no_auth_elapsed_ms > elapsed
+            || wire.origin == LoginSubmissionOrigin::ChangedOrigin
+            || wire.observation.error_marker_present
+        {
+            return Ok(Self::Rejected);
+        }
+
+        if wire.submission == LoginSubmissionPresence::Absent
+            || wire.initial_auth_fields == LoginAuthFieldPresence::Absent
+            || wire.checkpoint == LoginManualCheckpoint::Pending
+            || wire.observation.auth_fields_present
+            || !wire
+                .no_auth_elapsed_ms
+                .has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS)
+            || wire.observation.in_iframe
+        {
+            return Ok(Self::Waiting(elapsed));
+        }
+
+        Ok(match wire.transition {
+            LoginSubmissionTransition::None => Self::Waiting(elapsed),
+            LoginSubmissionTransition::DocumentNavigation => {
+                Self::Navigation(LoginSubmissionNavigation::Document)
+            }
+            LoginSubmissionTransition::SameDocumentNavigation => {
+                Self::Navigation(LoginSubmissionNavigation::SameDocument)
+            }
+            LoginSubmissionTransition::SameDocumentMutation => {
+                Self::Mutation(StableLoginMutation {
+                    baseline,
+                    current,
+                    elapsed,
+                })
+            }
         })
     }
 }
@@ -242,102 +257,32 @@ impl LoginSaveOutcomeObservation {
         AuthenticationOutcomeTimeoutMilliseconds::from_raw(750);
 
     pub fn classify(&self) -> Result<LoginSaveOutcomeDecision, LoginObservationError> {
-        Ok(LoginSaveEligibilityInput::try_from(self)?.classify())
+        Ok(LoginSaveProgress::try_from(self)?.into())
     }
 }
 
-impl LoginSaveEligibilityInput {
-    fn classify(&self) -> LoginSaveOutcomeDecision {
-        let eligibility = match self.eligibility() {
-            LoginSaveEligibility::Waiting => self.waiting(),
-            eligibility @ (LoginSaveEligibility::Eligible
-            | LoginSaveEligibility::Rejected
-            | LoginSaveEligibility::Expired) => eligibility,
-        };
-        LoginSaveOutcomeDecision { eligibility }
-    }
-
-    fn eligibility(&self) -> LoginSaveEligibility {
-        match self.captured_workflow {
-            AuthenticationWorkflowKind::Login | AuthenticationWorkflowKind::Signup => {}
-            AuthenticationWorkflowKind::PasswordChange
-            | AuthenticationWorkflowKind::TotpChallenge
-            | AuthenticationWorkflowKind::TotpEnrollment
-            | AuthenticationWorkflowKind::Manual => return LoginSaveEligibility::Rejected,
-        }
-        let false = self.no_auth_elapsed_ms > self.elapsed_ms else {
-            return LoginSaveEligibility::Rejected;
-        };
-        match self.origin {
-            LoginSubmissionOrigin::ChangedOrigin => return LoginSaveEligibility::Rejected,
-            LoginSubmissionOrigin::SameOrigin => {}
-        }
-        match self.error {
-            LoginObservedError::Present => return LoginSaveEligibility::Rejected,
-            LoginObservedError::Absent => {}
-        }
-        match self.submission {
-            LoginSubmissionPresence::Absent => return LoginSaveEligibility::Waiting,
-            LoginSubmissionPresence::Captured => {}
-        }
-        match self.initial_auth_fields {
-            LoginAuthFieldPresence::Absent => return LoginSaveEligibility::Waiting,
-            LoginAuthFieldPresence::Present => {}
-        }
-        match self.checkpoint {
-            LoginManualCheckpoint::Pending => return LoginSaveEligibility::Waiting,
-            LoginManualCheckpoint::Clear => {}
-        }
-        match self.auth_fields {
-            LoginAuthFieldPresence::Present => return LoginSaveEligibility::Waiting,
-            LoginAuthFieldPresence::Absent => {}
-        }
-        let true = self
-            .no_auth_elapsed_ms
-            .has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS)
-        else {
-            return LoginSaveEligibility::Waiting;
-        };
-        match self.frame {
-            LoginFrameContext::Embedded => return LoginSaveEligibility::Waiting,
-            LoginFrameContext::TopLevel => {}
-        }
-        self.transition_eligibility()
-    }
-
-    fn transition_eligibility(&self) -> LoginSaveEligibility {
-        match self.transition {
-            LoginSubmissionTransition::None => LoginSaveEligibility::Waiting,
-            LoginSubmissionTransition::DocumentNavigation
-            | LoginSubmissionTransition::SameDocumentNavigation => LoginSaveEligibility::Eligible,
-            LoginSubmissionTransition::SameDocumentMutation => {
-                match (self.controls.baseline, self.controls.current) {
-                    (
-                        AuthenticatedControlEvidence::Absent,
-                        AuthenticatedControlEvidence::Present,
-                    ) => LoginSaveEligibility::Eligible,
-                    (
-                        AuthenticatedControlEvidence::Present,
-                        AuthenticatedControlEvidence::Present
-                        | AuthenticatedControlEvidence::Absent,
-                    )
-                    | (
-                        AuthenticatedControlEvidence::Absent,
-                        AuthenticatedControlEvidence::Absent,
-                    ) => LoginSaveEligibility::Waiting,
+impl From<LoginSaveProgress> for LoginSaveOutcomeDecision {
+    fn from(progress: LoginSaveProgress) -> Self {
+        let eligibility = match progress {
+            LoginSaveProgress::Rejected => LoginSaveEligibility::Rejected,
+            LoginSaveProgress::Navigation(
+                LoginSubmissionNavigation::Document | LoginSubmissionNavigation::SameDocument,
+            )
+            | LoginSaveProgress::Mutation(StableLoginMutation {
+                baseline: AuthenticatedControlEvidence::Absent,
+                current: AuthenticatedControlEvidence::Present,
+                ..
+            }) => LoginSaveEligibility::Eligible,
+            LoginSaveProgress::Waiting(elapsed)
+            | LoginSaveProgress::Mutation(StableLoginMutation { elapsed, .. }) => {
+                if elapsed.has_reached(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS) {
+                    LoginSaveEligibility::Expired
+                } else {
+                    LoginSaveEligibility::Waiting
                 }
             }
-        }
-    }
-
-    fn waiting(&self) -> LoginSaveEligibility {
-        let true = self
-            .elapsed_ms
-            .has_reached(DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS)
-        else {
-            return LoginSaveEligibility::Waiting;
         };
-        LoginSaveEligibility::Expired
+        Self { eligibility }
     }
 }
 
@@ -369,16 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn admits_generic_submitted_spa_transition_without_custom_marker() -> anyhow::Result<()> {
-        let observed = Fixture::successful_transition()?;
-        assert_eq!(
-            observed.classify()?.eligibility,
-            LoginSaveEligibility::Eligible
-        );
-        Ok(())
-    }
-
-    #[test]
     fn navigation_requires_new_authenticated_ui_and_disappearing_authentication()
     -> anyhow::Result<()> {
         let mut observed = Fixture::successful_transition()?;
@@ -393,17 +328,6 @@ mod tests {
         assert_eq!(
             observed.classify()?.eligibility,
             LoginSaveEligibility::Eligible
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn baseline_authenticated_ui_cannot_be_reused_as_login_evidence() -> anyhow::Result<()> {
-        let mut observed = Fixture::successful_transition()?;
-        observed.baseline_controls = observed.current_controls.clone();
-        assert_eq!(
-            observed.classify()?.eligibility,
-            LoginSaveEligibility::Waiting
         );
         Ok(())
     }

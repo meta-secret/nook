@@ -100,6 +100,11 @@ mod tests {
             OAuthOriginUnsupportedReason::CloudflarePrPreview
         );
         assert!(!preview.is_supported());
+        let preview_host = "PR-42.NOKEY-SIMPLE.PAGES.DEV";
+        assert!(is_cloudflare_pr_preview_host(preview_host));
+        assert!(!is_cloudflare_pr_preview_host(&format!(
+            "{preview_host}.evil.test"
+        )));
         let unavailable = resolve_oauth_origin_support(BrowserOAuthProvider::GoogleDrive, "", "");
         assert!(unavailable.is_supported());
         assert!(!unavailable.is_unsupported());

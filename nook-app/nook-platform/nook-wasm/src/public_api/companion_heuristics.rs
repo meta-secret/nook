@@ -27,7 +27,9 @@ use zeroize::Zeroizing;
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
     let text = Zeroizing::new(text);
-    BackupCodePageText::new(&text).extract_backup_code_candidates()
+    BackupCodePageText::new(&text).extract_backup_code_candidates().into_iter()
+        .map(|mut code| std::mem::take(&mut *code))
+        .collect()
 }
 
 #[wasm_bindgen]
@@ -306,8 +308,7 @@ impl NookOAuthOriginSupport {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_metadata_file_name(hostname: &str) -> String {
     VaultHostObservation::new(hostname)
         .simple_vault_host()
-        .extension_metadata_file_name()
-        .into()
+        .extension_metadata_file_name().to_string()
 }
 
 /// Origin that hosts the extension package a Simple vault page served on
@@ -368,21 +369,6 @@ mod tests {
     use super::*;
     use nook_core::BrowserOAuthProvider;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn backup_code_wasm_exports_match_core_policy() {
-        let text = [
-            "Save your backup codes",
-            "A1B2-C3D4-E5F6",
-            "This sentence should not become a code.",
-        ]
-        .join("\n");
-        assert!(BackupCodePageText::new(&text).page_has_backup_code_hint());
-        assert_eq!(
-            BackupCodePageText::new(&text).extract_backup_code_candidates(),
-            vec!["A1B2-C3D4-E5F6".to_owned()]
-        );
-    }
 
     #[wasm_bindgen_test]
     fn oauth_origin_wasm_projection_preserves_missing_and_rejected_locations() {

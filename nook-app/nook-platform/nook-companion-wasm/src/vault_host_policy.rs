@@ -112,7 +112,10 @@ pub fn default_simple_vault_target_name() -> String {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn resolve_simple_vault_target(input: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(input.parse::<SimpleVaultTarget>()?.base_url().into())
+    Ok(
+        nook_companion_core::SimpleVaultBaseUrl::try_from(input.parse::<SimpleVaultTarget>()?)?
+            .to_string(),
+    )
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -157,7 +160,7 @@ pub fn simple_vault_target_extension_metadata_file_name(
     Ok(input
         .parse::<SimpleVaultTarget>()?
         .extension_metadata_file_name()
-        .into())
+        .to_string())
 }
 
 /// How a build for this vault target distributes its extension package.
@@ -192,7 +195,7 @@ pub fn simple_vault_target_package_host(
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn admit_simple_vault_target_for_production(input: &str) -> Result<(), wasm_bindgen::JsError> {
-    input.parse::<SimpleVaultTarget>()?.admit_for_production()?;
+    KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?)?;
     Ok(())
 }
 

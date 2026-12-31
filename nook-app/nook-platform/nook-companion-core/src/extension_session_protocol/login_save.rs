@@ -82,8 +82,8 @@ impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
         }
         match (
             wire.capture.explicit_candidate,
-            wire.username.as_str().is_empty(),
-            wire.password.as_str().is_empty(),
+            wire.username.is_empty(),
+            wire.password.is_empty(),
         ) {
             (LoginExplicitCandidatePresence::Absent, true, true)
             | (LoginExplicitCandidatePresence::Present, false, false) => {}
@@ -292,7 +292,7 @@ mod tests {
     fn secret_text_debug_never_discloses_credentials() -> anyhow::Result<()> {
         let secret: SessionSecretText = serde_json::from_str("\" password \"")?;
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
-        assert_eq!(secret.as_str(), " password ");
+        assert_eq!(serde_json::to_string(&secret)?, r#"" password ""#);
         Ok(())
     }
 
@@ -305,16 +305,13 @@ mod tests {
             anyhow::bail!("plan fixture");
         };
         assert_eq!(
-            payload
-                .captured_values
-                .get(1)
-                .ok_or_else(|| anyhow::anyhow!("password fixture"))?
-                .as_str(),
-            " password "
+            &payload.captured_values,
+            &serde_json::from_str::<Vec<SessionSecretText>>(r#"["user"," password "]"#)?
         );
+
         assert!(
             matches!(payload.capture.clone().classify(&LoginCapturedValueMatches::from_values(
-                &payload.captured_values.iter().map(SessionSecretText::as_str).collect::<Vec<_>>(),
+                &["user", " password "],
             ))?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
             if username_field_index == LoginCapturedFieldIndex::from(Index::ZERO)
                 && password_field_index == LoginCapturedFieldIndex::from(Index::ONE)

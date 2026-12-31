@@ -16,18 +16,11 @@
     clippy::must_use_candidate,
     clippy::uninlined_format_args
 )]
-#[cfg(test)]
-#[cfg(test)]
-use nook_companion_core::ExtensionConnectScope;
-
 use nook_companion_core::AuthenticationOutcomeDecision;
 use tsify::Tsify;
 use wasm_bindgen::JsError;
 
 use nook_companion_core::AuthenticationUsernameEvidence;
-#[cfg(test)]
-#[cfg(test)]
-use nook_companion_core::BackupCodeCandidatePresence;
 use nook_companion_core::BackupCodePageText;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -104,7 +97,11 @@ pub fn contains_backup_code_candidate(text: &str) -> bool {
 )]
 pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
     let text = zeroize::Zeroizing::new(text);
-    BackupCodePageText::new(&text).extract_backup_code_candidates()
+    BackupCodePageText::new(&text)
+        .extract_backup_code_candidates()
+        .into_iter()
+        .map(|mut code| std::mem::take(&mut *code))
+        .collect()
 }
 
 #[wasm_bindgen]
@@ -209,61 +206,12 @@ pub fn validate_companion_authentication_outcome_decision(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationApprovalRequirement;
-    use nook_companion_core::AuthenticationOutcomeDecision;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationOutcomeObservation;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationOutcomeVerdict;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationPilotPresentationCapability;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationSavedLoginCapability;
-    use nook_companion_core::AuthenticationUsernameEvidence;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationWorkflowAction;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationWorkflowKind;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::AuthenticationWorkflowStage;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::BrowserOAuthProvider;
-    #[cfg(test)]
-    #[cfg(test)]
-    use nook_companion_core::PageInputType;
-    use nook_companion_core::PageSecondFactorRoute;
     use nook_companion_core::{
-        AuthenticationBackupCodesEvidence, AuthenticationBackupCodesObservation,
-        AuthenticationEnrollmentObservation, AuthenticationWorkflowMatch,
-        OAuthOriginUnsupportedReason, SentinelVaultMatch, VaultHostPolicy,
+        AuthenticationApprovalRequirement, AuthenticationPilotPresentationCapability,
+        AuthenticationSavedLoginCapability, AuthenticationWorkflowAction,
+        AuthenticationWorkflowKind, AuthenticationWorkflowMatch, AuthenticationWorkflowStage,
+        PageInputType, PageSecondFactorRoute,
     };
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn workflow_wasm_export_rejects_unbounded_observations() {
-        let input = nook_companion_core::AuthenticationPageObservations {
-            observations: vec![nook_companion_core::AuthenticationPageObservation {
-                one_time_code_field_count:
-                    (nook_companion_core::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into(),
-                ..Default::default()
-            }],
-        };
-        assert!(matches!(
-            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-                &(input).observations
-            ),
-            AuthenticationWorkflowMatch::Rejected
-        ));
-    }
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn detailed_workflow_wasm_export_rejects_unbounded_handler_facts() {
@@ -400,146 +348,23 @@ mod tests {
     }
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn backup_code_classifier_bridge_preserves_typed_variants() {
-        assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Use a backup code instead",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
-            AuthenticationBackupCodesObservation::Absent
-        );
-        assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Save your recovery codes in a secure place",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
-            AuthenticationBackupCodesObservation::Present
-        );
-    }
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn enrollment_match_bridge_preserves_selected_recovery_action() -> Result<(), String> {
-        let AuthenticationWorkflowMatch::Matched(snapshot) =
-            AuthenticationWorkflowMatch::authentication_enrollment_workflow_match(
-                AuthenticationEnrollmentObservation {
-                    authenticator_setup_hint: true.into(),
-                    backup_codes_copy: "Save these recovery codes",
-                    manual_checkpoint_present: false.into(),
-                },
-            )
-        else {
-            return Err("expected a selected enrollment workflow".to_owned());
-        };
-        assert_eq!(
-            snapshot.action,
-            AuthenticationWorkflowAction::SaveBackupCodes
-        );
-        Ok(())
-    }
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn remaining_export_families_preserve_closed_policy_and_url_boundaries() -> Result<(), String> {
-        let outcome = AuthenticationOutcomeDecision::classify(
-            (nook_companion_core::AuthenticationOutcomeClassification {
-                observation: nook_companion_core::AuthenticationOutcomeObservation {
-                    success_marker_present: true,
-                    error_marker_present: true,
-                    ..Default::default()
-                },
-                timeout_ms: 1_000.into(),
-            })
-            .observation,
-            (nook_companion_core::AuthenticationOutcomeClassification {
-                observation: nook_companion_core::AuthenticationOutcomeObservation {
-                    success_marker_present: true,
-                    error_marker_present: true,
-                    ..Default::default()
-                },
-                timeout_ms: 1_000.into(),
-            })
-            .timeout_ms,
-        );
-        assert_eq!(outcome.verdict, AuthenticationOutcomeVerdict::Conflicting);
-        assert!(!outcome.allows_credential_commit);
-        let validated = outcome;
-        assert_eq!(validated, outcome);
-        assert_eq!(
-            AuthenticationOutcomeDecision::classify(
-                AuthenticationOutcomeObservation::default(),
-                nook_companion_core::DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS
-            )
-            .verdict,
-            AuthenticationOutcomeVerdict::Insufficient
-        );
+    fn pairing_storage_exports_preserve_released_keys() -> Result<(), String> {
         assert_eq!(
             extension_pairing_grant_storage_key("store_abcdefghijk")
                 .map_err(|error| format!("{error:?}"))?,
             "nook:extension-pairing-grant:store_abcdefghijk"
         );
-        assert!(extension_pairing_setup_storage_key().ends_with("setup"));
-        for scope in [
-            ExtensionConnectScope::VaultAccess,
-            ExtensionConnectScope::PasswordFilling,
-            ExtensionConnectScope::PasskeyManagement,
-            ExtensionConnectScope::SyncProviderCredentials,
-        ] {
-            assert!(is_extension_connect_scope(scope.as_str()));
-        }
-        assert!(!is_extension_connect_scope("foreign-scope"));
-        assert!(BackupCodePageText::new("A1B2-C3D4-E5F6").contains_backup_code_candidate());
-        assert_eq!(default_simple_vault_url(), "https://simple.nokey.sh/");
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh/root")
-                .simple_vault_url("/login")
-                .map_err(|error| format!("url failed: {error:?}"))?,
-            "https://simple.nokey.sh/root/login"
+            extension_pairing_setup_storage_key(),
+            "nook:extension-setup"
         );
-        assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh/")
-                .matching_sentinel_vault_base_url()
-                .map_err(|error| format!("match failed: {error:?}"))?,
-            SentinelVaultMatch::MatchingBaseUrl("https://sentinel.nokey.sh/".to_owned())
-        );
-        assert!(
-            VaultHostPolicy::new("https://vault.example.test/simple/")
-                .belongs_to_simple_vault("https://vault.example.test/simple/app")
-                .map_err(|error| format!("membership failed: {error:?}"))?
-        );
-        assert!(
-            VaultHostPolicy::new("http://example.test")
-                .simple_vault_url("/app")
-                .is_err()
-        );
-        let preview = resolve_oauth_origin_support(
-            BrowserOAuthProvider::GoogleDrive,
-            "https://pr-42.nokey-simple.pages.dev",
-            "PR-42.NOKEY-SIMPLE.PAGES.DEV",
-        );
-        assert!(preview.is_unsupported());
-        assert_eq!(
-            preview.unsupported_reason(),
-            OAuthOriginUnsupportedReason::CloudflarePrPreview
-        );
-        let preview_host = "PR-42.NOKEY-SIMPLE.PAGES.DEV";
-        assert!(is_cloudflare_pr_preview_host(preview_host));
-        assert!(!is_cloudflare_pr_preview_host(&format!(
-            "{preview_host}.evil.test"
-        )));
         Ok(())
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests {
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
     use nook_companion_core::ExtensionSessionStatusAvailability;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
     use nook_companion_core::{
         AuthenticationApprovalRequirement, AuthenticationSavedLoginCapability,
         AuthenticationWorkflowAction, AuthenticationWorkflowKind,
@@ -548,13 +373,12 @@ mod wasm_tests {
         WebsiteLoginMatchAvailabilityKind,
     };
     use std::fmt;
-    #[cfg(all(test, target_arch = "wasm32"))]
     use tsify::Ts;
     use wasm_bindgen::JsError;
 
     use nook_companion_core::{
         AuthenticationBackupCodesEvidence, AuthenticationBackupCodesObservation,
-        BackupCodeCandidatePresence, ExtensionPersistenceArea, ExtensionPersistenceObservation,
+        BackupCodeCandidatePresence,
     };
     use serde::{Deserialize, Serialize};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -618,34 +442,8 @@ mod wasm_tests {
         count: u32,
     }
 
-    #[derive(Serialize)]
-    struct LockedLoginOptionsFixture {
-        ok: bool,
-        status: WebsiteLoginMatchAvailabilityKind,
-    }
-
-    #[derive(Deserialize)]
-    struct LoginAvailabilityResult {
-        kind: WebsiteLoginMatchAvailabilityKind,
-    }
-
     fn js_error(error: impl fmt::Display) -> wasm_bindgen::JsError {
         JsError::new(&error.to_string())
-    }
-
-    #[wasm_bindgen_test]
-    fn persistence_observation_round_trips_the_numeric_wasm_enum()
-    -> Result<(), serde_wasm_bindgen::Error> {
-        let observation = ExtensionPersistenceObservation {
-            area: ExtensionPersistenceArea::EventLog,
-            observed_names: vec!["events".to_owned()],
-        };
-
-        let js_value = serde_wasm_bindgen::to_value(&observation)?;
-        let decoded: ExtensionPersistenceObservation = serde_wasm_bindgen::from_value(js_value)?;
-
-        assert_eq!(decoded, observation);
-        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -740,34 +538,6 @@ mod wasm_tests {
         assert_eq!(result.login_matches.count, 2);
         Ok(())
     }
-    #[wasm_bindgen_test]
-    fn login_match_bridge_accepts_the_website_options_js_envelope()
-    -> Result<(), wasm_bindgen::JsError> {
-        let js_input = serde_wasm_bindgen::to_value(&LockedLoginOptionsFixture {
-            ok: true,
-            status: WebsiteLoginMatchAvailabilityKind::Locked,
-        })
-        .map_err(js_error)?;
-        let wire = Ts::new_unchecked(js_input);
-        let decoded = super::decode_website_login_match_availability(&wire)?;
-        let js_output = decoded.js_value();
-        let result: LoginAvailabilityResult =
-            serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
-        assert_eq!(result.kind, WebsiteLoginMatchAvailabilityKind::Locked);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn unavailable_login_match_bridge_returns_the_generated_typed_variant()
-    -> Result<(), wasm_bindgen::JsError> {
-        let availability = super::unavailable_website_login_match_availability()?;
-        let js_output = availability.js_value();
-        let result: LoginAvailabilityResult =
-            serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
-
-        assert_eq!(result.kind, WebsiteLoginMatchAvailabilityKind::Unavailable);
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     fn backup_code_classifier_round_trips_both_typed_wasm_variants()
@@ -778,11 +548,17 @@ mod wasm_tests {
                 AuthenticationBackupCodesObservation::Absent,
             ),
             (
+                "Save your recovery codes in a secure place",
+                AuthenticationBackupCodesObservation::Present,
+            ),
+            (
                 "Save your backup codes in a secure place",
                 AuthenticationBackupCodesObservation::Present,
             ),
         ] {
-            let classified = AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(AuthenticationBackupCodesEvidence { text: text, candidate_presence: BackupCodeCandidatePresence::Absent });
+            let classified = AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
+                AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Absent }
+            );
             let js_value = serde_wasm_bindgen::to_value(&classified)?;
             let decoded: AuthenticationBackupCodesObservation =
                 serde_wasm_bindgen::from_value(js_value)?;

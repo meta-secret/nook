@@ -12,7 +12,7 @@ pub use capture::{
 pub use context::{
     LoginSaveCaptureBaseline, LoginSaveCaptureSource, LoginSaveCommitEvidence,
     LoginSaveContextError, LoginSaveFrameId, LoginSaveScopeMatch, LoginSaveSenderContext,
-    LoginSaveTabId, LoginSubmissionPageUrl,
+    LoginSaveTabId, LoginSubmissionPageUrl, SubmittedLoginAdmission,
 };
 pub use outcome::{
     LoginAuthFieldPresence, LoginControlLabel, LoginManualCheckpoint, LoginObservationError,
