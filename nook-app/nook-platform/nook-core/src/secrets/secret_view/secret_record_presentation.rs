@@ -238,24 +238,22 @@ mod tests {
     fn login_record() -> SecretRecord {
         SecretRecord {
             id: SecretId::from_vault_record("secret_test"),
-            secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: "https://www.github.com/login".to_owned(),
                 username: "alice".to_owned(),
-                password: "secret".to_owned(),
+                password: "credential-only-sentinel".to_owned(),
                 notes: String::new(),
             }),
         }
     }
 
     #[test]
-    fn group_key_strips_www_from_login_url() {
-        assert_eq!(login_record().group_key(), "github.com");
-    }
-
-    #[test]
     fn list_item_keeps_login_metadata_and_drops_sensitive_fields() {
-        let item = login_record().list_item();
+        let record = login_record();
+        let item = record.list_item();
+        assert_eq!(record.group_key(), "github.com");
+        assert!(record.matches_search("alice"));
+        assert!(!record.matches_search("credential-only-sentinel"));
         assert_eq!(item.secret_type(), SecretType::Login);
         assert_eq!(item.website_host(), "github.com");
         assert_eq!(item.group_key(), "github.com");
@@ -267,14 +265,13 @@ mod tests {
                 username: "alice".to_owned(),
             }
         );
-        assert!(!format!("{item:?}").contains("correct horse battery staple"));
+        assert!(!format!("{item:?}").contains("credential-only-sentinel"));
     }
 
     #[test]
     fn list_item_exposes_only_derived_seed_word_count() {
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_seed"),
-            secret_type: SecretType::SeedPhrase,
             data: SecretValue::SeedPhrase(crate::SeedPhraseSecret {
                 name: "wallet".to_owned(),
                 seed: "abandon ability able about above absent absorb abstract absurd abuse access accident".to_owned(),
@@ -295,7 +292,6 @@ mod tests {
     fn credit_card_list_item_exposes_last4_without_pan_or_cvv() -> anyhow::Result<()> {
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_card"),
-            secret_type: SecretType::CreditCard,
             data: SecretValue::CreditCard(CreditCardSecret::from_fields(CreditCardFields {
                 title: "Personal Visa",
                 cardholder_name: "Ada Lovelace",
@@ -335,7 +331,6 @@ mod tests {
         let credential_id = URL_SAFE_NO_PAD.encode([8_u8; 32]);
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_passkey"),
-            secret_type: SecretType::Passkey,
             data: SecretValue::Passkey(PasskeySecret {
                 version: PASSKEY_SECRET_VERSION,
                 rp_id: "login.example.com".to_owned(),
@@ -380,7 +375,6 @@ mod tests {
         )?;
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_authenticator"),
-            secret_type: SecretType::Authenticator,
             data: SecretValue::Authenticator(value),
         };
         let item = record.list_item();
@@ -404,21 +398,5 @@ mod tests {
         assert!(!record.matches_search("JBSWY3DPEHPK3PXP"));
         assert!(!record.matches_search("backup-one"));
         Ok(())
-    }
-
-    #[test]
-    fn matches_search_uses_metadata_not_secrets() {
-        let record = SecretRecord {
-            id: SecretId::from_vault_record("secret_test"),
-            secret_type: SecretType::Login,
-            data: SecretValue::Login(LoginSecret {
-                website_url: "https://www.github.com/login".to_owned(),
-                username: "alice".to_owned(),
-                password: "credential-only-sentinel".to_owned(),
-                notes: String::new(),
-            }),
-        };
-        assert!(record.matches_search("alice"));
-        assert!(!record.matches_search("credential-only-sentinel"));
     }
 }

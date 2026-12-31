@@ -45,7 +45,20 @@ pub enum SecretRemoval {
     Removed(SecretRecord),
 }
 
+pub(crate) enum SecretPresence {
+    Present,
+    Missing,
+}
+
 impl Database {
+    /// Check replacement eligibility without copying plaintext records.
+    pub(crate) fn presence(&self, id: &SecretId) -> SecretPresence {
+        match self.records.get(id) {
+            Some(_) => SecretPresence::Present,
+            None => SecretPresence::Missing,
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -83,14 +96,7 @@ impl Database {
     }
 
     pub fn insert(&mut self, id: SecretId, data: SecretValue) {
-        self.records.insert(
-            id.clone(),
-            SecretRecord {
-                id,
-                secret_type: data.secret_type(),
-                data,
-            },
-        );
+        self.records.insert(id.clone(), SecretRecord { id, data });
     }
 
     pub fn remove(&mut self, key: &SecretId) -> SecretRemoval {
@@ -176,7 +182,7 @@ impl Database {
             let yaml = record.data.to_yaml()?;
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
-                secret_type: RecordTypeDeclarationV1::Secret(record.secret_type),
+                secret_type: RecordTypeDeclarationV1::Secret(record.data.secret_type()),
                 value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(&yaml)?),
             });
         }

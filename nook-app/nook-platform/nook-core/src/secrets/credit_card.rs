@@ -100,13 +100,13 @@ impl CreditCardSecret {
     /// Last four digits for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.number).last4()
+        SensitiveNumber::from(self.number.as_str()).last4()
     }
 
     /// Masked PAN for collapsed UI (`•••• 4242`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.number).masked()
+        SensitiveNumber::from(self.number.as_str()).masked()
     }
 
     /// `MM/YYYY` when both expiry parts are present.

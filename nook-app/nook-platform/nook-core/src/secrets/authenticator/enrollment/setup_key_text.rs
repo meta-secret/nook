@@ -11,7 +11,7 @@
 //! 2. **Grammar.** The remainder is one or more groups of Base32 characters
 //!    (`A`–`Z`, `a`–`z`, `2`–`7`) separated by exactly one ASCII space or
 //!    hyphen, optionally followed directly by trailing `=` padding, which
-//!    [`TotpSecret::parse`] also accepts. `0`/`1`/`8`/`9`, punctuation, other
+//!    [`TotpSecret::try_from`] also accepts. `0`/`1`/`8`/`9`, punctuation, other
 //!    whitespace, interior padding, and leading, trailing, or doubled
 //!    separators are rejected.
 //! 3. **Letter case.** The key contains at least one letter, and all of its
@@ -25,7 +25,7 @@
 //!    varying-length words fail this.
 //! 5. **Key evidence.** The key contains at least one Base32 digit (`2`–`7`),
 //!    or its compact form has at least [`DIGITLESS_MIN_CHARS`] characters.
-//! 6. **Key.** [`TotpSecret::parse`] accepts the remainder (at least 10 decoded
+//! 6. **Key.** [`TotpSecret::try_from`] accepts the remainder (at least 10 decoded
 //!    bytes), which also performs the canonical normalization.
 //!
 //! Rule 5 applies to grouped and ungrouped text alike, because uniform word
@@ -334,7 +334,7 @@ impl KeyGroups {
             GroupShape::Irregular => SetupKeyTextClassification::NotSetupKey,
             GroupShape::Ungrouped | GroupShape::UniformGroups => match self.evidence() {
                 KeyEvidence::Insufficient => SetupKeyTextClassification::NotSetupKey,
-                KeyEvidence::Sufficient => match TotpSecret::parse(key_text) {
+                KeyEvidence::Sufficient => match TotpSecret::try_from(key_text) {
                     Ok(secret) => SetupKeyTextClassification::SetupKey(secret),
                     Err(_) => SetupKeyTextClassification::NotSetupKey,
                 },

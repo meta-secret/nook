@@ -118,13 +118,13 @@ pub use apple_passwords_import::{
 pub use authenticator::{
     AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
     AuthenticatorSecret, BackupCodeApplication, BackupCodeAttachMode, BackupCodeInput,
-    BackupCodePersistenceVerification, EnrollmentOtpauthUri, EnrollmentQrPayload,
-    MAX_AUTHENTICATOR_BACKUP_CODE_LEN, MAX_AUTHENTICATOR_BACKUP_CODES,
-    NookAuthenticatorEnrollmentCandidate, NookAuthenticatorEnrollmentCandidateRequest,
-    NookAuthenticatorEnrollmentCandidateSource, NookAuthenticatorEnrollmentCandidates,
-    NookReviewedAuthenticatorLabels, NookReviewedAuthenticatorLabelsVerdict, OtpauthPreview,
-    SetupKeyTextClassification, TotpAlgorithm, TotpCode, TotpDigits, TotpPeriod,
-    TotpRemainingSeconds, TotpSecret, TotpUnixSeconds, VisibleSetupKeyText,
+    EnrollmentOtpauthUri, EnrollmentQrPayload, MAX_AUTHENTICATOR_BACKUP_CODE_LEN,
+    MAX_AUTHENTICATOR_BACKUP_CODES, NookAuthenticatorEnrollmentCandidate,
+    NookAuthenticatorEnrollmentCandidateRequest, NookAuthenticatorEnrollmentCandidateSource,
+    NookAuthenticatorEnrollmentCandidates, NookReviewedAuthenticatorLabels,
+    NookReviewedAuthenticatorLabelsVerdict, OtpauthPreview, SetupKeyTextClassification,
+    TotpAlgorithm, TotpCode, TotpDelivery, TotpDigits, TotpPeriod, TotpRemainingSeconds,
+    TotpSecret, TotpUnixSeconds, VisibleSetupKeyText,
 };
 pub use authenticator_issuer_hosts::{
     AuthenticatorHostResolution, AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError,
@@ -465,8 +465,11 @@ pub use s3_protocol::{
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{
-    EncryptedSecretSession, PlaintextSecretSession, PreparedEncryptedSecretReplacement,
-    ReplaceSecretInput, VerifiedAuthenticatorReplacementInput,
+    AdmittedSecretAddition, BackupCodeReview, EncryptedSecretSession, FingerprintedSecretAddition,
+    FingerprintedSecretReplacement, PlaintextSecretSession, PreparedEncryptedSecretReplacement,
+    ReplaceSecretInput, ReplacementProjection, ReviewedAuthenticatorPayload,
+    ReviewedBackupAttachment, SecretAdditionInput, SecretReplacementContent,
+    SecretReplacementInput,
 };
 pub use sync_provider_credentials::{
     AGE_ARMOR_MARKER, ProviderCredentialEncoding, ProviderCredentialRejection,

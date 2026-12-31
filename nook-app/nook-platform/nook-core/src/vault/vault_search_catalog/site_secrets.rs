@@ -666,7 +666,7 @@ mod tests {
                 issuer: "Namecheap".to_owned(),
                 account: "bynull".to_owned(),
                 website_url: String::new(),
-                secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
+                secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
                 algorithm: TotpAlgorithm::Sha1,
                 digits: TotpDigits::Six,
                 period: TotpPeriod::default(),

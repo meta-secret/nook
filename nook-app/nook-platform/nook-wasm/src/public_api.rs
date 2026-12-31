@@ -246,7 +246,7 @@ impl NookTotpCode {
             issuer: "Nook".to_owned(),
             account: String::new(),
             website_url: String::new(),
-            secret: TotpSecret::parse(secret).map_err(NookError::from)?,
+            secret: TotpSecret::try_from(secret).map_err(NookError::from)?,
             algorithm: TotpAlgorithm::Sha1,
             digits: TotpDigits::default(),
             period: TotpPeriod::default(),

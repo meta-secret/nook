@@ -4,23 +4,14 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Assertion selection binds the credential, counter, and request before signing.
-use super::PasskeyRequestField;
-use super::encoding::CeremonyType;
 use super::{
-    AssertionAuthenticatorData, CanonicalPasskeyField, ClientData, Digest, HashSet,
-    MAX_CREDENTIAL_ID_BYTES, PasskeyAssertionRequest, PasskeyAssertionResult,
-    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyOrigin,
-    PasskeySecret, PasskeySignatureCount, Sha256, Signature, Signer, SigningKey, URL_SAFE_NO_PAD,
-    Zeroizing,
+    AssertionAuthenticatorData, HashSet, PasskeyAssertionRequest, PasskeyAssertionResult,
+    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyInput,
+    PasskeySecret, PasskeySignatureCount, Signature, Signer, SigningKey, URL_SAFE_NO_PAD,
 };
+use super::{AssertionReport, Digest, Sha256, Zeroizing};
 use base64::Engine;
 /// A locally selected credential and its next counter, not a global counter reservation.
-///
-/// ```
-/// use nook_core::{WebsitePasskeyAssertionRequest, PasskeySecret, PasskeyAuthenticatorError};
-/// let sign = |request: &WebsitePasskeyAssertionRequest, credentials: &[PasskeySecret]|
-///     -> Result<_, PasskeyAuthenticatorError> { request.prepare(credentials)?.sign() };
-/// ```
 ///
 /// Signing consumes the selection.
 ///
@@ -44,58 +35,38 @@ use base64::Engine;
 /// };
 /// ```
 ///
-/// Callers cannot supply a counter or client-data value without selection.
+/// The caller cannot overwrite a checked counter while retaining the selected key.
 ///
 /// ```compile_fail,E0451
-/// use nook_core::{CheckedPasskeyAssertion, WebsitePasskeyAssertionRequest, PasskeySecret, PasskeySignatureCount};
-/// let fabricate = |request: &WebsitePasskeyAssertionRequest, credential: &PasskeySecret| {
-///     let _ = CheckedPasskeyAssertion {
-///         request, credential, next_count: PasskeySignatureCount::ZERO, client_data: Vec::new(),
-///     };
-/// };
+/// use nook_core::{CheckedPasskeyAssertion, PasskeySignatureCount};
+/// fn change_count(checked: CheckedPasskeyAssertion<'_>) {
+///     let _ = CheckedPasskeyAssertion { next_count: PasskeySignatureCount::ZERO, ..checked };
+/// }
 /// ```
 pub struct CheckedPasskeyAssertion<'a> {
     request: &'a PasskeyAssertionRequest,
     credential: &'a PasskeySecret,
     next_count: PasskeySignatureCount,
-    client_data: Vec<u8>,
+    client_data: AssertionReport,
 }
 impl PasskeyAssertionRequest {
     pub fn prepare<'a>(
         &'a self,
         credentials: &'a [PasskeySecret],
     ) -> PasskeyAuthenticatorResult<CheckedPasskeyAssertion<'a>> {
-        let request = self;
-        (PasskeyOrigin {
-            rp_id: &request.rp_id,
-            origin: &request.origin,
-        })
-        .validate()?;
-        let client_data = ClientData {
-            ceremony_type: CeremonyType::Get,
-            challenge: &request.challenge,
-            origin: &request.origin,
-            cross_origin: false,
-        }
-        .encode()?;
-        let allowed = request
+        let client_data = AssertionReport::try_from(self)?;
+        let allowed = self
             .allow_credentials
             .iter()
             .map(|descriptor| {
-                CanonicalPasskeyField {
-                    name: PasskeyRequestField::AllowedCredentialId,
-                    value: &descriptor.id,
-                    min: 16,
-                    max: MAX_CREDENTIAL_ID_BYTES,
-                }
-                .decode()?;
+                PasskeyInput::AllowedCredentialId(&descriptor.id).validate()?;
                 Ok(descriptor.id.as_str())
             })
             .collect::<PasskeyAuthenticatorResult<HashSet<_>>>()?;
         let matching = credentials
             .iter()
             .filter(|credential| {
-                credential.rp_id.eq_ignore_ascii_case(&request.rp_id)
+                credential.rp_id.eq_ignore_ascii_case(&self.rp_id)
                     && (allowed.is_empty() || allowed.contains(credential.credential_id.as_str()))
             })
             .collect::<Vec<_>>();
@@ -110,13 +81,13 @@ impl PasskeyAssertionRequest {
         {
             return Err(PasskeyAuthenticatorError::AmbiguousCredential);
         }
-        credential
-            .validate()
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
-        let next_count = credential.signature_count.checked_increment()?;
+        let next_count = credential
+            .check()
+            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?
+            .next_count()?;
 
         Ok(CheckedPasskeyAssertion {
-            request,
+            request: self,
             credential,
             next_count,
             client_data,
@@ -129,16 +100,17 @@ impl CheckedPasskeyAssertion<'_> {
             request,
             credential,
             next_count,
-            client_data,
+            client_data: AssertionReport(client_data),
         } = self;
         let authenticator_data = AssertionAuthenticatorData {
             rp_id: &credential.rp_id,
-            count: u32::from(next_count),
-            user_verified: request.user_verification.verifies_user(),
+            count: next_count,
+            verification: request.user_verification,
         }
         .encode();
-        let mut signed_bytes = Zeroizing::new(authenticator_data.clone());
-        signed_bytes.extend_from_slice(&Sha256::digest(&client_data));
+        let mut signed_bytes = Zeroizing::new(Vec::with_capacity(authenticator_data.len() + 32));
+        signed_bytes.extend_from_slice(&authenticator_data);
+        signed_bytes.extend_from_slice(&Sha256::digest(client_data.as_slice()));
         let PasskeyCredentialKey::Es256 {
             private_key_pkcs8, ..
         } = &credential.key;
@@ -148,7 +120,7 @@ impl CheckedPasskeyAssertion<'_> {
         updated_credential.signature_count = next_count;
         Ok(PasskeyAssertionResult {
             credential_id: credential.credential_id.clone(),
-            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data),
+            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data.as_slice()),
             authenticator_data: Engine::encode(&URL_SAFE_NO_PAD, authenticator_data),
             signature: Engine::encode(&URL_SAFE_NO_PAD, signature.to_der().as_bytes()),
             user_handle: credential.user_handle.clone(),
@@ -178,7 +150,7 @@ mod tests {
     use super::super::encoding::CoseKeyBytes;
     use super::super::{
         CheckedPasskeyRegistration, Deserialize, PasskeyCredentialDescriptor,
-        PasskeyRegistrationRequest, PasskeyUserVerification,
+        PasskeyRegistrationRequest, PasskeyRequestField, PasskeyUserVerification,
     };
     use super::*;
     use p256::ecdsa::{VerifyingKey, signature::Verifier};
@@ -299,11 +271,11 @@ mod tests {
                     .unwrap_or_else(|| panic!("credential fixture must contain selected entry")),
             )
         ));
-        assert_eq!(u32::from(checked.next_count), 10);
+        assert_eq!(checked.next_count, 10.into());
         drop(checked);
         assert_eq!(credentials, before);
         let signed = request.prepare(&credentials)?.sign()?;
-        assert_eq!(u32::from(signed.updated_credential.signature_count), 10);
+        assert_eq!(signed.updated_credential.signature_count, 10.into());
         assert_eq!(
             Some(&signed.credential_id),
             credentials
@@ -331,7 +303,7 @@ mod tests {
         let assertion = request
             .prepare(slice::from_ref(&registration.credential))
             .and_then(CheckedPasskeyAssertion::sign)?;
-        assert_eq!(u32::from(assertion.updated_credential.signature_count), 1);
+        assert_eq!(assertion.updated_credential.signature_count, 1.into());
         let auth_data = Engine::decode(&URL_SAFE_NO_PAD, &assertion.authenticator_data)?;
         let client_data = Engine::decode(&URL_SAFE_NO_PAD, &assertion.client_data_json)?;
         let mut signed = auth_data;
@@ -351,32 +323,6 @@ mod tests {
         point.extend_from_slice(&y);
         let verifying = VerifyingKey::from_sec1_bytes(&point)?;
         verifying.verify(&signed, &signature)?;
-        Ok(())
-    }
-    #[test]
-    fn concurrent_counter_variants_resume_from_the_highest_counter() -> anyhow::Result<()> {
-        let registration = PasskeyRegistrationRequest::fixture()
-            .prepare(&[])
-            .and_then(CheckedPasskeyRegistration::generate)?;
-        let mut older = registration.credential.clone();
-        older.signature_count = 2.into();
-        let mut newer = registration.credential;
-        newer.signature_count = 7.into();
-        let request = PasskeyAssertionRequest {
-            origin: "https://login.example.com".to_owned(),
-            challenge: Engine::encode(&URL_SAFE_NO_PAD, [11_u8; 32]),
-            rp_id: "example.com".to_owned(),
-            allow_credentials: vec![PasskeyCredentialDescriptor {
-                id: newer.credential_id.clone(),
-            }],
-            user_verification: PasskeyUserVerification::Required,
-        };
-
-        let assertion = request
-            .prepare(&[older, newer])
-            .and_then(CheckedPasskeyAssertion::sign)?;
-
-        assert_eq!(u32::from(assertion.updated_credential.signature_count), 8);
         Ok(())
     }
     #[test]

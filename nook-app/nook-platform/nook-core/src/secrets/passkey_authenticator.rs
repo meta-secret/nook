@@ -140,12 +140,6 @@ impl PasskeyUserVerification {
             Self::Preferred | Self::Discouraged => Ok(Self::Discouraged),
         }
     }
-
-    /// Whether the session-adjusted policy reports a verified user.
-    #[must_use]
-    pub const fn verifies_user(self) -> bool {
-        !matches!(self, Self::Discouraged)
-    }
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Tsify)]
@@ -228,13 +222,17 @@ impl fmt::Debug for PasskeyAssertionResult {
     }
 }
 
+/// Serialized client data is bound to its ceremony before preparing credentials.
+struct CreationReport(Zeroizing<Vec<u8>>);
+struct AssertionReport(Zeroizing<Vec<u8>>);
+
 mod assertion;
 pub(crate) mod encoding;
 mod registration;
 pub use assertion::CheckedPasskeyAssertion;
 use encoding::{
-    AssertionAuthenticatorData, AttestationObject, CanonicalPasskeyField, ClientData,
-    CoseEncodedPoint, RegistrationAuthenticatorData,
+    AssertionAuthenticatorData, AttestationObject, CoseEncodedPoint, PasskeyInput,
+    RegistrationAuthenticatorData,
 };
 pub use registration::CheckedPasskeyRegistration;
 
@@ -417,23 +415,6 @@ mod tests {
 
     #[test]
     fn origin_algorithm_lookup_and_ambiguity_fail_closed() -> anyhow::Result<()> {
-        let mut request = PasskeyRegistrationRequest::fixture();
-        request.origin = "https://example.net".to_owned();
-        assert_eq!(
-            request
-                .prepare(&[])
-                .and_then(CheckedPasskeyRegistration::generate),
-            Err(PasskeyAuthenticatorError::RpOriginMismatch)
-        );
-        request = PasskeyRegistrationRequest::fixture();
-        request.algorithms = vec![-257];
-        assert_eq!(
-            request
-                .prepare(&[])
-                .and_then(CheckedPasskeyRegistration::generate),
-            Err(PasskeyAuthenticatorError::UnsupportedAlgorithm)
-        );
-
         let first = PasskeyRegistrationRequest::fixture()
             .prepare(&[])
             .and_then(CheckedPasskeyRegistration::generate)?

@@ -4,7 +4,7 @@ use super::NookVaultManager;
 use crate::NookError;
 use crate::types::{NookAuthenticatorAccount, NookTotpCode};
 use gloo_timers::future;
-use nook_core::{SecretId, SecretType, SecretValue};
+use nook_core::{SecretId, SecretType, SecretValue, TotpDelivery};
 use std::time::Duration;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -50,17 +50,17 @@ impl NookVaultManager {
             nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto).decrypt(&id)?;
         let result = match &record.data {
             SecretValue::Authenticator(authenticator) => {
-                let delay = authenticator.period.autofill_delay(since_epoch);
-                if delay.is_zero() {
-                    let seconds = since_epoch.as_secs();
-                    authenticator
-                        .current_code(seconds.into())
-                        .map(|code| {
-                            AuthenticatorFill::Ready(NookTotpCode::from_core(code, seconds))
-                        })
-                        .map_err(NookError::from)
-                } else {
-                    Ok(AuthenticatorFill::Wait(delay))
+                match authenticator.period.autofill_delivery(since_epoch) {
+                    TotpDelivery::Ready => {
+                        let seconds = since_epoch.as_secs();
+                        authenticator
+                            .current_code(seconds.into())
+                            .map(|code| {
+                                AuthenticatorFill::Ready(NookTotpCode::from_core(code, seconds))
+                            })
+                            .map_err(NookError::from)
+                    }
+                    TotpDelivery::Wait(delay) => Ok(AuthenticatorFill::Wait(delay)),
                 }
             }
             _ => Err(NookError::Precondition(

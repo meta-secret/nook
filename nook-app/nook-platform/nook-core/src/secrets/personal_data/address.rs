@@ -55,14 +55,14 @@ impl AddressSecret {
             country,
         } = request;
         Ok(Self {
-            label: PersonalText::parse(label)?.into_string(),
-            address_line1: PersonalText::parse(address_line1)?
+            label: PersonalText::try_from(label)?.into_string(),
+            address_line1: PersonalText::try_from(address_line1)?
                 .require(ValidationError::AddressLine1Required)?,
-            address_line2: PersonalText::parse(address_line2)?.into_string(),
-            city: PersonalText::parse(city)?.into_string(),
-            region: PersonalText::parse(region)?.into_string(),
-            postal_code: PersonalText::parse(postal_code)?.into_string(),
-            country: PersonalText::parse(country)?.into_string(),
+            address_line2: PersonalText::try_from(address_line2)?.into_string(),
+            city: PersonalText::try_from(city)?.into_string(),
+            region: PersonalText::try_from(region)?.into_string(),
+            postal_code: PersonalText::try_from(postal_code)?.into_string(),
+            country: PersonalText::try_from(country)?.into_string(),
         })
     }
 

@@ -283,6 +283,12 @@ impl OpaqueCiphertext {
     }
 }
 
+impl From<AgeArmoredCiphertext> for OpaqueCiphertext {
+    fn from(AgeArmoredCiphertext(armor): AgeArmoredCiphertext) -> Self {
+        Self(armor)
+    }
+}
+
 impl fmt::Display for OpaqueCiphertext {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)

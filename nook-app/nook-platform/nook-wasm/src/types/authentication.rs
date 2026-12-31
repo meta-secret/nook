@@ -433,7 +433,7 @@ mod tests {
         let encoded = serde_json::to_string(&request)?;
         let decoded: NookFocusedLoginFillRequest = serde_json::from_str(&encoded)?;
         assert_eq!(decoded.secret_id, request.secret_id);
-        assert_eq!(decoded.origin.as_str(), request.origin.as_str());
+        assert!(decoded.origin == request.origin);
         assert_eq!(decoded.credential, request.credential);
         assert_eq!(
             encoded,

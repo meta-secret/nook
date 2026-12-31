@@ -1,7 +1,7 @@
 //! Minimum plaintext projection for an explicit focused-field fill.
 
 use super::{LoginHostMatch, LoginHostMatchRequest};
-use crate::{SecretRecord, SecretValue};
+use crate::{LoginSecret, SecretRecord, SecretValue};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
@@ -9,8 +9,8 @@ use zeroize::{Zeroize, Zeroizing};
 pub use nook_companion_core::credential_fill::CredentialKind;
 
 /// Parsed requesting URL; matching remains owned by the existing host policy.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
 pub struct FocusedLoginFillOrigin(Url);
 
 impl TryFrom<String> for FocusedLoginFillOrigin {
@@ -21,18 +21,12 @@ impl TryFrom<String> for FocusedLoginFillOrigin {
     }
 }
 
-impl From<FocusedLoginFillOrigin> for String {
-    fn from(origin: FocusedLoginFillOrigin) -> Self {
-        let FocusedLoginFillOrigin(url) = origin;
-        url.into()
-    }
-}
-
-impl FocusedLoginFillOrigin {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
+// The URL crate's serde feature is not enabled here. Serialize the normalized
+// URL as the existing single wire string without allocating a second copy.
+impl Serialize for FocusedLoginFillOrigin {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Self(url) = self;
-        url.as_str()
+        serializer.serialize_str(url.as_str())
     }
 }
 
@@ -80,56 +74,75 @@ impl Zeroize for FocusedLoginFillProjection<'_> {
     }
 }
 
-impl FocusedLoginFillProjection<'_> {
-    pub fn reveal(self) -> Result<FocusedLoginFillCredential, FocusedLoginFillError> {
-        self.project_matching_login()
-    }
+/// The selected login and field are tied to the successful origin check.
+struct MatchedLoginField<'a> {
+    login: &'a LoginSecret,
+    field: CredentialKind,
+}
 
-    fn origin_admission(&self) -> Result<LoginHostMatch, FocusedLoginFillError> {
-        let SecretValue::Login(login) = &self.record.data else {
-            return Err(FocusedLoginFillError::NotLogin);
-        };
-        Ok((LoginHostMatchRequest {
+impl FocusedLoginFillOrigin {
+    fn admission(&self, login: &LoginSecret) -> LoginHostMatch {
+        let Self(origin) = self;
+        LoginHostMatchRequest {
             website_url: &login.website_url,
-            origin: self.origin.as_str(),
-        })
-        .assess())
+            origin: origin.as_str(),
+        }
+        .assess()
     }
+}
 
-    fn project_matching_login(&self) -> Result<FocusedLoginFillCredential, FocusedLoginFillError> {
-        let SecretValue::Login(login) = &self.record.data else {
+impl<'a> TryFrom<&'a FocusedLoginFillProjection<'_>> for MatchedLoginField<'a> {
+    type Error = FocusedLoginFillError;
+
+    fn try_from(projection: &'a FocusedLoginFillProjection<'_>) -> Result<Self, Self::Error> {
+        let SecretValue::Login(login) = &projection.record.data else {
             return Err(FocusedLoginFillError::NotLogin);
         };
-        match self.origin_admission()? {
+        match projection.origin.admission(login) {
             LoginHostMatch::Unmatched => Err(FocusedLoginFillError::OriginMismatch),
-            LoginHostMatch::Matched => Ok(FocusedLoginFillCredential {
-                value: Zeroizing::new(match self.credential {
-                    CredentialKind::Username => login.username.clone(),
-                    CredentialKind::CurrentPassword => login.password.clone(),
-                }),
+            LoginHostMatch::Matched => Ok(Self {
+                login,
+                field: projection.credential,
             }),
         }
+    }
+}
+
+impl From<MatchedLoginField<'_>> for FocusedLoginFillCredential {
+    fn from(matched: MatchedLoginField<'_>) -> Self {
+        let value = match matched.field {
+            CredentialKind::Username => &matched.login.username,
+            CredentialKind::CurrentPassword => &matched.login.password,
+        };
+        Self {
+            value: Zeroizing::new(value.clone()),
+        }
+    }
+}
+
+impl FocusedLoginFillProjection<'_> {
+    pub fn reveal(self) -> Result<FocusedLoginFillCredential, FocusedLoginFillError> {
+        MatchedLoginField::try_from(&self).map(FocusedLoginFillCredential::from)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LoginSecret, SecretId, SecretType};
+    use crate::SecretId;
 
     struct LoginFixture;
 
     struct ChaseLoginFixture {
-        website_url: crate::LoginAccountWebsiteUrl,
+        website_url: &'static str,
     }
 
     impl ChaseLoginFixture {
         fn record(&self) -> SecretRecord {
             SecretRecord {
                 id: SecretId::from_vault_record("secret_chase_login"),
-                secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
-                    website_url: String::from(self.website_url.clone()),
+                    website_url: self.website_url.to_owned(),
                     username: "synthetic-chase-account".to_owned(),
                     password: "synthetic-chase-password".to_owned(),
                     notes: "never-projected".to_owned(),
@@ -142,7 +155,6 @@ mod tests {
         fn vk_record() -> SecretRecord {
             SecretRecord {
                 id: SecretId::from_vault_record("secret_vk_login"),
-                secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
                     website_url: "https://vk.ru/login".to_owned(),
                     username: "vk-account".to_owned(),
@@ -155,7 +167,6 @@ mod tests {
         fn record() -> SecretRecord {
             SecretRecord {
                 id: SecretId::from_vault_record("secret_SMypl8K0w9a"),
-                secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
                     website_url: "https://microsoft.com/login".to_owned(),
                     username: "alice".to_owned(),
@@ -175,9 +186,7 @@ mod tests {
             "https://secure05c.chase.com/login",
             "https://SECURE06EA.CHASE.COM:443/login?next=account#signin",
         ] {
-            let fixture = ChaseLoginFixture {
-                website_url: crate::LoginAccountWebsiteUrl::from(website_url.to_owned()),
-            };
+            let fixture = ChaseLoginFixture { website_url };
             for origin in ["https://www.chase.com", "https://secure.chase.com"] {
                 let origin = FocusedLoginFillOrigin::try_from(origin.to_owned())?;
                 let mut password = FocusedLoginFillProjection {
@@ -318,7 +327,7 @@ mod tests {
             origin: &origin,
             credential: CredentialKind::Username,
         };
-        let username = projection.project_matching_login()?;
+        let username = FocusedLoginFillCredential::from(MatchedLoginField::try_from(&projection)?);
         projection.zeroize();
         let SecretValue::Login(login) = &projection.record.data else {
             anyhow::bail!("fixture must remain a login with erased content");
@@ -336,10 +345,10 @@ mod tests {
         assert!(FocusedLoginFillOrigin::try_from("https://".to_owned()).is_err());
         let origin =
             FocusedLoginFillOrigin::try_from("https://example.com/login?next=home".to_owned())?;
-        assert_eq!(origin.as_str(), "https://example.com/login?next=home");
         let encoded = serde_json::to_string(&origin)?;
+        assert_eq!(encoded, r#""https://example.com/login?next=home""#);
         let decoded: FocusedLoginFillOrigin = serde_json::from_str(&encoded)?;
-        assert_eq!(decoded.as_str(), origin.as_str());
+        assert!(decoded == origin);
         assert!(serde_json::from_str::<FocusedLoginFillOrigin>("\"https://\"").is_err());
         Ok(())
     }

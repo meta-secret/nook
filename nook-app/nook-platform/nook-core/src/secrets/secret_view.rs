@@ -244,6 +244,24 @@ pub struct FileAttachmentSecretForm {
     pub content_base64: String,
 }
 
+impl From<&FileAttachmentSecretForm> for crate::FileAttachmentSecret {
+    fn from(fields: &FileAttachmentSecretForm) -> Self {
+        Self {
+            title: match fields.title.trim() {
+                "" => fields.file_name.clone(),
+                _ => fields.title.clone(),
+            },
+            file_name: fields.file_name.clone(),
+            mime_type: match fields.mime_type.trim() {
+                "" => "application/octet-stream".to_owned(),
+                _ => fields.mime_type.clone(),
+            },
+            size_bytes: fields.size_bytes,
+            content_base64: fields.content_base64.clone(),
+        }
+    }
+}
+
 impl fmt::Debug for FileAttachmentSecretForm {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("FileAttachmentSecretForm([REDACTED])")
@@ -307,13 +325,10 @@ impl SecretFormFields {
                 key: fields.key.clone(),
                 expires_at: fields.expires_at.clone(),
             }),
-            SecretFormFields::SeedPhrase(fields) => {
-                SeedPhraseSecret::validate_bip39_mnemonic(&fields.seed)?;
-                SecretValue::SeedPhrase(SeedPhraseSecret {
-                    name: fields.name.clone(),
-                    seed: fields.seed.clone(),
-                })
-            }
+            SecretFormFields::SeedPhrase(fields) => SecretValue::try_from(SeedPhraseSecret {
+                name: fields.name.clone(),
+                seed: fields.seed.clone(),
+            })?,
             SecretFormFields::SecureNote(fields) => {
                 if fields.note.trim().is_empty() {
                     return Err(ValidationError::SecretDataRequired.into());
@@ -348,25 +363,7 @@ impl SecretFormFields {
                 })?;
                 return SecretValue::CreditCard(value).to_yaml();
             }
-            SecretFormFields::FileAttachment(fields) => {
-                let title = if fields.title.trim().is_empty() {
-                    fields.file_name.clone()
-                } else {
-                    fields.title.clone()
-                };
-                let value = crate::FileAttachmentSecret {
-                    title,
-                    file_name: fields.file_name.clone(),
-                    mime_type: if fields.mime_type.trim().is_empty() {
-                        "application/octet-stream".to_owned()
-                    } else {
-                        fields.mime_type.clone()
-                    },
-                    size_bytes: fields.size_bytes,
-                    content_base64: fields.content_base64.clone(),
-                };
-                return SecretValue::FileAttachment(value).to_yaml();
-            }
+            SecretFormFields::FileAttachment(fields) => SecretValue::FileAttachment(fields.into()),
             SecretFormFields::Person(form) => {
                 SecretValue::Person(PersonSecret::from_fields(form.fields())?)
             }
@@ -545,11 +542,10 @@ mod tests {
         };
         assert_eq!(value.title, "notes.txt");
         assert_eq!(value.file_name, "notes.txt");
-        assert_eq!(u64::from(value.size_bytes), 12);
+        assert_eq!(value.size_bytes, 12.into());
 
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_file"),
-            secret_type: SecretType::FileAttachment,
             data: SecretValue::FileAttachment(value),
         };
         let item = record.list_item();

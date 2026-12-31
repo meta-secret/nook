@@ -389,7 +389,7 @@ impl NookSecretFormFields {
     stored_key: &str,
     candidate_key: &str,
 ) -> Result<bool, crate::NookRejection> {
-    nook_core::TotpSecret::parse(stored_key)
+    nook_core::TotpSecret::try_from(stored_key)
         .and_then(|stored| stored.replacement_differs(candidate_key))
         .map_err(NookError::from)
         .map_err(Into::into)
@@ -453,7 +453,7 @@ pub fn validate_reviewed_authenticator_labels(
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_backup_codes(codes: Vec<String>) -> Result<Vec<String>, crate::NookRejection> {
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
     let codes = Zeroizing::new(codes);
-    nook_core::BackupCodeInput::new(&codes)
+    nook_core::BackupCodeInput::from(codes.as_slice())
         .normalize()
         .map_err(NookError::from)
         .map_err(Into::into)
@@ -468,7 +468,7 @@ pub fn validate_reviewed_authenticator_labels(
     // Owned `Vec<String>` is required by the wasm-bindgen JS array boundary.
     let existing = Zeroizing::new(existing);
     let incoming = Zeroizing::new(incoming);
-    let mode = BackupCodeAttachMode::parse(mode)
+    let mode = BackupCodeAttachMode::try_from(mode)
         .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
     nook_core::BackupCodeApplication {
         existing: &existing,
@@ -672,7 +672,6 @@ mod wasm_tests {
         })?;
         let record = nook_core::SecretRecord {
             id: SecretId::from_vault_record("secret_ccccccccccc"),
-            secret_type: SecretType::CreditCard,
             data: SecretValue::CreditCard(card),
         };
         let item = NookSecretListItem::from_core(record.list_item(), String::new());

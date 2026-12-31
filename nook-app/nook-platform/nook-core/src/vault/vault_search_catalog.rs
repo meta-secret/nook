@@ -516,7 +516,6 @@ mod tests {
     fn login_item(index: usize, username: &str) -> SecretListItem {
         SecretRecord {
             id: SecretId::from_vault_record(&format!("secret_catalo{index:05}")),
-            secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: format!("https://site-{index}.example.com"),
                 username: username.to_owned(),
@@ -631,7 +630,6 @@ mod tests {
         for index in 0..3 {
             let record = SecretRecord {
                 id: SecretId::from_vault_record(&format!("secret_reconcile{index:02}")),
-                secret_type: SecretType::Login,
                 data: SecretValue::Login(LoginSecret {
                     website_url: format!("https://{index}.example.com"),
                     username: format!("user-{index}"),
@@ -714,7 +712,6 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_integrity10"),
-            secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
                 website_url: "https://trusted.example.com".to_owned(),
                 username: "trusted-user".to_owned(),
