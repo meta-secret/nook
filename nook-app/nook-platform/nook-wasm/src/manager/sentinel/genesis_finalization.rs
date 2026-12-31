@@ -41,10 +41,7 @@ impl PendingSentinelGenesisFinalization {
         let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
             &output.stored_records,
             VaultStoreIdentityRef::Assigned(&store_id),
-            match &vault_name {
-                VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                VaultNameState::Named(name) => VaultNameRef::Named(name),
-            },
+            VaultNameRef::from(&vault_name),
             VaultVersionWrite::Initial,
             &output.architecture,
         )?;

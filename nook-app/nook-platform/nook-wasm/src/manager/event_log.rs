@@ -510,10 +510,7 @@ impl NookVaultManager {
         let records = records.replacing(&VaultFormatDocument::from(prior))?;
         let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
-            match &self.vault.vault_name {
-                VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                VaultNameState::Named(name) => VaultNameRef::Named(name),
-            },
+            VaultNameRef::from(&self.vault.vault_name),
             VaultVersionWrite::Initial,
             &self.vault.architecture,
         )?;

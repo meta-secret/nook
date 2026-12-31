@@ -116,35 +116,6 @@ impl TryFrom<VaultError> for NookRecoveryWordsCheck {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[cfg(target_arch = "wasm32")]
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn typed_word_refusals_stay_distinct_from_recovery_failures() -> Result<(), NookError> {
-        assert_eq!(
-            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::Empty)?,
-            NookRecoveryWordsCheck::Empty
-        );
-        assert_eq!(
-            NookRecoveryWordsCheck::try_from(VaultError::RecoveryPassphrase(
-                RecoveryPassphraseError::NotTheShownWords,
-            ))?,
-            NookRecoveryWordsCheck::WrongWords
-        );
-        assert!(matches!(
-            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::LabelRequired),
-            Err(NookError::Vault(VaultError::RecoveryPassphrase(
-                RecoveryPassphraseError::LabelRequired
-            )))
-        ));
-        Ok(())
-    }
-}
-
 impl NookVaultManager {
     /// The recovery member a removal names, which must be one.
     async fn recovery_removal(&self, id: &AppId) -> Result<KeyringControlState, NookError> {
@@ -378,5 +349,34 @@ impl NookVaultManager {
                     .into(),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn typed_word_refusals_stay_distinct_from_recovery_failures() -> Result<(), NookError> {
+        assert_eq!(
+            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::Empty)?,
+            NookRecoveryWordsCheck::Empty
+        );
+        assert_eq!(
+            NookRecoveryWordsCheck::try_from(VaultError::RecoveryPassphrase(
+                RecoveryPassphraseError::NotTheShownWords,
+            ))?,
+            NookRecoveryWordsCheck::WrongWords
+        );
+        assert!(matches!(
+            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::LabelRequired),
+            Err(NookError::Vault(VaultError::RecoveryPassphrase(
+                RecoveryPassphraseError::LabelRequired
+            )))
+        ));
+        Ok(())
     }
 }

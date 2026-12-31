@@ -16,7 +16,7 @@ use nook_core::{
     ProjectionEpoch, RemoteEventBatch, RemoteEventWrites, RemoteStoreIdentity, StorageMode,
     StoreId, VaultEvent, VaultMetaGraphProjection, VaultType,
 };
-use nook_core::{EventError, LocalEventBytes};
+use nook_core::{EventError, LocalEventBytes, LocalEventWrite};
 use std::collections::BTreeSet;
 
 use super::{
@@ -510,24 +510,14 @@ impl NookVaultManager {
     }
 }
 
-struct ParsedExternalRecords {
-    events: Vec<(EventId, EventStorageBytes)>,
-}
-
-impl TryFrom<Vec<ExternalEventLogRecord>> for ParsedExternalRecords {
+impl TryFrom<ExternalEventLogRecord> for LocalEventWrite {
     type Error = nook_core::VaultError;
 
-    fn try_from(records: Vec<ExternalEventLogRecord>) -> Result<Self, Self::Error> {
-        let events = records
-            .into_iter()
-            .map(|record| {
-                let event_id = EventId::parse(&record.event_id)?;
-                NookVaultManager::validate_event_record_id(&event_id, &record.event)?;
-                let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
-                Ok((event_id, bytes))
-            })
-            .collect::<Result<_, Self::Error>>()?;
-        Ok(Self { events })
+    fn try_from(record: ExternalEventLogRecord) -> Result<Self, Self::Error> {
+        let event_id = EventId::try_from(record.event_id)?;
+        NookVaultManager::validate_event_record_id(&event_id, &record.event)?;
+        let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
+        Ok(Self { event_id, bytes })
     }
 }
 
@@ -537,19 +527,26 @@ impl NookVaultManager {
         store_id: &StoreId,
         records: Vec<ExternalEventLogRecord>,
     ) -> Result<(), NookError> {
-        let ParsedExternalRecords { events } = ParsedExternalRecords::try_from(records)?;
+        let events = records
+            .into_iter()
+            .map(LocalEventWrite::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
         if events.is_empty() {
             return Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultEventLogRequired,
             ));
         }
-        for (event_id, bytes) in &events {
+        for LocalEventWrite { event_id, bytes } in &events {
             if !CheckedRemoteEvent::parse(event_id, bytes)?.belongs_to_store(store_id.as_str()) {
                 return Err(NookError::Precondition(
                     nook_core::EnginePrecondition::VaultRecordMismatch,
                 ));
             }
         }
+        let events = events
+            .into_iter()
+            .map(|LocalEventWrite { event_id, bytes }| (event_id, bytes))
+            .collect::<Vec<_>>();
         self.vault.store_id = store_id.to_string();
         self.persist_merged_remote_events(&events, Admission::LocalFolder, PullPurpose::KeyringOpen)
             .await
@@ -559,14 +556,15 @@ impl NookVaultManager {
         &mut self,
         records: Vec<ExternalEventLogRecord>,
     ) -> Result<Vec<EventLogStorageRecord>, NookError> {
-        let ParsedExternalRecords {
-            events: parsed_records,
-        } = ParsedExternalRecords::try_from(records)?;
+        let parsed_records = records
+            .into_iter()
+            .map(LocalEventWrite::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
         let mut remote_events = Vec::new();
         if self.vault.store_id.is_empty() {
             let mut discovered_store_ids = BTreeSet::new();
             let mut fetched = Vec::new();
-            for (event_id, bytes) in parsed_records {
+            for LocalEventWrite { event_id, bytes } in parsed_records {
                 let store_id = CheckedRemoteEvent::parse(&event_id, &bytes).map(StoreId::from)?;
                 let store_id = store_id.as_str().to_owned();
                 discovered_store_ids.insert(store_id.clone());
@@ -588,6 +586,10 @@ impl NookVaultManager {
                 .map(|(event_id, bytes, _)| (event_id, bytes))
                 .collect();
         } else {
+            let parsed_records = parsed_records
+                .into_iter()
+                .map(|LocalEventWrite { event_id, bytes }| (event_id, bytes))
+                .collect::<Vec<_>>();
             let classification = RemoteEventBatch::from(parsed_records.as_slice()).classify(
                 RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
             )?;
@@ -654,8 +656,7 @@ impl NookVaultManager {
             .iter()
             .filter(|record| !remote_event_ids.contains(&record.event_id))
             .map(|record| {
-                let nook_core::LocalEventWrite { event_id, bytes } =
-                    nook_core::LocalEventWrite::try_from(record)?;
+                let LocalEventWrite { event_id, bytes } = LocalEventWrite::try_from(record)?;
                 Ok((event_id, bytes))
             })
             .collect::<Result<Vec<_>, NookError>>()?;

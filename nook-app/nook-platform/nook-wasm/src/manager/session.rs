@@ -6,8 +6,8 @@ use crate::ConfiguredVaultApplication;
 use nook_core::{
     EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
     StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
-    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
-    VaultUserRecordBatch,
+    VaultMetaGraphProjection, VaultMetaState, VaultNameRef, VaultProjection,
+    VaultSessionProjection, VaultType, VaultUserRecordBatch,
 };
 
 use secrecy::{ExposeSecret, SecretString};
@@ -80,6 +80,24 @@ pub(in crate::manager) enum VaultNameState {
 pub enum NookVaultNameState {
     Unnamed,
     Named,
+}
+
+impl From<&VaultNameState> for NookVaultNameState {
+    fn from(state: &VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(_) => Self::Named,
+        }
+    }
+}
+
+impl<'a> From<&'a VaultNameState> for VaultNameRef<'a> {
+    fn from(state: &'a VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(name) => Self::Named(name),
+        }
+    }
 }
 
 pub(in crate::manager) enum SearchCatalogState {

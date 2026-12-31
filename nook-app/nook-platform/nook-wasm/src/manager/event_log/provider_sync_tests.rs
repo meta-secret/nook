@@ -115,6 +115,29 @@ fn empty_and_same_store_classifications_sync_on() -> anyhow::Result<()> {
 }
 
 #[test]
+fn external_event_writes_preserve_signed_bytes_and_reject_a_mismatched_id() -> anyhow::Result<()> {
+    let (event_id, bytes, event) = event_fixture()?;
+    let write = LocalEventWrite::try_from(ExternalEventLogRecord {
+        event_id: event_id.to_string(),
+        event,
+    })?;
+    assert_eq!(write.event_id, event_id);
+    assert_eq!(write.bytes, bytes);
+
+    let (_, _, other_event) = event_fixture()?;
+    assert!(matches!(
+        LocalEventWrite::try_from(ExternalEventLogRecord {
+            event_id: event_id.to_string(),
+            event: other_event,
+        }),
+        Err(nook_core::VaultError::Event(
+            EventError::EventStoreIdMismatch { .. }
+        ))
+    ));
+    Ok(())
+}
+
+#[test]
 fn event_export_round_trips_content_addressed_records() -> anyhow::Result<()> {
     let (event_id, bytes, event) = event_fixture()?;
     let mut store = nook_core::LocalEventStore::new();
