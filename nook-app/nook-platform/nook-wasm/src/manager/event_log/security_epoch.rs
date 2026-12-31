@@ -132,12 +132,12 @@ impl NookVaultManager {
     ) -> Result<PreparedEpochRotation, NookError> {
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
-        let rotation = VaultKeyRotation::new(
-            &records_snapshot,
+        let rotation = VaultKeyRotation {
+            records: &records_snapshot,
             old_keys,
-            &self.vault.projected_name,
+            name: &self.vault.projected_name,
             revoked,
-        )
+        }
         .rotate()?;
         Ok(PreparedEpochRotation {
             previous_key_epoch,
@@ -498,12 +498,12 @@ mod tests {
         let mut prepared = PreparedEpochRotation {
             previous_key_epoch: epoch.clone(),
             previous_checkpoint: epoch,
-            rotation: VaultKeyRotation::new(
-                &[],
-                &nook_core::VaultKeys::generate()?,
-                &nook_core::ProjectedVaultName::Unnamed,
-                nook_core::AppKey::generate()?.app_id(),
-            )
+            rotation: VaultKeyRotation {
+                records: &[],
+                old_keys: &nook_core::VaultKeys::generate()?,
+                name: &nook_core::ProjectedVaultName::Unnamed,
+                revoked: nook_core::AppKey::generate()?.app_id(),
+            }
             .rotate()?,
         };
         assert!(prepared.require_frontier(&[]).is_err());
