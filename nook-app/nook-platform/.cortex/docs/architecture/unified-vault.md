@@ -124,47 +124,64 @@ Implementation: `nook-app/nook-platform/nook-core/src/vault/vault_format.rs` (`r
 
 ## 5. Sync reconciliation
 
-When comparing local vs remote vault blobs (`compare_vault_sync`):
+Whole-vault comparison serves the WASM export and Rust in-memory stores.
+Live providers replicate [signed events](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#provider-synchronization).
 
-```mermaid
-flowchart TD
-  A[Compare local vs remote] --> B{Byte-identical?}
-  B -->|yes| U[unchanged]
-  B -->|no| C{One side empty?}
-  C -->|local empty| R[adopt_remote]
-  C -->|remote empty| P[push_local]
-  C -->|both have data| D{store_id match?}
-  D -->|mismatch| E[error — different vaults]
-  D -->|match| F{Compare vault_version}
-  F -->|remote higher| R
-  F -->|local higher| P
-  F -->|equal, different content| X[conflict — user picks]
-  F -->|equal, same hash| U
-```
+### Snapshot validation
 
-- **`unchanged`**
-  - **Meaning:** Nothing to do
-  - **Automatic?:** Yes
-- **`adopt_remote`**
-  - **Meaning:** Overwrite local with remote
-  - **Automatic?:** Yes
-- **`push_local`**
-  - **Meaning:** Overwrite remote with local
-  - **Automatic?:** Yes
-- **`conflict`**
-  - **Meaning:** Same version, diverged content
-  - **Automatic?:** **No** — show resolution UI
+Empty or whitespace-only input becomes `VaultSyncSnapshot::Empty`.
+This absent snapshot cannot supply a write. A valid vault with no records
+is still present. `VaultSyncSnapshot::Stored` holds its validated
+`VaultSyncBlob`.
 
-**Conflict UI** offers exactly two choices:
+Before comparing snapshots, `nook-core` decodes each nonblank input as a
+[current V2 projection](../../../nook-core/.cortex/docs/architecture/vault-schema-versioning.md#version-axes).
+It requires an assigned `StoreId` and checks the encrypted storage envelopes
+without decrypting records. Invalid input fails even when both inputs are
+identical or the other side is absent. Two present snapshots must have the
+same `store_id`.
 
-1. **Keep local** — push local copy to remote (bumps version).
-2. **Keep remote** — replace local with remote copy.
+- Only content comparison and SHA-256 hashing trim surrounding whitespace.
+  Parsing and writes preserve the original YAML bytes, including final
+  newlines.
+- `vault_content_hash` and `update_provider_sync_metadata` also reject
+  malformed nonblank input. For an absent snapshot, Rust hashes the empty
+  byte sequence and retains the previous vault version in sync metadata.
+  If the provider reports no revision, the previous revision stays intact.
 
-No automatic merge of secret records at this stage.
+### Comparison outcomes
 
-WASM export: `compare_vault_sync(local, remote)` for compare-only. Whole-blob
-reconciliation is retained only as historical context; current replication
-uses the event-log path.
+The WASM export `compare_vault_sync(local, remote)` returns an action
+without writing either side. It has no common checkpoint.
+
+- **`unchanged`** applies when both snapshots are absent or their trimmed
+  bytes match. Equal versions with matching hashes also yield `unchanged`.
+- **`adopt_remote`** applies when only the local snapshot is absent or
+  the remote `vault_version` is higher.
+- **`push_local`** applies when only the remote snapshot is absent or
+  the local `vault_version` is higher.
+- **`conflict`** means the versions match but the content hashes differ.
+
+Rust callers can supply the last common content hash as a checkpoint.
+For two present snapshots with different hashes, it takes precedence over
+`vault_version`. If one side still matches the checkpoint, the changed side
+wins even at a lower version. If neither matches, the result is `conflict`.
+
+### In-memory writes
+
+Only a prepared push or adoption can commit the inspected pair. A conflict
+requires an explicit choice. Cancelling leaves both stores intact.
+
+- **Keep local** prepares a push. Committing copies the local YAML to the
+  remote store and advances only the provider revision. The copied
+  `vault_version` stays unchanged.
+- **Keep remote** prepares an adoption. Committing copies the remote YAML
+  and its exact provider revision to the local store.
+
+A direct guarded write also rejects a different `store_id`. If the trimmed
+content already matches, the remote keeps its original bytes and revision
+even when the expected revision is stale. A change requires the expected
+revision to match the current provider revision.
 
 ---
 
@@ -229,12 +246,10 @@ Device-key multi-device flows use the `auth:`, `joins:`, and `members:` sections
 
 After any local vault save (secret CRUD, join approve/deny, device roster change — phased rollout), the web layer pushes to **all connected sync providers**:
 
-1. Read the local projection cache from `vault:{store_id}` (`read_local_vault_yaml`).
-2. For each non-local provider in `nook_auth`: fan out via the live event-log path
-   (`fanOutSyncToProviders` in `nook-web-shared` → core/wasm sync). Whole-blob
-   reconciliation is retained only as historical/local-projection context; see
-   [vault-event-log.md](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md).
-3. Background fan-out is **quiet** (no per-provider toast spam); status bar shows `Syncing to {provider}…`.
+- `fanOutSyncToProviders` in `nook-web-shared` uses the [event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md).
+  The local projection cache supplies sync metadata. Providers never receive
+  the projection as a snapshot.
+- Background fan-out is **quiet**. The status bar shows `Syncing to {provider}…`.
 
 Background **pull** (sync timer) reconciles every sync provider into the local vault, then `hydrateMultiDeviceState()` reads pending `joins:` from the unlocked session.
 
@@ -242,7 +257,11 @@ Manual **Sync all** in the status bar runs the same sync loop with user-visible 
 
 ### In-memory sync tests
 
-`MemoryVaultStore` in `nook-app/nook-platform/nook-core/src/sync/vault_sync_store.rs` is a HashMap-friendly stand-in for local IndexedDB and remote providers. `reconcile_vault_stores` and `fan_out_sync` apply the same actions as the web layer after I/O. Integration coverage lives in `nook-app/nook-platform/nook-core/tests/vault_sync_workflow.rs` (no browser required).
+[`MemoryVaultStore`](../../../nook-core/src/sync/vault_sync_store.rs) models
+one local or remote snapshot. `VaultSyncPair::prepare` binds a decision to
+the inspected stores. `VaultSyncFanOut::run` visits providers in key order
+without a common checkpoint. The [workflow tests](../../../nook-core/tests/vault_sync_workflow.rs)
+exercise these operations without a browser.
 
 ---
 
@@ -250,14 +269,14 @@ Manual **Sync all** in the status bar runs the same sync loop with user-visible 
 
 - **`vault_version` in YAML read/write**
   - **Status:** Done (#61)
-- **`compare_vault_sync` in `nook-core`**
-  - **Status:** Done (#61)
-- **In-memory sync replication tests (`vault_sync_store`)**
-  - **Status:** Done
+- **Whole-vault comparison in `nook-core`**
+  - Implemented for validated snapshots and explicit absence.
+- **In-memory sync tests (`vault_sync_store`)**
+  - Cover pair preparation, conflict choices, guarded writes and fan-out.
 - **`compare_vault_sync` WASM export**
   - **Status:** Done (#61)
-- **Historical whole-blob reconciliation (apply in core)**
-  - **Status:** Superseded by event-log replication
+- **Whole-vault provider replication**
+  - Superseded by event-log replication.
 - **Version increment on save**
   - **Status:** Done (#61)
 - **Local-first login gate**
