@@ -491,8 +491,8 @@ mod tests {
                 let event_id = event.validate_envelope(&fixture.output.store_id)?;
                 NookDatabase::save_event_bytes(EventDbSaveEventBytes {
                     store_id: fixture.output.store_id.as_str(),
-                    event_id: event_id.as_str(),
-                    bytes: bytes.as_ref(),
+                    event_id: &event_id,
+                    bytes: &bytes,
                 })
                 .await?;
                 let quorum = fixture

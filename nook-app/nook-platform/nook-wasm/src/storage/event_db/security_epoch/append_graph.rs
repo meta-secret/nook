@@ -38,10 +38,10 @@ impl<'a> VaultAppendGraph<'a> {
     }
 }
 impl VaultAppendGraph<'_> {
-    pub(super) fn insert<'a>(
+    pub(super) fn insert(
         self,
-        request: CheckedEventAppend<'a>,
-    ) -> Result<(EventGraph, AdmittedEventRows<'a>), NookError> {
+        request: CheckedEventAppend<'_>,
+    ) -> Result<(EventGraph, AdmittedEventRows), NookError> {
         let event = request.event();
         let Self { graph, store_id } = self;
         let event_id = event.id()?;
@@ -90,10 +90,10 @@ impl VaultAppendGraph<'_> {
     }
 }
 impl VaultAppendGraph<'_> {
-    pub(super) fn insert_pair<'a>(
+    pub(super) fn insert_pair(
         self,
-        request: CheckedEpochPair<'a>,
-    ) -> Result<(EventGraph, AdmittedEventRows<'a>), NookError> {
+        request: CheckedEpochPair<'_>,
+    ) -> Result<(EventGraph, AdmittedEventRows), NookError> {
         let Self {
             mut graph,
             store_id,

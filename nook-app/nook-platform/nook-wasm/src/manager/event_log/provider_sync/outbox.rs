@@ -92,7 +92,7 @@ impl PendingManifest {
         for id in self.pending {
             NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
                 provider_id: &provider_id,
-                event_id: id.as_str(),
+                event_id: &id,
             })
             .await?;
         }
@@ -122,16 +122,16 @@ mod tests {
         manager.vault.store_id = StoreId::generate()?.to_string();
         let provider_id = manager.local_cache_ref();
         let id = EventId::from_sha256_hex(&"c2".repeat(32))?;
-        let bytes = b"not a signed event".to_vec();
+        let bytes = EventStorageBytes::from(b"not a signed event".to_vec());
         NookDatabase::install_corrupt_outbox_fixture(EventDbQueueOutboxEntry {
             provider_id: &provider_id,
-            event_id: id.as_str(),
+            event_id: &id,
             bytes: &bytes,
         })
         .await?;
         let pending = PendingManifest {
             pending: BTreeSet::from([id.clone()]),
-            events: vec![(id.clone(), bytes.clone().into())],
+            events: vec![(id.clone(), bytes.clone())],
         };
         assert!(matches!(
             pending.publish(&mut manager, &BTreeSet::new()).await,
@@ -139,11 +139,11 @@ mod tests {
         ));
         assert_eq!(
             NookDatabase::load_outbox(&provider_id).await?,
-            vec![(id.to_string(), bytes)]
+            vec![(id.clone(), bytes)]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
             provider_id: &provider_id,
-            event_id: id.as_str(),
+            event_id: &id,
         })
         .await?;
         Ok(())

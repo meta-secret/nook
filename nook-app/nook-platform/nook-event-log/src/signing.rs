@@ -1,7 +1,7 @@
 //! Ed25519 signing identity for vault events (separate from age PQ encryption keys).
 
 use crate::canonical::Ed25519Signature;
-use crate::{CanonicalEventBodyBytes, EventError, EventResult};
+use crate::{CanonicalEventBodyBytes, EventError, EventResult, VaultEvent, VaultEventBody};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{AuthKeyId, DeviceSigningPublicKey, SigningSeedHex};
 use sha2::{Digest, Sha256};
@@ -44,6 +44,14 @@ impl SigningIdentity {
 
     pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
         Self::try_from(&SigningSeedHex::parse(seed_hex)?)
+    }
+
+    /// Sign a prepared body only for this identity's own actor and public key.
+    pub fn sign_event(&self, body: VaultEventBody) -> EventResult<VaultEvent> {
+        if body.actor_signing_public_key != self.public_key() || body.actor_id != self.actor_id()? {
+            return Err(EventError::ActorSigningPublicKeyInvalid);
+        }
+        VaultEvent::sign(body, &self.signing_key)
     }
 
     #[must_use]

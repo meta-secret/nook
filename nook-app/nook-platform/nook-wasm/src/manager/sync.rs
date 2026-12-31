@@ -355,12 +355,12 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn a_locked_projection_failure_cannot_confirm_a_successful_pull() -> anyhow::Result<()> {
-        use crate::storage::event_db::EventDbSaveEventBytes;
+        use crate::storage::event_db::CorruptEventFixture;
         let store = StoreId::generate()?;
         let id = nook_core::EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
-        NookDatabase::install_corrupt_event_fixture(EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(CorruptEventFixture {
             store_id: store.as_str(),
-            event_id: id.as_str(),
+            event_id: &id,
             bytes: b"corrupt event bytes",
         })
         .await?;

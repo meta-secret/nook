@@ -29,14 +29,14 @@ use transaction::{
 pub(crate) struct VaultEventPersistence<'a> {
     store_id: &'a str,
 }
-struct AdmittedEventRow<'a> {
+struct AdmittedEventRow {
     event_id: EventId,
-    document: &'a str,
+    document: nook_core::EventStorageDocument,
 }
 
-enum AdmittedEventRows<'a> {
-    Single(AdmittedEventRow<'a>),
-    EpochPair([AdmittedEventRow<'a>; 2]),
+enum AdmittedEventRows {
+    Single(AdmittedEventRow),
+    EpochPair([AdmittedEventRow; 2]),
 }
 /// Graph admission binds these entries to this exact live transaction.
 /// Serialized bytes remain the caller's supplied bytes, as before this migration.
@@ -46,12 +46,12 @@ enum AdmittedEventRows<'a> {
 /// ```compile_fail,E0603
 /// use nook_wasm::storage::event_db::security_epoch::PreparedEventAppend;
 /// ```
-struct PreparedEventAppend<'a, 'b> {
+struct PreparedEventAppend<'a> {
     vault: VaultEventPersistence<'a>,
     transaction: EventTransaction,
     ids: Vec<String>,
     graph: EventGraph,
-    entries: AdmittedEventRows<'b>,
+    entries: AdmittedEventRows,
 }
 /// Remote admission likewise cannot be constructed by an external caller.
 ///
@@ -117,10 +117,10 @@ impl<'a> VaultEventPersistence<'a> {
         let (heads, _) = prepared.commit().await?;
         Ok((heads, access))
     }
-    async fn prepare_append<'b>(
+    async fn prepare_append(
         &self,
-        request: EventAppend<'b>,
-    ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request: EventAppend<'_>,
+    ) -> Result<PreparedEventAppend<'a>, NookError> {
         let request = CheckedEventAppend::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
@@ -139,10 +139,10 @@ impl<'a> VaultEventPersistence<'a> {
             entries,
         })
     }
-    async fn prepare_pair<'b>(
+    async fn prepare_pair(
         &self,
-        request: EpochPairAppend<'b>,
-    ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
+        request: EpochPairAppend<'_>,
+    ) -> Result<PreparedEventAppend<'a>, NookError> {
         let documents = EpochPairDocuments::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
@@ -234,7 +234,7 @@ mod browser {
         fn append(&self) -> EventAppend<'_> {
             EventAppend {
                 event: &self.event,
-                bytes: &self.bytes,
+                bytes: self.bytes.clone().into(),
             }
         }
 
@@ -603,7 +603,7 @@ mod browser {
             key: &format!("event:{}:{}", vault.store_id, trigger.event_id),
             context: "Test staged trigger",
         }
-        .put(trigger.document)
+        .put(&trigger.document)
         .await?;
         EventString {
             store: &transaction.projections,
@@ -649,7 +649,7 @@ mod browser {
         let mut fixture = EventFixture::signed(&signing)?;
         let mut body = fixture.checkpoint.event.body.clone();
         body.operations = vec![VaultOperation::VaultCleared];
-        fixture.checkpoint = StoredEvent::new(VaultEvent::sign(body, signing.signing_key())?)?;
+        fixture.checkpoint = StoredEvent::new(signing.sign_event(body)?)?;
         let vault = fixture.persistence();
         vault.append(fixture.genesis.append()).await?;
         let before = fixture.snapshot().await?;
@@ -710,7 +710,7 @@ mod browser {
         match vault
             .append(EventAppend {
                 event: &fixture.genesis.event,
-                bytes: &[0xff],
+                bytes: vec![0xff].into(),
             })
             .await
         {

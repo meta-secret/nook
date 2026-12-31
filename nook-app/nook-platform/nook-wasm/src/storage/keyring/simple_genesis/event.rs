@@ -126,7 +126,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 {
                     return Err(wrong_signer());
                 }
-                let signed = VaultEvent::sign(self.body, self.signer.signing_key())?;
+                let signed = self.signer.sign_event(self.body)?;
                 let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
                 let event_yaml = EventStorageDocument::try_from(&bytes)
                     .map_err(|error| NookError::Serialization(error.to_string()))?;

@@ -38,7 +38,11 @@ use nook_core::{
 
 pub(super) struct BuiltVaultEvent {
     pub(super) event: VaultEvent,
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: nook_core::EventStorageBytes,
+}
+struct QueuedVaultEvent<'a> {
+    event_id: &'a EventId,
+    bytes: &'a nook_core::EventStorageBytes,
 }
 
 pub(super) enum LocalEventSnapshot {
@@ -343,10 +347,7 @@ impl NookVaultManager {
             created_at: &created_at,
             operations,
         })?;
-        Ok(BuiltVaultEvent {
-            event,
-            bytes: bytes.into(),
-        })
+        Ok(BuiltVaultEvent { event, bytes })
     }
 
     pub(super) async fn persist_built_vault_event(
@@ -363,7 +364,7 @@ impl NookVaultManager {
         self.event_log.heads = VaultEventPersistence::new(&self.vault.store_id)
             .append(EventAppend {
                 event: &event,
-                bytes: &bytes,
+                bytes: bytes.clone(),
             })
             .await?;
         if self.vault.crypto.is_unlocked() || self.ensure_vault_crypto_from_cache().await.is_ok() {
@@ -378,8 +379,11 @@ impl NookVaultManager {
                 )?;
             }
         }
-        self.queue_event_outbox_for_current_provider(&event_id, &bytes)
-            .await?;
+        self.queue_event_outbox_for_current_provider(QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &bytes,
+        })
+        .await?;
         self.persist_projection_cache().await?;
         Ok(event_id)
     }

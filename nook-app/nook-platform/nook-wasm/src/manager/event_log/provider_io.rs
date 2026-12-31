@@ -294,7 +294,7 @@ impl NookVaultManager {
             let protected = self.ensure_signing_identity().await?;
             pinned.confirm_current(&protected)?
         } else {
-            let proposed = VaultEvent::sign(body, signing.signing_key())?;
+            let proposed = signing.sign_event(body)?;
             VaultEvent::serialize_event_storage_yaml(&proposed)?
         };
         drop(material);
@@ -308,8 +308,8 @@ impl NookVaultManager {
         let event_id = import.validate_envelope(&expected_store_id)?;
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: &self.vault.store_id,
-            event_id: event_id.as_str(),
-            bytes: bytes.as_ref(),
+            event_id: &event_id,
+            bytes: &bytes,
         })
         .await?;
         self.event_log.heads = vec![event_id.clone()];
@@ -318,8 +318,11 @@ impl NookVaultManager {
             heads: &self.event_log.heads,
         })
         .await?;
-        self.queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
-            .await?;
+        self.queue_event_outbox_for_current_provider(super::QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &bytes,
+        })
+        .await?;
         Ok(())
     }
 
@@ -370,13 +373,13 @@ impl NookVaultManager {
             key_epoch: EventId::parse(&key_epoch)?,
             operations,
         };
-        let genesis = VaultEvent::sign(body, signing.signing_key())?;
+        let genesis = signing.sign_event(body)?;
         let event_id = genesis.id()?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: &self.vault.store_id,
-            event_id: event_id.as_str(),
-            bytes: bytes.as_ref(),
+            event_id: &event_id,
+            bytes: &bytes,
         })
         .await?;
         self.event_log.heads = vec![event_id.clone()];
@@ -385,8 +388,11 @@ impl NookVaultManager {
             heads: &self.event_log.heads,
         })
         .await?;
-        self.queue_event_outbox_for_current_provider(&event_id, bytes.as_ref())
-            .await?;
+        self.queue_event_outbox_for_current_provider(super::QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &bytes,
+        })
+        .await?;
         Ok(())
     }
 

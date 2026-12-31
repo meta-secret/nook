@@ -58,7 +58,8 @@ pub use event::{
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
 pub use event_bytes::{
-    CanonicalEventBodyBytes, EventStorageBytes, EventStorageDocument, EventStorageText,
+    CanonicalEventBodyBytes, EpochRecoveryDocuments, EventStorageBytes, EventStorageDocument,
+    EventStorageText,
 };
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{

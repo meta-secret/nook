@@ -91,8 +91,8 @@ impl NookVaultManager {
         let pending = NookDatabase::load_outbox(&provider_id)
             .await?
             .into_iter()
-            .map(|(id, _)| EventId::parse(&id))
-            .collect::<Result<BTreeSet<_>, _>>()?;
+            .map(|(id, _)| id)
+            .collect::<BTreeSet<_>>();
         let batch = PendingManifest::prepare(
             PublicationOrder {
                 local: &local,
