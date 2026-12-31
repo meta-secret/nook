@@ -210,18 +210,27 @@ impl TryFrom<String> for Release {
     type Error = InvalidSimpleReleaseTag;
 
     fn try_from(tag: String) -> Result<Self, Self::Error> {
-        Self::parse(&tag).ok_or(InvalidSimpleReleaseTag)
+        Self::try_from(tag.as_str())
+    }
+}
+
+impl TryFrom<&str> for Release {
+    type Error = InvalidSimpleReleaseTag;
+
+    fn try_from(tag: &str) -> Result<Self, Self::Error> {
+        let tag = tag.strip_prefix('v').ok_or(InvalidSimpleReleaseTag)?;
+        let version = Version::parse(tag).map_err(|_| InvalidSimpleReleaseTag)?;
+        version
+            .cmp_precedence(&Self::BASELINE)
+            .is_ge()
+            .then_some(Self(version))
+            .ok_or(InvalidSimpleReleaseTag)
     }
 }
 
 impl Release {
     const BASELINE: Version = Version::new(3, 0, 1);
     const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
-
-    fn parse(tag: &str) -> Option<Self> {
-        let version = Version::parse(tag.strip_prefix('v')?).ok()?;
-        (version.cmp_precedence(&Self::BASELINE).is_ge()).then_some(Self(version))
-    }
 
     fn is_baseline(&self) -> bool {
         self.0 == Self::BASELINE
@@ -278,7 +287,7 @@ impl Stamp {
                 commit,
                 ..
             } if Self::valid_commit(&commit) => {
-                let release = Release::parse(&tag)?;
+                let release = Release::try_from(tag.as_str()).ok()?;
                 if tag.strip_prefix('v') != Some(version.as_str()) {
                     return None;
                 }
@@ -333,7 +342,7 @@ impl Catalog {
             .count()
             == 1;
         for entry in &self.releases {
-            let release = Release::parse(&entry.tag)?;
+            let release = Release::try_from(entry.tag.as_str()).ok()?;
             let path = release.path();
             if path != entry.path || !Stamp::valid_commit(&entry.commit) {
                 return None;
@@ -413,19 +422,19 @@ struct BuildDocument<'a> {
     mount: &'a str,
 }
 
-impl BuildDocument<'_> {
-    fn identify(self) -> SimpleReleaseBuild {
-        serde_json::from_str::<Stamp>(self.build_json)
+impl From<BuildDocument<'_>> for SimpleReleaseBuild {
+    fn from(document: BuildDocument<'_>) -> Self {
+        serde_json::from_str::<Stamp>(document.build_json)
             .ok()
-            .and_then(|stamp| stamp.identify(self.mount))
-            .unwrap_or(SimpleReleaseBuild::Unknown)
+            .and_then(|stamp| stamp.identify(document.mount))
+            .unwrap_or(Self::Unknown)
     }
 }
 
 impl SimpleReleaseSwitcher {
     #[must_use]
     pub fn read(build_json: &str, catalog_json: &str, mount: &str) -> Self {
-        let build = BuildDocument { build_json, mount }.identify();
+        let build = SimpleReleaseBuild::from(BuildDocument { build_json, mount });
         let catalog = serde_json::from_str::<Catalog>(catalog_json)
             .ok()
             .and_then(|catalog| catalog.validate(&build))

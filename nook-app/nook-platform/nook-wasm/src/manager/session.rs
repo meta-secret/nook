@@ -202,7 +202,7 @@ impl VaultSessionState {
             ..Self::default()
         };
         VaultUserRecordBatch::from(records).replace(&mut vault.meta);
-        VaultMetaGraphProjection::new(input.graph)
+        VaultMetaGraphProjection::from(input.graph)
             .materialize_unlocked(&mut vault.meta, input.members_key)?;
         if let SentinelConfiguration::Enabled(policy) =
             SentinelPolicy::from_share_records(&vault.meta)?

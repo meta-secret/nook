@@ -389,7 +389,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
-        let passphrase = DriveInvitePassphrase::from_input(passphrase);
+        let passphrase = DriveInvitePassphrase::from(passphrase);
         self.require_drive_invite_passkey().await?;
         if !matches!(
             grant.decode()?,

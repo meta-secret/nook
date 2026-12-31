@@ -96,7 +96,7 @@ impl NookVaultManager {
             identity,
             graph,
         } = input;
-        let envelopes = match EventGraphDeviceAccess::new(graph).active_envelopes(
+        let envelopes = match EventGraphDeviceAccess::from(graph).active_envelopes(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: &request.app_id,
                 expected_public_key: &request.encryption_public_key,

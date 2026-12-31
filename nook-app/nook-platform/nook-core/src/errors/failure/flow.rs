@@ -21,13 +21,12 @@ pub enum FlowFailure {
     ProviderSync(ProviderSyncFailure),
 }
 
-impl FlowFailure {
+impl<'a> From<&'a FlowFailure> for &'a NookFailure {
     /// The failure of the step that stopped the flow.
-    #[must_use]
-    pub fn source(&self) -> &NookFailure {
-        match self {
-            Self::InviteJoin(failure) => &failure.source,
-            Self::ProviderSync(failure) => &failure.source,
+    fn from(flow: &'a FlowFailure) -> Self {
+        match flow {
+            FlowFailure::InviteJoin(failure) => &failure.source,
+            FlowFailure::ProviderSync(failure) => &failure.source,
         }
     }
 }

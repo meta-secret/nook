@@ -33,7 +33,7 @@ impl<'a> VerifiedVaultReconciliation<'a> {
         let app_key = request.app_key;
         // One replay filters approvals against the signed roster and drops
         // revoked or checkpoint-omitted recipients from both maps.
-        let replay = VaultMetaGraphProjection::new(request.graph).replay()?;
+        let replay = VaultMetaGraphProjection::from(request.graph).replay()?;
         for (id, approved) in &replay.active {
             approved.validate_recipient(id)?;
         }

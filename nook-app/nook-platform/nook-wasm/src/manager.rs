@@ -504,7 +504,7 @@ impl NookVaultManager {
         meta: &mut VaultMetaState,
         members_key: &SymmetricKey,
     ) -> Result<bool, NookError> {
-        match nook_core::VaultMetaGraphProjection::new(graph)
+        match nook_core::VaultMetaGraphProjection::from(graph)
             .project_member_records(meta, members_key)?
         {
             nook_core::MemberRecordProjection::Unchanged => Ok(false),

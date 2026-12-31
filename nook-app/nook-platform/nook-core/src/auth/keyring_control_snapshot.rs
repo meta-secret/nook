@@ -10,7 +10,8 @@ use std::iter;
 use nook_auth2::{KeyringId, RecoveryStrength};
 use nook_event_log::{
     KeyringControlMember, KeyringControlState, KeyringJoinRequest, KeyringMemberApprover,
-    KeyringMountTarget, KeyringProviderMount, KeyringVaultDekLookup, MemberDevice,
+    KeyringMountTarget, KeyringProviderMount, KeyringRecoveryMember, KeyringVaultDekLookup,
+    MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -106,18 +107,13 @@ pub struct KeyringRecoveryPassphraseView {
     pub strength: RecoveryStrength,
 }
 
-impl KeyringRecoveryPassphraseView {
-    /// Every recovery passphrase on the keyring.
-    #[must_use]
-    pub fn list(state: &KeyringControlState) -> Vec<Self> {
-        state
-            .recovery_members()
-            .map(|(member, recovery)| Self {
-                id: member.keys.app_id.as_str().to_owned(),
-                label: member.keys.label.as_str().to_owned(),
-                strength: recovery.strength,
-            })
-            .collect()
+impl From<(&KeyringControlMember, &KeyringRecoveryMember)> for KeyringRecoveryPassphraseView {
+    fn from((member, recovery): (&KeyringControlMember, &KeyringRecoveryMember)) -> Self {
+        Self {
+            id: member.keys.app_id.as_str().to_owned(),
+            label: member.keys.label.as_str().to_owned(),
+            strength: recovery.strength,
+        }
     }
 }
 
@@ -373,7 +369,10 @@ impl KeyringControlSnapshot {
                 .iter()
                 .map(|mount| KeyringMountView::from_mount(mount, providers))
                 .collect(),
-            recovery_passphrases: KeyringRecoveryPassphraseView::list(state),
+            recovery_passphrases: state
+                .recovery_members()
+                .map(KeyringRecoveryPassphraseView::from)
+                .collect(),
         })
     }
 }

@@ -205,7 +205,7 @@ mod browser_tests {
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,
     };
-    use nook_core::{InviteGrant, MessageKey};
+    use nook_core::{InviteContinuation, InviteGrant, MessageKey, NookFailure};
     use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
@@ -797,12 +797,11 @@ mod browser_tests {
         else {
             anyhow::bail!("an expired link cannot enroll a device");
         };
-        let report = expiry
-            .failure()
-            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report =
+            NookFailure::from(&expiry).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::JoinKey::InviteExpired)
+            MessageKey::from(keys::JoinKey::InviteExpired)
         );
         for _ in 0..2 {
             WasmFixture::js(
@@ -823,12 +822,11 @@ mod browser_tests {
         else {
             anyhow::bail!("another installation needs a fresh link");
         };
-        let report = consumed
-            .failure()
-            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report =
+            NookFailure::from(&consumed).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::JoinKey::InviteAlreadyUsed)
+            MessageKey::from(keys::JoinKey::InviteAlreadyUsed)
         );
         WasmFixture::js(second.delete_local_browser_data().await)?;
         Ok(())
@@ -933,8 +931,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use nook_core::{
-            FlowFailure, InviteJoinStep, NookFailure, ProviderJoinStep, ProviderSwitchBack,
-            TokenSource,
+            FlowFailure, InviteJoinStep, ProviderJoinStep, ProviderSwitchBack, TokenSource,
         };
         let mut founder = Founder::new().await?;
         WasmFixture::js(founder.manager.ensure_keyring_control_log().await)?;
@@ -960,7 +957,7 @@ mod browser_tests {
             )
             .await
             .expect_err("expired sign in");
-        let failure = error.failure();
+        let failure = NookFailure::from(&error);
         let NookFailure::Flow(FlowFailure::InviteJoin(join)) = &failure else {
             anyhow::bail!("missing invite step")
         };
@@ -971,13 +968,13 @@ mod browser_tests {
         );
         assert_eq!(join.switch_back, ProviderSwitchBack::NotRequired);
         assert_eq!(
-            failure.invite_continuation(),
-            nook_core::InviteContinuation::Retryable
+            InviteContinuation::from(&failure),
+            InviteContinuation::Retryable
         );
-        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report = failure.report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+            MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
         );
         assert_eq!(stub.calls().len(), 1);
         assert_eq!(joining.storage.mode(), StorageMode::Local);

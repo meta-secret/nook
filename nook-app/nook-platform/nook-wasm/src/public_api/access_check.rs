@@ -333,7 +333,7 @@ mod browser_tests {
             repo: "chosen".to_owned(),
         }
         .encode()?;
-        use nook_core::GitHubRepositoryOutcome;
+        use nook_core::{GitHubRepositoryOutcome, NookFailure};
         for (failure, expected) in [
             (
                 vec![FetchRoute::failing("GET", REPO, 404)],
@@ -360,7 +360,10 @@ mod browser_tests {
             let Err(error) = list_remote_vaults(&source, "").await else {
                 anyhow::bail!("an unreadable repository or tree cannot be reported empty");
             };
-            assert_eq!(error.failure().github_repository(), expected);
+            assert_eq!(
+                GitHubRepositoryOutcome::from(&NookFailure::from(&error)),
+                expected
+            );
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }
         let mut routes = vec![user()];

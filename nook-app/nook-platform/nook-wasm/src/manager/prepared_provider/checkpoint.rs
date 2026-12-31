@@ -214,7 +214,7 @@ impl LocalCoverage<'_> {
                     return Ok(true);
                 }
                 let mut state = VaultMetaState::default();
-                VaultMetaGraphProjection::new(&graph).materialize(&mut state)?;
+                VaultMetaGraphProjection::from(&graph).materialize(&mut state)?;
                 Ok(state
                     .sentinel_participants
                     .get(self.device.app_id())

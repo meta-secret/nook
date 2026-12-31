@@ -213,6 +213,8 @@ mod browser_tests {
     use crate::TypedOutput;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
+    use nook_core::{MessageKey, NookFailure};
+    use nook_i18n::keys;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -234,12 +236,11 @@ mod browser_tests {
             anyhow::bail!("a refused key fails the listing");
         };
 
-        let report = failure.failure().report(nook_core::MessageKey::of(
-            nook_i18n::keys::AuthStorageKey::SyncFailed,
-        ));
+        let report =
+            NookFailure::from(&failure).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
+            MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied)
         );
 
         Ok(())

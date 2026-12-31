@@ -52,7 +52,7 @@ impl KeyringJoinAnswer<'_> {
     pub fn approval(&self) -> VaultResult<Vec<KeyringControlOperation>> {
         self.require_member()?;
         let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
+        let vaults = Vec::from(&opened);
         let mut operations = vec![self.state.approval_operation(&KeyringApprovalRequest {
             app_id: self.app_id,
             vaults: &vaults,
@@ -102,7 +102,7 @@ impl KeyringMemberAdd<'_> {
         };
         answer.require_member()?;
         let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
+        let vaults = Vec::from(&opened);
         let mut operations = vec![self.state.addition_operation(&KeyringMemberAddition {
             member: self.member,
             vaults: &vaults,

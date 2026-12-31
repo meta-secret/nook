@@ -164,7 +164,7 @@ impl ProviderVaultEvents<'_> {
             .fold(LocalEventStore::new(), LocalEventStore::put_event);
         let graph = store.load_graph(self.store_id.as_str())?;
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut meta)?;
         let standing = match this_browser {
             ListingKeyring::InUse(key) if meta.enrolled_devices.contains_key(&key.app_id) => {
                 ProviderVaultStanding::Granted

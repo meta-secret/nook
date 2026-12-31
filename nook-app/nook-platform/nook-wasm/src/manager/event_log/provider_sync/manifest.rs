@@ -122,7 +122,7 @@ impl NookVaultManager {
         }
         let authorized = match self.vault.architecture.vault_type {
             VaultType::Simple => {
-                EventGraphDeviceAccess::new(graph).has_access(&EventGraphDeviceAccessRequest {
+                EventGraphDeviceAccess::from(graph).has_access(&EventGraphDeviceAccessRequest {
                     expected_device_id: publisher.app_id(),
                     expected_public_key: &publisher.public_key(),
                     expected_signing_public_key: &signing_key,
@@ -130,7 +130,7 @@ impl NookVaultManager {
             }
             VaultType::Sentinel => {
                 let mut state = VaultMetaState::default();
-                VaultMetaGraphProjection::new(graph).materialize(&mut state)?;
+                VaultMetaGraphProjection::from(graph).materialize(&mut state)?;
                 state
                     .sentinel_participants
                     .get(publisher.app_id())
