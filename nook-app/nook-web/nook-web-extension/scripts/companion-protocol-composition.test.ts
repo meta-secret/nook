@@ -51,6 +51,7 @@ import {
   type CompanionPairingRequest,
   type NookFailure,
 } from '../../nook-web-shared/src/vault-app/lib/nook-wasm/nook_wasm.js'
+import { WebsiteAuthenticatorBackupAttachMessageMode } from '../src/lib/enrollment-messages'
 import {
   ProviderRowFixture,
   type VaultRowRequest,
@@ -150,6 +151,7 @@ class GeneralLoginCompositionScenario {
         expect(sameTenant).toHaveLength(1)
         expect(sameTenant[0]?.secretId).toBe('secret_General0003')
         expect(sameTenant[0]?.websiteHost).toBe('github.io')
+        expect(sameTenant[0]?.websiteUrl).toBe('https://www.github.io/login')
       } finally {
         for (const account of sameTenant) account.free()
       }
@@ -439,6 +441,51 @@ afterAll(async () => {
   }
 })
 
+const attachReviewedCodes = Effect.gen(function* () {
+  const origin = 'https://recovery.example'
+  const original = yield* Effect.tryPromise(() =>
+    extension.add_authenticator_from_otpauth_js(
+      'otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example',
+      origin,
+      'Example',
+      'alice',
+    ),
+  )
+  const sample = 'A1B2-C3D4-E5F6'
+  const companion = nook_companion_wasm.extract_backup_code_candidates(sample)
+  const vault = nook_wasm.extract_backup_code_candidates(sample)
+  const attach = Effect.ensuring(
+    Effect.tryPromise(() => {
+      expect(companion.length).toBe(1)
+      expect(vault.length).toBe(1)
+      expect(companion[0] === sample).toBe(true)
+      expect(vault[0] === sample).toBe(true)
+      return extension.attach_authenticator_backup_codes_js(
+        original,
+        companion,
+        WebsiteAuthenticatorBackupAttachMessageMode.Replace,
+      )
+    }),
+    Effect.sync(() => {
+      companion.fill('')
+      vault.fill('')
+    }),
+  )
+  const replacement = yield* Effect.map(attach, (result) => {
+    using receipt = result
+    expect(receipt.backupCodesVerified).toBe(true)
+    expect(receipt.reviewed_input_persisted).toBe(true)
+    return receipt.secretId
+  })
+  expect(typeof replacement).toBe('string')
+  expect(replacement).not.toBe(original)
+  const listed = yield* Effect.tryPromise(() =>
+    extension.list_website_site_secrets(origin),
+  )
+  expect(listed.items).toHaveLength(1)
+  expect(listed.items[0]?.secret_id).toBe(replacement)
+})
+
 describe('generated companion protocol composition', () => {
   test('both generated packages project the same four canonical scopes', () => {
     expect([
@@ -470,10 +517,49 @@ describe('generated companion protocol composition', () => {
     )
   })
   test('generated default options produce a twenty-character password', () => {
-    expect(
-      generate_password(default_password_generation_options()),
-    ).toHaveLength(20)
+    const password = generate_password(default_password_generation_options())
+    expect(typeof password).toBe('string')
+    expect(password.length).toBe(20)
   })
+
+  test('both packages expose the same vault URL and store ID strings', () => {
+    const url = 'https://simple.nokey.sh/root'
+    const expected = 'https://simple.nokey.sh/root/'
+    expect(nook_wasm.normalize_simple_vault_base_url(url)).toBe(expected)
+    expect(nook_companion_wasm.normalize_simple_vault_base_url(url)).toBe(
+      expected,
+    )
+    using presence = extension.vaultStoreIdPresence
+    using store = presence.store_id()
+    expect(store.value).toBe(extension.vaultStoreId)
+    using pairing = new nook_companion_wasm.NookPairingVaultId(store.value)
+    expect(pairing.value).toBe(extension.vaultStoreId)
+  })
+
+  test('login workflow steps and the observation index are JavaScript numbers', () => {
+    using login = new nook_wasm.NookAuthenticationPageObservation(
+      1,
+      1,
+      0,
+      0,
+      0,
+      false,
+      false,
+      false,
+      false,
+      0,
+    )
+    using pages = new nook_wasm.NookAuthenticationPageObservations()
+    pages.add(login)
+    using match = nook_wasm.authentication_workflow_snapshot(pages)
+    using snapshot = match.snapshot()
+    expect(snapshot.currentStep).toBe(1)
+    expect(snapshot.totalSteps).toBe(3)
+    expect(snapshot.observationIndex).toBe(0)
+  })
+
+  test('reviewed backup codes yield the replacement authenticator ID listed by the vault', () =>
+    Effect.runPromise(attachReviewedCodes))
 
   test('generated login listing rejects invalid origins as JavaScript errors and allows valid unmatched origins', async () => {
     for (const origin of ['', 'https://']) {
