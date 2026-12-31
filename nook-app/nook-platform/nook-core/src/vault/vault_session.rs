@@ -140,8 +140,13 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
             limit,
         } = page;
         let total = rows.len();
-        let mut records = Vec::with_capacity(limit.into());
-        for row in rows.into_iter().skip(offset.into()).take(limit.into()) {
+        let mut records = Vec::new();
+        for (index, row) in rows.into_iter().enumerate() {
+            match crate::SecretPageOffset::from(index) {
+                position if position < offset => continue,
+                _ if crate::SecretPageLimit::from(records.len()) >= limit => break,
+                _ => {}
+            }
             let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
             records.push(record.list_item());
         }
@@ -159,13 +164,15 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
             offset,
             limit,
         } = page;
-        let window = offset..offset.end_of_page(limit);
-        let mut records = Vec::with_capacity(limit.into());
+        let mut records = Vec::new();
         let mut total = 0_usize;
         for row in rows {
             match Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)? {
                 record if !record.matches_search(needle) => continue,
-                record if window.contains(&crate::SecretPageOffset::from(total)) => {
+                record
+                    if crate::SecretPageOffset::from(total) >= offset
+                        && crate::SecretPageLimit::from(records.len()) < limit =>
+                {
                     records.push(record.list_item());
                 }
                 _ => {}
@@ -387,7 +394,7 @@ mod tests {
             1.into(),
         )?;
 
-        assert_eq!(usize::from(page.total), 3);
+        assert_eq!(page.total, crate::SecretRecordCount::from(3));
         assert_eq!(page.records.len(), 1);
         let record = page
             .records
@@ -396,6 +403,14 @@ mod tests {
         assert_eq!(record.id.as_str(), "secret_b0000000000");
         assert_eq!(record.summary(), "bob");
         assert!(!format!("{:?}", page.records).contains("credential-must-not-cross-page-boundary"));
+        let beyond = VaultSecretSession::new(&secrets, &crypto).query(
+            "",
+            SecretTypeFilter::All,
+            usize::MAX.into(),
+            1.into(),
+        )?;
+        assert!(beyond.records.is_empty());
+        assert_eq!(beyond.total, page.total);
         Ok(())
     }
 
@@ -423,6 +438,12 @@ mod tests {
                 "team-carol",
                 "hidden-c",
             )?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_d0000000000",
+                "team-dave",
+                "hidden-d",
+            )?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -432,7 +453,7 @@ mod tests {
             1.into(),
         )?;
 
-        assert_eq!(usize::from(page.total), 2);
+        assert_eq!(page.total, crate::SecretRecordCount::from(3));
         assert_eq!(page.records.len(), 1);
         assert_eq!(
             page.records.first().map(|record| record.id.as_str()),
