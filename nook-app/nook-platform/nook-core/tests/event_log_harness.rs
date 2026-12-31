@@ -9,7 +9,7 @@
 
 use nook_core::EventPublicationDestination;
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{Database, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultSyncError};
+use nook_core::{Database, SecretFingerprint, Sha256Hex, VaultError, VaultSyncError};
 use nook_core::{LocalEventBytes, OpaqueCiphertext};
 
 use nook_core::{
@@ -26,8 +26,7 @@ const TS: &str = "2026-06-28T00:00:00Z";
 pub struct EventLogDevice {
     pub session: VaultEventSession,
     pub identity: AppKey,
-    pub secrets_key: SymmetricKey,
-    pub members_key: SymmetricKey,
+    pub keys: VaultKeys,
     pub crypto: VaultCrypto,
 }
 
@@ -69,8 +68,7 @@ impl EventLogDevice {
         let mut device = Self {
             session,
             identity,
-            secrets_key: keys.secrets_key,
-            members_key: keys.members_key,
+            keys,
             crypto,
         };
         device = device
@@ -92,9 +90,8 @@ impl EventLogDevice {
                 peer.session.signing.clone(),
             ),
             identity: AppKey::generate()?,
-            secrets_key: peer.secrets_key.clone(),
-            members_key: peer.members_key.clone(),
-            crypto: VaultCrypto::new(&peer.secrets_key)?,
+            keys: peer.keys.clone(),
+            crypto: VaultCrypto::new(&peer.keys.secrets_key)?,
         })
     }
 
@@ -278,8 +275,8 @@ impl LoginFixture<'_> {
             id: SecretId::parse(self.id)?,
             secret_type: SecretType::Login,
             ciphertext: OpaqueCiphertext::from(ciphertext),
-            identity_fingerprint: value.identity_fingerprint(&device.secrets_key)?,
-            fingerprint: value.fingerprint(&device.secrets_key)?,
+            identity_fingerprint: value.identity_fingerprint(&device.keys.secrets_key)?,
+            fingerprint: value.fingerprint(&device.keys.secrets_key)?,
         })
     }
 
@@ -430,8 +427,8 @@ impl PendingJoin {
             encryption_public_key: self.request.public_key.clone(),
             signing_public_key: self.request.signing_public_key.clone(),
             label: self.label.clone(),
-            secrets_key_ciphertext: device.secrets_key.seal_for(&self.request.public_key)?,
-            members_key_ciphertext: device.members_key.seal_for(&self.request.public_key)?,
+            secrets_key_ciphertext: device.keys.secrets_key.seal_for(&self.request.public_key)?,
+            members_key_ciphertext: device.keys.members_key.seal_for(&self.request.public_key)?,
         })
     }
 

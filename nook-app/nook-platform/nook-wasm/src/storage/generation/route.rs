@@ -285,7 +285,10 @@ impl GenerationRoute {
             .execute(original)
             .map_err(|_| SimpleGeneration::failure())?;
         match &converted {
-            candidate if GenerationDatabase::for_format(candidate.destination()).locator_key()? == self.locator_key => {
+            candidate
+                if GenerationDatabase::for_format(candidate.destination()).locator_key()?
+                    == self.locator_key =>
+            {
                 self.layout.require_origin(candidate.source())?;
             }
             _ => return Err(SimpleGeneration::failure()),

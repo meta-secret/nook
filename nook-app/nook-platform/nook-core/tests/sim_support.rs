@@ -140,11 +140,11 @@ impl RecordedAnswer {
                 );
                 let grant = grant.context("approved joiner missing key envelopes")?;
                 ensure!(
-                    joiner.decrypt_envelope(&grant.secrets_key)? == device.secrets_key,
+                    joiner.decrypt_envelope(&grant.secrets_key)? == device.keys.secrets_key,
                     "wrong secrets key"
                 );
                 ensure!(
-                    joiner.decrypt_envelope(&grant.members_key)? == device.members_key,
+                    joiner.decrypt_envelope(&grant.members_key)? == device.keys.members_key,
                     "wrong members key"
                 );
             }

@@ -683,10 +683,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             stored.insert(
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
-                (
-                    value.secret_type(),
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (value.secret_type(), StoredRecordPayload::from(ciphertext)),
             );
         }
         let mut catalog = SecretSearchCatalog::default();

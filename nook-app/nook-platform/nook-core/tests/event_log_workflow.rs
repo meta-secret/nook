@@ -34,8 +34,8 @@ impl EventLogDevice {
             device_id: member.app_id().clone(),
             signing_public_key: signing.public_key(),
             label: nook_core::MemberLabel::from("Peer".to_owned()),
-            secrets_key_ciphertext: self.secrets_key.seal_for(&public_key)?,
-            members_key_ciphertext: self.members_key.seal_for(&public_key)?,
+            secrets_key_ciphertext: self.keys.secrets_key.seal_for(&public_key)?,
+            members_key_ciphertext: self.keys.members_key.seal_for(&public_key)?,
             encryption_public_key: public_key,
         };
         Ok(self.append_signed(vec![approval])?.device)
@@ -120,7 +120,6 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     device.expect_quarantine_unchanged(result.map(|_| ()), &expected_id, &before)?;
 
     let new_keys = VaultKeys::generate()?;
-    let old_keys = VaultKeys::from(&device);
     let result = match device
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
@@ -128,7 +127,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
             revoked,
             new_keys: &new_keys,
             user_records: &[],
-            old_keys: &old_keys,
+            old_keys: &device.keys,
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -145,39 +144,30 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     Ok(())
 }
 
-impl From<&EventLogDevice> for VaultKeys {
-    fn from(device: &EventLogDevice) -> Self {
-        Self {
-            secrets_key: device.secrets_key.clone(),
-            members_key: device.members_key.clone(),
-        }
-    }
-}
-
-struct RotationFixture {
-    old_keys: VaultKeys,
+struct RotationFixture<'a> {
+    old_keys: &'a VaultKeys,
     revoked: AppId,
 }
 
-impl TryFrom<&EventLogDevice> for RotationFixture {
+impl<'a> TryFrom<&'a VaultKeys> for RotationFixture<'a> {
     type Error = VaultError;
 
-    fn try_from(device: &EventLogDevice) -> VaultResult<Self> {
+    fn try_from(old_keys: &'a VaultKeys) -> VaultResult<Self> {
         Ok(Self {
-            old_keys: VaultKeys::from(device),
+            old_keys,
             revoked: AppId::parse("abcd1234ef567890")?,
         })
     }
 }
 
-impl RotationFixture {
+impl RotationFixture<'_> {
     fn request<'a>(&'a self, new_keys: &'a VaultKeys) -> VaultSecurityEpochRotationInput<'a> {
         VaultSecurityEpochRotationInput {
             vault_name: &nook_core::ProjectedVaultName::Unnamed,
             revoked: self.revoked.clone(),
             new_keys,
             user_records: &[],
-            old_keys: &self.old_keys,
+            old_keys: self.old_keys,
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }
@@ -219,8 +209,8 @@ impl RotationFixture {
 #[test]
 fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
     let device = EventLogDevice::genesis("owner")?;
-    let rotation = RotationFixture::try_from(&device)?;
-    let retiring = &rotation.old_keys;
+    let rotation = RotationFixture::try_from(&device.keys)?;
+    let retiring = rotation.old_keys;
     let fresh = VaultKeys::generate()?;
     rotation.assert_rejected(&device.session, &retiring.secrets_key, &fresh.members_key);
     rotation.assert_rejected(&device.session, &fresh.secrets_key, &retiring.secrets_key);
@@ -238,7 +228,7 @@ fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> 
         .grant_for_rotation(&survivor)?
         .grant_for_rotation(&revoked)?;
     let rotation = RotationFixture {
-        old_keys: VaultKeys::from(&device),
+        old_keys: &device.keys,
         revoked: revoked.app_id().clone(),
     };
     let fresh = VaultKeys::generate()?;
@@ -279,7 +269,7 @@ fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> 
 #[test]
 fn authenticated_rotation_retry_reuses_both_signed_events() -> VaultResult<()> {
     let device = EventLogDevice::genesis("owner")?;
-    let rotation = RotationFixture::try_from(&device)?;
+    let rotation = RotationFixture::try_from(&device.keys)?;
     let fresh = VaultKeys::generate()?;
     let mut retry = device.session.clone();
     let first = device
@@ -380,7 +370,7 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     );
 
     let new_keys = VaultKeys::generate()?;
-    let rotation = RotationFixture::try_from(&pending)?;
+    let rotation = RotationFixture::try_from(&pending.keys)?;
     let Err(unresolved) = pending
         .session
         .rotate_security_epoch(rotation.request(&new_keys))
@@ -467,8 +457,8 @@ impl SecureNoteFixture<'_> {
             title: title.to_owned(),
             note: note.to_owned(),
         });
-        let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
-        let fingerprint = value.fingerprint(&device.secrets_key)?;
+        let identity_fingerprint = value.identity_fingerprint(&device.keys.secrets_key)?;
+        let fingerprint = value.fingerprint(&device.keys.secrets_key)?;
         let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload {

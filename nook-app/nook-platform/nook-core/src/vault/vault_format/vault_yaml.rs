@@ -288,9 +288,7 @@ impl MembersYamlRecord {
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(&pk_id.member_record_key()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_age_armored(AgeArmoredCiphertext::try_from(
-                self.ciphertext,
-            )?),
+            value: StoredRecordPayload::from(AgeArmoredCiphertext::try_from(self.ciphertext)?),
         })
     }
 }

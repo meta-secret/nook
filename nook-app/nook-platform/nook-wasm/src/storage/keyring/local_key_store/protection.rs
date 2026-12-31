@@ -133,7 +133,12 @@ impl NewKeyringScope<'_> {
                     .selected()
                     .map_err(NookDatabase::map_domain_error)?
                 {
-                    selected if selected.has_app_id(applicant) && !matches!(selected.reservations(), nook_auth2::JoinReservations::Clear) => {}
+                    selected
+                        if selected.has_app_id(applicant)
+                            && !matches!(
+                                selected.reservations(),
+                                nook_auth2::JoinReservations::Clear
+                            ) => {}
                     _ => {
                         return Err(NookError::Database(
                             "The pending applicant changed during setup.".to_owned(),

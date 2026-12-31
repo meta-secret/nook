@@ -107,7 +107,7 @@ impl AdmittedSecretPayload<'_> {
         crypto: &crate::VaultCrypto,
     ) -> errors::SessionResult<crate::StoredRecordPayload> {
         let ciphertext = self.seal(crypto)?;
-        Ok(crate::StoredRecordPayload::from_age_armored(ciphertext))
+        Ok(crate::StoredRecordPayload::from(ciphertext))
     }
 }
 

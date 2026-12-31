@@ -212,7 +212,7 @@ impl Database {
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
                 secret_type: RecordTypeDeclarationV1::Secret(record.data.secret_type()),
-                value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(&yaml)?),
+                value: StoredRecordPayload::from(crypto.encrypt_value(&yaml)?),
             });
         }
         Ok(stored_records)
@@ -229,7 +229,7 @@ impl Database {
             .map(|(key, (kind, ciphertext))| StoredSecretRecord {
                 key: key.clone(),
                 secret_type: RecordTypeDeclarationV1::Secret(*kind),
-                value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
+                value: StoredRecordPayload::from(ciphertext.clone()),
             })
             .collect()
     }
@@ -500,14 +500,14 @@ mod tests {
         let missing = StoredSecretRecord {
             key: sid("secret_missing0000"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
+            value: StoredRecordPayload::from(ciphertext.clone()),
         };
         assert!(Database::from_stored_records_with_crypto(&[missing], &crypto).is_err());
 
         let mismatched = StoredSecretRecord {
             key: sid("secret_mismatched0"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::SeedPhrase),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         };
         assert!(Database::from_stored_records_with_crypto(&[mismatched], &crypto).is_err());
         Ok(())

@@ -379,7 +379,10 @@ fn the_extension_runs_in_the_web_apps_browser_so_it_adds_no_device() -> anyhow::
         extension_installation: BrowserExtensionInstallation::Installed,
         extension_membership: snapshot.extension_on_this_device,
     });
-    assert_eq!(health.stage(), KeyringHealthStage::CopyKept);
+    assert_eq!(
+        KeyringHealthStage::from(health),
+        KeyringHealthStage::CopyKept
+    );
     assert_eq!(health.next_step(), KeyringNextStep::AddDevice);
     // The joined extension is the one checklist row already done.
     assert!(matches!(

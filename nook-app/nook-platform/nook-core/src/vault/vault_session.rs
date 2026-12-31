@@ -54,6 +54,12 @@ struct IndexedSecret<'a> {
     payload: &'a StoredRecordPayload,
 }
 
+struct SelectedPage<'a> {
+    rows: Vec<IndexedSecret<'a>>,
+    offset: crate::SecretPageOffset,
+    limit: crate::SecretPageLimit,
+}
+
 enum Listing<'a> {
     Page,
     Search(&'a str),
@@ -103,9 +109,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         offset: crate::SecretPageOffset,
         limit: crate::SecretPageLimit,
     ) -> VaultResult<SecretPage> {
-        let offset = usize::from(offset);
-        let limit = usize::from(limit);
-        let limit = limit.clamp(1, MAX_SECRET_PAGE_SIZE);
+        let limit = limit.clamp(1.into(), MAX_SECRET_PAGE_SIZE.into());
         let mut selected = self
             .secrets
             .iter()
@@ -118,36 +122,61 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
             .collect::<Vec<_>>();
         selected.sort_by_key(|row| row.id);
 
-        let mut records = Vec::with_capacity(limit);
-        let total = match Listing::from(query) {
-            Listing::Page => {
-                let total = selected.len();
-                for row in selected.into_iter().skip(offset).take(limit) {
-                    let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
-                    records.push(record.list_item());
-                }
-                total
-            }
-            Listing::Search(needle) => {
-                let window = offset..offset.saturating_add(limit);
-                let mut total = 0;
-                for row in selected {
-                    match Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)? {
-                        record if !record.matches_search(needle) => continue,
-                        record if window.contains(&total) => records.push(record.list_item()),
-                        _ => {}
-                    }
-                    total += 1;
-                }
-                total
-            }
+        let page = SelectedPage {
+            rows: selected,
+            offset,
+            limit,
         };
+        match Listing::from(query) {
+            Listing::Page => self.read_page(page),
+            Listing::Search(needle) => self.search_page(page, needle),
+        }
+    }
 
+    fn read_page(&self, page: SelectedPage<'_>) -> VaultResult<SecretPage> {
+        let SelectedPage {
+            rows,
+            offset,
+            limit,
+        } = page;
+        let total = rows.len();
+        let mut records = Vec::with_capacity(limit.into());
+        for row in rows.into_iter().skip(offset.into()).take(limit.into()) {
+            let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
+            records.push(record.list_item());
+        }
         Ok(SecretPage {
             records,
             total: total.into(),
-            offset: offset.into(),
-            limit: limit.into(),
+            offset,
+            limit,
+        })
+    }
+
+    fn search_page(&self, page: SelectedPage<'_>, needle: &str) -> VaultResult<SecretPage> {
+        let SelectedPage {
+            rows,
+            offset,
+            limit,
+        } = page;
+        let window = offset..offset.end_of_page(limit);
+        let mut records = Vec::with_capacity(limit.into());
+        let mut total = 0_usize;
+        for row in rows {
+            match Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)? {
+                record if !record.matches_search(needle) => continue,
+                record if window.contains(&crate::SecretPageOffset::from(total)) => {
+                    records.push(record.list_item());
+                }
+                _ => {}
+            }
+            total += 1;
+        }
+        Ok(SecretPage {
+            records,
+            total: total.into(),
+            offset,
+            limit,
         })
     }
 
@@ -271,7 +300,7 @@ mod tests {
         let user_records = vec![StoredSecretRecord {
             key: new_id.clone(),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         }];
 
         let db = VaultUserRecordBatch::new(user_records).hydrate(&crypto, &mut state)?;
@@ -303,10 +332,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             Ok((
                 id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             ))
         }
 
@@ -325,7 +351,7 @@ mod tests {
                 id,
                 (
                     SecretType::SecureNote,
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             ))
         }
