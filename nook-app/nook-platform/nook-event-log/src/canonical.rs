@@ -181,7 +181,7 @@ impl Ed25519Signature {
         body_bytes: &CanonicalEventBodyBytes,
         verifying_key: &VerifyingKey,
     ) -> EventResult<()> {
-        body_bytes.verify(CanonicalVerification {
+        body_bytes.verify(&CanonicalVerification {
             key: verifying_key,
             signature: Signature::from_bytes(&self.bytes),
         })
