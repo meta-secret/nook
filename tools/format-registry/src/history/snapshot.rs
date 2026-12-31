@@ -386,7 +386,7 @@ mod comparison_tests {
     use std::{error::Error as StdError, fs, path::Path};
 
     use super::super::*;
-    use super::SnapshotSource;
+    use super::{SnapshotFile, SnapshotSource};
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -757,8 +757,10 @@ mod comparison_tests {
         assert!(!destination.exists());
 
         let valid = ArchiveFixture::initial(vec![current.clone()])?;
-        let mut unsupported = serde_json::to_value(valid)?;
-        unsupported["schemaVersion"] = json!(2);
+        let unsupported = SnapshotFile {
+            schema_version: 2,
+            objects: valid.objects,
+        };
         fs::write(&previous, serde_json::to_vec(&unsupported)?)?;
         assert!(matches!(update(), Err(HistoryError::UnsupportedSchema(_))));
         assert!(!destination.exists());
@@ -923,24 +925,30 @@ mod comparison_tests {
         }
         .record(&["A", "B"]);
         let base = ArchiveFixture::initial(vec![original.clone()])?;
-        let mut tampered = serde_json::to_value(&base)?;
-        tampered["objects"][0]["history"][0]["wire"] = json!({"variants": ["B", "A"]});
-        assert!(
+        let mut tampered = SnapshotFile {
+            schema_version: base.schema_version,
+            objects: base.objects.clone(),
+        };
+        tampered.objects[0].history[0].wire = json!({"variants": ["B", "A"]});
+        assert!(matches!(
             Snapshot::try_from(SnapshotSource {
                 bytes: &serde_json::to_vec(&tampered)?,
                 path: Path::new("history.json")
-            })
-            .is_err()
-        );
-        let mut repeated = serde_json::to_value(&base)?;
-        repeated["objects"] = json!([base.objects[0], base.objects[0]]);
-        assert!(
+            }),
+            Err(HistoryError::RevisionDigestMismatch(id)) if id == "original"
+        ));
+        let mut repeated = SnapshotFile {
+            schema_version: base.schema_version,
+            objects: base.objects,
+        };
+        repeated.objects.push(repeated.objects[0].clone());
+        assert!(matches!(
             Snapshot::try_from(SnapshotSource {
                 bytes: &serde_json::to_vec(&repeated)?,
                 path: Path::new("history.json")
-            })
-            .is_err()
-        );
+            }),
+            Err(HistoryError::DuplicateObject(id)) if id == "original"
+        ));
         original.wire = Value::Null;
         assert!(ArchiveFixture::initial(vec![original]).is_err());
         Ok(())
