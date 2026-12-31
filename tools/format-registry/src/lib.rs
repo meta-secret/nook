@@ -13,7 +13,7 @@ pub use model::{
     ChangeOperation, DiscoveredType, HistoricalPayload, TypeChange, TypeKind, TypeRecord,
     VariantChange,
 };
-use nook_app_common::{ObjectId, VersionedObject};
+use nook_app_common::{HistoryKey, HistoryKeyError, VersionedObject};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
@@ -36,8 +36,8 @@ pub enum RegistryError {
     },
     #[error("invalid history filename {}", .0.display())]
     InvalidFilename(PathBuf),
-    #[error("{0}: linked type needs an active history")]
-    MissingActiveHistory(String),
+    #[error(transparent)]
+    Identity(#[from] HistoryKeyError),
     #[error("{id}: history must match archived and compiled revisions through {version}")]
     RevisionMismatch {
         id: String,
@@ -45,8 +45,6 @@ pub enum RegistryError {
     },
     #[error("{0}: expected terminal retirement")]
     MissingRetirement(String),
-    #[error("duplicate registration {} ({path})", .id.wire_id())]
-    DuplicateRegistration { id: ObjectId, path: String },
     #[error("Versioned implementation {0} is missing from its crate registry")]
     MissingRegistration(String),
     #[error("{0}: invoked identity/version differs from its Rust declaration")]
@@ -113,10 +111,11 @@ impl RegisteredTypes {
         }
         let mut types = Vec::new();
         for object in declared {
-            let id = object.id.wire_id();
+            let key = HistoryKey::from(object.id);
             let version = TypeRecord::archive_version(object.version);
-            let Some(path) = records.remove(id) else {
-                return Err(RegistryError::MissingActiveHistory(id.to_owned()));
+            let stem = records.keys().find(|stem| key.matches_stem(stem)).cloned();
+            let Some((id, path)) = stem.and_then(|stem| records.remove_entry(&stem)) else {
+                return Err(HistoryKeyError::MissingActiveHistory { key }.into());
             };
             let changes: Vec<TypeChange> = Self::read_history(&path)?;
             match changes.last() {
@@ -127,14 +126,11 @@ impl RegisteredTypes {
                             .map(|entry| entry.version.clone())
                             .eq(object.archive_versions()) => {}
                 _ => {
-                    return Err(RegistryError::RevisionMismatch {
-                        id: id.to_owned(),
-                        version,
-                    });
+                    return Err(RegistryError::RevisionMismatch { id, version });
                 }
             }
             types.push(TypeRecord {
-                id: id.to_owned(),
+                id,
                 rust_type: object.archive_path,
                 type_kind: object.type_kind,
                 formats: object.formats,
@@ -184,10 +180,11 @@ impl CompiledTypes {
                 None if ids.insert(descriptor.id())
                     && types.insert(descriptor.rust_type().id()) => {}
                 Some(_) | None => {
-                    return Err(RegistryError::DuplicateRegistration {
-                        id: descriptor.id(),
+                    return Err(HistoryKeyError::DuplicateRegistration {
+                        key: descriptor.id().into(),
                         path: path.to_owned(),
-                    });
+                    }
+                    .into());
                 }
             }
         }
@@ -223,7 +220,7 @@ impl RegisteredTypes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{Current, ObjectVersion, VersionFamily, Versioned};
+    use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, Versioned};
     use serde_json::json;
 
     struct UnusedV1;
@@ -301,10 +298,7 @@ mod tests {
         let linked = vec![Unused::descriptor(), nook_core::VaultName::descriptor()];
         assert!(matches!(
             compiled.check_membership(linked),
-            Err(RegistryError::DuplicateRegistration {
-                id: ObjectId::VaultName,
-                ..
-            })
+            Err(RegistryError::Identity(HistoryKeyError::DuplicateRegistration { key, .. })) if key==HistoryKey::from(ObjectId::VaultName)
         ));
     }
 

@@ -129,8 +129,8 @@ pub struct TranslateRequest<'a, K> {
 struct Template(String);
 
 /// Parsing can fail at ingress. Searching a parsed catalog cannot fail again.
-enum ParsedMessage<'a> {
-    Found(&'a Template),
+enum ParsedMessage {
+    Found(Template),
     Missing,
 }
 
@@ -143,7 +143,7 @@ impl TryFrom<&str> for TranslationCatalog {
 }
 
 impl TranslationCatalog {
-    fn search(&self, key: &str) -> ParsedMessage<'_> {
+    fn search(&self, key: &str) -> ParsedMessage {
         let mut current = &self.document;
         for part in key.split('.') {
             let TranslationNode::Group(group) = current else {
@@ -155,7 +155,7 @@ impl TranslationCatalog {
             current = next;
         }
         match current {
-            TranslationNode::Text(text) => ParsedMessage::Found(text),
+            TranslationNode::Text(text) => ParsedMessage::Found(text.clone()),
             TranslationNode::Group(_)
             | TranslationNode::Number(_)
             | TranslationNode::Boolean(_)
@@ -284,8 +284,10 @@ mod tests {
 
         let mut variants: Vec<_> = CATEGORY_PATHS.iter().flat_map(|paths| paths()).collect();
         variants.sort_unstable();
-        for locale in ["en", "ru"] {
+        for (locale, unlock) in [("en", "Unlock your vault"), ("ru", "Разблокировать сейф")]
+        {
             let bundle = AppLocale::get_translation_catalog(locale);
+            assert!(bundle.contains(unlock));
             let catalog = TranslationCatalog::try_from(bundle)?;
             let mut leaves = Vec::new();
             collect_paths(&catalog.document, "", &mut leaves);
@@ -293,6 +295,38 @@ mod tests {
             assert_eq!(variants, leaves);
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_lookup_existing_keys() {
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "en",
+                key: CommonKey::Back
+            }),
+            "Back"
+        );
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "ru",
+                key: CommonKey::Back
+            }),
+            "Назад"
+        );
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "en",
+                key: OnboardDeviceKey::SentinelReadinessCount
+            }),
+            "{ready} of {required} participants ready"
+        );
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "ru",
+                key: OnboardDeviceKey::SentinelReadinessLabel
+            }),
+            "Готовность участников"
+        );
     }
 
     #[test]
@@ -347,6 +381,70 @@ mod tests {
         );
         assert_eq!(lookup("{}"), TranslationLookup::Missing);
         assert_eq!(lookup("{"), TranslationLookup::InvalidCatalog);
+    }
+
+    #[test]
+    fn test_translate_from_catalog_falls_back_to_english() {
+        let unknown = "nonexistent.key.path";
+        assert_eq!(
+            TranslationCatalog::translate_dynamic(TranslateRequest {
+                locale: "ru",
+                key: unknown
+            }),
+            unknown
+        );
+        let stale_ru = r#"{"provider_picker":{"github":"GitHub"}}"#;
+        assert_eq!(
+            TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+                catalog_json: stale_ru,
+                locale: "ru",
+                key: ProviderPickerKey::GoogleDrive
+            }),
+            "Google Drive"
+        );
+        assert_eq!(
+            TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+                catalog_json: stale_ru,
+                locale: "en",
+                key: ProviderPickerKey::GoogleDrive
+            }),
+            ProviderPickerKey::GoogleDrive.as_str()
+        );
+    }
+
+    #[test]
+    fn test_extension_catalog_keys_and_english_fallback() {
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "en",
+                key: ExtensionKey::PopupPasswordFields
+            }),
+            "Password fields"
+        );
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "ru",
+                key: ExtensionKey::PopupPasswordFields
+            }),
+            "Поля пароля"
+        );
+        assert_eq!(
+            TranslationCatalog::translate(TranslateRequest {
+                locale: "ru",
+                key: ExtensionKey::SetupProfileTitle
+            }),
+            "Расширение Nook - этот профиль браузера"
+        );
+
+        let stale_ru = r#"{"extension":{"popup":{"scan":"Сканировать"}}}"#;
+        assert_eq!(
+            TranslationCatalog::translate_from_catalog(TranslateFromCatalogRequest {
+                catalog_json: stale_ru,
+                locale: "ru",
+                key: ExtensionKey::PopupSuggestedPassword
+            }),
+            "Suggested password"
+        );
     }
 
     #[test]

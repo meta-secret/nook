@@ -50,6 +50,19 @@ impl TryFrom<&Snapshot> for CanonicalSnapshot {
     }
 }
 
+impl CanonicalSnapshot {
+    fn compare(&self, stored: &StoredSnapshot) -> Ordering {
+        let Self(bytes) = self;
+        bytes.cmp(&stored.bytes)
+    }
+
+    fn stage(self, destination: &mut NamedTempFile) -> io::Result<()> {
+        let Self(bytes) = self;
+        destination.write_all(&bytes)?;
+        destination.as_file().sync_all()
+    }
+}
+
 struct StoredSnapshot {
     bytes: Vec<u8>,
     history: Snapshot,
@@ -65,13 +78,8 @@ impl StoredSnapshot {
         Ok(Self { bytes, history })
     }
 
-    fn compare(&self, expected: &CanonicalSnapshot) -> Ordering {
-        let CanonicalSnapshot(bytes) = expected;
-        self.bytes.cmp(bytes)
-    }
-
     fn verify(self, expected: ExpectedSnapshot<'_>) -> Result<(), HistoryError> {
-        match self.compare(&CanonicalSnapshot::try_from(&expected.history)?) {
+        match CanonicalSnapshot::try_from(&expected.history)?.compare(&self) {
             Ordering::Equal => Ok(()),
             Ordering::Less | Ordering::Greater => Err(HistoryError::StaleSnapshot(
                 expected.destination.display().to_string(),
@@ -119,7 +127,7 @@ impl<'a> ArchiveRequest<'a> {
             proposed: Proposal::Stored(&stored.history),
         })?;
         let canonical = CanonicalSnapshot::try_from(&expected)?;
-        match stored.compare(&canonical) {
+        match canonical.compare(&stored) {
             Ordering::Equal => Ok(Update::Current),
             Ordering::Less | Ordering::Greater => Ok(Update::Publish(PendingUpdate {
                 snapshot,
@@ -170,7 +178,7 @@ impl PendingUpdate<'_> {
     fn publish(self) -> Result<(), HistoryError> {
         let Self {
             snapshot,
-            canonical: CanonicalSnapshot(bytes),
+            canonical,
         } = self;
         let directory = snapshot
             .parent()
@@ -180,9 +188,8 @@ impl PendingUpdate<'_> {
             path: snapshot.to_owned(),
             source: e,
         })?;
-        temporary
-            .write_all(&bytes)
-            .and_then(|()| temporary.as_file().sync_all())
+        canonical
+            .stage(&mut temporary)
             .map_err(|e| HistoryError::Stage {
                 path: snapshot.to_owned(),
                 source: e,

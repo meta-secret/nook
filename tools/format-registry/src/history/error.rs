@@ -60,8 +60,6 @@ pub enum HistoryError {
     UnsupportedSchema(String),
     #[error("{0}: duplicate object ID")]
     DuplicateObject(String),
-    #[error("{0}: empty history")]
-    EmptyHistory(String),
     #[error("{0}: rename needs a matching retirement on its source")]
     UnmatchedRenameSource(String),
     #[error("{0}: retirement needs a matching added rename target")]

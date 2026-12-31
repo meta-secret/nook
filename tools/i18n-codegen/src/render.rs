@@ -177,35 +177,38 @@ const BOOTSTRAP: &[(&str, &str)] = &[
     ("migrationCheckFailed", "vault_migration.check_failed"),
 ];
 
-fn bootstrap(catalogs: &Catalogs, application: Application) -> Result<String, RenderError> {
-    let mut out = format!(
-        "{HEADER}\n// The Rust-owned locale catalogs are the source of truth.\nexport const BOOTSTRAP_MESSAGES = {{\n"
-    );
-    for locale in [Locale::En, Locale::Ru] {
-        let messages = catalogs.compose(Selection {
-            application,
-            locale,
-        });
-        let code = locale.code();
-        writeln!(out, "  {code}: {{")?;
-        for &(name, key) in BOOTSTRAP {
-            let Lookup::Message(value) = messages.lookup(key) else {
-                return Err(RenderError::MissingBootstrap {
-                    application,
-                    key,
-                    code,
-                });
-            };
-            write!(out, "    {name}: ")?;
-            value.write_literal(&mut out);
-            out.push_str(",\n");
+impl Catalogs {
+    fn bootstrap(&self, application: Application) -> Result<String, RenderError> {
+        let mut out = format!(
+            "{HEADER}\n// The Rust-owned locale catalogs are the source of truth.\nexport const BOOTSTRAP_MESSAGES = {{\n"
+        );
+        for locale in [Locale::En, Locale::Ru] {
+            let messages = self.compose(Selection {
+                application,
+                locale,
+            });
+            let code = locale.code();
+            writeln!(out, "  {code}: {{")?;
+            for &(name, key) in BOOTSTRAP {
+                let Lookup::Message(value) = messages.lookup(key) else {
+                    return Err(RenderError::MissingBootstrap {
+                        application,
+                        key,
+                        code,
+                    });
+                };
+                write!(out, "    {name}: ")?;
+                value.write_literal(&mut out);
+                out.push_str(",\n");
+            }
+            out.push_str("  },\n");
         }
-        out.push_str("  },\n");
+        out.push_str(
+            "} as const\n\nexport type BootstrapLocale = keyof typeof BOOTSTRAP_MESSAGES\n",
+        );
+        Ok(out)
     }
-    out.push_str("} as const\n\nexport type BootstrapLocale = keyof typeof BOOTSTRAP_MESSAGES\n");
-    Ok(out)
 }
-
 pub(crate) const CATEGORY_DIR: &str = "nook-app/nook-platform/nook-i18n/src/keys";
 
 impl Identifiers {
@@ -300,24 +303,24 @@ pub(crate) struct CatalogOutputs {
     pub(crate) keys: BTreeSet<String>,
 }
 
-impl CatalogOutputs {
-    pub(crate) fn render(root: &Path, catalogs: &Catalogs) -> Result<Self, RenderError> {
-        let identifiers = Identifiers::try_from(catalogs.generated_paths())?;
+impl Catalogs {
+    pub(crate) fn render(&self, root: &Path) -> Result<CatalogOutputs, RenderError> {
+        let identifiers = Identifiers::try_from(self.generated_paths())?;
         let shared = root.join("nook-app/nook-web/nook-web-shared/src/generated");
         let mut files = identifiers.rust(root)?;
         files.push(Output {
             path: shared.join("i18n-keys.ts"),
             content: identifiers.typescript()?,
         });
-        let simple = bootstrap(catalogs, Application::Simple)?;
-        if simple != bootstrap(catalogs, Application::Sentinel)? {
+        let simple = self.bootstrap(Application::Simple)?;
+        if simple != self.bootstrap(Application::Sentinel)? {
             return Err(RenderError::StartupMismatch);
         }
         files.push(Output {
             path: shared.join("bootstrap-messages.ts"),
             content: simple,
         });
-        Ok(Self {
+        Ok(CatalogOutputs {
             files,
             keys: identifiers.paths,
         })

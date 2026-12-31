@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{HistoryKey, HistoryKeyError, ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -174,9 +174,10 @@ impl Graph {
             .collect::<BTreeSet<_>>();
         for (name, family) in &self.families {
             if !ids.insert(family.id) {
-                return Err(DiscoveryError::DuplicateFamilyId {
-                    id: family.id.wire_id(),
-                });
+                return Err(HistoryKeyError::DuplicateFamily {
+                    key: family.id.into(),
+                }
+                .into());
             }
             let payloads = self.payloads(name)?;
             let latest = family.current.as_str();
@@ -261,7 +262,7 @@ impl Graph {
                         });
                     }
                     let id = self.tagged_family(path)?.id;
-                    *ty = json!({"nested": id.wire_id(), "encoding": "{version:Vn,data}"});
+                    *ty = json!({"nested": HistoryKey::from(id), "encoding": "{version:Vn,data}"});
                     return Ok(());
                 }
                 if let Some(Value::String(path)) = fields.get_mut("path") {

@@ -17,6 +17,7 @@ use std::path::Path;
 
 use crate::{DiscoveredType, HistoricalPayload, TypeKind};
 use document::{Graph, ShapeKind};
+use nook_app_common::HistoryKey;
 use released::ReleasedGraph;
 use serde_json::{Value, json};
 
@@ -238,7 +239,10 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             match graph.versions.get(&dependency) {
                 Some(child) if dependency != *path => {
                     let id = graph.family(&child.family)?.id;
-                    definitions.insert(archived.to_owned(), json!({"versioned":id.wire_id()}));
+                    definitions.insert(
+                        archived.to_owned(),
+                        json!({"versioned": HistoryKey::from(id)}),
+                    );
                     continue;
                 }
                 Some(_) | None => {}

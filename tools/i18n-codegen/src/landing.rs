@@ -102,16 +102,20 @@ enum RenderAttribute {
     Detail,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+struct LandingText(String);
+
 #[derive(Serialize, Deserialize)]
 struct RenderTarget {
     attribute: RenderAttribute,
     selector: String,
-    text: String,
+    text: LandingText,
 }
 
 #[derive(Serialize, Deserialize)]
 struct LandingView {
-    labels: BTreeMap<String, String>,
+    labels: BTreeMap<String, LandingText>,
     targets: Vec<RenderTarget>,
 }
 
@@ -213,22 +217,22 @@ impl LandingSources {
 
 struct LandingMessage {
     identifier: String,
-    english: String,
-    russian: String,
+    english: LandingText,
+    russian: LandingText,
 }
 
 impl LandingMessage {
-    fn render(&self, locale: Locale) -> String {
+    fn translated(&self, locale: Locale) -> &LandingText {
         match locale {
-            Locale::En => self.english.clone(),
-            Locale::Ru => self.russian.clone(),
+            Locale::En => &self.english,
+            Locale::Ru => &self.russian,
         }
     }
 }
 
 /// A key has one unambiguous identifier, both translations and the required
 /// placeholders. Markup is bound only after the entire catalog passes.
-struct LandingCatalog {
+pub(super) struct LandingCatalog {
     messages: BTreeMap<String, LandingMessage>,
 }
 
@@ -268,8 +272,8 @@ impl TryFrom<LandingSources> for LandingCatalog {
                 key,
                 LandingMessage {
                     identifier,
-                    english: text,
-                    russian: translated,
+                    english: LandingText(text),
+                    russian: LandingText(translated),
                 },
             );
         }
@@ -343,7 +347,7 @@ impl LandingCatalog {
                 .map(|target| RenderTarget {
                     attribute: target.attribute,
                     selector: target.selector.clone(),
-                    text: target.message.render(locale),
+                    text: target.message.translated(locale).clone(),
                 })
                 .collect();
             let mut labels = BTreeMap::new();
@@ -353,7 +357,10 @@ impl LandingCatalog {
                     .messages
                     .get(key)
                     .ok_or(LandingError::MissingLabel(key))?;
-                labels.insert(message.identifier.clone(), message.render(locale));
+                labels.insert(
+                    message.identifier.clone(),
+                    message.translated(locale).clone(),
+                );
             }
             views.insert(
                 locale.code(),
@@ -380,96 +387,118 @@ impl LandingCatalog {
     }
 }
 
-pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, LandingError> {
-    let app = root.join(APP);
-    let sources = LandingSources::read(&app.join("src/landing"))?;
-    LandingCatalog::try_from(sources)?.render(&app)
+impl LandingCatalog {
+    pub(super) fn outputs(root: &Path) -> Result<Vec<Output>, LandingError> {
+        let app = root.join(APP);
+        let sources = LandingSources::read(&app.join("src/landing"))?;
+        LandingCatalog::try_from(sources)?.render(&app)
+    }
 }
 
-fn require_tool_version(tool: &OsStr, expected: &'static str) -> Result<(), SelectorError> {
-    let output = Command::new(tool)
-        .arg("--version")
-        .output()
-        .map_err(|source| SelectorError::Probe {
+struct ToolVersion<'a> {
+    tool: &'a OsStr,
+    expected: &'static str,
+}
+
+impl ToolVersion<'_> {
+    fn require(self) -> Result<(), SelectorError> {
+        let Self { tool, expected } = self;
+        let output = Command::new(tool)
+            .arg("--version")
+            .output()
+            .map_err(|source| SelectorError::Probe {
+                tool: PathBuf::from(tool),
+                expected,
+                source,
+            })?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if output.status.success()
+            && stdout
+                .strip_prefix(expected)
+                .is_some_and(|rest| rest.starts_with(' '))
+        {
+            return Ok(());
+        }
+        Err(SelectorError::VersionMismatch {
             tool: PathBuf::from(tool),
             expected,
-            source,
-        })?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if output.status.success()
-        && stdout
-            .strip_prefix(expected)
-            .is_some_and(|rest| rest.starts_with(' '))
-    {
-        return Ok(());
+            status: output.status,
+            stdout: stdout.trim_end().to_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr)
+                .trim_end()
+                .to_owned(),
+        })
     }
-    Err(SelectorError::VersionMismatch {
-        tool: PathBuf::from(tool),
-        expected,
-        status: output.status,
-        stdout: stdout.trim_end().to_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr)
-            .trim_end()
-            .to_owned(),
-    })
 }
 
-/// Compile just the startup ABI into JavaScript, a checked-in output available
-/// even when the browser cannot instantiate or download the primary WASM engine.
-pub(crate) fn selector_outputs(root: &Path) -> Result<Vec<Output>, SelectorError> {
-    let temp = tempfile::tempdir().map_err(SelectorError::Workspace)?;
-    let wasm = temp.path().join("pre_engine.wasm");
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    require_tool_version(OsStr::new("wasm2js"), "wasm2js version 131")?;
-    require_tool_version(&rustc, "rustc 1.97.0")?;
-    let output = Command::new(rustc)
-        .current_dir(root)
-        .args([
-            "--target",
-            "wasm32-unknown-unknown",
-            "--edition=2024",
-            "--crate-type=cdylib",
-            "-Copt-level=z",
-            "-Cpanic=abort",
-            "-Clto=fat",
-            "-Clink-arg=-s",
-            "-Clink-arg=-zstack-size=16384",
-            "tools/i18n-codegen/src/landing/pre_engine.rs",
-            "-o",
-        ])
-        .arg(&wasm)
-        .output()
-        .map_err(SelectorError::StartCompiler)?;
-    if !output.status.success() {
-        return Err(SelectorError::Compile {
-            status: output.status,
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
+pub(super) struct Selector;
+
+impl Selector {
+    /// Compile just the startup ABI into JavaScript, a checked-in output available
+    /// even when the browser cannot instantiate or download the primary WASM engine.
+    pub(super) fn compile(root: &Path) -> Result<Output, SelectorError> {
+        let temp = tempfile::tempdir().map_err(SelectorError::Workspace)?;
+        let wasm = temp.path().join("pre_engine.wasm");
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        ToolVersion {
+            tool: OsStr::new("wasm2js"),
+            expected: "wasm2js version 131",
+        }
+        .require()?;
+        ToolVersion {
+            tool: &rustc,
+            expected: "rustc 1.97.0",
+        }
+        .require()?;
+        let output = Command::new(rustc)
+            .current_dir(root)
+            .args([
+                "--target",
+                "wasm32-unknown-unknown",
+                "--edition=2024",
+                "--crate-type=cdylib",
+                "-Copt-level=z",
+                "-Cpanic=abort",
+                "-Clto=fat",
+                "-Clink-arg=-s",
+                "-Clink-arg=-zstack-size=16384",
+                "tools/i18n-codegen/src/landing/pre_engine.rs",
+                "-o",
+            ])
+            .arg(&wasm)
+            .output()
+            .map_err(SelectorError::StartCompiler)?;
+        if !output.status.success() {
+            return Err(SelectorError::Compile {
+                status: output.status,
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            });
+        }
+        let output = Command::new("wasm2js")
+            .arg(wasm)
+            .args(["--enable-bulk-memory", "-Oz", "--emscripten"])
+            .output()
+            .map_err(SelectorError::StartEmitter)?;
+        if !output.status.success() {
+            return Err(SelectorError::Emit {
+                status: output.status,
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            });
+        }
+        let javascript = String::from_utf8(output.stdout)?;
+        let body = javascript
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let module = format!(
+            "{HEADER}\n// Compiled from landing/pre_engine.rs with Rust 1.97.0 and Binaryen 131.\n{body}\nexport {{ instantiate }}\nexport const BrowserLocale = {{ English: 'en', Russian: 'ru' }}\nexport const browserLocales = [BrowserLocale.English, BrowserLocale.Russian]\n"
+        );
+        Ok(Output {
+            path: root.join(SELECTOR_JS),
+            content: module,
+        })
     }
-    let output = Command::new("wasm2js")
-        .arg(wasm)
-        .args(["--enable-bulk-memory", "-Oz", "--emscripten"])
-        .output()
-        .map_err(SelectorError::StartEmitter)?;
-    if !output.status.success() {
-        return Err(SelectorError::Emit {
-            status: output.status,
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
-    }
-    let javascript = String::from_utf8(output.stdout)?;
-    let body = javascript
-        .lines()
-        .map(str::trim_end)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let module = format!(
-        "{HEADER}\n// Compiled from landing/pre_engine.rs with Rust 1.97.0 and Binaryen 131.\n{body}\nexport {{ instantiate }}\nexport const BrowserLocale = {{ English: 'en', Russian: 'ru' }}\nexport const browserLocales = [BrowserLocale.English, BrowserLocale.Russian]\n"
-    );
-    Ok(vec![Output {
-        path: root.join(SELECTOR_JS),
-        content: module,
-    }])
 }
 
 #[cfg(test)]
@@ -480,9 +509,11 @@ mod tests {
     #[test]
     fn version_mismatch_reports_tool_output_and_status() -> anyhow::Result<()> {
         let cargo = OsStr::new(env!("CARGO"));
-        let Err(error @ SelectorError::VersionMismatch { .. }) =
-            require_tool_version(cargo, "cargo 0.0.0")
-        else {
+        let Err(error @ SelectorError::VersionMismatch { .. }) = (ToolVersion {
+            tool: cargo,
+            expected: "cargo 0.0.0",
+        })
+        .require() else {
             anyhow::bail!("expected a mismatched cargo version");
         };
         let diagnostic = error.to_string();
@@ -546,13 +577,13 @@ mod tests {
         let mut ru = en.clone();
         ru.remove("meta.title");
         assert!(matches!(
-            outputs(fixture(&en, &ru, "")?.path()),
+            LandingCatalog::outputs(fixture(&en, &ru, "")?.path()),
             Err(LandingError::LocaleMismatch)
         ));
         let mut colliding = en;
         colliding.insert("meta_title".to_owned(), "duplicate variant".to_owned());
         assert!(matches!(
-            outputs(fixture(&colliding, &colliding, "")?.path()),
+            LandingCatalog::outputs(fixture(&colliding, &colliding, "")?.path()),
             Err(LandingError::DuplicateVariant(name)) if name == "MetaTitle"
         ));
         Ok(())
@@ -587,7 +618,7 @@ mod tests {
             "{channel}".to_owned(),
         );
         assert!(matches!(
-            outputs(fixture(&en, &ru, "")?.path()),
+            LandingCatalog::outputs(fixture(&en, &ru, "")?.path()),
             Err(LandingError::UnexpectedPlaceholders(key)) if key=="extension.install_status"
         ));
         Ok(())
@@ -599,21 +630,24 @@ mod tests {
         let mut ru = en.clone();
         ru.insert("meta.title".to_owned(), "Русский заголовок".to_owned());
         let root = fixture(&en, &ru, r#"<h1 data-i18n="meta.title"></h1>"#)?;
-        let generated = outputs(root.path())?;
+        let generated = LandingCatalog::outputs(root.path())?;
         let views = generated
             .iter()
             .find(|output| output.path.ends_with("generated-views.json"))
             .context("missing generated views")?;
         let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.content)?;
         assert_eq!(views["ru"].targets[0].attribute, RenderAttribute::Text);
-        assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
+        assert_eq!(
+            views["ru"].targets[0].text,
+            LandingText("Русский заголовок".to_owned())
+        );
         assert_eq!(
             views["ru"].targets[0].selector,
             r#"[data-i18n="meta.title"]"#
         );
         let missing = fixture(&en, &ru, r#"<h1 data-i18n="missing.key"></h1>"#)?;
         assert!(matches!(
-            outputs(missing.path()),
+            LandingCatalog::outputs(missing.path()),
             Err(LandingError::UnknownMarkupKey(key)) if key == "missing.key"
         ));
         Ok(())

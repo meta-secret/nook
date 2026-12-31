@@ -30,6 +30,49 @@ const SECTIONS: [(&str, &str); 3] = [
     ("personal_picker", "personalPicker"),
 ];
 
+struct ChromeField<'a> {
+    prefix: &'static str,
+    key: &'a str,
+}
+
+#[derive(Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(transparent)]
+struct ChromeName(String);
+
+impl TryFrom<ChromeField<'_>> for ChromeName {
+    type Error = ExtensionError;
+
+    fn try_from(field: ChromeField<'_>) -> Result<Self, Self::Error> {
+        let ChromeField { prefix, key } = field;
+        let mut name = prefix.to_owned();
+        for word in key.split('_') {
+            let mut chars = word.chars();
+            let first = chars
+                .next()
+                .ok_or_else(|| ExtensionError::InvalidKey(key.to_owned()))?;
+            name.push(first.to_ascii_uppercase());
+            name.push_str(chars.as_str());
+        }
+        if !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(ExtensionError::InvalidIdentifier(name));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl ChromeName {
+    fn write_binding(&self, source: &mut String) -> std::fmt::Result {
+        use std::fmt::Write;
+        let Self(name) = self;
+        writeln!(source, "  {}: '{name}',", pascal_case(name))
+    }
+
+    fn duplicate(self) -> ExtensionError {
+        let Self(name) = self;
+        ExtensionError::DuplicateIdentifier(name)
+    }
+}
+
 #[derive(Serialize)]
 struct ChromeMessage<'a> {
     message: &'a Message,
@@ -37,7 +80,7 @@ struct ChromeMessage<'a> {
 
 /// Chrome and the browser API must be emitted from the same validated names.
 pub(crate) struct ChromeMessages<'a> {
-    entries: BTreeMap<String, ChromeMessage<'a>>,
+    entries: BTreeMap<ChromeName, ChromeMessage<'a>>,
 }
 
 impl<'a> TryFrom<&'a Bundle<'_>> for ChromeMessages<'a> {
@@ -56,24 +99,11 @@ impl<'a> TryFrom<&'a Bundle<'_>> for ChromeMessages<'a> {
                         key: key.to_owned(),
                     });
                 };
-                let mut name = prefix.to_owned();
-                for word in key.split('_') {
-                    let mut chars = word.chars();
-                    let first = chars
-                        .next()
-                        .ok_or_else(|| ExtensionError::InvalidKey(key.to_owned()))?;
-                    name.push(first.to_ascii_uppercase());
-                    name.push_str(chars.as_str());
+                let name = ChromeName::try_from(ChromeField { prefix, key })?;
+                if messages.contains_key(&name) {
+                    return Err(name.duplicate());
                 }
-                if !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
-                    return Err(ExtensionError::InvalidIdentifier(name));
-                }
-                if messages
-                    .insert(name.clone(), ChromeMessage { message })
-                    .is_some()
-                {
-                    return Err(ExtensionError::DuplicateIdentifier(name));
-                }
+                messages.insert(name, ChromeMessage { message });
             }
         }
         // The widget's public Chrome identifier predates the shared setup message.
@@ -81,7 +111,10 @@ impl<'a> TryFrom<&'a Bundle<'_>> for ChromeMessages<'a> {
             return Err(ExtensionError::MissingLockedMessage);
         };
         if messages
-            .insert("widgetVaultLocked".into(), ChromeMessage { message })
+            .insert(
+                ChromeName("widgetVaultLocked".into()),
+                ChromeMessage { message },
+            )
             .is_some()
         {
             return Err(ExtensionError::DuplicateIdentifier(
@@ -98,10 +131,9 @@ impl ChromeMessages<'_> {
     }
 
     pub(crate) fn browser_message_keys(&self) -> Result<String, ExtensionError> {
-        use std::fmt::Write;
         let mut source = format!("{HEADER}\nexport const BROWSER_MESSAGE_KEYS = {{\n");
         for name in self.entries.keys() {
-            writeln!(&mut source, "  {}: '{name}',", pascal_case(name))?;
+            name.write_binding(&mut source)?;
         }
         source.push_str("} as const\n\nexport type BrowserMessageKey =\n  (typeof BROWSER_MESSAGE_KEYS)[keyof typeof BROWSER_MESSAGE_KEYS]\n");
         Ok(source)

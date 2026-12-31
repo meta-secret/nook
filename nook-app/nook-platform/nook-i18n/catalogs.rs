@@ -299,8 +299,7 @@ enum CatalogNode {
     Group(BTreeMap<String, Self>),
     Message {
         owner: Owner,
-        english: Message,
-        russian: Message,
+        translations: Translations,
     },
 }
 
@@ -332,13 +331,12 @@ impl TryFrom<SourcePair> for CatalogNode {
         match (english, russian) {
             (SourceNode::Text(english), SourceNode::Text(russian)) => Ok(Self::Message {
                 owner,
-                english,
-                russian,
+                translations: Translations { english, russian },
             }),
             (SourceNode::Group(english), SourceNode::Group(mut russian)) if !english.is_empty() => {
                 let mut children = BTreeMap::new();
                 for (name, value) in english {
-                    let next = Self::child_path(&path, &name);
+                    let next = CatalogPrefix(&path).child(&name);
                     let translated =
                         russian
                             .remove(&name)
@@ -357,7 +355,7 @@ impl TryFrom<SourcePair> for CatalogNode {
                 if let Some(name) = russian.keys().next() {
                     return Err(CatalogError::MissingEnglish {
                         directory: owner.directory(),
-                        path: Self::child_path(&path, name),
+                        path: CatalogPrefix(&path).child(name),
                     });
                 }
                 Ok(Self::Group(children))
@@ -376,14 +374,18 @@ struct Insertion {
     node: CatalogNode,
 }
 
-impl CatalogNode {
-    fn child_path(parent: &str, name: &str) -> String {
-        match parent {
-            "" => name.to_owned(),
-            _ => format!("{parent}.{name}"),
+struct CatalogPrefix<'a>(&'a str);
+
+impl CatalogPrefix<'_> {
+    fn child(self, name: &str) -> String {
+        match self {
+            Self("") => name.to_owned(),
+            Self(parent) => format!("{parent}.{name}"),
         }
     }
+}
 
+impl CatalogNode {
     fn merge(self, incoming: Insertion) -> Result<Self, CatalogError> {
         let Insertion { owner, path, node } = incoming;
         let (Self::Group(mut existing), Self::Group(incoming)) = (self, node) else {
@@ -396,7 +398,7 @@ impl CatalogNode {
             let merged = match existing.remove(&name) {
                 Some(previous) => previous.merge(Insertion {
                     owner,
-                    path: Self::child_path(&path, &name),
+                    path: CatalogPrefix(&path).child(&name),
                     node,
                 })?,
                 None => node,
@@ -410,12 +412,11 @@ impl CatalogNode {
         match self {
             Self::Message {
                 owner,
-                english,
-                russian,
+                translations,
             } => match owner.audience(selection.application) {
                 Audience::Excluded => Projection::Excluded,
                 Audience::Included => {
-                    Projection::Included(Entry::Message(selection.locale.select(english, russian)))
+                    Projection::Included(Entry::Message(translations.select(selection.locale)))
                 }
             },
             Self::Group(children) => {
@@ -434,11 +435,16 @@ impl CatalogNode {
     }
 }
 
-impl Locale {
-    fn select<'a>(self, english: &'a Message, russian: &'a Message) -> &'a Message {
-        match self {
-            Self::En => english,
-            Self::Ru => russian,
+struct Translations {
+    english: Message,
+    russian: Message,
+}
+
+impl Translations {
+    fn select(&self, locale: Locale) -> &Message {
+        match locale {
+            Locale::En => &self.english,
+            Locale::Ru => &self.russian,
         }
     }
 }
@@ -567,7 +573,7 @@ impl Catalogs {
                 CatalogNode::Group(group) => pending.extend(
                     group
                         .iter()
-                        .map(|(name, child)| (CatalogNode::child_path(&path, name), child)),
+                        .map(|(name, child)| (CatalogPrefix(&path).child(name), child)),
                 ),
             }
         }
