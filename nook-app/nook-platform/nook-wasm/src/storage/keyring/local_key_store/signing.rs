@@ -160,6 +160,7 @@ impl CheckedKeyringSigningMaterial {
         request: nook_auth2::LocalKeyProtectionRequest<'_>,
     ) -> Result<(LocalKeyStoreEntry, DeviceSigningPublicKey), NookError> {
         let entry = request.seal(nook_auth2::KeyringSigningSeed {
+            app_id: &self.app_id,
             keyring_id: self.keyring_id,
             seed: &self.seed,
         })?;
@@ -262,6 +263,25 @@ impl LocalKeyringSigner<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checked_signer_rejects_protection_by_another_app() -> Result<(), NookError> {
+        let owner = AppKey::generate()?;
+        let other = AppKey::generate()?;
+        let signer = KeyringMemberSigner {
+            keyring_id: &KeyringId::generate()?,
+            app_key: &owner,
+            history: SignerHistory::Unassigned,
+        }
+        .provision(MemberSigner::Installation)?;
+        let request = other.prepare_local_protection(NookDatabase::passkey_fixture(&other)?)?;
+        assert!(matches!(
+            signer.protect(request),
+            Err(NookError::MultiDevice(nook_core::MultiDeviceError::InvalidDeviceIdentity(message)))
+                if message == "local key store app id does not match the unlocked app key"
+        ));
+        Ok(())
+    }
+
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
         let keyring_id = KeyringId::generate()?;

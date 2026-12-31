@@ -175,18 +175,14 @@ impl NookVaultManager {
         Ok(signing)
     }
 
-    pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<String>, NookError> {
+    pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<EventId>, NookError> {
         if !self.vault.store_id.is_empty() {
             let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
             if !store.event_ids().is_empty() {
                 // Prefer applicable causal heads so a quarantined/unauthorized
                 // approval cannot remain a permanent parent tip.
                 let graph = store.load_graph(&self.vault.store_id)?;
-                let heads = graph
-                    .heads()
-                    .into_iter()
-                    .map(|id| id.as_str().to_owned())
-                    .collect::<Vec<_>>();
+                let heads = graph.heads();
                 if !heads.is_empty() {
                     if self.event_log.heads != heads {
                         self.event_log.heads = heads;
@@ -266,11 +262,7 @@ impl NookVaultManager {
             })
             .collect::<Vec<_>>();
         let parents = if targets.is_empty() {
-            self.load_event_heads()
-                .await?
-                .iter()
-                .map(|parent| EventId::parse(parent))
-                .collect::<Result<_, _>>()?
+            self.load_event_heads().await?
         } else {
             self.edit_parents(&targets).await?
         };

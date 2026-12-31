@@ -7,6 +7,7 @@ use super::NookVaultManager;
 use crate::NookSecurityConflict;
 use crate::{NookDatabase, NookReplacementConflict};
 use crate::{TypedInput, TypedOutput};
+use nook_companion_core::{ExtensionEventLogProjection, ImportedExtensionEventLogReceipt};
 use nook_core::StoreId;
 #[cfg(all(test, target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
@@ -74,8 +75,10 @@ impl NookExtensionEventLogImportStatus {
     #[wasm_bindgen]
     pub fn to_object(
         &self,
-    ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookRejection> {
-        let result = nook_core::ImportedExtensionEventLog::try_from(&self.0)?;
+    ) -> Result<tsify::Ts<ImportedExtensionEventLogReceipt>, crate::NookRejection> {
+        let evidence = ExtensionEventLogProjection::try_from(&self.0)?;
+        let result =
+            ImportedExtensionEventLogReceipt::try_from(evidence).map_err(crate::NookError::from)?;
         Ok(result.encode()?)
     }
 }
@@ -341,6 +344,31 @@ mod wasm_tests {
             serde_wasm_bindgen::from_value::<Vec<ExternalEventLogRecord>>(malformed_records.into())
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn extension_import_status_projects_plain_js_values() -> Result<(), crate::NookRejection> {
+        let expected = [
+            "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo",
+        ];
+        let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus::Granted {
+            vault_store_id: StoreId::parse("store_abcdefghijk").map_err(NookError::from)?,
+            event_count: 3,
+            heads: expected
+                .into_iter()
+                .map(nook_core::EventId::parse)
+                .collect::<Result<_, _>>()
+                .map_err(NookError::from)?,
+        });
+        let object: nook_core::ImportedExtensionEventLog =
+            serde_wasm_bindgen::from_value(status.to_object()?.into()).map_err(NookError::from)?;
+        let expected_store_id = StoreId::parse("store_abcdefghijk").map_err(NookError::from)?;
+        assert_eq!(object.vault_store_id, expected_store_id);
+        assert_eq!(object.event_count, 3.into());
+        assert!(object.access_granted);
+        assert_eq!(object.heads, expected);
         Ok(())
     }
 

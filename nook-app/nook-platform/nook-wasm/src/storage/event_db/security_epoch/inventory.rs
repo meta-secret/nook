@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct LocalInventory {
     pub(crate) bodies: BTreeMap<EventId, Sha256Hex>,
-    pub(crate) index: Vec<String>,
-    pub(crate) heads: Vec<String>,
+    pub(crate) index: Vec<EventId>,
+    pub(crate) heads: Vec<EventId>,
     pub(crate) epoch: StoredStringRecord,
     pub(crate) coverage: InventoryCoverage,
 }
@@ -18,6 +18,24 @@ pub(crate) struct LocalInventory {
 pub(crate) enum InventoryCoverage {
     Complete,
     Repair,
+}
+
+impl InventoryCoverage {
+    /// A malformed or non-canonical index entry forces a repair pull, even
+    /// when a trimmed value would name an otherwise valid local event.
+    fn admit_ids(&mut self, raw: Vec<String>) -> Vec<EventId> {
+        raw.into_iter()
+            .filter_map(|value| {
+                if value.trim() == value
+                    && let Ok(id) = EventId::try_from(value)
+                {
+                    return Some(id);
+                }
+                *self = Self::Repair;
+                None
+            })
+            .collect()
+    }
 }
 
 impl LocalInventory {
@@ -76,10 +94,12 @@ impl VaultEventPersistence<'_> {
         // even when another tab appends events during this read.
         const PAGE: u32 = 32;
         let prefix = self.event_key("");
-        let indexed: BTreeSet<_> = index.iter().map(String::as_str).collect();
+        let mut coverage = InventoryCoverage::Complete;
+        let index = coverage.admit_ids(index);
+        let heads = coverage.admit_ids(heads);
+        let indexed: BTreeSet<_> = index.iter().collect();
         let mut bodies = BTreeMap::new();
         let mut after = prefix.clone();
-        let mut coverage = InventoryCoverage::Complete;
         loop {
             let keys = events
                 .get_all_keys(Some(self.body_range(&after)?), Some(PAGE))
@@ -105,12 +125,8 @@ impl VaultEventPersistence<'_> {
                 let raw = after
                     .strip_prefix(&prefix)
                     .ok_or_else(|| NookError::IndexedDb("Unexpected event scope.".to_owned()))?;
-                match (
-                    indexed.contains(raw),
-                    EventId::parse(raw),
-                    value.as_string(),
-                ) {
-                    (true, Ok(id), Some(bytes)) if id.as_str() == raw => {
+                match (EventId::parse(raw), value.as_string()) {
+                    (Ok(id), Some(bytes)) if raw.trim() == raw && indexed.contains(&id) => {
                         bodies.insert(id, Sha256Hex::from_bytes(bytes.as_bytes()));
                     }
                     _ => coverage = InventoryCoverage::Repair,

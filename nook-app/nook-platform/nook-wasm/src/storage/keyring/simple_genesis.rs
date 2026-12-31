@@ -77,11 +77,6 @@ pub(crate) enum PendingSimpleGenesisEvent {
     },
 }
 
-pub(crate) struct PinnedSimpleGenesisEvent {
-    pub(crate) event: nook_core::EventStorageBytes,
-    pub(crate) signing_public_key: nook_core::DeviceSigningPublicKey,
-}
-
 #[derive(Debug)]
 pub(crate) enum SimpleGenesisProgress {
     NotPending,
@@ -120,7 +115,9 @@ impl PendingSimpleGenesisV1 {
             if !AgeArmoredCiphertext::is_recipient_envelope(signing_seed_envelope.as_str()) {
                 return Err(NookError::invariant("Invalid protected genesis signer"));
             }
-            NookDatabase::checked_vault_event(event_yaml.as_bytes())?;
+            let event = NookDatabase::checked_vault_event(event_yaml.as_bytes())?;
+            self.validate_root(&event.body)?;
+            event.validate_envelope(&self.store_id)?;
         }
         Ok(())
     }

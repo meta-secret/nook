@@ -636,7 +636,7 @@ async fn extension_repair_import_replaces_sentinel_vault_and_preserves_device() 
             records: fixture.records,
         })
         .await?;
-    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    let receipt = nook_companion_core::ExtensionEventLogProjection::try_from(&status)?;
     assert!(receipt.access_granted);
     assert_eq!(receipt.vault_store_id, StoreId::parse(&fixture.store_id)?);
     assert_eq!(receipt.heads, replacement.event_log.heads);
@@ -701,7 +701,6 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
 
 #[wasm_bindgen_test]
 async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> anyhow::Result<()> {
-    use crate::TypedInput;
     use crate::manager::NookExternalEventLogRecords;
     use nook_core::{
         AgeArmoredCiphertext, AppId, EncryptedSearchCatalogBucket, ExtensionEventCount,
@@ -748,8 +747,9 @@ async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> an
         .import_extension_local_event_log_update_js(update)
         .await
         .and_then(|status| status.to_object())
-        .map_err(|error| anyhow::anyhow!("signed event update should be admitted: {error:?}"))?
-        .decode()?;
+        .map_err(|error| anyhow::anyhow!("signed event update should be admitted: {error:?}"))?;
+    let status: nook_core::ImportedExtensionEventLog =
+        serde_wasm_bindgen::from_value(status.into()).map_err(crate::NookError::from)?;
     assert!(status.access_granted);
     assert_eq!(
         status.event_count,
@@ -788,7 +788,7 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
             records: fixture.records,
         })
         .await?;
-    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    let receipt = nook_companion_core::ExtensionEventLogProjection::try_from(&status)?;
     assert!(!receipt.access_granted);
     assert!(receipt.heads.is_empty());
     assert_rollback(&replacement, &previous_keys, &previous_store_id).await
@@ -907,7 +907,7 @@ async fn staged_extension_import_without_ancestors_restores_session_and_active_p
             records: vec![dependent],
         })
         .await?;
-    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    let receipt = nook_companion_core::ExtensionEventLogProjection::try_from(&status)?;
     assert!(!receipt.access_granted);
     assert!(receipt.heads.is_empty());
     assert_rollback(&replacement, &previous_keys, &previous_store_id).await

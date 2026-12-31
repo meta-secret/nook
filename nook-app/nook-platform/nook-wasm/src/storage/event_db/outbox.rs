@@ -280,7 +280,7 @@ mod tests {
         assert!(NookDatabase::is_event_log_mode().await?);
 
         let store_id = "projection-round-trip";
-        let heads = vec!["head-b".to_owned(), "head-a".to_owned()];
+        let heads = vec![second.event_id.clone(), first.event_id.clone()];
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id,
             heads: &heads,
