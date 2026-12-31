@@ -374,7 +374,7 @@ mod browser {
         bytes: Vec<u8>,
     }
 
-    impl TryFrom<VaultEvent> for StoredEvent {
+    impl TryFrom<nook_core::VaultEventV2> for StoredEvent {
         type Error = nook_core::EventError;
         fn try_from(event: VaultEvent) -> Result<Self, Self::Error> {
             let bytes = VaultEvent::serialize_event_storage_yaml(&event)?.into();

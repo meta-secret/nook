@@ -387,8 +387,8 @@ pub use nook_event_log::{
     ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
     RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
     SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
-    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
-    VaultProjection,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
+    VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,

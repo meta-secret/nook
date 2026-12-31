@@ -102,7 +102,8 @@ impl CompanionPairingProviderManifestDigest {
     }
 
     fn validate(&self) -> Result<(), CompanionPairingError> {
-        Self::validate_text(&self.0)
+        let Self(value) = self;
+        Self::validate_text(value)
     }
 }
 
@@ -117,7 +118,8 @@ impl TryFrom<&str> for CompanionPairingProviderManifestDigest {
 
 impl PartialEq<Sha256Hex> for CompanionPairingProviderManifestDigest {
     fn eq(&self, calculated: &Sha256Hex) -> bool {
-        calculated == self.0.as_str()
+        let Self(value) = self;
+        calculated == value.as_str()
     }
 }
 

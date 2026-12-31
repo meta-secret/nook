@@ -20,7 +20,8 @@ pub struct Sha256Hex(String);
 /// Compare the exact encoded digest without normalizing the supplied text.
 impl PartialEq<str> for Sha256Hex {
     fn eq(&self, encoded: &str) -> bool {
-        self.0 == encoded
+        let Self(value) = self;
+        value == encoded
     }
 }
 
