@@ -33,14 +33,9 @@ pub struct VaultLabelUpdate<'a> {
 }
 
 /// Borrowed persisted vault content with owned format transitions.
+#[derive(derive_more::From)]
 pub struct VaultFormatDocument<'a> {
     stored: &'a str,
-}
-
-impl<'a> From<&'a str> for VaultFormatDocument<'a> {
-    fn from(stored: &'a str) -> Self {
-        Self { stored }
-    }
 }
 
 impl VaultFormatDocument<'_> {
