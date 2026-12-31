@@ -216,7 +216,7 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
     let chrome_en = catalogs.compose(Application::Extension, Locale::En);
     let chrome_ru = catalogs.compose(Application::Extension, Locale::Ru);
     for (locale, bundle) in [(Locale::En, &chrome_en), (Locale::Ru, &chrome_ru)] {
-        let code = locale.code();
+        let code = <&str>::from(locale);
         outputs.files.push((
             extension_dir.join(format!("generated/_locales/{code}/messages.json")),
             extension::chrome_messages(bundle)?,
