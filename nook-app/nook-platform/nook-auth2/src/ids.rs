@@ -229,11 +229,12 @@ impl TryFrom<String> for SecretId {
 #[derive(Debug, PartialEq, Eq)]
 pub struct UserSecretId(SecretId);
 
-impl TryFrom<&SecretId> for UserSecretId {
+impl TryFrom<SecretId> for UserSecretId {
     type Error = ValidationError;
 
-    fn try_from(stored: &SecretId) -> ValidationResult<Self> {
-        Self::try_from(stored.0.as_str())
+    fn try_from(stored: SecretId) -> ValidationResult<Self> {
+        stored.require_user_row()?;
+        Ok(Self(stored))
     }
 }
 
@@ -259,6 +260,13 @@ impl From<UserSecretId> for SecretId {
 
 impl SecretId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let stored = Self(raw.to_owned());
+        stored.require_user_row()?;
+        Ok(stored)
+    }
+
+    fn require_user_row(&self) -> ValidationResult<()> {
+        let Self(raw) = self;
         if raw.trim().is_empty() {
             return Err(ValidationError::SecretIdRequired);
         }
@@ -271,7 +279,7 @@ impl SecretId {
         if AppId::parse(token).is_ok() || AuthKeyId::is_valid(raw) {
             return Err(ValidationError::SecretIdReserved);
         }
-        Ok(Self(format!("{SECRET_ID_PREFIX}{token}")))
+        Ok(())
     }
 
     pub fn from_token(token: &CompactToken) -> ValidationResult<Self> {
@@ -493,10 +501,12 @@ mod tests {
             auth.member_record_key(),
             AppId::sentinel_share_record_key(&app),
         ] {
-            let stored = SecretId::try_from(current.clone())?;
-            assert_eq!(stored.as_str(), current);
-            let user = UserSecretId::try_from(&stored);
-            if stored == secret {
+            let wire = serde_json::Value::String(current);
+            let stored: SecretId = serde_json::from_value(wire.clone())?;
+            assert_eq!(serde_json::to_value(&stored)?, wire);
+            let is_user = stored == secret;
+            let user = UserSecretId::try_from(stored);
+            if is_user {
                 assert_eq!(SecretId::from(user?), secret);
             } else {
                 assert!(user.is_err());

@@ -4,17 +4,14 @@
     forbid(invalid_unowned_function_suppression)
 )]
 use super::NookVaultManager;
-use crate::manager::search_catalog::extension_hint::{
-    ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
-};
 use crate::{NookError, NookImportResult};
 use nook_core::BitwardenExportAccess;
+use nook_core::SecretImportUnsupportedRecordCount;
 use nook_core::{
     ApplePasswordsExportInput, DashlaneExport, GoogleAuthenticatorMigrationInput,
     OnePasswordExport, PasswordManagerExport, PasswordManagerSource, ProtonPassImportInput,
 };
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
-use nook_core::{SecretImportUnsupportedRecordCount, VaultOperation, VaultType};
 #[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -22,13 +19,8 @@ use zeroize::Zeroizing;
 
 mod preparation;
 mod proton_crypto;
-mod source;
-use preparation::{
-    CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, ImportWrites,
-    ImportedSecretBatch, ImportedSecretChange, PreparedSecretImport,
-};
+use preparation::{IncomingImport, SecretImportSource};
 use proton_crypto::ProtonPassCrypto;
-use source::{ImportedRecords, SecretImportSource, StartedImport};
 
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
@@ -65,100 +57,17 @@ impl NookVaultManager {
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
     ) -> Result<NookImportResult, NookError> {
-        let import = source.start(self);
-        import.manager.ensure_vault_crypto_from_cache().await?;
-        if !import
-            .manager
-            .vault
-            .architecture
-            .can_create_secret_with_records(&import.manager.stored_records_snapshot())
-        {
-            return Err(NookError::Database(
-                "Sentinel vault is not ready for secret import.".to_owned(),
-            ));
-        }
-
-        let secrets_key = &import.manager.vault.crypto.keys()?.secrets_key;
-        let coalesced = CoalescedSecretImport::new(items, secrets_key)?;
-        let dedup_state = import.manager.live_secret_dedup_state().await?;
-        let crypto = import.manager.vault.crypto.get()?;
-        let catalog = if import.manager.application.is_simple()
-            && import.manager.vault.architecture.vault_type == VaultType::Simple
-        {
-            ImportSearchCatalog::collecting()
-        } else {
-            ImportSearchCatalog::Disabled
-        };
-        let prepared = coalesced
-            .prepare(ImportPreparation {
-                dedup_state,
-                crypto,
-                catalog,
-            })
-            .await?;
-        prepared
-            .commit(SecretImportCommit {
-                import,
-                skipped_unsupported,
-            })
-            .await
-    }
-}
-
-struct SecretImportCommit<'a> {
-    import: StartedImport<'a>,
-    skipped_unsupported: SecretImportUnsupportedRecordCount,
-}
-
-impl ImportedSecretBatch {
-    async fn publish(self, manager: &mut NookVaultManager) -> Result<(), NookError> {
-        let operations: Vec<_> = std::iter::once(self.first)
-            .chain(self.remaining)
-            .map(|change| match change {
-                ImportedSecretChange::Create { secret } => VaultOperation::SecretCreated { secret },
-                ImportedSecretChange::Replace { old_id, new_secret } => {
-                    VaultOperation::SecretReplaced { old_id, new_secret }
-                }
-            })
-            .collect();
-        let committed_event = manager.append_vault_operations(operations).await?;
-        match self.catalog {
-            ImportSearchCatalog::Collecting { rows, .. } => {
-                manager
-                    .create_imported_search_catalog_hint(ImportedSearchCatalogHintSource {
-                        committed_event,
-                        rows,
-                    })
-                    .await;
-            }
-            ImportSearchCatalog::Disabled => {
-                manager.vault.encrypted_search_catalog_hint =
-                    NookEncryptedSearchCatalogHint::Absent;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl PreparedSecretImport {
-    async fn commit(self, commit: SecretImportCommit<'_>) -> Result<NookImportResult, NookError> {
-        let SecretImportCommit {
-            import,
+        IncomingImport {
+            items,
+            source,
             skipped_unsupported,
-        } = commit;
-        let imported = match self.writes {
-            ImportWrites::Unchanged => 0,
-            ImportWrites::Changes(batch) => {
-                let count = 1 + batch.remaining.len();
-                batch.publish(import.manager).await?;
-                count
-            }
-        };
-        Ok(import.finish(ImportedRecords {
-            imported,
-            skipped_unsupported,
-            skipped_duplicates: self.skipped_duplicates,
-        }))
+        }
+        .load(self)
+        .await?
+        .prepare()
+        .await?
+        .commit()
+        .await
     }
 }
 
@@ -786,26 +695,22 @@ mod secret_import_browser_tests {
         let before = NookDatabase::load_local_event_store(&store_id)
             .await?
             .event_ids();
-        manager.ensure_vault_crypto_from_cache().await?;
-        let secrets_key = &manager.vault.crypto.keys()?.secrets_key;
-        let dedup_state = manager.live_secret_dedup_state().await?;
-        let prepared = {
-            let coalesced = CoalescedSecretImport::new(
-                (0..33)
-                    .map(|index| {
-                        SecretValue::SecureNote(nook_core::SecureNoteSecret {
-                            title: format!("Batch note {index}"),
-                            note: format!("Batch content {index}"),
-                        })
+        let loaded = IncomingImport {
+            source: SecretImportSource::Bitwarden,
+            skipped_unsupported: SecretImportUnsupportedRecordCount::default(),
+            items: (0..33)
+                .map(|index| {
+                    SecretValue::SecureNote(nook_core::SecureNoteSecret {
+                        title: format!("Batch note {index}"),
+                        note: format!("Batch content {index}"),
                     })
-                    .collect(),
-                secrets_key,
-            )?;
-            let preparation = coalesced.prepare(ImportPreparation {
-                dedup_state,
-                crypto: manager.vault.crypto.get()?,
-                catalog: ImportSearchCatalog::Disabled,
-            });
+                })
+                .collect(),
+        }
+        .load(&mut manager)
+        .await?;
+        let prepared = {
+            let preparation = loaded.prepare();
             futures_util::pin_mut!(preparation);
             let browser_task = future::sleep(Duration::ZERO);
             futures_util::pin_mut!(browser_task);
@@ -829,13 +734,24 @@ mod secret_import_browser_tests {
                 }
             }
         };
-        let ImportWrites::Changes(batch) = &prepared.writes else {
-            anyhow::bail!("new records must produce an encrypted batch");
+        let result = WasmFixture::js(prepared.commit().await)?;
+        assert_eq!(result.imported(), 33);
+        assert_eq!(result.skipped_duplicates(), 0);
+        assert_status(&manager, "IMPORT_BITWARDEN");
+        let store = NookDatabase::load_local_event_store(&store_id).await?;
+        let after = store.event_ids();
+        assert_eq!(after.len(), before.len() + 1);
+        let graph = store.load_graph(&store_id)?;
+        let heads = graph.heads();
+        let [head] = heads.as_slice() else {
+            anyhow::bail!("one import head expected");
         };
-        assert_eq!(batch.remaining.len(), 32);
-        assert_eq!(prepared.skipped_duplicates, 0);
-        for change in std::iter::once(&batch.first).chain(&batch.remaining) {
-            let preparation::ImportedSecretChange::Create { secret } = change else {
+        let nook_core::EventLookup::Recorded(event) = graph.get(head) else {
+            anyhow::bail!("missing import event");
+        };
+        assert_eq!(event.body.operations.len(), 33);
+        for operation in &event.body.operations {
+            let nook_core::VaultOperation::SecretCreated { secret } = operation else {
                 anyhow::bail!("new records must produce only create operations");
             };
             let ciphertext = nook_core::AgeArmoredCiphertext::parse(secret.ciphertext.as_str())?;
@@ -843,19 +759,6 @@ mod secret_import_browser_tests {
             assert!(plaintext.as_str().contains("Batch content"));
             plaintext.zeroize_plaintext();
         }
-        let result = WasmFixture::js(
-            prepared
-                .commit(SecretImportCommit {
-                    import: SecretImportSource::Bitwarden.start(&mut manager),
-                    skipped_unsupported: SecretImportUnsupportedRecordCount::default(),
-                })
-                .await,
-        )?;
-        assert_eq!(result.imported(), 33);
-        let after = NookDatabase::load_local_event_store(&store_id)
-            .await?
-            .event_ids();
-        assert_eq!(after.len(), before.len() + 1);
         let duplicate = WasmFixture::js(
             manager
                 .commit_secret_import(

@@ -45,7 +45,7 @@ impl<'a> CurrentConflict<'a> {
         let displayed = self.observed.displayed_choices();
         // Stored SecretId can also name a metadata row. Resolution is restricted
         // to strict user-secret IDs even on historical signed graphs.
-        let old_id = UserSecretId::try_from(&displayed.old_secret_id)?;
+        let old_id = UserSecretId::try_from(displayed.old_secret_id.clone())?;
         if !displayed
             .candidates
             .iter()
@@ -59,7 +59,7 @@ impl<'a> CurrentConflict<'a> {
             .candidates
             .iter()
             .filter(|(_, candidate)| chosen_secret_id != *candidate)
-            .map(|(_, id)| UserSecretId::try_from(id))
+            .map(|(_, id)| UserSecretId::try_from(id.clone()))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(SelectedReplacement {
             manager: self.manager,
@@ -219,7 +219,7 @@ mod tests {
             let conflict = conflicts
                 .pop()
                 .ok_or_else(|| anyhow::anyhow!("missing conflict"))?;
-            assert_eq!(conflict.old_secret_id(), self.original.as_str());
+            assert_eq!(conflict.displayed_choices().old_secret_id, self.original);
             Ok(conflict)
         }
     }
@@ -257,13 +257,17 @@ mod tests {
         let changed = fork.conflict().await?;
         assert!(
             changed
-                .candidate_secret_ids()
-                .contains(&successor.to_string())
+                .displayed_choices()
+                .candidates
+                .iter()
+                .any(|(_, id)| id == &successor)
         );
         assert!(
             !changed
-                .candidate_secret_ids()
-                .contains(&fork.left.to_string())
+                .displayed_choices()
+                .candidates
+                .iter()
+                .any(|(_, id)| id == &fork.left)
         );
         assert!(
             fork.manager
@@ -282,7 +286,15 @@ mod tests {
                 .is_err()
         );
         let survivor = fork.conflict().await?;
-        assert_eq!(survivor.candidate_secret_ids(), vec![successor.to_string()]);
+        assert_eq!(
+            survivor
+                .displayed_choices()
+                .candidates
+                .iter()
+                .map(|(_, id)| id)
+                .collect::<Vec<_>>(),
+            vec![&successor]
+        );
         let parents = survivor.snapshot().into_heads();
         fork.manager
             .resolve_projection_conflict(survivor, successor.to_string())
