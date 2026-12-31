@@ -467,7 +467,10 @@ mod tests {
         let GithubDraftToken::Entered(token) = &draft.token else {
             anyhow::bail!("a typed token is entered");
         };
-        assert_eq!(token.expose(), "github_pat_TEST-ONLY");
+        assert_eq!(
+            token,
+            &crate::ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?
+        );
         let blank = GithubDraft::from(GithubDraftForm {
             token: " \t".to_owned(),
             repository: String::new(),

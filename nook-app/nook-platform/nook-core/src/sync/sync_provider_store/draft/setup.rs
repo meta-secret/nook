@@ -214,7 +214,10 @@ mod tests {
     fn invitation_admission_rejects_stale_or_cross_provider_requests() -> anyhow::Result<()> {
         let github = ProviderDraft::begin(ProviderKind::Github).awaiting_github_token()?;
         let entered = github.with_github_token(GithubPat::parse(" github_pat_TEST-ONLY ")?)?;
-        assert_eq!(entered.token.expose(), "github_pat_TEST-ONLY");
+        assert_eq!(
+            entered.token,
+            crate::ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?
+        );
         assert_eq!(GithubPat::parse(" "), Err(ValidationError::GithubPatEmpty));
         assert!(matches!(
             ProviderDraft::from(StoredProvider::Github(entered)).awaiting_github_token(),

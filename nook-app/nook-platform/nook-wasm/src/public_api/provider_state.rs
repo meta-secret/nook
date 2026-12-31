@@ -489,8 +489,8 @@ mod tests {
             return Err(NookError::invariant("the row stays").into());
         };
         assert_eq!(
-            row.provider.secrets().first().map(|token| token.expose()),
-            Some("TEST-ONLY-fresh")
+            row.provider.secrets(),
+            vec![&WasmFixture::secret("TEST-ONLY-fresh")?]
         );
         Ok(())
     }

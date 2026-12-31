@@ -300,6 +300,7 @@ impl From<ICloudAccess> for ProviderSetup<ICloudAccess> {
 }
 
 impl ProviderSetup<GoogleDriveAccess> {
+    #[must_use]
     fn reauthenticate(self, mut fresh: GoogleDriveAccess) -> Self {
         if let OAuthAccountIdentity::Unknown = fresh.account {
             fresh.account = self.state.account;
@@ -323,6 +324,7 @@ impl ProviderSetup<GoogleDriveFolderId> {
 }
 
 impl ProviderSetup<ICloudAccess> {
+    #[must_use]
     fn reauthenticate(self, mut fresh: ICloudAccess) -> Self {
         if let OAuthAccountIdentity::Unknown = fresh.account {
             fresh.account = self.state.account;

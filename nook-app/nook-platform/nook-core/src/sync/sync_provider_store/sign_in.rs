@@ -39,7 +39,9 @@ impl OAuthFileProvider {
             (Self::GoogleDrive(saved), Self::GoogleDrive(new))
                 if saved.folder_id == new.folder_id => {}
             (Self::ICloud(saved), Self::ICloud(new)) if saved.share_target == new.share_target => {}
-            _ => return SignInMatch::AnotherTarget,
+            (Self::GoogleDrive(_) | Self::ICloud(_), Self::GoogleDrive(_) | Self::ICloud(_)) => {
+                return SignInMatch::AnotherTarget;
+            }
         }
         match (self.account(), fresh.account()) {
             (OAuthAccountIdentity::Email(saved), OAuthAccountIdentity::Email(new))
@@ -47,7 +49,10 @@ impl OAuthFileProvider {
             {
                 SignInMatch::AnotherAccount
             }
-            _ => SignInMatch::Same,
+            (
+                OAuthAccountIdentity::Email(_) | OAuthAccountIdentity::Unknown,
+                OAuthAccountIdentity::Email(_) | OAuthAccountIdentity::Unknown,
+            ) => SignInMatch::Same,
         }
     }
 }
@@ -125,35 +130,28 @@ mod tests {
         }
     }
 
-    fn fresh_drive(account: OAuthAccountIdentity) -> anyhow::Result<GoogleDriveAccess> {
-        Ok(GoogleDriveAccess {
-            authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?,
-            account,
-        })
-    }
-
-    /// A Drive draft signed in afresh and bound to `folder_id`.
-    fn drive_draft(
-        folder_id: &str,
-        account: OAuthAccountIdentity,
-    ) -> anyhow::Result<ProviderDraft> {
-        Ok(GoogleDriveSignInRequest {
-            draft: GoogleDriveFolderBinding {
-                draft: ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive)),
-                folder_id: GoogleDriveFolderId::parse(folder_id)?,
-            }
-            .apply()?,
-            access: fresh_drive(account)?,
+    impl GoogleDriveAccess {
+        fn refresh_fixture(account: OAuthAccountIdentity) -> anyhow::Result<Self> {
+            Ok(Self {
+                authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?,
+                account,
+            })
         }
-        .apply())
     }
 
-    fn drive_of(row: &StorageProvider) -> anyhow::Result<(&str, &OAuthAccountIdentity)> {
-        match &row.provider {
-            StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(drive)) => {
-                Ok((drive.authorization.access_token.expose(), &drive.account))
+    impl GoogleDriveFolderId {
+        fn signed_in_fixture(self, access: GoogleDriveAccess) -> anyhow::Result<ProviderDraft> {
+            Ok(GoogleDriveSignInRequest {
+                draft: GoogleDriveFolderBinding {
+                    draft: ProviderDraft::begin(ProviderKind::OauthFile(
+                        OAuthFilePreset::GoogleDrive,
+                    )),
+                    folder_id: self,
+                }
+                .apply()?,
+                access,
             }
-            _ => anyhow::bail!("{} should be a Drive row", row.id),
+            .apply())
         }
     }
 
@@ -172,7 +170,8 @@ mod tests {
                 icloud.clone(),
                 github.clone(),
             ]),
-            draft: drive_draft("folder-1", email("a@b.c"))?,
+            draft: GoogleDriveFolderId::parse("folder-1")?
+                .signed_in_fixture(GoogleDriveAccess::refresh_fixture(email("a@b.c"))?)?,
         }
         .apply();
 
@@ -203,13 +202,22 @@ mod tests {
     fn a_sign_in_naming_no_account_keeps_each_rows_known_account() -> anyhow::Result<()> {
         let updated = ProviderSignInUpdate {
             snapshot: snapshot(vec![drive_row("named", "folder-1", email("a@b.c"))?]),
-            draft: drive_draft("folder-1", OAuthAccountIdentity::Unknown)?,
+            draft: GoogleDriveFolderId::parse("folder-1")?.signed_in_fixture(
+                GoogleDriveAccess::refresh_fixture(OAuthAccountIdentity::Unknown)?,
+            )?,
         }
         .apply();
         let [row] = updated.providers.as_slice() else {
             anyhow::bail!("the row stays");
         };
-        assert_eq!(drive_of(row)?, ("TEST-ONLY-fresh-drive", &email("a@b.c")));
+        let StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(drive)) = &row.provider else {
+            anyhow::bail!("the saved row remains a Drive row");
+        };
+        assert_eq!(
+            drive.authorization,
+            GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?
+        );
+        assert_eq!(drive.account, email("a@b.c"));
         Ok(())
     }
 
@@ -242,7 +250,10 @@ mod tests {
         let StoredProvider::OauthFile(OAuthFileProvider::ICloud(icloud)) = &icloud.provider else {
             anyhow::bail!("the first row should be an iCloud row");
         };
-        assert_eq!(icloud.web_auth_token.expose(), "TEST-ONLY-fresh-icloud");
+        assert_eq!(
+            icloud.web_auth_token,
+            ProviderSecretText::try_from("TEST-ONLY-fresh-icloud".to_owned())?
+        );
         assert_eq!(icloud.account, email("m@icloud.com"));
         assert_eq!(icloud.share_target, ICloudShareTargetId::fixture()?);
         assert_eq!(kept, &drive);
@@ -266,7 +277,7 @@ mod tests {
             // Signed in, with no folder yet.
             GoogleDriveSignInRequest {
                 draft: ProviderDraft::begin(drive),
-                access: fresh_drive(email("a@b.c"))?,
+                access: GoogleDriveAccess::refresh_fixture(email("a@b.c"))?,
             }
             .apply(),
             ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),

@@ -56,6 +56,14 @@ impl GithubPat {
     }
 }
 
+impl TryFrom<&ProviderSecretText> for GithubPat {
+    type Error = ValidationError;
+
+    fn try_from(secret: &ProviderSecretText) -> ValidationResult<Self> {
+        Self::parse(secret.expose())
+    }
+}
+
 impl TryFrom<GithubPat> for ProviderSecretText {
     type Error = ValidationError;
 
