@@ -2,7 +2,7 @@
 //! Browser display projection for known or unavailable access metadata.
 use crate::{NookError, TypedBoundaryError, TypedOutput};
 use js_sys::JsString;
-use nook_auth2::{CredentialFingerprint, UserHandleFingerprint};
+use nook_auth2::{CredentialLabel, UserHandleFingerprint};
 use nook_core::{AppId, IsoTimestamp};
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 
@@ -19,7 +19,7 @@ enum NookDeviceAccessTextValue {
     Label(String),
     Device(AppId),
     Timestamp(IsoTimestamp),
-    Credential(CredentialFingerprint),
+    Credential(CredentialLabel),
     UserHandle(UserHandleFingerprint),
 }
 
@@ -46,8 +46,8 @@ impl From<AppId> for NookDeviceAccessText {
     }
 }
 
-impl From<CredentialFingerprint> for NookDeviceAccessText {
-    fn from(fingerprint: CredentialFingerprint) -> Self {
+impl From<CredentialLabel> for NookDeviceAccessText {
+    fn from(fingerprint: CredentialLabel) -> Self {
         Self(NookDeviceAccessTextValue::Credential(fingerprint))
     }
 }
@@ -87,12 +87,8 @@ impl NookDeviceAccessText {
                 return Err(NookError::invariant("Device access value is unknown").into());
             }
             NookDeviceAccessTextValue::Label(label) => return Ok(JsString::from(label.as_str())),
-            NookDeviceAccessTextValue::Credential(fingerprint) => {
-                return Ok(JsString::from(fingerprint.profile_label()));
-            }
-            NookDeviceAccessTextValue::UserHandle(fingerprint) => {
-                return Ok(JsString::from(fingerprint.profile_label()));
-            }
+            NookDeviceAccessTextValue::Credential(label) => label.encode()?.js_value(),
+            NookDeviceAccessTextValue::UserHandle(label) => label.encode()?.js_value(),
             NookDeviceAccessTextValue::Device(id) => id.encode()?.js_value(),
             NookDeviceAccessTextValue::Timestamp(timestamp) => timestamp.encode()?.js_value(),
         };

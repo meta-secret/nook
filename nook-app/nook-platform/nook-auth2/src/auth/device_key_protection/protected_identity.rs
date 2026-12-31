@@ -32,8 +32,8 @@ pub enum WrappedDeviceIdentityV2 {
 // `WrappedDeviceIdentity` revision.
 mod word_pin;
 pub use word_pin::{
-    ConfirmedDevicePassphrase, DevicePassphraseEntry, DevicePassphraseUnlock,
-    GeneratedDevicePassphrase, WordPinEnvelope,
+    ConfirmedDevicePassphrase, DevicePassphraseDisplay, DevicePassphraseEntry,
+    DevicePassphraseUnlock, GeneratedDevicePassphrase, WordPinEnvelope,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

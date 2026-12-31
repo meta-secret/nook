@@ -42,7 +42,8 @@ impl NookKeyringDirectorySnapshot {
     pub fn keyring(&self, index: usize) -> Result<NookKeyringSnapshot, crate::NookRejection> {
         self.keyrings
             .get(index)
-            .map(NookKeyringSnapshot::from)
+            .map(<&NookKeyringSnapshot>::from)
+            .cloned()
             .ok_or_else(|| NookError::invariant("Keyring index is out of bounds"))
             .map_err(Into::into)
     }
@@ -53,7 +54,8 @@ impl NookKeyringDirectorySnapshot {
     }
 
     pub fn current_browser_keyring(&self) -> Result<NookKeyringSnapshot, crate::NookRejection> {
-        Ok(SelectedVaultContext::from(self.keyrings.as_slice()).try_into()?)
+        let context = SelectedVaultContext::from(self.keyrings.as_slice());
+        Ok(<&NookKeyringSnapshot>::try_from(context)?.clone())
     }
 
     /// Return access evidence captured from the same protected app ID as the

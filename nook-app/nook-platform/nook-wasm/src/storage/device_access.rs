@@ -35,7 +35,7 @@ pub(super) const DEVICE_ACCESS_PROFILE_KEY: &str = "device_access_profile";
 
 #[cfg(test)]
 pub(crate) struct SelectedPasskeyCreation<'a> {
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) nook_name: &'a str,
     pub(crate) observation: PasskeyBrowserObservation,
     pub(crate) ceremony: PasskeyCreationCeremony,
@@ -72,7 +72,7 @@ impl SelectedPasskeyCreation<'_> {
 
 pub(crate) struct AppPasskeyCreation<'a> {
     pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) nook_name: &'a str,
     pub(crate) observation: PasskeyBrowserObservation,
     pub(crate) ceremony: PasskeyCreationCeremony,
@@ -137,7 +137,7 @@ impl AppPasskeyCreation<'_> {
 
 pub(crate) struct AppPasskeyUse<'a> {
     pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) observation: PasskeyBrowserObservation,
 }
 impl AppPasskeyUse<'_> {
@@ -168,7 +168,7 @@ impl AppPasskeyUse<'_> {
 }
 
 pub(crate) struct PasskeyProviderLabelUpdate<'a> {
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) label: &'a str,
 }
 impl PasskeyProviderLabelUpdate<'_> {
@@ -202,7 +202,7 @@ impl PasskeyProviderLabelUpdate<'_> {
 
 pub(crate) struct AppPasskeyNameUpdate<'a> {
     pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) name: &'a str,
 }
 impl AppPasskeyNameUpdate<'_> {
@@ -320,7 +320,7 @@ mod tests {
     -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:first",
+            &nook_auth2::CredentialLabel::from("passkey:first"),
             "First credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
@@ -336,7 +336,7 @@ mod tests {
         replacement.aaguid = AuthenticatorGuidEvidence::Reported("aaguid-two".to_owned());
         replacement.transports = vec![PasskeyTransport::Hybrid];
         profile = profile.record_passkey_created(
-            "passkey:replacement",
+            &nook_auth2::CredentialLabel::from("passkey:replacement"),
             "Replacement credential",
             replacement,
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
@@ -365,7 +365,7 @@ mod tests {
             platform: PasskeyObservedPlatform::Linux,
         };
         profile = profile.record_passkey_used(
-            "passkey:replacement",
+            &nook_auth2::CredentialLabel::from("passkey:replacement"),
             usage,
             IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
         );
@@ -396,7 +396,7 @@ mod tests {
     {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:old",
+            &nook_auth2::CredentialLabel::from("passkey:old"),
             "Old credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
@@ -413,13 +413,16 @@ mod tests {
             platform: PasskeyObservedPlatform::Linux,
         };
         profile = profile.record_passkey_used(
-            "passkey:recovered",
+            &nook_auth2::CredentialLabel::from("passkey:recovered"),
             recovered_observation.clone(),
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
         );
 
         let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:recovered");
+        assert_eq!(
+            passkey.credential_fingerprint,
+            nook_auth2::CredentialLabel::from("passkey:recovered")
+        );
         assert!(passkey.nook_name.is_empty());
         assert!(passkey.provider_label.is_empty());
         assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
@@ -438,22 +441,26 @@ mod tests {
     fn provider_label_update_rejects_a_replaced_credential() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:current",
+            &nook_auth2::CredentialLabel::from("passkey:current"),
             "Current credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
 
-        let Err(rejection) =
-            profile.set_passkey_provider_label("passkey:stale", "Bitwarden".to_owned())
-        else {
+        let Err(rejection) = profile.set_passkey_provider_label(
+            &nook_auth2::CredentialLabel::from("passkey:stale"),
+            "Bitwarden".to_owned(),
+        ) else {
             anyhow::bail!("stale credential must reject");
         };
         let mut profile = rejection.profile;
         assert!(profile.require_passkey()?.provider_label.is_empty());
 
-        profile = profile.set_passkey_provider_label("passkey:current", "Bitwarden".to_owned())?;
+        profile = profile.set_passkey_provider_label(
+            &nook_auth2::CredentialLabel::from("passkey:current"),
+            "Bitwarden".to_owned(),
+        )?;
         assert_eq!(profile.require_passkey()?.provider_label, "Bitwarden");
         Ok(())
     }
@@ -469,11 +476,16 @@ mod tests {
     fn provider_label_update_initializes_recoverable_missing_metadata() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
 
-        profile =
-            profile.set_passkey_provider_label("passkey:current", "Proton Pass".to_owned())?;
+        profile = profile.set_passkey_provider_label(
+            &nook_auth2::CredentialLabel::from("passkey:current"),
+            "Proton Pass".to_owned(),
+        )?;
 
         let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:current");
+        assert_eq!(
+            passkey.credential_fingerprint,
+            nook_auth2::CredentialLabel::from("passkey:current")
+        );
         assert_eq!(passkey.provider_label, "Proton Pass");
         assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
         Ok(())
@@ -563,7 +575,7 @@ mod tests {
         DeviceAccessProfileKey::clear_companion().await?;
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:persisted",
+            &nook_auth2::CredentialLabel::from("passkey:persisted"),
             "Persisted credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-04-01T00:00:00.000Z".to_owned()),
@@ -614,7 +626,7 @@ mod tests {
 
         assert!(
             PasskeyProviderLabelUpdate {
-                credential_fingerprint: "passkey:stale",
+                credential_fingerprint: &nook_auth2::CredentialLabel::from("passkey:stale"),
                 label: "Bitwarden"
             }
             .apply()
@@ -622,7 +634,7 @@ mod tests {
             .is_err()
         );
         let credential_fingerprint =
-            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
+            nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         PasskeyProviderLabelUpdate {
             credential_fingerprint: &credential_fingerprint,
             label: "Bitwarden",
@@ -656,8 +668,7 @@ mod tests {
         let current_credential = [8u8; 32];
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
-        let current_fingerprint =
-            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
+        let current_fingerprint = nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         let current_wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
@@ -681,7 +692,7 @@ mod tests {
             credential_fingerprint: &nook_auth2::CredentialFingerprint::from(
                 &nook_core::WebAuthnCredentialId::try_from([7u8; 32].to_vec())?,
             )
-            .profile_label(),
+            .into(),
             nook_name: "Stale credential",
             observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
@@ -762,8 +773,7 @@ mod tests {
         })
         .await?;
 
-        let first_fingerprint =
-            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
+        let first_fingerprint = nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         AppPasskeyCreation {
             app_id: first_key.app_id().as_str(),
             credential_fingerprint: &first_fingerprint,
@@ -828,7 +838,7 @@ mod tests {
         );
         assert!(
             PasskeyProviderLabelUpdate {
-                credential_fingerprint: "passkey:future",
+                credential_fingerprint: &nook_auth2::CredentialLabel::from("passkey:future"),
                 label: "1Password"
             }
             .apply()

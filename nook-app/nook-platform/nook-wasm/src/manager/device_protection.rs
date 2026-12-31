@@ -3,20 +3,19 @@
 mod association;
 pub(super) mod device_passphrase;
 pub(super) mod first_device;
-use nook_auth2::CredentialFingerprint;
+use nook_auth2::{CredentialFingerprint, CredentialLabel};
 
 use super::NookVaultManager;
 use crate::BrowserPasskeyClient;
 use crate::BrowserPasskeyCreationOptions;
-use crate::BrowserPasskeyObservation;
 use crate::BrowserPasskeyPasskeyLabelWithDeviceId;
-use crate::BrowserPasskeyPrfOutput;
 use crate::BrowserPasskeyRequestOptions;
 use crate::BrowserPasskeySignalCurrentUserDetails;
 use crate::manager::session::DeviceAuthentication;
-use crate::passkey_browser::PasskeyPrfEvaluation;
+use crate::passkey_browser::{ReportedCredentialId, ReportedUserHandle};
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::storage::keyring::ProtectedLocalKeyring;
+use nook_core::PasskeyBrowserObservation;
 #[path = "device_protection_recovery.rs"]
 mod device_protection_recovery;
 use crate::storage::device_access;
@@ -58,9 +57,9 @@ impl NookVaultManager {
         let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
-        let observation = BrowserPasskeyObservation::from(&credential).observe_assertion();
-        let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
-        let user_handle = BrowserPasskeyClient::assertion_user_handle(&credential)?;
+        let observation = PasskeyBrowserObservation::from(&credential);
+        let credential_id = ReportedCredentialId::try_from(&credential)?;
+        let user_handle = ReportedUserHandle::try_from(&credential)?;
         let credential_fingerprint = {
             let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
@@ -76,7 +75,7 @@ impl NookVaultManager {
                 }
                 AssertionPurpose::InvitedDevice => self.save_invited_device(&input).await?,
             }
-            CredentialFingerprint::from(&credential_id).profile_label()
+            CredentialLabel::from(CredentialFingerprint::from(&credential_id))
         };
         self.device.ceremony_rp = ceremony_rp;
         let app_id = self.device.public_app_id();
@@ -190,7 +189,7 @@ impl NookVaultManager {
         AppId::parse(&app_id)?;
         device_access::AppPasskeyNameUpdate {
             app_id: &app_id,
-            credential_fingerprint: &credential_fingerprint,
+            credential_fingerprint: &CredentialLabel::from(credential_fingerprint.as_str()),
             name: &name,
         }
         .apply()
@@ -266,10 +265,6 @@ impl NookVaultManager {
     }
 
     #[wasm_bindgen]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the exported ceremony keeps one atomic passkey setup and rollback path"
-    )]
     pub async fn setup_device_protection_with_passkey_mode(
         &mut self,
         rp_id: &str,
@@ -293,22 +288,12 @@ impl NookVaultManager {
                     prf_input: &prf_input,
                 })?;
             let credential = BrowserPasskeyClient::create_credential(&creation_options).await?;
-            let mut observation =
-                BrowserPasskeyObservation::from(&credential).observe_registration();
-            let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
+            let mut observation = PasskeyBrowserObservation::from(&credential);
+            let credential_id = ReportedCredentialId::try_from(&credential)?;
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
             let user_handle = WebAuthnUserHandle::try_from(user_handle)?;
             let prf_input = WebAuthnPrfInput::try_from(prf_input)?;
-            let create_prf_output =
-                match BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                    credential: &credential,
-                    requirement: crate::PasskeyPrfRequirement::Enabled,
-                })? {
-                    PasskeyPrfEvaluation::NotEvaluated => PasskeyRegistrationPrfOutput::Unavailable,
-                    PasskeyPrfEvaluation::Evaluated(output) => {
-                        PasskeyRegistrationPrfOutput::Available(output)
-                    }
-                };
+            let create_prf_output = PasskeyRegistrationPrfOutput::try_from(credential)?;
             let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
@@ -329,9 +314,8 @@ impl NookVaultManager {
                             prf_input: request.prf_input().as_ref(),
                         })?;
                     let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-                    observation = observation.merge_usage(
-                        BrowserPasskeyObservation::from(&credential).observe_assertion(),
-                    );
+                    observation =
+                        observation.merge_usage(PasskeyBrowserObservation::from(&credential));
                     let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
                     (
                         pending.complete(&prf_output)?,
@@ -343,7 +327,7 @@ impl NookVaultManager {
             let device_id = self.save_passkey_material(&material).await?;
             self.device.ceremony_rp = ceremony_rp;
             let credential_fingerprint =
-                CredentialFingerprint::from(&credential_id).profile_label();
+                CredentialLabel::from(CredentialFingerprint::from(&credential_id));
             drop(
                 device_access::AppPasskeyCreation {
                     app_id: &device_id,
@@ -548,10 +532,10 @@ impl NookVaultManager {
         let options = self.passkey_unlock_options().await?;
         let request_options = options.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let observation = BrowserPasskeyObservation::from(&credential).observe_assertion();
-        let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
+        let observation = PasskeyBrowserObservation::from(&credential);
+        let credential_id = ReportedCredentialId::try_from(&credential)?;
         let credential_fingerprint =
-            CredentialFingerprint::from(credential_id.as_slice()).profile_label();
+            CredentialLabel::from(CredentialFingerprint::from(credential_id));
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
         let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
         self.unlock_with_prf(Ok(prf_output)).await?;

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
 use scrypt::{Params, scrypt};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretBox, SecretString};
 use std::str;
 
 const SALT_LEN: usize = 32;
@@ -21,6 +21,32 @@ const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-
 
 /// An enrollment challenge can only originate from a fresh random draw.
 pub struct GeneratedDevicePassphrase(Zeroizing<String>);
+
+/// Extension display text, formatted only after strict wire admission.
+/// The fixed browser encoder borrows the protected words until serialization ends.
+#[derive(tsify::Tsify)]
+#[tsify(type = "string")]
+pub struct DevicePassphraseDisplay(SecretString);
+
+impl TryFrom<SecretBox<String>> for DevicePassphraseDisplay {
+    type Error = DeviceKeyProtectionError;
+
+    fn try_from(words: SecretBox<String>) -> DeviceKeyProtectionResult<Self> {
+        let text = words.expose_secret();
+        let canonical = GeneratedDevicePassphrase::canonical(text)?;
+        let true = &*canonical == text else {
+            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
+        };
+        Ok(Self(GeneratedDevicePassphrase::format_words(text)))
+    }
+}
+
+impl Serialize for DevicePassphraseDisplay {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(words) = self;
+        serializer.serialize_str(words.expose_secret())
+    }
+}
 
 /// The one-time proof that the generated challenge was repeated.
 pub struct ConfirmedDevicePassphrase(Zeroizing<String>);
@@ -59,15 +85,6 @@ impl GeneratedDevicePassphrase {
 
     fn format_words(canonical: &str) -> SecretString {
         canonical.replace(' ', "-").into()
-    }
-
-    /// Keep the extension's space-delimited wire format strict. Only format
-    /// the phrase for display after the session response has been admitted.
-    pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<SecretString> {
-        if Self::canonical(text)?.as_str() != text {
-            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
-        }
-        Ok(Self::format_words(text))
     }
 
     fn canonical(text: &str) -> DeviceKeyProtectionResult<Zeroizing<String>> {
@@ -254,7 +271,6 @@ mod tests {
         WrappedDeviceIdentityVersions,
     };
     use nook_app_common::VersionFamily;
-    use secrecy::ExposeSecret;
 
     #[test]
     fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
@@ -263,10 +279,14 @@ mod tests {
         let shown = challenge.display();
         let display = shown.expose_secret();
         assert!(display.split('-').eq(challenge.expose().split(' ')));
-        let admitted = GeneratedDevicePassphrase::validate_display(challenge.expose())?;
-        let display_matches = admitted.expose_secret() == display;
-        assert!(display_matches);
-        assert!(GeneratedDevicePassphrase::validate_display(display).is_err());
+        let admit = |value: &str| {
+            DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(value.to_owned())))
+        };
+        let admitted = admit(challenge.expose())?;
+        let mut wire = Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *wire, &admitted)?;
+        assert!(serde_json::from_slice::<&str>(&wire)? == display);
+        assert!(admit(display).is_err());
         for spelling in [challenge.expose(), display] {
             assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);
         }
@@ -275,13 +295,13 @@ mod tests {
             Zeroizing::new(display.replace('-', "--")),
             Zeroizing::new(display.to_uppercase()),
         ] {
-            assert!(GeneratedDevicePassphrase::validate_display(&invalid).is_err());
+            assert!(admit(&invalid).is_err());
         }
         assert!(challenge.confirm("123456").is_err());
         let another = GeneratedDevicePassphrase::generate()?;
         let different = GeneratedDevicePassphrase::generate()?;
         assert!(another.confirm(different.expose()).is_err());
-        assert!(GeneratedDevicePassphrase::validate_display(&"a".repeat(257)).is_err());
+        assert!(admit(&"a".repeat(257)).is_err());
         Ok(())
     }
 

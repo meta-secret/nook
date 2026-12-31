@@ -155,7 +155,7 @@ mod browser_tests {
             fingerprint: nook_auth2::CredentialFingerprint::from(
                 &nook_core::WebAuthnCredentialId::try_from(CREDENTIAL_ID.to_vec())?,
             )
-            .profile_label(),
+            .into(),
             app_key: AppKey::from_secret_str(material.identity_secret())?,
             record: material.record().clone(),
             signer: signer.clone(),

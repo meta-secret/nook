@@ -46,7 +46,8 @@ pub enum KeyringStanding {
     /// A passkey checked on this page belongs to it.
     OpenedByPasskey {
         /// The short form of the passkey's fingerprint.
-        passkey: String,
+        #[tsify(type = "string")]
+        passkey: nook_auth2::CredentialHint,
     },
     /// This browser asked to join; a device of the keyring approves it.
     JoinRequested,
@@ -338,7 +339,7 @@ impl ProviderKeyringChoices<'_> {
     }
 
     /// The short id of the first checked passkey that opened the keyring.
-    fn opening_passkey(&self, keyring: &FilingKeyring) -> Option<String> {
+    fn opening_passkey(&self, keyring: &FilingKeyring) -> Option<nook_auth2::CredentialHint> {
         self.checks.iter().find_map(|report| {
             report
                 .keyrings
@@ -347,7 +348,7 @@ impl ProviderKeyringChoices<'_> {
                     checked.keyring_id == keyring.keyring_id
                         && checked.outcome == KeyringCheckOutcome::Opens
                 })
-                .then(|| PasskeyFingerprint(&report.credential.fingerprint).short())
+                .then(|| nook_auth2::CredentialHint::from(&report.credential.fingerprint))
         })
     }
 
@@ -403,21 +404,6 @@ impl ProviderKeyringChoices<'_> {
             .after_checks(self.checks),
             ..summary.clone()
         }
-    }
-}
-
-/// A passkey's fingerprint, `passkey_` and sixteen hex digits.
-struct PasskeyFingerprint<'a>(&'a str);
-
-impl PasskeyFingerprint<'_> {
-    /// The eight characters people compare by eye.
-    fn short(&self) -> String {
-        let raw = self.0;
-        raw.strip_prefix("passkey_")
-            .unwrap_or(raw)
-            .chars()
-            .take(8)
-            .collect()
     }
 }
 
@@ -515,7 +501,7 @@ mod tests {
         ) -> anyhow::Result<CredentialCheckReport> {
             Ok(CredentialCheckReport {
                 credential: CheckedCredential {
-                    fingerprint: "passkey_a1b2c3d4e5f60708".to_owned(),
+                    fingerprint: "passkey_a1b2c3d4e5f60708".into(),
                 },
                 keyrings: vec![KeyringCheck {
                     keyring_id: keyring.keyring_id.clone(),
@@ -653,7 +639,7 @@ mod tests {
         assert_eq!(
             choice.standing,
             KeyringStanding::OpenedByPasskey {
-                passkey: "a1b2c3d4".to_owned()
+                passkey: serde_json::from_str(r#""a1b2c3d4""#)?
             }
         );
         assert_eq!(choice.decisions, vec![KeyringDecision::AddToBrowser]);

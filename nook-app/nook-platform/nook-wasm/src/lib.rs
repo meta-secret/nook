@@ -58,7 +58,6 @@ mod keyring;
 mod logger;
 mod manager;
 mod passkey_browser;
-mod passkey_observation;
 mod storage;
 mod sync_io;
 /// Rows and connections the nook-wasm tests share. Every credential here is a
@@ -395,12 +394,10 @@ pub(crate) use storage::auth_providers::{
 pub use passkey_browser::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 pub(crate) use passkey_browser::{
     BrowserPasskeyClient, BrowserPasskeyCreationOptions, BrowserPasskeyGetOptionalArray,
-    BrowserPasskeyGetOptionalObject, BrowserPasskeyGetRequiredObject,
-    BrowserPasskeyPasskeyLabelWithDeviceId, BrowserPasskeyPrfOutput, BrowserPasskeyRequestOptions,
+    BrowserPasskeyGetOptionalObject, BrowserPasskeyGetRequiredObject, BrowserPasskeyObservation,
+    BrowserPasskeyPasskeyLabelWithDeviceId, BrowserPasskeyRequestOptions,
     BrowserPasskeySignalCurrentUserDetails,
 };
-
-pub(crate) use passkey_observation::BrowserPasskeyObservation;
 
 pub(crate) use storage::github::{GitHubStorageClient, GitHubStorageClientFetchGithubVault};
 
@@ -421,5 +418,3 @@ pub(crate) use storage::session::VaultSessionLock;
 pub(crate) use device_access::{
     BrowserDeviceAccessSnapshotForSessionWithProtected, BrowserDeviceVaultAccessForKeyring,
 };
-
-pub(crate) use passkey_browser::PasskeyPrfRequirement;

@@ -87,7 +87,8 @@ pub struct KeyringCheck {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckedCredential {
-    pub fingerprint: String,
+    #[tsify(type = "string")]
+    pub fingerprint: nook_auth2::CredentialLabel,
 }
 
 /// What one passkey opens in one source, keyring by keyring.
@@ -115,7 +116,7 @@ impl CredentialCheckReport {
 pub struct PasskeyAccessCheck<'a> {
     pub app_key: &'a AppKey,
     /// A non-secret fingerprint of the passkey's credential id.
-    pub fingerprint: String,
+    pub fingerprint: nook_auth2::CredentialLabel,
     pub keyring_logs: Vec<ProviderKeyringLogEvents>,
     pub vaults: Vec<CheckedVaultEvents>,
 }
@@ -598,7 +599,7 @@ mod tests {
         fn check<'a>(&self, app_key: &'a AppKey) -> PasskeyAccessCheck<'a> {
             PasskeyAccessCheck {
                 app_key,
-                fingerprint: "passkey-a1b2".to_owned(),
+                fingerprint: "passkey-a1b2".into(),
                 keyring_logs: self.keyring_logs.clone(),
                 vaults: self.checked_vaults(),
             }
@@ -719,7 +720,7 @@ mod tests {
         assert_eq!(
             report.credential,
             CheckedCredential {
-                fingerprint: "passkey-a1b2".to_owned()
+                fingerprint: "passkey-a1b2".into()
             }
         );
         assert_eq!(

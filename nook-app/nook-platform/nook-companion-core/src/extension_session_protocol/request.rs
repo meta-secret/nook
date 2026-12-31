@@ -20,6 +20,7 @@ use super::vault_event_log::ExportVaultEventLogPayload;
 use crate::ExtensionVaultEventPayload;
 use crate::credential_fill::CredentialKind;
 use nook_auth2::StoreId;
+use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use tsify::Tsify;
@@ -95,6 +96,13 @@ impl SessionSecretText {
     pub fn as_str(&self) -> &str {
         let Self(value) = self;
         value
+    }
+
+    /// Transfer the existing allocation to a zeroizing owner without
+    /// duplicating or resizing the credential buffer.
+    pub(super) fn protect(mut self) -> SecretBox<String> {
+        let Self(value) = &mut self;
+        SecretBox::new(Box::new(std::mem::take(value)))
     }
 }
 
@@ -194,8 +202,9 @@ pub struct DevicePassphraseSetupResponse {
 
 impl DevicePassphraseSetupResponse {
     #[must_use]
-    pub fn into_words(self) -> Option<SessionSecretText> {
-        (self.ok && !self.words.as_str().trim().is_empty()).then_some(self.words)
+    pub fn into_words(self) -> Option<SecretBox<String>> {
+        let SessionSecretText(words) = &self.words;
+        (self.ok && !words.trim().is_empty()).then(|| self.words.protect())
     }
 }
 

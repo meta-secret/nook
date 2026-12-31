@@ -36,7 +36,7 @@ impl NookVaultManager {
             }
         }
         let credential = protected.wrapped_identity.credential_id()?;
-        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential).profile_label();
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential).into();
         device_access::AppPasskeyCreation {
             app_id: protected.app_id.as_str(),
             credential_fingerprint: &fingerprint,

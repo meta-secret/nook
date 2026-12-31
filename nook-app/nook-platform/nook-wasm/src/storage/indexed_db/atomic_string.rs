@@ -3,6 +3,7 @@ use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
 use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::{NookDatabase, NookError};
+use nook_auth2::{CredentialFingerprint, CredentialLabel};
 use nook_core::AppId;
 
 pub(crate) struct IndexedDbUpdate<'a, F> {
@@ -18,8 +19,11 @@ pub(crate) struct GuardedLocalKeyEntryRequest<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StringUpdateGuard<'a> {
     Unconditional,
-    WrappedCredentialFingerprint(&'a str),
-    AppWrappedCredentialFingerprint { app_id: &'a str, expected: &'a str },
+    WrappedCredentialFingerprint(&'a CredentialLabel),
+    AppWrappedCredentialFingerprint {
+        app_id: &'a str,
+        expected: &'a CredentialLabel,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +70,7 @@ impl NookDatabase {
             }
         };
         let authorized = wrapped.credential_id().is_ok_and(|bytes| {
-            nook_auth2::CredentialFingerprint::from(&bytes).profile_label() == expected
+            &CredentialLabel::from(CredentialFingerprint::from(&bytes)) == expected
         });
         Ok(if authorized {
             StringUpdateResult::Applied
@@ -169,7 +173,7 @@ mod tests {
             key: "device_access_profile:0123456789abcdef",
             guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
                 app_id: "not-an-app-id",
-                expected: "fingerprint",
+                expected: &CredentialLabel::from("fingerprint"),
             },
             update: |_| Ok("should-not-write".to_owned()),
         })
