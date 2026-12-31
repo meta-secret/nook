@@ -200,7 +200,7 @@ fn bootstrap(catalogs: &Catalogs, application: Application) -> Result<String, Re
     );
     for locale in [Locale::En, Locale::Ru] {
         let messages = catalogs.compose(application, locale);
-        let code = locale.code();
+        let code = <&str>::from(locale);
         writeln!(out, "  {code}: {{")?;
         for &(name, key) in BOOTSTRAP {
             let value = key

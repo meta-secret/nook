@@ -7,16 +7,17 @@ pub enum AppLocale {
     Unsupported,
 }
 
-impl AppLocale {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Russian => "ru",
-            Self::Unsupported => "unsupported",
+impl From<AppLocale> for &'static str {
+    fn from(locale: AppLocale) -> Self {
+        match locale {
+            AppLocale::English => "en",
+            AppLocale::Russian => "ru",
+            AppLocale::Unsupported => "unsupported",
         }
     }
+}
 
+impl AppLocale {
     /// Stored preferences must contain a complete supported locale code.
     #[must_use]
     pub fn parse_app_locale(value: &str) -> Self {
@@ -60,6 +61,18 @@ impl AppLocale {
                 .into_iter()
                 .find(|value| *value != Self::Unsupported)
                 .unwrap_or(Self::English),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppLocale;
+
+    #[test]
+    fn stored_locale_codes_distinguish_unsupported_preferences() {
+        for (stored, expected) in [("en", "en"), ("ru", "ru"), ("en-US", "unsupported")] {
+            assert_eq!(<&str>::from(AppLocale::parse_app_locale(stored)), expected);
         }
     }
 }

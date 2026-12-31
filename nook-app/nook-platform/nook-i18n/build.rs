@@ -47,7 +47,7 @@ fn main() -> Result<(), BuildError> {
             ),
             ("complete", catalogs.compose(Application::Complete, locale)),
         ] {
-            let path = out.join(format!("{stem}-{}.json.zlib", locale.code()));
+            let path = out.join(format!("{stem}-{}.json.zlib", <&str>::from(locale)));
             let mut encoder = ZlibEncoder::new(File::create(path)?, Compression::best());
             serde_json::to_writer(&mut encoder, &document)?;
             encoder.finish()?;
