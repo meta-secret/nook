@@ -48,7 +48,7 @@ pub use enrollment::{
     SharedEnrollmentAudience, SharedGrantProviderSelection,
 };
 pub use keyring_mounts::{
-    DeviceJoinReach, InviteMountId, KeyringMountCapability, KeyringVaultReach,
+    DeviceJoinReach, GuidedInviteSnapshot, KeyringMountCapability, KeyringVaultReach,
     ProviderReplicationTarget, ProviderRowLookup, ProviderVaultPlacement,
 };
 pub use keyring_providers::AppProviderShare;

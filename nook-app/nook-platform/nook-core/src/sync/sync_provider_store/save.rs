@@ -457,30 +457,33 @@ mod tests {
 
     #[test]
     fn a_guided_invite_requires_one_cloud_destination_for_the_selected_id() -> anyhow::Result<()> {
-        use crate::{EnginePrecondition, InviteMountId};
+        use crate::EnginePrecondition;
 
-        assert!(matches!(
-            InviteMountId::try_from(" \t"),
-            Err(EnginePrecondition::ProviderRequired)
-        ));
-        let Ok(id) = InviteMountId::try_from("new-row") else {
-            anyhow::bail!("the selected ID is nonblank");
-        };
         let cloud = StorageProvider::fixture("new-row", StoredProvider::google_drive_fixture()?);
         let folder = StorageProvider::fixture("new-row", StoredProvider::local_folder_fixture()?);
         let browser = StorageProvider::fixture("new-row", StoredProvider::Local {});
         let other = StorageProvider::fixture("new-row", StoredProvider::icloud_fixture()?);
+        let sibling = StorageProvider::fixture("sibling", StoredProvider::icloud_fixture()?);
+        let duplicate = StorageProvider::fixture("first", cloud.provider.clone());
         let mut request = ProviderSaveRequest::fixture(ProviderDraft::from(cloud.provider.clone()));
         request.duplicates = DuplicateProviderHandling::KeepExisting;
-        // The web callback may either add the mount or keep a duplicate.
-        for rows in [vec![browser.clone()], vec![browser, cloud.clone()]] {
-            request.snapshot.providers = rows;
-            let saved = request.clone().apply();
-            let ProviderSaveOutcome::Saved { snapshot, .. } = &saved else {
-                anyhow::bail!("the provider is saved");
-            };
-            assert_eq!(saved.snapshot_for_invite(id), Ok(snapshot));
-        }
+        // A local browser row does not compete with a newly added mount.
+        request.snapshot.providers = vec![sibling.clone(), browser];
+        let Ok(added) = request.clone().apply().into_invite() else {
+            anyhow::bail!("a single cloud mount has a unique destination");
+        };
+        assert_eq!(added.mount_id, "new-row");
+        assert_eq!(added.snapshot.providers.len(), 3);
+
+        // Select the first duplicate, even with an unrelated sibling first
+        // and a second matching target under another ID.
+        request.snapshot.providers = vec![sibling, duplicate, cloud.clone()];
+        let Ok(kept) = request.clone().apply().into_invite() else {
+            anyhow::bail!("a duplicate keeps the original row");
+        };
+        assert_eq!(kept.mount_id, "first");
+        assert_eq!(kept.snapshot, request.snapshot);
+
         for rows in [
             vec![other.clone()],
             vec![other, cloud.clone()],
@@ -490,19 +493,25 @@ mod tests {
             let saved = request.clone().apply();
             assert!(matches!(saved, ProviderSaveOutcome::Saved { .. }));
             assert_eq!(
-                saved.snapshot_for_invite(id),
+                saved.into_invite(),
                 Err(EnginePrecondition::ProviderRequired)
             );
         }
         let local = ProviderSaveRequest::fixture(ProviderDraft::from(folder.provider)).apply();
         assert_eq!(
-            local.snapshot_for_invite(id),
+            local.into_invite(),
             Err(EnginePrecondition::ProviderRequired)
         );
         request.snapshot.providers.clear();
-        request.new_provider_id = "another".to_owned();
+        request.new_provider_id = " \t".to_owned();
         assert_eq!(
-            request.apply().snapshot_for_invite(id),
+            request.clone().apply().into_invite(),
+            Err(EnginePrecondition::ProviderRequired)
+        );
+        request.setup = ProviderSaveSetup::Existing;
+        request.provider_store_id = ProviderVaultScope::Unscoped;
+        assert_eq!(
+            request.apply().into_invite(),
             Err(EnginePrecondition::ProviderRequired)
         );
         Ok(())
