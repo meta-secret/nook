@@ -194,10 +194,6 @@ mod tests {
         fn vault(&self) -> PlacedNamespace {
             PlacedNamespace::vault(self.keyring.clone(), self.store.clone())
         }
-
-        fn log(&self) -> PlacedNamespace {
-            PlacedNamespace::from(self.keyring.clone())
-        }
     }
 
     #[test]
@@ -205,7 +201,8 @@ mod tests {
     -> anyhow::Result<()> {
         let layout = Layout::new()?;
         let (team, root) = (below("team/vaults/")?, below("")?);
-        let (vault, log) = (layout.vault(), layout.log());
+        let vault = layout.vault();
+        let log = PlacedNamespace::from(layout.keyring);
         for (prefix, placed, key) in [
             (
                 &team,
@@ -300,7 +297,7 @@ mod tests {
 
         assert_eq!(
             team.listed_namespace("team/meta-secret-nook/idn_abcdefghijk/log/"),
-            S3ListedNamespace::Namespace(layout.log())
+            S3ListedNamespace::Namespace(PlacedNamespace::from(keyring))
         );
         assert_eq!(
             team.listed_namespace("team/meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/"),

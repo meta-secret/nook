@@ -121,9 +121,10 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
     NookDatabase::remove_local_vault(target.as_str()).await?;
     let unrelated = AppKey::generate()?;
     manager.use_unlocked_app_key(&unrelated, Default::default());
+    let (signer, _) = SigningIdentity::generate()?;
     for key in [
         nook_core::DeviceSigningPublicKey::Unavailable,
-        nook_core::DeviceSigningPublicKey::from(&SigningIdentity::generate()?.0),
+        nook_core::DeviceSigningPublicKey::from(&signer),
     ] {
         manager.event_log.signing_public_key = key.clone();
         assert!(

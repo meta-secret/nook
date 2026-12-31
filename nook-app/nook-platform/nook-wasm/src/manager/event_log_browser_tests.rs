@@ -796,8 +796,8 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
     let fixture = import_fixture(false).await?;
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
     let previous_keys = replacement.vault.crypto.keys()?.clone();
-    let unrelated_signing_key =
-        nook_core::DeviceSigningPublicKey::from(&SigningIdentity::generate()?.0);
+    let (unrelated_signer, _) = SigningIdentity::generate()?;
+    let unrelated_signing_key = nook_core::DeviceSigningPublicKey::from(&unrelated_signer);
     let status = replacement
         .import_extension_event_log_records(fixture.records, || {
             Ok(ExtensionImportTargets {

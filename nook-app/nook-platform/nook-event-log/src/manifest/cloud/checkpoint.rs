@@ -174,10 +174,11 @@ impl ManifestDocument {
                 || entry.conflict
                 || entry.value != ScalarValue::Boolean(true).into()
                 || actor != publisher.actor(placement)
-                || Partition::try_from(&publisher)?.0 != snapshot.prefix
-                || !tips.contains_key(&actor)
-                || !actors.insert(actor)
             {
+                return Err(EventError::InvalidManifestChange);
+            }
+            let Partition(prefix) = Partition::try_from(&publisher)?;
+            if prefix != snapshot.prefix || !tips.contains_key(&actor) || !actors.insert(actor) {
                 return Err(EventError::InvalidManifestChange);
             }
         }

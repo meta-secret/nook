@@ -231,8 +231,7 @@ mod tests {
                     app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: String::from(identity.public_key()),
                     signing_public_key: nook_core::DeviceSigningPublicKey::from(&signing)
-                        .as_str()
-                        .to_owned(),
+                        .to_string(),
                     installation_label: "Extension".to_owned(),
                 },
                 scopes,

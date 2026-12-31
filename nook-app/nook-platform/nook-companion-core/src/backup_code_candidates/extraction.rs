@@ -46,8 +46,9 @@ struct AuthenticationExtractedBackupCode(Zeroizing<String>);
 impl AuthenticationBackupCodeExtractionRequest {
     #[must_use]
     pub fn extract(self) -> AuthenticationBackupCodeExtraction {
+        let AuthenticationBackupCodeText(text) = self.text;
         AuthenticationBackupCodeExtraction {
-            codes: BackupCodePageText::from(self.text.0.as_str())
+            codes: BackupCodePageText::from(text.as_str())
                 .protected_candidates()
                 .into_iter()
                 .map(AuthenticationExtractedBackupCode)

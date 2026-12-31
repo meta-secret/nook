@@ -373,16 +373,6 @@ impl VaultArchitecture {
     }
 
     #[must_use]
-    pub fn simple_personal(device_mode: DeviceMode) -> Self {
-        Self {
-            device_mode,
-            vault_type: VaultType::Simple,
-            replication_type: ReplicationType::Personal,
-            sentinel: SentinelConfiguration::Disabled,
-        }
-    }
-
-    #[must_use]
     pub fn sentinel_personal(device_mode: DeviceMode, policy: SentinelPolicy) -> Self {
         Self {
             device_mode,
@@ -525,7 +515,7 @@ mod tests {
 
     #[test]
     fn architecture_requires_explicit_modes_and_sentinel_state() -> anyhow::Result<()> {
-        let architecture = VaultArchitecture::simple_personal(DeviceMode::Standard);
+        let architecture = VaultArchitecture::default();
         let encoded = serde_json::to_value(&architecture)?;
         for field in ["device_mode", "vault_type", "replication_type", "sentinel"] {
             let mut missing = encoded.clone();
@@ -604,7 +594,7 @@ mod tests {
 
     #[test]
     fn onboarding_type_is_derived_from_replication_type() {
-        let personal = VaultArchitecture::simple_personal(DeviceMode::Standard);
+        let personal = VaultArchitecture::default();
         assert_eq!(
             OnboardingType::from(personal.replication_type),
             OnboardingType::PersonalCredentialTransfer

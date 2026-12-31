@@ -500,10 +500,8 @@ mod tests {
         let mut manager = NookVaultManager::new();
         let identity = nook_core::AppKey::generate()?;
         let keys = nook_core::VaultKeys::generate()?;
-        manager.use_unlocked_app_key(
-            &identity,
-            nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
-        );
+        let (signer, _) = nook_core::SigningIdentity::generate()?;
+        manager.use_unlocked_app_key(&identity, nook_core::DeviceSigningPublicKey::from(&signer));
         manager.apply_vault_keys(keys)?;
         let store = StoreId::generate()?;
         manager.vault.store_id = store.to_string();

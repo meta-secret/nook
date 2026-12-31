@@ -39,7 +39,6 @@ mod tests {
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
-    use crate::test_fixtures::WasmFixture;
     use nook_core::ProviderSecretText;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use nook_core::{EventId, MessageKey, StoreId};
@@ -51,6 +50,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn a_403_from_the_server_rejects_the_assessment_as_a_refused_key() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::test_fixtures::WasmFixture;
         use js_sys::Reflect;
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
             .map_err(|error| anyhow::anyhow!("{error}"))?;

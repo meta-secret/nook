@@ -139,11 +139,12 @@ mod tests {
         let members = apps
             .iter()
             .map(|app| {
+                let (signer, _) = SigningIdentity::generate()?;
                 Ok(KeyringControlMember {
                     keys: KeyringMemberKeys {
                         app_id: app.app_id().clone(),
                         encryption_public_key: app.public_key(),
-                        signing_public_key: (&SigningIdentity::generate()?.0).into(),
+                        signing_public_key: (&signer).into(),
                         label: MemberLabel::from("app".to_owned()),
                     },
                     approved_in: EventId::parse(&format!("sha256u:{}A", "a".repeat(42)))?,

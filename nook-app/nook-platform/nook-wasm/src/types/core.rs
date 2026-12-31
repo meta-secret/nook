@@ -213,7 +213,10 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_threshold(&self) -> Result<u8, crate::NookRejection> {
-        Ok(SentinelPolicy::try_from(self.0.sentinel)?.threshold.into())
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
+            .threshold
+            .into())
     }
 
     #[wasm_bindgen(getter, js_name = sentinel_required_participants)]
@@ -225,7 +228,8 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_required_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(SentinelPolicy::try_from(self.0.sentinel)?
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
             .required_participants
             .into())
     }
@@ -239,7 +243,8 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_ready_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(SentinelPolicy::try_from(self.0.sentinel)?
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
             .ready_participants
             .into())
     }

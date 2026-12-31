@@ -211,7 +211,10 @@ mod tests {
         let target = VaultFormatDocument::from(&converted);
         assert_eq!(
             target.architecture()?,
-            VaultArchitecture::simple_personal(DeviceMode::AntiHacker)
+            VaultArchitecture {
+                device_mode: DeviceMode::AntiHacker,
+                ..VaultArchitecture::default()
+            }
         );
         assert_eq!(target.name()?, VaultName::Named("Personal".to_owned()));
         assert_eq!(u64::from(target.version()?), 42);

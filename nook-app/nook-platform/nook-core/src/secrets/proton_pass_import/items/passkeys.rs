@@ -185,10 +185,11 @@ impl TryFrom<ExportedKey> for SecretValue {
     type Error = Reason;
 
     fn try_from(export: ExportedKey) -> Result<Self, Self::Error> {
-        if export.content.0.len() > MAX_CONTENT_LEN {
+        let Encoded(content) = &export.content;
+        if content.len() > MAX_CONTENT_LEN {
             return Err(Reason::ContentTooLarge);
         }
-        let bytes = Field::Content.decode(&export.content.0)?;
+        let bytes = Field::Content.decode(content)?;
         let credential = Credential::open(&bytes)?;
         let key = ImportedEs256Key::try_from(&credential)?;
         credential.check_extensions()?;
