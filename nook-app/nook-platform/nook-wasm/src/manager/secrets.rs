@@ -96,8 +96,8 @@ impl NookVaultManager {
                 }
                 .prepare_verified(&nook_core::VerifiedAuthenticatorReplacementInput {
                     replacement,
-                    intended_backup_codes: intended.as_slice(),
-                    reviewed_backup_codes: reviewed.as_slice(),
+                    intended_backup_codes: intended.as_slice().into(),
+                    reviewed_backup_codes: reviewed.as_slice().into(),
                     mode,
                 })?
                 .commit();

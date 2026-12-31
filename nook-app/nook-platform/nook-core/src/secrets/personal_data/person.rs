@@ -1,6 +1,6 @@
 //! Person payload: names, birth date, and contact details.
 
-use super::calendar_date::DateEntry;
+use super::calendar_date::CalendarDate;
 use super::personal_text::{PersonalText, PresentParts};
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
@@ -59,8 +59,8 @@ impl PersonSecret {
             home_phone,
             work_phone,
         } = request;
-        let given_name = PersonalText::parse(given_name)?;
-        let family_name = PersonalText::parse(family_name)?;
+        let given_name = PersonalText::try_from(given_name)?;
+        let family_name = PersonalText::try_from(family_name)?;
         let (given_name, family_name) = match (given_name, family_name) {
             (PersonalText::Empty, PersonalText::Empty) => {
                 return Err(ValidationError::PersonNameRequired);
@@ -69,11 +69,16 @@ impl PersonSecret {
         };
         Ok(Self {
             given_name,
-            middle_name: PersonalText::parse(middle_name)?.into_string(),
+            middle_name: PersonalText::try_from(middle_name)?.into_string(),
             family_name,
-            birth_date: DateEntry::parse(birth_date)
-                .map_err(|_| ValidationError::PersonBirthDateInvalid)?
-                .into_string(),
+            birth_date: match birth_date.trim() {
+                "" => String::new(),
+                value => {
+                    CalendarDate::try_from(value)
+                        .map_err(|_| ValidationError::PersonBirthDateInvalid)?;
+                    value.to_owned()
+                }
+            },
             email: PersonSecret::normalize_email(email)?,
             mobile_phone: PersonSecret::normalize_phone(mobile_phone)?,
             home_phone: PersonSecret::normalize_phone(home_phone)?,
@@ -152,7 +157,7 @@ impl Zeroize for PersonSecret {
 impl PersonSecret {
     /// Accept a simple `local@domain.tld` shape without whitespace.
     fn normalize_email(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
+        let text = PersonalText::try_from(raw)?;
         let PersonalText::Text(email) = &text else {
             return Ok(String::new());
         };
@@ -175,7 +180,7 @@ impl PersonSecret {
 
     /// Accept digits with common phone punctuation; at least one digit.
     fn normalize_phone(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
+        let text = PersonalText::try_from(raw)?;
         let PersonalText::Text(phone) = &text else {
             return Ok(String::new());
         };
@@ -250,7 +255,7 @@ mod tests {
             given_name: "Ada",
             middle_name: "",
             family_name: "",
-            birth_date: "",
+            birth_date: "  ",
             email: "",
             mobile_phone: "",
             home_phone: "",

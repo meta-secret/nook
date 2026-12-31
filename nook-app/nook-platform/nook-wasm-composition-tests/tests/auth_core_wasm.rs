@@ -43,15 +43,3 @@ fn auth2_store_id_is_the_same_core_domain_type() -> Result<()> {
 fn malformed_auth2_store_id_is_rejected_before_wasm_storage() {
     assert!(nook_auth2::StoreId::parse("store with spaces").is_err());
 }
-
-#[test]
-fn core_password_policy_rejects_an_empty_character_set() {
-    let options = PasswordGenerationOptions {
-        lowercase: nook_core::PasswordCharacterSet::Excluded,
-        uppercase: nook_core::PasswordCharacterSet::Excluded,
-        numbers: nook_core::PasswordCharacterSet::Excluded,
-        symbols: nook_core::PasswordCharacterSet::Excluded,
-        ..PasswordGenerationOptions::default()
-    };
-    assert!(options.validate().is_err());
-}

@@ -57,10 +57,10 @@ impl NookVaultManager {
         codes: Zeroizing<Vec<String>>,
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
-        let mode = BackupCodeAttachMode::parse(mode)
+        let mode = BackupCodeAttachMode::try_from(mode)
             .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
         let reviewed_codes = Zeroizing::new(
-            nook_core::BackupCodeInput::new(&codes)
+            nook_core::BackupCodeInput::from(codes.as_slice())
                 .normalize()
                 .map_err(NookError::from)?,
         );

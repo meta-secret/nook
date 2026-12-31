@@ -166,7 +166,7 @@ mod tests {
                         issuer: "example.com".to_owned(),
                         account: "alice@example.com".to_owned(),
                         website_url: "https://www.example.com/login".to_owned(),
-                        secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
+                        secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
                         algorithm: TotpAlgorithm::Sha1,
                         digits: TotpDigits::Six,
                         period: TotpPeriod::default(),

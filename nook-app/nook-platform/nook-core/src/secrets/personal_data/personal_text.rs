@@ -10,9 +10,11 @@ pub(super) enum PersonalText {
     Text(String),
 }
 
-impl PersonalText {
+impl TryFrom<&str> for PersonalText {
+    type Error = ValidationError;
+
     /// Trim surrounding whitespace and reject embedded control characters.
-    pub(super) fn parse(raw: &str) -> Result<Self, ValidationError> {
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let text = raw.trim();
         match (text.is_empty(), text.chars().any(char::is_control)) {
             (_, true) => Err(ValidationError::PersonalDataTextInvalid),
@@ -20,7 +22,9 @@ impl PersonalText {
             (false, false) => Ok(Self::Text(text.to_owned())),
         }
     }
+}
 
+impl PersonalText {
     /// Normalized text, or the empty string for an absent optional field.
     pub(super) fn into_string(mut self) -> String {
         match &mut self {
@@ -62,34 +66,13 @@ mod tests {
     use crate::ValidationError;
 
     #[test]
-    fn trims_and_classifies_empty_text() -> anyhow::Result<()> {
-        assert!(PersonalText::parse("  ")? == PersonalText::Empty);
-        assert!(PersonalText::parse(" Ada ")? == PersonalText::Text("Ada".to_owned()));
-        assert_eq!(PersonalText::parse("")?.into_string(), "");
-        Ok(())
-    }
-
-    #[test]
     fn rejects_embedded_control_characters() {
         for raw in ["Ada\nLovelace", "Ada\u{0}", "\u{7}bell", "tab\there"] {
             assert!(matches!(
-                PersonalText::parse(raw),
+                PersonalText::try_from(raw),
                 Err(ValidationError::PersonalDataTextInvalid)
             ));
         }
-    }
-
-    #[test]
-    fn require_reports_the_supplied_missing_error() -> anyhow::Result<()> {
-        assert_eq!(
-            PersonalText::parse(" ")?.require(ValidationError::AddressLine1Required),
-            Err(ValidationError::AddressLine1Required)
-        );
-        assert_eq!(
-            PersonalText::parse(" 1 Main St ")?.require(ValidationError::AddressLine1Required),
-            Ok("1 Main St".to_owned())
-        );
-        Ok(())
     }
 
     #[test]

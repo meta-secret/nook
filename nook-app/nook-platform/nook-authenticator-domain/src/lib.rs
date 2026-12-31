@@ -8,8 +8,6 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt, time::Duration};
 
-const DEFAULT_PERIOD: u64 = 30;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AuthenticatorDomainError {
     #[error("authenticator algorithm is invalid")]
@@ -46,17 +44,19 @@ pub enum BackupCodeAttachMode {
     Merge,
 }
 
-impl BackupCodeAttachMode {
-    /// # Errors
-    /// Returns an error when the value is not a supported attachment mode.
-    pub fn parse(value: &str) -> Result<Self, AuthenticatorDomainError> {
+impl TryFrom<&str> for BackupCodeAttachMode {
+    type Error = AuthenticatorDomainError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value.trim().to_ascii_lowercase().as_str() {
             "replace" => Ok(Self::Replace),
             "merge" => Ok(Self::Merge),
             _ => Err(AuthenticatorDomainError::BackupCodeAttachModeInvalid),
         }
     }
+}
 
+impl BackupCodeAttachMode {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -75,10 +75,10 @@ pub enum TotpAlgorithm {
     Sha512,
 }
 
-impl TotpAlgorithm {
-    /// # Errors
-    /// Returns an error when the value is not a supported TOTP algorithm.
-    pub fn parse(value: &str) -> Result<Self, AuthenticatorDomainError> {
+impl TryFrom<&str> for TotpAlgorithm {
+    type Error = AuthenticatorDomainError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value.trim().to_ascii_uppercase().as_str() {
             "" | "SHA1" => Ok(Self::Sha1),
             "SHA256" => Ok(Self::Sha256),
@@ -86,7 +86,9 @@ impl TotpAlgorithm {
             _ => Err(AuthenticatorDomainError::AlgorithmInvalid),
         }
     }
+}
 
+impl TotpAlgorithm {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -156,13 +158,14 @@ pub struct TotpPeriod(u64);
 
 impl Default for TotpPeriod {
     fn default() -> Self {
-        Self(DEFAULT_PERIOD)
+        Self::STANDARD
     }
 }
 
 impl fmt::Display for TotpPeriod {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        let Self(seconds) = self;
+        seconds.fmt(formatter)
     }
 }
 
@@ -177,37 +180,42 @@ impl TryFrom<u64> for TotpPeriod {
         )
     )]
     fn try_from(value: u64) -> Result<Self, Self::Error> {
-        if (15..=300).contains(&value) {
-            Ok(Self(value))
-        } else {
-            Err(AuthenticatorDomainError::PeriodInvalid)
+        match value {
+            15..=300 => Ok(Self(value)),
+            _ => Err(AuthenticatorDomainError::PeriodInvalid),
         }
     }
 }
 
+/// Decision for an explicit fill, with a wait duration only near rollover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TotpDelivery {
+    Ready,
+    Wait(Duration),
+}
+
 impl TotpPeriod {
+    pub const STANDARD: Self = Self(30);
+
     /// Time to wait before generating a code for delivery to a website.
     #[must_use]
-    pub fn autofill_delay(self, since_epoch: Duration) -> Duration {
+    pub fn autofill_delivery(self, since_epoch: Duration) -> TotpDelivery {
         // Reserve the final second for transport and page revalidation.
-        let elapsed = Duration::new(since_epoch.as_secs() % self.0, since_epoch.subsec_nanos());
+        let elapsed = Duration::new(
+            since_epoch.as_secs() % self.duration().as_secs(),
+            since_epoch.subsec_nanos(),
+        );
         let remaining = self.duration().saturating_sub(elapsed);
-        if remaining <= Duration::from_secs(1) {
-            remaining
-        } else {
-            Duration::ZERO
+        match remaining {
+            delay if delay <= Duration::from_secs(1) => TotpDelivery::Wait(delay),
+            _ => TotpDelivery::Ready,
         }
     }
 
     #[must_use]
     pub const fn duration(self) -> Duration {
-        Duration::from_secs(self.0)
-    }
-}
-
-impl From<TotpPeriod> for u64 {
-    fn from(value: TotpPeriod) -> Self {
-        value.0
+        let Self(seconds) = self;
+        Duration::from_secs(seconds)
     }
 }
 
@@ -219,20 +227,20 @@ mod tests {
     fn autofill_waits_for_rollover_in_the_final_second() -> Result<(), AuthenticatorDomainError> {
         let period = TotpPeriod::try_from(45)?;
         assert_eq!(
-            period.autofill_delay(Duration::from_millis(43_999)),
-            Duration::ZERO
+            period.autofill_delivery(Duration::from_millis(43_999)),
+            TotpDelivery::Ready
         );
         assert_eq!(
-            period.autofill_delay(Duration::from_secs(44)),
-            Duration::from_secs(1)
+            period.autofill_delivery(Duration::from_secs(44)),
+            TotpDelivery::Wait(Duration::from_secs(1))
         );
         assert_eq!(
-            period.autofill_delay(Duration::from_millis(89_994)),
-            Duration::from_millis(6)
+            period.autofill_delivery(Duration::from_millis(89_994)),
+            TotpDelivery::Wait(Duration::from_millis(6))
         );
         assert_eq!(
-            period.autofill_delay(Duration::from_secs(90)),
-            Duration::ZERO
+            period.autofill_delivery(Duration::from_secs(90)),
+            TotpDelivery::Ready
         );
         Ok(())
     }
@@ -240,18 +248,18 @@ mod tests {
     #[test]
     fn parses_closed_authenticator_vocabularies() {
         assert_eq!(
-            BackupCodeAttachMode::parse("replace"),
+            BackupCodeAttachMode::try_from("replace"),
             Ok(BackupCodeAttachMode::Replace)
         );
         assert_eq!(
-            BackupCodeAttachMode::parse("MERGE"),
+            BackupCodeAttachMode::try_from("MERGE"),
             Ok(BackupCodeAttachMode::Merge)
         );
-        assert_eq!(TotpAlgorithm::parse(""), Ok(TotpAlgorithm::Sha1));
-        assert_eq!(TotpAlgorithm::parse("sha256"), Ok(TotpAlgorithm::Sha256));
-        assert_eq!(TotpAlgorithm::parse("SHA512"), Ok(TotpAlgorithm::Sha512));
-        assert!(BackupCodeAttachMode::parse("append").is_err());
-        assert!(TotpAlgorithm::parse("MD5").is_err());
+        assert_eq!(TotpAlgorithm::try_from(""), Ok(TotpAlgorithm::Sha1));
+        assert_eq!(TotpAlgorithm::try_from("sha256"), Ok(TotpAlgorithm::Sha256));
+        assert_eq!(TotpAlgorithm::try_from("SHA512"), Ok(TotpAlgorithm::Sha512));
+        assert!(BackupCodeAttachMode::try_from("append").is_err());
+        assert!(TotpAlgorithm::try_from("MD5").is_err());
     }
 
     #[test]
@@ -269,7 +277,6 @@ mod tests {
             assert_eq!(serde_json::from_str::<TotpDigits>(&encoded)?, digits);
         }
         assert_eq!(TotpDigits::Eight.to_string(), "8");
-        assert_eq!(TotpPeriod::try_from(300).map(u64::from), Ok(300));
         Ok(())
     }
 

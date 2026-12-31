@@ -169,7 +169,6 @@ mod tests {
             assert_eq!(decision, expected_decision);
             let record = SecretRecord {
                 id: id.clone(),
-                secret_type: SecretType::Login,
                 data: SecretValue::Login(login),
             };
             let keys = VaultKeys::generate()?;
@@ -321,6 +320,16 @@ mod tests {
             LoginSiteCase {
                 saved: "http://localhost/login",
                 requesting: "http://child.localhost",
+                expected: LoginHostMatch::Unmatched,
+            },
+            LoginSiteCase {
+                saved: "http://127.0.0.1:4173/account",
+                requesting: "http://127.0.0.1:4199/login",
+                expected: LoginHostMatch::Matched,
+            },
+            LoginSiteCase {
+                saved: "https://notexample.com",
+                requesting: "https://example.com",
                 expected: LoginHostMatch::Unmatched,
             },
             LoginSiteCase {

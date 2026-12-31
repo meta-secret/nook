@@ -12,7 +12,7 @@ use super::personal_data::{
 };
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
-use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
+use crate::{AuthenticatorSecret, CreditCardSecret};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -121,8 +121,14 @@ pub struct PasskeySignatureCount(u32);
 impl PasskeySignatureCount {
     pub const ZERO: Self = Self(0);
 
+    pub(super) fn append_to_authenticator_data(self, data: &mut Vec<u8>) {
+        let Self(count) = self;
+        data.extend_from_slice(&count.to_be_bytes());
+    }
+
     pub(crate) fn checked_increment(self) -> PasskeyAuthenticatorResult<Self> {
-        self.0
+        let Self(count) = self;
+        count
             .checked_add(1)
             .map(Self)
             .ok_or(PasskeyAuthenticatorError::SignatureCounterExhausted)
@@ -423,13 +429,27 @@ pub(crate) struct PasskeyRecordRejection {
     error: SecretPayloadError,
 }
 
+/// A resident credential with coherent backup flags and a validated key pair.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub(crate) struct CheckedPasskey<'a>(&'a PasskeySecretV1);
+
+impl CheckedPasskey<'_> {
+    pub(super) fn next_count(&self) -> PasskeyAuthenticatorResult<PasskeySignatureCount> {
+        let Self(record) = self;
+        record.signature_count.checked_increment()
+    }
+}
+
 impl PasskeySecretV1 {
     pub fn validate(&self) -> SecretPayloadResult<()> {
-        self.check().map_err(|rejection| rejection.error)
+        self.check()
+            .map(|_| ())
+            .map_err(|rejection| rejection.error)
     }
 
     /// Validate the record and name the first member the vault rejects.
-    pub(crate) fn check(&self) -> Result<(), PasskeyRecordRejection> {
+    pub(crate) fn check(&self) -> Result<CheckedPasskey<'_>, PasskeyRecordRejection> {
         PasskeySecret::validate_rp_id(&self.rp_id).map_err(PasskeyRecordField::RpId.rejects())?;
         PasskeySecret::validate_text_field(PasskeyTextField {
             name: PasskeyFieldName::RpName,
@@ -469,15 +489,15 @@ impl PasskeySecretV1 {
         self.key
             .validate()
             .map_err(PasskeyRecordField::Key.rejects())?;
-        if !self.discoverable {
+        if let crate::PasskeyDiscoverability::NonDiscoverable =
+            crate::PasskeyDiscoverability::from(self)
+        {
             return PasskeySecret::invalid_passkey("passkey credentials must be discoverable")
                 .map_err(PasskeyRecordField::Discoverability.rejects());
         }
-        if self.backup_state && !self.backup_eligible {
-            return PasskeySecret::invalid_passkey("backup state requires backup eligibility")
-                .map_err(PasskeyRecordField::BackupState.rejects());
-        }
-        Ok(())
+        crate::PasskeyBackupStatus::try_from(self)
+            .map_err(PasskeyRecordField::BackupState.rejects())?;
+        Ok(CheckedPasskey(self))
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -630,8 +650,7 @@ impl SecretValue {
             SecretType::SeedPhrase => {
                 let secret: SeedPhraseSecret = serde_yaml::from_str(yaml)
                     .map_err(|_| SecretPayloadError::InvalidSeedPhrase)?;
-                SeedPhraseSecret::validate_bip39_mnemonic(&secret.seed)?;
-                Ok(Self::SeedPhrase(secret))
+                Ok(Self::try_from(secret)?)
             }
             SecretType::SecureNote => serde_yaml::from_str(yaml)
                 .map(Self::SecureNote)
@@ -694,17 +713,15 @@ impl SecretValue {
             Self::SeedPhrase(value) => serde_yaml::to_string(value),
             Self::SecureNote(value) => serde_yaml::to_string(value),
             Self::Passkey(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
+                let checked = value.check().map_err(|rejection| rejection.error)?;
+                serde_yaml::to_string(&checked)
             }
-            Self::Authenticator(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
+            Self::Authenticator(value) => serde_yaml::to_string(
+                &super::authenticator::CheckedAuthenticator::try_from(value)?,
+            ),
             Self::CreditCard(value) => serde_yaml::to_string(value),
             Self::FileAttachment(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
+                serde_yaml::to_string(&file_attachment::CheckedAttachment::try_from(value)?)
             }
             Self::Person(value) => serde_yaml::to_string(value),
             Self::Address(value) => serde_yaml::to_string(value),
@@ -740,26 +757,8 @@ impl SecretValue {
     }
 }
 
-/// Typed plaintext secret (in memory only).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SecretRecord {
-    pub id: SecretId,
-    #[serde(rename = "type")]
-    pub secret_type: SecretType,
-    pub data: SecretValue,
-}
-
-impl Zeroize for SecretRecord {
-    fn zeroize(&mut self) {
-        self.data.zeroize();
-    }
-}
-
-impl SecretRecord {
-    pub fn zeroize_plaintext(&mut self) {
-        self.data.zeroize_plaintext();
-    }
-}
+mod record;
+pub use record::SecretRecord;
 
 #[cfg(test)]
 mod tests {

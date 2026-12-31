@@ -6,7 +6,7 @@
 
 use crate::ValidationError;
 use nook_authenticator_domain::BackupCodeAttachMode;
-use std::mem;
+use std::{cmp::Ordering, mem};
 use zeroize::Zeroizing;
 
 /// Maximum recovery codes accepted on a single authenticator item.
@@ -15,16 +15,12 @@ pub const MAX_AUTHENTICATOR_BACKUP_CODES: usize = 64;
 pub const MAX_AUTHENTICATOR_BACKUP_CODE_LEN: usize = 64;
 
 /// Borrowed recovery codes awaiting normalization; no enrollment bounds are implied.
+#[derive(derive_more::From)]
 pub struct BackupCodeInput<'a> {
     codes: &'a [String],
 }
 
-impl<'a> BackupCodeInput<'a> {
-    #[must_use]
-    pub fn new(codes: &'a [String]) -> Self {
-        Self { codes }
-    }
-
+impl BackupCodeInput<'_> {
     /// Trim, deduplicate and enforce the recovery-code bounds in input order.
     pub fn normalize(&self) -> Result<Vec<String>, ValidationError> {
         self.normalize_with(&[])
@@ -68,39 +64,69 @@ pub struct BackupCodeApplication<'a> {
 impl BackupCodeApplication<'_> {
     pub fn apply(self) -> Result<Vec<String>, ValidationError> {
         match self.mode {
-            BackupCodeAttachMode::Replace => BackupCodeInput::new(self.incoming).normalize(),
+            BackupCodeAttachMode::Replace => BackupCodeInput::from(self.incoming).normalize(),
             BackupCodeAttachMode::Merge => {
-                BackupCodeInput::new(self.existing).normalize_with(self.incoming)
+                BackupCodeInput::from(self.existing).normalize_with(self.incoming)
             }
         }
     }
 }
 
-/// Verify that encrypted persistence retained both the intended result and the reviewed input.
-pub struct BackupCodePersistenceVerification<'a> {
-    pub persisted: &'a [String],
-    pub intended: &'a [String],
-    pub reviewed: &'a [String],
-    pub mode: BackupCodeAttachMode,
+/// Exact ordered result after applying the user's attachment policy.
+#[derive(Clone, Copy, derive_more::From)]
+pub struct IntendedBackupCodes<'a>(&'a [String]);
+
+/// Codes the user actually reviewed, before applying the attachment policy.
+#[derive(Clone, Copy, derive_more::From)]
+pub struct ReviewedBackupCodes<'a>(&'a [String]);
+
+pub(crate) struct BackupCodePersistenceVerification<'a> {
+    pub(crate) persisted: &'a [String],
+    pub(crate) intended: IntendedBackupCodes<'a>,
+    pub(crate) reviewed: ReviewedBackupCodes<'a>,
+    pub(crate) mode: BackupCodeAttachMode,
+}
+
+/// Only the exact intended sequence is eligible for the mode-specific review.
+struct IntendedSequence<'a> {
+    persisted: &'a [String],
+    reviewed: ReviewedBackupCodes<'a>,
+    mode: BackupCodeAttachMode,
+}
+
+impl<'a> TryFrom<BackupCodePersistenceVerification<'a>> for IntendedSequence<'a> {
+    type Error = ValidationError;
+
+    fn try_from(input: BackupCodePersistenceVerification<'a>) -> Result<Self, Self::Error> {
+        let IntendedBackupCodes(expected) = input.intended;
+        match input.persisted.cmp(expected) {
+            Ordering::Equal => Ok(Self {
+                persisted: input.persisted,
+                reviewed: input.reviewed,
+                mode: input.mode,
+            }),
+            Ordering::Less | Ordering::Greater => {
+                Err(ValidationError::AuthenticatorBackupCodesInvalid)
+            }
+        }
+    }
 }
 
 impl BackupCodePersistenceVerification<'_> {
-    pub fn verify(&self) -> Result<(), ValidationError> {
-        let verification = self;
-        if verification.persisted != verification.intended {
-            return Err(ValidationError::AuthenticatorBackupCodesInvalid);
-        }
-        let reviewed_matches = match verification.mode {
-            BackupCodeAttachMode::Replace => verification.persisted == verification.reviewed,
-            BackupCodeAttachMode::Merge => verification
-                .reviewed
-                .iter()
-                .all(|code| verification.persisted.contains(code)),
-        };
-        if reviewed_matches {
-            Ok(())
-        } else {
-            Err(ValidationError::AuthenticatorBackupCodesInvalid)
+    pub(crate) fn verify(self) -> Result<(), ValidationError> {
+        let IntendedSequence {
+            persisted,
+            reviewed: ReviewedBackupCodes(reviewed),
+            mode,
+        } = IntendedSequence::try_from(self)?;
+        match mode {
+            BackupCodeAttachMode::Replace if persisted == reviewed => Ok(()),
+            BackupCodeAttachMode::Merge if reviewed.iter().all(|code| persisted.contains(code)) => {
+                Ok(())
+            }
+            BackupCodeAttachMode::Replace | BackupCodeAttachMode::Merge => {
+                Err(ValidationError::AuthenticatorBackupCodesInvalid)
+            }
         }
     }
 }
@@ -115,7 +141,7 @@ mod tests {
     use nook_authenticator_domain::BackupCodeAttachMode;
 
     #[test]
-    fn backup_code_replace_and_merge_enforce_bounds() -> anyhow::Result<()> {
+    fn backup_code_replace_and_merge_preserve_distinct_order() -> anyhow::Result<()> {
         let existing = vec!["keep-me".to_owned(), "old-code".to_owned()];
         let incoming = vec![
             "  new-code ".to_owned(),
@@ -141,20 +167,17 @@ mod tests {
             ["keep-me", "old-code", "new-code"]
         );
 
-        let too_long = vec!["a".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
-        assert!(BackupCodeInput::new(&too_long).normalize().is_err());
-        let too_many = (0..=MAX_AUTHENTICATOR_BACKUP_CODES)
-            .map(|index| format!("code-{index}"))
-            .collect::<Vec<_>>();
-        assert!(BackupCodeInput::new(&too_many).normalize().is_err());
-        assert!(BackupCodeAttachMode::parse("append").is_err());
+        Ok(())
+    }
 
-        let persisted = vec!["old-code".to_owned(), "new-code".to_owned()];
+    #[test]
+    fn merged_review_must_retain_every_chosen_code() {
+        let persisted = ["old-code".to_owned(), "new-code".to_owned()];
         assert!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &persisted,
-                reviewed: &["new-code".to_owned()],
+                intended: persisted.as_slice().into(),
+                reviewed: ["new-code".to_owned()].as_slice().into(),
                 mode: BackupCodeAttachMode::Merge,
             }
             .verify()
@@ -163,14 +186,13 @@ mod tests {
         assert!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &persisted,
-                reviewed: &["wrong-code".to_owned()],
+                intended: persisted.as_slice().into(),
+                reviewed: ["wrong-code".to_owned()].as_slice().into(),
                 mode: BackupCodeAttachMode::Merge,
             }
             .verify()
             .is_err()
         );
-        Ok(())
     }
 
     #[test]
@@ -183,7 +205,7 @@ mod tests {
             " 密碼 ".to_owned(),
         ];
         assert_eq!(
-            BackupCodeInput::new(&codes).normalize()?,
+            BackupCodeInput::from(codes.as_slice()).normalize()?,
             ["A", "a", "密碼"]
         );
         assert_eq!(codes.first().map(String::as_str), Some(" A "));
@@ -194,16 +216,28 @@ mod tests {
     fn bounds_apply_after_deduplication_and_count_unicode_scalars() -> anyhow::Result<()> {
         let code = "密".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN);
         let duplicates = vec![code.clone(); MAX_AUTHENTICATOR_BACKUP_CODES + 1];
-        assert_eq!(BackupCodeInput::new(&duplicates).normalize()?, [code]);
+        assert_eq!(
+            BackupCodeInput::from(duplicates.as_slice()).normalize()?,
+            [code]
+        );
         let too_long = vec!["密".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
         assert!(matches!(
-            BackupCodeInput::new(&too_long).normalize(),
+            BackupCodeInput::from(too_long.as_slice()).normalize(),
             Err(ValidationError::AuthenticatorBackupCodesInvalid)
         ));
         let at_limit = (0..MAX_AUTHENTICATOR_BACKUP_CODES)
             .map(|index| format!("code-{index}"))
             .collect::<Vec<_>>();
-        assert_eq!(BackupCodeInput::new(&at_limit).normalize()?, at_limit);
+        assert_eq!(
+            BackupCodeInput::from(at_limit.as_slice()).normalize()?,
+            at_limit
+        );
+        let mut too_many = at_limit;
+        too_many.push("one-too-many".into());
+        assert!(matches!(
+            BackupCodeInput::from(too_many.as_slice()).normalize(),
+            Err(ValidationError::AuthenticatorBackupCodesInvalid)
+        ));
         Ok(())
     }
 
@@ -244,8 +278,8 @@ mod tests {
         assert!(matches!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &reversed,
-                reviewed: &persisted,
+                intended: reversed.as_slice().into(),
+                reviewed: persisted.as_slice().into(),
                 mode: BackupCodeAttachMode::Merge
             }
             .verify(),
@@ -254,8 +288,8 @@ mod tests {
         assert!(matches!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &persisted,
-                reviewed: &reversed,
+                intended: persisted.as_slice().into(),
+                reviewed: reversed.as_slice().into(),
                 mode: BackupCodeAttachMode::Replace
             }
             .verify(),
@@ -264,8 +298,8 @@ mod tests {
         assert!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &persisted,
-                reviewed: &reversed,
+                intended: persisted.as_slice().into(),
+                reviewed: reversed.as_slice().into(),
                 mode: BackupCodeAttachMode::Merge
             }
             .verify()
@@ -279,8 +313,8 @@ mod tests {
         assert!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &persisted,
-                reviewed: &[],
+                intended: persisted.as_slice().into(),
+                reviewed: [].as_slice().into(),
                 mode: BackupCodeAttachMode::Merge
             }
             .verify()
@@ -289,8 +323,8 @@ mod tests {
         assert!(matches!(
             BackupCodePersistenceVerification {
                 persisted: &persisted,
-                intended: &[],
-                reviewed: &[],
+                intended: [].as_slice().into(),
+                reviewed: [].as_slice().into(),
                 mode: BackupCodeAttachMode::Merge
             }
             .verify(),

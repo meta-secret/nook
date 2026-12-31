@@ -162,7 +162,6 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         plaintext.zeroize_plaintext();
         Ok(SecretRecord {
             id: id.clone(),
-            secret_type,
             data,
         })
     }

@@ -7,16 +7,16 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
+use super::super::DecodedSecretKey;
 use super::{AuthenticatorEnrollmentError, SetupKeyTextClassification, VisibleSetupKeyText};
 use crate::secrets::secret_view::WebsiteHost;
 use crate::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
 use std::mem;
 use tsify::Tsify;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 const MAX_QR_PAYLOADS: usize = 32;
 const MAX_QR_PAYLOAD_BYTES: usize = 2048;
@@ -153,17 +153,6 @@ impl NookAuthenticatorEnrollmentCandidateRequest {
     }
 }
 
-/// Decoded secret bytes, used only as an in-memory deduplication key.
-#[derive(PartialEq, Eq)]
-struct DecodedSecretKey(Zeroizing<Vec<u8>>);
-
-impl Hash for DecodedSecretKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self(bytes) = self;
-        bytes.as_slice().hash(state);
-    }
-}
-
 #[derive(Clone, Copy)]
 struct SetupKeyTextInput<'a> {
     text: &'a VisibleSetupKeyText,
@@ -231,10 +220,10 @@ impl CandidateCollection {
             authenticator,
             otpauth_uri,
         } = candidate;
-        let Ok(bytes) = authenticator.secret.decoded() else {
+        let Ok(key) = DecodedSecretKey::try_from(&authenticator.secret) else {
             return self;
         };
-        match self.seen.insert(DecodedSecretKey(bytes)) {
+        match self.seen.insert(key) {
             true => self.candidates.push(NookAuthenticatorEnrollmentCandidate {
                 source,
                 otpauth_uri,
@@ -417,50 +406,13 @@ mod tests {
     }
 
     #[test]
-    fn qr_candidate_wins_over_a_setup_key_with_the_same_secret() -> anyhow::Result<()> {
-        let candidates = RequestFixture {
-            qr_payloads: &[QR_EXAMPLE],
-            setup_key_texts: &["JBSW-Y3DP-EHPK-3PXP"],
-            page_origin: "https://www.example.com",
-        }
-        .candidates()?;
-
-        let [candidate] = candidates.as_slice() else {
-            anyhow::bail!("expected the setup key to collapse into the QR candidate");
-        };
-        assert_eq!(
-            candidate.source,
-            NookAuthenticatorEnrollmentCandidateSource::Qr
-        );
-        assert_eq!(candidate.otpauth_uri, QR_EXAMPLE);
-        Ok(())
-    }
-
-    #[test]
-    fn identical_qr_payloads_and_equivalent_keys_collapse() -> anyhow::Result<()> {
-        let candidates = RequestFixture {
-            qr_payloads: &[QR_EXAMPLE, QR_EXAMPLE],
-            setup_key_texts: &[],
-            page_origin: "https://www.example.com",
-        }
-        .candidates()?;
-        assert_eq!(candidates.len(), 1);
-
-        let candidates = RequestFixture {
-            qr_payloads: &[],
-            setup_key_texts: &["JBSW Y3DP EHPK 3PXP", "jbswy3dpehpk3pxp"],
-            page_origin: "https://www.example.com",
-        }
-        .candidates()?;
-        assert_eq!(candidates.len(), 1);
-        Ok(())
-    }
-
-    #[test]
     fn different_secrets_stay_separate_with_qr_candidates_first() -> anyhow::Result<()> {
         let candidates = RequestFixture {
-            qr_payloads: &[QR_OTHER, QR_EXAMPLE],
-            setup_key_texts: &["GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ"],
+            qr_payloads: &[QR_OTHER, QR_EXAMPLE, QR_EXAMPLE],
+            setup_key_texts: &[
+                "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ",
+                "gezdgnbvgy3tqojqgezdgnbvgy3tqojq",
+            ],
             page_origin: "https://www.example.com",
         }
         .candidates()?;

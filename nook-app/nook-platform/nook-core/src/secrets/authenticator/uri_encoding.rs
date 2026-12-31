@@ -75,7 +75,7 @@ mod tests {
                 issuer: self.issuer.to_owned(),
                 account: self.account.to_owned(),
                 website_url: String::new(),
-                secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
+                secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
                 algorithm: TotpAlgorithm::Sha256,
                 digits: TotpDigits::Eight,
                 period: TotpPeriod::try_from(45)?,

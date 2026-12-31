@@ -13,33 +13,45 @@ use super::{
 };
 use base64::Engine;
 use coset::{CborSerializable, CoseKeyBuilder, iana};
-pub(super) struct CanonicalPasskeyField<'a> {
-    pub(super) name: PasskeyRequestField,
-    pub(super) value: &'a str,
-    pub(super) min: usize,
-    pub(super) max: usize,
+/// Each incoming field owns its own limits and rejection category.
+pub(super) enum PasskeyInput<'a> {
+    Challenge(&'a str),
+    UserHandle(&'a str),
+    AllowedCredentialId(&'a str),
 }
-impl CanonicalPasskeyField<'_> {
-    pub(super) fn decode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
-        let Self {
-            name,
-            value,
-            min,
-            max,
-        } = self;
-        let bytes = Engine::decode(&URL_SAFE_NO_PAD, value)
+
+impl PasskeyInput<'_> {
+    pub(super) fn validate(self) -> PasskeyAuthenticatorResult<()> {
+        let (name, value, lengths) = match self {
+            Self::Challenge(value) => (
+                PasskeyRequestField::Challenge,
+                value,
+                MIN_CHALLENGE_BYTES..=MAX_CHALLENGE_BYTES,
+            ),
+            Self::UserHandle(value) => (PasskeyRequestField::UserHandle, value, 1..=64),
+            Self::AllowedCredentialId(value) => (
+                PasskeyRequestField::AllowedCredentialId,
+                value,
+                16..=super::MAX_CREDENTIAL_ID_BYTES,
+            ),
+        };
+        let mut bytes = Zeroizing::new(Vec::new());
+        Engine::decode_vec(&URL_SAFE_NO_PAD, value, &mut bytes)
             .map_err(|_| PasskeyAuthenticatorError::InvalidRequest(name))?;
-        if bytes.len() < min
-            || bytes.len() > max
-            || Engine::encode(&URL_SAFE_NO_PAD, &bytes) != value
-        {
-            return Err(PasskeyAuthenticatorError::InvalidRequest(name));
+        match bytes.len() {
+            len if lengths.contains(&len)
+                && Zeroizing::new(Engine::encode(&URL_SAFE_NO_PAD, bytes.as_slice())).as_str()
+                    == value =>
+            {
+                Ok(())
+            }
+            _ => Err(PasskeyAuthenticatorError::InvalidRequest(name)),
         }
-        Ok(bytes)
     }
 }
+
 #[derive(Serialize)]
-pub(super) enum CeremonyType {
+enum CeremonyType {
     #[serde(rename = "webauthn.create")]
     Create,
     #[serde(rename = "webauthn.get")]
@@ -48,27 +60,99 @@ pub(super) enum CeremonyType {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ClientData<'a> {
+struct ClientData<'a> {
     #[serde(rename = "type")]
-    pub(super) ceremony_type: CeremonyType,
-    pub(super) challenge: &'a str,
-    pub(super) origin: &'a str,
-    pub(super) cross_origin: bool,
+    ceremony_type: CeremonyType,
+    challenge: &'a str,
+    origin: &'a str,
+    cross_origin: bool,
 }
 
 impl ClientData<'_> {
-    pub(super) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
-        let challenge = self.challenge;
-        CanonicalPasskeyField {
-            name: PasskeyRequestField::Challenge,
-            value: challenge,
-            min: MIN_CHALLENGE_BYTES,
-            max: MAX_CHALLENGE_BYTES,
-        }
-        .decode()?;
-        serde_json::to_vec(&self).map_err(|_| PasskeyAuthenticatorError::Serialization)
+    fn serialize_report(self) -> PasskeyAuthenticatorResult<Zeroizing<Vec<u8>>> {
+        PasskeyInput::Challenge(self.challenge).validate()?;
+        serde_json::to_vec(&self)
+            .map(Zeroizing::new)
+            .map_err(|_| PasskeyAuthenticatorError::Serialization)
     }
 }
+
+/// Only checked origin, algorithm, handle and challenge can contribute to a registration.
+pub(super) struct CreationReport(Zeroizing<Vec<u8>>);
+
+impl TryFrom<&super::PasskeyRegistrationRequest> for CreationReport {
+    type Error = PasskeyAuthenticatorError;
+
+    fn try_from(request: &super::PasskeyRegistrationRequest) -> Result<Self, Self::Error> {
+        super::PasskeyOrigin {
+            rp_id: &request.relying_party.id,
+            origin: &request.origin,
+        }
+        .validate()?;
+        let Some(_) = request
+            .algorithms
+            .iter()
+            .find(|algorithm| **algorithm == ES256_ALGORITHM)
+        else {
+            return Err(PasskeyAuthenticatorError::UnsupportedAlgorithm);
+        };
+        PasskeyInput::UserHandle(&request.user.id).validate()?;
+        ClientData {
+            ceremony_type: CeremonyType::Create,
+            challenge: &request.challenge,
+            origin: &request.origin,
+            cross_origin: false,
+        }
+        .serialize_report()
+        .map(Self)
+    }
+}
+
+/// Assertions can only sign a validated webauthn.get report.
+pub(super) struct AssertionReport(Zeroizing<Vec<u8>>);
+
+impl TryFrom<&super::PasskeyAssertionRequest> for AssertionReport {
+    type Error = PasskeyAuthenticatorError;
+
+    fn try_from(request: &super::PasskeyAssertionRequest) -> Result<Self, Self::Error> {
+        super::PasskeyOrigin {
+            rp_id: &request.rp_id,
+            origin: &request.origin,
+        }
+        .validate()?;
+        ClientData {
+            ceremony_type: CeremonyType::Get,
+            challenge: &request.challenge,
+            origin: &request.origin,
+            cross_origin: false,
+        }
+        .serialize_report()
+        .map(Self)
+    }
+}
+
+impl AssertionReport {
+    pub(super) fn signing_input(&self, authenticator_data: &[u8]) -> Zeroizing<Vec<u8>> {
+        let Self(report) = self;
+        let mut signed = Zeroizing::new(Vec::with_capacity(authenticator_data.len() + 32));
+        signed.extend_from_slice(authenticator_data);
+        signed.extend_from_slice(&Sha256::digest(report.as_slice()));
+        signed
+    }
+
+    pub(super) fn encode(self) -> String {
+        let Self(report) = self;
+        Engine::encode(&URL_SAFE_NO_PAD, report.as_slice())
+    }
+}
+
+impl CreationReport {
+    pub(super) fn encode(self) -> String {
+        let Self(report) = self;
+        Engine::encode(&URL_SAFE_NO_PAD, report.as_slice())
+    }
+}
+
 pub(in crate::secrets) struct CoseEncodedPoint<'a>(pub(in crate::secrets) &'a Sec1Point);
 impl CoseEncodedPoint<'_> {
     pub(in crate::secrets) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
@@ -186,16 +270,25 @@ pub(super) enum AuthenticatorDataKind {
     Assertion,
 }
 impl AuthenticatorDataKind {
-    fn flags(self, user_verified: bool) -> u8 {
-        let attested = matches!(self, Self::Registration);
-        0x01 | if user_verified { 0x04 } else { 0 } | 0x08 | 0x10 | if attested { 0x40 } else { 0 }
+    fn flags(self, verification: super::PasskeyUserVerification) -> u8 {
+        use super::PasskeyUserVerification;
+        let presence_and_backup = 0x01 | 0x08 | 0x10;
+        let uv = match verification {
+            PasskeyUserVerification::Required | PasskeyUserVerification::Preferred => 0x04,
+            PasskeyUserVerification::Discouraged => 0,
+        };
+        let attested = match self {
+            Self::Registration => 0x40,
+            Self::Assertion => 0,
+        };
+        presence_and_backup | uv | attested
     }
 }
 pub(super) struct RegistrationAuthenticatorData<'a> {
     pub(super) rp_id: &'a str,
     pub(super) credential_id: &'a [u8],
     pub(super) cose_key: &'a [u8],
-    pub(super) user_verified: bool,
+    pub(super) verification: super::PasskeyUserVerification,
 }
 impl RegistrationAuthenticatorData<'_> {
     pub(super) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
@@ -203,11 +296,11 @@ impl RegistrationAuthenticatorData<'_> {
             rp_id,
             credential_id,
             cose_key,
-            user_verified,
+            verification,
         } = self;
         let mut data = Vec::with_capacity(55 + credential_id.len() + cose_key.len());
         data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
-        data.push(AuthenticatorDataKind::Registration.flags(user_verified));
+        data.push(AuthenticatorDataKind::Registration.flags(verification));
         data.extend_from_slice(&0_u32.to_be_bytes());
         data.extend_from_slice(&NOOK_PASSKEY_AAGUID);
         let credential_id_len = u16::try_from(credential_id.len()).map_err(|_| {
@@ -221,20 +314,20 @@ impl RegistrationAuthenticatorData<'_> {
 }
 pub(super) struct AssertionAuthenticatorData<'a> {
     pub(super) rp_id: &'a str,
-    pub(super) count: u32,
-    pub(super) user_verified: bool,
+    pub(super) count: super::PasskeySignatureCount,
+    pub(super) verification: super::PasskeyUserVerification,
 }
 impl AssertionAuthenticatorData<'_> {
     pub(super) fn encode(self) -> Vec<u8> {
         let Self {
             rp_id,
             count,
-            user_verified,
+            verification,
         } = self;
         let mut data = Vec::with_capacity(37);
         data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
-        data.push(AuthenticatorDataKind::Assertion.flags(user_verified));
-        data.extend_from_slice(&count.to_be_bytes());
+        data.push(AuthenticatorDataKind::Assertion.flags(verification));
+        count.append_to_authenticator_data(&mut data);
         data
     }
 }
@@ -272,16 +365,7 @@ mod tests {
         for length in [MIN_CHALLENGE_BYTES, MAX_CHALLENGE_BYTES] {
             let expected = vec![0x3c; length];
             let encoded = Engine::encode(&URL_SAFE_NO_PAD, &expected);
-            assert_eq!(
-                CanonicalPasskeyField {
-                    name: PasskeyRequestField::Challenge,
-                    value: &encoded,
-                    min: MIN_CHALLENGE_BYTES,
-                    max: MAX_CHALLENGE_BYTES
-                }
-                .decode(),
-                Ok(expected)
-            );
+            assert_eq!(PasskeyInput::Challenge(&encoded).validate(), Ok(()));
         }
         let too_short = Engine::encode(&URL_SAFE_NO_PAD, [0x3c; MIN_CHALLENGE_BYTES - 1]);
         let too_long = Engine::encode(&URL_SAFE_NO_PAD, vec![0x3c; MAX_CHALLENGE_BYTES + 1]);
@@ -292,13 +376,7 @@ mod tests {
         let malformed: [&str; 4] = [&too_short, &too_long, &padded, "not+base64/url"];
         for value in malformed {
             assert_eq!(
-                CanonicalPasskeyField {
-                    name: PasskeyRequestField::Challenge,
-                    value,
-                    min: MIN_CHALLENGE_BYTES,
-                    max: MAX_CHALLENGE_BYTES
-                }
-                .decode(),
+                PasskeyInput::Challenge(value).validate(),
                 Err(PasskeyAuthenticatorError::InvalidRequest(
                     PasskeyRequestField::Challenge
                 ))
@@ -308,11 +386,15 @@ mod tests {
 
     #[test]
     fn authenticator_data_preserves_flags_counter_and_attested_layout() -> anyhow::Result<()> {
-        for user_verified in [false, true] {
+        use super::super::PasskeyUserVerification;
+        for (verification, assertion_flags, registration_flags) in [
+            (PasskeyUserVerification::Discouraged, 0x19, 0x59),
+            (PasskeyUserVerification::Required, 0x1d, 0x5d),
+        ] {
             let data = AssertionAuthenticatorData {
                 rp_id: "example.com",
-                count: 0x0102_0304,
-                user_verified,
+                count: 0x0102_0304.into(),
+                verification,
             }
             .encode();
             assert_eq!(data.len(), 37);
@@ -320,23 +402,17 @@ mod tests {
                 data.get(..32),
                 Some(Sha256::digest(b"example.com").as_slice())
             );
-            assert_eq!(
-                data.get(32).copied(),
-                Some(if user_verified { 0x1d } else { 0x19 })
-            );
+            assert_eq!(data.get(32).copied(), Some(assertion_flags));
             assert_eq!(data.get(33..), Some([1, 2, 3, 4].as_slice()));
             let data = RegistrationAuthenticatorData {
                 rp_id: "example.com",
                 credential_id: &[7, 8],
                 cose_key: &[9, 10],
-                user_verified,
+                verification,
             }
             .encode()?;
             assert_eq!(data.len(), 59);
-            assert_eq!(
-                data.get(32).copied(),
-                Some(if user_verified { 0x5d } else { 0x59 })
-            );
+            assert_eq!(data.get(32).copied(), Some(registration_flags));
             assert_eq!(data.get(33..37), Some([0; 4].as_slice()));
             assert_eq!(data.get(37..53), Some(NOOK_PASSKEY_AAGUID.as_slice()));
             assert_eq!(data.get(53..), Some([0, 2, 7, 8, 9, 10].as_slice()));

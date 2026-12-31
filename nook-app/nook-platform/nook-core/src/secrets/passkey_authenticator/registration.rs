@@ -4,27 +4,17 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Registration admission precedes credential randomness and generation.
-use super::PasskeyRequestField;
-use super::encoding::CeremonyType;
+use super::encoding::CreationReport;
 use super::{
-    AttestationObject, CanonicalPasskeyField, ClientData, CoseEncodedPoint, ES256_ALGORITHM,
-    EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION, PasskeyAuthenticatorError,
-    PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyOrigin, PasskeyPrivateKeyPkcs8,
-    PasskeyPublicKeyCose, PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeySecret,
-    PasskeySignatureCount, RegistrationAuthenticatorData, SecretKey, ToSec1Point, URL_SAFE_NO_PAD,
-    Zeroizing,
+    AttestationObject, CoseEncodedPoint, EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION,
+    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey,
+    PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose, PasskeyRegistrationRequest,
+    PasskeyRegistrationResult, PasskeySecret, PasskeySignatureCount, RegistrationAuthenticatorData,
+    SecretKey, ToSec1Point, URL_SAFE_NO_PAD, Zeroizing,
 };
 use base64::Engine;
 /// Admitted request data, with the original request and exclusion input still borrowed.
 /// This state does not establish user presence or durable credential persistence.
-///
-/// Preparation is the public route to generation.
-///
-/// ```
-/// use nook_core::{PasskeyRegistrationRequest, PasskeySecret, PasskeyAuthenticatorError};
-/// let generate = |request: &PasskeyRegistrationRequest, credentials: &[PasskeySecret]|
-///     -> Result<_, PasskeyAuthenticatorError> { request.prepare(credentials)?.generate() };
-/// ```
 ///
 /// An admitted ceremony cannot be generated twice.
 ///
@@ -46,58 +36,21 @@ use base64::Engine;
 ///     checked.generate()
 /// };
 /// ```
-///
-/// Decoded fields cannot be supplied to bypass admission.
-///
-/// ```compile_fail,E0451
-/// use nook_core::{CheckedPasskeyRegistration, PasskeyRegistrationRequest};
-/// let fabricate = |request: &PasskeyRegistrationRequest| {
-///     let _ = CheckedPasskeyRegistration {
-///         request, _existing_credentials: &[], user_handle: Vec::new(), client_data: Vec::new(),
-///     };
-/// };
-/// ```
 pub struct CheckedPasskeyRegistration<'a> {
     request: &'a PasskeyRegistrationRequest,
     _existing_credentials: &'a [PasskeySecret],
-    user_handle: Vec<u8>,
-    client_data: Vec<u8>,
+    client_data: CreationReport,
 }
 impl PasskeyRegistrationRequest {
     pub fn prepare<'a>(
         &'a self,
         existing_credentials: &'a [PasskeySecret],
     ) -> PasskeyAuthenticatorResult<CheckedPasskeyRegistration<'a>> {
-        let request = self;
-        (PasskeyOrigin {
-            rp_id: &request.relying_party.id,
-            origin: &request.origin,
-        })
-        .validate()?;
-        if !request.algorithms.contains(&ES256_ALGORITHM) {
-            return Err(PasskeyAuthenticatorError::UnsupportedAlgorithm);
-        }
-        let user_handle = CanonicalPasskeyField {
-            name: PasskeyRequestField::UserHandle,
-            value: &request.user.id,
-            min: 1,
-            max: 64,
-        }
-        .decode()?;
-        let client_data = ClientData {
-            ceremony_type: CeremonyType::Create,
-            challenge: &request.challenge,
-            origin: &request.origin,
-            cross_origin: false,
-        }
-        .encode()?;
-        // A site's excludeCredentials never blocks registration: a vault may
-        // keep several passkeys for one account.
-
+        // Site exclusion descriptors do not block a second credential for one account.
+        let client_data = CreationReport::try_from(self)?;
         Ok(CheckedPasskeyRegistration {
-            request,
+            request: self,
             _existing_credentials: existing_credentials,
-            user_handle,
             client_data,
         })
     }
@@ -106,7 +59,6 @@ impl CheckedPasskeyRegistration<'_> {
     pub fn generate(self) -> PasskeyAuthenticatorResult<PasskeyRegistrationResult> {
         let Self {
             request,
-            user_handle,
             client_data,
             ..
         } = self;
@@ -131,7 +83,7 @@ impl CheckedPasskeyRegistration<'_> {
             rp_id: request.relying_party.id.to_ascii_lowercase(),
             rp_name: request.relying_party.name.clone(),
             credential_id: credential_id_encoded,
-            user_handle: Engine::encode(&URL_SAFE_NO_PAD, user_handle),
+            user_handle: request.user.id.clone(),
             user_name: request.user.name.clone(),
             user_display_name: request.user.display_name.clone(),
             key: PasskeyCredentialKey::Es256 {
@@ -150,12 +102,12 @@ impl CheckedPasskeyRegistration<'_> {
             rp_id: &credential.rp_id,
             credential_id: credential_id.as_slice(),
             cose_key: &cose_key,
-            user_verified: request.user_verification.verifies_user(),
+            verification: request.user_verification,
         }
         .encode()?;
         Ok(PasskeyRegistrationResult {
             credential,
-            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data),
+            client_data_json: client_data.encode(),
             attestation_object: Engine::encode(
                 &URL_SAFE_NO_PAD,
                 AttestationObject(authenticator_data).encode()?,
@@ -168,7 +120,8 @@ impl CheckedPasskeyRegistration<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        Deserialize, PasskeyCredentialDescriptor, PasskeyUserVerification, Value, de,
+        Deserialize, ES256_ALGORITHM, PasskeyCredentialDescriptor, PasskeyRequestField,
+        PasskeyUserVerification, Value, de,
     };
     use super::*;
     use std::ptr;

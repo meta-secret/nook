@@ -17,11 +17,6 @@ impl From<usize> for PasswordCharacterCount {
         Self(value)
     }
 }
-impl From<PasswordCharacterCount> for usize {
-    fn from(value: PasswordCharacterCount) -> Self {
-        value.0
-    }
-}
 impl Display for PasswordCharacterCount {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)

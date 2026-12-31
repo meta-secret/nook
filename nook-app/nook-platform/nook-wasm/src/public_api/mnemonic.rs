@@ -82,10 +82,10 @@ pub enum NookBip39MnemonicLength {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn infer_bip39_mnemonic_length(text: &str) -> NookBip39MnemonicLength {
-    match SeedPhraseSecret::infer_bip39_mnemonic_length(text) {
-        Ok(Bip39MnemonicWordCount::WORDS_12) => NookBip39MnemonicLength::Words12,
-        Ok(Bip39MnemonicWordCount::WORDS_24) => NookBip39MnemonicLength::Words24,
-        Ok(_) | Err(_) => NookBip39MnemonicLength::Unsupported,
+    match Bip39MnemonicWordCount::try_from(text) {
+        Ok(Bip39MnemonicWordCount::Twelve) => NookBip39MnemonicLength::Words12,
+        Ok(Bip39MnemonicWordCount::TwentyFour) => NookBip39MnemonicLength::Words24,
+        Err(_) => NookBip39MnemonicLength::Unsupported,
     }
 }
 
