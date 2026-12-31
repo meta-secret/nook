@@ -246,13 +246,13 @@ mod browser_tests {
 
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
         let extension = AppKey::generate()?;
+        let (signer, _) = SigningIdentity::generate()?;
         WasmFixture::js(
             manager
                 .add_keyring_member(
                     extension.app_id().to_string(),
                     String::from(extension.public_key()),
-                    nook_core::DeviceSigningPublicKey::from(&SigningIdentity::generate()?.0)
-                        .to_string(),
+                    nook_core::DeviceSigningPublicKey::from(&signer).to_string(),
                     "Nook Extension".to_owned(),
                 )
                 .await,

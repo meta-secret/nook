@@ -123,7 +123,7 @@ impl ProjectionRecord {
     fn into_stored(self, section: ProjectionSection) -> VaultFormatResult<StoredSecretRecord> {
         let row = StoredSecretRecord {
             key: self.key,
-            secret_type: self.secret_type.curr().into(),
+            secret_type: self.secret_type.into(),
             value: self.value,
         };
         let kind = VaultMetaRecord::try_from(&row)

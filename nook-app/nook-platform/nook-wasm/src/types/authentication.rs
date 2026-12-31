@@ -233,7 +233,8 @@ impl NookAuthenticationWorkflowSnapshot {
 
     #[wasm_bindgen(getter, js_name = kindName)]
     pub fn kind_name(&self) -> String {
-        <&str>::from(self.0.kind).to_owned()
+        let Self(snapshot) = self;
+        <&str>::from(snapshot.kind).to_owned()
     }
 
     #[wasm_bindgen(getter)]
@@ -243,7 +244,8 @@ impl NookAuthenticationWorkflowSnapshot {
 
     #[wasm_bindgen(getter, js_name = stageName)]
     pub fn stage_name(&self) -> String {
-        <&str>::from(self.0.stage).to_owned()
+        let Self(snapshot) = self;
+        <&str>::from(snapshot.stage).to_owned()
     }
 
     #[wasm_bindgen(getter)]
@@ -253,7 +255,8 @@ impl NookAuthenticationWorkflowSnapshot {
 
     #[wasm_bindgen(getter, js_name = actionName)]
     pub fn action_name(&self) -> String {
-        <&str>::from(self.0.action).to_owned()
+        let Self(snapshot) = self;
+        <&str>::from(snapshot.action).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = currentStep)]

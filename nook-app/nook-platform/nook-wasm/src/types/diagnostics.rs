@@ -128,7 +128,8 @@ impl NookKeyringProtectionStep {
     /// provider beside a kept copy while no second device exists, or `Done`.
     #[wasm_bindgen(getter)]
     pub fn action(&self) -> NookKeyringNextStep {
-        NookKeyringNextStep::from(self.0.action)
+        let Self(step) = self;
+        NookKeyringNextStep::from(step.action)
     }
 }
 
@@ -197,7 +198,8 @@ impl NookKeyringHealth {
 
     #[wasm_bindgen(getter, js_name = nextStep)]
     pub fn next_step(&self) -> NookKeyringNextStep {
-        NookKeyringNextStep::from(self.0.next_step)
+        let Self(health) = self;
+        NookKeyringNextStep::from(health.next_step)
     }
 
     /// Both protection tasks in order, then the browser extension where the
@@ -214,7 +216,8 @@ impl NookKeyringHealth {
     /// Finished checklist rows out of every row, assessed by `nook-core`.
     #[wasm_bindgen(getter)]
     pub fn progress(&self) -> NookKeyringProtectionProgress {
-        NookKeyringProtectionProgress::from(self.0.checklist.progress())
+        let Self(health) = self;
+        NookKeyringProtectionProgress::from(health.checklist.progress())
     }
 
     /// Every protection task is done.

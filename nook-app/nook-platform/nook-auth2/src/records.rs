@@ -202,16 +202,6 @@ impl Versioned for RecordTypeDeclarationV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationV1 {
-    /// Reconstitute the scalar declaration expected by the signed event row.
-    fn from(declaration: RecordTypeDeclarationV2) -> Self {
-        match declaration {
-            RecordTypeDeclarationV2::Secret(kind) => Self::Secret(kind.curr()),
-            RecordTypeDeclarationV2::Undeclared => Self::Undeclared,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "version", content = "data", deny_unknown_fields)]
 pub enum RecordTypeDeclarationVersions {
@@ -254,6 +244,17 @@ impl VersionFamily for RecordTypeDeclarationVersions {
     }
 }
 
+/// Project the resolved family onto the scalar field stored in signed rows.
+/// A current declaration alone does not implement a version downgrade.
+impl From<RecordTypeDeclarationVersions> for RecordTypeDeclarationV1 {
+    fn from(declaration: RecordTypeDeclarationVersions) -> Self {
+        match declaration.curr() {
+            RecordTypeDeclarationV2::Secret(kind) => Self::Secret(kind.curr()),
+            RecordTypeDeclarationV2::Undeclared => Self::Undeclared,
+        }
+    }
+}
+
 impl RecordTypeDeclarationV1 {
     pub fn is_undeclared(&self) -> bool {
         matches!(self, Self::Undeclared)
@@ -281,9 +282,7 @@ impl StoredSecretRecord {
     /// Resolve the scalar declaration independently while retaining the original opaque payload.
     #[must_use]
     pub fn curr(mut self) -> Self {
-        self.secret_type = RecordTypeDeclarationVersions::from(self.secret_type)
-            .curr()
-            .into();
+        self.secret_type = RecordTypeDeclarationVersions::from(self.secret_type).into();
         self
     }
 }
@@ -326,8 +325,8 @@ mod tests {
         let current: RecordTypeDeclarationV2 = RecordTypeDeclarationVersions::from(original).curr();
         let nested = SecretTypeVersions::V1(SecretTypeV1::ApiKey);
         assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
-        let resolved = RecordTypeDeclarationVersions::V2(current).curr();
-        assert_eq!(RecordTypeDeclarationV1::from(resolved), original);
+        let family = RecordTypeDeclarationVersions::V2(current);
+        assert_eq!(RecordTypeDeclarationV1::from(family), original);
     }
 
     #[test]
@@ -346,7 +345,7 @@ mod tests {
             r#"{"version":"V2","data":{"kind":"secret","secret":{"version":"V1","data":"api-key"}}}"#
         );
         let decoded: RecordTypeDeclarationVersions = serde_json::from_str(&encoded)?;
-        assert_eq!(RecordTypeDeclarationV1::from(decoded.curr()), original);
+        assert_eq!(RecordTypeDeclarationV1::from(decoded), original);
         Ok(())
     }
 

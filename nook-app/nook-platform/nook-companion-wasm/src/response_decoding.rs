@@ -127,13 +127,15 @@ mod session_request_admission_tests {
             )
             .is_err()
         );
-        let Ok(decoded) = serde_json::from_str::<ExtensionSessionRequestAdmission>(
+        let Ok(ExtensionSessionRequestAdmission(request)) = serde_json::from_str::<
+            ExtensionSessionRequestAdmission,
+        >(
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}}}"#,
         ) else {
             panic!("valid status request must decode");
         };
         assert!(matches!(
-            ExtensionSessionRequest::from(decoded.0),
+            ExtensionSessionRequest::from(request),
             ExtensionSessionRequest::Status(_)
         ));
     }

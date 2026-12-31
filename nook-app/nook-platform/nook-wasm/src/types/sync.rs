@@ -608,8 +608,9 @@ mod tests {
         assert_eq!(named.to_core(invite()?)?.keyring.keyring_id, keyring_id);
         assert_eq!(named.to_core(invite()?)?.keyring.label, "Personal");
 
+        let NookEnrollmentProvider(local) = NookEnrollmentProvider::local();
         let payload = NookDecryptedEnrollmentPayload::from(nook_core::DecryptedEnrollmentPayload {
-            providers: EnrollmentProviders::from(NookEnrollmentProvider::local().0),
+            providers: EnrollmentProviders::from(local),
             keyring: nook_core::EnrollmentKeyringTarget {
                 keyring_id: keyring_id.clone(),
                 label: "Family".into(),

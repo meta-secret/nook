@@ -308,10 +308,11 @@ mod browser_tests {
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
         let joiner = nook_core::AppKey::generate()?;
+        let (joiner_signer, _) = nook_core::SigningIdentity::generate()?;
         let join_record = nook_core::JoinRequestIssuance::with_signing_key(
             &joiner,
             "2026-09-07T00:01:00Z",
-            &nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
+            &nook_core::DeviceSigningPublicKey::from(&joiner_signer),
         )
         .issue()?;
         manager.vault.meta.apply_record(&join_record)?;
@@ -408,10 +409,11 @@ mod browser_tests {
             },
         );
         let candidate = nook_core::AppKey::generate()?;
+        let (candidate_signer, _) = nook_core::SigningIdentity::generate()?;
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,
             "2026-09-07T00:01:00Z",
-            &nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
+            &nook_core::DeviceSigningPublicKey::from(&candidate_signer),
         )
         .issue()?;
         manager.vault.meta.apply_record(&request)?;

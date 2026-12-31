@@ -197,11 +197,11 @@ mod tests {
         assert_eq!(unlock.credential_id.as_bytes(), &[3]);
         assert_eq!(unlock.prf_input.as_bytes(), &[4]);
 
-        let status = serde_json::from_str::<ExtensionSessionOperationAdmission>(
-            r#"{"ok":true,"status":1}"#,
-        )?;
+        let ExtensionSessionOperationAdmission(status) = serde_json::from_str::<
+            ExtensionSessionOperationAdmission,
+        >(r#"{"ok":true,"status":1}"#)?;
         assert!(matches!(
-            ExtensionSessionStatus::try_from(status.0)?,
+            ExtensionSessionStatus::try_from(status)?,
             ExtensionSessionStatus::Inactive { .. }
         ));
         Ok(())
