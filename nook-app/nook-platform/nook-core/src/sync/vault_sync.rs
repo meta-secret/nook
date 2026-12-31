@@ -25,14 +25,6 @@ pub enum VaultSyncAction {
     Conflict,
 }
 
-impl VaultSyncAction {
-    /// Stable label at the JavaScript and tracing boundaries.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        self.into()
-    }
-}
-
 /// Opaque bytes supplied by a store, including whitespace and malformed input.
 /// A write copies these bytes verbatim. Only comparison and hashing trim them.
 #[derive(Clone, Default, PartialEq, Eq, derive_more::From)]
@@ -44,17 +36,9 @@ impl fmt::Debug for VaultSyncBlob {
     }
 }
 
-impl VaultSyncBlob {
-    #[must_use]
-    pub fn trimmed(&self) -> TrimmedVaultBlob<'_> {
-        let Self(blob) = self;
-        TrimmedVaultBlob::from(blob.as_str())
-    }
-
-    #[must_use]
-    pub fn document(&self) -> VaultFormatDocument<'_> {
-        let Self(blob) = self;
-        VaultFormatDocument::new(blob)
+impl<'a> From<&'a VaultSyncBlob> for VaultFormatDocument<'a> {
+    fn from(VaultSyncBlob(blob): &'a VaultSyncBlob) -> Self {
+        Self::from(blob.as_str())
     }
 }
 
@@ -65,6 +49,12 @@ pub struct TrimmedVaultBlob<'a>(&'a str);
 impl<'a> From<&'a str> for TrimmedVaultBlob<'a> {
     fn from(raw: &'a str) -> Self {
         Self(raw.trim())
+    }
+}
+
+impl<'a> From<&'a VaultSyncBlob> for TrimmedVaultBlob<'a> {
+    fn from(VaultSyncBlob(blob): &'a VaultSyncBlob) -> Self {
+        Self::from(blob.as_str())
     }
 }
 
@@ -159,7 +149,7 @@ impl TryFrom<TrimmedVaultBlob<'_>> for VaultRevision {
 
     fn try_from(blob: TrimmedVaultBlob<'_>) -> Result<Self, Self::Error> {
         let TrimmedVaultBlob(text) = blob;
-        let document = VaultFormatDocument::new(text);
+        let document = VaultFormatDocument::from(text);
         let store_id = match document.store_id()? {
             VaultStoreIdentity::Assigned(id) => {
                 StoreId::try_from(id).map_err(VaultFormatError::from)?
@@ -276,13 +266,14 @@ impl SameStoreRevisions {
                 let action = match local.version.cmp(&remote.version) {
                     Ordering::Less => VaultSyncAction::AdoptRemote,
                     Ordering::Greater => VaultSyncAction::PushLocal,
-                    Ordering::Equal => tie.action(),
+                    Ordering::Equal => tie.into(),
                 };
+                let label: &'static str = action.into();
                 tracing::debug!(
                     scope = "vault-sync",
                     local_version = %local.version,
                     remote_version = %remote.version,
-                    action = action.label(),
+                    action = label,
                     "reconciled vault versions"
                 );
                 action
@@ -291,11 +282,11 @@ impl SameStoreRevisions {
     }
 }
 
-impl VersionTie {
-    fn action(self) -> VaultSyncAction {
-        match self {
-            Self::MatchingHashes => VaultSyncAction::Unchanged,
-            Self::DifferentHashes => VaultSyncAction::Conflict,
+impl From<VersionTie> for VaultSyncAction {
+    fn from(tie: VersionTie) -> Self {
+        match tie {
+            VersionTie::MatchingHashes => Self::Unchanged,
+            VersionTie::DifferentHashes => Self::Conflict,
         }
     }
 }
@@ -303,8 +294,27 @@ impl VersionTie {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::VaultRecordSet;
     use crate::test_support;
+    use crate::{
+        AgeArmoredCiphertext, RecordTypeDeclarationV1, SecretId, SecretType, StoredRecordPayload,
+        StoredSecretRecord, VaultRecordSet,
+    };
+
+    #[test]
+    fn sync_document_preserves_the_final_payload_newlines() -> anyhow::Result<()> {
+        let ciphertext = AgeArmoredCiphertext::parse(
+            "-----BEGIN AGE ENCRYPTED FILE-----\nopaque\n-----END AGE ENCRYPTED FILE-----\n\n",
+        )?;
+        let records = [StoredSecretRecord {
+            key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
+            value: StoredRecordPayload::from_age_armored(ciphertext),
+        }];
+        let blob = VaultSyncBlob::from(VaultRecordSet::serialize_yaml(&records)?);
+        let document = VaultFormatDocument::from(&blob);
+        assert_eq!(document.deserialize_yaml()?, records);
+        Ok(())
+    }
 
     #[test]
     fn equality_and_empty_sides_precede_parsing_even_for_opaque_input() -> anyhow::Result<()> {
@@ -358,27 +368,29 @@ mod tests {
             "store_AAAAAAAAAAA",
             "changed",
         )?);
-        let hash = String::from(base.trimmed().content_hash());
+        let base = TrimmedVaultBlob::from(&base);
+        let successor = TrimmedVaultBlob::from(&successor);
+        let hash = String::from(base.content_hash());
         let checkpoint = format!("  {hash} \n");
         let changed_local = VaultSyncComparison {
-            local: LocalVaultBlob(successor.trimmed()),
-            remote: RemoteVaultBlob(base.trimmed()),
+            local: LocalVaultBlob(successor),
+            remote: RemoteVaultBlob(base),
         };
         let changed_remote = VaultSyncComparison {
-            local: LocalVaultBlob(base.trimmed()),
-            remote: RemoteVaultBlob(successor.trimmed()),
+            local: LocalVaultBlob(base),
+            remote: RemoteVaultBlob(successor),
         };
         assert_eq!(
             changed_local.decide(CommonContentHash::from(checkpoint.as_str()))?,
             VaultSyncAction::PushLocal
         );
         assert_eq!(
-            changed_remote.decide(CommonContentHash::from(base.trimmed().content_hash()))?,
+            changed_remote.decide(CommonContentHash::from(base.content_hash()))?,
             VaultSyncAction::AdoptRemote
         );
         let no_checkpoint = VaultSyncComparison {
-            local: LocalVaultBlob(successor.trimmed()),
-            remote: RemoteVaultBlob(base.trimmed()),
+            local: LocalVaultBlob(successor),
+            remote: RemoteVaultBlob(base),
         };
         assert_eq!(
             no_checkpoint.decide(CommonContentHash::from(" \t"))?,
@@ -391,7 +403,7 @@ mod tests {
     fn populated_vault_without_store_identity_is_rejected() -> anyhow::Result<()> {
         let unassigned = VaultSyncBlob::from(VaultRecordSet::serialize_yaml(&[])?);
         let comparison = VaultSyncComparison {
-            local: LocalVaultBlob(unassigned.trimmed()),
+            local: LocalVaultBlob(TrimmedVaultBlob::from(&unassigned)),
             remote: RemoteVaultBlob("other".into()),
         };
         assert!(matches!(
@@ -411,9 +423,9 @@ mod tests {
 
     #[test]
     fn labels_are_stable_for_web_layer() {
-        assert_eq!(VaultSyncAction::Unchanged.label(), "unchanged");
-        assert_eq!(VaultSyncAction::AdoptRemote.label(), "adopt_remote");
-        assert_eq!(VaultSyncAction::PushLocal.label(), "push_local");
-        assert_eq!(VaultSyncAction::Conflict.label(), "conflict");
+        assert_eq!(<&str>::from(VaultSyncAction::Unchanged), "unchanged");
+        assert_eq!(<&str>::from(VaultSyncAction::AdoptRemote), "adopt_remote");
+        assert_eq!(<&str>::from(VaultSyncAction::PushLocal), "push_local");
+        assert_eq!(<&str>::from(VaultSyncAction::Conflict), "conflict");
     }
 }

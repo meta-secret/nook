@@ -504,7 +504,8 @@ pub fn ensure_local_provider_row(
         local: LocalVaultBlob(local.into()),
         remote: RemoteVaultBlob(remote.into()),
     };
-    Ok(comparison.decide(CommonContentHash::Unknown)?.label().to_owned())
+    let label: &'static str = comparison.decide(CommonContentHash::Unknown)?.into();
+    Ok(label.to_owned())
 }
 
 #[wasm_bindgen]
@@ -517,7 +518,7 @@ pub fn ensure_local_provider_row(
     )
 )]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn read_vault_version(yaml: &str) -> u64 {
-    VaultFormatDocument::new(yaml)
+    VaultFormatDocument::from(yaml)
         .version()
         .map_or(0, Into::into)
 }

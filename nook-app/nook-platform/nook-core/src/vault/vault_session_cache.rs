@@ -48,7 +48,7 @@ impl<'a> VaultProjectionCache<'a> {
         match scope {
             ProjectionCacheScope::Unselected => {}
             ProjectionCacheScope::Vault(expected) => {
-                match VaultFormatDocument::new(self.yaml).store_id()? {
+                match VaultFormatDocument::from(self.yaml).store_id()? {
                     VaultStoreIdentity::Assigned(cached) if cached == expected.as_str() => {}
                     VaultStoreIdentity::Assigned(_) | VaultStoreIdentity::Unassigned => {
                         return Err(SessionError::ProjectionCacheOfAnotherVault.into());
@@ -64,12 +64,12 @@ impl<'a> VaultProjectionCache<'a> {
         if self.yaml.trim().is_empty() {
             return Err(SessionError::EmptyProjectionCache.into());
         }
-        let architecture = crate::VaultFormatDocument::new(self.yaml).architecture()?;
+        let architecture = VaultFormatDocument::from(self.yaml).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        let format = VaultFormatDocument::new(self.yaml).detect()?;
-        let records = VaultFormatDocument::new(self.yaml).deserialize(format)?;
+        let format = VaultFormatDocument::from(self.yaml).detect()?;
+        let records = VaultFormatDocument::from(self.yaml).deserialize(format)?;
         let record_view = VaultRecordView::new(&records);
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn a_cache_unlocks_only_the_vault_it_belongs_to() -> anyhow::Result<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
-        let cached = match VaultFormatDocument::new(yaml.as_str()).store_id()? {
+        let cached = match VaultFormatDocument::from(yaml.as_str()).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => StoreId::parse(&store_id)?,
             VaultStoreIdentity::Unassigned => anyhow::bail!("the fixture names its vault"),
         };

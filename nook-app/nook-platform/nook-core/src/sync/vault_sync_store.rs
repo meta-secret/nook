@@ -10,8 +10,8 @@ use std::{collections::BTreeMap, marker::PhantomData};
 use thiserror::Error;
 
 use crate::{
-    CommonContentHash, LocalVaultBlob, ProviderId, RemoteVaultBlob, VaultSyncAction, VaultSyncBlob,
-    VaultSyncComparison, VaultSyncError,
+    CommonContentHash, LocalVaultBlob, ProviderId, RemoteVaultBlob, TrimmedVaultBlob,
+    VaultSyncAction, VaultSyncBlob, VaultSyncComparison, VaultSyncError,
 };
 
 /// Opaque provider token. Only this in-memory provider generates `rev-N` tags.
@@ -119,8 +119,10 @@ enum WriteAdmission {
 
 impl RemoteVaultStore {
     fn admit(&self, proposal: &RevisionGuardedWrite) -> WriteAdmission {
-        match self.store.blob.trimmed() {
-            current if current == proposal.content.trimmed() => WriteAdmission::AlreadyPresent,
+        match TrimmedVaultBlob::from(&self.store.blob) {
+            current if current == TrimmedVaultBlob::from(&proposal.content) => {
+                WriteAdmission::AlreadyPresent
+            }
             _ if self.store.revision == proposal.expected_revision => {
                 WriteAdmission::RevisionMatches
             }
@@ -228,17 +230,22 @@ pub struct VaultSync<Step> {
     step: PhantomData<Step>,
 }
 
+impl<'a> From<&'a VaultSyncPair> for VaultSyncComparison<'a> {
+    fn from(pair: &'a VaultSyncPair) -> Self {
+        Self {
+            local: LocalVaultBlob(TrimmedVaultBlob::from(&pair.local.store.blob)),
+            remote: RemoteVaultBlob(TrimmedVaultBlob::from(&pair.remote.store.blob)),
+        }
+    }
+}
+
 impl VaultSyncPair {
     /// Preserve both stores when either document or the relationship is invalid.
     pub fn prepare(
         self,
         common: CommonContentHash,
     ) -> Result<PreparedVaultSync, Box<RejectedVaultSync>> {
-        let comparison = VaultSyncComparison {
-            local: LocalVaultBlob(self.local.store.blob.trimmed()),
-            remote: RemoteVaultBlob(self.remote.store.blob.trimmed()),
-        };
-        match comparison.decide(common) {
+        match VaultSyncComparison::from(&self).decide(common) {
             Ok(VaultSyncAction::Unchanged) => Ok(PreparedVaultSync::Unchanged(VaultSync {
                 pair: self,
                 step: PhantomData,
@@ -341,14 +348,13 @@ pub struct RejectedVaultFanOut {
     pub cause: VaultSyncError,
 }
 
-impl PreparedVaultSync {
-    #[must_use]
-    pub fn action(&self) -> VaultSyncAction {
-        match self {
-            Self::Unchanged(_) => VaultSyncAction::Unchanged,
-            Self::Conflict(_) => VaultSyncAction::Conflict,
-            Self::PushLocal(_) => VaultSyncAction::PushLocal,
-            Self::AdoptRemote(_) => VaultSyncAction::AdoptRemote,
+impl From<&PreparedVaultSync> for VaultSyncAction {
+    fn from(prepared: &PreparedVaultSync) -> Self {
+        match prepared {
+            PreparedVaultSync::Unchanged(_) => Self::Unchanged,
+            PreparedVaultSync::Conflict(_) => Self::Conflict,
+            PreparedVaultSync::PushLocal(_) => Self::PushLocal,
+            PreparedVaultSync::AdoptRemote(_) => Self::AdoptRemote,
         }
     }
 }
@@ -380,7 +386,7 @@ impl VaultSyncFanOut {
                     }));
                 }
             };
-            let action = prepared.action();
+            let action = VaultSyncAction::from(&prepared);
             let next = match prepared {
                 PreparedVaultSync::Unchanged(unchanged) => unchanged.cancel(),
                 PreparedVaultSync::Conflict(conflict) => conflict.cancel(),
@@ -459,7 +465,7 @@ mod tests {
             revision: StoreRevision::Version("rev-5".into()),
         };
         for common in [
-            CommonContentHash::from(base.trimmed().content_hash()),
+            CommonContentHash::from(TrimmedVaultBlob::from(&base).content_hash()),
             CommonContentHash::from("  invalid  "),
         ] {
             let pair = VaultSyncPair {
@@ -486,7 +492,7 @@ mod tests {
             blob: test_support::sample_vault_yaml(4, "store_BBBBBBBBBBB", "remote")?.into(),
             revision: StoreRevision::Version("rev-2".into()),
         };
-        let common = CommonContentHash::from(local.blob.trimmed().content_hash());
+        let common = CommonContentHash::from(TrimmedVaultBlob::from(&local.blob).content_hash());
         let pair = VaultSyncPair {
             local: local.clone().into(),
             remote: remote.clone().into(),

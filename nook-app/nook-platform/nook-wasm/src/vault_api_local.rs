@@ -6,13 +6,13 @@ use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
-use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
+use nook_core::{VaultApplication, VaultConnectIntent, VaultFormatDocument, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
-        let architecture = nook_core::VaultFormatDocument::new(content).architecture()?;
+        let architecture = VaultFormatDocument::from(content).architecture()?;
         ConfiguredVaultApplication::configured_vault_application()
             .validate_session_access(architecture.vault_type)?;
         Ok(())
@@ -127,7 +127,7 @@ impl ConfiguredVaultApplication {
         else {
             return Ok(false);
         };
-        let architecture = nook_core::VaultFormatDocument::new(&content).architecture()?;
+        let architecture = VaultFormatDocument::from(content.as_str()).architecture()?;
         Ok(ConfiguredVaultApplication::configured_vault_application()
             .permits_vault_type(architecture.vault_type))
     }

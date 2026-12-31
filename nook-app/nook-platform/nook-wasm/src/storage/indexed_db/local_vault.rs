@@ -5,7 +5,7 @@ use super::{
 };
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{IdbPutStringRequest, NookDatabase, SecretSearchBucketKeyRequest};
-use nook_core::ActiveVaultScope;
+use nook_core::{ActiveVaultScope, VaultFormatDocument};
 
 pub(crate) enum RegistryLabelUpdate<'a> {
     PreserveOrDefault,
@@ -82,7 +82,7 @@ pub(crate) enum VaultSnapshotLookup {
 
 impl NookDatabase {
     pub(crate) fn store_id_from_yaml(content: &str) -> Result<String, NookError> {
-        match nook_core::VaultFormatDocument::new(content)
+        match VaultFormatDocument::from(content)
             .store_id()
             .map_err(|e| NookError::Database(e.to_string()))?
         {
@@ -96,7 +96,7 @@ impl NookDatabase {
 
 impl NookDatabase {
     pub(crate) fn label_from_yaml(content: &str) -> Result<VaultName, NookError> {
-        nook_core::VaultFormatDocument::new(content)
+        VaultFormatDocument::from(content)
             .name()
             .map_err(|error| NookError::Database(error.to_string()))
     }
@@ -275,7 +275,7 @@ impl SaveVaultBlobRequest<'_> {
         label: RegistryLabelUpdate<'_>,
     ) -> Result<(), NookError> {
         let SaveVaultBlobRequest { store_id, content } = self;
-        nook_core::VaultFormatDocument::new(content).validate_for_storage()?;
+        VaultFormatDocument::from(content).validate_for_storage()?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &NookDatabase::vault_blob_key(store_id),
             value: content,
@@ -502,12 +502,12 @@ impl NookDatabase {
         if let VaultSnapshotLookup::Stored(content) =
             NookDatabase::load_vault_blob(store_id).await?
         {
-            let document = nook_core::VaultFormatDocument::new(&content);
+            let document = VaultFormatDocument::from(content.as_str());
             let named = document.rename_in_place(&nook_core::VaultLabelUpdate {
                 store_id,
                 name: trimmed,
             })?;
-            nook_core::VaultFormatDocument::new(named.as_str()).validate_for_storage()?;
+            VaultFormatDocument::from(named.as_str()).validate_for_storage()?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),

@@ -6,7 +6,7 @@ use nook_core::{
     AgeArmoredCiphertext, CommonContentHash, GuardedVaultWrite, MemoryVaultStore,
     PreparedVaultSync, ProviderId, ProviderSyncAction, RecordTypeDeclarationV1, RemoteVaultStore,
     RevisionGuardedWrite, RevisionTag, SecretId, SecretType, StoreRevision, StoredRecordPayload,
-    StoredSecretRecord, VaultFormatError, VaultRecordSet, VaultStoreIdentity,
+    StoredSecretRecord, VaultFormatDocument, VaultFormatError, VaultRecordSet, VaultStoreIdentity,
     VaultStoreIdentityRef, VaultSyncAction, VaultSyncError, VaultSyncFanOut, VaultSyncPair,
     VaultVersion, VaultVersionWrite,
 };
@@ -103,7 +103,7 @@ fn local_save_pushes_to_stale_and_empty_providers_in_order() -> anyhow::Result<(
     );
     assert_eq!(beta.store.revision, StoreRevision::Version("rev-1".into()));
     assert_eq!(
-        alpha.store.blob.document().version()?,
+        VaultFormatDocument::from(&alpha.store.blob).version()?,
         VaultVersion::from(3)
     );
     Ok(())
@@ -122,7 +122,7 @@ fn adopting_a_newer_remote_copies_its_revision_and_converges() -> anyhow::Result
     let next = adopt.commit();
     assert_eq!(next.local.store, remote);
     assert_eq!(
-        next.local.store.blob.document().version()?,
+        VaultFormatDocument::from(&next.local.store.blob).version()?,
         VaultVersion::from(4)
     );
     let PreparedVaultSync::Unchanged(unchanged) = next.prepare(CommonContentHash::Unknown)? else {
@@ -302,12 +302,13 @@ fn fan_out_propagates_a_newer_copy_without_overwriting_a_conflict() -> anyhow::R
     assert_eq!(local, newest);
     assert_eq!(stale.store.blob, local.blob);
     assert_eq!(
-        stale.store.blob.document().version()?,
+        VaultFormatDocument::from(&stale.store.blob).version()?,
         VaultVersion::from(5)
     );
-    assert_eq!(local.blob.document().version()?, VaultVersion::from(5));
+    let document = VaultFormatDocument::from(&local.blob);
+    assert_eq!(document.version()?, VaultVersion::from(5));
     assert_eq!(
-        local.blob.document().store_id()?,
+        document.store_id()?,
         VaultStoreIdentity::Assigned("store_AAAAAAAAAAA".to_owned())
     );
     Ok(())

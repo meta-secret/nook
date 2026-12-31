@@ -125,7 +125,7 @@ impl FlatProjection {
                 .collect(),
         });
         let text = serde_yaml::to_string(&converted).map_err(VaultFormatError::YamlSerialize)?;
-        VaultFormatDocument::new(&text).validate_for_storage()?;
+        VaultFormatDocument::from(text.as_str()).validate_for_storage()?;
         Ok(StoredVaultYaml::from_trusted(text))
     }
 }
@@ -169,12 +169,12 @@ mod tests {
     fn migration_preserves_encrypted_rows_and_does_not_rewrite_the_result() -> anyhow::Result<()> {
         let store = StoreId::parse("store_SMypl8K0w9Y")?;
         let original: FlatProjection = serde_yaml::from_str(FLAT)?;
-        let source = VaultFormatDocument::new(FLAT);
+        let source = VaultFormatDocument::from(FLAT);
         assert!(source.deserialize_yaml().is_err());
         let ProjectionMigration::Converted(converted) = source.migrate_v1(&store)? else {
             anyhow::bail!("flat projection must be converted");
         };
-        let target = VaultFormatDocument::new(converted.as_str());
+        let target = VaultFormatDocument::from(converted.as_str());
         assert_eq!(target.architecture()?, VaultArchitecture::default());
         assert_eq!(target.name()?, VaultName::Unnamed);
         assert_eq!(u64::from(target.version()?), 0);
@@ -204,11 +204,11 @@ mod tests {
             "{FLAT}vault_version: 42\nname: Personal\narchitecture:\n  device_mode: anti-hacker\n  vault_type: simple\n  sentinel: {{state: disabled}}\n"
         );
         let ProjectionMigration::Converted(converted) =
-            VaultFormatDocument::new(&text).migrate_v1(&store)?
+            VaultFormatDocument::from(text.as_str()).migrate_v1(&store)?
         else {
             anyhow::bail!("expected a migrated projection");
         };
-        let target = VaultFormatDocument::new(converted.as_str());
+        let target = VaultFormatDocument::from(converted.as_str());
         assert_eq!(
             target.architecture()?,
             VaultArchitecture::simple_personal(DeviceMode::AntiHacker)
@@ -227,11 +227,11 @@ mod tests {
         let rows = serde_yaml::to_string(&[AuthYamlRecord::from_stored_record(&auth)?])?;
         let source = format!("{FLAT}auth:\n{rows}");
         let ProjectionMigration::Converted(converted) =
-            VaultFormatDocument::new(&source).migrate_v1(&store)?
+            VaultFormatDocument::from(source.as_str()).migrate_v1(&store)?
         else {
             anyhow::bail!("expected a migrated projection");
         };
-        let target = VaultFormatDocument::new(converted.as_str());
+        let target = VaultFormatDocument::from(converted.as_str());
         assert!(target.deserialize_yaml()?.contains(&auth));
         Ok(())
     }
@@ -252,7 +252,7 @@ mod tests {
             format!("{FLAT}architecture: {{vault_type: simple}}\n"),
             "schema_version: 1\nstore_id: store_SMypl8K0w9Y\nsecrets:\n- {id: secret_aaaaaaaaaaa, type: api-key, data: cleartext}".to_owned(),
         ] {
-            assert!(VaultFormatDocument::new(&invalid).migrate_v1(&store).is_err());
+            assert!(VaultFormatDocument::from(invalid.as_str()).migrate_v1(&store).is_err());
         }
         Ok(())
     }

@@ -10,8 +10,8 @@ use crate::storage::indexed_db::StoredSentinelShareDelivery;
 
 use crate::{NookError, NookSentinelGenesisFinalizeResult};
 use nook_core::{
-    SentinelGenesisOutput, SentinelGenesisPhase, SigningIdentity, VaultMetaState, VaultNameRef,
-    VaultStoreIdentityRef, VaultVersionWrite,
+    SentinelGenesisOutput, SentinelGenesisPhase, SigningIdentity, VaultFormatDocument,
+    VaultMetaState, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -62,7 +62,7 @@ impl PendingSentinelGenesisFinalization {
     pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
         let pending: Self = serde_json::from_str(json)
             .map_err(|_| NookError::invariant("Invalid Sentinel finalization."))?;
-        let document = nook_core::VaultFormatDocument::new(&pending.yaml);
+        let document = VaultFormatDocument::from(pending.yaml.as_str());
         document.validate_for_storage()?;
         let request = &pending.request;
         request.policy.validate()?;
@@ -231,8 +231,8 @@ impl NookVaultManager {
         &mut self,
         pending: PendingSentinelGenesisFinalization,
     ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
-        let format = nook_core::VaultFormatDocument::new(&pending.yaml).detect()?;
-        let records = nook_core::VaultFormatDocument::new(&pending.yaml).deserialize(format)?;
+        let format = VaultFormatDocument::from(pending.yaml.as_str()).detect()?;
+        let records = VaultFormatDocument::from(pending.yaml.as_str()).deserialize(format)?;
         pending.architecture.validate_records(&records)?;
         let meta = VaultMetaState::from_stored_records(&records)?;
 
@@ -584,8 +584,8 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("durable genesis completion failed"))?;
         assert_eq!(result.store_id(), pending.store_id);
         assert_eq!(fixture.manager.vault.store_id, pending.store_id);
-        let expected = nook_core::VaultFormatDocument::new(&pending.yaml)
-            .deserialize(nook_core::VaultFormatDocument::new(&pending.yaml).detect()?)?;
+        let expected = VaultFormatDocument::from(pending.yaml.as_str())
+            .deserialize(VaultFormatDocument::from(pending.yaml.as_str()).detect()?)?;
         let actual = fixture.manager.stored_records_snapshot();
         assert_eq!(actual.len(), expected.len());
         assert!(expected.iter().all(|record| actual.contains(record)));

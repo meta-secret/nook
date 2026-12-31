@@ -16,8 +16,8 @@ use crate::vault_api_local::list_local_vaults;
 use nook_core::{
     AppKey, ConnectAccessStatus, DeviceAccessKeyringState, DeviceKeyProtectionSetup, DeviceMode,
     DeviceProtectionStatus, KeyringId, KeyringSelection, SigningIdentity, VaultApplication,
-    VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity, VaultStoreIdentityRef,
-    VaultType, VaultVersionWrite,
+    VaultArchitecture, VaultFormatDocument, VaultNameRef, VaultOperation, VaultStoreIdentity,
+    VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use secrecy::ExposeSecret;
@@ -632,7 +632,7 @@ async fn assert_rollback(
         }
     };
     assert_eq!(
-        nook_core::VaultFormatDocument::new(&projection).store_id()?,
+        VaultFormatDocument::from(projection.as_str()).store_id()?,
         VaultStoreIdentity::Assigned(previous_store_id.to_owned())
     );
     Ok(())
