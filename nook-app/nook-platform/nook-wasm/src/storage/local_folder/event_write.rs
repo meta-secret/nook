@@ -6,8 +6,8 @@
 
 //! Writing event files into a local folder: a stream closes only after its
 //! write succeeded, and an existing event is never overwritten.
-use super::handles::{ChildLookup, ChildLookupRequest, FolderCallArgument, FolderObject};
-use super::{FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
+use super::handles::{ChildLookup, FolderCallArgument, FolderObject};
+use super::{FileLookup, FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
 use crate::storage::provider_vault_listing::CheckedKeyringWrite;
 use js_sys::{JsString, Object};
@@ -59,7 +59,7 @@ impl OpenedLocalFolder {
         let content = serde_wasm_bindgen::to_value(&document)
             .map_err(|error| NookError::Serialization(error.to_string()))?
             .unchecked_into::<JsString>();
-        let FolderDirectory::Opened(dir) = FolderObject::new(&self.root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(write.namespace(), ChildLookup::Create)
             .await?
         else {
@@ -109,10 +109,10 @@ struct BrowserEventWrite<'a> {
 
 impl BrowserEventWrite<'_> {
     async fn write_into(self, dir: &Object) -> Result<(), NookError> {
-        let LocalFolderEventName(name) = LocalFolderEventName::from(self.id);
-        let existing = FolderObject::new(dir)
-            .child_file(ChildLookupRequest {
-                name: &name,
+        let name = LocalFolderEventName::from(self.id);
+        let existing = name
+            .open_at(FileLookup {
+                dir,
                 lookup: ChildLookup::Existing,
             })
             .await?;
@@ -126,16 +126,14 @@ impl BrowserEventWrite<'_> {
             }
             return Ok(());
         }
-        let FolderFile::Opened(file) = FolderObject::new(dir)
-            .child_file(ChildLookupRequest {
-                name: &name,
+        let FolderFile::Opened(file) = name
+            .open_at(FileLookup {
+                dir,
                 lookup: ChildLookup::Create,
             })
             .await?
         else {
-            return Err(NookError::Database(format!(
-                "Could not create backup event file: {name}"
-            )));
+            return Err(name.creation_failure());
         };
         let stream = FolderObject::new(&file).call("createWritable").await?;
         WritableLocalFolderEvent { stream }

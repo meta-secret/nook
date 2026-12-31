@@ -543,6 +543,26 @@ mod tests {
             })
             .await?;
 
+        let retired_profile = format!(
+            "{}:{}",
+            device_access::DEVICE_ACCESS_PROFILE_KEY,
+            first_key.app_id()
+        );
+        let selected_profile = format!(
+            "{}:{}",
+            device_access::DEVICE_ACCESS_PROFILE_KEY,
+            third_key.app_id()
+        );
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: &retired_profile,
+            value: "retiring-app-profile",
+        })
+        .await?;
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: &selected_profile,
+            value: "selected-app-profile",
+        })
+        .await?;
         let recovery = LocalKeyringRecoveryRequest {
             target: RecoveryTarget::App(first_key.app_id().clone()),
         }
@@ -561,7 +581,16 @@ mod tests {
             .first()
             .ok_or_else(|| NookError::Database("retained keyring must be present".to_owned()))?;
         assert_ne!(first.keyring.keyring_id, retained_keyring.keyring_id);
+        assert_eq!(
+            NookDatabase::idb_get_string(&retired_profile).await?,
+            StoredStringRecord::MissingKey
+        );
+        assert_eq!(
+            NookDatabase::idb_get_string(&selected_profile).await?,
+            StoredStringRecord::Stored("selected-app-profile".to_owned())
+        );
         recovery.complete().await?;
+        NookDatabase::idb_delete_key(&selected_profile).await?;
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await
     }

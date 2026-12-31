@@ -376,7 +376,7 @@ pub use nook_event_log::{
     AppendEventInput, Base64EventDocument, CanonicalEventBodyBytes, CheckedRemoteEvent,
     ConcurrentEpochRotations, Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint,
     EpochMetadataState, EpochRecord, EpochRotationReason, EpochTransition, EpochVaultName,
-    EventCount, EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
+    EventCount, EventFileName, EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
     EventGraphVaultArchitecture, EventId, EventInsertStatus, EventLookup, EventPendingReason,
     EventStorageBytes, EventStorageDocument, EventStorageText, GenesisImportPayload,
     GenesisImportRequest, GitBlobChecksum, GitObjectId, InvalidGitObjectId, KeyEpoch,
