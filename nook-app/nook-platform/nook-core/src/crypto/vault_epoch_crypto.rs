@@ -459,7 +459,7 @@ mod tests {
             VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys).rewrap()?;
         let mut state = VaultMetaState::from_stored_records(&records)?;
         let requested_at = IsoTimestamp::parse("2026-06-28T00:02:00Z")?;
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &VaultOperation::EpochCheckpoint {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),

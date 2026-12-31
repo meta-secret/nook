@@ -121,7 +121,7 @@ impl SearchCatalogHintBody {
             .into_iter()
             .find(|member| member.device_id == self.issuer)
             .ok_or_else(SignedSearchCatalogHint::invalid)?;
-        if !EventGraphDeviceAccess::new(graph).has_access(&EventGraphDeviceAccessRequest {
+        if !EventGraphDeviceAccess::from(graph).has_access(&EventGraphDeviceAccessRequest {
             expected_device_id: &member.device_id,
             expected_public_key: &member.encryption_public_key,
             expected_signing_public_key: &member.signing_public_key,
@@ -202,7 +202,7 @@ impl SignedSearchCatalogHint {
     ) -> VaultResult<Vec<EncryptedSearchCatalogBucket>> {
         let signed = Self::decode(request.hint.encoded)?;
         let graph = request.hint.context.graph;
-        if !EventGraphDeviceAccess::new(graph).has_access(request.recipient)? {
+        if !EventGraphDeviceAccess::from(graph).has_access(request.recipient)? {
             return Err(Self::invalid());
         }
         let published = request.event_ids.iter().cloned().collect::<BTreeSet<_>>();
@@ -683,7 +683,7 @@ mod tests {
                 device_id: device_id.clone(),
             }],
         })?;
-        assert!(!EventGraphDeviceAccess::new(&revoked).has_access(
+        assert!(!EventGraphDeviceAccess::from(&revoked).has_access(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: device_id,
                 expected_public_key: &member.identity.public_key(),

@@ -485,7 +485,9 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
-        use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
+        use nook_core::{
+            NookFailure, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest,
+        };
         let error = BrowserPasskeyClient::require_secure_context(false)
             .expect_err("insecure WebAuthn origin must be blocked");
         let failure = NookFailure::from(&error);
@@ -497,7 +499,10 @@ mod tests {
             let request: PasskeyFailureRequest = serde_json::from_value(serde_json::json!({
                 "action": action, "hostname": "untrusted.example", "failure": failure,
             }))?;
-            assert_eq!(request.report().disposition, PasskeyDisposition::Unchanged);
+            assert_eq!(
+                PasskeyFailureReport::from(request).disposition,
+                PasskeyDisposition::Unchanged
+            );
         }
         Ok(())
     }

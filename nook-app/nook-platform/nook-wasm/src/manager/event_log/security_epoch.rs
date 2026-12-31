@@ -336,7 +336,7 @@ impl CommittedSecurityEpochExecution {
                 .commit_epoch(&key_epoch)
                 .await?;
             epoch_commit.commit_checkpoint(&checkpoint).await?;
-            VaultMetaGraphProjection::new(&graph).materialize(&mut manager.vault.meta)?;
+            VaultMetaGraphProjection::from(&graph).materialize(&mut manager.vault.meta)?;
             manager.adopt_projected_security_epoch(&projection).await?;
             manager.apply_event_projection_to_session().await?;
             manager.persist_projection_cache().await?;

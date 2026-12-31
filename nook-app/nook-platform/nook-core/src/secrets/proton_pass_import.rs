@@ -381,7 +381,10 @@ pub(super) mod tests {
                 ProtonPassImportRefusal::InvalidData,
                 "case {index}"
             );
-            assert_eq!(error.translation_key(), PasswordImportKey::InvalidExport);
+            assert_eq!(
+                PasswordImportKey::from(&error),
+                PasswordImportKey::InvalidExport
+            );
         }
         Ok(())
     }

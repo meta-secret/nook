@@ -50,10 +50,9 @@ pub enum SimpleLocalMigration {
     Unknown,
 }
 
-impl SimpleLocalMigration {
+impl From<&VaultGenerationValue> for SimpleLocalMigration {
     /// Apply the same index rule as admission without exposing provider or event IDs.
-    #[must_use]
-    pub fn outbox_index(index: &VaultGenerationValue) -> Self {
+    fn from(index: &VaultGenerationValue) -> Self {
         use VaultGenerationMigrationError as Error;
         match index.validate_outbox_index() {
             Ok(()) => Self::NoKnownBlocker,
@@ -244,7 +243,7 @@ mod tests {
             (VaultGenerationValue::Text("malformed".into()), Unknown),
             (VaultGenerationValue::TextList(Vec::new()), Unknown),
         ] {
-            assert_eq!(SimpleLocalMigration::outbox_index(&index), expected);
+            assert_eq!(SimpleLocalMigration::from(&index), expected);
         }
         Ok(())
     }

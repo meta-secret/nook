@@ -149,7 +149,7 @@ pub fn decrypt_drive_enrollment_payload(
     code: &str,
     password: String,
 ) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
-    let phrase = nook_core::DriveInvitePassphrase::from_input(password);
+    let phrase = nook_core::DriveInvitePassphrase::from(password);
     Ok(NookDecryptedEnrollmentPayload::from_core(
         phrase.decrypt(code)?,
     ))

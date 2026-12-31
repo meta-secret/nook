@@ -268,7 +268,7 @@ mod tests {
         let mut materialized = VaultMetaState::default();
         let requested_at = IsoTimestamp::parse("2026-07-09T00:00:00Z")?;
         for operation in &operations {
-            VaultMetaOperationApplier::new(&mut materialized).apply(
+            VaultMetaOperationApplier::from(&mut materialized).apply(
                 &VaultMetaOperationRequest {
                     operation,
                     requested_at: &requested_at,

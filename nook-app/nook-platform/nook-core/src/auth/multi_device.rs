@@ -255,7 +255,7 @@ mod tests {
                 .map_err(|rejected| rejected.cause)?
                 .graph;
             let mut state = VaultMetaState::default();
-            VaultMetaGraphProjection::new(&graph)
+            VaultMetaGraphProjection::from(&graph)
                 .materialize_unlocked(&mut state, &replacement_keys.members_key)?;
             assert!(state.enrolled_devices.contains_key(device.app_id()));
             let restored = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
@@ -277,7 +277,7 @@ mod tests {
             signing: &SigningIdentity,
         ) -> anyhow::Result<DeviceAuthorization> {
             let public_key = device.public_key();
-            Ok(EventGraphDeviceAccess::new(graph).active_envelopes(
+            Ok(EventGraphDeviceAccess::from(graph).active_envelopes(
                 &EventGraphDeviceAccessRequest {
                     expected_device_id: device.app_id(),
                     expected_public_key: &public_key,
@@ -395,7 +395,7 @@ mod tests {
 
         fn projected_meta(&self) -> anyhow::Result<VaultMetaState> {
             let mut meta = VaultMetaState::default();
-            VaultMetaGraphProjection::new(&self.graph).materialize(&mut meta)?;
+            VaultMetaGraphProjection::from(&self.graph).materialize(&mut meta)?;
             Ok(meta)
         }
 
@@ -449,7 +449,7 @@ mod tests {
             label: MemberLabel::from_trusted("Owner".to_owned()),
         };
         let mut state = VaultMetaState::default();
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &operation,
             requested_at: &IsoTimestamp::parse("2026-07-09T00:00:00Z")?,
         })?;
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(participant.label, "Owner");
 
         let members_key = crate::SymmetricKey::generate()?;
-        let records = SentinelMemberRecordProjection::new(&SentinelMemberRecordProjectionRequest {
+        let records = SentinelMemberRecordProjection::from(SentinelMemberRecordProjectionRequest {
             state: &state,
             members_key: &members_key,
         })
@@ -484,7 +484,7 @@ mod tests {
             device_id: identity.app_id().clone(),
             label: MemberLabel::from_trusted("Renamed".to_owned()),
         };
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &operation,
             requested_at: &IsoTimestamp::parse("2026-07-09T00:01:00Z")?,
         })?;
@@ -539,7 +539,7 @@ mod tests {
         )));
         let mut state = VaultMetaState::default();
         for operation in &operations {
-            VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+            VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
                 operation,
                 requested_at: &IsoTimestamp::parse("2026-08-14T00:00:00Z")?,
             })?;
@@ -622,7 +622,7 @@ mod tests {
         graph = inserted.graph;
         let extension_public_key = extension.public_key();
         let signing_public_key = signing.public_key();
-        let extension_access = EventGraphDeviceAccess::new(&graph);
+        let extension_access = EventGraphDeviceAccess::from(&graph);
         assert!(extension_access.has_access(&EventGraphDeviceAccessRequest {
             expected_device_id: extension.app_id(),
             expected_public_key: &extension_public_key,
@@ -630,15 +630,15 @@ mod tests {
         })?);
         let auth_id = extension.public_key().auth_id()?;
         assert_eq!(
-            EventGraphAuthorizationProjection::new(&graph).active_auth_ids()?,
+            EventGraphAuthorizationProjection::from(&graph).active_auth_ids()?,
             vec![auth_id.clone()]
         );
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut meta)?;
         assert!(meta.auth.contains_key(&auth_id));
         assert_eq!(meta.enrolled_devices.len(), 1);
         assert!(meta.enrolled_devices.contains_key(extension.app_id()));
-        let projection = VaultMetaGraphProjection::new(&graph);
+        let projection = VaultMetaGraphProjection::from(&graph);
         let mut flat = VaultMetaState::from_stored_records(&meta.to_stored_records())?;
         assert!(flat.enrolled_devices.is_empty());
         let crate::MemberRecordProjection::Updated(records) =
@@ -666,7 +666,7 @@ mod tests {
             })?
         );
         assert!(
-            EventGraphDeviceAccess::new(&graph)
+            EventGraphDeviceAccess::from(&graph)
                 .has_access(&EventGraphDeviceAccessRequest {
                     expected_device_id: owner.app_id(),
                     expected_public_key: &owner.public_key(),
@@ -690,7 +690,7 @@ mod tests {
                 expected_store_id: store_id.as_str(),
             })?
             .graph;
-        assert!(!EventGraphDeviceAccess::new(&graph).has_access(
+        assert!(!EventGraphDeviceAccess::from(&graph).has_access(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: extension.app_id(),
                 expected_public_key: &extension_public_key,
@@ -698,11 +698,11 @@ mod tests {
             },
         )?);
         assert!(
-            EventGraphAuthorizationProjection::new(&graph)
+            EventGraphAuthorizationProjection::from(&graph)
                 .active_auth_ids()?
                 .is_empty()
         );
-        VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut meta)?;
         assert!(!meta.enrolled_devices.contains_key(extension.app_id()));
         assert!(!meta.auth.contains_key(&auth_id));
         Ok(())
@@ -725,7 +725,7 @@ mod tests {
         assert!(!meta.auth.is_empty());
 
         let graph = EventGraph::new();
-        VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut meta)?;
 
         assert!(meta.auth.is_empty());
         assert!(meta.secrets.contains_key(&secret_id));
@@ -748,7 +748,7 @@ mod tests {
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
-        VaultMetaOperationApplier::new(&mut meta).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut meta).apply(&VaultMetaOperationRequest {
             operation: &operation,
             requested_at: &IsoTimestamp::parse("2026-08-14T23:59:00Z")?,
         })?;
@@ -760,7 +760,7 @@ mod tests {
             members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
             rotated_meta_records: EpochMetadataState::from(Vec::new()),
         };
-        VaultMetaOperationApplier::new(&mut meta).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut meta).apply(&VaultMetaOperationRequest {
             operation: &operation,
             requested_at: &IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
         })?;
@@ -789,7 +789,7 @@ mod tests {
             members_checkpoint_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
             rotated_meta_records: EpochMetadataState::from(vec![invalid]),
         };
-        match VaultMetaOperationApplier::new(&mut meta).apply(&VaultMetaOperationRequest {
+        match VaultMetaOperationApplier::from(&mut meta).apply(&VaultMetaOperationRequest {
             operation: &operation,
             requested_at: &IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
         }) {
@@ -947,7 +947,7 @@ mod tests {
             DeviceAuthorization::NotGranted
         );
         assert!(
-            EventGraphAuthorizationProjection::new(&fork)
+            EventGraphAuthorizationProjection::from(&fork)
                 .active_auth_ids()?
                 .is_empty()
         );

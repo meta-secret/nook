@@ -90,7 +90,8 @@ impl VaultGenerationFormatV1 {
 
     pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
         let version = self.schema_version();
-        let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
+        let history =
+            FormatHistory::try_from(include_str!("../../format-history/browser-vault.json"))?;
         let changes = match self {
             Self::Baseline => history.through(&version)?,
             Self::Isolated => history.for_current(&version)?,

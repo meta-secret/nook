@@ -402,7 +402,7 @@ impl CheckedVaultSource {
     /// The vault's secrets key, when its own log enrolled the app key.
     fn enrolled_key(&self, app_keys: &[&AppKey]) -> VaultResult<Option<SymmetricKey>> {
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&self.graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&self.graph).materialize(&mut meta)?;
         let Some(app_key) = app_keys
             .iter()
             .copied()

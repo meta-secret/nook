@@ -41,18 +41,6 @@ pub enum WebsiteLoginSaveDecision {
     Invalid,
 }
 
-impl WebsiteLoginSaveDecision {
-    #[must_use]
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            Self::Create => "create",
-            Self::Update { .. } => "update",
-            Self::AlreadySaved { .. } => "already-saved",
-            Self::Invalid => "invalid",
-        }
-    }
-}
-
 impl WebsiteLoginSaveRequest<'_> {
     /// Decide create / update / already-saved / invalid for a captured login.
     ///

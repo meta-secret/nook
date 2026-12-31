@@ -508,7 +508,7 @@ mod secret_import_browser_tests {
     use super::*;
     use crate::NookDatabase;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, SecretValue};
+    use nook_core::{AppKey, MessageKey, NookFailure, SecretValue};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -555,12 +555,11 @@ mod secret_import_browser_tests {
                 NookVaultManager::check_password_manager_size(prefix.clone(), size),
             ] {
                 let error = result.expect_err("size cannot be represented by WASM");
-                let report = error
-                    .failure()
-                    .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
+                let report = NookFailure::from(&error)
+                    .report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
                 assert_eq!(
                     report.message_key,
-                    nook_core::MessageKey::of(keys::PasswordImportKey::ExportTooLarge)
+                    MessageKey::from(keys::PasswordImportKey::ExportTooLarge)
                 );
             }
         }
@@ -601,10 +600,9 @@ mod secret_import_browser_tests {
             let Err(error) = result else {
                 anyhow::bail!("unexpected import of a malformed export");
             };
-            let report = error
-                .failure()
-                .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
-            assert_eq!(report.message_key.as_str(), expected);
+            let report = NookFailure::from(&error)
+                .report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
+            assert_eq!(<&str>::from(&report.message_key), expected);
             assert!(!String::from(error.message()).contains("fixture"));
         }
         assert!(manager.drain_status_log().is_empty());

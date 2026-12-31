@@ -245,7 +245,10 @@ impl NookVaultManager {
         let keyring_id = KeyringId::parse(&keyring_id)?;
         let (log, _) = self.keyring_log_at(&source, &keyring_id).await?;
         let passphrases = NookRecoveryPassphrases {
-            passphrases: KeyringRecoveryPassphraseView::list(&KeyringControlState::project(&log)?),
+            passphrases: KeyringControlState::project(&log)?
+                .recovery_members()
+                .map(KeyringRecoveryPassphraseView::from)
+                .collect(),
         };
         Ok(passphrases.encode()?)
     }
@@ -306,7 +309,7 @@ impl NookVaultManager {
         drop(typed);
         let location = self.keyring_source(&source).await?;
         let mut approved = log.event_ids().into_iter().collect::<BTreeSet<_>>();
-        for event in recovered.events() {
+        for event in Vec::from(&recovered) {
             let event_id = event.id()?;
             let bytes = event.serialize_storage_yaml()?;
             location
@@ -330,7 +333,7 @@ impl NookVaultManager {
                 keyring_id: &keyring_id,
                 app_key: &app_key,
                 events: &events,
-                label: recovered.adopted_label(),
+                label: (&recovered).into(),
             })
             .await?
         {

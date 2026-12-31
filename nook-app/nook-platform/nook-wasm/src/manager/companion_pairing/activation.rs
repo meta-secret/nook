@@ -144,7 +144,7 @@ impl NookPrevalidatedCompanionPairingApproval {
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let signing_public_key = DeviceSigningPublicKey::parse(&installation.signing_public_key)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
-        let envelopes = match EventGraphDeviceAccess::new(&graph)
+        let envelopes = match EventGraphDeviceAccess::from(&graph)
             .active_envelopes(&EventGraphDeviceAccessRequest {
                 expected_device_id: &device_id,
                 expected_public_key: &public_key,
@@ -158,7 +158,7 @@ impl NookPrevalidatedCompanionPairingApproval {
             }
         };
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph)
+        VaultMetaGraphProjection::from(&graph)
             .materialize(&mut meta)
             .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
         if !meta.auth.contains_key(

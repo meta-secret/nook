@@ -144,22 +144,23 @@ impl HeaderProfile {
     }
 }
 
-impl SimpleReleaseCapabilities {
-    #[must_use]
-    pub fn compiled(direct: VaultGenerationFormat) -> Self {
+impl From<VaultGenerationFormat> for SimpleReleaseCapabilities {
+    fn from(direct: VaultGenerationFormat) -> Self {
         const {
             let current = LOCAL_KEY_STORE_VERSION;
             assert!(matches!(current, LocalKeyStoreV2::VERSION));
         };
         HeaderProfile::BrowserKeyringV2.capabilities(direct)
     }
+}
 
+impl SimpleReleaseCapabilities {
     fn read(
         entry: &super::Entry,
         row: &SimpleReleaseRow,
         historical: &HistoricalReaders,
     ) -> Option<Self> {
-        let baseline = Release::parse(&row.tag)?.is_baseline();
+        let baseline = Release::try_from(row.tag.as_str()).ok()?.is_baseline();
         if baseline && (row.commit != Release::BASELINE_COMMIT || !row.baseline) {
             return None;
         }
@@ -289,7 +290,7 @@ impl SimpleCompatibilityReport {
             let historical: HistoricalReaders =
                 serde_json::from_str(include_str!("historical-readers.json")).ok()?;
             let SimpleReleaseCatalog::Available { releases, .. } =
-                c.validate(check.context.build())?
+                c.validate((&check.context).into())?
             else {
                 return None;
             };
@@ -488,7 +489,7 @@ mod tests {
         let proof = json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest});
         let capabilities = match tag {
             "v3.0.1" | "v3.1.0" => HeaderProfile::BrowserKeyringV1.capabilities(format),
-            _ => SimpleReleaseCapabilities::compiled(format),
+            _ => SimpleReleaseCapabilities::from(format),
         };
         json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest, "vaultCapabilityEvidence":if original{Value::Null}else{proof},
         "vaultFormatLineage":format.lineage(),"vaultCapabilities":capabilities})
@@ -585,7 +586,7 @@ mod tests {
         assert!(matches!(&group.guidance.migration,
             SimpleMigrationChoice::Archive { release } if release.tag == "v4.1.0"));
 
-        let root = SimpleStartupCompatibility {
+        let root = SimpleCompatibilityReport::from(SimpleStartupCompatibility {
             catalog_text: catalog.clone(),
             inventory: inventory.clone(),
             build_json: serde_json::to_string(&Tagged {
@@ -594,8 +595,7 @@ mod tests {
                 commit: Release::BASELINE_COMMIT,
             })?,
             mount: "/".into(),
-        }
-        .report();
+        });
         let [group] = root.groups.as_slice() else {
             panic!("expected the same copy at the root")
         };
@@ -605,13 +605,12 @@ mod tests {
         ));
 
         // A failed pinned build must be excluded even when its document stamp is absent.
-        let recovery = SimpleStartupCompatibility {
+        let recovery = SimpleCompatibilityReport::from(SimpleStartupCompatibility {
             catalog_text: catalog,
             inventory,
             build_json: String::new(),
             mount: "/releases/v4.1.0/ru/".into(),
-        }
-        .report();
+        });
         let [group] = recovery.groups.as_slice() else {
             panic!("expected the same source copy")
         };
@@ -912,8 +911,7 @@ mod tests {
             ),
             (
                 "v3.5.0",
-                serde_json::to_value(SimpleReleaseCapabilities::compiled(Isolated))
-                    .unwrap_or_default(),
+                serde_json::to_value(SimpleReleaseCapabilities::from(Isolated)).unwrap_or_default(),
             ),
         ] {
             let mut value = entry(tag, Baseline);
@@ -952,7 +950,7 @@ mod tests {
             (
                 "v3.0.1",
                 "vaultCapabilities",
-                serde_json::to_value(SimpleReleaseCapabilities::compiled(Baseline))?,
+                serde_json::to_value(SimpleReleaseCapabilities::from(Baseline))?,
             ),
             ("v3.0.1", "commit", json!("bb".repeat(20))),
             ("v3.0.1", "sourceSha256", json!("bb".repeat(32))),

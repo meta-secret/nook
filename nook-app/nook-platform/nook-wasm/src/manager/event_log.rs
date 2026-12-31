@@ -381,7 +381,7 @@ impl NookVaultManager {
             self.apply_event_projection_to_session().await?;
         } else {
             for operation in &operations {
-                VaultMetaOperationApplier::new(&mut self.vault.meta).apply(
+                VaultMetaOperationApplier::from(&mut self.vault.meta).apply(
                     &VaultMetaOperationRequest {
                         operation,
                         requested_at: &created_at,
@@ -411,7 +411,7 @@ impl NookVaultManager {
     ) -> Result<(), NookError> {
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
         let mut meta = VaultMetaState::default();
-        let membership = VaultMetaGraphProjection::new(graph);
+        let membership = VaultMetaGraphProjection::from(graph);
         match self.vault.architecture.vault_type {
             nook_core::VaultType::Simple => {
                 let members_key = &self.vault.crypto.keys()?.members_key;
@@ -493,7 +493,7 @@ impl NookVaultManager {
         &mut self,
         graph: &nook_core::EventGraph,
     ) -> Result<(), NookError> {
-        VaultMetaGraphProjection::new(graph).materialize(&mut self.vault.meta)?;
+        VaultMetaGraphProjection::from(graph).materialize(&mut self.vault.meta)?;
         self.ensure_sentinel_architecture_from_shares()
     }
 

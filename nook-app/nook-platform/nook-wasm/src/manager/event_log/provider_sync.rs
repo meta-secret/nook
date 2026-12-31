@@ -463,7 +463,7 @@ impl NookVaultManager {
             return Ok(());
         }
         let graph = persisted.load_graph(&self.vault.store_id)?;
-        VaultMetaGraphProjection::new(&graph).materialize(&mut self.vault.meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut self.vault.meta)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
         self.ensure_sentinel_architecture_from_shares()?;
         let unlocked =

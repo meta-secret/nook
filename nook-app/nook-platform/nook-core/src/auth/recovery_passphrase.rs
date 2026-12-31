@@ -37,14 +37,16 @@ struct RecoveryMemberKeys<'a> {
     label: &'a MemberLabel,
 }
 
-impl RecoveryMemberKeys<'_> {
-    fn keys(&self) -> VaultResult<KeyringMemberKeys> {
-        let signer = SigningIdentity::from_seed_hex_stored(self.secret.signing_seed().as_str())?;
-        Ok(KeyringMemberKeys {
-            app_id: self.secret.app_key().app_id().clone(),
-            encryption_public_key: self.secret.app_key().public_key(),
+impl TryFrom<RecoveryMemberKeys<'_>> for KeyringMemberKeys {
+    type Error = crate::VaultError;
+
+    fn try_from(member: RecoveryMemberKeys<'_>) -> VaultResult<Self> {
+        let signer = SigningIdentity::from_seed_hex_stored(member.secret.signing_seed().as_str())?;
+        Ok(Self {
+            app_id: member.secret.app_key().app_id().clone(),
+            encryption_public_key: member.secret.app_key().public_key(),
             signing_public_key: signer.public_key(),
-            label: self.label.clone(),
+            label: member.label.clone(),
         })
     }
 }
@@ -112,18 +114,17 @@ impl PendingRecoveryPassphrase {
         recording: &RecoveryPassphraseRecording<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
         let vaults = OpenedKeyringVaults::open(recording.state, recording.adder)?;
-        let member = RecoveryMemberKeys {
+        let member = KeyringMemberKeys::try_from(RecoveryMemberKeys {
             secret: &self.secret,
             label: &self.label,
-        }
-        .keys()?;
+        })?;
         Ok(recording
             .state
             .recovery_addition_operations(&KeyringRecoveryAddition {
                 member: &member,
                 sealed_secret: &self.secret.seal(&self.phrase)?,
                 strength: self.phrase.strength(),
-                vaults: &vaults.deks(),
+                vaults: &Vec::from(&vaults),
             })?)
     }
 }
@@ -150,14 +151,6 @@ pub struct RecoveredKeyringName(String);
 impl fmt::Debug for RecoveredKeyringName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("RecoveredKeyringName([REDACTED])")
-    }
-}
-
-impl RecoveredKeyringName {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        let Self(name) = self;
-        name
     }
 }
 
@@ -189,32 +182,35 @@ pub enum RecoveredKeyring {
     AlreadyMember { label: RecoveredKeyringLabel },
 }
 
-impl RecoveredKeyring {
+impl<'a> From<&'a RecoveredKeyring> for Vec<&'a KeyringEvent> {
     /// The events to write, in causal order.
-    #[must_use]
-    pub fn events(&self) -> Vec<&KeyringEvent> {
-        match self {
-            Self::Named {
+    fn from(recovered: &'a RecoveredKeyring) -> Self {
+        match recovered {
+            RecoveredKeyring::Named {
                 approval, naming, ..
             } => vec![approval, naming],
-            Self::Unnamed { approval } => vec![approval],
-            Self::AlreadyMember { .. } => Vec::new(),
+            RecoveredKeyring::Unnamed { approval } => vec![approval],
+            RecoveredKeyring::AlreadyMember { .. } => Vec::new(),
         }
     }
+}
 
+impl<'a> From<&'a RecoveredKeyring> for AdoptedKeyringLabel<'a> {
     /// The local keyring's name once the device joins: the keyring's own
     /// name when it has one.
-    #[must_use]
-    pub fn adopted_label(&self) -> AdoptedKeyringLabel<'_> {
-        match self {
-            Self::Named { name, .. }
-            | Self::AlreadyMember {
-                label: RecoveredKeyringLabel::Named(name),
-            } => AdoptedKeyringLabel::Invited(name.as_str()),
-            Self::Unnamed { .. }
-            | Self::AlreadyMember {
+    fn from(recovered: &'a RecoveredKeyring) -> Self {
+        match recovered {
+            RecoveredKeyring::Named {
+                name: RecoveredKeyringName(name),
+                ..
+            }
+            | RecoveredKeyring::AlreadyMember {
+                label: RecoveredKeyringLabel::Named(RecoveredKeyringName(name)),
+            } => Self::Invited(name),
+            RecoveredKeyring::Unnamed { .. }
+            | RecoveredKeyring::AlreadyMember {
                 label: RecoveredKeyringLabel::Unnamed,
-            } => AdoptedKeyringLabel::Kept,
+            } => Self::Kept,
         }
     }
 }
@@ -285,7 +281,7 @@ impl RecoveryPassphraseUse<'_> {
         let operation = state.recovery_approval_operation(&KeyringRecoveryApproval {
             recovery: self.recovery,
             member: self.member,
-            vaults: &vaults.deks(),
+            vaults: &Vec::from(&vaults),
         })?;
         let approval = self.log.build_append(
             vec![operation],
@@ -302,10 +298,11 @@ impl RecoveryPassphraseUse<'_> {
         let RecoveredKeyringLabel::Named(name) = label else {
             return Ok(RecoveredKeyring::Unnamed { approval });
         };
+        let RecoveredKeyringName(text) = &name;
         let naming = approved.build_append(
             vec![
                 KeyringControlState::project(&approved)?.naming_operation(&KeyringNaming {
-                    name: name.as_str(),
+                    name: text,
                     joining: None,
                 })?,
             ],
@@ -488,8 +485,9 @@ mod tests {
         }
 
         fn passphrase_id(&self, label: &str) -> anyhow::Result<AppId> {
-            KeyringRecoveryPassphraseView::list(&self.state()?)
-                .into_iter()
+            self.state()?
+                .recovery_members()
+                .map(KeyringRecoveryPassphraseView::from)
                 .find(|listed| listed.label == label)
                 .map(|listed| AppId::parse(&listed.id))
                 .transpose()?
@@ -551,7 +549,11 @@ mod tests {
             adder: &keyring.laptop.app,
         })?;
         let keyring = keyring.append(operations)?;
-        let listed = KeyringRecoveryPassphraseView::list(&keyring.state()?);
+        let listed = keyring
+            .state()?
+            .recovery_members()
+            .map(KeyringRecoveryPassphraseView::from)
+            .collect::<Vec<_>>();
         let [passphrase] = listed.as_slice() else {
             anyhow::bail!("the keyring lists one passphrase");
         };
@@ -597,9 +599,8 @@ mod tests {
         let RecoveredKeyring::Named { name, .. } = &recovered else {
             anyhow::bail!("the named keyring is recovered with its name");
         };
-        assert_eq!(name.as_str(), "Personal");
-        let recovered = recovered
-            .events()
+        assert_eq!(name, &RecoveredKeyringName("Personal".to_owned()));
+        let recovered = Vec::from(&recovered)
             .into_iter()
             .try_fold(provider_log, |log, event| {
                 log.insert(event.clone()).map(|inserted| inserted.log)
@@ -739,9 +740,9 @@ mod tests {
             label,
             &RecoveredKeyringLabel::Named(RecoveredKeyringName("Personal".to_owned()))
         );
-        assert!(recovered.events().is_empty());
+        assert!(Vec::from(&recovered).is_empty());
         assert_eq!(
-            recovered.adopted_label(),
+            AdoptedKeyringLabel::from(&recovered),
             AdoptedKeyringLabel::Invited("Personal")
         );
         Ok(())
@@ -756,7 +757,10 @@ mod tests {
         let remove = keyring.state()?.revocation_operation(&recovery)?;
         let mut keyring = keyring.append(vec![remove])?;
         let state = keyring.state()?;
-        assert_eq!(KeyringRecoveryPassphraseView::list(&state).len(), 1);
+        let remaining = state
+            .recovery_members()
+            .map(KeyringRecoveryPassphraseView::from);
+        assert!(remaining.map(|view| view.label).eq(["Desk drawer"]));
 
         // Each vault is due to rotate: the removed passphrase still knows the
         // DEK of its current epoch, though it is on no vault roster.

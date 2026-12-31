@@ -40,7 +40,7 @@ impl VaultOpeningDevice<'_> {
         if roster.revoked.contains(self.app_key.app_id()) || graph.is_empty() {
             return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
-        let authorization = EventGraphDeviceAccess::new(graph).active_envelopes(
+        let authorization = EventGraphDeviceAccess::from(graph).active_envelopes(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: self.app_key.app_id(),
                 expected_public_key: &self.app_key.public_key(),

@@ -53,25 +53,29 @@ impl DriveInvitePassphrase {
         }
         Ok(Self(Zeroizing::new(words.join("-"))))
     }
+}
 
+impl From<String> for DriveInvitePassphrase {
     /// Canonicalize separators once. Older ten-word invitations use the same
     /// hyphenated input to the KDF, so no version detection or retry is needed.
-    #[must_use]
-    pub fn from_input(input: String) -> Self {
+    fn from(input: String) -> Self {
         let input = Zeroizing::new(input);
         let mut canonical = Zeroizing::new(String::with_capacity(input.len()));
-        for word in input
+        let mut words = input
             .split(|ch: char| ch == '-' || ch.is_whitespace())
-            .filter(|word| !word.is_empty())
-        {
-            if !canonical.is_empty() {
+            .filter(|word| !word.is_empty());
+        if let Some(first) = words.next() {
+            canonical.push_str(first);
+            for word in words {
                 canonical.push('-');
+                canonical.push_str(word);
             }
-            canonical.push_str(word);
         }
         Self(canonical)
     }
+}
 
+impl DriveInvitePassphrase {
     /// Both the provider preview and the final join consume the same kind
     /// of passphrase and require a credential-free Drive grant.
     pub fn decrypt(self, code: &str) -> EnrollmentResult<DecryptedEnrollmentPayload> {
@@ -294,15 +298,15 @@ mod tests {
         ));
         // The exact copied code and hyphenated words also work in manual enrollment.
         let payload = checked.decrypt(password.as_str())?;
-        let copied = DriveInvitePassphrase::from_input(password.as_str().to_owned());
+        let copied = DriveInvitePassphrase::from(password.as_str().to_owned());
         assert!(copied.decrypt(&file)?.eq(&payload));
-        let spaced = DriveInvitePassphrase::from_input(password.as_str().replace('-', " "));
+        let spaced = DriveInvitePassphrase::from(password.as_str().replace('-', " "));
         assert!(spaced.decrypt(&file)?.eq(&payload));
         DriveInvite::check_grant(&payload.providers)?;
         assert_eq!(payload.providers.first(), &DriveInvite::grant());
         assert_eq!(payload.keyring.label, "Private keyring");
         assert!(matches!(
-            DriveInvitePassphrase::from_input("wrong".to_owned()).decrypt(&code),
+            DriveInvitePassphrase::from("wrong".to_owned()).decrypt(&code),
             Err(EnrollmentError::WrongPassword)
         ));
         let expires = IsoTimestamp::parse("2026-11-01T12:00:00Z")?;
@@ -343,7 +347,7 @@ mod tests {
             original,
             "  one two-three   four five six seven eight nine ten  ",
         ] {
-            let phrase = DriveInvitePassphrase::from_input(typed.to_owned());
+            let phrase = DriveInvitePassphrase::from(typed.to_owned());
             let payload = phrase.decrypt(&code)?;
             assert_eq!(payload.providers.first(), &DriveInvite::grant());
         }

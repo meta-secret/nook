@@ -456,13 +456,13 @@ mod tests {
         }
         // Every other failure keeps its status and meaning, never its body.
         // A 403 names the key; any other status shows its operation's message.
-        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        let operation = MessageKey::from(keys::ProviderSetupKey::S3ListFailed);
         for (status, meaning, shown) in [
             (401, StatusMeaning::Unauthorized, operation.clone()),
             (
                 403,
                 StatusMeaning::Forbidden,
-                MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied),
+                MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied),
             ),
             (429, StatusMeaning::RateLimited, operation.clone()),
             (500, StatusMeaning::ServerError, operation.clone()),

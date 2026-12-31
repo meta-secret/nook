@@ -26,7 +26,7 @@ use crate::storage::keyring::{PendingSimpleGenesis, SimpleGenesisCompletion};
 
 use crate::storage::keyring;
 use crate::{NookError, NookStorageConnection};
-use nook_core::{AssessConnectAccessRequest, VaultMetaState};
+use nook_core::{AssessConnectAccessRequest, NookFailure, VaultMetaState, VaultRecoveryErrorKind};
 use nook_core::{ConnectAccessStatus, StorageConnection, StorageMode, VaultAccessStatus};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -41,7 +41,9 @@ mod tests {
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    use nook_core::{EventId, StoreId};
+    use nook_core::{EventId, MessageKey, StoreId};
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -63,12 +65,11 @@ mod tests {
             anyhow::bail!("a refused key fails the assessment");
         };
 
-        let report = failure.failure().report(nook_core::MessageKey::of(
-            nook_i18n::keys::AuthStorageKey::SyncFailed,
-        ));
+        let report =
+            NookFailure::from(&failure).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
+            MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied)
         );
 
         assert!(
@@ -644,8 +645,8 @@ impl NookVaultManager {
                 Ok(())
             }
             Err(err)
-                if nook_core::NookFailure::from(&err).recovery_kind()
-                    == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+                if VaultRecoveryErrorKind::from(&NookFailure::from(&err))
+                    == VaultRecoveryErrorKind::SentinelCeremonyRequired =>
             {
                 self.prepare_sentinel_ceremony_session(&projection)?;
                 Err(err)
