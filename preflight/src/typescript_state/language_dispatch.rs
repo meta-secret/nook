@@ -6,15 +6,11 @@ pub(super) enum SourceLanguage {
     Svelte,
     TypeScript,
 }
-impl SourceLanguage {
-    pub(super) fn of_path(path: &Path) -> Self {
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "svelte")
-        {
-            Self::Svelte
-        } else {
-            Self::TypeScript
+impl From<&Path> for SourceLanguage {
+    fn from(path: &Path) -> Self {
+        match path.extension() {
+            Some(extension) if extension == "svelte" => Self::Svelte,
+            _ => Self::TypeScript,
         }
     }
 }

@@ -3,6 +3,7 @@ use super::{
     AppLocale, BundledLookupRequest, SupportedAppLocale, TranslateFromCatalogRequest,
     TranslateWithReplacementsRequest, TranslationCatalog, TranslationLookup,
 };
+use crate::locale_option::LocaleOption;
 use flate2::read::ZlibDecoder;
 use std::{io::Read, sync::OnceLock};
 
@@ -34,7 +35,7 @@ impl EmbeddedCatalog {
 
     fn parsed(&self) -> &serde_json::Result<TranslationCatalog> {
         self.parsed
-            .get_or_init(|| TranslationCatalog::parse(self.text()))
+            .get_or_init(|| TranslationCatalog::try_from(self.text()))
     }
 
     fn lookup(&self, key: &str) -> TranslationLookup {
@@ -172,7 +173,7 @@ impl CatalogApplication {
         if !self.permits_custom_lookup(key) {
             return TranslationLookup::Missing;
         }
-        match TranslationCatalog::parse(catalog_json) {
+        match TranslationCatalog::try_from(catalog_json) {
             Ok(custom) => custom.lookup_dynamic(key),
             Err(_) => TranslationLookup::InvalidCatalog,
         }
@@ -260,8 +261,8 @@ impl SupportedAppLocale {
     }
 
     #[must_use]
-    pub const fn autonym(self) -> &'static str {
-        self.option().autonym
+    pub fn autonym(self) -> &'static str {
+        LocaleOption::from(self).autonym
     }
 }
 

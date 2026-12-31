@@ -1,5 +1,6 @@
 use crate::typescript_discriminants::DiscriminantName;
 use crate::typescript_discriminants::EnumContext;
+use crate::wasm_web_sources::NEXT_WASM_PACKAGE;
 pub struct TypeScriptApplicationState<'scan> {
     pub root: &'scan Path,
 }
@@ -125,16 +126,14 @@ impl TypeScriptApplicationState<'_> {
         let Self { root } = self;
         let files = source_files::AuthoredSourceFiles {
             directory: root,
-            next_wasm_package: &root.join(crate::wasm_web_sources::NEXT_WASM_PACKAGE),
+            next_wasm_package: &root.join(NEXT_WASM_PACKAGE),
         }
         .collect()?;
 
         let mut violations = Vec::new();
         for path in files {
             let contents = fs::read_to_string(&path)?;
-            for line in scan(&contents, language_dispatch::SourceLanguage::of_path(&path))
-                .map_err(io::Error::other)?
-            {
+            for line in scan(&contents, path.as_path().into()).map_err(io::Error::other)? {
                 violations.push(Violation {
                     path: path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
                     line,

@@ -7,15 +7,17 @@ pub(super) struct ModuleTraversal<'scan> {
     modules: HashSet<PathBuf>,
     symbols: HashSet<(PathBuf, String)>,
 }
-impl<'scan> ModuleTraversal<'scan> {
-    pub(super) fn new(inputs: &'scan ModuleInputs) -> Self {
+impl<'scan> From<&'scan ModuleInputs> for ModuleTraversal<'scan> {
+    fn from(inputs: &'scan ModuleInputs) -> Self {
         Self {
             inputs,
             modules: HashSet::new(),
             symbols: HashSet::new(),
         }
     }
+}
 
+impl ModuleTraversal<'_> {
     pub(super) fn any(mut self, module: &str, source_path: &Path) -> (Self, bool) {
         let Ok(resolved) = self.inputs.source(source_path).resolve(module) else {
             return (self, false);
@@ -182,15 +184,13 @@ impl<'scan> ModuleTraversal<'scan> {
             let found;
             match export {
                 ForwardedExport::Namespace { exported, module } if exported == exported_name => {
-                    found = if Self::new(self.inputs).any(&module, &resolved).1 {
-                        Ok({
-                            self.inputs
-                                .source(&resolved)
-                                .resolve(&module)
-                                .map_or(module, |path| path.to_string_lossy().into_owned())
-                        })
-                    } else {
-                        Err(ExportResolutionFailure::NoMatchingExport)
+                    found = match Self::from(self.inputs).any(&module, &resolved) {
+                        (_, true) => Ok(self
+                            .inputs
+                            .source(&resolved)
+                            .resolve(&module)
+                            .map_or(module, |path| path.to_string_lossy().into_owned())),
+                        (_, false) => Err(ExportResolutionFailure::NoMatchingExport),
                     };
                 }
                 ForwardedExport::Named {

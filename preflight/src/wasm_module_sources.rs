@@ -51,9 +51,9 @@ enum ForwardedExport {
 
 impl WasmModuleSources<'_> {
     pub fn is_wasm_callable_source(&self) -> bool {
-        ModuleTraversal::new(self.source_path.inputs)
-            .any(self.module, self.source_path)
-            .1
+        let (_, found) =
+            ModuleTraversal::from(self.source_path.inputs).any(self.module, self.source_path);
+        found
     }
 }
 
@@ -63,9 +63,9 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
-            .symbol(module, exported_name, source_path)
-            .1
+        let (_, found) =
+            ModuleTraversal::from(source_path.inputs).symbol(module, exported_name, source_path);
+        found
     }
 }
 
@@ -76,9 +76,13 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         callable_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .callable(module, exported_name, source_path, callable_names)
-            .1
+        let (_, name) = ModuleTraversal::from(source_path.inputs).callable(
+            module,
+            exported_name,
+            source_path,
+            callable_names,
+        );
+        name
     }
 }
 
@@ -88,9 +92,9 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
-            .symbol(module, exported_name, source_path)
-            .1
+        let (_, found) =
+            ModuleTraversal::from(source_path.inputs).symbol(module, exported_name, source_path);
+        found
     }
 }
 
@@ -100,9 +104,9 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .namespace(module, exported_name, source_path)
-            .1
+        let (_, source) =
+            ModuleTraversal::from(source_path.inputs).namespace(module, exported_name, source_path);
+        source
     }
 }
 
@@ -113,9 +117,13 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         wasm_type_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .factory(module, exported_name, source_path, wasm_type_names)
-            .1
+        let (_, return_type) = ModuleTraversal::from(source_path.inputs).factory(
+            module,
+            exported_name,
+            source_path,
+            wasm_type_names,
+        );
+        return_type
     }
 }
 
@@ -281,7 +289,7 @@ impl WasmModuleSources<'_> {
 impl WasmModuleSources<'_> {
 fn collect_imported_bindings(node: tree_sitter::Node<'_>, source: &str, mut bindings: HashMap<String, (String, String)>) -> HashMap<String, (String, String)> {
     if node.kind() == "import_statement" {
-        let Some(module) = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).static_javascript_string().ok())
+        let Some(module) = node.child_by_field_name("source").and_then(|source_node| String::try_from(JavaScriptLiteral { node: source_node, source }).ok())
         else {
             return bindings;
         };
@@ -401,7 +409,7 @@ impl WasmModuleSources<'_> {
 #[rustfmt::skip]
 impl WasmModuleSources<'_> {
 fn collect_export_statement(node: tree_sitter::Node<'_>, source: &str, imported_bindings: &HashMap<String, (String, String)>, mut exports: Vec<ForwardedExport>) -> Vec<ForwardedExport> {
-    let direct_module = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).static_javascript_string().ok());
+    let direct_module = node.child_by_field_name("source").and_then(|source_node| String::try_from(JavaScriptLiteral { node: source_node, source }).ok());
     let mut saw_specifier = false;
     if node.utf8_text(source.as_bytes()).is_ok_and(|text| text.trim_start().starts_with("export = "))
         && let Some(value) = node.named_child(0)
@@ -813,12 +821,10 @@ impl WasmModuleSources<'_> {
             .ok_or(ExportResolutionFailure::MissingMember)?;
         let mut cursor = arguments.walk();
         for argument in arguments.named_children(&mut cursor) {
-            if let Ok(module) = (JavaScriptLiteral {
+            if let Ok(module) = String::try_from(JavaScriptLiteral {
                 node: argument,
                 source,
-            })
-            .static_javascript_string()
-            {
+            }) {
                 return Ok(module);
             }
         }

@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use super::rust_wasm_attributes;
-use syn::token::RArrow;
 use syn::{Attribute, ImplItem, Item};
 
 #[derive(Default)]
@@ -52,7 +51,7 @@ impl WasmInventory {
                         let name = function.sig.ident.to_string();
                         self.callable_names.insert(name.clone());
                         if let WasmReturnType::Named(returned) =
-                            WasmTypeInventory::wasm_return_type(&function.sig.output)
+                            WasmReturnType::from(&function.sig.output)
                         {
                             self.types.free_returns.insert(name, returned);
                         }
@@ -74,8 +73,7 @@ impl WasmInventory {
                     } else {
                         WasmImplContext::Outside
                     };
-                    let owner =
-                        WasmTypeInventory::implementation_type_name(&implementation.self_ty);
+                    let owner = ImplementationType::from(implementation.self_ty.as_ref());
                     for item in &implementation.items {
                         if let ImplItem::Fn(function) = item
                             && matches!(function.vis, syn::Visibility::Public(_))
@@ -92,7 +90,7 @@ impl WasmInventory {
                                     .or_default()
                                     .insert(name.clone());
                                 if let WasmReturnType::Named(returned) =
-                                    WasmTypeInventory::wasm_return_type(&function.sig.output)
+                                    WasmReturnType::from(&function.sig.output)
                                 {
                                     self.types.returns.insert((owner.clone(), name), returned);
                                 }
@@ -102,7 +100,7 @@ impl WasmInventory {
                 }
                 Item::Mod(module) => {
                     if let Some((_, nested)) = &module.content {
-                        self = self.collect(crate::wasm_inventory::WasmInventoryCollection {
+                        self = self.collect(WasmInventoryCollection {
                             items: nested,
                             enclosing_wasm_impl,
                             inherited_aliases: &aliases,
@@ -116,47 +114,52 @@ impl WasmInventory {
     }
 }
 
-impl WasmTypeInventory {
-    fn wasm_return_type(output: &syn::ReturnType) -> WasmReturnType {
-        let syn::ReturnType::Type(_, ty) = output else {
-            return WasmReturnType::Unit;
-        };
-        let syn::Type::Path(path) = ty.as_ref() else {
-            return WasmReturnType::Unsupported;
-        };
-        let Some(segment) = path.path.segments.last() else {
-            return WasmReturnType::Unsupported;
-        };
-        if matches!(
-            segment.ident.to_string().as_str(),
-            "Result" | "Option" | "Promise"
-        ) && let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments
-        {
-            for argument in &arguments.args {
-                if let syn::GenericArgument::Type(ty) = argument {
-                    let resolved = Self::wasm_return_type(&syn::ReturnType::Type(
-                        RArrow::default(),
-                        Box::new(ty.clone()),
-                    ));
-                    if matches!(resolved, WasmReturnType::Named(_)) {
-                        return resolved;
-                    }
-                }
-            }
-            return WasmReturnType::Unsupported;
+impl From<&syn::ReturnType> for WasmReturnType {
+    fn from(output: &syn::ReturnType) -> Self {
+        match output {
+            syn::ReturnType::Default => Self::Unit,
+            syn::ReturnType::Type(_, ty) => Self::from(ty.as_ref()),
         }
-        WasmReturnType::Named(segment.ident.to_string())
     }
 }
 
-impl WasmTypeInventory {
-    fn implementation_type_name(ty: &syn::Type) -> ImplementationType {
+impl From<&syn::Type> for WasmReturnType {
+    fn from(ty: &syn::Type) -> Self {
         let syn::Type::Path(path) = ty else {
-            return ImplementationType::Unsupported;
+            return Self::Unsupported;
+        };
+        let Some(segment) = path.path.segments.last() else {
+            return Self::Unsupported;
+        };
+        let name = segment.ident.to_string();
+        let arguments = match &segment.arguments {
+            syn::PathArguments::AngleBracketed(arguments)
+                if matches!(name.as_str(), "Result" | "Option" | "Promise") =>
+            {
+                arguments
+            }
+            _ => return Self::Named(name),
+        };
+        for argument in &arguments.args {
+            let syn::GenericArgument::Type(ty) = argument else {
+                continue;
+            };
+            if let resolved @ Self::Named(_) = Self::from(ty) {
+                return resolved;
+            }
+        }
+        Self::Unsupported
+    }
+}
+
+impl From<&syn::Type> for ImplementationType {
+    fn from(ty: &syn::Type) -> Self {
+        let syn::Type::Path(path) = ty else {
+            return Self::Unsupported;
         };
         match path.path.segments.last() {
-            Some(segment) => ImplementationType::Named(segment.ident.to_string()),
-            None => ImplementationType::Unsupported,
+            Some(segment) => Self::Named(segment.ident.to_string()),
+            None => Self::Unsupported,
         }
     }
 }
@@ -165,7 +168,47 @@ impl WasmTypeInventory {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{WasmImplContext, WasmInventory};
+    use super::{WasmImplContext, WasmInventory, WasmInventoryCollection};
+
+    #[test]
+    fn nested_return_types_link_to_the_first_named_payload() -> Result<(), syn::Error> {
+        let syntax = syn::parse_file(
+            r"
+#[wasm_bindgen]
+pub fn connect() -> Result<Option<api::Vault>, Failure> { todo!() }
+
+#[wasm_bindgen]
+impl api::Vault {
+    pub fn page(&self) -> Promise<Result<Page, Failure>> { todo!() }
+    pub fn empty(&self) {}
+    pub fn unnamed(&self) -> Option<&str> { todo!() }
+}
+",
+        )?;
+        let inventory = WasmInventory::default().collect(WasmInventoryCollection {
+            items: &syntax.items,
+            enclosing_wasm_impl: WasmImplContext::Outside,
+            inherited_aliases: &HashSet::new(),
+        });
+        assert_eq!(
+            inventory
+                .types
+                .free_returns
+                .get("connect")
+                .map(String::as_str),
+            Some("Vault")
+        );
+        assert_eq!(inventory.types.returns.len(), 1);
+        assert_eq!(
+            inventory
+                .types
+                .returns
+                .get(&("Vault".into(), "page".into()))
+                .map(String::as_str),
+            Some("Page")
+        );
+        Ok(())
+    }
 
     #[test]
     fn inventories_callables_but_excludes_accessors() -> Result<(), syn::Error> {
@@ -183,12 +226,11 @@ impl VaultManager {
 }
 ",
         )?;
-        let inventory =
-            WasmInventory::default().collect(crate::wasm_inventory::WasmInventoryCollection {
-                items: &syntax.items,
-                enclosing_wasm_impl: WasmImplContext::Outside,
-                inherited_aliases: &HashSet::new(),
-            });
+        let inventory = WasmInventory::default().collect(WasmInventoryCollection {
+            items: &syntax.items,
+            enclosing_wasm_impl: WasmImplContext::Outside,
+            inherited_aliases: &HashSet::new(),
+        });
         assert_eq!(
             inventory.callable_names,
             HashSet::from(["connect".to_owned(), "generate_secret_id".to_owned()])
@@ -210,12 +252,11 @@ use wasm_bindgen::prelude::wasm_bindgen as export_wasm;
 pub fn generate_secret_id() {}
 ",
         )?;
-        let inventory =
-            WasmInventory::default().collect(crate::wasm_inventory::WasmInventoryCollection {
-                items: &syntax.items,
-                enclosing_wasm_impl: WasmImplContext::Outside,
-                inherited_aliases: &HashSet::new(),
-            });
+        let inventory = WasmInventory::default().collect(WasmInventoryCollection {
+            items: &syntax.items,
+            enclosing_wasm_impl: WasmImplContext::Outside,
+            inherited_aliases: &HashSet::new(),
+        });
         assert_eq!(
             inventory.callable_names,
             HashSet::from(["generate_secret_id".to_owned()])
