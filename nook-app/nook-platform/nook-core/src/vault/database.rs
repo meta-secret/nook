@@ -55,7 +55,7 @@ impl Database {
 
     pub fn from_stored(stored: &StoredVaultBlob, passphrase: &str) -> DatabaseResult<Self> {
         let stored_records =
-            VaultFormatDocument::from(stored.as_str()).deserialize(VaultFormat::from(stored))?;
+            VaultFormatDocument::from(stored).deserialize(VaultFormat::from(stored))?;
         Self::from_stored_records(&stored_records, passphrase)
     }
 
@@ -67,7 +67,8 @@ impl Database {
         stored_yaml: &StoredVaultYaml,
         passphrase: &str,
     ) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::Yaml(stored_yaml.clone()), passphrase)
+        let stored_records = VaultFormatDocument::from(stored_yaml).deserialize_yaml()?;
+        Self::from_stored_records(&stored_records, passphrase)
     }
 
     pub fn to_stored(&self, passphrase: &str) -> DatabaseResult<StoredVaultBlob> {
@@ -212,8 +213,9 @@ mod tests {
     use std::{fs, io, path};
 
     use super::{Database, SecretRemoval};
+    use crate::errors::{DatabaseError, VaultFormatError};
     use crate::secret_types::StoredRecordPayload;
-    use crate::vault_wire::StoredVaultYaml;
+    use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml};
     use crate::{
         ApiKeySecret, RecordTypeDeclarationV1, SecretId, SecretType, SecretValue,
         StoredSecretRecord,
@@ -353,6 +355,24 @@ mod tests {
         assert!(Database::from_stored_yaml(&stored_yaml, WRONG_PASSPHRASE).is_err());
         assert!(Database::from_stored_auto(stored_yaml.as_str(), WRONG_PASSPHRASE).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn both_stored_views_reject_a_document_without_sections() {
+        let yaml = StoredVaultYaml::from("version: V2\ndata: []\n".to_owned());
+        assert!(matches!(
+            Database::from_stored_yaml(&yaml, TEST_PASSPHRASE),
+            Err(DatabaseError::VaultFormat(
+                VaultFormatError::YamlMissingSections
+            ))
+        ));
+        let blob = StoredVaultBlob::Yaml(yaml);
+        assert!(matches!(
+            Database::from_stored(&blob, TEST_PASSPHRASE),
+            Err(DatabaseError::VaultFormat(
+                VaultFormatError::YamlMissingSections
+            ))
+        ));
     }
 
     #[test]

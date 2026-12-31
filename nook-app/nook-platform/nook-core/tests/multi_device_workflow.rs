@@ -123,7 +123,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     assert!(yaml_str.contains("secrets:"));
     assert!(!yaml_str.contains("age1"));
 
-    let loaded = VaultFormatDocument::from(yaml_str).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
 
     for device in [&genesis, &device_two, &device_three] {
         let resolved_secrets = VaultRecordView::from(loaded.as_slice()).secrets_key(device)?;
@@ -172,7 +172,7 @@ fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Resu
     let (genesis, records) = genesis_vault(&keys)?;
 
     let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
 
     assert_eq!(
         VaultRecordView::from(loaded.as_slice()).secrets_key(&genesis)?,
@@ -267,7 +267,7 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
 
     let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
     assert!(!yaml.as_str().contains("Kitchen iPad"));
-    let loaded = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
     let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
         records: &loaded,
         members_key: &keys.members_key,
@@ -322,7 +322,7 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         auth_id: &joiner.auth_id(),
     })?;
     let yaml = VaultRecordSet::serialize(&revoked, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
 
     assert!(
         VaultRecordView::from(loaded.as_slice())

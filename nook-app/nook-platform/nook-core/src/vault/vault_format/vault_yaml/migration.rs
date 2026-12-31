@@ -174,7 +174,7 @@ mod tests {
         let ProjectionMigration::Converted(converted) = source.migrate_v1(&store)? else {
             anyhow::bail!("flat projection must be converted");
         };
-        let target = VaultFormatDocument::from(converted.as_str());
+        let target = VaultFormatDocument::from(&converted);
         assert_eq!(target.architecture()?, VaultArchitecture::default());
         assert_eq!(target.name()?, VaultName::Unnamed);
         assert_eq!(u64::from(target.version()?), 0);
@@ -208,7 +208,7 @@ mod tests {
         else {
             anyhow::bail!("expected a migrated projection");
         };
-        let target = VaultFormatDocument::from(converted.as_str());
+        let target = VaultFormatDocument::from(&converted);
         assert_eq!(
             target.architecture()?,
             VaultArchitecture::simple_personal(DeviceMode::AntiHacker)
@@ -231,7 +231,7 @@ mod tests {
         else {
             anyhow::bail!("expected a migrated projection");
         };
-        let target = VaultFormatDocument::from(converted.as_str());
+        let target = VaultFormatDocument::from(&converted);
         assert!(target.deserialize_yaml()?.contains(&auth));
         Ok(())
     }

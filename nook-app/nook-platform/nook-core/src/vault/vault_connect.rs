@@ -307,14 +307,14 @@ mod tests {
     fn genesis_yaml_reports_ready_for_enrolled_device() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
         assert!(
-            !VaultContent::from(yaml.as_str())
+            !VaultContent::from(&yaml)
                 .requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
         );
         assert_eq!(
-            VaultContent::from(yaml.as_str()).access_status(&identity)?,
+            VaultContent::from(&yaml).access_status(&identity)?,
             VaultAccessStatus::Ready
         );
-        let loaded = VaultContent::from(yaml.as_str()).load(&identity)?;
+        let loaded = VaultContent::from(&yaml).load(&identity)?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert!(loaded.database.list().is_empty());
         assert!(loaded.meta.auth.len() + loaded.meta.members.len() >= 2);
@@ -366,9 +366,7 @@ mod tests {
             &pending,
         )?;
         assert!(
-            VaultContent::from(projection.as_str())
-                .load(&identity)
-                .is_err(),
+            VaultContent::from(&projection).load(&identity).is_err(),
             "sentinel vault must reject ordinary single-device unlock even before shares exist"
         );
         Ok(())
@@ -402,8 +400,8 @@ mod tests {
             &architecture,
         )?;
 
-        assert!(VaultContent::from(yaml.as_str()).load(&first).is_err());
-        let loaded = VaultContent::from(yaml.as_str()).load_sentinel(&[first, second])?;
+        assert!(VaultContent::from(&yaml).load(&first).is_err());
+        let loaded = VaultContent::from(&yaml).load_sentinel(&[first, second])?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert_eq!(loaded.members_key, keys.members_key);
         assert_eq!(loaded.meta.sentinel_shares.len(), 3);

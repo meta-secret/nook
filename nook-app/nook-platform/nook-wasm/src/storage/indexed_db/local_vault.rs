@@ -502,7 +502,7 @@ impl NookDatabase {
                 store_id,
                 name: trimmed,
             })?;
-            VaultFormatDocument::from(named.as_str()).validate_for_storage()?;
+            VaultFormatDocument::from(&named).validate_for_storage()?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),
