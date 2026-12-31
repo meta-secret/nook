@@ -15,14 +15,19 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::errors::{ValidationError, ValidationResult};
 use crate::{
-    DraftStorageConnection, GithubPat, GithubProvider, LocalFolderProvider, ProviderKind,
-    ProviderSecretText, S3Connection, S3DraftValidation, S3KeyDraft, S3Location,
-    StagedStorageConnection, StorageConnection, StoredGithubRepository, StoredProvider,
+    DraftStorageConnection, GithubProvider, LocalFolderProvider, ProviderKind, ProviderSecretText,
+    S3Connection, S3Location, StagedStorageConnection, StorageConnection, StoredGithubRepository,
+    StoredProvider,
 };
 
 mod oauth_file;
+mod setup;
+
+use oauth_file::PendingOAuth;
+use setup::PendingSetup;
+pub use setup::ProviderSetup;
+pub(super) use setup::{Mount, Setup, SignInProjection};
 
 pub use oauth_file::{
     GoogleDriveAccess, GoogleDriveDraft, GoogleDriveFolder, GoogleDriveFolderBinding,
@@ -169,122 +174,43 @@ impl ProviderDraft {
         }
     }
 
-    /// The stored provider a complete draft becomes, or what it still lacks.
-    pub fn complete(self) -> Result<StoredProvider, ProviderDraftGap> {
-        match self {
-            Self::Local {} => Ok(StoredProvider::Local {}),
-            Self::LocalFolder(LocalFolderDraft::Selected(folder)) => {
-                Ok(StoredProvider::LocalFolder(folder))
-            }
-            Self::LocalFolder(LocalFolderDraft::AwaitingFolder {}) => {
-                Err(ProviderDraftGap::LocalFolder)
-            }
-            Self::Github(GithubDraft {
-                repository,
-                token: GithubDraftToken::Entered(token),
-            }) => Ok(StoredProvider::Github(GithubProvider { repository, token })),
-            Self::Github(GithubDraft {
-                token: GithubDraftToken::AwaitingToken,
-                ..
-            }) => Err(ProviderDraftGap::GithubToken),
-            Self::OauthFile(oauth) => oauth.complete().map(StoredProvider::OauthFile),
-            Self::S3(S3Draft::Ready(connection)) => Ok(StoredProvider::S3(connection)),
-            Self::S3(S3Draft::AwaitingConnection {}) => Err(ProviderDraftGap::S3Connection),
-            Self::S3(S3Draft::AwaitingKey(_)) => Err(ProviderDraftGap::S3Key),
-        }
-    }
-
-    /// Where the manager opens a vault through this draft, or what it lacks.
-    /// A local folder in any stage opens this browser's store, as it syncs
-    /// beside it; every other draft must be complete.
+    /// An unchosen folder still opens this browser's store. Only a remote
+    /// setup needs a complete credential and target to open a vault.
     #[must_use]
     pub fn storage_connection(self) -> DraftStorageConnection {
-        match self {
-            Self::Local {} | Self::LocalFolder(_) => DraftStorageConnection::Ready {
-                connection: StorageConnection::Local,
-            },
-            remote => match remote.complete() {
-                Ok(provider) => DraftStorageConnection::Ready {
-                    connection: provider.storage_connection(),
-                },
-                Err(gap) => DraftStorageConnection::Incomplete { gap },
-            },
-        }
+        let connection = match Setup::from(self) {
+            Setup::Browser
+            | Setup::Mount(Mount::Folder(_))
+            | Setup::Pending(PendingSetup::LocalFolder) => StorageConnection::Local,
+            Setup::Mount(Mount::Remote(remote)) => remote.connect(),
+            Setup::Pending(pending) => {
+                return DraftStorageConnection::Incomplete { gap: pending.gap() };
+            }
+        };
+        DraftStorageConnection::Ready { connection }
     }
 
-    /// The remote connection a staged setup can open, if it is complete.
+    /// Local and folder setups never stage a remote connection.
     #[must_use]
     pub fn staged_connection(self) -> StagedStorageConnection {
-        match self {
-            Self::Local {} | Self::LocalFolder(_) => StagedStorageConnection::Incomplete,
-            remote => match remote.complete() {
-                Ok(provider) => StagedStorageConnection::Ready(provider.storage_connection()),
-                Err(_) => StagedStorageConnection::Incomplete,
-            },
+        match Setup::from(self) {
+            Setup::Mount(Mount::Remote(remote)) => StagedStorageConnection::Ready(remote.connect()),
+            Setup::Browser | Setup::Mount(Mount::Folder(_)) | Setup::Pending(_) => {
+                StagedStorageConnection::Incomplete
+            }
         }
     }
 
-    /// Whether the credentials exist: a signed-in OAuth draft is ready before
-    /// its shared target is bound.
+    /// A signed-in OAuth draft has credentials before it has a target.
     #[must_use]
-    pub const fn credential_readiness(&self) -> ProviderCredentialReadiness {
-        match self {
-            Self::Local {}
-            | Self::LocalFolder(LocalFolderDraft::Selected(_))
-            | Self::Github(GithubDraft {
-                token: GithubDraftToken::Entered(_),
-                ..
-            })
-            | Self::S3(S3Draft::Ready(_)) => ProviderCredentialReadiness::Ready,
-            Self::LocalFolder(LocalFolderDraft::AwaitingFolder {}) => {
-                ProviderCredentialReadiness::Required(ProviderDraftGap::LocalFolder)
-            }
-            Self::Github(GithubDraft {
-                token: GithubDraftToken::AwaitingToken,
-                ..
-            }) => ProviderCredentialReadiness::Required(ProviderDraftGap::GithubToken),
-            Self::OauthFile(oauth) => oauth.credential_readiness(),
-            Self::S3(S3Draft::AwaitingConnection {}) => {
-                ProviderCredentialReadiness::Required(ProviderDraftGap::S3Connection)
-            }
-            Self::S3(S3Draft::AwaitingKey(_)) => {
-                ProviderCredentialReadiness::Required(ProviderDraftGap::S3Key)
-            }
-        }
-    }
-
-    /// An S3 draft that names its location, with a key typed for it: the
-    /// key is validated field by field as the setup form's is.
-    pub fn with_s3_key(self, key: &S3KeyDraft) -> ValidationResult<S3DraftValidation> {
-        match self {
-            Self::S3(S3Draft::AwaitingKey(location)) => Ok(location.with_key(key)),
-            Self::Local {}
-            | Self::LocalFolder(_)
-            | Self::Github(_)
-            | Self::OauthFile(_)
-            | Self::S3(S3Draft::AwaitingConnection {} | S3Draft::Ready(_)) => {
-                Err(ValidationError::S3StorageTargetInvalid)
-            }
-        }
-    }
-
-    /// A GitHub draft that awaits its token, with the token typed for it.
-    pub fn with_github_token(self, token: &str) -> ValidationResult<Self> {
-        match self {
-            Self::Github(GithubDraft {
-                repository,
-                token: GithubDraftToken::AwaitingToken,
-            }) => Ok(Self::Github(GithubDraft {
-                repository,
-                token: GithubDraftToken::Entered(ProviderSecretText::try_from(
-                    GithubPat::parse(token.trim())?.into_inner(),
-                )?),
-            })),
-            Self::Local {}
-            | Self::LocalFolder(_)
-            | Self::Github(_)
-            | Self::OauthFile(_)
-            | Self::S3(_) => Err(ValidationError::EnrollmentCredentialMismatch),
+    pub fn credential_readiness(self) -> ProviderCredentialReadiness {
+        match Setup::from(self) {
+            Setup::Browser
+            | Setup::Mount(_)
+            | Setup::Pending(PendingSetup::OAuth(
+                PendingOAuth::DriveFolder(_) | PendingOAuth::ICloudShare(_),
+            )) => ProviderCredentialReadiness::Ready,
+            Setup::Pending(pending) => ProviderCredentialReadiness::Required(pending.gap()),
         }
     }
 
@@ -332,7 +258,8 @@ mod tests {
     };
     use crate::{
         DraftStorageConnection, OAuthFilePreset, ProviderKind, S3Connection,
-        StagedStorageConnection, StorageConnection, StoredGithubRepository, StoredProvider,
+        StagedStorageConnection, StorageConnection, StorageProvider, StoredGithubRepository,
+        StoredProvider,
     };
     use nook_i18n::keys;
     use serde_json::json;
@@ -354,7 +281,6 @@ mod tests {
             local.credential_readiness(),
             ProviderCredentialReadiness::Ready
         );
-        assert_eq!(local.complete(), Ok(StoredProvider::Local {}));
         for (kind, gap) in [
             (ProviderKind::LocalFolder, ProviderDraftGap::LocalFolder),
             (ProviderKind::Github, ProviderDraftGap::GithubToken),
@@ -374,7 +300,6 @@ mod tests {
                 draft.credential_readiness(),
                 ProviderCredentialReadiness::Required(gap)
             );
-            assert_eq!(draft.complete(), Err(gap));
         }
     }
 
@@ -384,12 +309,17 @@ mod tests {
             let draft = ProviderDraft::from(provider.clone());
             assert_eq!(draft.kind(), provider.kind());
             assert_eq!(
-                draft.credential_readiness(),
+                draft.clone().credential_readiness(),
                 ProviderCredentialReadiness::Ready
             );
             let wire = serde_json::to_value(&draft)?;
             assert_eq!(serde_json::from_value::<ProviderDraft>(wire)?, draft);
-            assert_eq!(draft.complete(), Ok(provider));
+            assert_eq!(
+                draft.storage_connection(),
+                DraftStorageConnection::Ready {
+                    connection: StorageProvider::fixture("row", provider).storage_connection(),
+                }
+            );
         }
         Ok(())
     }
@@ -432,17 +362,11 @@ mod tests {
         }
         let github = ProviderDraft::from(StoredProvider::github_fixture()?);
         let StagedStorageConnection::Ready(StorageConnection::Github { repo, .. }) =
-            github.clone().staged_connection()
+            github.staged_connection()
         else {
             anyhow::bail!("a complete GitHub draft is staged ready");
         };
         assert_eq!(repo, "team-vault");
-        assert!(matches!(
-            github.storage_connection(),
-            DraftStorageConnection::Ready {
-                connection: StorageConnection::Github { .. }
-            }
-        ));
         Ok(())
     }
 
@@ -513,7 +437,7 @@ mod tests {
         assert_eq!(draft.kind(), ProviderKind::S3);
         assert_eq!(draft.label(), "S3 · nook-dev/e2e/run-1");
         assert_eq!(
-            draft.credential_readiness(),
+            draft.clone().credential_readiness(),
             ProviderCredentialReadiness::Required(ProviderDraftGap::S3Key)
         );
         assert_eq!(
@@ -526,51 +450,6 @@ mod tests {
         assert_eq!(wire.get("state"), Some(&json!("awaitingKey")));
         assert!(wire.get("accessKeyId").is_none());
         assert_eq!(serde_json::from_value::<ProviderDraft>(wire)?, draft);
-        assert_eq!(draft.complete(), Err(ProviderDraftGap::S3Key));
-        Ok(())
-    }
-
-    #[test]
-    fn a_draft_awaiting_its_key_takes_only_a_key_of_its_kind() -> anyhow::Result<()> {
-        use crate::{S3DraftValidation, S3KeyDraft, ValidationError};
-        let connection = S3Connection::fixture()?;
-        let awaiting = ProviderDraft::S3(S3Draft::AwaitingKey(connection.location()));
-        let key = S3KeyDraft {
-            access_key_id: "device-a".to_owned(),
-            secret_access_key: "TEST-ONLY-device-a-secret-not-real".to_owned(),
-        };
-        assert_eq!(
-            awaiting.clone().with_s3_key(&key)?,
-            S3DraftValidation::Valid {
-                configuration: connection
-            }
-        );
-        assert_eq!(
-            ProviderDraft::begin(ProviderKind::S3).with_s3_key(&key),
-            Err(ValidationError::S3StorageTargetInvalid)
-        );
-        let github = ProviderDraft::begin(ProviderKind::Github);
-        let entered = github.clone().with_github_token(" github_pat_TEST-ONLY ")?;
-        let ProviderDraft::Github(GithubDraft {
-            token: GithubDraftToken::Entered(token),
-            ..
-        }) = &entered
-        else {
-            anyhow::bail!("a typed token is entered");
-        };
-        assert_eq!(token.expose(), "github_pat_TEST-ONLY");
-        assert_eq!(
-            github.with_github_token(" "),
-            Err(ValidationError::GithubPatEmpty)
-        );
-        assert_eq!(
-            entered.with_github_token("github_pat_TEST-ONLY-2"),
-            Err(ValidationError::EnrollmentCredentialMismatch)
-        );
-        assert_eq!(
-            awaiting.with_github_token("github_pat_TEST-ONLY"),
-            Err(ValidationError::EnrollmentCredentialMismatch)
-        );
         Ok(())
     }
 
@@ -588,7 +467,10 @@ mod tests {
         let GithubDraftToken::Entered(token) = &draft.token else {
             anyhow::bail!("a typed token is entered");
         };
-        assert_eq!(token.expose(), "github_pat_TEST-ONLY");
+        assert_eq!(
+            token,
+            &crate::ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?
+        );
         let blank = GithubDraft::from(GithubDraftForm {
             token: " \t".to_owned(),
             repository: String::new(),

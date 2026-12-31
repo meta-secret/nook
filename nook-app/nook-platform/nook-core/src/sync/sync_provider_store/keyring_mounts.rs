@@ -7,10 +7,15 @@
 )]
 
 use nook_auth2::{KeyringId, StoreId};
+use serde::Serialize;
+use tsify::Tsify;
+
+use super::draft::Setup;
 use nook_event_log::{EventLogLocation, KeyringMountTarget, KeyringProviderMount, ProviderMountId};
 
 use crate::{
-    LocalFolderHandleId, ProviderRows, StorageConnection, StorageProvider, StoredProvider,
+    AuthProvidersSnapshot, EnginePrecondition, LocalFolderHandleId, ProviderRows,
+    ProviderSaveOutcome, StorageConnection, StorageProvider, StoredProvider,
 };
 
 /// Whether a provider row can carry a keyring's control log.
@@ -30,6 +35,52 @@ pub enum DeviceJoinReach {
     OtherDevices,
     /// The row lives on this device only.
     ThisDeviceOnly,
+}
+
+/// The full snapshot a guided invite can persist and the one cloud row
+/// the following sync can reach. The ID names a local provider row.
+#[derive(Debug, PartialEq, Eq, Serialize, Tsify)]
+pub struct GuidedInviteSnapshot {
+    pub(super) mount_id: String,
+    pub(super) snapshot: AuthProvidersSnapshot,
+}
+
+impl ProviderSaveOutcome {
+    /// Resolve the first row with the saved draft's duplicate key. A
+    /// retained S3 mount can have a different signing key from the draft.
+    /// The next sync addresses this row by ID, so no second mount,
+    /// including a folder, may share it. Browser rows never replicate.
+    pub fn into_invite(self) -> Result<GuidedInviteSnapshot, EnginePrecondition> {
+        let Self::Saved { snapshot, draft } = self else {
+            return Err(EnginePrecondition::ProviderRequired);
+        };
+        let Setup::Mount(mount) = Setup::from(*draft) else {
+            return Err(EnginePrecondition::ProviderRequired);
+        };
+        let key = StoredProvider::from(mount).target_key();
+        let selected = snapshot
+            .providers
+            .iter()
+            .find(|row| row.target_key() == key)
+            .ok_or(EnginePrecondition::ProviderRequired)?;
+        let mount_id = match selected.device_join_reach() {
+            DeviceJoinReach::OtherDevices if !selected.id.trim().is_empty() => selected.id.clone(),
+            DeviceJoinReach::ThisDeviceOnly | DeviceJoinReach::OtherDevices => {
+                return Err(EnginePrecondition::ProviderRequired);
+            }
+        };
+        let mut destinations = snapshot.providers.iter().filter(|row| {
+            row.id == mount_id
+                && matches!(
+                    row.keyring_mount_capability(),
+                    KeyringMountCapability::Mountable(_)
+                )
+        });
+        match destinations.nth(1) {
+            Some(_) => Err(EnginePrecondition::ProviderRequired),
+            None => Ok(GuidedInviteSnapshot { mount_id, snapshot }),
+        }
+    }
 }
 
 /// Where a row keeps one vault's events.

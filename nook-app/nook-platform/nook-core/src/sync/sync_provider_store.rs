@@ -41,15 +41,15 @@ pub use draft::{
     GoogleDriveFolder, GoogleDriveFolderBinding, GoogleDriveSignIn, GoogleDriveSignInRequest,
     ICloudAccess, ICloudDraft, ICloudShare, ICloudShareBinding, ICloudSignIn, ICloudSignInRequest,
     LocalFolderDraft, OAuthFileDraft, ProviderCredentialReadiness, ProviderDraft, ProviderDraftGap,
-    ProviderDraftMismatch, S3Draft,
+    ProviderDraftMismatch, ProviderSetup, S3Draft,
 };
 pub use enrollment::{
     EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,
     SharedEnrollmentAudience, SharedGrantProviderSelection,
 };
 pub use keyring_mounts::{
-    DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderReplicationTarget,
-    ProviderRowLookup, ProviderVaultPlacement,
+    DeviceJoinReach, GuidedInviteSnapshot, KeyringMountCapability, KeyringVaultReach,
+    ProviderReplicationTarget, ProviderRowLookup, ProviderVaultPlacement,
 };
 pub use keyring_providers::AppProviderShare;
 pub use persistence::*;

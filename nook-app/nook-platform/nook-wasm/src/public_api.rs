@@ -331,13 +331,13 @@ pub fn update_provider_sync_metadata(
 mod browser_tests {
     use super::*;
     use nook_core::{
-        AuthProvidersSnapshot, GithubProvider, GoogleDriveAccess, GoogleDriveAuthorization,
-        GoogleDriveFolderBinding, GoogleDriveFolderId, GoogleDriveProvider,
-        GoogleDriveSignInRequest, ICloudProvider, ICloudShareRole, ICloudShareTargetId,
-        ICloudSharedTarget, IsoTimestamp, OAuthAccountIdentity, OAuthFilePreset, OAuthFileProvider,
-        ProviderDraft, ProviderKind, ProviderSecretText, ProviderVaultScope, ReplicationSupport,
-        ReplicationType, SharedGrantProviderOutcome, SharedStorageTargetSelection,
-        StorageConnection, StoredGithubRepository, StoredProvider,
+        AuthProvidersSnapshot, DraftStorageConnection, GithubProvider, GoogleDriveAccess,
+        GoogleDriveAuthorization, GoogleDriveFolderBinding, GoogleDriveFolderId,
+        GoogleDriveProvider, GoogleDriveSignInRequest, ICloudProvider, ICloudShareRole,
+        ICloudShareTargetId, ICloudSharedTarget, IsoTimestamp, OAuthAccountIdentity,
+        OAuthFilePreset, OAuthFileProvider, ProviderDraft, ProviderKind, ProviderSecretText,
+        ProviderVaultScope, ReplicationSupport, ReplicationType, SharedGrantProviderOutcome,
+        SharedStorageTargetSelection, StorageConnection, StoredGithubRepository, StoredProvider,
     };
     use serde::{Serialize, de::DeserializeOwned};
     use serde_wasm_bindgen::Serializer;
@@ -573,7 +573,12 @@ mod browser_tests {
                 folder_id: GoogleDriveFolderId::parse("folder-1")?,
             })?,
         )?)?;
-        assert!(bound.complete().is_ok());
+        assert!(matches!(
+            bound.storage_connection(),
+            DraftStorageConnection::Ready {
+                connection: StorageConnection::GoogleDrive { .. }
+            }
+        ));
         assert!(
             super::bind_google_drive_folder(&ProviderFixture::wire(&GoogleDriveFolderBinding {
                 draft: ProviderDraft::begin(ProviderKind::S3),

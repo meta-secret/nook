@@ -109,19 +109,27 @@ impl NookProviderSaveOutcome {
         &self,
     ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot.clone()),
-            _ => Err(NookError::invariant(
-                "provider save outcome does not contain a snapshot",
-            )),
+            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot),
+            ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
+                NookError::invariant("provider save outcome does not contain a snapshot"),
+            ),
         }?;
         Ok(result.encode()?)
+    }
+
+    /// Consume this save and select the one cloud a guided invite can sync.
+    pub fn into_invite(
+        self,
+    ) -> Result<tsify::Ts<nook_core::GuidedInviteSnapshot>, crate::NookRejection> {
+        let invite = self.0.into_invite().map_err(NookError::Precondition)?;
+        Ok(invite.encode()?)
     }
 
     /// The draft the setup continues with: the merged row's, or the one saved.
     #[wasm_bindgen(getter)]
     pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref().clone()),
+            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref()),
             ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
                 NookError::invariant("provider save outcome does not contain a draft"),
             ),
@@ -676,6 +684,7 @@ mod projection_tests {
         assert!(duplicate.snapshot().is_err());
         assert!(duplicate.draft().is_err());
         assert!(duplicate.gap().is_err());
+        assert!(duplicate.into_invite().is_err());
 
         let incomplete = NookProviderSaveOutcome(ProviderSaveOutcome::Incomplete {
             gap: ProviderDraftGap::LocalFolder,
