@@ -144,6 +144,10 @@ mod wasm_tests {
 #[cfg(test)]
 mod extension_pairing_provider_tests {
     use super::*;
+    use nook_core::{
+        AppKey, GithubProvider, ProviderSecretText, ProviderVaultScope, StoredGithubRepository,
+        StoredProvider,
+    };
     use serde_json::Value;
 
     const MARKER_ONLY: &str = "-----BEGIN AGE ENCRYPTED FILE-----\nfixture";
@@ -163,17 +167,25 @@ mod extension_pairing_provider_tests {
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionPairingStorageProviderPayload::DECL.ends_with(" = StorageProvider;"));
-        let identity = nook_core::AppKey::generate()?;
+        let identity = AppKey::generate()?;
         let sealed = identity.seal_utf8("fixture")?;
-        let wire = ProviderFixture::json(sealed.as_ref());
-        let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(&wire)?;
+        let row = StorageProvider::never_synced(
+            "github".to_owned(),
+            ProviderVaultScope::Unscoped,
+            "2026-08-08T00:00:00.000Z".to_owned(),
+            StoredProvider::Github(GithubProvider {
+                repository: StoredGithubRepository::Repository("repo".to_owned()),
+                token: ProviderSecretText::try_from(sealed)?,
+            }),
+        );
+        let admission = serde_json::from_value::<ExtensionPairingStorageProviderAdmission>(
+            serde_json::to_value(&row)?,
+        )?;
         let payload = admission
             .decode()
             .map_err(|_| anyhow::anyhow!("armored provider must be admitted"))?;
-        assert_eq!(
-            serde_json::to_value(payload)?,
-            serde_json::from_str::<Value>(&wire)?
-        );
+        let admitted: StorageProvider = serde_json::from_value(serde_json::to_value(payload)?)?;
+        assert_eq!(admitted, row);
         Ok(())
     }
 
