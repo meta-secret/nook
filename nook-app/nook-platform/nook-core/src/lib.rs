@@ -201,10 +201,10 @@ pub use keyring_health::{
 };
 pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
 pub use nook_auth2::{
-    ContextBoundSentinelUnlock, LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore,
-    LocalKeyStoreEntry, LocalKeyStoreEntryRejection, LocalKeyStoreRejection, ProviderSecretText,
-    RemovedLocalKey, S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy, SentinelUnlockQuorum,
-    SentinelUnlockReadiness, SentinelUnlockRejection, SentinelUnlockRequest,
+    ContextBoundSentinelUnlock, CredentialGeneration, LOCAL_KEY_STORE_VERSION, LocalKeyProtection,
+    LocalKeyStore, LocalKeyStoreEntry, LocalKeyStoreEntryRejection, LocalKeyStoreRejection,
+    ProviderSecretText, RemovedLocalKey, S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy,
+    SentinelUnlockQuorum, SentinelUnlockReadiness, SentinelUnlockRejection, SentinelUnlockRequest,
     SentinelUnlockResponse, SentinelUnlockSession, SentinelUnlockStatus, SentinelUnlockVersion,
     WrappedAppKeyReplacement,
 };

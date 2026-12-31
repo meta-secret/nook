@@ -466,6 +466,16 @@ impl TryFrom<String> for DeviceIdentitySecret {
 #[serde(try_from = "String")]
 pub struct ProviderSecretText(String);
 
+/// Identifies the credential behind a provider cursor without retaining its plaintext.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialGeneration(Sha256Hex);
+
+impl From<&ProviderSecretText> for CredentialGeneration {
+    fn from(ProviderSecretText(secret): &ProviderSecretText) -> Self {
+        Self(Sha256Hex::from_bytes(secret.as_bytes()))
+    }
+}
+
 impl ProviderSecretText {
     /// The text, for sealing, request signing, and the provider adapters.
     #[must_use]

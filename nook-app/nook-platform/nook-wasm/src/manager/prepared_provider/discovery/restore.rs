@@ -2,7 +2,7 @@
 //! The feed remains unreadable until the next live provider response.
 use super::super::checkpoint::{Cursor, Feed, LocalCoverage, Restart};
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
-use super::{InventoryCursor, InventoryGeneration, NativeScope};
+use super::{CredentialGeneration, InventoryCursor, NativeScope};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::cloud_floor::{CloudFloor, CloudResume, Restored};
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 #[derive(PartialEq, Eq)]
 pub(super) struct LiveSession {
     // A process-only token generation. It never enters a serialized DTO.
-    generation: InventoryGeneration,
+    generation: CredentialGeneration,
     principal: Sha256Hex,
     recipient: ResumeEvidence<Sha256Hex>,
 }
@@ -42,7 +42,7 @@ impl PreparedRemote {
             }
         };
         Ok(LiveSession {
-            generation: InventoryGeneration::from(token),
+            generation: CredentialGeneration::from(token),
             principal,
             recipient,
         })
@@ -135,7 +135,7 @@ struct CursorRestore<'a> {
     remote: &'a PreparedRemote,
     placed: &'a PlacedNamespace,
     ids: &'a BTreeSet<EventId>,
-    generation: InventoryGeneration,
+    generation: CredentialGeneration,
 }
 
 impl LogInventories {
