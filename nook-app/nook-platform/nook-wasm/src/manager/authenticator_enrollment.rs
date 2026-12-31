@@ -1,14 +1,14 @@
 //! Consented authenticator enrollment writes for the unlocked extension session.
 
 use super::NookVaultManager;
-use super::secrets::{SecretProjectionVerification, SecretReplacementInput};
+use super::secrets::SecretReplacementInput;
 use crate::NookError;
 use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
 #[wasm_bindgen]
@@ -59,56 +59,35 @@ impl NookVaultManager {
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         let mode = BackupCodeAttachMode::try_from(mode)
             .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
-        let reviewed_codes = Zeroizing::new(
-            nook_core::BackupCodeInput::from(codes.as_slice())
-                .normalize()
-                .map_err(NookError::from)?,
-        );
+        let review = nook_core::ReviewedBackupAttachment::try_from(nook_core::BackupCodeReview {
+            codes: nook_core::BackupCodeInput::from(codes.as_slice()),
+            mode,
+        })
+        .map_err(NookError::from)?;
+        drop(codes);
         let id = SecretId::parse(secret_id).map_err(NookError::from)?;
         let crypto = self.vault.crypto.get()?;
         let record = nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
             .decrypt(&id)
             .map_err(NookError::from)?;
-        let result = match record.data {
-            SecretValue::Authenticator(mut authenticator) => {
-                let attached = nook_core::BackupCodeApplication {
-                    existing: &authenticator.backup_codes,
-                    incoming: &codes,
-                    mode,
-                }
-                .apply()
-                .map_err(NookError::from)?;
-                authenticator.backup_codes.zeroize();
-                authenticator.backup_codes = attached;
-                let authenticator = authenticator.normalize().map_err(NookError::from)?;
-                let expected_codes = Zeroizing::new(authenticator.backup_codes.clone());
-                let yaml = SecretValue::Authenticator(authenticator)
-                    .to_yaml()
-                    .map_err(NookError::from)?;
-                Ok((yaml, expected_codes))
+        let payload = match record.data {
+            SecretValue::Authenticator(authenticator) => {
+                review.attach(authenticator).map_err(NookError::from)?
             }
             mut other => {
                 other.zeroize_plaintext();
-                Err(NookError::Precondition(
+                return Err(NookError::Precondition(
                     nook_core::EnginePrecondition::AuthenticatorExpected,
-                ))
+                ));
             }
         };
-        drop(codes);
-        let (yaml, expected_codes) = result?;
         let new_id = nook_core::SecretId::generate()
             .map_err(NookError::from)?
             .to_string();
         self.replace_secret_with_projection_verification(SecretReplacementInput {
             old_id: secret_id.to_owned(),
             new_id: new_id.clone(),
-            secret_type: SecretType::Authenticator,
-            data: yaml,
-            verification: SecretProjectionVerification::AuthenticatorBackupCodes {
-                intended: expected_codes,
-                reviewed: reviewed_codes,
-                mode,
-            },
+            content: nook_core::SecretReplacementContent::ReviewedAuthenticator(payload),
         })
         .await?;
         Ok(NookAuthenticatorBackupAttachResult {

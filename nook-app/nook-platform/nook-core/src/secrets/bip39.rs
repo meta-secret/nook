@@ -63,14 +63,12 @@ pub struct UnsupportedMnemonicWordCount;
 
 impl SeedPhraseSecret {
     pub fn validate_bip39_mnemonic(mnemonic: &str) -> ValidationResult<()> {
-        let normalized = mnemonic.trim();
-        if let "" = normalized {
-            return Err(ValidationError::Bip39Empty);
+        match mnemonic.trim() {
+            "" => Err(ValidationError::Bip39Empty),
+            normalized => Mnemonic::parse_in_normalized(Language::English, normalized)
+                .map(|_| ())
+                .map_err(|_| ValidationError::Bip39Invalid),
         }
-
-        Mnemonic::parse_in_normalized(Language::English, normalized)
-            .map(|_| ())
-            .map_err(|_| ValidationError::Bip39Invalid)
     }
 }
 

@@ -74,11 +74,11 @@ impl BackupCodeApplication<'_> {
 
 /// Exact ordered result after applying the user's attachment policy.
 #[derive(Clone, Copy, derive_more::From)]
-pub struct IntendedBackupCodes<'a>(&'a [String]);
+pub(crate) struct IntendedBackupCodes<'a>(&'a [String]);
 
 /// Codes the user actually reviewed, before applying the attachment policy.
 #[derive(Clone, Copy, derive_more::From)]
-pub struct ReviewedBackupCodes<'a>(&'a [String]);
+pub(crate) struct ReviewedBackupCodes<'a>(&'a [String]);
 
 pub(crate) struct BackupCodePersistenceVerification<'a> {
     pub(crate) persisted: &'a [String],

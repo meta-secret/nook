@@ -201,10 +201,10 @@ impl<'a> TryFrom<&'a PersonalFillProjection<'_>> for SelectedFields<'a> {
         let record = GroupRecord::try_from(request)?;
         let mut fields = Vec::<SelectedField<'a>>::with_capacity(request.kinds.len());
         for &kind in request.kinds {
-            match fields.iter().find(|item| item.kind == kind) {
-                Some(_) => continue,
-                None => fields.push(record.select(kind)?),
-            }
+            let None = fields.iter().find(|item| item.kind == kind) else {
+                continue;
+            };
+            fields.push(record.select(kind)?);
         }
         Ok(Self(fields))
     }

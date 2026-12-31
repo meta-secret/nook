@@ -180,9 +180,10 @@ impl NookVaultManager {
                 super::secrets::SecretReplacementInput {
                     old_id: old_id.to_string(),
                     new_id,
-                    secret_type,
-                    data: yaml,
-                    verification: super::secrets::SecretProjectionVerification::None,
+                    content: nook_core::SecretReplacementContent::Ordinary {
+                        secret_type,
+                        data: yaml,
+                    },
                 },
             )
             .await

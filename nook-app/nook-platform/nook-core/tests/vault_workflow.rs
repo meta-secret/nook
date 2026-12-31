@@ -229,7 +229,7 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
         old_id: &old_id,
         new_id: &new_id,
         secret_type: SecretType::ApiKey,
-        data_yaml: &new_yaml,
+        data_yaml: &api_key("new-token").to_yaml()?,
     })?;
 
     assert_eq!(db.list().len(), 1);
@@ -277,7 +277,7 @@ fn incremental_replace_secret_rejects_missing_old_id() -> anyhow::Result<()> {
         old_id: &missing_id,
         new_id: &new_id,
         secret_type: SecretType::ApiKey,
-        data_yaml: &api_key_yaml("value")?,
+        data_yaml: &api_key("value").to_yaml()?,
     })
     .err()
     .ok_or_else(|| anyhow::anyhow!("vault workflow test should reject invalid input"))?;
@@ -329,7 +329,7 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         old_id: &replace_id,
         new_id: &keep_id,
         secret_type: SecretType::ApiKey,
-        data_yaml: &api_key_yaml("c")?,
+        data_yaml: &api_key("c").to_yaml()?,
     })
     .err()
     .ok_or_else(|| anyhow::anyhow!("vault workflow test should reject invalid input"))?;

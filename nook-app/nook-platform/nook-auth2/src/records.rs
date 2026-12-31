@@ -160,6 +160,14 @@ impl StoredRecordPayload {
     }
 }
 
+impl TryFrom<&StoredRecordPayload> for crate::AgeArmoredCiphertext {
+    type Error = crate::ValidationError;
+
+    fn try_from(payload: &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse(&payload.0)
+    }
+}
+
 impl fmt::Display for StoredRecordPayload {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

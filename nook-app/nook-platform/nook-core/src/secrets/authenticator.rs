@@ -17,6 +17,7 @@ use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::time::Duration;
 use zeroize::{Zeroize, Zeroizing};
 
 mod backup_codes;
@@ -377,9 +378,9 @@ impl From<u64> for TotpRemainingSeconds {
 
 impl TotpRemainingSeconds {
     #[must_use]
-    pub const fn duration(self) -> std::time::Duration {
+    pub const fn duration(self) -> Duration {
         let Self(seconds) = self;
-        std::time::Duration::from_secs(seconds)
+        Duration::from_secs(seconds)
     }
 }
 

@@ -57,7 +57,50 @@ impl AsRef<str> for StoredVaultYaml {
 #[serde(from = "String")]
 pub struct SecretPayloadYaml(String);
 
+/// Only the original bytes of a successfully decoded document can be sealed here.
+pub(crate) struct AdmittedSecretPayload<'a>(&'a SecretPayloadYaml);
+
+impl AdmittedSecretPayload<'_> {
+    pub(crate) fn seal(
+        self,
+        crypto: &crate::VaultCrypto,
+    ) -> Result<AgeArmoredCiphertext, errors::VaultCryptoError> {
+        let Self(SecretPayloadYaml(yaml)) = self;
+        crypto.encrypt_value(yaml)
+    }
+
+    pub(crate) fn encrypt(
+        self,
+        crypto: &crate::VaultCrypto,
+    ) -> errors::SessionResult<crate::StoredRecordPayload> {
+        let ciphertext = self.seal(crypto)?;
+        Ok(crate::StoredRecordPayload::from_age_armored(ciphertext))
+    }
+}
+
+/// Normalizing the value for validation must not rewrite the document on disk.
+pub(crate) struct DecodedSecretPayload<'a> {
+    pub(crate) value: SecretValue,
+    pub(crate) original: AdmittedSecretPayload<'a>,
+}
+
 impl SecretPayloadYaml {
+    pub(crate) fn require_content(&self) -> errors::ValidationResult<()> {
+        let Self(yaml) = self;
+        SecretValue::validate_secret_data(yaml)
+    }
+
+    pub(crate) fn decode_as(
+        &self,
+        declared: crate::SecretType,
+    ) -> errors::SecretPayloadResult<DecodedSecretPayload<'_>> {
+        let Self(yaml) = self;
+        Ok(DecodedSecretPayload {
+            value: SecretValue::from_yaml_str(declared, yaml)?,
+            original: AdmittedSecretPayload(self),
+        })
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0

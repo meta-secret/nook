@@ -10,10 +10,17 @@ use crate::authenticator::{
     BackupCodePersistenceVerification, IntendedBackupCodes, ReviewedBackupCodes,
 };
 use crate::database::SecretPresence;
-use crate::{ValidationError, VaultSecretSession};
+use crate::vault_wire::DecodedSecretPayload;
+use crate::{
+    AuthenticatorSecret, BackupCodeApplication, BackupCodeInput, SecretPayloadYaml,
+    ValidationError, VaultSecretSession,
+};
 use std::cmp::Ordering;
+use zeroize::{Zeroize, Zeroizing};
 
-use crate::errors::{SessionError, SessionResult, VaultResult};
+use crate::errors::{
+    SecretPayloadError, SecretPayloadResult, SessionError, SessionResult, VaultResult,
+};
 use crate::{
     BackupCodeAttachMode, Database, SecretId, SecretType, SecretValue, StoredRecordPayload,
     VaultCrypto, VaultMetaState,
@@ -24,15 +31,76 @@ pub struct ReplaceSecretInput<'a> {
     pub old_id: &'a str,
     pub new_id: &'a str,
     pub secret_type: SecretType,
-    pub data_yaml: &'a str,
+    pub data_yaml: &'a SecretPayloadYaml,
 }
 
-pub struct VerifiedAuthenticatorReplacementInput<'a> {
-    pub replacement: ReplaceSecretInput<'a>,
-    pub intended_backup_codes: IntendedBackupCodes<'a>,
-    pub reviewed_backup_codes: ReviewedBackupCodes<'a>,
+/// The recovery codes and mode selected in the review dialog.
+pub struct BackupCodeReview<'a> {
+    pub codes: BackupCodeInput<'a>,
     pub mode: BackupCodeAttachMode,
 }
+
+/// The review is normalized and checked before ID parsing or decryption.
+pub struct ReviewedBackupAttachment {
+    codes: Zeroizing<Vec<String>>,
+    mode: BackupCodeAttachMode,
+}
+
+impl TryFrom<BackupCodeReview<'_>> for ReviewedBackupAttachment {
+    type Error = ValidationError;
+
+    fn try_from(input: BackupCodeReview<'_>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            codes: Zeroizing::new(input.codes.normalize()?),
+            mode: input.mode,
+        })
+    }
+}
+
+impl ReviewedBackupAttachment {
+    /// Bind both sequences and the review policy to one authenticator document.
+    ///
+    /// ```compile_fail,E0308
+    /// use nook_core::{LoginSecret, ReviewedBackupAttachment};
+    /// fn attach_to_login(review: ReviewedBackupAttachment, login: LoginSecret) {
+    ///     let _ = review.attach(login);
+    /// }
+    /// ```
+    pub fn attach(
+        self,
+        mut authenticator: AuthenticatorSecret,
+    ) -> SecretPayloadResult<ReviewedAuthenticatorPayload> {
+        let attached = BackupCodeApplication {
+            existing: &authenticator.backup_codes,
+            incoming: &self.codes,
+            mode: self.mode,
+        }
+        .apply()?;
+        authenticator.backup_codes.zeroize();
+        authenticator.backup_codes = attached;
+        let authenticator = authenticator.normalize()?;
+        let intended = Zeroizing::new(authenticator.backup_codes.clone());
+        let data = SecretValue::Authenticator(authenticator).to_yaml()?;
+        Ok(ReviewedAuthenticatorPayload {
+            data,
+            intended,
+            review: self,
+        })
+    }
+}
+
+/// A caller cannot supply a different YAML document, intended sequence or policy.
+pub struct ReviewedAuthenticatorPayload {
+    data: SecretPayloadYaml,
+    intended: Zeroizing<Vec<String>>,
+    review: ReviewedBackupAttachment,
+}
+
+mod event;
+pub use event::{
+    AdmittedSecretAddition, FingerprintedSecretAddition, FingerprintedSecretReplacement,
+    ReplacementProjection, SecretAdditionInput, SecretReplacementContent, SecretReplacementInput,
+};
 
 /// Both IDs have passed strict user-record parsing, in source-first order.
 struct ReplacementIds {
@@ -74,14 +142,14 @@ impl<'a> TryFrom<&ReplaceSecretInput<'a>> for OrdinaryEdit<'a> {
 
 struct ReplacementPayload<'a> {
     declared: SecretType,
-    yaml: &'a str,
+    yaml: &'a SecretPayloadYaml,
 }
 
 impl<'a> TryFrom<&ReplaceSecretInput<'a>> for ReplacementPayload<'a> {
     type Error = SessionError;
 
     fn try_from(input: &ReplaceSecretInput<'a>) -> SessionResult<Self> {
-        SecretValue::validate_secret_data(input.data_yaml)?;
+        input.data_yaml.require_content()?;
         Ok(Self {
             declared: input.secret_type,
             yaml: input.data_yaml,
@@ -89,36 +157,11 @@ impl<'a> TryFrom<&ReplaceSecretInput<'a>> for ReplacementPayload<'a> {
     }
 }
 
-/// Keep the original bytes paired with the value they actually decoded to.
-/// Normalization during admission must never rewrite the encrypted document.
-struct DecodedReplacement<'a> {
-    original: AdmittedPayload<'a>,
-    value: SecretValue,
-}
+impl<'a> TryFrom<ReplacementPayload<'a>> for DecodedSecretPayload<'a> {
+    type Error = SecretPayloadError;
 
-impl<'a> TryFrom<ReplacementPayload<'a>> for DecodedReplacement<'a> {
-    type Error = SessionError;
-
-    fn try_from(original: ReplacementPayload<'a>) -> SessionResult<Self> {
-        let value = SecretValue::from_yaml_str(original.declared, original.yaml)?;
-        Ok(Self {
-            original: AdmittedPayload {
-                yaml: original.yaml,
-            },
-            value,
-        })
-    }
-}
-
-/// Only a document whose declared type was actually decoded may be encrypted.
-struct AdmittedPayload<'a> {
-    yaml: &'a str,
-}
-
-impl AdmittedPayload<'_> {
-    fn encrypt(self, crypto: &VaultCrypto) -> SessionResult<StoredRecordPayload> {
-        let encrypted = crypto.encrypt_value(self.yaml)?;
-        Ok(StoredRecordPayload::from_age_armored(encrypted))
+    fn try_from(payload: ReplacementPayload<'a>) -> SecretPayloadResult<Self> {
+        payload.yaml.decode_as(payload.declared)
     }
 }
 
@@ -151,7 +194,7 @@ impl PlaintextSecretSession<'_> {
             return Err(SessionError::SecretAlreadyExists { id: destination });
         }
 
-        let DecodedReplacement { original, value } = DecodedReplacement::try_from(payload)?;
+        let DecodedSecretPayload { original, value } = DecodedSecretPayload::try_from(payload)?;
         let kind = value.secret_type();
         db.remove_and_zeroize(&source);
         db.insert(destination.clone(), value);
@@ -194,7 +237,7 @@ impl<'a> EncryptedSecretSession<'a> {
     ) -> SessionResult<PreparedEncryptedSecretReplacement<'a>> {
         let OrdinaryEdit { ids, payload } = OrdinaryEdit::try_from(input)?;
         let slot = self.reserve(ids)?;
-        let decoded = DecodedReplacement::try_from(payload)?;
+        let decoded = DecodedSecretPayload::try_from(payload)?;
         let kind = decoded.value.secret_type();
         drop(decoded.value);
         let encrypted = decoded.original.encrypt(slot.session.crypto)?;
@@ -205,28 +248,49 @@ impl<'a> EncryptedSecretSession<'a> {
         })
     }
 
-    /// Reviewed edits check the two live rows before admitting even the payload.
-    pub fn prepare_verified(
+    /// Consume the same document used for fingerprinting and stage it for the durable append.
+    fn prepare_replacement(
         self,
-        input: &VerifiedAuthenticatorReplacementInput<'_>,
-    ) -> VaultResult<VerifiedAuthenticatorReplacement<'a>> {
-        let ids = ReplacementIds::try_from(&input.replacement)?;
-        let slot = self.reserve(ids)?;
-        slot.stage_authenticator(input)?.verify()
+        input: SecretReplacementInput,
+    ) -> VaultResult<PreparedEncryptedSecretReplacement<'a>> {
+        let SecretReplacementInput {
+            old_id,
+            new_id,
+            content,
+        } = input;
+        match content {
+            SecretReplacementContent::Ordinary { secret_type, data } => {
+                Ok(self.prepare(&ReplaceSecretInput {
+                    old_id: &old_id,
+                    new_id: &new_id,
+                    secret_type,
+                    data_yaml: &data,
+                })?)
+            }
+            SecretReplacementContent::ReviewedAuthenticator(change) => {
+                let ids = ReplacementIds {
+                    source: SecretId::parse(&old_id).map_err(SessionError::from)?,
+                    destination: SecretId::parse(&new_id).map_err(SessionError::from)?,
+                };
+                Ok(self
+                    .reserve(ids)?
+                    .stage_authenticator(&change)?
+                    .verify()?
+                    .into())
+            }
+        }
     }
 }
 
 impl<'a> ReplacementSlot<'a> {
+    /// Reviewed edits check both live rows before admitting even the payload.
     fn stage_authenticator<'review>(
         self,
-        input: &VerifiedAuthenticatorReplacementInput<'review>,
+        change: &'review ReviewedAuthenticatorPayload,
     ) -> SessionResult<ProjectedAuthenticator<'a, 'review>> {
-        let payload = ReplacementPayload::try_from(&input.replacement)?;
-        let decoded = DecodedReplacement::try_from(payload)?;
-        let SecretValue::Authenticator(authenticator) = decoded.value else {
-            return Err(ValidationError::AuthenticatorBackupCodesInvalid.into());
-        };
-        drop(authenticator);
+        change.data.require_content()?;
+        let decoded = change.data.decode_as(SecretType::Authenticator)?;
+        drop(decoded.value);
         let encrypted = decoded.original.encrypt(self.session.crypto)?;
         let mut projection = VaultMetaState::default();
         projection.secrets.insert(
@@ -236,9 +300,9 @@ impl<'a> ReplacementSlot<'a> {
         Ok(ProjectedAuthenticator {
             slot: self,
             projection,
-            intended: input.intended_backup_codes,
-            reviewed: input.reviewed_backup_codes,
-            mode: input.mode,
+            intended: change.intended.as_slice().into(),
+            reviewed: change.review.codes.as_slice().into(),
+            mode: change.review.mode,
         })
     }
 
@@ -298,21 +362,22 @@ impl<'a> ProjectedAuthenticator<'a, '_> {
 }
 
 /// Only the ciphertext reopened and checked against both code sets can be published here.
-pub struct VerifiedAuthenticatorReplacement<'a> {
+struct VerifiedAuthenticatorReplacement<'a> {
     slot: ReplacementSlot<'a>,
     encrypted: StoredRecordPayload,
 }
 
-impl VerifiedAuthenticatorReplacement<'_> {
-    pub fn commit(self) {
-        self.slot.install(EncryptedRow {
+impl<'a> From<VerifiedAuthenticatorReplacement<'a>> for PreparedEncryptedSecretReplacement<'a> {
+    fn from(verified: VerifiedAuthenticatorReplacement<'a>) -> Self {
+        Self {
+            slot: verified.slot,
             kind: SecretType::Authenticator,
-            encrypted: self.encrypted,
-        });
+            encrypted: verified.encrypted,
+        }
     }
 }
 
-/// An ordinary encrypted candidate holds the live projection exclusively until
+/// An admitted encrypted candidate holds the live projection exclusively until
 /// commit or drop. Dropping it leaves the projection unchanged.
 ///
 /// The type cannot be substituted after encrypting the admitted value.
@@ -364,16 +429,17 @@ impl PreparedEncryptedSecretReplacement<'_> {
 mod tests {
     use crate::{AuthenticatorSecret, ValidationError, VaultError};
     use crate::{LoginSecret, VaultKeys, VaultSecretSession};
-    use zeroize::Zeroizing;
 
     use super::{
-        EncryptedSecretSession, ReplaceSecretInput, VerifiedAuthenticatorReplacementInput,
+        AdmittedSecretAddition, BackupCodeReview, EncryptedSecretSession, ReplaceSecretInput,
+        ReplacementProjection, ReviewedAuthenticatorPayload, ReviewedBackupAttachment,
+        SecretAdditionInput, SecretReplacementContent, SecretReplacementInput,
     };
-    use crate::SecretId;
     use crate::{
-        BackupCodeAttachMode, SecretType, SecretValue, SessionError, StoredRecordPayload,
+        BackupCodeAttachMode, SecretPayloadYaml, SecretType, SecretValue, SessionError,
         VaultCrypto, VaultMetaState,
     };
+    use crate::{SecretId, VaultOperation};
 
     #[test]
     fn verified_authenticator_replace_rolls_back_mismatch_and_commits_exact_codes()
@@ -386,31 +452,31 @@ mod tests {
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
         authenticator.backup_codes = vec!["old-code".to_owned()];
-        let old_yaml = Zeroizing::new(serde_yaml::to_string(&authenticator)?);
+        let addition = AdmittedSecretAddition::try_from(SecretAdditionInput {
+            id: "secret_AuThOld0001".to_owned(),
+            secret_type: SecretType::Authenticator,
+            data: SecretValue::Authenticator(authenticator.clone()).to_yaml()?,
+        })?;
+        let original = addition.fingerprint(&keys.secrets_key)?.seal(&crypto)?;
         let mut state = VaultMetaState::default();
         state.secrets.insert(
-            old_id.clone(),
-            (
-                SecretType::Authenticator,
-                StoredRecordPayload::from_age_armored(crypto.encrypt_value(&*old_yaml)?),
-            ),
+            original.id.clone(),
+            (original.secret_type, original.to_stored().value),
         );
 
-        authenticator.backup_codes = vec!["reviewed-code".to_owned()];
-        let replacement_yaml = Zeroizing::new(serde_yaml::to_string(&authenticator)?);
-        drop(authenticator);
-        let intended = vec!["reviewed-code".to_owned()];
-        let wrong_reviewed = vec!["wrong-code".to_owned()];
-        let mismatch = VerifiedAuthenticatorReplacementInput {
-            replacement: ReplaceSecretInput {
-                old_id: "secret_AuThOld0001",
-                new_id: "secret_AuThNew0001",
-                secret_type: SecretType::Authenticator,
-                data_yaml: &replacement_yaml,
-            },
-            intended_backup_codes: intended.as_slice().into(),
-            reviewed_backup_codes: wrong_reviewed.as_slice().into(),
+        let intended = ["reviewed-code".to_owned()];
+        let review = BackupCodeReview {
+            codes: intended.as_slice().into(),
             mode: BackupCodeAttachMode::Replace,
+        };
+        let mut change =
+            ReviewedBackupAttachment::try_from(review)?.attach(authenticator.clone())?;
+        // Inject corruption behind the public boundary to exercise the final read-back guard.
+        change.review.codes = zeroize::Zeroizing::new(vec!["wrong-code".to_owned()]);
+        let replacement = |payload| SecretReplacementInput {
+            old_id: "secret_AuThOld0001".to_owned(),
+            new_id: "secret_AuThNew0001".to_owned(),
+            content: SecretReplacementContent::ReviewedAuthenticator(payload),
         };
         let before = state.secrets.clone();
         assert!(matches!(
@@ -418,30 +484,38 @@ mod tests {
                 state: &mut state,
                 crypto: &crypto
             }
-            .prepare_verified(&mismatch),
+            .prepare_replacement(replacement(change)),
             Err(VaultError::Session(SessionError::Validation(
                 ValidationError::AuthenticatorBackupCodesInvalid
             )))
         ));
         assert_eq!(state.secrets, before);
 
-        let verified = VerifiedAuthenticatorReplacementInput {
-            replacement: ReplaceSecretInput {
-                old_id: "secret_AuThOld0001",
-                new_id: "secret_AuThNew0001",
-                secret_type: SecretType::Authenticator,
-                data_yaml: &replacement_yaml,
-            },
-            intended_backup_codes: intended.as_slice().into(),
-            reviewed_backup_codes: intended.as_slice().into(),
+        let review = ReviewedBackupAttachment::try_from(BackupCodeReview {
+            codes: intended.as_slice().into(),
             mode: BackupCodeAttachMode::Replace,
+        })?;
+        let operation = replacement(review.attach(authenticator)?)
+            .fingerprint(&keys.secrets_key)?
+            .stage(ReplacementProjection {
+                live: &state,
+                crypto: &crypto,
+            })?;
+        let VaultOperation::SecretReplaced {
+            old_id: replaced,
+            new_secret,
+        } = operation
+        else {
+            anyhow::bail!("expected a replacement event");
         };
-        EncryptedSecretSession {
-            state: &mut state,
-            crypto: &crypto,
-        }
-        .prepare_verified(&verified)?
-        .commit();
+        assert_eq!(state.secrets, before);
+        assert_eq!(replaced, old_id);
+        assert_eq!(new_secret.id, new_id);
+        state.secrets.remove(&replaced);
+        state.secrets.insert(
+            new_secret.id.clone(),
+            (new_secret.secret_type, new_secret.to_stored().value),
+        );
         let projected = VaultSecretSession::new(&state.secrets, &crypto).decrypt(&new_id)?;
         let SecretValue::Authenticator(projected_authenticator) = projected.data else {
             anyhow::bail!("expected projected authenticator")
@@ -454,7 +528,7 @@ mod tests {
     struct ReplacementFixture {
         state: VaultMetaState,
         crypto: VaultCrypto,
-        yaml: Zeroizing<String>,
+        yaml: SecretPayloadYaml,
     }
 
     impl ReplacementFixture {
@@ -465,14 +539,16 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             let keys = VaultKeys::generate()?;
             let crypto = VaultCrypto::new(&keys.secrets_key)?;
-            let yaml = Zeroizing::new(serde_yaml::to_string(&Self::login())?);
+            let yaml = SecretValue::Login(Self::login()).to_yaml()?;
             let mut state = VaultMetaState::default();
             for id in [Self::OLD, Self::OTHER] {
                 state.secrets.insert(
                     SecretId::parse(id)?,
                     (
                         SecretType::Login,
-                        StoredRecordPayload::from_age_armored(crypto.encrypt_value(&*yaml)?),
+                        yaml.decode_as(SecretType::Login)?
+                            .original
+                            .encrypt(&crypto)?,
                     ),
                 );
             }
@@ -480,6 +556,18 @@ mod tests {
                 state,
                 crypto,
                 yaml,
+            })
+        }
+
+        fn malformed_review() -> SecretReplacementContent {
+            // Simulate a damaged internal document to check row-error precedence.
+            SecretReplacementContent::ReviewedAuthenticator(ReviewedAuthenticatorPayload {
+                data: SecretPayloadYaml::from(String::new()),
+                intended: zeroize::Zeroizing::new(Vec::new()),
+                review: ReviewedBackupAttachment {
+                    codes: zeroize::Zeroizing::new(Vec::new()),
+                    mode: BackupCodeAttachMode::Replace,
+                },
             })
         }
 
@@ -567,7 +655,7 @@ mod tests {
             old_id: ReplacementFixture::OLD,
             new_id: ReplacementFixture::OLD,
             secret_type: SecretType::Login,
-            data_yaml: "",
+            data_yaml: &SecretPayloadYaml::from(String::new()),
         });
         let Err(SessionError::ReplacementIdUnchanged) = result else {
             anyhow::bail!("unchanged ID must precede payload validation");
@@ -584,16 +672,10 @@ mod tests {
             state: &mut fixture.state,
             crypto: &fixture.crypto,
         }
-        .prepare_verified(&VerifiedAuthenticatorReplacementInput {
-            replacement: ReplaceSecretInput {
-                old_id: ReplacementFixture::OLD,
-                new_id: ReplacementFixture::OLD,
-                secret_type: SecretType::Login,
-                data_yaml: "",
-            },
-            intended_backup_codes: [].as_slice().into(),
-            reviewed_backup_codes: [].as_slice().into(),
-            mode: BackupCodeAttachMode::Replace,
+        .prepare_replacement(SecretReplacementInput {
+            old_id: ReplacementFixture::OLD.to_owned(),
+            new_id: ReplacementFixture::OLD.to_owned(),
+            content: ReplacementFixture::malformed_review(),
         });
         let Err(VaultError::Session(SessionError::SecretAlreadyExists { id })) = result else {
             anyhow::bail!("reviewed admission must report the existing target first");
@@ -611,50 +693,15 @@ mod tests {
             state: &mut fixture.state,
             crypto: &fixture.crypto,
         }
-        .prepare_verified(&VerifiedAuthenticatorReplacementInput {
-            replacement: ReplaceSecretInput {
-                old_id: ReplacementFixture::NEW,
-                new_id: ReplacementFixture::OLD,
-                secret_type: SecretType::Login,
-                data_yaml: "",
-            },
-            intended_backup_codes: [].as_slice().into(),
-            reviewed_backup_codes: [].as_slice().into(),
-            mode: BackupCodeAttachMode::Replace,
+        .prepare_replacement(SecretReplacementInput {
+            old_id: ReplacementFixture::NEW.to_owned(),
+            new_id: ReplacementFixture::OLD.to_owned(),
+            content: ReplacementFixture::malformed_review(),
         });
         let Err(VaultError::Session(SessionError::SecretNotFound { id })) = result else {
             anyhow::bail!("reviewed admission must look up the source first");
         };
         assert_eq!(id, SecretId::parse(ReplacementFixture::NEW)?);
-        assert_eq!(fixture.state.secrets, before);
-        Ok(())
-    }
-
-    #[test]
-    fn non_authenticator_projection_cannot_admit_reviewed_replacement() -> anyhow::Result<()> {
-        let mut fixture = ReplacementFixture::new()?;
-        let before = fixture.state.secrets.clone();
-        let result = EncryptedSecretSession {
-            state: &mut fixture.state,
-            crypto: &fixture.crypto,
-        }
-        .prepare_verified(&VerifiedAuthenticatorReplacementInput {
-            replacement: ReplaceSecretInput {
-                old_id: ReplacementFixture::OLD,
-                new_id: ReplacementFixture::NEW,
-                secret_type: SecretType::Login,
-                data_yaml: &fixture.yaml,
-            },
-            intended_backup_codes: [].as_slice().into(),
-            reviewed_backup_codes: [].as_slice().into(),
-            mode: BackupCodeAttachMode::Replace,
-        });
-        let Err(VaultError::Session(SessionError::Validation(
-            ValidationError::AuthenticatorBackupCodesInvalid,
-        ))) = result
-        else {
-            anyhow::bail!("a login cannot prove authenticator backup-code persistence");
-        };
         assert_eq!(fixture.state.secrets, before);
         Ok(())
     }
@@ -671,7 +718,7 @@ mod tests {
             old_id: ReplacementFixture::OLD,
             new_id: ReplacementFixture::NEW,
             secret_type: SecretType::Login,
-            data_yaml: "[",
+            data_yaml: &SecretPayloadYaml::from("[".to_owned()),
         });
         assert!(
             result.is_err(),

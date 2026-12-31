@@ -15,28 +15,7 @@ mod resolution;
 mod secret_history;
 mod secret_import;
 
-pub(super) struct SecretAdditionInput {
-    pub(super) id: String,
-    pub(super) secret_type: nook_core::SecretType,
-    pub(super) data: nook_core::SecretPayloadYaml,
-}
-
-pub(super) struct SecretReplacementInput {
-    pub old_id: String,
-    pub new_id: String,
-    pub secret_type: nook_core::SecretType,
-    pub data: nook_core::SecretPayloadYaml,
-    pub verification: SecretProjectionVerification,
-}
-
-pub(super) enum SecretProjectionVerification {
-    None,
-    AuthenticatorBackupCodes {
-        intended: zeroize::Zeroizing<Vec<String>>,
-        reviewed: zeroize::Zeroizing<Vec<String>>,
-        mode: nook_core::BackupCodeAttachMode,
-    },
-}
+pub(super) use nook_core::{SecretAdditionInput, SecretReplacementInput};
 
 impl NookVaultManager {
     pub(super) async fn replace_secret_with_projection_verification(
@@ -55,73 +34,12 @@ impl NookVaultManager {
             ));
         }
         let secrets_key = &self.vault.crypto.keys()?.secrets_key;
-        let mut typed_value = SecretValue::from_yaml_str(input.secret_type, input.data.as_str())?;
-        let identity_fingerprint = typed_value.identity_fingerprint(secrets_key)?;
-        let fingerprint = typed_value.fingerprint(secrets_key)?;
-        typed_value.zeroize_plaintext();
-        let crypto = self.vault.crypto.get()?;
-        // Admission can still fail if another tab writes first. Keep the live
-        // projection intact until the durable append succeeds.
-        let validated_new = SecretId::parse(&input.new_id)?;
-        let validated_old = SecretId::parse(&input.old_id)?;
-        let mut staged = nook_core::VaultMetaState::default();
-        for id in [&validated_old, &validated_new] {
-            if let Some(row) = self.vault.meta.secrets.get(id) {
-                staged.secrets.insert(id.clone(), row.clone());
-            }
-        }
-        let replacement = nook_core::ReplaceSecretInput {
-            old_id: &input.old_id,
-            new_id: &input.new_id,
-            secret_type: input.secret_type,
-            data_yaml: input.data.as_str(),
-        };
-        match input.verification {
-            SecretProjectionVerification::None => {
-                nook_core::EncryptedSecretSession {
-                    state: &mut staged,
-                    crypto,
-                }
-                .prepare(&replacement)?
-                .commit();
-            }
-            SecretProjectionVerification::AuthenticatorBackupCodes {
-                intended,
-                reviewed,
-                mode,
-            } => {
-                nook_core::EncryptedSecretSession {
-                    state: &mut staged,
-                    crypto,
-                }
-                .prepare_verified(&nook_core::VerifiedAuthenticatorReplacementInput {
-                    replacement,
-                    intended_backup_codes: intended.as_slice().into(),
-                    reviewed_backup_codes: reviewed.as_slice().into(),
-                    mode,
-                })?
-                .commit();
-            }
-        }
-        drop(input.data);
-        let ciphertext = staged
-            .secrets
-            .get(&validated_new)
-            .map(|(_, payload)| payload.as_str().to_owned())
-            .ok_or_else(|| {
-                NookError::Database("Replacement ciphertext was not prepared.".to_owned())
-            })?;
-        self.append_vault_operations(vec![VaultOperation::SecretReplaced {
-            old_id: validated_old,
-            new_secret: nook_core::EncryptedSecretPayload::from_armored(
-                &validated_new,
-                input.secret_type,
-                &ciphertext,
-                identity_fingerprint,
-                fingerprint,
-            ),
-        }])
-        .await?;
+        let replacement = input.fingerprint(secrets_key)?;
+        let operation = replacement.stage(nook_core::ReplacementProjection {
+            live: &self.vault.meta,
+            crypto: self.vault.crypto.get()?,
+        })?;
+        self.append_vault_operations(vec![operation]).await?;
         drop(self.status.tx.send("READY".to_owned()));
         Ok(())
     }
@@ -274,11 +192,6 @@ impl NookVaultManager {
         &mut self,
         input: SecretAdditionInput,
     ) -> Result<(), NookError> {
-        let SecretAdditionInput {
-            id,
-            secret_type,
-            data,
-        } = input;
         drop(self.status.tx.send("ADD_SECRET_START".to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
@@ -290,26 +203,15 @@ impl NookVaultManager {
                 "Sentinel vault is not ready for secret creation.".to_owned(),
             ));
         }
-        let id = nook_core::SecretId::parse(&id)?;
-        SecretValue::validate_secret_data(data.as_str())?;
+        let addition = nook_core::AdmittedSecretAddition::try_from(input)?;
         let secrets_key = &self.vault.crypto.keys()?.secrets_key;
-        let mut typed_value = SecretValue::from_yaml_str(secret_type, data.as_str())?;
-        let identity_fingerprint = typed_value.identity_fingerprint(secrets_key)?;
-        let fingerprint = typed_value.fingerprint(secrets_key)?;
-        typed_value.zeroize_plaintext();
-
-        let armored = self.vault.crypto.get()?.encrypt_value(data.as_str())?;
-        drop(data);
-        self.append_vault_operations(vec![VaultOperation::SecretCreated {
-            secret: nook_core::EncryptedSecretPayload::from_armored(
-                &id,
-                secret_type,
-                armored.as_str(),
-                identity_fingerprint,
-                fingerprint,
-            ),
-        }])
-        .await?;
+        let prepared = addition.fingerprint(secrets_key)?;
+        let secret = prepared.seal(self.vault.crypto.get()?)?;
+        drop(addition);
+        let id = secret.id.clone();
+        let secret_type = secret.secret_type;
+        self.append_vault_operations(vec![VaultOperation::SecretCreated { secret }])
+            .await?;
         drop(self.status.tx.send("READY".to_owned()));
         tracing::info!(
             scope = "wasm-secrets",
@@ -336,9 +238,10 @@ impl NookVaultManager {
         self.replace_secret_with_projection_verification(SecretReplacementInput {
             old_id,
             new_id,
-            secret_type,
-            data: data.into(),
-            verification: SecretProjectionVerification::None,
+            content: nook_core::SecretReplacementContent::Ordinary {
+                secret_type,
+                data: data.into(),
+            },
         })
         .await
         .map_err(Into::into)

@@ -636,7 +636,7 @@ impl SecretValue {
         secret_type: SecretType,
         yaml: &SecretPayloadYaml,
     ) -> SecretPayloadResult<Self> {
-        Self::from_yaml_str(secret_type, yaml.as_str())
+        Ok(yaml.decode_as(secret_type)?.value)
     }
 
     pub fn from_yaml_str(secret_type: SecretType, yaml: &str) -> SecretPayloadResult<Self> {
