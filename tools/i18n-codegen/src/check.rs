@@ -1,4 +1,4 @@
-use crate::render::Identifiers;
+use super::SynchronizedCatalog;
 use regex::Regex;
 use std::{
     collections::BTreeSet,
@@ -29,8 +29,6 @@ pub(crate) enum CheckError {
     #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
     Findings(Vec<Finding>),
 }
-
-const BROWSER_KEYS: &str = "nook-app/nook-web/nook-web-extension/src/lib/browser-message-keys.ts";
 
 struct Checks {
     literals: Regex,
@@ -68,7 +66,8 @@ impl Checks {
         ) && !name.starts_with("__compile-contracts-")
     }
 
-    fn source_files(directory: &Path, result: &mut Vec<PathBuf>) -> Result<(), CheckError> {
+    fn source_files(directory: &Path) -> Result<Vec<PathBuf>, CheckError> {
+        let mut result = Vec::new();
         let scan = |source| CheckError::Scan {
             path: directory.to_path_buf(),
             source,
@@ -82,92 +81,117 @@ impl Checks {
                 path: path.clone(),
                 source,
             })?;
-            if kind.is_dir() {
-                if Self::is_source_directory(&name) {
-                    Self::source_files(&path, result)?;
-                }
+            let extension = path.extension().and_then(std::ffi::OsStr::to_str);
+            if kind.is_dir() && Self::is_source_directory(&name) {
+                result.extend(Self::source_files(&path)?);
             } else if kind.is_file()
                 && matches!(
-                    path.extension().and_then(|s| s.to_str()),
+                    extension,
                     Some("js" | "mjs" | "rs" | "svelte" | "ts" | "tsx")
                 )
             {
                 result.push(path);
             }
         }
-        Ok(())
+        Ok(result)
     }
 }
 
-pub(crate) fn source_policy(
-    root: &Path,
-    canonical: &Identifiers,
-    generated: &BTreeSet<PathBuf>,
-) -> Result<(), CheckError> {
-    let checks = Checks::new()?;
-    let browser_keys = root.join(BROWSER_KEYS);
-    let source = fs::read_to_string(&browser_keys).map_err(|source| CheckError::Read {
-        path: browser_keys.clone(),
-        source,
-    })?;
-    let browser: BTreeSet<_> = checks.literals(&source).collect();
-    let extension = root.join("nook-app/nook-web/nook-web-extension/src");
-    let mut findings = Vec::new();
-    for obsolete in ["nook-app-common", "nook-core", "nook-auth2"] {
-        let file = root
-            .join("nook-app/nook-platform")
-            .join(obsolete)
-            .join("src/generated/i18n_keys.rs");
-        if file.try_exists().map_err(|source| CheckError::Scan {
-            path: file.clone(),
-            source,
-        })? {
-            findings.push(Finding::ObsoleteRegistry(file));
-        }
-    }
-    let mut files = Vec::new();
-    Checks::source_files(&root.join("nook-app"), &mut files)?;
-    files.sort();
-    for file in files {
-        if generated.contains(&file) {
-            continue;
-        }
-        let source = fs::read_to_string(&file).map_err(|source| CheckError::Read {
-            path: file.clone(),
+struct SourcePolicy<'a> {
+    catalog: &'a SynchronizedCatalog<'a>,
+    checks: Checks,
+    browser_keys: PathBuf,
+    browser: BTreeSet<&'a str>,
+    extension: PathBuf,
+    findings: Vec<Finding>,
+}
+
+impl SynchronizedCatalog<'_> {
+    const BROWSER_KEYS: &str =
+        "nook-app/nook-web/nook-web-extension/src/lib/browser-message-keys.ts";
+
+    pub(super) fn check_sources(&self) -> Result<(), CheckError> {
+        let checks = Checks::new()?;
+        let browser_keys = self.root.join(Self::BROWSER_KEYS);
+        let source = fs::read_to_string(&browser_keys).map_err(|source| CheckError::Read {
+            path: browser_keys.clone(),
             source,
         })?;
-        let path = file.strip_prefix(root)?;
-        let is_extension = file.starts_with(&extension) && file != browser_keys;
-        for literal in checks.literals(&source).collect::<BTreeSet<_>>() {
-            if canonical.recognizes(literal) || (is_extension && browser.contains(literal)) {
-                findings.push(Finding::RawKey {
+        let browser = checks.literals(&source).collect();
+        let mut policy = SourcePolicy {
+            catalog: self,
+            checks,
+            browser_keys,
+            browser,
+            extension: self.root.join("nook-app/nook-web/nook-web-extension/src"),
+            findings: Vec::new(),
+        };
+        for obsolete in ["nook-app-common", "nook-core", "nook-auth2"] {
+            let file = self
+                .root
+                .join("nook-app/nook-platform")
+                .join(obsolete)
+                .join("src/generated/i18n_keys.rs");
+            let exists = file.try_exists().map_err(|source| CheckError::Scan {
+                path: file.clone(),
+                source,
+            })?;
+            if exists {
+                policy.findings.push(Finding::ObsoleteRegistry(file));
+            }
+        }
+        let mut files = Checks::source_files(&self.root.join("nook-app"))?;
+        files.sort();
+        for file in files {
+            if !self.paths.contains(&file) {
+                policy.check_file(&file)?;
+            }
+        }
+        if policy.findings.is_empty() {
+            Ok(())
+        } else {
+            Err(CheckError::Findings(policy.findings))
+        }
+    }
+}
+
+impl SourcePolicy<'_> {
+    fn check_file(&mut self, file: &Path) -> Result<(), CheckError> {
+        let source = fs::read_to_string(file).map_err(|source| CheckError::Read {
+            path: file.to_owned(),
+            source,
+        })?;
+        let path = file.strip_prefix(self.catalog.root)?;
+        let is_extension = file.starts_with(&self.extension) && file != self.browser_keys.as_path();
+        for literal in self.checks.literals(&source).collect::<BTreeSet<_>>() {
+            if self.catalog.keys.recognizes(literal)
+                || (is_extension && self.browser.contains(literal))
+            {
+                self.findings.push(Finding::RawKey {
                     path: path.to_path_buf(),
                     key: literal.to_owned(),
                 });
             }
         }
-        for hit in checks.lookup.find_iter(&source) {
+        for hit in self.checks.lookup.find_iter(&source) {
             let line = source[..hit.start()]
                 .bytes()
                 .filter(|&b| b == b'\n')
                 .count()
                 + 1;
-            findings.push(Finding::LiteralLookup {
+            self.findings.push(Finding::LiteralLookup {
                 path: path.to_path_buf(),
                 line,
             });
         }
-    }
-    if findings.is_empty() {
         Ok(())
-    } else {
-        Err(CheckError::Findings(findings))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{publication::Action, render::Identifiers};
     use anyhow::Context;
 
     #[test]
@@ -175,21 +199,25 @@ mod tests {
     -> anyhow::Result<()> {
         let temporary = tempfile::tempdir()?;
         let root = temporary.path();
-        let registry = root.join(BROWSER_KEYS);
+        let registry = root.join(SynchronizedCatalog::BROWSER_KEYS);
         let parent = registry.parent().context("registry parent")?;
         fs::create_dir_all(parent)?;
         fs::write(
             &registry,
             "export const KEYS = { Title: 'personalPickerTitle' }",
         )?;
-        let canonical = Identifiers::try_from(BTreeSet::from(["example.label".to_owned()]))?;
-        let generated = BTreeSet::from([registry.clone()]);
+        let catalog = SynchronizedCatalog {
+            action: Action::Check,
+            root,
+            keys: Identifiers::try_from(BTreeSet::from(["example.label".to_owned()]))?,
+            paths: BTreeSet::from([registry.clone()]),
+        };
         for ignored in ["__compile-contracts-test", "node_modules"] {
             let transient = parent.join(ignored);
             fs::create_dir(&transient)?;
             fs::write(transient.join("test.ts"), "t('example.label')")?;
         }
-        source_policy(root, &canonical, &generated)?;
+        catalog.check_sources()?;
         fs::write(
             parent.join("bad.ts"),
             "const title = 'personalPickerTitle'\nt('example.label')",
@@ -197,8 +225,7 @@ mod tests {
         let obsolete = root.join("nook-app/nook-platform/nook-core/src/generated/i18n_keys.rs");
         fs::create_dir_all(obsolete.parent().context("registry parent")?)?;
         fs::write(&obsolete, "")?;
-        let Err(error @ CheckError::Findings(_)) = source_policy(root, &canonical, &generated)
-        else {
+        let Err(error @ CheckError::Findings(_)) = catalog.check_sources() else {
             anyhow::bail!("expected policy findings for invalid authored keys");
         };
         let diagnostic = error.to_string();

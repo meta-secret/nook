@@ -89,7 +89,10 @@ impl Snapshot {
             path: path.to_owned(),
             source,
         })?;
-        Self::parse(&bytes, path)
+        Self::try_from(SnapshotSource {
+            bytes: &bytes,
+            path,
+        })
     }
 
     fn validate(&self) -> Result<(), HistoryError> {
@@ -115,43 +118,64 @@ impl Snapshot {
             all.insert(obj.id.as_str(), checked);
         }
         for (id, checked) in &all {
-            if let Some(source) = &checked.first.renamed_from
-                && all
-                    .get(source.as_str())
-                    .and_then(|history| history.head.renamed_to.as_deref())
-                    != Some(*id)
-            {
+            let source = checked.first.renamed_from.as_deref();
+            let reciprocal = source
+                .and_then(|key| all.get(key))
+                .and_then(|history| history.head.renamed_to.as_deref());
+            if source.is_some() && reciprocal != Some(*id) {
                 return Err(HistoryError::UnmatchedRenameSource((*id).to_owned()));
             }
-            if let Some(target) = &checked.head.renamed_to
-                && all
-                    .get(target.as_str())
-                    .and_then(|history| history.first.renamed_from.as_deref())
-                    != Some(*id)
-            {
+            let target = checked.head.renamed_to.as_deref();
+            let reciprocal = target
+                .and_then(|key| all.get(key))
+                .and_then(|history| history.first.renamed_from.as_deref());
+            if target.is_some() && reciprocal != Some(*id) {
                 return Err(HistoryError::UnmatchedRenameTarget((*id).to_owned()));
             }
         }
         // A rename is a directed chain of permanent IDs, never a cycle.
-        let mut complete = BTreeSet::new();
+        let mut chains = RenameChains {
+            all,
+            complete: BTreeSet::new(),
+        };
         for object in &self.objects {
-            let mut chain = BTreeSet::new();
-            let mut id = object.id.as_str();
-            while !complete.contains(id) {
-                if !chain.insert(id) {
-                    return Err(HistoryError::RenameCycle(id.to_owned()));
-                }
-                let Some(next) = all.get(id).and_then(|h| h.head.renamed_to.as_deref()) else {
-                    break;
-                };
-                id = next;
-            }
-            complete.extend(chain);
+            chains.check(&object.id)?;
         }
         Ok(())
     }
+}
 
-    pub(super) fn parse(bytes: &[u8], path: &Path) -> Result<Self, HistoryError> {
+struct RenameChains<'a> {
+    all: BTreeMap<&'a str, CheckedChanges<'a>>,
+    complete: BTreeSet<&'a str>,
+}
+
+impl<'a> RenameChains<'a> {
+    fn check(&mut self, mut id: &'a str) -> Result<(), HistoryError> {
+        let mut chain = BTreeSet::new();
+        while !self.complete.contains(id) {
+            if !chain.insert(id) {
+                return Err(HistoryError::RenameCycle(id.to_owned()));
+            }
+            let next = self.all.get(id).and_then(|h| h.head.renamed_to.as_deref());
+            let Some(target) = next else { break };
+            id = target;
+        }
+        self.complete.extend(chain);
+        Ok(())
+    }
+}
+
+pub(super) struct SnapshotSource<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) path: &'a Path,
+}
+
+impl TryFrom<SnapshotSource<'_>> for Snapshot {
+    type Error = HistoryError;
+
+    fn try_from(source: SnapshotSource<'_>) -> Result<Self, Self::Error> {
+        let SnapshotSource { bytes, path } = source;
         let parse_error = |source| HistoryError::Parse {
             path: path.to_owned(),
             source,
@@ -219,7 +243,7 @@ mod tests {
     fn reconciliation_begins_with_the_readable_v2_prefix() -> Result<(), Box<dyn std::error::Error>>
     {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
-        let archive = Snapshot::parse(&std::fs::read(&path)?, &path)?;
+        let archive = Snapshot::read_previous(&path)?;
         let first = archive
             .objects
             .iter()
@@ -244,7 +268,7 @@ mod tests {
     fn directory_v1_records_the_member_key_without_rewriting_the_existing_key_archive()
     -> Result<(), Box<dyn std::error::Error>> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
-        let archive = Snapshot::parse(&std::fs::read(&path)?, &path)?;
+        let archive = Snapshot::read_previous(&path)?;
         let first = |name: &str| {
             archive
                 .objects
@@ -281,7 +305,7 @@ mod tests {
     fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
     -> Result<(), Box<dyn std::error::Error>> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
-        let archive = Snapshot::parse(&std::fs::read(&path)?, &path)?;
+        let archive = Snapshot::read_previous(&path)?;
         let mut references = References::default();
         for entry in archive.objects {
             let current = entry.history.last().ok_or("missing active revision")?;
@@ -362,70 +386,113 @@ mod comparison_tests {
     use std::{error::Error as StdError, fs, path::Path};
 
     use super::super::*;
+    use super::SnapshotSource;
     use serde_json::json;
     use tempfile::TempDir;
 
     type Test = Result<(), Box<dyn StdError>>;
 
-    fn record(id: &str, versions: &[&str], variants: &[&str]) -> TypeRecord {
-        let mut changes = Vec::new();
-        let mut prior = None;
-        for &version in versions {
-            changes.push(json!({
-            "operation": if prior.is_none() { "baseline" } else { "changed" },
-            "version": version, "previousVersion": prior, "summary": format!("Shape at {version}"),
-            "details": []
-        }));
-            prior = Some(version);
+    struct Model<'a> {
+        id: &'a str,
+        versions: &'a [&'a str],
+    }
+
+    impl<'a> Model<'a> {
+        fn v1(id: &'a str) -> Self {
+            Self {
+                id,
+                versions: &["1.0.0"],
+            }
         }
-        serde_json::from_value(json!({
-            "id": id, "typeKind": "enum", "rustType": format!("model::{id}"), "formats":["vault"],
-            "version": prior, "wire": {"variants": variants}, "changes": changes
-        }))
-        .expect("valid fixture")
+
+        fn v2(id: &'a str) -> Self {
+            Self {
+                id,
+                versions: &["1.0.0", "2.0.0"],
+            }
+        }
+
+        fn record(self, variants: &[&str]) -> TypeRecord {
+            let Self { id, versions } = self;
+            let mut changes = Vec::new();
+            let mut prior = None;
+            for &version in versions {
+                changes.push(json!({
+                    "operation": if prior.is_none() { "baseline" } else { "changed" },
+                    "version": version, "previousVersion": prior, "summary": format!("Shape at {version}"),
+                    "details": []
+                }));
+                prior = Some(version);
+            }
+            serde_json::from_value(json!({
+                "id": id, "typeKind": "enum", "rustType": format!("model::{id}"), "formats":["vault"],
+                "version": prior, "wire": {"variants": variants}, "changes": changes
+            }))
+            .expect("valid fixture")
+        }
     }
 
-    fn initial(types: Vec<TypeRecord>) -> Result<Snapshot, HistoryError> {
-        Registry { types }.compare(Comparison::Source {
-            prefix: &SourcePrefix::Bootstrap,
-            proposed: Proposal::Unwritten,
-        })
+    struct ArchiveFixture<'a> {
+        previous: &'a Snapshot,
+        existing: &'a Snapshot,
     }
 
-    fn compare(
-        types: Vec<TypeRecord>,
-        previous: &Snapshot,
-        existing: &Snapshot,
-    ) -> Result<Snapshot, HistoryError> {
-        Registry { types }.compare(Comparison::Source {
-            prefix: &SourcePrefix::Previous(previous.clone()),
-            proposed: Proposal::Stored(existing),
-        })
+    impl<'a> From<&'a Snapshot> for ArchiveFixture<'a> {
+        fn from(previous: &'a Snapshot) -> Self {
+            Self {
+                previous,
+                existing: previous,
+            }
+        }
+    }
+
+    impl ArchiveFixture<'_> {
+        fn initial(types: Vec<TypeRecord>) -> Result<Snapshot, HistoryError> {
+            Registry { types }.compare(Comparison::Source {
+                prefix: &SourcePrefix::Bootstrap,
+                proposed: Proposal::Unwritten,
+            })
+        }
+
+        fn compare(self, types: Vec<TypeRecord>) -> Result<Snapshot, HistoryError> {
+            Registry { types }.compare(Comparison::Source {
+                prefix: &SourcePrefix::Previous(self.previous.clone()),
+                proposed: Proposal::Stored(self.existing),
+            })
+        }
     }
 
     #[test]
     fn all_registered_models_emitted_in_id_order_and_only_changed_history_grows() -> Test {
-        let mut alpha = record("a", &["1.0.0"], &["Read", "Write"]);
+        let mut alpha = Model::v1("a").record(&["Read", "Write"]);
         alpha.type_kind = TypeKind::Struct;
         alpha.formats.clear();
         alpha.wire = json!({"fields":["name"]});
-        let beta = record("b", &["1.0.0"], &["One"]);
-        let base = initial(vec![beta.clone(), alpha.clone()])?;
+        let beta = Model::v1("b").record(&["One"]);
+        let base = ArchiveFixture::initial(vec![beta.clone(), alpha.clone()])?;
         assert_eq!(base.objects[0].id, "a");
         assert!(base.objects[0].history[0].formats.is_empty());
-        assert_eq!(base, initial(vec![alpha.clone(), beta.clone()])?);
-        let next_beta = record(
-            "b",
-            &["1.0.0", "2.7.0-beta.2"],
-            &["One", "ArbitraryNewVariant"],
+        assert_eq!(
+            base,
+            ArchiveFixture::initial(vec![alpha.clone(), beta.clone()])?
         );
-        let updated = compare(vec![next_beta.clone(), alpha.clone()], &base, &base)?;
+        let next_beta = Model {
+            id: "b",
+            versions: &["1.0.0", "2.7.0-beta.2"],
+        }
+        .record(&["One", "ArbitraryNewVariant"]);
+        let updated =
+            ArchiveFixture::from(&base).compare(vec![next_beta.clone(), alpha.clone()])?;
         assert_eq!(updated.objects[0], base.objects[0]);
         assert_eq!(updated.objects[1].history.len(), 2);
         assert_eq!(updated.objects[1].history[0], base.objects[1].history[0]);
         assert_eq!(
             updated,
-            compare(vec![alpha.clone(), next_beta], &base, &updated)?
+            ArchiveFixture {
+                previous: &base,
+                existing: &updated
+            }
+            .compare(vec![alpha.clone(), next_beta])?
         );
         Ok(())
     }
@@ -433,20 +500,34 @@ mod comparison_tests {
     #[test]
     fn retained_reader_after_retired_v1_still_matches_its_writer() -> Test {
         let versions = ["1.0.0", "2.0.0", "3.0.0"];
-        let first = initial(vec![record("keyring", &versions[..1], &["Retired"])])?;
-        let second = record("keyring", &versions[..2], &["Supported"]);
-        let base = compare(vec![second.clone()], &first, &first)?;
-        let mut current = record("keyring", &versions, &["Latest"]);
+        let first = ArchiveFixture::initial(vec![
+            Model {
+                id: "keyring",
+                versions: &versions[..1],
+            }
+            .record(&["Retired"]),
+        ])?;
+        let second = Model {
+            id: "keyring",
+            versions: &versions[..2],
+        }
+        .record(&["Supported"]);
+        let base = ArchiveFixture::from(&first).compare(vec![second.clone()])?;
+        let mut current = Model {
+            id: "keyring",
+            versions: &versions,
+        }
+        .record(&["Latest"]);
         current.historical.push(crate::HistoricalPayload {
             archive_path: second.rust_type,
             type_kind: second.type_kind,
             version: nook_app_common::ObjectVersion::new(2),
             wire: second.wire,
         });
-        let updated = compare(vec![current.clone()], &base, &base)?;
+        let updated = ArchiveFixture::from(&base).compare(vec![current.clone()])?;
         current.historical[0].wire = base.objects[0].history[0].wire.clone();
         assert!(matches!(
-            compare(vec![current], &base, &updated),
+            ArchiveFixture {previous:&base, existing:&updated}.compare(vec![current]),
             Err(HistoryError::HistoricalPayloadMismatch(id)) if id=="keyring"
         ));
         Ok(())
@@ -454,8 +535,12 @@ mod comparison_tests {
 
     #[test]
     fn arbitrary_persisted_shape_changes_cannot_reuse_a_version() -> Test {
-        let original = record("event", &["1.2.0"], &["Pin"]);
-        let base = initial(vec![original.clone()])?;
+        let original = Model {
+            id: "event",
+            versions: &["1.2.0"],
+        }
+        .record(&["Pin"]);
+        let base = ArchiveFixture::initial(vec![original.clone()])?;
         for altered in [
             json!({"variants":["Pin","Passkey"]}),
             json!({"variants":[]}),
@@ -466,7 +551,7 @@ mod comparison_tests {
             let mut next = original.clone();
             next.wire = altered;
             assert!(
-                matches!(compare(vec![next], &base, &base), Err(HistoryError::UnversionedChange(id)) if id=="event")
+                matches!(ArchiveFixture::from(&base).compare(vec![next]), Err(HistoryError::UnversionedChange(id)) if id=="event")
             );
         }
         Ok(())
@@ -474,29 +559,53 @@ mod comparison_tests {
 
     #[test]
     fn rejects_missing_reused_downgraded_versions_and_nonmonotonic_semver() -> Test {
-        let original = record("id", &["2.0.0-rc.2"], &["A"]);
-        let base = initial(vec![original.clone()])?;
-        for invalid_version in ["1.99.99", "2.0.0-rc.1", "2.0.0-rc.2+build"] {
-            let invalid = record("id", &["2.0.0-rc.2", invalid_version], &["B"]);
-            assert!(compare(vec![invalid], &base, &base).is_err());
+        let original = Model {
+            id: "id",
+            versions: &["2.0.0-rc.2"],
         }
-        let stable = record("id", &["2.0.0-rc.2", "2.0.0"], &["A", "B"]);
-        assert!(compare(vec![stable.clone()], &base, &base).is_ok());
+        .record(&["A"]);
+        let base = ArchiveFixture::initial(vec![original.clone()])?;
+        for invalid_version in ["1.99.99", "2.0.0-rc.1", "2.0.0-rc.2+build"] {
+            let invalid = Model {
+                id: "id",
+                versions: &["2.0.0-rc.2", invalid_version],
+            }
+            .record(&["B"]);
+            assert!(ArchiveFixture::from(&base).compare(vec![invalid]).is_err());
+        }
+        let stable = Model {
+            id: "id",
+            versions: &["2.0.0-rc.2", "2.0.0"],
+        }
+        .record(&["A", "B"]);
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![stable.clone()])
+                .is_ok()
+        );
         let mut missing = stable.clone();
         missing.changes[1].previous_version = None;
-        assert!(compare(vec![missing], &base, &base).is_err());
+        assert!(ArchiveFixture::from(&base).compare(vec![missing]).is_err());
         let mut mismatched = stable;
         mismatched.version = semver::Version::new(2, 1, 0);
-        assert!(compare(vec![mismatched], &base, &base).is_err());
-        assert!(compare(vec![], &base, &base).is_err());
-        assert!(compare(vec![original.clone(), original], &base, &base).is_err());
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![mismatched])
+                .is_err()
+        );
+        assert!(ArchiveFixture::from(&base).compare(vec![]).is_err());
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![original.clone(), original])
+                .is_err()
+        );
         Ok(())
     }
 
     #[test]
     fn preserves_unbounded_history_and_requires_attested_intermediate_shapes() -> Test {
-        let mut declaration = record("id", &["1.0.0"], &["A"]);
-        let base = initial(vec![declaration.clone()])?;
+        let mut declaration = Model::v1("id").record(&["A"]);
+        let base = ArchiveFixture::initial(vec![declaration.clone()])?;
         let mut proposed = base.clone();
         for major in 2..=6 {
             let previous_digest = proposed.objects[0]
@@ -519,31 +628,61 @@ mod comparison_tests {
             }))?;
             declaration.changes.push(change);
             declaration.wire = json!({"fields": [format!("field{major}")]});
-            proposed = compare(vec![declaration.clone()], &base, &proposed)?;
+            proposed = ArchiveFixture {
+                previous: &base,
+                existing: &proposed,
+            }
+            .compare(vec![declaration.clone()])?;
         }
         assert_eq!(proposed.objects[0].history.len(), 6);
         assert_eq!(
             proposed,
-            compare(vec![declaration.clone()], &base, &proposed)?
+            ArchiveFixture {
+                previous: &base,
+                existing: &proposed
+            }
+            .compare(vec![declaration.clone()])?
         );
-        assert!(compare(vec![declaration.clone()], &base, &base).is_err());
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![declaration.clone()])
+                .is_err()
+        );
         let mut fabricated = proposed.objects.to_vec();
         let intermediate = &mut fabricated[0].history[2];
         intermediate.wire = json!({"fields":["not-the-stored-shape"]});
         intermediate.descriptor_sha256 = intermediate.digest("id")?;
-        assert!(compare(vec![declaration], &base, &Snapshot::try_from(fabricated)?).is_err());
+        assert!(
+            ArchiveFixture {
+                previous: &base,
+                existing: &Snapshot::try_from(fabricated)?
+            }
+            .compare(vec![declaration])
+            .is_err()
+        );
         Ok(())
     }
 
     #[test]
     fn public_release_checks_reviewed_intermediate_commits_without_a_second_source_binding() -> Test
     {
-        let base = initial(vec![record("id", &["1.0.0"], &["A"])])?;
-        let second = record("id", &["1.0.0", "2.0.0"], &["A", "B"]);
-        let reviewed = compare(vec![second], &base, &base)?;
-        let third = record("id", &["1.0.0", "2.0.0", "3.0.0"], &["B"]);
-        let final_state = compare(vec![third.clone()], &reviewed, &reviewed)?;
-        assert!(compare(vec![third.clone()], &base, &final_state).is_err());
+        let base = ArchiveFixture::initial(vec![Model::v1("id").record(&["A"])])?;
+        let second = Model::v2("id").record(&["A", "B"]);
+        let reviewed = ArchiveFixture::from(&base).compare(vec![second])?;
+        let third = Model {
+            id: "id",
+            versions: &["1.0.0", "2.0.0", "3.0.0"],
+        }
+        .record(&["B"]);
+        let final_state = ArchiveFixture::from(&reviewed).compare(vec![third.clone()])?;
+        assert!(
+            ArchiveFixture {
+                previous: &base,
+                existing: &final_state
+            }
+            .compare(vec![third.clone()])
+            .is_err()
+        );
         assert_eq!(
             final_state,
             Registry { types: vec![third] }.compare(Comparison::Release {
@@ -556,22 +695,39 @@ mod comparison_tests {
 
     #[test]
     fn type_retirements_and_renames_need_permanent_reciprocal_tombstones() -> Test {
-        let original = record("old", &["1.0.0"], &["A"]);
-        let base = initial(vec![original.clone()])?;
-        let mut replacement = record("new", &["1.0.0"], &["A"]);
-        assert!(compare(vec![original, replacement.clone()], &base, &base).is_err());
+        let original = Model::v1("old").record(&["A"]);
+        let base = ArchiveFixture::initial(vec![original.clone()])?;
+        let mut replacement = Model::v1("new").record(&["A"]);
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![original, replacement.clone()])
+                .is_err()
+        );
         replacement.changes[0].operation = ChangeOperation::Added;
         replacement.changes[0].renamed_from = Some("old".into());
-        assert!(compare(vec![replacement.clone()], &base, &base).is_err());
-        let mut tombstone = record("old", &["1.0.0", "2.0.0"], &[]);
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![replacement.clone()])
+                .is_err()
+        );
+        let mut tombstone = Model::v2("old").record(&[]);
         tombstone.changes[1].operation = ChangeOperation::Retired;
         tombstone.changes[1].renamed_to = Some("new".into());
         tombstone.wire = Value::Null;
-        let next = compare(vec![replacement.clone(), tombstone.clone()], &base, &base)?;
+        let next =
+            ArchiveFixture::from(&base).compare(vec![replacement.clone(), tombstone.clone()])?;
         assert_eq!(next.objects.len(), 2);
-        assert!(compare(vec![replacement.clone()], &next, &next).is_err());
+        assert!(
+            ArchiveFixture::from(&next)
+                .compare(vec![replacement.clone()])
+                .is_err()
+        );
         tombstone.changes[1].renamed_to = None;
-        assert!(compare(vec![replacement, tombstone], &base, &base).is_err());
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![replacement, tombstone])
+                .is_err()
+        );
         Ok(())
     }
 
@@ -580,7 +736,7 @@ mod comparison_tests {
         let dir = TempDir::new()?;
         let previous = dir.path().join("previous.json");
         let destination = dir.path().join("history.json");
-        let current = record("id", &["1.0.0"], &["A"]);
+        let current = Model::v1("id").record(&["A"]);
         let update = || {
             HistoryPlan::Update(SourceBase::Previous(previous.clone())).synchronize(
                 ArchiveRequest {
@@ -600,7 +756,7 @@ mod comparison_tests {
         assert!(matches!(update(), Err(HistoryError::Parse {path,..}) if path==previous));
         assert!(!destination.exists());
 
-        let valid = initial(vec![current.clone()])?;
+        let valid = ArchiveFixture::initial(vec![current.clone()])?;
         let mut unsupported = serde_json::to_value(valid)?;
         unsupported["schemaVersion"] = json!(2);
         fs::write(&previous, serde_json::to_vec(&unsupported)?)?;
@@ -614,7 +770,7 @@ mod comparison_tests {
         let temp = TempDir::new()?;
         let old_file = temp.path().join("base");
         let destination = temp.path().join("current");
-        let current = record("id", &["1.0.0"], &["A"]);
+        let current = Model::v1("id").record(&["A"]);
         HistoryPlan::Update(SourceBase::Bootstrap).synchronize(ArchiveRequest {
             registry: Registry {
                 types: vec![current.clone()],
@@ -623,46 +779,54 @@ mod comparison_tests {
         })?;
         let bytes = fs::read(&old_file)?;
         fs::write(&destination, &bytes)?;
-        let run = |entry, plan: HistoryPlan| {
-            plan.synchronize(ArchiveRequest {
-                registry: Registry { types: vec![entry] },
-                snapshot: &destination,
-            })
+        let request = |entry| ArchiveRequest {
+            registry: Registry { types: vec![entry] },
+            snapshot: &destination,
         };
         let check = || HistoryPlan::Check(SourceBase::Previous(old_file.clone()));
         let update = || HistoryPlan::Update(SourceBase::Previous(old_file.clone()));
         let mut changed_without_bump = current.clone();
         changed_without_bump.wire = json!({"renamed":true});
         for plan in [check(), update()] {
-            assert!(run(changed_without_bump.clone(), plan).is_err());
+            assert!(
+                plan.synchronize(request(changed_without_bump.clone()))
+                    .is_err()
+            );
             assert_eq!(fs::read(&destination)?, bytes);
         }
-        let valid = record("id", &["1.0.0", "1.1.0"], &["A", "B"]);
-        assert!(run(valid.clone(), check()).is_err());
-        run(valid.clone(), update())?;
+        let valid = Model {
+            id: "id",
+            versions: &["1.0.0", "1.1.0"],
+        }
+        .record(&["A", "B"]);
+        assert!(check().synchronize(request(valid.clone())).is_err());
+        update().synchronize(request(valid.clone()))?;
         let updated_bytes = fs::read(&destination)?;
-        run(valid.clone(), check())?;
-        run(valid.clone(), update())?;
+        check().synchronize(request(valid.clone()))?;
+        update().synchronize(request(valid.clone()))?;
         assert_eq!(fs::read(&destination)?, updated_bytes);
-        let mut corrupt = Snapshot::parse(&updated_bytes, &destination)?
-            .objects
-            .to_vec();
+        let mut corrupt = Snapshot::try_from(SnapshotSource {
+            bytes: &updated_bytes,
+            path: &destination,
+        })?
+        .objects
+        .to_vec();
         let old = &mut corrupt[0].history[0];
         old.wire = json!({"rewritten":"prior"});
         old.descriptor_sha256 = old.digest("id")?;
         let mut malformed = serde_json::to_vec_pretty(&Snapshot::try_from(corrupt)?)?;
         malformed.push(b'\n');
         fs::write(&destination, &malformed)?;
-        assert!(run(valid, update()).is_err());
+        assert!(update().synchronize(request(valid)).is_err());
         assert_eq!(fs::read(&destination)?, malformed);
         Ok(())
     }
 
     #[test]
     fn reordered_source_wire_object_keys_do_not_change_canonical_history_bytes() -> Test {
-        let mut model = record("id", &["1.0.0"], &["A"]);
+        let mut model = Model::v1("id").record(&["A"]);
         model.wire = json!({"tags": {"a": 1,"z": 2}});
-        let snapshot = initial(vec![model])?;
+        let snapshot = ArchiveFixture::initial(vec![model])?;
         let bytes = publication::CanonicalSnapshot::try_from(&snapshot)?;
         let canonical = serde_json::to_string(&snapshot)?;
         let reordered = canonical.replace(r#"{"a":1,"z":2}"#, r#"{"z":2,"a":1}"#);
@@ -670,7 +834,10 @@ mod comparison_tests {
             reordered, canonical,
             "fixture should reorder nested map keys"
         );
-        let checked = Snapshot::parse(reordered.as_bytes(), Path::new("history.json"))?;
+        let checked = Snapshot::try_from(SnapshotSource {
+            bytes: reordered.as_bytes(),
+            path: Path::new("history.json"),
+        })?;
         assert_eq!(publication::CanonicalSnapshot::try_from(&checked)?, bytes);
         Ok(())
     }
@@ -680,14 +847,14 @@ mod comparison_tests {
         let directory = TempDir::new()?;
         let trusted = directory.path().join("trusted.json");
         let destination = directory.path().join("proposed.json");
-        let v1 = record("event", &["1.0.0"], &["A"]);
+        let v1 = Model::v1("event").record(&["A"]);
         HistoryPlan::Update(SourceBase::Bootstrap).synchronize(ArchiveRequest {
             registry: Registry { types: vec![v1] },
             snapshot: &trusted,
         })?;
         let original_bytes = fs::read(&trusted)?;
         fs::write(&destination, &original_bytes)?;
-        let v2 = record("event", &["1.0.0", "2.0.0"], &["B"]);
+        let v2 = Model::v2("event").record(&["B"]);
         let valid = &v2.changes[1];
         for malformed in [
             TypeChange {
@@ -727,35 +894,55 @@ mod comparison_tests {
 
     #[test]
     fn mismatched_retirement_shape_and_revival_require_a_new_id() -> Test {
-        let v1 = record("stable", &["1.0.0"], &["A"]);
-        let base = initial(vec![v1])?;
-        let mut retired = record("stable", &["1.0.0", "2.0.0"], &["A"]);
+        let v1 = Model::v1("stable").record(&["A"]);
+        let base = ArchiveFixture::initial(vec![v1])?;
+        let mut retired = Model::v2("stable").record(&["A"]);
         retired.changes[1].operation = ChangeOperation::Retired;
-        assert!(compare(vec![retired.clone()], &base, &base).is_err());
+        assert!(
+            ArchiveFixture::from(&base)
+                .compare(vec![retired.clone()])
+                .is_err()
+        );
         retired.wire = Value::Null;
-        let after = compare(vec![retired.clone()], &base, &base)?;
-        let mut revived = record("stable", &["1.0.0", "2.0.0", "3.0.0"], &["C"]);
+        let after = ArchiveFixture::from(&base).compare(vec![retired.clone()])?;
+        let mut revived = Model {
+            id: "stable",
+            versions: &["1.0.0", "2.0.0", "3.0.0"],
+        }
+        .record(&["C"]);
         revived.changes[1] = retired.changes[1].clone();
-        assert!(compare(vec![revived], &after, &after).is_err());
+        assert!(ArchiveFixture::from(&after).compare(vec![revived]).is_err());
         Ok(())
     }
 
     #[test]
     fn forged_digest_and_wrong_wire_shape_cannot_be_used_as_a_trusted_prefix() -> Test {
-        let mut original = record("original", &["1.2.3"], &["A", "B"]);
-        let base = initial(vec![original.clone()])?;
+        let mut original = Model {
+            id: "original",
+            versions: &["1.2.3"],
+        }
+        .record(&["A", "B"]);
+        let base = ArchiveFixture::initial(vec![original.clone()])?;
         let mut tampered = serde_json::to_value(&base)?;
         tampered["objects"][0]["history"][0]["wire"] = json!({"variants": ["B", "A"]});
         assert!(
-            Snapshot::parse(&serde_json::to_vec(&tampered)?, Path::new("history.json")).is_err()
+            Snapshot::try_from(SnapshotSource {
+                bytes: &serde_json::to_vec(&tampered)?,
+                path: Path::new("history.json")
+            })
+            .is_err()
         );
         let mut repeated = serde_json::to_value(&base)?;
         repeated["objects"] = json!([base.objects[0], base.objects[0]]);
         assert!(
-            Snapshot::parse(&serde_json::to_vec(&repeated)?, Path::new("history.json")).is_err()
+            Snapshot::try_from(SnapshotSource {
+                bytes: &serde_json::to_vec(&repeated)?,
+                path: Path::new("history.json")
+            })
+            .is_err()
         );
         original.wire = Value::Null;
-        assert!(initial(vec![original]).is_err());
+        assert!(ArchiveFixture::initial(vec![original]).is_err());
         Ok(())
     }
 }

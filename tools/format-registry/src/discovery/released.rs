@@ -1,13 +1,17 @@
 //! Preserve the released descriptor spelling after checking the actual compiler
 //! types and their wire conversions. No descriptor is read from the archive here.
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
+use nook_app_common::HistoryKey;
 use nook_auth2::WrappedDeviceIdentityV2;
 use serde_json::{Value, json};
 
 use super::document::{Graph, Shape, ShapeKind, array};
-use super::{DiscoveryError, ROOTS, Result, inventory};
-use crate::DiscoveredType;
+use super::{DiscoveryError, ROOTS, Result, Traversal, keyring, serde_model};
+use crate::{DiscoveredType, HistoricalPayload, TypeKind};
 
 const PROTECTED: &str = "nook_auth2::auth::device_key_protection::protected_identity";
 const SIGNING_KEY: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
@@ -35,6 +39,12 @@ impl Parameter {
     fn path(self) -> String {
         format!("{PROTECTED}::{}", self.as_ref())
     }
+}
+
+struct DerivedCodec<'a> {
+    path: &'a str,
+    attribute: &'a str,
+    links: &'a [&'a str],
 }
 
 impl Graph {
@@ -74,7 +84,12 @@ impl Graph {
     }
 
     // Check both directions of the compiler-resolved Serde conversion.
-    fn derived(&self, path: &str, attr: &str, links: &[&str]) -> Result<&Shape> {
+    fn derived(&self, codec: DerivedCodec<'_>) -> Result<&Shape> {
+        let DerivedCodec {
+            path,
+            attribute: attr,
+            links,
+        } = codec;
         let shape = self.shape(path)?;
         let attrs = &shape.definition["attrs"];
         if attrs != &json!([attr])
@@ -94,6 +109,25 @@ impl Graph {
         }
         Ok(shape)
     }
+
+    fn check_parameter(&self, parameter: Parameter) -> Result<()> {
+        let atom = self.derived(DerivedCodec {
+            path: &parameter.path(),
+            attribute: PARAMETER_CODEC,
+            links: &[STRING],
+        })?;
+        let [variant] = array(&atom.definition["variants"])?.as_slice() else {
+            return Err(DiscoveryError::ParameterCount);
+        };
+        if atom.kind != ShapeKind::Enum
+            || variant["body"]["style"] != "unit"
+            || !array(&variant["attrs"])?.is_empty()
+        {
+            return Err(DiscoveryError::ParameterShape);
+        }
+
+        Ok(())
+    }
 }
 
 pub(super) struct ReleasedGraph {
@@ -112,9 +146,18 @@ impl ReleasedGraph {
                     .ok_or_else(|| DiscoveryError::MissingCurrentPayload {
                         family: family.to_string(),
                     })?;
-            roots.push((format.into(), *payload));
+            roots.push(DurableRoot {
+                format: format.into(),
+                payload,
+            });
         }
-        inventory(root, &self.graph, &roots)
+        CurrentInventory {
+            root,
+            graph: &self.graph,
+            roots,
+            descriptions: BTreeMap::new(),
+        }
+        .compile()
     }
 }
 
@@ -124,13 +167,17 @@ impl TryFrom<Graph> for ReleasedGraph {
         use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
         graph.released_search_cache()?;
-        graph.derived(SIGNING_KEY, SIGNING_CODEC, &[STRING])?;
+        graph.derived(DerivedCodec {
+            path: SIGNING_KEY,
+            attribute: SIGNING_CODEC,
+            links: &[STRING],
+        })?;
         let wrapped = format!("{PROTECTED}::WrappedDeviceIdentityV2");
-        graph.derived(
-            &wrapped,
-            r#"#[serde(tag = "protection", rename_all = "kebab-case")]"#,
-            &[],
-        )?;
+        graph.derived(DerivedCodec {
+            path: &wrapped,
+            attribute: r#"#[serde(tag = "protection", rename_all = "kebab-case")]"#,
+            links: &[],
+        })?;
         check_protection_records()?;
         let Some(Ok(signing)) = graph.shapes.get_mut(SIGNING_KEY) else {
             return Err(DiscoveryError::MissingReleasedKey { path: SIGNING_KEY });
@@ -145,22 +192,13 @@ impl TryFrom<Graph> for ReleasedGraph {
             ),
         ] {
             let path = format!("{PROTECTED}::{name}");
-            graph.derived(
-                &path,
-                r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
-                &[],
-            )?;
-            for parameter in parameters {
-                let atom = graph.derived(&parameter.path(), PARAMETER_CODEC, &[STRING])?;
-                let [variant] = array(&atom.definition["variants"])?.as_slice() else {
-                    return Err(DiscoveryError::ParameterCount);
-                };
-                if atom.kind != ShapeKind::Enum
-                    || variant["body"]["style"] != "unit"
-                    || !array(&variant["attrs"])?.is_empty()
-                {
-                    return Err(DiscoveryError::ParameterShape);
-                }
+            graph.derived(DerivedCodec {
+                path: &path,
+                attribute: r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
+                links: &[],
+            })?;
+            for &parameter in parameters {
+                graph.check_parameter(parameter)?;
             }
             let Some(Ok(shape)) = graph.shapes.remove(&path) else {
                 return Err(DiscoveryError::MissingReleasedRecord {
@@ -234,6 +272,212 @@ fn check_protection_records() -> Result<()> {
         }
     }
     Ok(())
+}
+
+struct DurableRoot<'a> {
+    format: &'a str,
+    payload: &'a str,
+}
+
+// Only a release-checked graph and its computed current roots reach this stage.
+struct CurrentInventory<'a> {
+    root: &'a Path,
+    graph: &'a Graph,
+    roots: Vec<DurableRoot<'a>>,
+    descriptions: BTreeMap<String, Value>,
+}
+
+impl CurrentInventory<'_> {
+    fn durable_paths(&self, root: &DurableRoot<'_>) -> Result<Vec<String>> {
+        let graph = self.graph;
+        let family = root.format;
+        let start = root.payload;
+        let mut paths = Vec::new();
+        for path in graph.closure(Traversal::DurableRoot(start))? {
+            if graph.shape(&path)?.kind == ShapeKind::Enum
+                && !graph.versions.contains_key(&path)
+                && !graph.frozen_component((start, &path))
+            {
+                return Err(DiscoveryError::UnregisteredDurableEnum {
+                    path: path.to_string(),
+                    family: family.to_string(),
+                    start: start.to_string(),
+                });
+            }
+            if !graph.predates_directory_registration((family, start, &path))? {
+                paths.push(path);
+            }
+        }
+        Ok(paths)
+    }
+
+    fn describe(&mut self, dependency: &str) -> Result<Value> {
+        if let Some(value) = self.descriptions.get(dependency) {
+            return Ok(value.clone());
+        }
+        let graph = self.graph;
+        let archived = graph.archive_path(dependency);
+        let sh = graph.shape(dependency)?;
+        let custom =
+            crate::custom::wire(self.root, archived).map_err(|source| DiscoveryError::Codec {
+                path: dependency.to_owned(),
+                source,
+            })?;
+        if graph.handwritten.contains(dependency) && custom.is_none() {
+            return Err(DiscoveryError::MissingAdapter {
+                dependency: dependency.to_string(),
+            });
+        }
+        serde_model::check_hooks(archived, &sh.definition)?;
+        let mut value = serde_model::definition(&sh.definition)?;
+        keyring::archive_members(dependency, &mut value)?;
+        graph.archive_references(&mut value)?;
+        if let Some(name) = archived.rsplit("::").next() {
+            value["name"] = name.into();
+        }
+        if let Some(custom) = custom {
+            value["custom"] = custom;
+        }
+        self.descriptions
+            .insert(dependency.to_owned(), value.clone());
+        Ok(value)
+    }
+
+    fn definitions(&mut self, path: &str) -> Result<BTreeMap<String, Value>> {
+        let graph = self.graph;
+        let mut definitions = BTreeMap::new();
+        for dependency in graph.closure(Traversal::SinglePayload(path))? {
+            let archived = graph.archive_path(&dependency);
+            if definitions.contains_key(archived) {
+                return Err(DiscoveryError::AmbiguousPath {
+                    path: archived.to_owned(),
+                });
+            }
+            match graph.versions.get(&dependency) {
+                Some(child) if dependency != path => {
+                    let id = graph.family(&child.family)?.id;
+                    definitions.insert(
+                        archived.to_owned(),
+                        json!({"versioned": HistoryKey::from(id)}),
+                    );
+                    continue;
+                }
+                Some(_) | None => {}
+            }
+            definitions.insert(archived.to_owned(), self.describe(&dependency)?);
+        }
+        Ok(definitions)
+    }
+
+    fn compile(mut self) -> Result<Vec<DiscoveredType>> {
+        let graph = self.graph;
+        let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for root in &self.roots {
+            for path in self.durable_paths(root)? {
+                families.entry(path).or_default().insert(root.format.into());
+            }
+        }
+        let mut payloads = BTreeMap::new();
+        for (path, declaration) in &graph.versions {
+            let shape = graph.shape(path)?;
+            let type_kind = match shape.kind {
+                ShapeKind::Enum => TypeKind::Enum,
+                ShapeKind::Struct => TypeKind::Struct,
+                ShapeKind::TypeAlias => {
+                    return Err(DiscoveryError::PayloadKind {
+                        path: path.to_string(),
+                    });
+                }
+            };
+            let definitions = self.definitions(path)?;
+            let codec_error = |source| DiscoveryError::Codec {
+                path: path.clone(),
+                source,
+            };
+            let archive_path = graph.archive_path(path);
+            let mut wire = json!({"root":archive_path,"definitions":definitions});
+            if let Some(tag) = graph.outer_tag(declaration)? {
+                wire["envelope"] = tag;
+            } else if let Some(namespace) = crate::custom::RecordNamespace(self.root)
+                .describe((path, declaration.version))
+                .map_err(codec_error)?
+            {
+                wire["envelope"] = namespace;
+            }
+            payloads.insert(
+                path.as_str(),
+                HistoricalPayload {
+                    version: declaration.version,
+                    archive_path: archive_path.to_owned(),
+                    type_kind,
+                    wire,
+                },
+            );
+        }
+        let mut types = Vec::new();
+        for (name, family) in &graph.families {
+            let mut members = graph.payloads(name)?;
+            if let Some(scalar) = graph.signed_scalar(name)? {
+                members.insert(0, scalar);
+            }
+            let mut historical = Vec::with_capacity(members.len());
+            for &member in &members {
+                historical.push(
+                    payloads
+                        .remove(member)
+                        .ok_or(DiscoveryError::MissingPayload {
+                            member: member.to_owned(),
+                        })?,
+                );
+            }
+            let current = historical.pop().ok_or(DiscoveryError::MissingLivePayload)?;
+            // A signed ancestor can still reference V1 while a newly written
+            // projection reaches this same identity through a family enum.
+            let formats = members
+                .iter()
+                .filter_map(|&member| families.get(member))
+                .flatten()
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            types.push(DiscoveredType {
+                id: family.id,
+                version: current.version,
+                rust_type: family.current.clone(),
+                archive_path: current.archive_path,
+                type_kind: current.type_kind,
+                formats,
+                wire: current.wire,
+                historical,
+            });
+        }
+        Ok(types)
+    }
+}
+
+#[cfg(test)]
+pub(super) struct FixtureRoot<'a> {
+    pub root: &'a Path,
+    pub graph: &'a Graph,
+    pub format: &'a str,
+    pub payload: &'a str,
+}
+
+#[cfg(test)]
+impl FixtureRoot<'_> {
+    pub(super) fn inventory(self) -> Result<Vec<DiscoveredType>> {
+        CurrentInventory {
+            root: self.root,
+            graph: self.graph,
+            roots: vec![DurableRoot {
+                format: self.format,
+                payload: self.payload,
+            }],
+            descriptions: BTreeMap::new(),
+        }
+        .compile()
+    }
 }
 
 #[cfg(test)]

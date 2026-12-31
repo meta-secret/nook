@@ -80,7 +80,7 @@ impl Registry {
         linked.extend(nook_event_log::VersionedTypes::all());
         linked.extend(nook_core::VersionedTypes::all());
         linked.extend(nook_wasm::VersionedTypes::all());
-        CompiledTypes(discovery::discover(root)?)
+        CompiledTypes::discover(root)?
             .check_membership(linked)?
             .read_histories(&root.join("tools/format-registry/history"))
     }

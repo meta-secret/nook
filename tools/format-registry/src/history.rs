@@ -90,8 +90,17 @@ struct Revision {
     descriptor_sha256: String,
 }
 
-fn text_present(text: &str) -> bool {
-    !text.is_empty() && text.trim() == text
+impl TypeChange {
+    fn valid_digest(digest: &str) -> bool {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    }
+
+    fn text_present(text: &str) -> bool {
+        !text.is_empty() && text.trim() == text
+    }
 }
 
 struct Declarations<'a> {
@@ -114,33 +123,32 @@ impl<'a> TryFrom<Declarations<'a>> for CheckedChanges<'a> {
             return Err(HistoryError::MissingHistory(id.to_owned()));
         };
         let head = remaining.last().copied().unwrap_or(first);
-        if !text_present(id) {
+        if !TypeChange::text_present(id) {
             return Err(HistoryError::MissingHistory(id.to_owned()));
         }
         let mut prior: Option<&TypeChange> = None;
         for change in changes {
-            if !text_present(&change.summary) {
+            if !TypeChange::text_present(&change.summary) {
                 return Err(HistoryError::MissingSummary(id.to_owned()));
             }
-            if change.previous_version.as_ref() != prior.map(|old| &old.version) {
+            let predecessor = prior.map(|old| &old.version);
+            if change.previous_version.as_ref() != predecessor {
                 return Err(HistoryError::WrongPredecessor(id.to_owned()));
             }
             if let Some(digest) = &change.previous_descriptor_sha256
-                && (prior.is_none()
-                    || digest.len() != 64
-                    || !digest
-                        .bytes()
-                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+                && (prior.is_none() || !TypeChange::valid_digest(digest))
             {
                 return Err(HistoryError::MalformedPredecessorDigest(id.to_owned()));
             }
-            if let Some(old) = prior {
-                if matches!(old.operation, ChangeOperation::Retired) {
-                    return Err(HistoryError::RevivedId(id.to_owned()));
-                }
-                if !change.version.cmp_precedence(&old.version).is_gt() {
-                    return Err(HistoryError::NonIncreasingVersion(id.to_owned()));
-                }
+            if let Some(old) = prior
+                && matches!(old.operation, ChangeOperation::Retired)
+            {
+                return Err(HistoryError::RevivedId(id.to_owned()));
+            }
+            if let Some(old) = prior
+                && !change.version.cmp_precedence(&old.version).is_gt()
+            {
+                return Err(HistoryError::NonIncreasingVersion(id.to_owned()));
             }
             match (&change.operation, prior) {
                 (ChangeOperation::Added | ChangeOperation::Baseline, None)
@@ -151,14 +159,14 @@ impl<'a> TryFrom<Declarations<'a>> for CheckedChanges<'a> {
             }
             if let Some(source) = &change.renamed_from
                 && (!matches!(change.operation, ChangeOperation::Added)
-                    || !text_present(source)
+                    || !TypeChange::text_present(source)
                     || source == id)
             {
                 return Err(HistoryError::InvalidRenameSource(id.to_owned()));
             }
             if let Some(target) = &change.renamed_to
                 && (!matches!(change.operation, ChangeOperation::Retired)
-                    || !text_present(target)
+                    || !TypeChange::text_present(target)
                     || target == id)
             {
                 return Err(HistoryError::InvalidRenameTarget(id.to_owned()));
@@ -216,8 +224,11 @@ impl Revision {
         if self.descriptor_sha256 != self.digest(id)? {
             return Err(HistoryError::RevisionDigestMismatch(id.to_owned()));
         }
-        if !text_present(&self.rust_type)
-            || self.formats.iter().any(|format| !text_present(format))
+        if !TypeChange::text_present(&self.rust_type)
+            || self
+                .formats
+                .iter()
+                .any(|format| !TypeChange::text_present(format))
             || self.formats.windows(2).any(|items| items[0] >= items[1])
         {
             return Err(HistoryError::InvalidFormatMembership(id.to_owned()));
@@ -259,6 +270,79 @@ impl TryFrom<DeclaredRecord> for Revision {
     }
 }
 
+struct HistoryEvidence<'a> {
+    base: &'a [Revision],
+    archive: &'a [Revision],
+    input: &'a Comparison<'a>,
+}
+
+impl DeclaredRecord {
+    fn compare(self, evidence: HistoryEvidence<'_>) -> Result<Object, HistoryError> {
+        let HistoryEvidence {
+            base,
+            archive,
+            input,
+        } = evidence;
+        let record = &self.record;
+        let id = record.id.clone();
+        if archive.len() > record.changes.len()
+            || !archive
+                .iter()
+                .zip(&record.changes)
+                .all(|(stored, declared)| stored.change == *declared)
+        {
+            return Err(HistoryError::RewrittenDeclaration(id.to_owned()));
+        }
+        // An archived writer can outlive its decoder. Compare every live
+        // historical payload with its own writer, independent of position.
+        for payload in &record.historical {
+            let version = semver::Version::from(payload);
+            let found = archive.iter().find(|entry| entry.change.version == version);
+            match found {
+                Some(stored)
+                    if stored.rust_type == payload.archive_path
+                        && stored.type_kind == payload.type_kind
+                        && stored.wire == payload.wire => {}
+                _ => {
+                    return Err(HistoryError::HistoricalPayloadMismatch(id.to_owned()));
+                }
+            }
+        }
+        for (index, (revision, successor)) in archive
+            .iter()
+            .zip(record.changes.iter().skip(1))
+            .enumerate()
+        {
+            // Independently committed prefix entries have already been checked. An
+            // intermediate introduced together with its successor must carry the
+            // owner's explicit binding to the exact previous descriptor.
+            match &successor.previous_descriptor_sha256 {
+                Some(digest) if digest != &revision.descriptor_sha256 => {
+                    return Err(HistoryError::PredecessorDigestMismatch(id.to_owned()));
+                }
+                None if index >= base.len() && matches!(input, Comparison::Source { .. }) => {
+                    return Err(HistoryError::MissingAttestation(id.to_owned()));
+                }
+                _ => {}
+            }
+        }
+        let missing = record.changes.len() - archive.len();
+        let revision = Revision::try_from(self)?;
+        let mut history = archive.to_vec();
+        match missing {
+            0 if history.last() != Some(&revision) => {
+                return Err(HistoryError::UnversionedChange(id.to_owned()));
+            }
+            0 => {}
+            1 => history.push(revision),
+            _ => {
+                return Err(HistoryError::MissingIntermediate(id.to_owned()));
+            }
+        }
+        Ok(Object { id, history })
+    }
+}
+
 impl Registry {
     fn compare(self, input: Comparison<'_>) -> Result<Snapshot, HistoryError> {
         if self.types.is_empty() {
@@ -269,8 +353,7 @@ impl Registry {
         let mut objects = BTreeMap::new();
         for record in self.types {
             let declared = DeclaredRecord::try_from(record)?;
-            let record = &declared.record;
-            let id = record.id.clone();
+            let id = declared.record.id.clone();
             let base = match trusted.find(&id) {
                 Archived::Present(saved) => saved.history.as_slice(),
                 Archived::Absent => &[],
@@ -306,69 +389,12 @@ impl Registry {
             {
                 return Err(HistoryError::MissingAddition(id.to_owned()));
             }
-            if archive.len() > record.changes.len()
-                || !archive
-                    .iter()
-                    .zip(&record.changes)
-                    .all(|(stored, declared)| stored.change == *declared)
-            {
-                return Err(HistoryError::RewrittenDeclaration(id.to_owned()));
-            }
-            // An archived writer can outlive its decoder. Compare every live
-            // historical payload with its own writer, independent of position.
-            for payload in &record.historical {
-                let version = semver::Version::from(payload);
-                match archive.iter().find(|entry| entry.change.version == version) {
-                    Some(stored)
-                        if stored.rust_type == payload.archive_path
-                            && stored.type_kind == payload.type_kind
-                            && stored.wire == payload.wire => {}
-                    _ => {
-                        return Err(HistoryError::HistoricalPayloadMismatch(id.to_owned()));
-                    }
-                }
-            }
-            for (index, (revision, successor)) in archive
-                .iter()
-                .zip(record.changes.iter().skip(1))
-                .enumerate()
-            {
-                // Independently committed prefix entries have already been checked. An
-                // intermediate introduced together with its successor must carry the
-                // owner's explicit binding to the exact previous descriptor.
-                match &successor.previous_descriptor_sha256 {
-                    Some(digest) if digest != &revision.descriptor_sha256 => {
-                        return Err(HistoryError::PredecessorDigestMismatch(id.to_owned()));
-                    }
-                    None if index >= base.len() && matches!(input, Comparison::Source { .. }) => {
-                        return Err(HistoryError::MissingAttestation(id.to_owned()));
-                    }
-                    _ => {}
-                }
-            }
-            let missing = record.changes.len() - archive.len();
-            let revision = Revision::try_from(declared)?;
-            let mut history = archive.to_vec();
-            match missing {
-                0 if history.last() != Some(&revision) => {
-                    return Err(HistoryError::UnversionedChange(id.to_owned()));
-                }
-                0 => {}
-                1 => history.push(revision),
-                _ => {
-                    return Err(HistoryError::MissingIntermediate(id.to_owned()));
-                }
-            }
-            if objects
-                .insert(
-                    id.clone(),
-                    Object {
-                        id: id.clone(),
-                        history,
-                    },
-                )
-                .is_some()
-            {
+            let object = declared.compare(HistoryEvidence {
+                base,
+                archive,
+                input: &input,
+            })?;
+            if objects.insert(id.clone(), object).is_some() {
                 return Err(HistoryError::DuplicateRegistration(id.to_owned()));
             }
         }
