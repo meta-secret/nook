@@ -6,7 +6,8 @@ use super::{
 use crate::AutocompleteDetail;
 use crate::SessionSecretText;
 use crate::credential_fill::field::{
-    Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
+    Credential, CredentialFieldPosition, CredentialRole, Editability, Index, NewPassword,
+    Observation, Password,
 };
 use crate::extension_session_protocol::SessionSecretPresence;
 use crate::page_field_classification::{SubmittedCredentialIntent, SubmittedLoginControlAdmission};
@@ -71,7 +72,7 @@ impl LoginCapturedValueMatches {
         let group = |index: Index| {
             self.groups
                 .iter()
-                .zip(0_u32..)
+                .zip((0_u32..).map(CredentialFieldPosition::from))
                 .find(|(_, position)| index == Index::from(*position))
                 .map_or(LoginCapturedValueGroup::Empty, |(group, _)| *group)
         };
@@ -227,7 +228,7 @@ impl SignupScope<'_> {
     fn has_username_token(&self, index: Index) -> bool {
         self.fields
             .iter()
-            .zip(0_u32..)
+            .zip((0_u32..).map(CredentialFieldPosition::from))
             .find(|(_, position)| index == Index::from(*position))
             .is_some_and(|(field, _)| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
@@ -378,11 +379,14 @@ mod tests {
             fields: Vec<LoginSubmissionField>,
         ) -> anyhow::Result<LoginSubmissionObservation> {
             let target = match event {
-                LoginSubmissionEvent::Enter => LoginSubmissionTarget::CredentialField {
-                    field_index: LoginCapturedFieldIndex::from(Index::from(
+                LoginSubmissionEvent::Enter => {
+                    let last = CredentialFieldPosition::from(
                         u32::try_from(fields.len())?.saturating_sub(1),
-                    )),
-                },
+                    );
+                    LoginSubmissionTarget::CredentialField {
+                        field_index: LoginCapturedFieldIndex::from(Index::from(last)),
+                    }
+                }
                 LoginSubmissionEvent::FormSubmit
                 | LoginSubmissionEvent::Click
                 | LoginSubmissionEvent::Other => LoginSubmissionTarget::CredentialScope,
@@ -429,8 +433,10 @@ mod tests {
         assert_eq!(matches.len(), 5);
         assert!(matches.same_nonempty_value(Index::ONE, Index::TWO));
         assert!(!matches.same_nonempty_value(Index::ZERO, Index::ONE));
-        assert!(!matches.same_nonempty_value(Index::THREE, Index::from(4)));
-        assert!(!matches.same_nonempty_value(Index::ONE, Index::from(9)));
+        assert!(
+            !matches.same_nonempty_value(Index::THREE, CredentialFieldPosition::from(4).into())
+        );
+        assert!(!matches.same_nonempty_value(Index::ONE, CredentialFieldPosition::from(9).into()));
         assert!(!format!("{matches:?}").contains("pw"));
     }
 

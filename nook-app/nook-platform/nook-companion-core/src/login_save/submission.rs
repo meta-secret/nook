@@ -330,7 +330,8 @@ impl TrustedSubmission<'_> {
             let Ok(index) = u32::try_from(index) else {
                 return LoginSubmissionDecision::Ignored;
             };
-            if let Classification::Observed(observed) = input.classification(index.into()) {
+            let position = CredentialFieldPosition::from(index);
+            if let Classification::Observed(observed) = input.classification(position.into()) {
                 fields.push(observed.observation);
             }
         }

@@ -185,8 +185,9 @@ impl CredentialFillFieldIndex {
         )
     )]
     pub fn new(value: u32) -> Self {
+        use field::CredentialFieldPosition;
         Self {
-            inner: value.into(),
+            inner: CredentialFieldPosition::from(value).into(),
         }
     }
 

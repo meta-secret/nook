@@ -16,7 +16,7 @@ use super::{
     PersonalFieldGroup, PersonalFieldKind,
 };
 use crate::PageInputFieldObservation;
-use crate::credential_fill::field;
+use crate::credential_fill::field::{self, CredentialFieldPosition};
 
 /// One planned field and the personal value it receives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -140,7 +140,10 @@ impl<'a> TryFrom<&'a PersonalFillScope> for FocusedGroup<'a> {
             return Err(Self::Error::TooManyObservedFields);
         };
         let mut focus = Err(Self::Error::FocusedFieldMissing);
-        for (entry, position) in fields.iter().zip(0_u32..) {
+        for (entry, position) in fields
+            .iter()
+            .zip((0_u32..).map(CredentialFieldPosition::from))
+        {
             let ScopeField::Focused(classification) = entry else {
                 continue;
             };
@@ -178,7 +181,11 @@ impl From<FocusedGroup<'_>> for PersonalFillPlan {
             }
         }
         let mut fields = Vec::new();
-        for (entry, position) in scope.fields.iter().zip(0_u32..) {
+        for (entry, position) in scope
+            .fields
+            .iter()
+            .zip((0_u32..).map(CredentialFieldPosition::from))
+        {
             match entry {
                 ScopeField::Focused(_) => fields.push(PersonalFillField {
                     index: scope.index,
@@ -190,7 +197,7 @@ impl From<FocusedGroup<'_>> for PersonalFillPlan {
                             || claimed.insert(field.kind)) =>
                 {
                     fields.push(PersonalFillField {
-                        index: field::Index::from(position),
+                        index: position.into(),
                         kind: field.kind,
                     });
                 }
@@ -238,7 +245,7 @@ mod tests {
 
     fn planned(index: u32, kind: PersonalFieldKind) -> PersonalFillField {
         PersonalFillField {
-            index: field::Index::from(index),
+            index: CredentialFieldPosition::from(index).into(),
             kind,
         }
     }
