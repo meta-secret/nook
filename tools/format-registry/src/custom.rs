@@ -5,7 +5,7 @@ mod generation;
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use generation::{GenerationState, StaticNames};
+use generation::{GenerationState, StaticCodec};
 use nook_app_common::ObjectVersion;
 use quote::ToTokens;
 use serde_json::{Value, json};
@@ -86,8 +86,6 @@ pub enum CodecError {
     InvalidStateEncoding,
     #[error("unsupported state constructor")]
     UnsupportedStateConstructor,
-    #[error("expected string literal")]
-    ExpectedStringLiteral,
     #[error("unknown retained digest framing")]
     UnknownDigestFraming,
     #[error("unrecognized generation state writer")]
@@ -185,20 +183,24 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
     match rust_type {
         "nook_core::vault::vault_generation::VaultGenerationStore" => {
             let stores = read(GENERATION)?;
-            let entries = StaticNames::read(&stores, "VaultGenerationStoreV1")?;
+            let entries = StaticCodec::VaultGenerationStoreV1.read(&stores)?;
             Ok(Some(json!({"indexedDbObjectStores": entries})))
         }
         "nook_core::vault::vault_generation::VaultGenerationFormat" => {
             let storage = read(STORAGE)?;
-            let database =
-                Codec::infallible(parse_quote!(GenerationDatabase), parse_quote!(&'static str));
-            let names = literal_names(database.writer(&storage, "GenerationDatabase")?)?;
+            let database = Codec {
+                file: &storage,
+                target: parse_quote!(&'static str),
+                method: Method::From(parse_quote!(GenerationDatabase)),
+            };
+            let names = literal_names(database.writer("GenerationDatabase")?)?;
             let mut formats = BTreeMap::new();
-            let format = Codec::infallible(
-                parse_quote!(nook_core::VaultGenerationFormatV1),
-                parse_quote!(GenerationDatabase),
-            );
-            for arm in format.writer(&storage, "VaultGenerationFormat")? {
+            let format = Codec {
+                file: &storage,
+                target: parse_quote!(GenerationDatabase),
+                method: Method::From(parse_quote!(nook_core::VaultGenerationFormatV1)),
+            };
+            for arm in format.writer("VaultGenerationFormat")? {
                 let name = path_tail(&arm.body)
                     .and_then(|key| names.get(&key))
                     .ok_or(CodecError::MissingDatabaseName)?;
@@ -211,7 +213,11 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_wasm::storage::generation::GenerationStateV2" => {
             let storage = read(STORAGE)?;
             let state = read(STATE)?;
-            let variants = GenerationState::control_values(&storage, &state)?;
+            let variants = GenerationState {
+                storage: &storage,
+                state: &state,
+            }
+            .control_values()?;
             Ok(Some(json!({"indexedDbControlValues":variants,
                 "objectStore": string_constant(&storage, "CONTROL")?, "recordKey": string_constant(&storage, "STATE")?
             })))
@@ -219,8 +225,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_core::vault::vault_generation::VaultGenerationValue" => {
             let storage = read(STORAGE)?;
             let mut variants = BTreeMap::new();
-            let candidate = Codec::inherent(parse_quote!(SimpleGeneration), "write_candidate");
-            for arm in candidate.writer(&storage, "VaultGenerationValue")? {
+            let candidate = Codec {
+                file: &storage,
+                target: parse_quote!(SimpleGeneration),
+                method: Method::Inherent("write_candidate"),
+            };
+            for arm in candidate.writer("VaultGenerationValue")? {
                 let wire = clone_shape(&arm.body)?;
                 for name in variant_names(&arm.pat)? {
                     variants.insert(name, wire);
@@ -232,11 +242,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             let yaml = read(YAML)?;
             let names = serialized_fields(&yaml, "StoredVaultYamlV2")?;
             let mut sections = BTreeMap::new();
-            let records = Codec::fallible(
-                parse_quote!(&[StoredSecretRecord]),
-                parse_quote!(StoredVaultYamlV2),
-            );
-            for arm in records.writer(&yaml, "VaultMetaRecord")? {
+            let records = Codec {
+                file: &yaml,
+                target: parse_quote!(StoredVaultYamlV2),
+                method: Method::TryFrom(parse_quote!(&[StoredSecretRecord])),
+            };
+            for arm in records.writer("VaultMetaRecord")? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {
                     return Err(CodecError::YamlSectionInsertion);
                 };
@@ -267,8 +278,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
                 .ok_or(CodecError::MissingType)?;
             let source = read(if name == "DeviceModeV2" { MODE } else { ARCH })?;
             let mut spellings = BTreeMap::new();
-            let codec = Codec::fallible(parse_quote!(&str), syn::parse_str(name)?);
-            let readers = codec.matches_in(&source)?;
+            let codec = Codec {
+                file: &source,
+                target: syn::parse_str(name)?,
+                method: Method::TryFrom(parse_quote!(&str)),
+            };
+            let readers = codec.matches_in()?;
             let [reader] = readers.as_slice() else {
                 return Err(CodecError::MissingScalarReader);
             };
@@ -429,47 +444,45 @@ impl<'a> Visit<'a> for Matches<'a> {
     }
 }
 
-/// Select a complete implementation, not another overload on the same receiver.
-struct Codec {
+/// Match the receiver and the complete trait path to exclude unrelated overloads.
+struct Codec<'a> {
+    file: &'a syn::File,
     target: Type,
-    contract: Option<syn::Path>,
-    method: &'static str,
+    method: Method,
 }
 
-impl Codec {
-    fn inherent(target: Type, method: &'static str) -> Self {
-        Self {
-            target,
-            contract: None,
-            method,
+enum Method {
+    Inherent(&'static str),
+    From(Type),
+    TryFrom(Type),
+}
+
+impl From<&Method> for &'static str {
+    fn from(method: &Method) -> Self {
+        match method {
+            Method::Inherent(name) => name,
+            Method::From(_) => "from",
+            Method::TryFrom(_) => "try_from",
         }
     }
+}
 
-    fn infallible(source: Type, target: Type) -> Self {
-        Self {
-            target,
-            contract: Some(parse_quote!(From<#source>)),
-            method: "from",
-        }
-    }
-
-    fn fallible(source: Type, target: Type) -> Self {
-        Self {
-            target,
-            contract: Some(parse_quote!(TryFrom<#source>)),
-            method: "try_from",
-        }
-    }
-
-    fn body<'a>(&self, file: &'a syn::File) -> Result<&'a syn::Block> {
-        let mut bodies = file
+impl<'a> Codec<'a> {
+    fn body(&self) -> Result<&'a syn::Block> {
+        let contract: Option<syn::Path> = match &self.method {
+            Method::Inherent(_) => None,
+            Method::From(source) => Some(parse_quote!(From<#source>)),
+            Method::TryFrom(source) => Some(parse_quote!(TryFrom<#source>)),
+        };
+        let method = <&str>::from(&self.method);
+        let mut bodies = self
+            .file
             .items
             .iter()
             .filter_map(|item| match item {
                 Item::Impl(item)
                     if *item.self_ty == self.target
-                        && item.trait_.as_ref().map(|(_, path, _)| path)
-                            == self.contract.as_ref() =>
+                        && item.trait_.as_ref().map(|(_, path, _)| path) == contract.as_ref() =>
                 {
                     Some(&item.items)
                 }
@@ -477,7 +490,7 @@ impl Codec {
             })
             .flatten()
             .filter_map(|member| match member {
-                syn::ImplItem::Fn(function) if function.sig.ident == self.method => {
+                syn::ImplItem::Fn(function) if function.sig.ident == method => {
                     Some(&function.block)
                 }
                 _ => None,
@@ -486,20 +499,21 @@ impl Codec {
             (Some(body), None) => Ok(body),
             (None, _) => Err(CodecError::MissingCodec {
                 owner: self.target.to_token_stream().to_string(),
-                method: self.method.into(),
+                method: method.into(),
             }),
             (Some(_), Some(_)) => Err(CodecError::AmbiguousWriterBody),
         }
     }
 
-    fn matches_in<'a>(&self, file: &'a syn::File) -> Result<Vec<&'a ExprMatch>> {
+    fn matches_in(&self) -> Result<Vec<&'a ExprMatch>> {
         let mut matches = Matches::default();
-        matches.visit_block(self.body(file)?);
-        Ok(matches.0)
+        matches.visit_block(self.body()?);
+        let Matches(patterns) = matches;
+        Ok(patterns)
     }
 
-    fn writer<'a>(&self, file: &'a syn::File, enum_path: &str) -> Result<&'a [Arm]> {
-        let mut writers = self.matches_in(file)?.into_iter().filter(|candidate| {
+    fn writer(&self, enum_path: &str) -> Result<&'a [Arm]> {
+        let mut writers = self.matches_in()?.into_iter().filter(|candidate| {
             !candidate.arms.is_empty()
                 && candidate.arms.iter().all(|arm| {
                     let paths = pat_paths(&arm.pat);
@@ -516,7 +530,7 @@ impl Codec {
             (None, _) => Err(CodecError::MissingWriter {
                 enum_path: enum_path.into(),
                 ty: self.target.to_token_stream().to_string(),
-                function: self.method.into(),
+                function: <&str>::from(&self.method).into(),
             }),
             (Some(_), Some(_)) => Err(CodecError::AmbiguousWriterBody),
         }

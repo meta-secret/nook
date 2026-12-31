@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use syn::{Arm, Expr, Fields, Item, Pat, Stmt, Token, parse_quote, punctuated::Punctuated};
 
-use super::{Codec, CodecError, Result, literal, single_expression, variant_names};
+use super::{Codec, CodecError, Method, Result, literal, single_expression, variant_names};
 
 #[derive(strum::EnumString)]
 enum Casing {
@@ -21,8 +21,15 @@ enum Casing {
 #[serde(transparent)]
 pub(super) struct StaticNames(BTreeMap<String, String>);
 
-impl StaticNames {
-    pub(super) fn read(file: &syn::File, owner: &'static str) -> Result<Self> {
+#[derive(strum::IntoStaticStr)]
+pub(super) enum StaticCodec {
+    VaultGenerationStoreV1,
+    Marker,
+}
+
+impl StaticCodec {
+    pub(super) fn read(self, file: &syn::File) -> Result<StaticNames> {
+        let owner = <&str>::from(self);
         let unsupported = || CodecError::UnsupportedStaticNames { owner };
         let model = file
             .items
@@ -72,17 +79,19 @@ impl StaticNames {
             };
             names.insert(name, value);
         }
-        Ok(Self(names))
+        Ok(StaticNames(names))
     }
+}
 
+impl StaticNames {
     fn marker(&self, expression: &Expr) -> Result<&str> {
+        let Self(names) = self;
         let Expr::Path(path) = expression else {
             return Err(CodecError::UnknownStateWriter);
         };
         let mut parts = path.path.segments.iter();
         match (parts.next(), parts.next(), parts.next()) {
-            (Some(owner), Some(variant), None) if owner.ident == "Marker" => self
-                .0
+            (Some(owner), Some(variant), None) if owner.ident == "Marker" => names
                 .get(&variant.ident.to_string())
                 .map(String::as_str)
                 .ok_or(CodecError::MissingStateVariant),
@@ -91,19 +100,22 @@ impl StaticNames {
     }
 }
 
-pub(super) struct GenerationState {
-    markers: StaticNames,
+pub(super) struct GenerationState<'a> {
+    pub(super) storage: &'a syn::File,
+    pub(super) state: &'a syn::File,
 }
 
-impl GenerationState {
-    pub(super) fn control_values(
-        storage: &syn::File,
-        state: &syn::File,
-    ) -> Result<BTreeMap<String, Vec<Value>>> {
+impl GenerationState<'_> {
+    pub(super) fn control_values(self) -> Result<BTreeMap<String, Vec<Value>>> {
+        let Self { storage, state } = self;
         // An error writing Empty is not enough to infer that the row is absent.
         // The physical reader must also map an absent row to that state.
-        let reader = Codec::inherent(parse_quote!(SimpleGeneration), "state");
-        let reads = reader.matches_in(storage)?;
+        let reader = Codec {
+            file: storage,
+            target: parse_quote!(SimpleGeneration),
+            method: Method::Inherent("state"),
+        };
+        let reads = reader.matches_in()?;
         let [read] = reads.as_slice() else {
             return Err(CodecError::InvalidStateEncoding);
         };
@@ -114,8 +126,12 @@ impl GenerationState {
         }) else {
             return Err(CodecError::InvalidStateEncoding);
         };
-        let writer = Codec::fallible(parse_quote!(&GenerationStateV2), parse_quote!(String));
-        let body = writer.body(state)?;
+        let writer = Codec {
+            file: state,
+            target: parse_quote!(String),
+            method: Method::TryFrom(parse_quote!(&GenerationStateV2)),
+        };
+        let body = writer.body()?;
         let rows = match body.stmts.as_slice() {
             [Stmt::Local(binding), Stmt::Expr(output, None)]
                 if binding.pat == parse_quote!(marker)
@@ -132,14 +148,12 @@ impl GenerationState {
             Expr::Match(rows) if *rows.expr == parse_quote!(state) => rows,
             _ => return Err(CodecError::UnknownStateWriter),
         };
-        let codec = Self {
-            markers: StaticNames::read(state, "Marker")?,
-        };
+        let markers = StaticCodec::Marker.read(state)?;
         let mut variants = BTreeMap::new();
         for arm in &rows.arms {
             let mut names = variant_names(&arm.pat)?;
             let name = names.pop().ok_or(CodecError::MissingStateVariant)?;
-            let value = codec.value(arm)?;
+            let value = markers.value(arm)?;
             match variants.insert(name, vec![value]) {
                 None => {}
                 Some(_) => return Err(CodecError::InvalidStateEncoding),
@@ -147,7 +161,9 @@ impl GenerationState {
         }
         Ok(variants)
     }
+}
 
+impl StaticNames {
     fn value(&self, arm: &Arm) -> Result<Value> {
         let body = single_expression(&arm.body)?;
         match &arm.pat {
@@ -170,7 +186,7 @@ impl GenerationState {
                     .first()
                     .is_some_and(|s| s.ident == "GenerationStateV2") =>
             {
-                Ok(json!({"type":"string","literal":self.markers.marker(body)?}))
+                Ok(json!({"type":"string","literal":self.marker(body)?}))
             }
             _ => Err(CodecError::UnknownStateWriter),
         }
@@ -204,9 +220,7 @@ impl GenerationState {
             }
             _ => return Err(CodecError::UnknownDigestFraming),
         };
-        let name = self
-            .markers
-            .marker(marker.args.first().ok_or(CodecError::MissingStateVariant)?)?;
+        let name = self.marker(marker.args.first().ok_or(CodecError::MissingStateVariant)?)?;
         Ok(json!({"type":"string","prefix":format!("{name}:"),"payload":"Sha256Hex"}))
     }
 }
