@@ -81,7 +81,8 @@ impl NookVaultManager {
         else {
             return Ok(false);
         };
-        if (self.storage.mode() != StorageMode::Local && !matches!(coverage, Coverage::Manifest))
+        if (StorageMode::from(&self.storage) != StorageMode::Local
+            && !matches!(coverage, Coverage::Manifest))
             || inventory.coverage != InventoryCoverage::Complete
             || !self.vault.crypto.is_unlocked()
             || store.as_str() != self.vault.store_id

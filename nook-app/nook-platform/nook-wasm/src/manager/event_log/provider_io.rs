@@ -8,11 +8,11 @@ use crate::EventDbSaveEventBytes;
 use crate::EventDbSaveHeads;
 use crate::KeyringDbSetKeyringMemberSigningPublicKey;
 use crate::NookDatabase;
-use crate::manager::prepared_provider::InventoryRead;
+use crate::manager::prepared_provider::{InventoryRead, ProviderFloorRef};
 use crate::storage::keyring::StoredKeyring;
 use crate::storage::remote_event::RemoteEventRead;
 
-use crate::manager::{PreparedProvider, PreparedRemote};
+use crate::manager::{PreparedProvider, PreparedRemote, VaultSessionState};
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::keyring;
@@ -84,15 +84,19 @@ impl SimpleGenesisOperationsInput<'_> {
     }
 }
 
-impl NookVaultManager {
+impl TryFrom<&VaultSessionState> for EventLogLocation {
+    type Error = NookError;
+
     /// Where the open vault's events live at the prepared provider.
-    pub(in crate::manager) fn current_vault_location(&self) -> Result<EventLogLocation, NookError> {
-        let store_id = StoreId::parse(self.vault.store_id.trim()).map_err(|_| {
+    fn try_from(vault: &VaultSessionState) -> Result<Self, Self::Error> {
+        let store_id = StoreId::parse(vault.store_id.trim()).map_err(|_| {
             NookError::Database("Choose a vault before syncing its events.".to_owned())
         })?;
-        Ok(EventLogLocation::Vault(store_id))
+        Ok(Self::Vault(store_id))
     }
+}
 
+impl NookVaultManager {
     /// Where a write of one log goes: where the provider already files it, or,
     /// for a vault it does not hold yet, a new folder under the keyring of
     /// this installation's unlocked app key, which the provider remembers.
@@ -146,13 +150,13 @@ impl NookVaultManager {
         };
         remote.forget_placement(location);
         let placement = remote.placement(location).await?;
-        if remote.mode() == nook_core::StorageMode::S3 {
+        if nook_core::StorageMode::from(remote) == nook_core::StorageMode::S3 {
             if let VaultPlacement::Filed(placed) = placement {
                 remote.event_store(&placed).await?.delete_events().await?;
             }
             return Ok(());
         }
-        let target = remote.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
         let VaultPlacement::Filed(placed) = placement else {
             return CloudFloor::require_unfiled(&target, location).await;
         };
@@ -197,7 +201,7 @@ impl NookVaultManager {
         &self,
         event_id: &EventId,
     ) -> Result<RemoteEventRead, NookError> {
-        let location = self.current_vault_location()?;
+        let location = EventLogLocation::try_from(&self.vault)?;
         self.read_provider_event_at(&location, event_id).await
     }
 
@@ -484,7 +488,7 @@ mod tests {
 
         assert!(
             manager
-                .discover_provider_event_ids_at(&manager.current_vault_location()?)
+                .discover_provider_event_ids_at(&EventLogLocation::try_from(&manager.vault)?)
                 .await?
                 .is_empty()
         );

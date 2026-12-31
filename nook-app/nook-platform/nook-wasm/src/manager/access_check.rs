@@ -21,6 +21,7 @@ use tsify::Tsify;
 use super::{CeremonyState, NookVaultManager, PreparedProvider};
 use crate::NookError;
 use crate::public_api::{CheckedPasskey, DerivedPasskey, NookRemoteSource};
+use crate::storage::opened_location::OpenedLocation;
 use crate::storage::provider_vault_listing::SourceContents;
 
 /// Where a keyring operation or a check reads keyrings and vaults from.
@@ -89,7 +90,7 @@ impl NookVaultManager {
                 Ok(SourceContents::empty())
             }
             (NookProviderSource::CurrentProvider, PreparedProvider::Remote(remote)) => {
-                remote.location().contents().await
+                OpenedLocation::from(remote).contents().await
             }
             (NookProviderSource::Remote(source), _) => source.open().await?.contents().await,
         }
@@ -205,7 +206,7 @@ mod browser_tests {
         routes.extend(WasmFixture::s3_keyring_routes(&connection, &keyring)?);
         let stub = FetchStub::install(routes)?;
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(connection);
+        manager.storage.provider = PreparedProvider::from(connection);
         let contents = manager
             .provider_source_contents(&NookProviderSource::CurrentProvider)
             .await?;

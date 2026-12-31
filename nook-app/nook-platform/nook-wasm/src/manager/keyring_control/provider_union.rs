@@ -90,7 +90,7 @@ impl NookVaultManager {
             log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
             pulled.push((event_id.clone(), bytes));
         }
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             if !remote_ids.is_empty() {
                 log.validate_manifest(&remote_ids)?;
                 self.admit_manifest(&location, &remote_ids).await?;
@@ -102,7 +102,7 @@ impl NookVaultManager {
             events: &pulled,
         })
         .await?;
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             if !outgoing.is_empty() {
                 // A second tab can commit a revocation while this pull is in flight.
                 log = NookDatabase::load_keyring_log(log.keyring_id()).await?;

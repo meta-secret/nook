@@ -473,7 +473,7 @@ impl NookVaultManager {
                 switch_back: SwitchBack::NotRequired,
             })
         })?;
-        let original_mode = self.storage.mode();
+        let original_mode = StorageMode::from(&self.storage);
         let original_outbox = mem::take(&mut self.sync_outbox);
         let vault_name = self.vault.vault_name.clone();
         let original_provider = self.install_storage(crate::manager::StorageInstallation {

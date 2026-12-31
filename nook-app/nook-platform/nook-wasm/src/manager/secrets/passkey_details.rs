@@ -108,10 +108,7 @@ mod browser_tests {
         let exported = extension.export_event_log_records().await?;
         let imported = exported
             .into_iter()
-            .map(|record| ExternalEventLogRecord {
-                event_id: record.event_id,
-                event: record.event,
-            })
+            .map(ExternalEventLogRecord::from)
             .collect();
         WasmFixture::js(
             website

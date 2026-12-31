@@ -130,7 +130,7 @@ impl NookVaultManager {
         let connection = connection.decode()?;
         let app_key = self.unlocked_app_key()?;
         let keyring_id = Self::current_keyring_id(&app_key).await?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
+        let restore_local = StorageMode::from(&self.storage) == StorageMode::Local;
         let result = async {
             self.prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
@@ -316,10 +316,7 @@ mod browser_tests {
             .export_event_log_records()
             .await?
             .into_iter()
-            .map(|record| crate::manager::event_log::ExternalEventLogRecord {
-                event_id: record.event_id,
-                event: record.event,
-            })
+            .map(crate::manager::event_log::ExternalEventLogRecord::from)
             .collect();
         let other_store = nook_core::StoreId::generate()?;
         let mut opener = NookVaultManager::new();
@@ -977,7 +974,7 @@ mod browser_tests {
             MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
         );
         assert_eq!(stub.calls().len(), 1);
-        assert_eq!(joining.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&joining.storage), StorageMode::Local);
         assert!(matches!(
             joining.sync_outbox,
             crate::manager::SyncOutbox::Unbound

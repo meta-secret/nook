@@ -122,10 +122,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
 
     let hint = publisher

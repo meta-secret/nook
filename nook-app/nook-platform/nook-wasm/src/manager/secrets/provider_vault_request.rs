@@ -7,6 +7,7 @@
 )]
 
 use nook_core::{EventLogLocation, StoreId};
+use std::borrow::Cow;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
@@ -33,7 +34,7 @@ impl NookVaultManager {
             .await?;
         let listing = DriveVaultListing {
             token: &token,
-            root,
+            root: Cow::Owned(root),
         };
         let events = listing.vault_events(&store_id).await?;
         let app_key = self.unlocked_app_key()?;

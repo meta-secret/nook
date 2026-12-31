@@ -108,7 +108,7 @@ impl NookVaultManager {
             storage = %storage_mode,
             "sync_vault_from_storage started"
         );
-        let initial_storage_mode = self.storage.mode();
+        let initial_storage_mode = StorageMode::from(&self.storage);
         // `prepare_storage` clears the vault name on a mode/ref switch (it
         // assumes a *different* vault). A same-vault sync only toggles the
         // local-cache/remote tag, so preserve the vault metadata.
@@ -347,7 +347,7 @@ mod browser_tests {
         manager.event_log.enabled = true;
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
         assert!(manager.sync_vault_from_storage(&local).await.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         NookDatabase::clear_event_log_mode().await?;
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -372,7 +372,7 @@ mod browser_tests {
             .await;
         NookDatabase::clear_local_event_store(store.as_str()).await?;
         assert!(matches!(result, Err(NookError::Event(_))));
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         Ok(())
     }
 
@@ -394,7 +394,7 @@ mod browser_tests {
             anyhow::bail!("forbidden GitHub tree must reject sync")
         };
         assert_eq!(nook_core::NookFailure::from(&error), expected);
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         Ok(())
     }
 }

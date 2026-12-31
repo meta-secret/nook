@@ -15,6 +15,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use crate::NookRemoteSource;
 use crate::manager::NookVaultManager;
 use crate::manager::prepared_provider::{PreparedProvider, ProviderPreparation};
+use crate::storage::opened_location::OpenedLocation;
 use crate::{NookDatabase, NookError};
 
 #[wasm_bindgen]
@@ -74,7 +75,9 @@ impl NookVaultManager {
         .await?;
         match &prepared {
             PreparedProvider::Remote(remote) => {
-                remote.location().listed_vault_events(store_id).await
+                OpenedLocation::from(remote)
+                    .listed_vault_events(store_id)
+                    .await
             }
             PreparedProvider::ThisBrowser => Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultNotAtProvider,

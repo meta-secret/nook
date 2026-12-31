@@ -30,7 +30,7 @@ impl NookVaultManager {
                 return Err(error.into());
             }
         };
-        Ok(PendingUnlockCompletion::new(self)
+        Ok(PendingUnlockCompletion::from(self)
             .complete(quorum, &identity)
             .await?)
     }
@@ -59,8 +59,8 @@ struct PendingUnlockCompletion<'a> {
     checkpoint: CompletionCheckpoint,
 }
 
-impl<'a> PendingUnlockCompletion<'a> {
-    fn new(manager: &'a mut NookVaultManager) -> Self {
+impl<'a> From<&'a mut NookVaultManager> for PendingUnlockCompletion<'a> {
+    fn from(manager: &'a mut NookVaultManager) -> Self {
         Self {
             manager,
             state: CompletionState::Pending,
@@ -68,7 +68,9 @@ impl<'a> PendingUnlockCompletion<'a> {
             checkpoint: CompletionCheckpoint::Live,
         }
     }
+}
 
+impl PendingUnlockCompletion<'_> {
     async fn complete(
         mut self,
         quorum: SentinelUnlockQuorum<'_>,
@@ -176,7 +178,7 @@ impl CompletionCheckpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::{OutboxTarget, PreparedProvider, SyncOutbox};
+    use crate::manager::{OutboxTarget, PreparedProvider, ProviderCacheRef, SyncOutbox};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceMode, SentinelGenesisOutput, SentinelUnlockSigning, SentinelVaultUnlockState,
@@ -274,7 +276,7 @@ mod tests {
             manager.event_log.signing_public_key =
                 nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
             manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-                provider: manager.storage.provider.cache_ref(),
+                provider: (&manager.storage.provider).into(),
                 connection: WasmFixture::github_connection(
                     "pending-test-token",
                     "owner/repository",
@@ -307,7 +309,10 @@ mod tests {
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
-            assert_eq!(manager.local_cache_ref(), "github:owner/repository:");
+            assert_eq!(
+                ProviderCacheRef::from(&manager.storage.provider),
+                ProviderCacheRef::from("github:owner/repository:")
+            );
             assert!(
                 secrecy::ExposeSecret::expose_secret(&manager.device.identity_private_key)
                     == self.identity.secret_string().as_str()
@@ -320,7 +325,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let mut manager = fixture.manager()?;
         {
-            let completion = PendingUnlockCompletion::new(&mut manager);
+            let completion = PendingUnlockCompletion::from(&mut manager);
             completion
                 .manager
                 .apply_vault_keys(nook_core::VaultKeys::generate()?)?;
@@ -342,7 +347,7 @@ mod tests {
             .ready_session(&fixture.output.stored_records)?
             .into_quorum(&fixture.identity)
             .map_err(|rejected| rejected.into_parts().1)?;
-        let mut completion = PendingUnlockCompletion::new(&mut manager);
+        let mut completion = PendingUnlockCompletion::from(&mut manager);
         completion.checkpoint = CompletionCheckpoint::PendingAt(CompletionStep::EventLogRead);
         let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
         assert!(matches!(
@@ -364,7 +369,7 @@ mod tests {
             .ready_session(&fixture.output.stored_records)?
             .into_quorum(&fixture.identity)
             .map_err(|rejected| rejected.into_parts().1)?;
-        let mut completion = PendingUnlockCompletion::new(&mut manager);
+        let mut completion = PendingUnlockCompletion::from(&mut manager);
         completion.checkpoint = CompletionCheckpoint::FailAt(CompletionStep::EventLogRead);
         let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
         assert!(matches!(
@@ -403,7 +408,7 @@ mod tests {
                 .into_quorum(&fixture.identity)
                 .map_err(|rejected| rejected.into_parts().1)?;
             let mut future = Box::pin(
-                PendingUnlockCompletion::new(&mut manager).complete(quorum, &fixture.identity),
+                PendingUnlockCompletion::from(&mut manager).complete(quorum, &fixture.identity),
             );
             assert!(matches!(
                 future
@@ -499,7 +504,7 @@ mod tests {
                     .ready_session(&fixture.output.stored_records)?
                     .into_quorum(&fixture.identity)
                     .map_err(|rejected| rejected.into_parts().1)?;
-                let mut completion = PendingUnlockCompletion::new(&mut manager);
+                let mut completion = PendingUnlockCompletion::from(&mut manager);
                 completion.checkpoint = CompletionCheckpoint::FailAt(step);
                 let error = completion
                     .complete(quorum, &fixture.identity)

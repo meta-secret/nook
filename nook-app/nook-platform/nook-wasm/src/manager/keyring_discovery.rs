@@ -37,8 +37,7 @@ impl NookVaultManager {
         self.prepare_storage(&connection).await?;
         let discovery = match &self.storage.provider {
             PreparedProvider::Remote(remote) => ProviderKeyringDiscovery::from(
-                remote
-                    .location()
+                OpenedLocation::from(remote)
                     .listing(&self.device.public_app_id())
                     .await?,
             ),

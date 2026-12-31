@@ -47,11 +47,11 @@ pub(super) enum LocalEventSnapshot {
     Recorded(nook_core::LocalEventStore),
 }
 
-impl VaultSessionState {
-    pub(super) fn store_identity(&self) -> VaultStoreIdentityRef<'_> {
-        match self.store_id.as_str() {
-            "" => VaultStoreIdentityRef::Unassigned,
-            assigned => VaultStoreIdentityRef::Assigned(assigned),
+impl<'a> From<&'a VaultSessionState> for VaultStoreIdentityRef<'a> {
+    fn from(session: &'a VaultSessionState) -> Self {
+        match session.store_id.as_str() {
+            "" => Self::Unassigned,
+            assigned => Self::Assigned(assigned),
         }
     }
 }
@@ -110,18 +110,20 @@ impl NookVaultManager {
             event,
         })
     }
+}
 
-    pub(in crate::manager) fn serialize_event_log_storage_record(
-        record: &EventLogStorageRecord,
-    ) -> Result<String, NookError> {
+impl TryFrom<&EventLogStorageRecord> for nook_core::LocalEventWrite {
+    type Error = NookError;
+
+    fn try_from(record: &EventLogStorageRecord) -> Result<Self, Self::Error> {
         let event_id = EventId::parse(&record.event_id)?;
-        Self::validate_event_record_id(&event_id, &record.event)?;
+        NookVaultManager::validate_event_record_id(&event_id, &record.event)?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
-        String::from_utf8(bytes.into()).map_err(|e| {
-            NookError::Serialization(format!("Event storage content is not UTF-8: {e}"))
-        })
+        Ok(Self { event_id, bytes })
     }
+}
 
+impl NookVaultManager {
     pub(in crate::manager) async fn ensure_event_log_mode(&mut self) -> Result<bool, NookError> {
         if self.event_log.enabled {
             if !NookDatabase::is_event_log_mode().await? {
@@ -236,7 +238,8 @@ impl NookVaultManager {
     }
 
     pub(super) async fn local_event_snapshot(&self) -> Result<LocalEventSnapshot, NookError> {
-        let VaultStoreIdentityRef::Assigned(store_id) = self.vault.store_identity() else {
+        let VaultStoreIdentityRef::Assigned(store_id) = VaultStoreIdentityRef::from(&self.vault)
+        else {
             return Ok(LocalEventSnapshot::Empty);
         };
         let store = NookDatabase::load_local_event_store(store_id).await?;
@@ -420,7 +423,7 @@ impl NookVaultManager {
             }
             nook_core::VaultType::Sentinel => membership.materialize(&mut meta)?,
         }
-        let configuration = Self::sentinel_policy_from_shares(&meta)?;
+        let configuration = nook_core::SentinelPolicy::from_share_records(&meta)?;
         let records: Vec<_> = projection.live_secrets(graph).into_values().collect();
         VaultUserRecordBatch::from(records).replace(&mut meta);
 

@@ -112,7 +112,7 @@ impl NookVaultManager {
         }
         let store_id = self.vault.store_id.clone();
         if matches!(
-            self.vault.catalog_availability(),
+            SessionCatalogAvailability::from(&self.vault),
             SessionCatalogAvailability::Restore
         ) {
             let vault_key = &self.vault.crypto.keys()?.secrets_key;

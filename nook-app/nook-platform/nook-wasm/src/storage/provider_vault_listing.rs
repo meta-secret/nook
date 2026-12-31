@@ -33,6 +33,7 @@ use nook_core::{MultiDeviceError, ProviderSecretText};
 
 use futures_util::future::{LocalBoxFuture, try_join};
 use futures_util::{StreamExt, TryStreamExt, stream};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
@@ -46,7 +47,7 @@ use crate::{NookDatabase, NookError};
 /// The vault namespaces under one Google Drive Nook root.
 pub(crate) struct DriveVaultListing<'a> {
     pub(crate) token: &'a ProviderSecretText,
-    pub(crate) root: DriveEventParent,
+    pub(crate) root: Cow<'a, DriveEventParent>,
 }
 
 /// A location's keyring logs and vaults, read without any key.
@@ -734,7 +735,9 @@ mod tests {
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
-            root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
+            root: Cow::Owned(DriveEventParent::shared_folder_id(
+                StoreId::generate()?.as_str(),
+            )),
         };
         let id = StoreId::parse("store_testtoken11")?;
         let placed = PlacedNamespace::vault(KeyringId::generate()?, id.clone());

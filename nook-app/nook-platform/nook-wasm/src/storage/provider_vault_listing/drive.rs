@@ -60,6 +60,7 @@ mod tests {
         StoreId, VaultEvent, VaultEventBody, VaultOperation,
     };
     use serde::Serialize;
+    use std::borrow::Cow;
     use std::collections::BTreeSet;
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -113,7 +114,10 @@ mod tests {
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
-            root: DriveEventParent::parse_folder_id(&format!("root-{}", StoreId::generate()?))?,
+            root: Cow::Owned(DriveEventParent::parse_folder_id(&format!(
+                "root-{}",
+                StoreId::generate()?
+            ))?),
         };
         let genesis = EventFixture::new()?;
         let app = AppKey::generate()?;

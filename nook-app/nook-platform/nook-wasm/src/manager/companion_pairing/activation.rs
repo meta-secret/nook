@@ -64,22 +64,24 @@ enum CompanionPairingPreparationFailure {
     RecipientAuthorizationMismatch,
 }
 
-impl CompanionPairingPreparationFailure {
-    fn js_error(&self) -> NookError {
-        let message = match self {
-            Self::RecordInvalid
-            | Self::IdentifierInvalid
-            | Self::DuplicateEvent
-            | Self::EventIdMismatch
-            | Self::VaultMismatch
-            | Self::GraphInvalid
-            | Self::GraphPending
-            | Self::GraphQuarantined
-            | Self::ProjectionConflict
-            | Self::UnsupportedVaultArchitecture
-            | Self::RecipientAuthorizationMismatch => "pairing event authorization rejected",
+impl From<CompanionPairingPreparationFailure> for NookError {
+    fn from(failure: CompanionPairingPreparationFailure) -> Self {
+        let message = match failure {
+            CompanionPairingPreparationFailure::RecordInvalid
+            | CompanionPairingPreparationFailure::IdentifierInvalid
+            | CompanionPairingPreparationFailure::DuplicateEvent
+            | CompanionPairingPreparationFailure::EventIdMismatch
+            | CompanionPairingPreparationFailure::VaultMismatch
+            | CompanionPairingPreparationFailure::GraphInvalid
+            | CompanionPairingPreparationFailure::GraphPending
+            | CompanionPairingPreparationFailure::GraphQuarantined
+            | CompanionPairingPreparationFailure::ProjectionConflict
+            | CompanionPairingPreparationFailure::UnsupportedVaultArchitecture
+            | CompanionPairingPreparationFailure::RecipientAuthorizationMismatch => {
+                "pairing event authorization rejected"
+            }
         };
-        NookError::invariant(message)
+        Self::invariant(message)
     }
 }
 
@@ -197,7 +199,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         records: NookExternalEventLogRecords,
     ) -> Result<NookPreparedCompanionPairingActivation, crate::NookRejection> {
         self.prepare_with_event_log(records)
-            .map_err(|error| error.js_error())
+            .map_err(NookError::from)
             .map_err(Into::into)
     }
 }
