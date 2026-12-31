@@ -62,7 +62,7 @@ pub enum MultiDeviceError {
 
     #[error("This app key is not a member of keyring {keyring_id}.")]
     #[strum_discriminants(serde(rename = "appKeyNotIdentityMember"))]
-    AppKeyNotKeyringMember { keyring_id: String },
+    AppKeyNotKeyringMember { keyring_id: KeyringId },
 
     #[error("Keyring {keyring_id} is already in use; it keeps its name.")]
     #[strum_discriminants(serde(rename = "identityAlreadyInUse"))]
