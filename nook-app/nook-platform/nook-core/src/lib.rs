@@ -360,9 +360,9 @@ pub use auth::creation_evidence::{
     CreatorDevice, CreatorDeviceRequest, KeyringCreationEvidence, VaultRegistrationEvidence,
 };
 pub use multi_device::{
-    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, JoinRequest, JoinRequestApproval,
-    JoinRequestDenial, JoinRequestIssuance, JoinedVault, MEMBER_RECORD_PREFIX, MemberEntry,
-    OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
+    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, ExtensionJoinApproval, JoinRequest,
+    JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault, MEMBER_RECORD_PREFIX,
+    MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
     SentinelParticipantEntry, SentinelShareOpening, SentinelShareVersion, VaultKeys,
     VaultMetaRecord, VaultMetaState, VaultRecordView,
 };

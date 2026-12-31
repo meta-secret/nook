@@ -16,7 +16,9 @@ pub(super) use compressed_json::DeflatedJson;
 pub use state::*;
 
 pub use access::{ConnectAccessStatus, DeviceJoinStatus};
-pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault};
+pub use join::{
+    ExtensionJoinApproval, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault,
+};
 pub use key_actions::{AuthRecordIssuance, VaultRecordView};
 
 pub use sentinel::{
@@ -87,13 +89,13 @@ mod fixtures {
                     return Err(io::Error::other("pending join fixture must exist").into());
                 }
             };
-            let records = JoinRequestApproval {
+            let mut state = VaultMetaState::from_stored_records(&records)?;
+            state.approve_pending_join(JoinRequestApproval {
                 keys: self.keys,
                 approver,
                 join,
-            }
-            .approve(records)?;
-            Ok(records)
+            })?;
+            Ok(state.to_stored_records())
         }
     }
 
@@ -346,13 +348,13 @@ mod tests {
             }
         };
 
+        let mut state = VaultMetaState::from_stored_records(&records)?;
         assert!(matches!(
-            JoinRequestApproval {
+            state.approve_pending_join(JoinRequestApproval {
                 keys: &keys,
                 join: join.clone(),
                 approver: &genesis
-            }
-            .approve(records.clone()),
+            }),
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
 
@@ -364,13 +366,13 @@ mod tests {
                 enrolled_at: EnrollmentFixture::ENROLLED_AT,
             },
         )?);
+        let mut state = VaultMetaState::from_stored_records(&records)?;
         assert!(matches!(
-            JoinRequestApproval {
+            state.approve_pending_join(JoinRequestApproval {
                 keys: &keys,
                 join,
                 approver: &genesis
-            }
-            .approve(records),
+            }),
             Err(MultiDeviceError::VaultCrypto(VaultCryptoError::Decrypt(_)))
         ));
         Ok(())

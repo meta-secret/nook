@@ -1,4 +1,4 @@
-use super::{AppKey, JoinRequest, VaultMetaState, VaultRecordView};
+use super::{AppKey, JoinRequest, VaultMetaState};
 use crate::errors::MultiDeviceResult;
 use crate::{AppId, StoredSecretRecord};
 
@@ -52,14 +52,12 @@ impl VaultMetaState {
         request: PendingJoinForDeviceRequest<'_>,
     ) -> MultiDeviceResult<DeviceJoinStatus> {
         let PendingJoinForDeviceRequest { records, device_id } = request;
-        VaultRecordView::new(records)
-            .list_join_requests()
-            .map(
-                |joins| match joins.into_iter().find(|join| join.device_id == *device_id) {
-                    Some(join) => DeviceJoinStatus::Pending(join),
-                    None => DeviceJoinStatus::NotRequested,
-                },
-            )
+        // Replaying successive requests updates the same app's pending row.
+        let mut state = Self::from_stored_records(records)?;
+        Ok(match state.joins.remove(device_id) {
+            Some(join) => DeviceJoinStatus::Pending(join),
+            None => DeviceJoinStatus::NotRequested,
+        })
     }
 }
 

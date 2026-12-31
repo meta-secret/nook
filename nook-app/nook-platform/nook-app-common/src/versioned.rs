@@ -2,11 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
-mod migration;
 use std::fmt;
 use std::num::{NonZeroU32, TryFromIntError};
 use strum::EnumString;
 use thiserror::Error;
+
+mod migration;
 
 /// Persistent identity in the format registry, independent of the owning Rust type's name.
 #[derive(Clone, Copy, Debug, EnumString, Eq, Ord, PartialEq, PartialOrd)]
@@ -555,9 +556,13 @@ mod tests {
     #[test]
     fn traverses_adjacent_steps_and_can_stop_at_a_requested_intermediate()
     -> Result<(), MigrationError> {
+        const ORIGINAL: ObjectVersion = VersionedObject::version_of(&ModeV1);
+        const CURRENT: ObjectVersion = VersionedObject::version_of(&ModeV4 {
+            location: Location::Cloud,
+        });
         let original = ModeVersions::V1(ModeV1);
         let at_v2 = original.migrate(Migration {
-            from: ModeV1::VERSION,
+            from: ORIGINAL,
             to: ModeV2::VERSION,
         })?;
         assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
@@ -569,8 +574,8 @@ mod tests {
         let mode: ModeV4 = ModeVersions::V1(ModeV1).curr();
         assert_eq!(mode.location, Location::Local);
         let migrated = ModeVersions::V1(ModeV1).migrate(Migration {
-            from: ModeV1::VERSION,
-            to: ModeV4::VERSION,
+            from: ORIGINAL,
+            to: CURRENT,
         })?;
         assert_eq!(migrated, ModeVersions::V4(mode));
         assert_eq!(ModeVersions::CURRENT, ModeV4::VERSION);

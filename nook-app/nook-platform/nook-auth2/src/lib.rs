@@ -113,11 +113,12 @@ pub use nook_authenticator_domain::PasskeyDeviceProtectionMode;
 pub mod multi_device_api {
     pub use crate::auth::multi_device::{
         AppKey, AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceJoinStatus,
-        JoinRequest, JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault,
-        MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX,
-        SentinelKeyReconstruction, SentinelParticipantEntry, SentinelShareEnvelope,
-        SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMember, VaultMetaRecord,
-        VaultMetaRecordV2, VaultMetaRecordVersions, VaultMetaState, VaultRecordView,
+        ExtensionJoinApproval, JoinRequest, JoinRequestApproval, JoinRequestDenial,
+        JoinRequestIssuance, JoinedVault, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
+        SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction, SentinelParticipantEntry,
+        SentinelShareEnvelope, SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMember,
+        VaultMetaRecord, VaultMetaRecordV2, VaultMetaRecordVersions, VaultMetaState,
+        VaultRecordView,
     };
 }
 pub use auth::recovery_passphrase::{

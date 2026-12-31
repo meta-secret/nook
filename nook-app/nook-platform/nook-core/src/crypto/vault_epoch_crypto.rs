@@ -440,12 +440,13 @@ mod tests {
                 return Err(io::Error::other("join request must exist").into());
             }
         };
-        records = JoinRequestApproval {
+        let mut state = VaultMetaState::from_stored_records(&records)?;
+        state.approve_pending_join(JoinRequestApproval {
             keys: &old_keys,
             approver: &owner,
             join,
-        }
-        .approve(records)?;
+        })?;
+        records = state.to_stored_records();
 
         let rotated_meta_records =
             VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys).rewrap()?;

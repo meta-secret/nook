@@ -71,12 +71,13 @@ impl NookVaultManager {
             return Err(MultiDeviceError::SentinelGenesisRosterFull.into());
         }
         let identity = self.device_identity()?;
-        let records = self.stored_records_snapshot();
-        let pending = nook_core::VaultRecordView::new(&records).list_join_requests()?;
         let join_device = AppId::parse(&join_device_id)?;
-        let join = pending
-            .into_iter()
-            .find(|entry| entry.device_id == join_device)
+        let join = self
+            .vault
+            .meta
+            .joins
+            .get(&join_device)
+            .cloned()
             .ok_or_else(|| NookError::Database("Join request not found.".to_owned()))?;
         let approved = self
             .vault
@@ -86,16 +87,8 @@ impl NookVaultManager {
                 join,
                 approver: &identity,
             })?;
-        self.vault.meta = approved.state;
-        self.persist_vault_change(vec![VaultOperation::JoinApproved {
-            device_id: approved.join.device_id,
-            encryption_public_key: approved.join.public_key,
-            signing_public_key: approved.join.signing_public_key,
-            label: MemberLabel::from_trusted(String::new()),
-            secrets_key_ciphertext: approved.envelopes.secrets_key,
-            members_key_ciphertext: approved.envelopes.members_key,
-        }])
-        .await?;
+        let operation = VaultOperation::from(approved);
+        self.persist_vault_change(vec![operation]).await?;
         Ok(())
     }
 }
@@ -119,24 +112,19 @@ impl NookVaultManager {
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
             requested_at: BrowserTimestamp::now().into_iso_string(),
         };
-        let approved = self
-            .vault
-            .meta
-            .approve_extension_join(nook_core::JoinRequestApproval {
-                keys: self.vault.crypto.keys()?,
-                join,
-                approver: &identity,
-            })?;
-        self.vault.meta = approved.state;
-        let operations = vec![VaultOperation::JoinApproved {
-            device_id: approved.join.device_id,
-            encryption_public_key: approved.join.public_key,
-            signing_public_key: approved.join.signing_public_key,
-            label: MemberLabel::from_trusted(label),
-            secrets_key_ciphertext: approved.envelopes.secrets_key,
-            members_key_ciphertext: approved.envelopes.members_key,
-        }];
-        self.persist_vault_change(operations).await?;
+        let approved =
+            self.vault
+                .meta
+                .approve_extension_join(nook_core::ExtensionJoinApproval {
+                    approval: nook_core::JoinRequestApproval {
+                        keys: self.vault.crypto.keys()?,
+                        join,
+                        approver: &identity,
+                    },
+                    label: MemberLabel::from(label),
+                })?;
+        let operation = VaultOperation::from(approved);
+        self.persist_vault_change(vec![operation]).await?;
         Ok(())
     }
 }
