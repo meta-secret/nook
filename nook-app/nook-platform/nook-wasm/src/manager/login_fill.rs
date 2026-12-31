@@ -453,12 +453,12 @@ mod tests {
     fn listing_and_reveal_enforce_origin_and_secret_type() -> anyhow::Result<()> {
         let manager = LoginFillVault::example_site()?;
         // The side panel derives the requesting origin from the tab URL in Rust.
-        let BrowserTabTarget::Web(tab) = BrowserTabUrlObservation::Observed {
+        let observation = BrowserTabUrlObservation::Observed {
             url: BrowserTabUrl::from(
                 "https://alice:pw@example.com/account?next=/home#top".to_owned(),
             ),
-        }
-        .classify() else {
+        };
+        let BrowserTabTarget::Web(tab) = BrowserTabTarget::from(observation) else {
             anyhow::bail!("expected the synthetic page to be a website target");
         };
         let origin = <&str>::from(tab.origin());
