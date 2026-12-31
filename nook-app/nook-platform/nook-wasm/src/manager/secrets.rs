@@ -1,10 +1,10 @@
 //! Secret CRUD + small utility methods (search, password / id generation).
 
-use super::NookVaultManager;
+use super::{NookVaultManager, PreparedProvider};
 use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
-use nook_core::{SecretId, SecretValue, StorageConnection, StorageMode, VaultOperation};
+use nook_core::{SecretId, SecretValue, StorageConnection, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -350,14 +350,13 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<Vec<crate::NookJoinRequest>, crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
-        self.prepare_storage_preserving_vault_metadata(&connection)
+        let visit = ProviderVisit::from(&mut *self);
+        visit
+            .manager
+            .prepare_storage_preserving_vault_metadata(&connection)
             .await?;
-        self.sync_events_from_current_provider().await?;
-        if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await?;
-        }
+        visit.manager.sync_events_from_current_provider().await?;
+        visit.restore().await?;
         Ok(self.pending_joins()?)
     }
 
@@ -367,16 +366,16 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
-        let flush_result = async {
-            self.prepare_storage_preserving_vault_metadata(&connection)
+        let visit = ProviderVisit::from(self);
+        let result = async {
+            visit
+                .manager
+                .prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
-            self.flush_event_outbox().await
+            visit.manager.flush_event_outbox().await
         }
         .await;
-        self.finish_event_outbox_provider_flush(flush_result, restore_local)
-            .await
-            .map_err(Into::into)
+        visit.finish_flush(result).await.map_err(Into::into)
     }
 
     #[wasm_bindgen]
@@ -438,23 +437,42 @@ impl NookVaultManager {
     }
 }
 
-impl NookVaultManager {
-    async fn finish_event_outbox_provider_flush(
-        &mut self,
-        flush_result: Result<(), NookError>,
-        restore_local: bool,
-    ) -> Result<(), NookError> {
-        let restore_result = if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await
-        } else {
-            Ok(())
+enum PreviousStorage {
+    ThisBrowser,
+    Remote,
+}
+
+/// Keep the restoration decision tied to the manager that switched providers.
+struct ProviderVisit<'a> {
+    manager: &'a mut NookVaultManager,
+    previous: PreviousStorage,
+}
+
+impl<'a> From<&'a mut NookVaultManager> for ProviderVisit<'a> {
+    fn from(manager: &'a mut NookVaultManager) -> Self {
+        let previous = match &manager.storage.provider {
+            PreparedProvider::ThisBrowser => PreviousStorage::ThisBrowser,
+            PreparedProvider::Remote(_) => PreviousStorage::Remote,
         };
-        match (flush_result, restore_result) {
-            (Err(flush_error), _) => Err(flush_error),
-            (Ok(()), Err(restore_error)) => Err(restore_error),
-            (Ok(()), Ok(())) => Ok(()),
+        Self { manager, previous }
+    }
+}
+
+impl ProviderVisit<'_> {
+    async fn restore(self) -> Result<(), NookError> {
+        match self.previous {
+            PreviousStorage::ThisBrowser => {
+                self.manager
+                    .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
+                    .await
+            }
+            PreviousStorage::Remote => Ok(()),
         }
+    }
+
+    async fn finish_flush(self, result: Result<(), NookError>) -> Result<(), NookError> {
+        // Always restore after flushing. A write failure takes precedence.
+        result.and(self.restore().await)
     }
 }
 
@@ -664,7 +682,6 @@ mod projection_tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod outbox_browser_tests {
     use super::*;
-    use crate::manager::PreparedProvider;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -673,18 +690,22 @@ mod outbox_browser_tests {
     async fn flush_event_outbox_propagates_github_403_and_restores_local_storage()
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        manager.storage.provider =
+        let visit = ProviderVisit::from(&mut manager);
+        visit.manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
         use crate::storage::provider_request::ProviderRequestExt;
         let forbidden =
             nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
 
-        let result = manager
-            .finish_event_outbox_provider_flush(Err(forbidden), true)
-            .await;
-
-        assert!(result.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        let expected = nook_core::NookFailure::from(&forbidden);
+        let Err(error) = visit.finish_flush(Err(forbidden)).await else {
+            anyhow::bail!("a denied provider write must reject the flush");
+        };
+        assert_eq!(nook_core::NookFailure::from(&error), expected);
+        assert!(matches!(
+            manager.storage.provider,
+            PreparedProvider::ThisBrowser
+        ));
         Ok(())
     }
 }

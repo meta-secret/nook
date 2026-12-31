@@ -49,7 +49,7 @@ impl<'a> CurrentConflict<'a> {
         if !displayed
             .candidates
             .iter()
-            .any(|(_, candidate)| &chosen_secret_id == candidate)
+            .any(|(_, candidate)| chosen_secret_id == *candidate)
         {
             return Err(NookError::Database(
                 "Chosen secret is not part of this replacement conflict.".to_owned(),
@@ -58,7 +58,7 @@ impl<'a> CurrentConflict<'a> {
         let rejected_secret_ids = displayed
             .candidates
             .iter()
-            .filter(|(_, candidate)| &chosen_secret_id != candidate)
+            .filter(|(_, candidate)| chosen_secret_id != *candidate)
             .map(|(_, id)| UserSecretId::try_from(id))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(SelectedReplacement {

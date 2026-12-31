@@ -1,7 +1,7 @@
 //! Terminal Sentinel completion owns cleanup from reconstruction through access.
 
 use super::super::NookVaultManager;
-use super::super::verified_access::VerifiedVaultAccessFlow;
+use super::super::verified_access::AccessProjection;
 use super::UnlockCeremony;
 #[cfg(test)]
 use super::{GenesisCeremony, ShareInvitation};
@@ -104,18 +104,19 @@ impl<'a> PendingUnlockCompletion<'a> {
         self.checkpoint
             .before(self.manager, CompletionStep::Persistence)
             .await?;
-        self.manager.persist_projection_cache().await?;
-        #[cfg(test)]
-        self.checkpoint
-            .before(self.manager, CompletionStep::CatalogPurge)
+        let access = self
+            .manager
+            .persist_opened_access(AccessProjection::SentinelUnlock(identity))
             .await?;
         #[cfg(test)]
         self.checkpoint
-            .before(self.manager, CompletionStep::AccessResult)
+            .before(access.as_ref(), CompletionStep::CatalogPurge)
             .await?;
-        VerifiedVaultAccessFlow::SentinelUnlock
-            .complete(Ok(()), identity.app_id(), &self.manager.vault.store_id)
+        #[cfg(test)]
+        self.checkpoint
+            .before(access.as_ref(), CompletionStep::AccessResult)
             .await?;
+        access.record().await;
         self.state = CompletionState::Committed;
         Ok(())
     }
@@ -426,6 +427,8 @@ mod tests {
 
         #[wasm_bindgen_test]
         async fn every_asynchronous_failure_resets_and_success_commits() -> anyhow::Result<()> {
+            use crate::storage::device_access::DeviceAccessProfileKey;
+            DeviceAccessProfileKey::clear_companion().await?;
             let fixture = Fixture::new()?;
             for step in [
                 CompletionStep::EventLogRead,
@@ -481,6 +484,13 @@ mod tests {
                     mem::discriminant(&error)
                 );
                 fixture.assert_reset(&manager);
+                assert!(
+                    DeviceAccessProfileKey::companion()
+                        .load()
+                        .await?
+                        .verified_vaults
+                        .is_empty()
+                );
                 NookDatabase::clear_local_event_store(fixture.output.store_id.as_str()).await?;
             }
             let mut manager = fixture.manager()?;
@@ -497,6 +507,13 @@ mod tests {
             assert!(matches!(manager.sentinel_unlock, UnlockCeremony::Inactive));
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             assert!(manager.vault.crypto.is_unlocked());
+            let profile = DeviceAccessProfileKey::companion().load().await?;
+            let [verified] = profile.verified_vaults.as_slice() else {
+                anyhow::bail!("expected one verified Sentinel vault");
+            };
+            assert_eq!(&verified.device_id, fixture.identity.app_id());
+            assert_eq!(verified.store_id, fixture.output.store_id);
+            DeviceAccessProfileKey::clear_companion().await?;
             manager.reset_vault_session();
             Ok(())
         }

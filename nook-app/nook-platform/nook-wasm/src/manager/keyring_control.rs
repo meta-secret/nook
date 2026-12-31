@@ -308,7 +308,10 @@ mod browser_tests {
                 .await?
                 .public_key(),
         };
-        assert!(device.device_grant(&graph)?.is_some());
+        assert!(matches!(
+            device.device_grant(&graph)?,
+            listed_vault::DeviceGrant::Direct(_)
+        ));
         device.signing_key = Joiner::new()?.signer.public_key();
         assert!(device.device_grant(&graph).is_err());
         let records = founder

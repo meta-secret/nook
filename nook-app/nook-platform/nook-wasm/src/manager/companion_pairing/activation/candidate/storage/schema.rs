@@ -6,8 +6,6 @@ use nook_companion_core::{CompanionPairingApproval, CompanionPairingEpochMillise
 use nook_core::{Sha256Hex, VaultApplication};
 use serde::Serialize;
 
-type SchemaResult<T> = Result<T, CompanionPairingCandidateFailure>;
-
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
 struct ActivationEventRow {
@@ -47,10 +45,6 @@ impl CandidateSchema {
         format!("companion-pairing-activation:gate:{vault_store_id}")
     }
 
-    pub(super) fn encode(value: &impl Serialize) -> SchemaResult<String> {
-        serde_json::to_string(value).map_err(|_| Self::integrity())
-    }
-
     pub(super) fn integrity() -> CompanionPairingCandidateFailure {
         CompanionPairingCandidateFailure::Integrity
     }
@@ -59,7 +53,7 @@ impl CandidateSchema {
 impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
     type Error = CompanionPairingCandidateFailure;
 
-    fn try_from(candidate: &PairingActivationCandidate) -> SchemaResult<Self> {
+    fn try_from(candidate: &PairingActivationCandidate) -> Result<Self, Self::Error> {
         let activation_id = Sha256Hex::from_bytes(
             format!(
                 "{}:{}",
@@ -79,11 +73,12 @@ impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
                 };
                 Ok((
                     format!("{prefix}:event:{}", row.event_id),
-                    CandidateSchema::encode(&row)?,
+                    serde_json::to_string(&row).map_err(|_| CandidateSchema::integrity())?,
                 ))
             })
-            .collect::<SchemaResult<Vec<_>>>()?;
-        let providers = CandidateSchema::encode(&candidate.providers)?;
+            .collect::<Result<Vec<_>, Self::Error>>()?;
+        let providers = serde_json::to_string(&candidate.providers)
+            .map_err(|_| CandidateSchema::integrity())?;
         Ok(Self {
             gate_key: CandidateSchema::gate_key(candidate.vault_store_id.as_str()),
             gate: ActivationGate {
@@ -139,7 +134,7 @@ mod tests {
         fn assert_real_v1_payload_relationships() -> anyhow::Result<()> {
             let candidate = CandidateFixture::candidate()?;
             let encoded = EncodedCandidate::try_from(&candidate)?;
-            let gate: Self = serde_json::from_str(&CandidateSchema::encode(&encoded.gate)?)?;
+            let gate: Self = serde_json::from_str(&serde_json::to_string(&encoded.gate)?)?;
             assert_eq!(gate.vault_store_id, StoreId::parse("store_testtoken11")?);
             assert_eq!(gate.event_heads, candidate.event_heads);
             assert_eq!(gate.event_heads.len(), 1);

@@ -146,7 +146,8 @@ impl<'a> PairingActivationCommit<'a> {
 
     async fn admit(self) -> Result<AdmittedActivation<'a>, CompanionPairingCandidateFailure> {
         let encoded = EncodedCandidate::try_from(&self.admission.candidate)?;
-        let gate_json = CandidateSchema::encode(&encoded.gate)?;
+        let gate_json =
+            serde_json::to_string(&encoded.gate).map_err(|_| CandidateSchema::integrity())?;
         let connection = NookDatabase::open_nook_database()
             .await
             .map_err(|_| CompanionPairingCandidateFailure::Storage)?;
