@@ -55,6 +55,12 @@ pub enum PersonalFillOpportunity {
     Available(PersonalFillPlan),
 }
 
+impl From<PersonalFillPlan> for PersonalFillOpportunity {
+    fn from(plan: PersonalFillPlan) -> Self {
+        Self::Available(plan)
+    }
+}
+
 /// Whether the host reported a scope field as the focused field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FieldFocus {
@@ -156,7 +162,7 @@ impl PersonalFillScope {
                 PersonalFillUnavailability::FocusedFieldUnclassified,
             );
         };
-        PersonalFillOpportunity::Available(PersonalFillPlan::from_group_fields(GroupFields {
+        PersonalFillOpportunity::from(PersonalFillPlan::from_group_fields(GroupFields {
             focused_index,
             focused,
             classified,
@@ -167,17 +173,15 @@ impl PersonalFillScope {
         self.fields
             .iter()
             .zip(0_u32..)
-            .filter_map(
-                |(scope_field, position)| match PersonalFieldClassification::from_page_input(
-                    &scope_field.observation,
-                ) {
+            .filter_map(|(scope_field, position)| {
+                match PersonalFieldClassification::from(&scope_field.observation) {
                     PersonalFieldClassification::Classified(field) => Some(IndexedPersonalField {
                         index: field::Index::from(position),
                         field,
                     }),
                     PersonalFieldClassification::Unclassified => None,
-                },
-            )
+                }
+            })
             .collect()
     }
 }
@@ -187,6 +191,15 @@ struct GroupFields {
     focused_index: field::Index,
     focused: ClassifiedPersonalField,
     classified: Vec<IndexedPersonalField>,
+}
+
+impl From<IndexedPersonalField> for PersonalFillField {
+    fn from(candidate: IndexedPersonalField) -> Self {
+        Self {
+            index: candidate.index,
+            kind: candidate.field.kind,
+        }
+    }
 }
 
 impl PersonalFillPlan {
@@ -219,10 +232,7 @@ impl PersonalFillPlan {
                     }
                 }
             })
-            .map(|candidate| PersonalFillField {
-                index: candidate.index,
-                kind: candidate.field.kind,
-            })
+            .map(PersonalFillField::from)
             .collect();
         Self { group, fields }
     }
@@ -270,10 +280,6 @@ mod tests {
         }
     }
 
-    fn available(plan: PersonalFillPlan) -> PersonalFillOpportunity {
-        PersonalFillOpportunity::Available(plan)
-    }
-
     #[test]
     fn sign_up_form_plans_person_fields_and_skips_credentials() {
         let scope = PersonalFillScope::new()
@@ -290,7 +296,7 @@ mod tests {
             .with_field(InputFixture::tokens(&["bday"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![
                     planned(0, PersonalFieldKind::GivenName),
@@ -316,7 +322,7 @@ mod tests {
             .with_field(InputFixture::tokens(&["cc-number"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Address,
                 fields: vec![
                     planned(1, PersonalFieldKind::AddressLine1),
@@ -341,7 +347,7 @@ mod tests {
             .with_field(InputFixture::tokens(&["billing", "postal-code"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Card,
                 fields: vec![
                     planned(0, PersonalFieldKind::CardholderName),
@@ -365,7 +371,7 @@ mod tests {
             .with_field(InputFixture::tokens(&["work", "tel"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![
                     planned(2, PersonalFieldKind::Email),
@@ -383,7 +389,7 @@ mod tests {
             .with_focused_field(InputFixture::text("Town"));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Address,
                 fields: vec![planned(1, PersonalFieldKind::AddressLevel2)],
             })
@@ -454,7 +460,7 @@ mod tests {
         );
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![planned(0, PersonalFieldKind::GivenName)],
             })
@@ -463,7 +469,7 @@ mod tests {
 
     #[test]
     fn serialization_preserves_source_names() -> anyhow::Result<()> {
-        let plan = available(PersonalFillPlan {
+        let plan = PersonalFillOpportunity::from(PersonalFillPlan {
             group: PersonalFieldGroup::Card,
             fields: vec![planned(3, PersonalFieldKind::CardNumber)],
         });

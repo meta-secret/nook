@@ -130,12 +130,12 @@ impl SecretValue {
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::SecretFingerprint;
-    use crate::SymmetricKey;
     use crate::{
         AuthenticatorSecret, CheckedPasskeyRegistration, LoginSecret, PasskeyRegistrationRequest,
         PasskeyRelyingParty, PasskeyUser, SecretValue, SecureNoteSecret, TotpAlgorithm, TotpDigits,
         TotpPeriod, TotpSecret,
     };
+    use crate::{SymmetricKey, ValidationError};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use std::mem;
 
@@ -204,9 +204,12 @@ mod tests {
     struct FingerprintKeyFixture {
         byte: char,
     }
-    impl FingerprintKeyFixture {
-        fn key(&self) -> anyhow::Result<SymmetricKey> {
-            Ok(SymmetricKey::parse(&self.byte.to_string().repeat(64))?)
+
+    impl TryFrom<FingerprintKeyFixture> for SymmetricKey {
+        type Error = ValidationError;
+
+        fn try_from(fixture: FingerprintKeyFixture) -> Result<Self, Self::Error> {
+            Self::try_from(fixture.byte.to_string().repeat(64))
         }
     }
 
@@ -214,23 +217,33 @@ mod tests {
         secret: &'a str,
         backup_codes: &'a [&'a str],
     }
-    impl AuthenticatorFixture<'_> {
-        fn value(&self) -> anyhow::Result<SecretValue> {
-            Ok(SecretValue::Authenticator(AuthenticatorSecret {
+
+    impl TryFrom<AuthenticatorFixture<'_>> for SecretValue {
+        type Error = ValidationError;
+
+        fn try_from(fixture: AuthenticatorFixture<'_>) -> Result<Self, Self::Error> {
+            Ok(Self::Authenticator(AuthenticatorSecret {
                 issuer: "Example".to_owned(),
                 account: "alice@example.com".to_owned(),
                 website_url: String::new(),
-                secret: TotpSecret::parse(self.secret)?,
+                secret: TotpSecret::parse(fixture.secret)?,
                 algorithm: TotpAlgorithm::Sha1,
-                digits: TotpDigits::try_from(6)?,
-                period: TotpPeriod::try_from(30)?,
-                backup_codes: self.backup_codes.iter().map(ToString::to_string).collect(),
+                digits: TotpDigits::Six,
+                period: TotpPeriod::try_from(30)
+                    .map_err(|_| ValidationError::AuthenticatorPeriodInvalid)?,
+                backup_codes: fixture
+                    .backup_codes
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
             }))
         }
     }
 
     #[test]
     fn fingerprints_are_vault_scoped_and_deterministic() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
+        let other_key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'b' })?;
         let value = SecretValue::Login(LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
@@ -238,24 +251,19 @@ mod tests {
             notes: "personal".to_owned(),
         });
         assert_eq!(
-            value.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            value.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            value.fingerprint(&key),
+            value.fingerprint(&SymmetricKey::try_from(FingerprintKeyFixture {
+                byte: 'a'
+            })?)
         );
-        assert_ne!(
-            value.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            value.fingerprint(&(FingerprintKeyFixture { byte: 'b' }).key()?)
-        );
+        assert_ne!(value.fingerprint(&key), value.fingerprint(&other_key));
         assert!(
-            (value)
-                .identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)?
+            value
+                .identity_fingerprint(&key)?
                 .as_str()
                 .starts_with("hmac-sha256:v1:")
         );
-        assert!(
-            (value)
-                .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)?
-                .is_current_secret_version()
-        );
+        assert!(value.fingerprint(&key)?.is_current_secret_version());
         assert!(
             !SecretFingerprint::from_trusted(format!("hmac-sha256:v1:{}", "ab".repeat(32)))
                 .is_current_secret_version()
@@ -265,6 +273,7 @@ mod tests {
 
     #[test]
     fn identity_ignores_password_and_provider_metadata() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let bitwarden = SecretValue::Login(LoginSecret {
             website_url: " https://example.com ".to_owned(),
             username: "alice".to_owned(),
@@ -278,14 +287,15 @@ mod tests {
             notes: "shared note\n\n## 1Password\n- vault: Personal".to_owned(),
         });
         assert_eq!(
-            bitwarden.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            onepassword.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            bitwarden.identity_fingerprint(&key),
+            onepassword.identity_fingerprint(&key)
         );
         Ok(())
     }
 
     #[test]
     fn different_passwords_are_different_versions() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         assert_ne!(
             (SecretValue::Login(LoginSecret {
                 website_url: "https://example.com".to_owned(),
@@ -293,20 +303,21 @@ mod tests {
                 password: "old".to_owned(),
                 notes: String::new(),
             }))
-            .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
+            .fingerprint(&key),
             (SecretValue::Login(LoginSecret {
                 website_url: "https://example.com".to_owned(),
                 username: "alice".to_owned(),
                 password: "new".to_owned(),
                 notes: String::new(),
             }))
-            .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            .fingerprint(&key)
         );
         Ok(())
     }
 
     #[test]
     fn login_versions_ignore_all_supported_importer_metadata() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let chrome = SecretValue::Login(LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
@@ -320,15 +331,13 @@ mod tests {
             notes: "shared note\n\n## Apple Passwords\n- title: Example".to_owned(),
         });
 
-        assert_eq!(
-            chrome.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            apple.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
+        assert_eq!(chrome.fingerprint(&key), apple.fingerprint(&key));
         Ok(())
     }
 
     #[test]
     fn meaningful_secure_note_changes_remain_distinct() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let first = SecretValue::SecureNote(SecureNoteSecret {
             title: "Recovery".to_owned(),
             note: "first".to_owned(),
@@ -337,15 +346,13 @@ mod tests {
             title: "Recovery".to_owned(),
             note: "second".to_owned(),
         });
-        assert_ne!(
-            first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            second.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
+        assert_ne!(first.fingerprint(&key), second.fingerprint(&key));
         Ok(())
     }
 
     #[test]
     fn login_only_import_markers_remain_meaningful_in_secure_notes() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let first = SecretValue::SecureNote(SecureNoteSecret {
             title: "Migration guide".to_owned(),
             note: "Steps\n\n## Apple Passwords\nUse the first export".to_owned(),
@@ -355,15 +362,13 @@ mod tests {
             note: "Steps\n\n## Apple Passwords\nUse the second export".to_owned(),
         });
 
-        assert_ne!(
-            first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            second.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
+        assert_ne!(first.fingerprint(&key), second.fingerprint(&key));
         Ok(())
     }
 
     #[test]
     fn secure_note_versions_ignore_all_provider_metadata() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let providers = [
             "## Bitwarden\n- field.folder: Personal",
             "## 1Password\n- format: 1PUX\n- PIN: 1234",
@@ -374,23 +379,21 @@ mod tests {
             title: "Recovery".to_owned(),
             note: format!("same note\n\n{}", providers[0]),
         }))
-        .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?);
+        .fingerprint(&key);
 
         for metadata in providers {
             let note = SecretValue::SecureNote(SecureNoteSecret {
                 title: "Recovery".to_owned(),
                 note: format!("same note\n\n{metadata}"),
             });
-            assert_eq!(
-                note.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-                expected
-            );
+            assert_eq!(note.fingerprint(&key), expected);
         }
         Ok(())
     }
 
     #[test]
     fn user_authored_provider_sections_remain_meaningful() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         for heading in ["## LastPass", "## Proton Pass"] {
             let first = SecretValue::SecureNote(SecureNoteSecret {
                 title: "Migration diary".to_owned(),
@@ -401,16 +404,14 @@ mod tests {
                 note: format!("Notes\n\n{heading}\n- diary: second export"),
             });
 
-            assert_ne!(
-                first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-                second.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-            );
+            assert_ne!(first.fingerprint(&key), second.fingerprint(&key));
         }
         Ok(())
     }
 
     #[test]
     fn generated_metadata_after_a_user_provider_section_is_still_ignored() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let first = SecretValue::SecureNote(SecureNoteSecret {
             title: "Migration diary".to_owned(),
             note: "Notes\n\n## LastPass\n- diary: first export\n\n## LastPass\n- group: Personal"
@@ -422,51 +423,43 @@ mod tests {
                 .to_owned(),
         });
 
-        assert_eq!(
-            first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            second.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
+        assert_eq!(first.fingerprint(&key), second.fingerprint(&key));
         Ok(())
     }
 
     #[test]
     fn authenticator_identity_excludes_secret_material() -> anyhow::Result<()> {
-        let first = (AuthenticatorFixture {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
+        let first = SecretValue::try_from(AuthenticatorFixture {
             secret: "JBSWY3DPEHPK3PXP",
             backup_codes: &["alpha"],
-        })
-        .value()?;
-        let second = (AuthenticatorFixture {
+        })?;
+        let second = SecretValue::try_from(AuthenticatorFixture {
             secret: "KRSXG5DSNFXGOIDB",
             backup_codes: &["beta"],
-        })
-        .value()?;
+        })?;
         assert_eq!(
-            first.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            second.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            first.identity_fingerprint(&key),
+            second.identity_fingerprint(&key)
         );
-        assert_ne!(
-            first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            second.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
+        assert_ne!(first.fingerprint(&key), second.fingerprint(&key));
         Ok(())
     }
 
     #[test]
     fn authenticator_backup_code_order_does_not_create_a_new_version() -> anyhow::Result<()> {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         assert_eq!(
-            ((AuthenticatorFixture {
+            SecretValue::try_from(AuthenticatorFixture {
                 secret: "JBSWY3DPEHPK3PXP",
                 backup_codes: &["alpha", "beta"]
-            })
-            .value()?)
-            .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            ((AuthenticatorFixture {
+            })?
+            .fingerprint(&key),
+            SecretValue::try_from(AuthenticatorFixture {
                 secret: "JBSWY3DPEHPK3PXP",
                 backup_codes: &["beta", "alpha"]
-            })
-            .value()?)
-            .fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            })?
+            .fingerprint(&key)
         );
         Ok(())
     }
@@ -499,6 +492,7 @@ mod tests {
     #[test]
     fn passkey_identity_is_stable_while_counter_updates_create_new_versions() -> anyhow::Result<()>
     {
+        let key = SymmetricKey::try_from(FingerprintKeyFixture { byte: 'a' })?;
         let first = SecretValue::Passkey(FingerprintKeyFixture::registered_passkey()?);
         let mut updated = first.clone();
         let SecretValue::Passkey(updated_passkey) = &mut updated else {
@@ -507,14 +501,10 @@ mod tests {
         updated_passkey.signature_count = 1.into();
 
         assert_eq!(
-            first.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            updated.identity_fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
+            first.identity_fingerprint(&key),
+            updated.identity_fingerprint(&key)
         );
-        assert_ne!(
-            first.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?),
-            updated.fingerprint(&(FingerprintKeyFixture { byte: 'a' }).key()?)
-        );
-        let key = (FingerprintKeyFixture { byte: 'a' }).key()?;
+        assert_ne!(first.fingerprint(&key), updated.fingerprint(&key));
         assert_eq!(
             first.import_fingerprint(&key)?,
             updated.import_fingerprint(&key)?

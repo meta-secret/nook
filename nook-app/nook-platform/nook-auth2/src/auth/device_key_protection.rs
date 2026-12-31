@@ -236,10 +236,11 @@ impl PasskeyDeviceIdentityMaterial {
     pub fn signer(&self) -> &PasskeyMemberSigner {
         &self.signer
     }
+}
 
-    #[must_use]
-    pub fn into_identity_secret(self) -> DeviceIdentitySecret {
-        self.identity_secret
+impl From<PasskeyDeviceIdentityMaterial> for DeviceIdentitySecret {
+    fn from(material: PasskeyDeviceIdentityMaterial) -> Self {
+        material.identity_secret
     }
 }
 

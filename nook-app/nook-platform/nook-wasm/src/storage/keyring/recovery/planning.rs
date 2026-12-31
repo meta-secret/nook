@@ -46,9 +46,9 @@ struct FullRecovery {
 struct RecoveryAccessProfile<'a> {
     app_id: &'a AppId,
 }
-impl RecoveryAccessProfile<'_> {
-    fn key(&self) -> String {
-        let app_id = self.app_id;
+impl From<RecoveryAccessProfile<'_>> for String {
+    fn from(profile: RecoveryAccessProfile<'_>) -> Self {
+        let app_id = profile.app_id;
 
         format!("{}:{app_id}", device_access::DEVICE_ACCESS_PROFILE_KEY)
     }
@@ -78,7 +78,7 @@ impl RecoveryPlanning<'_> {
             .collect::<Vec<_>>();
         let access_profile_keys = app_ids
             .iter()
-            .map(|app_id| RecoveryAccessProfile { app_id }.key())
+            .map(|app_id| String::from(RecoveryAccessProfile { app_id }))
             .collect();
         directory = directory.reset_for_device_recovery(RecoveryRetirement::PreserveRetiredKeys);
         for app_id in app_ids {
@@ -145,9 +145,9 @@ impl RecoveryPlanning<'_> {
             target_entry
         {
             let prior_selection = directory.selection().clone();
-            let removed = key_store
-                .remove(&keyring_id)
-                .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))?;
+            let removed = key_store.remove(&keyring_id).map_err(|rejected| {
+                NookError::Database(nook_core::MultiDeviceError::from(rejected).to_string())
+            })?;
             key_store = removed.key_store;
             let entry = removed.entry;
             let retired_keyring_id = keyring_id;
@@ -184,12 +184,9 @@ impl RecoveryPlanning<'_> {
                     keyring_id: retired_keyring_id,
                     app_id: entry.app_id().clone(),
                 }),
-                vec![
-                    RecoveryAccessProfile {
-                        app_id: entry.app_id(),
-                    }
-                    .key(),
-                ],
+                vec![String::from(RecoveryAccessProfile {
+                    app_id: entry.app_id(),
+                })],
             )
         } else {
             if let RecoveryTarget::App(_) = target {
@@ -225,7 +222,7 @@ mod tests {
     use super::*;
     use crate::storage::keyring;
     use crate::storage::{device_access, indexed_db};
-    use nook_core::{AppKey, DeviceSigningPublicKey, KeyringSelection};
+    use nook_core::{AppKey, DeviceSigningPublicKey, KeyringSelection, MultiDeviceError};
 
     use super::super::LocalKeyringRecoveryRequest;
     use crate::NookError;
@@ -247,7 +244,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn destructive_recovery_forgets_stale_keyring_ownership() -> anyhow::Result<()> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let inaccessible_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let inaccessible_key = AppKey::generate()?;
         let wrapped = NookDatabase::passkey_fixture(&inaccessible_key)?;
         NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
             app_key: &inaccessible_key,
@@ -305,7 +302,7 @@ mod tests {
             ))
         ));
 
-        let replacement_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let replacement_key = AppKey::generate()?;
         let replacement =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
                 app_key: &replacement_key,
@@ -336,8 +333,8 @@ mod tests {
     #[wasm_bindgen_test]
     async fn destructive_recovery_bypasses_a_corrupt_keyring_directory() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let store_id = nook_core::StoreId::generate().map_err(NookDatabase::map_domain_error)?;
-        let earlier_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let store_id = nook_core::StoreId::generate()?;
+        let earlier_key = AppKey::generate()?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: RETIRED_APP_IDS_KEY,
             value: &serde_json::to_string(&vec![earlier_key.app_id()])
@@ -397,7 +394,7 @@ mod tests {
     async fn destructive_recovery_bypasses_corrupt_indexes_and_deletes_markers()
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let store_id = nook_core::StoreId::generate().map_err(NookDatabase::map_domain_error)?;
+        let store_id = nook_core::StoreId::generate()?;
         let marker = format!("pending_identity_reconciliation_v2:{store_id}");
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: KEYRING_DIRECTORY_KEY,
@@ -447,8 +444,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
+        let second_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first =
@@ -465,8 +462,7 @@ mod tests {
                 label: "Work",
             })
             .await?;
-        let unrelated_store_id =
-            nook_core::StoreId::generate().map_err(NookDatabase::map_domain_error)?;
+        let unrelated_store_id = nook_core::StoreId::generate()?;
         let unrelated_marker = format!("pending_identity_reconciliation_v2:{unrelated_store_id}");
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &unrelated_marker,
@@ -550,9 +546,9 @@ mod tests {
     async fn scoped_recovery_preserves_a_different_surviving_selection() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let third_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
+        let second_key = AppKey::generate()?;
+        let third_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let third_wrapped = NookDatabase::passkey_fixture(&third_key)?;
@@ -612,8 +608,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
+        let second_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -674,8 +670,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
+        let second_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first =
@@ -705,10 +701,10 @@ mod tests {
         .execute()
         .await?;
 
-        let preserved = PendingSimpleGenesis::load_for_store(pending.store_id.as_str())
-            .await?
-            .require_pending()
-            .map_err(|_| NookError::IndexedDb("Pending Simple genesis was erased".to_owned()))?;
+        let preserved = PendingSimpleGenesis::try_from(
+            PendingSimpleGenesis::load_for_store(pending.store_id.as_str()).await?,
+        )
+        .map_err(|_| NookError::IndexedDb("Pending Simple genesis was erased".to_owned()))?;
         assert_eq!(preserved.keyring_id, first.keyring.keyring_id);
         recovery.complete().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
@@ -727,7 +723,7 @@ mod tests {
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let local_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let local_key = AppKey::generate()?;
         let wrapped = NookDatabase::passkey_fixture(&local_key)?;
         let saved =
             NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -736,7 +732,7 @@ mod tests {
                 label: "Personal",
             })
             .await?;
-        let peer_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let peer_key = AppKey::generate()?;
         let keyring_id = saved.keyring.keyring_id.clone();
         NookDatabase::update_keyring_directory(move |directory| {
             directory
@@ -748,7 +744,8 @@ mod tests {
                     label: MemberLabelState::Unnamed,
                 })
                 .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
+                .map_err(MultiDeviceError::from)
+                .map_err(NookError::from)
         })
         .await?;
 
@@ -770,7 +767,7 @@ mod tests {
             keyring_id
         );
         recovery.complete().await?;
-        let replacement_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let replacement_key = AppKey::generate()?;
         let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         let replacement =
             NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
@@ -795,8 +792,8 @@ mod tests {
     async fn scoped_recovery_rejects_an_unattributed_sentinel_marker() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
+        let second_key = AppKey::generate()?;
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {

@@ -8,7 +8,7 @@
 
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
-use crate::graph::{EventGraph, EventGraphRejection, EventInsertStatus};
+use crate::graph::{EventGraph, EventInsertStatus};
 mod transitions;
 pub use transitions::{
     LocalEventAppend, LocalEventAppendOutcome, LocalEventStoreRejection, LocalEventWrite,
@@ -87,7 +87,7 @@ impl LocalEventStore {
                     event,
                     expected_store_id: store_id,
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
         }
         Ok(graph)
@@ -111,7 +111,7 @@ impl LocalEventStore {
                     event: event.clone(),
                     expected_store_id: store_id,
                 })
-                .map_err(EventGraphRejection::into_cause)?;
+                .map_err(EventError::from)?;
             Ok((event_id, bytes, inserted.status))
         })();
         let (event_id, bytes, status) = match prepared {
@@ -184,15 +184,6 @@ mod tests {
     const STORE: &str = "store_testtoken11";
 
     impl SignedEventFixture<'_> {
-        fn public_key(&self) -> DeviceSigningPublicKey {
-            let signing_key = self.signing_key;
-            DeviceSigningPublicKey::from_trusted(hex::encode(
-                signing_key.verifying_key().as_bytes(),
-            ))
-        }
-    }
-
-    impl SignedEventFixture<'_> {
         fn signed_child(&self, parent: EventId, secret_id: &str) -> EventResult<VaultEvent> {
             let signing_key = self.signing_key;
             let body = VaultEventBody {
@@ -201,7 +192,7 @@ mod tests {
                 actor_id: SigningIdentity::actor_id_for_verifying_key(
                     &signing_key.verifying_key(),
                 )?,
-                actor_signing_public_key: self.public_key(),
+                actor_signing_public_key: DeviceSigningPublicKey::from(signing_key),
                 parents: vec![parent],
                 created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
                 key_epoch: EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
@@ -209,7 +200,7 @@ mod tests {
                     secret: EncryptedSecretPayload {
                         id: SecretId::from_vault_record(secret_id),
                         secret_type: SecretType::ApiKey,
-                        ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                        ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                         identity_fingerprint: SecretFingerprint::from_trusted(format!(
                             "test-identity:{secret_id}"
                         )),
@@ -463,7 +454,7 @@ mod tests {
 
         assert_eq!(
             CheckedRemoteEvent::parse(&other_id, &bytes)
-                .map(CheckedRemoteEvent::into_store_id)?
+                .map(StoreId::from)?
                 .as_str(),
             "store_otherstore1"
         );
@@ -499,7 +490,8 @@ mod tests {
     #[test]
     fn classify_remote_event_log_allows_empty_provider() -> EventResult<()> {
         assert_eq!(
-            RemoteEventBatch::new(&[]).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from([].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::Empty
         );
         Ok(())
@@ -515,7 +507,8 @@ mod tests {
         let remote = vec![genesis.remote_record()?];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::SameStore {
                 store_id: STORE.to_owned()
             }
@@ -535,7 +528,7 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Empty)?,
+            RemoteEventBatch::from(remote.as_slice()).classify(RemoteStoreIdentity::Empty)?,
             RemoteEventLogClassification::SameStore {
                 store_id: "store_otherstore1".to_owned()
             }
@@ -555,7 +548,8 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::DifferentStore {
                 local_store_id: STORE.to_owned(),
                 remote_store_id: "store_otherstore1".to_owned()
@@ -579,7 +573,7 @@ mod tests {
         .remote_record()?;
 
         assert_eq!(
-            RemoteEventBatch::new(&[local, remote])
+            RemoteEventBatch::from([local, remote].as_slice())
                 .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::MultipleStores {
                 store_ids: vec!["store_otherstore1".to_owned(), STORE.to_owned()]
@@ -591,10 +585,11 @@ mod tests {
     #[test]
     fn classify_remote_event_log_fails_closed_on_unreadable_event() -> anyhow::Result<()> {
         let event_id = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
-        let err = RemoteEventBatch::new(&[(event_id, b"not event yaml".to_vec().into())])
-            .classify(RemoteStoreIdentity::Identified(STORE))
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
+        let err =
+            RemoteEventBatch::from([(event_id, b"not event yaml".to_vec().into())].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
         assert!(matches!(err, EventError::ParseRemoteEvent(_)));
         assert_eq!(
             err.to_string(),

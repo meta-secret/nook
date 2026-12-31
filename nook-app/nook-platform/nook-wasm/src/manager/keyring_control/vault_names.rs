@@ -8,14 +8,14 @@
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, GrantedVaultEvents, GrantedVaultNameRead, KeyringVaultKeyOpening,
-    KeyringVaultReach, LocalEventWrite, ProviderRowLookup, ProviderRows, StorageConnection,
-    StoreId,
+    KeyringVaultReach, LocalEventWrite, StorageConnection, StoreId,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::NookRemoteSource;
 use crate::manager::NookVaultManager;
 use crate::manager::prepared_provider::{PreparedProvider, ProviderPreparation};
+use crate::storage::opened_location::OpenedLocation;
 use crate::{NookDatabase, NookError};
 
 #[wasm_bindgen]
@@ -30,12 +30,9 @@ impl NookVaultManager {
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
     ) -> Result<tsify::Ts<GrantedVaultNameRead>, crate::NookRejection> {
-        let providers = snapshot.decode()?.providers;
+        let snapshot = snapshot.decode()?;
         let store_id = StoreId::parse(store_id)?;
-        let rows = ProviderRows {
-            providers: &providers,
-        };
-        let ProviderRowLookup::Found(row) = rows.vault_row(&store_id) else {
+        let Ok(row) = snapshot.vault_row(&store_id) else {
             return Ok(GrantedVaultNameRead::NotReplicatedHereYet.encode()?);
         };
         let app_key = self.unlocked_app_key()?;
@@ -45,8 +42,8 @@ impl NookVaultManager {
                 app_key: &app_key,
                 store_id: store_id.clone(),
             })
-            .map_err(NookDatabase::map_domain_error)?;
-        let events = match row.keyring_vault_reach() {
+            .map_err(NookError::from)?;
+        let events = match KeyringVaultReach::from(row) {
             KeyringVaultReach::Connection(connection) => {
                 Self::vault_events_through(&connection, &store_id).await?
             }
@@ -78,7 +75,9 @@ impl NookVaultManager {
         .await?;
         match &prepared {
             PreparedProvider::Remote(remote) => {
-                remote.location().listed_vault_events(store_id).await
+                OpenedLocation::from(remote)
+                    .listed_vault_events(store_id)
+                    .await
             }
             PreparedProvider::ThisBrowser => Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultNotAtProvider,

@@ -79,7 +79,7 @@ mod tests {
         assert!(simple_vault_url("http://example.test", "/app").is_err());
         #[cfg(not(target_arch = "wasm32"))]
         assert!(
-            VaultHostPolicy::new("http://example.test")
+            VaultHostPolicy::from("http://example.test")
                 .simple_vault_url("/app")
                 .is_err()
         );

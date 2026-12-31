@@ -48,9 +48,9 @@ impl VerifiedVaultReconciliation<'_> {
         let directory = directory
             .clone()
             .select(&keyring_id)
-            .map_err(KeyringDirectoryRejection::into_cause)?
+            .map_err(MultiDeviceError::from)?
             .replace_selected(record)
-            .map_err(KeyringDirectoryRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         Ok(KeyringDirectoryResolution {
             directory,
             keyring_id,
@@ -191,9 +191,20 @@ mod tests {
         AppKey, DeviceSigningPublicKey, DirectoryOwnedVaultOpening, KeyringCreation,
         KeyringDirectory, KeyringMember, KeyringSelection, KeyringVaultBinding,
         KeyringVaultDekEpoch, KeyringVaultEventId, KeyringVaultKeyOpening, MemberLabelState,
-        MultiDeviceError, RecoveryRetirement, StoreId,
+        MultiDeviceError, RecoveryRetirement, StoreId, ValidationError,
     };
     use nook_event_log::EventLookup;
+
+    impl TryFrom<&SignedVault> for KeyringVaultDekEpoch {
+        type Error = ValidationError;
+
+        fn try_from(vault: &SignedVault) -> Result<Self, Self::Error> {
+            Ok(Self::Known {
+                key_epoch: KeyringVaultEventId::try_from(&vault.key_epoch)?,
+                checkpoint: KeyringVaultEventId::try_from(&vault.checkpoint)?,
+            })
+        }
+    }
 
     impl SignedVault {
         fn enrolled_directory(&self) -> anyhow::Result<KeyringDirectory> {
@@ -204,13 +215,6 @@ mod tests {
                     member_label: MemberLabelState::Unnamed,
                 })?
                 .directory)
-        }
-
-        fn expected_epoch(&self) -> anyhow::Result<KeyringVaultDekEpoch> {
-            Ok(KeyringVaultDekEpoch::Known {
-                key_epoch: KeyringVaultEventId::try_from(&self.key_epoch)?,
-                checkpoint: KeyringVaultEventId::try_from(&self.checkpoint)?,
-            })
         }
 
         fn directory_rejection(
@@ -229,7 +233,7 @@ mod tests {
             else {
                 anyhow::bail!("selected keyring lost its vault")
             };
-            assert_eq!(grant.key_epoch, self.expected_epoch()?);
+            assert_eq!(grant.key_epoch, KeyringVaultDekEpoch::try_from(self)?);
             assert_eq!(
                 directory.open_vault_dek(KeyringVaultKeyOpening {
                     app_key: &self.app,
@@ -361,7 +365,7 @@ mod tests {
                 ..member.clone()
             },
             KeyringMember {
-                signing_public_key: vault.signing.public_key(),
+                signing_public_key: (&vault.signing).into(),
                 ..member.clone()
             },
         ] {

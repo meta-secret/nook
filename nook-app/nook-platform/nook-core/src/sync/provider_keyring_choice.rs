@@ -68,20 +68,24 @@ pub enum KeyringStanding {
     Unchecked,
 }
 
-impl KeyringStanding {
-    fn passkey_check(&self) -> KeyringPasskeyCheck {
-        match self {
-            Self::NotOpened | Self::Unchecked | Self::JoinDenied => KeyringPasskeyCheck::Available,
-            Self::ThisBrowser
-            | Self::DeviceKeyNotMember
-            | Self::OtherKeyringHere { .. }
-            | Self::OpenedByPasskey { .. }
-            | Self::JoinRequested
-            | Self::JoinApproved
-            | Self::PasskeyInUse => KeyringPasskeyCheck::Unavailable,
+impl From<&KeyringStanding> for KeyringPasskeyCheck {
+    fn from(standing: &KeyringStanding) -> Self {
+        match standing {
+            KeyringStanding::NotOpened
+            | KeyringStanding::Unchecked
+            | KeyringStanding::JoinDenied => KeyringPasskeyCheck::Available,
+            KeyringStanding::ThisBrowser
+            | KeyringStanding::DeviceKeyNotMember
+            | KeyringStanding::OtherKeyringHere { .. }
+            | KeyringStanding::OpenedByPasskey { .. }
+            | KeyringStanding::JoinRequested
+            | KeyringStanding::JoinApproved
+            | KeyringStanding::PasskeyInUse => KeyringPasskeyCheck::Unavailable,
         }
     }
+}
 
+impl KeyringStanding {
     /// The one setup action this standing allows. A member continues; anyone
     /// else asks to join, never adds by another passkey: setup already used
     /// the passkey that made this browser's key. With a keyring in use,
@@ -236,7 +240,7 @@ impl ProviderKeyringChoices<'_> {
         for choice in &mut choices {
             choice.details = self.keyring_details(choice);
             choice.standing = self.standing(choice);
-            choice.passkey_check = choice.standing.passkey_check();
+            choice.passkey_check = KeyringPasskeyCheck::from(&choice.standing);
             choice.setup = choice.standing.setup(self.session);
             choice.recovery = KeyringRecoveryOffer::of(choice.setup, choice.keyring.log);
             choice.decisions = self.decisions(choice);
@@ -385,10 +389,10 @@ impl ProviderKeyringChoices<'_> {
             .iter()
             .find(|listed| listed.keyring.keyring_id == choice.keyring.keyring_id)
         else {
-            return ProviderKeyringDetails::from_namespaces(&choice.vaults);
+            return ProviderKeyringDetails::from(choice.vaults.as_slice());
         };
         match listed.keyring.log {
-            ProviderKeyringLog::Absent => ProviderKeyringDetails::from_namespaces(&choice.vaults),
+            ProviderKeyringLog::Absent => ProviderKeyringDetails::from(choice.vaults.as_slice()),
             ProviderKeyringLog::Read { .. } => listed.after_checks(self.checks),
         }
     }
@@ -520,12 +524,12 @@ mod tests {
                 keyrings: vec![KeyringCheck {
                     keyring_id: keyring.keyring_id.clone(),
                     words: keyring.words.clone(),
-                    name: ProviderVaultName::named("Personal"),
+                    name: ProviderVaultName::from("Personal"),
                     outcome: KeyringCheckOutcome::Opens,
                     devices: ProviderKeyringDevices::Listed {
                         creator: crate::ProviderKeyringDevice {
                             app_id: crate::AppKey::generate()?.app_id().clone(),
-                            label: crate::MemberLabel::from_trusted("Creator".to_owned()),
+                            label: crate::MemberLabel::from("Creator".to_owned()),
                         },
                         creator_device: crate::CreatorDevice::Unavailable,
                         registrations: Vec::new(),
@@ -535,7 +539,7 @@ mod tests {
                         store_id: StoreId::parse(store)?,
                         short_id: store.to_owned(),
                         outcome: VaultCheckOutcome::Opens {
-                            name: ProviderVaultName::named("Family"),
+                            name: ProviderVaultName::from("Family"),
                         },
                     }],
                 }],
@@ -658,15 +662,15 @@ mod tests {
         );
         assert_eq!(choice.decisions, vec![KeyringDecision::AddToBrowser]);
         assert_eq!(choice.passkey_check, KeyringPasskeyCheck::Unavailable);
-        assert_eq!(choice.keyring.name, ProviderVaultName::named("Personal"));
+        assert_eq!(choice.keyring.name, ProviderVaultName::from("Personal"));
         assert_eq!(choice.details.devices, ProviderKeyringDevices::Unavailable);
         let [vault] = choice.details.vaults.as_slice() else {
             anyhow::bail!("one observed namespace supplies one vault link");
         };
-        assert_eq!(vault.name, ProviderVaultName::named("Family"));
+        assert_eq!(vault.name, ProviderVaultName::from("Family"));
         assert_eq!(
             Fixture::first_vault_name(choice),
-            Some(&ProviderVaultName::named("Family"))
+            Some(&ProviderVaultName::from("Family"))
         );
         Ok(())
     }
@@ -725,7 +729,7 @@ mod tests {
             anyhow::bail!("only the two registered vaults are linked");
         };
         assert_eq!(named.store_id, StoreId::parse(OTHER_VAULT)?);
-        assert_eq!(named.name, ProviderVaultName::named("Family"));
+        assert_eq!(named.name, ProviderVaultName::from("Family"));
         assert_eq!(unavailable.store_id, StoreId::parse(SECOND_VAULT)?);
         assert_eq!(unavailable.name, ProviderVaultName::Unknown);
         Ok(())

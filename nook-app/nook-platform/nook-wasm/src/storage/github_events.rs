@@ -70,10 +70,12 @@ impl GitHubEventStore<'_> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     }
+}
 
-    fn github_repo_response(
-        request: RepositoryResponse<'_>,
-    ) -> Result<RepositoryDiscovery, NookError> {
+impl TryFrom<RepositoryResponse<'_>> for RepositoryDiscovery {
+    type Error = NookError;
+
+    fn try_from(request: RepositoryResponse<'_>) -> Result<Self, Self::Error> {
         let RepositoryResponse { status, text } = request;
         match status {
             StatusCode::NOT_FOUND => return Ok(RepositoryDiscovery::Missing),
@@ -85,7 +87,9 @@ impl GitHubEventStore<'_> {
             .map(RepositoryDiscovery::Loaded)
             .map_err(|_| Operation::RepositoryCheck.malformed(AnswerDefect::UnexpectedShape))
     }
+}
 
+impl GitHubEventStore<'_> {
     fn github_tree_response(status: StatusCode, text: &str) -> Result<TreeDiscovery, NookError> {
         if status == StatusCode::NOT_FOUND {
             return Ok(TreeDiscovery::Missing);
@@ -253,7 +257,9 @@ impl GitHubEventStore<'_> {
             .iter()
             .filter(|entry| entry.entry_type == EntryKind::Blob)
             .filter_map(|entry| nook_core::PlacedNamespace::from_event_path(&entry.path))
-            .filter(|namespace| namespace.location().kind() == kind)
+            .filter(|namespace| {
+                nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
+            })
             .collect::<Vec<_>>();
         placed.sort();
         placed.dedup();
@@ -348,7 +354,7 @@ impl GitHubRepository<'_> {
             .response_text(repo_response)
             .await?;
         let RepositoryDiscovery::Loaded(repo_info) =
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: repo_status,
                 text: &repo_text,
             })?
@@ -543,14 +549,14 @@ mod tests {
     )]
     fn github_repo_response_projects_missing_errors_and_json() -> anyhow::Result<()> {
         assert!(matches!(
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: StatusCode::NOT_FOUND,
                 text: "",
             })?,
             RepositoryDiscovery::Missing
         ));
 
-        let unavailable = GitHubEventStore::github_repo_response(RepositoryResponse {
+        let unavailable = RepositoryDiscovery::try_from(RepositoryResponse {
             status: StatusCode::FORBIDDEN,
             text: "",
         });
@@ -565,7 +571,7 @@ mod tests {
             })
         );
 
-        let malformed = GitHubEventStore::github_repo_response(RepositoryResponse {
+        let malformed = RepositoryDiscovery::try_from(RepositoryResponse {
             status: StatusCode::OK,
             text: "not-json",
         });
@@ -578,7 +584,7 @@ mod tests {
         ));
 
         let RepositoryDiscovery::Loaded(repo) =
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: StatusCode::OK,
                 text: r#"{"default_branch":"release"}"#,
             })?
@@ -698,7 +704,7 @@ mod namespace_tests {
         let store = nook_core::StoreId::parse("store_abcdefghijk")?;
         let keyring = nook_core::KeyringId::parse("idn_abcdefghijk")?;
         let vault_root = nook_core::PlacedNamespace::vault(keyring.clone(), store).root();
-        let keyring_root = nook_core::PlacedNamespace::keyring_log(keyring.clone()).root();
+        let keyring_root = nook_core::PlacedNamespace::from(keyring.clone()).root();
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
                 {{"path":"{vault_root}/{digest}.yaml","type":"blob"}},
@@ -751,8 +757,8 @@ mod namespace_tests {
                 nook_core::EventLogNamespaceKind::Keyring
             ),
             vec![
-                nook_core::PlacedNamespace::keyring_log(first.clone()),
-                nook_core::PlacedNamespace::keyring_log(second),
+                nook_core::PlacedNamespace::from(first.clone()),
+                nook_core::PlacedNamespace::from(second),
             ]
         );
         // A vault is listed in the keyring folder that files it; the old
@@ -776,7 +782,6 @@ mod fetch_tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -805,7 +810,7 @@ mod fetch_tests {
     async fn event_ids_come_from_the_namespace_tree() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = location()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let path = location.event_path(&fixture.event_id);
         let tree = serde_json::json!({
             "truncated": false,
@@ -843,7 +848,7 @@ mod fetch_tests {
     async fn contents_reads_distinguish_present_and_missing_events() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = location()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let store = GitHubEventStore {
             token: &token,
             repo: "owner/repo",

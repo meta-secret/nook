@@ -341,183 +341,180 @@ pub enum ValidationError {
     SigningSeedInvalid,
 }
 
-impl ValidationError {
-    /// The catalog message that names what to fix.
-    #[must_use]
-    pub fn translation_key(&self) -> keys::ErrorsKey {
-        ValidationKind::from(self).translation_key()
+impl From<&ValidationError> for keys::ErrorsKey {
+    fn from(error: &ValidationError) -> Self {
+        ValidationKind::from(error).into()
     }
 }
 
-impl ValidationKind {
+impl From<ValidationKind> for keys::ErrorsKey {
     /// The catalog message that names what to fix.
-    #[must_use]
     #[expect(
         clippy::too_many_lines,
         reason = "one arm per validation reason keeps the table exhaustive"
     )]
-    pub const fn translation_key(self) -> keys::ErrorsKey {
-        match self {
-            Self::UnknownStorageMode => keys::ErrorsKey::ValidationUnknownStorageMode,
-            Self::UnknownDeviceMode => keys::ErrorsKey::ValidationUnknownDeviceMode,
-            Self::UnknownVaultType => keys::ErrorsKey::ValidationUnknownVaultType,
-            Self::UnknownVaultApplication => keys::ErrorsKey::ValidationUnknownVaultApplication,
-            Self::VaultApplicationTypeMismatch => {
-                keys::ErrorsKey::ValidationVaultApplicationTypeMismatch
+    fn from(kind: ValidationKind) -> Self {
+        match kind {
+            ValidationKind::UnknownStorageMode => Self::ValidationUnknownStorageMode,
+            ValidationKind::UnknownDeviceMode => Self::ValidationUnknownDeviceMode,
+            ValidationKind::UnknownVaultType => Self::ValidationUnknownVaultType,
+            ValidationKind::UnknownVaultApplication => Self::ValidationUnknownVaultApplication,
+            ValidationKind::VaultApplicationTypeMismatch => {
+                Self::ValidationVaultApplicationTypeMismatch
             }
-            Self::SentinelExtensionForbidden => {
-                keys::ErrorsKey::ValidationSentinelExtensionForbidden
+            ValidationKind::SentinelExtensionForbidden => {
+                Self::ValidationSentinelExtensionForbidden
             }
-            Self::ExtensionApprovalApplicationForbidden => {
-                keys::ErrorsKey::ValidationExtensionApprovalApplicationForbidden
+            ValidationKind::ExtensionApprovalApplicationForbidden => {
+                Self::ValidationExtensionApprovalApplicationForbidden
             }
-            Self::UnknownReplicationType => keys::ErrorsKey::ValidationUnknownReplicationType,
-            Self::UnsupportedProviderReplication => {
-                keys::ErrorsKey::ValidationUnsupportedProviderReplication
+            ValidationKind::UnknownReplicationType => Self::ValidationUnknownReplicationType,
+            ValidationKind::UnsupportedProviderReplication => {
+                Self::ValidationUnsupportedProviderReplication
             }
-            Self::SimpleVaultHasSentinelPolicy => {
-                keys::ErrorsKey::ValidationSimpleVaultHasSentinelPolicy
+            ValidationKind::SimpleVaultHasSentinelPolicy => {
+                Self::ValidationSimpleVaultHasSentinelPolicy
             }
-            Self::InvalidSentinelPolicy => keys::ErrorsKey::ValidationInvalidSentinelPolicy,
-            Self::SentinelVaultHasFullKeyEnvelopes => {
-                keys::ErrorsKey::ValidationSentinelVaultHasFullKeyEnvelopes
+            ValidationKind::InvalidSentinelPolicy => Self::ValidationInvalidSentinelPolicy,
+            ValidationKind::SentinelVaultHasFullKeyEnvelopes => {
+                Self::ValidationSentinelVaultHasFullKeyEnvelopes
             }
-            Self::SimpleVaultHasSentinelShares => {
-                keys::ErrorsKey::ValidationSimpleVaultHasSentinelShares
+            ValidationKind::SimpleVaultHasSentinelShares => {
+                Self::ValidationSimpleVaultHasSentinelShares
             }
-            Self::InvalidSentinelShareSet => keys::ErrorsKey::ValidationInvalidSentinelShareSet,
-            Self::GithubPatEmpty => keys::ErrorsKey::ValidationGithubPatEmpty,
-            Self::GithubRepoLength => keys::ErrorsKey::ValidationGithubRepoLength,
-            Self::GithubRepoInvalid => keys::ErrorsKey::ValidationGithubRepoInvalid,
-            Self::GithubRepoChars => keys::ErrorsKey::ValidationGithubRepoChars,
-            Self::OauthAccessTokenEmpty => keys::ErrorsKey::ValidationOauthAccessTokenEmpty,
-            Self::SharedJoinerIdentityRequired => {
-                keys::ErrorsKey::ValidationSharedJoinerIdentityRequired
+            ValidationKind::InvalidSentinelShareSet => Self::ValidationInvalidSentinelShareSet,
+            ValidationKind::GithubPatEmpty => Self::ValidationGithubPatEmpty,
+            ValidationKind::GithubRepoLength => Self::ValidationGithubRepoLength,
+            ValidationKind::GithubRepoInvalid => Self::ValidationGithubRepoInvalid,
+            ValidationKind::GithubRepoChars => Self::ValidationGithubRepoChars,
+            ValidationKind::OauthAccessTokenEmpty => Self::ValidationOauthAccessTokenEmpty,
+            ValidationKind::SharedJoinerIdentityRequired => {
+                Self::ValidationSharedJoinerIdentityRequired
             }
-            Self::SharedJoinerIdentityInvalid => {
-                keys::ErrorsKey::ValidationSharedJoinerIdentityInvalid
+            ValidationKind::SharedJoinerIdentityInvalid => {
+                Self::ValidationSharedJoinerIdentityInvalid
             }
-            Self::SharedStorageTargetRequired => {
-                keys::ErrorsKey::ValidationSharedStorageTargetRequired
+            ValidationKind::SharedStorageTargetRequired => {
+                Self::ValidationSharedStorageTargetRequired
             }
-            Self::SharedStorageTargetInvalid => {
-                keys::ErrorsKey::ValidationSharedStorageTargetInvalid
+            ValidationKind::SharedStorageTargetInvalid => {
+                Self::ValidationSharedStorageTargetInvalid
             }
-            Self::AuthorizedAccountMissing => keys::ErrorsKey::ValidationAuthorizedAccountMissing,
-            Self::AuthorizedAccountReadOnly => keys::ErrorsKey::ValidationAuthorizedAccountReadOnly,
-            Self::AuthorizedAccountExists => keys::ErrorsKey::ValidationAuthorizedAccountExists,
-            Self::AuthorizedAccountOwner => keys::ErrorsKey::ValidationAuthorizedAccountOwner,
-            Self::GoogleDriveVaultFolderAmbiguous => {
-                keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous
+            ValidationKind::AuthorizedAccountMissing => Self::ValidationAuthorizedAccountMissing,
+            ValidationKind::AuthorizedAccountReadOnly => Self::ValidationAuthorizedAccountReadOnly,
+            ValidationKind::AuthorizedAccountExists => Self::ValidationAuthorizedAccountExists,
+            ValidationKind::AuthorizedAccountOwner => Self::ValidationAuthorizedAccountOwner,
+            ValidationKind::GoogleDriveVaultFolderAmbiguous => {
+                Self::ValidationGoogleDriveVaultFolderAmbiguous
             }
-            Self::JoinerAccountMismatch => keys::ErrorsKey::ValidationJoinerAccountMismatch,
-            Self::S3EndpointRequired => keys::ErrorsKey::ValidationS3EndpointRequired,
-            Self::S3EndpointInvalid => keys::ErrorsKey::ValidationS3EndpointInvalid,
-            Self::S3EndpointInsecure => keys::ErrorsKey::ValidationS3EndpointInsecure,
-            Self::S3RegionRequired => keys::ErrorsKey::ValidationS3RegionRequired,
-            Self::S3RegionInvalid => keys::ErrorsKey::ValidationS3RegionInvalid,
-            Self::S3BucketRequired => keys::ErrorsKey::ValidationS3BucketRequired,
-            Self::S3BucketInvalid => keys::ErrorsKey::ValidationS3BucketInvalid,
-            Self::S3KeyPrefixInvalid => keys::ErrorsKey::ValidationS3KeyPrefixInvalid,
-            Self::S3AccessKeyIdRequired => keys::ErrorsKey::ValidationS3AccessKeyIdRequired,
-            Self::S3AccessKeyIdDuplicate => keys::ErrorsKey::ValidationS3AccessKeyIdDuplicate,
-            Self::S3AccessKeyNotSaved => keys::ErrorsKey::ValidationS3AccessKeyNotSaved,
-            Self::S3AccessKeyIdInvalid => keys::ErrorsKey::ValidationS3AccessKeyIdInvalid,
-            Self::S3SecretAccessKeyRequired => keys::ErrorsKey::ValidationS3SecretAccessKeyRequired,
-            Self::S3StorageTargetInvalid => keys::ErrorsKey::ValidationS3StorageTargetInvalid,
-            Self::ProviderSecretRequired => keys::ErrorsKey::ValidationProviderSecretRequired,
-            Self::ProviderCredentialSealed => keys::ErrorsKey::ValidationProviderCredentialSealed,
-            Self::EnrollmentCredentialMismatch => {
-                keys::ErrorsKey::ValidationEnrollmentCredentialMismatch
+            ValidationKind::JoinerAccountMismatch => Self::ValidationJoinerAccountMismatch,
+            ValidationKind::S3EndpointRequired => Self::ValidationS3EndpointRequired,
+            ValidationKind::S3EndpointInvalid => Self::ValidationS3EndpointInvalid,
+            ValidationKind::S3EndpointInsecure => Self::ValidationS3EndpointInsecure,
+            ValidationKind::S3RegionRequired => Self::ValidationS3RegionRequired,
+            ValidationKind::S3RegionInvalid => Self::ValidationS3RegionInvalid,
+            ValidationKind::S3BucketRequired => Self::ValidationS3BucketRequired,
+            ValidationKind::S3BucketInvalid => Self::ValidationS3BucketInvalid,
+            ValidationKind::S3KeyPrefixInvalid => Self::ValidationS3KeyPrefixInvalid,
+            ValidationKind::S3AccessKeyIdRequired => Self::ValidationS3AccessKeyIdRequired,
+            ValidationKind::S3AccessKeyIdDuplicate => Self::ValidationS3AccessKeyIdDuplicate,
+            ValidationKind::S3AccessKeyNotSaved => Self::ValidationS3AccessKeyNotSaved,
+            ValidationKind::S3AccessKeyIdInvalid => Self::ValidationS3AccessKeyIdInvalid,
+            ValidationKind::S3SecretAccessKeyRequired => Self::ValidationS3SecretAccessKeyRequired,
+            ValidationKind::S3StorageTargetInvalid => Self::ValidationS3StorageTargetInvalid,
+            ValidationKind::ProviderSecretRequired => Self::ValidationProviderSecretRequired,
+            ValidationKind::ProviderCredentialSealed => Self::ValidationProviderCredentialSealed,
+            ValidationKind::EnrollmentCredentialMismatch => {
+                Self::ValidationEnrollmentCredentialMismatch
             }
-            Self::LocalFolderHandleInvalid => keys::ErrorsKey::ValidationLocalFolderHandleInvalid,
-            Self::SecretDataRequired => keys::ErrorsKey::ValidationSecretDataRequired,
-            Self::SecretIdRequired => keys::ErrorsKey::ValidationSecretIdRequired,
-            Self::SecretIdInvalid => keys::ErrorsKey::ValidationSecretIdInvalid,
-            Self::SecretIdReserved => keys::ErrorsKey::ValidationSecretIdReserved,
-            Self::StoreIdInvalid => keys::ErrorsKey::ValidationStoreIdInvalid,
-            Self::StoreIdReserved => keys::ErrorsKey::ValidationStoreIdReserved,
-            Self::AuthKeyIdInvalid => keys::ErrorsKey::ValidationAuthKeyIdInvalid,
-            Self::DeviceIdInvalid => keys::ErrorsKey::ValidationDeviceIdInvalid,
-            Self::Bip39Empty => keys::ErrorsKey::ValidationBip39Empty,
-            Self::Bip39Invalid => keys::ErrorsKey::ValidationBip39Invalid,
-            Self::AuthenticatorIssuerRequired => {
-                keys::ErrorsKey::ValidationAuthenticatorIssuerRequired
+            ValidationKind::LocalFolderHandleInvalid => Self::ValidationLocalFolderHandleInvalid,
+            ValidationKind::SecretDataRequired => Self::ValidationSecretDataRequired,
+            ValidationKind::SecretIdRequired => Self::ValidationSecretIdRequired,
+            ValidationKind::SecretIdInvalid => Self::ValidationSecretIdInvalid,
+            ValidationKind::SecretIdReserved => Self::ValidationSecretIdReserved,
+            ValidationKind::StoreIdInvalid => Self::ValidationStoreIdInvalid,
+            ValidationKind::StoreIdReserved => Self::ValidationStoreIdReserved,
+            ValidationKind::AuthKeyIdInvalid => Self::ValidationAuthKeyIdInvalid,
+            ValidationKind::DeviceIdInvalid => Self::ValidationDeviceIdInvalid,
+            ValidationKind::Bip39Empty => Self::ValidationBip39Empty,
+            ValidationKind::Bip39Invalid => Self::ValidationBip39Invalid,
+            ValidationKind::AuthenticatorIssuerRequired => {
+                Self::ValidationAuthenticatorIssuerRequired
             }
-            Self::AuthenticatorSecretInvalid => {
-                keys::ErrorsKey::ValidationAuthenticatorSecretInvalid
+            ValidationKind::AuthenticatorSecretInvalid => {
+                Self::ValidationAuthenticatorSecretInvalid
             }
-            Self::AuthenticatorIssuerCatalogInvalid => {
-                keys::ErrorsKey::ValidationAuthenticatorIssuerCatalogInvalid
+            ValidationKind::AuthenticatorIssuerCatalogInvalid => {
+                Self::ValidationAuthenticatorIssuerCatalogInvalid
             }
-            Self::AuthenticatorDigitsInvalid => {
-                keys::ErrorsKey::ValidationAuthenticatorDigitsInvalid
+            ValidationKind::AuthenticatorDigitsInvalid => {
+                Self::ValidationAuthenticatorDigitsInvalid
             }
-            Self::AuthenticatorPeriodInvalid => {
-                keys::ErrorsKey::ValidationAuthenticatorPeriodInvalid
+            ValidationKind::AuthenticatorPeriodInvalid => {
+                Self::ValidationAuthenticatorPeriodInvalid
             }
-            Self::AuthenticatorUriInvalid => keys::ErrorsKey::ValidationAuthenticatorUriInvalid,
-            Self::AuthenticatorBackupCodesInvalid => {
-                keys::ErrorsKey::ValidationAuthenticatorBackupCodesInvalid
+            ValidationKind::AuthenticatorUriInvalid => Self::ValidationAuthenticatorUriInvalid,
+            ValidationKind::AuthenticatorBackupCodesInvalid => {
+                Self::ValidationAuthenticatorBackupCodesInvalid
             }
-            Self::CreditCardTitleRequired => keys::ErrorsKey::ValidationCreditCardTitleRequired,
-            Self::CreditCardNumberInvalid => keys::ErrorsKey::ValidationCreditCardNumberInvalid,
-            Self::CreditCardExpirationInvalid => {
-                keys::ErrorsKey::ValidationCreditCardExpirationInvalid
+            ValidationKind::CreditCardTitleRequired => Self::ValidationCreditCardTitleRequired,
+            ValidationKind::CreditCardNumberInvalid => Self::ValidationCreditCardNumberInvalid,
+            ValidationKind::CreditCardExpirationInvalid => {
+                Self::ValidationCreditCardExpirationInvalid
             }
-            Self::CreditCardCvvInvalid => keys::ErrorsKey::ValidationCreditCardCvvInvalid,
-            Self::PersonalDataTextInvalid => keys::ErrorsKey::ValidationPersonalDataTextInvalid,
-            Self::PersonNameRequired => keys::ErrorsKey::ValidationPersonNameRequired,
-            Self::PersonBirthDateInvalid => keys::ErrorsKey::ValidationPersonBirthDateInvalid,
-            Self::PersonEmailInvalid => keys::ErrorsKey::ValidationPersonEmailInvalid,
-            Self::PersonPhoneInvalid => keys::ErrorsKey::ValidationPersonPhoneInvalid,
-            Self::AddressLine1Required => keys::ErrorsKey::ValidationAddressLine1Required,
-            Self::IdentityDocumentNumberRequired => {
-                keys::ErrorsKey::ValidationIdentityDocumentNumberRequired
+            ValidationKind::CreditCardCvvInvalid => Self::ValidationCreditCardCvvInvalid,
+            ValidationKind::PersonalDataTextInvalid => Self::ValidationPersonalDataTextInvalid,
+            ValidationKind::PersonNameRequired => Self::ValidationPersonNameRequired,
+            ValidationKind::PersonBirthDateInvalid => Self::ValidationPersonBirthDateInvalid,
+            ValidationKind::PersonEmailInvalid => Self::ValidationPersonEmailInvalid,
+            ValidationKind::PersonPhoneInvalid => Self::ValidationPersonPhoneInvalid,
+            ValidationKind::AddressLine1Required => Self::ValidationAddressLine1Required,
+            ValidationKind::IdentityDocumentNumberRequired => {
+                Self::ValidationIdentityDocumentNumberRequired
             }
-            Self::IdentityDocumentDateInvalid => {
-                keys::ErrorsKey::ValidationIdentityDocumentDateInvalid
+            ValidationKind::IdentityDocumentDateInvalid => {
+                Self::ValidationIdentityDocumentDateInvalid
             }
-            Self::IdentityDocumentSsnInvalid => {
-                keys::ErrorsKey::ValidationIdentityDocumentSsnInvalid
+            ValidationKind::IdentityDocumentSsnInvalid => {
+                Self::ValidationIdentityDocumentSsnInvalid
             }
-            Self::IdentityDocumentExpiryBeforeIssue => {
-                keys::ErrorsKey::ValidationIdentityDocumentExpiryBeforeIssue
+            ValidationKind::IdentityDocumentExpiryBeforeIssue => {
+                Self::ValidationIdentityDocumentExpiryBeforeIssue
             }
-            Self::InternationalAccountIbanRequired => {
-                keys::ErrorsKey::ValidationInternationalAccountIbanRequired
+            ValidationKind::InternationalAccountIbanRequired => {
+                Self::ValidationInternationalAccountIbanRequired
             }
-            Self::InternationalAccountIbanInvalid => {
-                keys::ErrorsKey::ValidationInternationalAccountIbanInvalid
+            ValidationKind::InternationalAccountIbanInvalid => {
+                Self::ValidationInternationalAccountIbanInvalid
             }
-            Self::SwiftBicInvalid => keys::ErrorsKey::ValidationSwiftBicInvalid,
-            Self::DomesticAccountNumberRequired => {
-                keys::ErrorsKey::ValidationDomesticAccountNumberRequired
+            ValidationKind::SwiftBicInvalid => Self::ValidationSwiftBicInvalid,
+            ValidationKind::DomesticAccountNumberRequired => {
+                Self::ValidationDomesticAccountNumberRequired
             }
-            Self::DomesticAccountNumberInvalid => {
-                keys::ErrorsKey::ValidationDomesticAccountNumberInvalid
+            ValidationKind::DomesticAccountNumberInvalid => {
+                Self::ValidationDomesticAccountNumberInvalid
             }
-            Self::RoutingNumberRequired => keys::ErrorsKey::ValidationRoutingNumberRequired,
-            Self::RoutingNumberInvalid => keys::ErrorsKey::ValidationRoutingNumberInvalid,
-            Self::SymmetricKeyInvalid => keys::ErrorsKey::ValidationSymmetricKeyInvalid,
-            Self::KeyringInviteIdInvalid => keys::ErrorsKey::ValidationIdentityInviteIdInvalid,
-            Self::SecretFingerprintKeyInvalid => {
-                keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid
+            ValidationKind::RoutingNumberRequired => Self::ValidationRoutingNumberRequired,
+            ValidationKind::RoutingNumberInvalid => Self::ValidationRoutingNumberInvalid,
+            ValidationKind::SymmetricKeyInvalid => Self::ValidationSymmetricKeyInvalid,
+            ValidationKind::KeyringInviteIdInvalid => Self::ValidationIdentityInviteIdInvalid,
+            ValidationKind::SecretFingerprintKeyInvalid => {
+                Self::ValidationSecretFingerprintKeyInvalid
             }
-            Self::AgeArmoredInvalid => keys::ErrorsKey::ValidationAgeArmoredInvalid,
-            Self::DevicePublicKeyInvalid => keys::ErrorsKey::ValidationDevicePublicKeyInvalid,
-            Self::DeviceIdentitySecretInvalid => {
-                keys::ErrorsKey::ValidationDeviceIdentitySecretInvalid
+            ValidationKind::AgeArmoredInvalid => Self::ValidationAgeArmoredInvalid,
+            ValidationKind::DevicePublicKeyInvalid => Self::ValidationDevicePublicKeyInvalid,
+            ValidationKind::DeviceIdentitySecretInvalid => {
+                Self::ValidationDeviceIdentitySecretInvalid
             }
-            Self::Sha256HexInvalid => keys::ErrorsKey::ValidationSha256HexInvalid,
-            Self::KeyringVaultEventIdInvalid => {
-                keys::ErrorsKey::ValidationIdentityVaultEventIdInvalid
+            ValidationKind::Sha256HexInvalid => Self::ValidationSha256HexInvalid,
+            ValidationKind::KeyringVaultEventIdInvalid => {
+                Self::ValidationIdentityVaultEventIdInvalid
             }
-            Self::DeviceSigningPublicKeyInvalid => {
-                keys::ErrorsKey::ValidationDeviceSigningPublicKeyInvalid
+            ValidationKind::DeviceSigningPublicKeyInvalid => {
+                Self::ValidationDeviceSigningPublicKeyInvalid
             }
-            Self::IsoTimestampInvalid => keys::ErrorsKey::ValidationIsoTimestampInvalid,
-            Self::SigningSeedInvalid => keys::ErrorsKey::ValidationSigningSeedInvalid,
+            ValidationKind::IsoTimestampInvalid => Self::ValidationIsoTimestampInvalid,
+            ValidationKind::SigningSeedInvalid => Self::ValidationSigningSeedInvalid,
         }
     }
 }
@@ -556,7 +553,7 @@ mod tests {
             ),
         ] {
             assert_eq!(ValidationKind::from(&error), kind);
-            assert_eq!(error.translation_key(), key);
+            assert_eq!(keys::ErrorsKey::from(&error), key);
             let wire = serde_json::to_string(&kind)?;
             assert!(!wire.contains("private"), "{wire}");
             assert_eq!(serde_json::from_str::<ValidationKind>(&wire)?, kind);

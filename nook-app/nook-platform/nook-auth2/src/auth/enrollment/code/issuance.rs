@@ -181,10 +181,10 @@ mod tests {
             let [vault] = invite.vaults.as_mut_slice() else {
                 anyhow::bail!("the fixture invite opens one vault");
             };
-            vault.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
-            vault.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
+            vault.keys.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
+            vault.keys.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
             Ok(Self {
-                providers: EnrollmentProviders::single(EnrollmentProvider::personal(
+                providers: EnrollmentProviders::from(EnrollmentProvider::from(
                     PersonalEnrollmentProvider::github(
                         GithubEnrollmentToken::Included {
                             pat: ProviderSecretText::try_from(
@@ -219,7 +219,7 @@ mod tests {
         let mut input = EnrollmentIssueInput::github_fixture()?;
         input.entry_id = " ".to_owned();
         input.keyring.label = "\n".to_owned();
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::personal(
+        input.providers = EnrollmentProviders::from(EnrollmentProvider::from(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
                     pat: ProviderSecretText::try_from("github_pat_11AAAAbbbbCCCC".to_owned())?,
@@ -246,7 +246,7 @@ mod tests {
             entry_label: "",
         }
         .expect_rejection(&EnrollmentError::MalformedGithubProvider)?;
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::personal(
+        input.providers = EnrollmentProviders::from(EnrollmentProvider::from(
             PersonalEnrollmentProvider::local(),
         ));
         EnrollmentIssuance {
@@ -264,7 +264,7 @@ mod tests {
     fn checked_issuance_trims_only_the_existing_fields_and_keeps_wire_parameters()
     -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::github(
                     GithubEnrollmentToken::Included {
                         pat: ProviderSecretText::try_from(" token ".to_owned())?,
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn preserves_local_provider() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::local(),
             )),
             keyring: EnrollmentKeyringTarget::fixture("Local vault"),
@@ -352,9 +352,9 @@ mod tests {
         let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("hunter2")?;
         assert_eq!(
             decrypted.providers,
-            EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::local()
-            ))
+            EnrollmentProviders::from(
+                EnrollmentProvider::from(PersonalEnrollmentProvider::local())
+            )
         );
         Ok(())
     }
@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn shared_provider_grant_roundtrips_without_provider_credentials() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::shared(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 SharedEnrollmentProvider::google_drive(
                     "joiner@example.com".to_owned(),
                     "shared-folder-abc".to_owned(),
@@ -382,7 +382,7 @@ mod tests {
         .and_then(CheckedEnrollmentIssuance::issue)?;
         let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("hunter2")?;
         assert_eq!(decrypted.providers, input.providers);
-        match decrypted.providers.first().data() {
+        match EnrollmentProviderDataRef::from(decrypted.providers.first()) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,
                 ..
@@ -406,8 +406,8 @@ mod tests {
     {
         let secret = "TEST-ONLY-device-a-secret-not-real";
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
+                PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                     location: S3EnrollmentLocation {
                         endpoint: "http://127.0.0.1:8333".to_owned(),
                         region: "us-east-1".to_owned(),
@@ -453,7 +453,7 @@ mod tests {
     -> anyhow::Result<()> {
         let token = "github_pat_TEST-ONLY-another-key";
         let s3 =
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: S3EnrollmentLocation {
                     endpoint: "http://127.0.0.1:8333".to_owned(),
                     region: "us-east-1".to_owned(),
@@ -462,13 +462,13 @@ mod tests {
                 },
                 key: S3EnrollmentKey::JoinerProvides,
             }));
-        let github = EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+        let github = EnrollmentProvider::from(PersonalEnrollmentProvider::github(
             GithubEnrollmentToken::Included {
                 pat: ProviderSecretText::try_from(token.to_owned())?,
             },
             "team-vault".to_owned(),
         ));
-        let drive = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let drive = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "folder-1".to_owned(),
         ));
@@ -496,7 +496,7 @@ mod tests {
         )
         .to_owned();
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::shared(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 SharedEnrollmentProvider::icloud(
                     "member@icloud.com".to_owned(),
                     storage_target_id.clone(),
@@ -524,8 +524,8 @@ mod tests {
     #[test]
     fn personal_oauth_file_provider_roundtrips_inside_encrypted_payload() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::GoogleDrive {
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
+                PersonalEnrollmentProvider::from(OAuthFileEnrollment::GoogleDrive {
                     access_token: ProviderSecretText::try_from("ya29.secret".to_owned())?,
                     expires_at: IsoTimestamp::parse("2026-07-09T00:00:00Z")?,
                     account: OAuthAccountIdentity::Email("owner@example.com".to_owned()),
@@ -555,8 +555,8 @@ mod tests {
     #[test]
     fn malformed_oauth_file_provider_has_provider_specific_error() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::ICloud {
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
+                PersonalEnrollmentProvider::from(OAuthFileEnrollment::ICloud {
                     web_auth_token: ProviderSecretText::try_from("web-auth".to_owned())?,
                     account: OAuthAccountIdentity::Unknown,
                     share_target: " ".to_owned(),
@@ -629,6 +629,7 @@ mod tests {
         let decrypted = checked.decrypt("  vault-pass-99  ")?;
         assert_eq!(decrypted.providers, input.providers);
         assert_eq!(decrypted.keyring.label, "Team vault");
+        assert_eq!(decrypted.invite, input.invite);
         assert_eq!(decrypted.entry_id, input.entry_id);
         assert_eq!(decrypted.issued_at, input.issued_at);
         Ok(())

@@ -29,10 +29,11 @@ use nook_core::{
     ProviderVaultObservation, ProviderVaultStanding, ProviderVaultTime, StoreId,
 };
 use nook_core::{DriveRequest, EnginePrecondition, ProtocolViolation};
-use nook_core::{KeyringDirectoryRejection, ProviderSecretText};
+use nook_core::{MultiDeviceError, ProviderSecretText};
 
 use futures_util::future::{LocalBoxFuture, try_join};
 use futures_util::{StreamExt, TryStreamExt, stream};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
@@ -46,7 +47,7 @@ use crate::{NookDatabase, NookError};
 /// The vault namespaces under one Google Drive Nook root.
 pub(crate) struct DriveVaultListing<'a> {
     pub(crate) token: &'a ProviderSecretText,
-    pub(crate) root: DriveEventParent,
+    pub(crate) root: Cow<'a, DriveEventParent>,
 }
 
 /// A location's keyring logs and vaults, read without any key.
@@ -278,7 +279,7 @@ pub(crate) trait ProviderLocation {
                 })
             })
             .buffered(FOLDER_CONCURRENCY);
-        let mut inspected = match this_browser.session() {
+        let mut inspected = match KeyringSession::from(this_browser) {
             KeyringSession::NoKeyring => InspectedVaults::NoKeyringInUse,
             KeyringSession::KeyringInUse => InspectedVaults::Checked(BTreeMap::new()),
         };
@@ -635,7 +636,7 @@ impl BrowserHeldVaults {
                 Some(entry) => projection
                     .directory
                     .select(entry.keyring_id())
-                    .map_err(KeyringDirectoryRejection::into_cause)?,
+                    .map_err(MultiDeviceError::from)?,
                 None => projection.directory.clear_selection(),
             }
         };
@@ -734,7 +735,9 @@ mod tests {
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
-            root: DriveEventParent::shared_folder_id(StoreId::generate()?.as_str()),
+            root: Cow::Owned(DriveEventParent::shared_folder_id(
+                StoreId::generate()?.as_str(),
+            )),
         };
         let id = StoreId::parse("store_testtoken11")?;
         let placed = PlacedNamespace::vault(KeyringId::generate()?, id.clone());
@@ -845,7 +848,7 @@ mod tests {
         }
 
         async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<PlacedNamespace, NookError> {
-            Ok(PlacedNamespace::keyring_log(keyring_id.clone()))
+            Ok(PlacedNamespace::from(keyring_id.clone()))
         }
 
         async fn put_event(
@@ -881,8 +884,8 @@ mod tests {
             founder: KeyringMemberKeys {
                 app_id: founder.app_id().clone(),
                 encryption_public_key: founder.public_key(),
-                signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted("Founder".to_owned()),
+                signing_public_key: (&signer).into(),
+                label: MemberLabel::from("Founder".to_owned()),
             },
             signing: KeyringEventSigning {
                 signing_key: signer.signing_key(),

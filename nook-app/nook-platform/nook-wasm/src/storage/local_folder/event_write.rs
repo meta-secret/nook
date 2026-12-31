@@ -10,6 +10,7 @@ use super::handles::{ChildLookup, ChildLookupRequest, FolderCallArgument, Folder
 use super::{FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
 use js_sys::{JsString, Object};
+use nook_core::EventId;
 use wasm_bindgen::JsCast;
 
 pub(crate) struct LocalFolderEventWrite {
@@ -28,7 +29,7 @@ struct WrittenLocalFolderEvent {
 impl WritableLocalFolderEvent {
     async fn write(self, content: &str) -> Result<WrittenLocalFolderEvent, NookError> {
         let content: Object = JsString::from(content).unchecked_into();
-        FolderObject::new(&self.stream)
+        FolderObject::from(&self.stream)
             .call_with(FolderCallArgument {
                 name: "write",
                 argument: &content,
@@ -41,7 +42,7 @@ impl WritableLocalFolderEvent {
 }
 impl WrittenLocalFolderEvent {
     async fn close(self) -> Result<(), NookError> {
-        FolderObject::new(&self.stream).call("close").await?;
+        FolderObject::from(&self.stream).call("close").await?;
         Ok(())
     }
 }
@@ -52,7 +53,7 @@ impl OpenedLocalFolder {
         records: &[LocalFolderEventWrite],
     ) -> Result<(), NookError> {
         let root = &self.root;
-        let FolderDirectory::Opened(dir) = FolderObject::new(root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(root)
             .event_directory(placed, ChildLookup::Create)
             .await?
         else {
@@ -67,15 +68,16 @@ impl OpenedLocalFolder {
 impl LocalFolderEventWrite {
     async fn write_into(&self, dir: &Object) -> Result<(), NookError> {
         let record = self;
-        let name = LocalFolderEventName::from_event_id(&record.event_id)?;
-        let existing = FolderObject::new(dir)
+        let LocalFolderEventName { name } =
+            LocalFolderEventName::from(&EventId::parse(&record.event_id)?);
+        let existing = FolderObject::from(dir)
             .child_file(ChildLookupRequest {
                 name: &name,
                 lookup: ChildLookup::Existing,
             })
             .await?;
         if let FolderFile::Opened(existing) = existing {
-            let current = FolderObject::new(&existing).read_text().await?;
+            let current = FolderObject::from(&existing).read_text().await?;
             if current != record.content {
                 return Err(NookError::Database(format!(
                     "Backup event {} already exists with different content.",
@@ -84,7 +86,7 @@ impl LocalFolderEventWrite {
             }
             return Ok(());
         }
-        let FolderFile::Opened(file) = FolderObject::new(dir)
+        let FolderFile::Opened(file) = FolderObject::from(dir)
             .child_file(ChildLookupRequest {
                 name: &name,
                 lookup: ChildLookup::Create,
@@ -95,7 +97,7 @@ impl LocalFolderEventWrite {
                 "Could not create backup event file: {name}"
             )));
         };
-        let stream = FolderObject::new(&file).call("createWritable").await?;
+        let stream = FolderObject::from(&file).call("createWritable").await?;
         WritableLocalFolderEvent { stream }
             .write(&record.content)
             .await?
@@ -153,7 +155,7 @@ pub(super) mod tests {
                 method.callback.as_ref(),
             )
             .map_err(|error| {
-                FolderFailure::new(&error.unchecked_into()).into_error("fixture method")
+                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture method")
             })?;
             self.callbacks.push(method.callback);
             Ok(())

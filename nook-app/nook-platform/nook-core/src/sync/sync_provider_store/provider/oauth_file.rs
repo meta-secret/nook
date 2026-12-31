@@ -73,15 +73,65 @@ impl ICloudProvider {
     const DETAIL_FILE_NAME: &'static str = "nook-events";
 }
 
-impl OAuthFileProvider {
-    #[must_use]
-    pub const fn preset(&self) -> OAuthFilePreset {
-        match self {
-            Self::GoogleDrive(_) => OAuthFilePreset::GoogleDrive,
-            Self::ICloud(_) => OAuthFilePreset::ICloud,
+impl From<&OAuthFileProvider> for OAuthFilePreset {
+    fn from(provider: &OAuthFileProvider) -> Self {
+        match provider {
+            OAuthFileProvider::GoogleDrive(_) => OAuthFilePreset::GoogleDrive,
+            OAuthFileProvider::ICloud(_) => OAuthFilePreset::ICloud,
         }
     }
+}
 
+impl From<&OAuthFileProvider> for ProviderTargetKey {
+    /// One shared target of one account is one provider; a sign-in that named
+    /// no account is told apart by its token.
+    fn from(oauth: &OAuthFileProvider) -> Self {
+        let account = OAuthFileProvider::account_or(oauth.account(), oauth.token().expose().trim());
+        match oauth {
+            OAuthFileProvider::GoogleDrive(drive) => format!(
+                "oauth-file:google-drive:shared:{}:{account}",
+                drive.folder_id.as_str()
+            ),
+            OAuthFileProvider::ICloud(icloud) => {
+                format!(
+                    "oauth-file:icloud:{}:{account}",
+                    icloud.share_target.as_str()
+                )
+            }
+        }
+        .into()
+    }
+}
+
+impl From<&OAuthFileProvider> for nook_event_log::KeyringMountTargetV1 {
+    fn from(oauth: &OAuthFileProvider) -> Self {
+        match oauth {
+            OAuthFileProvider::GoogleDrive(drive) => KeyringMountTarget::GoogleDrive {
+                folder_id: drive.folder_id.as_str().to_owned(),
+            },
+            OAuthFileProvider::ICloud(icloud) => KeyringMountTarget::ICloud {
+                share_target: icloud.share_target.as_str().to_owned(),
+            },
+        }
+    }
+}
+
+impl From<OAuthFileProvider> for StorageConnection {
+    fn from(oauth: OAuthFileProvider) -> Self {
+        match oauth {
+            OAuthFileProvider::GoogleDrive(drive) => StorageConnection::GoogleDrive {
+                token: drive.authorization.access_token,
+                folder_id: drive.folder_id,
+            },
+            OAuthFileProvider::ICloud(icloud) => StorageConnection::ICloud {
+                token: icloud.web_auth_token,
+                share_target: icloud.share_target,
+            },
+        }
+    }
+}
+
+impl OAuthFileProvider {
     #[must_use]
     pub const fn account(&self) -> &OAuthAccountIdentity {
         match self {
@@ -120,52 +170,6 @@ impl OAuthFileProvider {
                 ICloudProvider::DETAIL_FILE_NAME,
                 Self::account_or(&icloud.account, &labels.icloud_signed_in)
             ),
-        }
-    }
-
-    /// One shared target of one account is one provider; a sign-in that named
-    /// no account is told apart by its token.
-    #[must_use]
-    pub fn target_key(&self) -> ProviderTargetKey {
-        let account = Self::account_or(self.account(), self.token().expose().trim());
-        match self {
-            Self::GoogleDrive(drive) => format!(
-                "oauth-file:google-drive:shared:{}:{account}",
-                drive.folder_id.as_str()
-            ),
-            Self::ICloud(icloud) => {
-                format!(
-                    "oauth-file:icloud:{}:{account}",
-                    icloud.share_target.as_str()
-                )
-            }
-        }
-        .into()
-    }
-
-    #[must_use]
-    pub fn mount_target(&self) -> KeyringMountTarget {
-        match self {
-            Self::GoogleDrive(drive) => KeyringMountTarget::GoogleDrive {
-                folder_id: drive.folder_id.as_str().to_owned(),
-            },
-            Self::ICloud(icloud) => KeyringMountTarget::ICloud {
-                share_target: icloud.share_target.as_str().to_owned(),
-            },
-        }
-    }
-
-    #[must_use]
-    pub fn storage_connection(&self) -> StorageConnection {
-        match self {
-            Self::GoogleDrive(drive) => StorageConnection::GoogleDrive {
-                token: drive.authorization.access_token.clone(),
-                folder_id: drive.folder_id.clone(),
-            },
-            Self::ICloud(icloud) => StorageConnection::ICloud {
-                token: icloud.web_auth_token.clone(),
-                share_target: icloud.share_target.clone(),
-            },
         }
     }
 
@@ -212,7 +216,7 @@ mod tests {
     use crate::{
         GoogleDriveFolderId, ICloudShareRole, ICloudShareTargetId, ICloudSharedTarget,
         IsoTimestamp, KeyringMountTarget, OAuthAccountIdentity, ProviderSecretText,
-        ProviderStorageDetailLabels,
+        ProviderStorageDetailLabels, ProviderTargetKey,
     };
     use serde_json::json;
 
@@ -234,7 +238,7 @@ mod tests {
                 "root-record",
                 "short-guid",
             )?;
-            Ok(Self::try_from(target.to_storage_id()?)?)
+            Ok(Self::try_from(String::try_from(&target)?)?)
         }
     }
 
@@ -269,7 +273,7 @@ mod tests {
         let drive = OAuthFileProvider::google_drive_fixture("folder-1", email(" a@b.c "))?;
         assert_eq!(drive.storage_detail(&labels), "a@b.c");
         assert_eq!(
-            drive.mount_target(),
+            KeyringMountTarget::from(&drive),
             KeyringMountTarget::GoogleDrive {
                 folder_id: "folder-1".to_owned()
             }
@@ -277,14 +281,23 @@ mod tests {
         let unnamed =
             OAuthFileProvider::google_drive_fixture("folder-1", OAuthAccountIdentity::Unknown)?;
         assert_eq!(unnamed.storage_detail(&labels), labels.google_signed_in);
-        assert_ne!(drive.target_key(), unnamed.target_key());
+        assert_ne!(
+            ProviderTargetKey::from(&drive),
+            ProviderTargetKey::from(&unnamed)
+        );
         assert_eq!(
-            drive.target_key(),
-            OAuthFileProvider::google_drive_fixture("folder-1", email("a@b.c"))?.target_key()
+            ProviderTargetKey::from(&drive),
+            ProviderTargetKey::from(&OAuthFileProvider::google_drive_fixture(
+                "folder-1",
+                email("a@b.c")
+            )?)
         );
         assert_ne!(
-            drive.target_key(),
-            OAuthFileProvider::google_drive_fixture("folder-2", email("a@b.c"))?.target_key()
+            ProviderTargetKey::from(&drive),
+            ProviderTargetKey::from(&OAuthFileProvider::google_drive_fixture(
+                "folder-2",
+                email("a@b.c")
+            )?)
         );
         Ok(())
     }
@@ -300,7 +313,7 @@ mod tests {
             format!("nook-events · {}", labels.icloud_signed_in)
         );
         assert!(matches!(
-            icloud.mount_target(),
+            KeyringMountTarget::from(&icloud),
             KeyringMountTarget::ICloud { .. }
         ));
         Ok(())

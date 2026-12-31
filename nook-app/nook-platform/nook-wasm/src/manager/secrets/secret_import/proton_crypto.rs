@@ -59,6 +59,6 @@ impl ProtonPassDecryptor for ProtonPassCrypto {
         .map_err(|_| ProtonPassImportError::InvalidPassword)?;
         let plaintext = Zeroizing::new(bytes.to_vec());
         bytes.fill(0, 0, bytes.length());
-        Ok(ProtonPassPlaintext::from_bytes(plaintext))
+        Ok(ProtonPassPlaintext::from(plaintext))
     }
 }

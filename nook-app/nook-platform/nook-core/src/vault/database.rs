@@ -6,7 +6,7 @@
 //! stay localised.
 
 use crate::RecordTypeDeclarationV1;
-use crate::{AgeArmoredCiphertext, VaultFormat};
+use crate::{AgeArmoredCiphertext, VaultFormat, VaultFormatDocument};
 use crate::{SecretId, multi_device, vault_format};
 
 use crate::errors::{DatabaseError, DatabaseResult, VaultFormatError};
@@ -14,7 +14,7 @@ use crate::secret_types::{
     SecretRecord, SecretType, SecretValue, StoredRecordPayload, StoredSecretRecord,
 };
 use crate::vault_crypto::VaultCrypto;
-use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml, SymmetricKey};
+use crate::vault_wire::{SecretPayloadYaml, StoredVaultBlob, StoredVaultYaml, SymmetricKey};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -55,19 +55,20 @@ impl Database {
 
     pub fn from_stored(stored: &StoredVaultBlob, passphrase: &str) -> DatabaseResult<Self> {
         let stored_records =
-            vault_format::VaultFormatDocument::new(stored.as_str()).deserialize(stored.format())?;
+            VaultFormatDocument::from(stored).deserialize(VaultFormat::from(stored))?;
         Self::from_stored_records(&stored_records, passphrase)
     }
 
     pub fn from_stored_auto(stored: &str, passphrase: &str) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::parse_auto(stored)?, passphrase)
+        Self::from_stored(&StoredVaultBlob::try_from(stored)?, passphrase)
     }
 
     pub fn from_stored_yaml(
         stored_yaml: &StoredVaultYaml,
         passphrase: &str,
     ) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::Yaml(stored_yaml.clone()), passphrase)
+        let stored_records = VaultFormatDocument::from(stored_yaml).deserialize_yaml()?;
+        Self::from_stored_records(&stored_records, passphrase)
     }
 
     pub fn to_stored(&self, passphrase: &str) -> DatabaseResult<StoredVaultBlob> {
@@ -87,7 +88,7 @@ impl Database {
             id.clone(),
             SecretRecord {
                 id,
-                secret_type: data.secret_type(),
+                secret_type: SecretType::from(&data),
                 data,
             },
         );
@@ -141,7 +142,7 @@ impl Database {
         stored_records: &[StoredSecretRecord],
         crypto: &VaultCrypto,
     ) -> DatabaseResult<Self> {
-        let user_records = multi_device::VaultRecordView::new(stored_records)
+        let user_records = multi_device::VaultRecordView::from(stored_records)
             .user_records()
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         // Each value owns its cleanup, including replacement and partial loads.
@@ -173,11 +174,11 @@ impl Database {
         records.sort_by(|left, right| left.id.cmp(&right.id));
         let mut stored_records = Vec::with_capacity(records.len());
         for record in records {
-            let yaml = record.data.to_yaml()?;
+            let yaml = SecretPayloadYaml::try_from(&record.data)?;
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
                 secret_type: RecordTypeDeclarationV1::Secret(record.secret_type),
-                value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(&yaml)?),
+                value: StoredRecordPayload::from(crypto.encrypt_value(&yaml)?),
             });
         }
         Ok(stored_records)
@@ -198,9 +199,7 @@ impl Database {
                     RecordTypeDeclarationV1::Undeclared,
                     RecordTypeDeclarationV1::Secret,
                 ),
-                value: StoredRecordPayload::from_trusted(
-                    armored.get(key).cloned().unwrap_or_default(),
-                ),
+                value: StoredRecordPayload::from(armored.get(key).cloned().unwrap_or_default()),
             })
             .collect()
     }
@@ -209,13 +208,14 @@ impl Database {
 #[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
-    use crate::{SymmetricKey, VaultCrypto};
+    use crate::{SecretPayloadYaml, SymmetricKey, VaultCrypto};
 
     use std::{fs, io, path};
 
     use super::{Database, SecretRemoval};
+    use crate::errors::{DatabaseError, VaultFormatError};
     use crate::secret_types::StoredRecordPayload;
-    use crate::vault_wire::StoredVaultYaml;
+    use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml};
     use crate::{
         ApiKeySecret, RecordTypeDeclarationV1, SecretId, SecretType, SecretValue,
         StoredSecretRecord,
@@ -329,8 +329,7 @@ mod tests {
         assert!(yaml.as_str().contains("secrets:"));
         assert!(yaml.as_str().contains('|'));
 
-        let from_yaml =
-            Database::from_stored_yaml(&StoredVaultYaml::from_trusted(yaml.clone()), passphrase)?;
+        let from_yaml = Database::from_stored_yaml(&StoredVaultYaml::from(yaml), passphrase)?;
         let ids: Vec<_> = from_yaml
             .list()
             .into_iter()
@@ -356,6 +355,24 @@ mod tests {
         assert!(Database::from_stored_yaml(&stored_yaml, WRONG_PASSPHRASE).is_err());
         assert!(Database::from_stored_auto(stored_yaml.as_str(), WRONG_PASSPHRASE).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn both_stored_views_reject_a_document_without_sections() {
+        let yaml = StoredVaultYaml::from("version: V2\ndata: []\n".to_owned());
+        assert!(matches!(
+            Database::from_stored_yaml(&yaml, TEST_PASSPHRASE),
+            Err(DatabaseError::VaultFormat(
+                VaultFormatError::YamlMissingSections
+            ))
+        ));
+        let blob = StoredVaultBlob::Yaml(yaml);
+        assert!(matches!(
+            Database::from_stored(&blob, TEST_PASSPHRASE),
+            Err(DatabaseError::VaultFormat(
+                VaultFormatError::YamlMissingSections
+            ))
+        ));
     }
 
     #[test]
@@ -584,7 +601,7 @@ mod tests {
             notes: "first line\nsecond line\nthird line".to_owned(),
         });
 
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         assert!(yaml.as_str().contains("notes: |-"));
         assert!(yaml.as_str().contains("  second line"));
         assert_eq!(SecretValue::from_yaml(SecretType::Login, &yaml)?, value);
@@ -594,26 +611,25 @@ mod tests {
     #[test]
     fn missing_or_mismatched_type_metadata_is_rejected() -> anyhow::Result<()> {
         let crypto = VaultCrypto::new(&test_key()?)?;
-        let login_yaml = SecretValue::Login(crate::LoginSecret {
+        let login_yaml = SecretPayloadYaml::try_from(&SecretValue::Login(crate::LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
             password: "secret".to_owned(),
             notes: String::new(),
-        })
-        .to_yaml()?;
+        }))?;
         let ciphertext = crypto.encrypt_value(login_yaml.as_str())?;
 
         let missing = StoredSecretRecord {
             key: sid("secret_missing0000"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
+            value: StoredRecordPayload::from(ciphertext.clone()),
         };
         assert!(Database::from_stored_records_with_crypto(&[missing], &crypto).is_err());
 
         let mismatched = StoredSecretRecord {
             key: sid("secret_mismatched0"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::SeedPhrase),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         };
         assert!(Database::from_stored_records_with_crypto(&[mismatched], &crypto).is_err());
         Ok(())

@@ -33,8 +33,7 @@ pub fn project_authentication_navigation_path(
     let request = request
         .to_rust()
         .map_err(|_| JsError::new("Invalid bounded pathname request."))?;
-    request
-        .project()
+    AuthenticationNavigationPathProjection::from(request)
         .into_ts()
         .map_err(|_| JsError::new("Navigation projection could not be encoded."))
 }
@@ -102,7 +101,10 @@ mod wasm_tests {
             serde_json::from_str(&serde_json::to_string(&NavigationActionFixture {
                 pathname: "/account/login",
             })?)?;
-        assert_eq!(actual, expected.project());
+        assert_eq!(
+            actual,
+            AuthenticationNavigationPathProjection::from(expected)
+        );
         Ok(())
     }
     #[wasm_bindgen_test]

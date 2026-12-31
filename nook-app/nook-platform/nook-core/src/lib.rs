@@ -94,7 +94,8 @@ pub use vault::passkey_detail_read::{
 };
 pub use vault::secret_history::{
     SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryErrorKind,
-    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
+    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretOriginDevice,
+    SecretRevision,
 };
 pub use vault::vault_generation::{
     SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
@@ -386,8 +387,8 @@ pub use nook_event_log::{
     ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
     RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
     SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
-    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
-    VaultProjection,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
+    VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
@@ -490,7 +491,7 @@ pub use sync_provider_store::{
     LocalProviderRowOutcome, LocalProviderRowRequest, LocalProviderSelection, ManagerStoreScopeRef,
     OAuthFileDraft, OAuthFileProvider, ProviderCredentialReadiness, ProviderDraft,
     ProviderDraftGap, ProviderDraftMismatch, ProviderEnrollmentRequest, ProviderEventFlushTarget,
-    ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowLookup, ProviderRows,
+    ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowNotFound, ProviderRows,
     ProviderSaveOutcome, ProviderSaveRequest, ProviderSaveSetup, ProviderSelection,
     ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSignInUpdate,
     ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncRevision,
@@ -623,7 +624,7 @@ mod test_support {
         Ok(VaultRecordSet::serialize_yaml_with_store(&[crate::StoredSecretRecord {
                 key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
                 secret_type: RecordTypeDeclarationV1::Secret(crate::SecretType::Login),
-                value: StoredRecordPayload::from_trusted(format!(
+                value: StoredRecordPayload::from(format!(
                     "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
                 )),
             }], VaultStoreIdentityRef::Assigned(store_id), VaultVersionWrite::Version(version.into()))?

@@ -2,7 +2,8 @@
 use super::diagnostics::{CloudKitRequest, ServerError};
 use crate::NookError;
 use nook_core::{
-    AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderFailureCause,
+    AnswerDefect, ICloudRequest, ICloudSharedTarget, ICloudViolation, ProtocolViolation,
+    ProviderFailureCause,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -42,16 +43,26 @@ pub(super) enum RecordOperation {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ICloudZone {
-    pub(super) zone_name: String,
-    pub(super) owner_record_name: String,
+pub(super) struct ICloudZone<'a> {
+    pub(super) zone_name: &'a str,
+    pub(super) owner_record_name: &'a str,
 }
+
+impl<'a> From<&'a ICloudSharedTarget> for ICloudZone<'a> {
+    fn from(target: &'a ICloudSharedTarget) -> Self {
+        Self {
+            zone_name: &target.zone_name,
+            owner_record_name: &target.owner_record_name,
+        }
+    }
+}
+
 #[derive(Serialize)]
-pub(super) struct ZoneRequest<T: Serialize> {
+pub(super) struct ZoneRequest<'a, T: Serialize> {
     #[serde(flatten)]
     pub(super) payload: T,
     #[serde(rename = "zoneID")]
-    pub(super) zone: ICloudZone,
+    pub(super) zone: ICloudZone<'a>,
 }
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

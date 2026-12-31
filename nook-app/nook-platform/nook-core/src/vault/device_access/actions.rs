@@ -35,15 +35,16 @@ pub struct KeyringVaultLinks<'a> {
     store_id: &'a StoreId,
 }
 
-impl<'a> KeyringVaultLinks<'a> {
-    #[must_use]
-    pub fn new(request: &KeyringVaultLinksRequest<'a>) -> Self {
+impl<'a> From<KeyringVaultLinksRequest<'a>> for KeyringVaultLinks<'a> {
+    fn from(request: KeyringVaultLinksRequest<'a>) -> Self {
         Self {
             directory: request.directory,
             store_id: request.store_id,
         }
     }
+}
 
+impl<'a> KeyringVaultLinks<'a> {
     /// Return keyrings whose typed DEK grants link them to the selected vault.
     #[must_use]
     pub fn collect(&self) -> Vec<&'a Keyring> {
@@ -109,9 +110,8 @@ impl DeviceAccessProfileV1 {
     }
 }
 
-impl DeviceAccessProtectionKind {
-    #[must_use]
-    pub fn classify(record: &WrappedDeviceIdentity) -> Self {
+impl From<&WrappedDeviceIdentity> for DeviceAccessProtectionKind {
+    fn from(record: &WrappedDeviceIdentity) -> Self {
         match record {
             WrappedDeviceIdentity::WordPin(_) => Self::DevicePassphrase,
             WrappedDeviceIdentity::PasskeyDerived(_) => Self::PasskeyStandard,
@@ -133,20 +133,22 @@ pub struct DeviceAccessKeyringObservation<'a> {
     pub persisted_identity: PersistedDeviceIdentityState,
 }
 
-impl DeviceAccessKeyringObservation<'_> {
-    #[must_use]
-    pub fn keyring_state(&self) -> DeviceAccessKeyringState {
-        if matches!(self.session_unlocked, DeviceSessionLockState::Unlocked) {
-            DeviceAccessKeyringState::Unlocked
-        } else if !self.session_device_id.trim().is_empty()
+impl From<DeviceAccessKeyringObservation<'_>> for DeviceAccessKeyringState {
+    fn from(observation: DeviceAccessKeyringObservation<'_>) -> Self {
+        if matches!(
+            observation.session_unlocked,
+            DeviceSessionLockState::Unlocked
+        ) {
+            Self::Unlocked
+        } else if !observation.session_device_id.trim().is_empty()
             || matches!(
-                self.persisted_identity,
+                observation.persisted_identity,
                 PersistedDeviceIdentityState::Established
             )
         {
-            DeviceAccessKeyringState::Locked
+            Self::Locked
         } else {
-            DeviceAccessKeyringState::Missing
+            Self::Missing
         }
     }
 }

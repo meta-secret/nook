@@ -139,14 +139,14 @@ impl RecoveryMarkers<'_> {
         })
     }
 }
-impl RecoveryDeletion {
-    fn keys(self) -> Vec<String> {
-        let Self {
+impl From<RecoveryDeletion> for Vec<String> {
+    fn from(deletion: RecoveryDeletion) -> Self {
+        let RecoveryDeletion {
             reconciliation_keys,
             access_profile_keys,
             marker_policy,
             clear_installation_state,
-        } = self;
+        } = deletion;
         let mut keys = reconciliation_keys;
         if clear_installation_state {
             keys.push(device_access::DEVICE_ACCESS_PROFILE_KEY.to_owned());
@@ -160,8 +160,10 @@ impl RecoveryDeletion {
         keys.extend(access_profile_keys);
         keys
     }
+}
+impl RecoveryDeletion {
     async fn delete(self, store: &Store) -> Result<(), NookError> {
-        let keys = self.keys();
+        let keys = Vec::from(self);
         for key in keys {
             let key = serde_wasm_bindgen::to_value(&key).map_err(|error| {
                 NookError::IndexedDb(format!("Keyring reset delete key error: {error:?}"))
@@ -230,7 +232,7 @@ impl PreparedLocalKeyringRecovery {
             reconciliation_keys,
         } = self;
         let recovery = LocalKeyringRecovery {
-            retired_app_id: state.scope.retired_installation(),
+            retired_app_id: state.scope.into(),
             has_remaining_local_keyrings: !state.key_store.entries().is_empty(),
         };
         NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
@@ -297,7 +299,7 @@ mod tests {
         )
     )]
     fn scoped_deletion_preserves_shared_profiles_and_genesis_markers() {
-        let keys = RecoveryDeletion {
+        let keys = Vec::from(RecoveryDeletion {
             reconciliation_keys: Vec::new(),
             access_profile_keys: vec!["selected-access-profile".to_owned()],
             marker_policy: RecoveryMarkerPolicy {
@@ -305,8 +307,7 @@ mod tests {
                 clear_sentinel_genesis: false,
             },
             clear_installation_state: false,
-        }
-        .keys();
+        });
         assert_eq!(keys, vec!["selected-access-profile"]);
     }
 
@@ -319,7 +320,7 @@ mod tests {
         )
     )]
     fn full_deletion_keeps_exact_key_order_and_selected_profiles() {
-        let keys = RecoveryDeletion {
+        let keys = Vec::from(RecoveryDeletion {
             reconciliation_keys: vec!["pending_identity_reconciliation_v2:fixture".to_owned()],
             access_profile_keys: vec![
                 "first-access-profile".to_owned(),
@@ -330,8 +331,7 @@ mod tests {
                 clear_sentinel_genesis: true,
             },
             clear_installation_state: true,
-        }
-        .keys();
+        });
         assert_eq!(
             keys,
             vec![

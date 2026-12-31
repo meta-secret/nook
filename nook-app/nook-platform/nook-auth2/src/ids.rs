@@ -145,15 +145,16 @@ impl TryFrom<String> for StoreId {
     }
 }
 
+impl From<CompactToken> for StoreId {
+    fn from(CompactToken(token): CompactToken) -> Self {
+        Self(format!("{STORE_ID_PREFIX}{token}"))
+    }
+}
+
 impl StoreId {
     #[must_use]
     pub fn before_genesis_placeholder() -> Self {
         Self("store_abcdefghijk".to_owned())
-    }
-
-    #[must_use]
-    pub fn from_token(token: &CompactToken) -> Self {
-        Self(format!("{STORE_ID_PREFIX}{}", token.as_str()))
     }
 
     pub fn from_raw_token(raw: &str) -> ValidationResult<Self> {
@@ -161,7 +162,7 @@ impl StoreId {
         if AppId::parse(token.as_str()).is_ok() {
             return Err(ValidationError::StoreIdReserved);
         }
-        Ok(Self::from_token(&token))
+        Ok(token.into())
     }
 
     pub fn parse(raw: &str) -> ValidationResult<Self> {
@@ -224,6 +225,12 @@ impl TryFrom<String> for SecretId {
     }
 }
 
+impl From<CompactToken> for SecretId {
+    fn from(CompactToken(token): CompactToken) -> Self {
+        Self(format!("{SECRET_ID_PREFIX}{token}"))
+    }
+}
+
 impl SecretId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         if raw.trim().is_empty() {
@@ -241,12 +248,8 @@ impl SecretId {
         Ok(Self(format!("{SECRET_ID_PREFIX}{token}")))
     }
 
-    pub fn from_token(token: &CompactToken) -> ValidationResult<Self> {
-        Ok(Self(format!("{SECRET_ID_PREFIX}{}", token.as_str())))
-    }
-
     pub fn from_raw_token(raw: &str) -> ValidationResult<Self> {
-        Self::from_token(&CompactToken::parse(raw)?)
+        CompactToken::parse(raw).map(Self::from)
     }
 
     pub fn generate() -> MultiDeviceResult<Self> {
@@ -392,7 +395,7 @@ mod tests {
     #[test]
     fn store_ids_require_prefixed_input_and_reject_reserved_app_ids() -> anyhow::Result<()> {
         let token = CompactToken::parse(TOKEN)?;
-        let store = StoreId::from_token(&token);
+        let store = StoreId::from(token);
         assert_eq!(store.as_str(), "store_Abcdef_1234");
         assert_eq!(store.as_ref(), store.as_str());
         assert_eq!(store.to_string(), store.as_str());
@@ -430,7 +433,7 @@ mod tests {
     #[test]
     fn secret_ids_require_the_current_prefixed_format() -> anyhow::Result<()> {
         let token = CompactToken::parse(TOKEN)?;
-        let secret = SecretId::from_token(&token)?;
+        let secret = SecretId::from(token);
         assert_eq!(secret.as_str(), "secret_Abcdef_1234");
         assert_eq!(secret.as_ref(), secret.as_str());
         assert_eq!(secret.to_string(), secret.as_str());

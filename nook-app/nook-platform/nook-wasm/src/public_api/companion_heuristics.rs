@@ -2,7 +2,8 @@
 
 use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations};
 use nook_companion_core::{
-    AuthenticationAdvanceControlObservation, BrowserOAuthLocation, BrowserOAuthLocationEvidence,
+    AuthenticationAdvanceControlObservation, AuthenticationFormObservationPriority,
+    BrowserOAuthLocation, BrowserOAuthLocationEvidence,
 };
 use nook_companion_core::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageSecondFactorRoute,
@@ -20,14 +21,14 @@ use zeroize::Zeroizing;
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn page_has_backup_code_hint(text: &str) -> bool {
-    BackupCodePageText::new(text).page_has_backup_code_hint()
+    BackupCodePageText::from(text).page_has_backup_code_hint()
 }
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
     let text = Zeroizing::new(text);
-    BackupCodePageText::new(&text).extract_backup_code_candidates()
+    BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
 }
 
 #[wasm_bindgen]
@@ -83,7 +84,7 @@ impl NookPageInputFieldObservation {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn expand_identity_text(value: &str) -> String {
-    AuthenticationControlText::new(value).expand_identity_text()
+    AuthenticationControlText::from(value).expand_identity_text()
 }
 
 #[wasm_bindgen]
@@ -167,8 +168,7 @@ impl NookLoginContextObservation {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_form_observation_priority(
     observation: &NookAuthenticationPageObservation,
 ) -> u8 {
-    (observation.to_core())
-        .authentication_form_observation_priority()
+    AuthenticationFormObservationPriority::from(AuthenticationPageObservation::from(observation))
         .into()
 }
 
@@ -178,7 +178,7 @@ impl NookLoginContextObservation {
     observations: &NookAuthenticationPageObservations,
 ) -> bool {
     AuthenticationPageObservation::authentication_page_observations_are_valid(
-        observations.as_core(),
+        observations.into(),
     )
 }
 
@@ -264,24 +264,24 @@ impl NookOAuthOriginSupport {
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_simple_vault_base_url(value: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(value).normalize_simple_vault_base_url()?)
+    Ok(VaultHostPolicy::from(value).normalize_simple_vault_base_url()?)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_url(base_url: &str, path: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_url(path)?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_url(path)?)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_match_pattern(base_url: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_match_pattern()?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_match_pattern()?)
 }
 
 /// Matching Sentinel base URL for `base_url`, or an empty string when none matches.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn matching_sentinel_vault_base_url(base_url: &str) -> Result<String, crate::NookRejection> {
     Ok(
-        match VaultHostPolicy::new(base_url).matching_sentinel_vault_base_url()? {
+        match VaultHostPolicy::from(base_url).matching_sentinel_vault_base_url()? {
             SentinelVaultMatch::UnsupportedHost => String::new(),
             SentinelVaultMatch::MatchingBaseUrl(url) => url,
         },
@@ -290,13 +290,13 @@ impl NookOAuthOriginSupport {
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_vault_match_patterns(base_url: &str) -> Result<Vec<String>, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).sentinel_vault_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).sentinel_vault_match_patterns()?)
 }
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_simple_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_simple_vault_hostname()
+    VaultHostObservation::from(hostname).is_simple_vault_hostname()
 }
 
 /// Deployment metadata file of the extension package a Simple vault page
@@ -304,9 +304,7 @@ impl NookOAuthOriginSupport {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_metadata_file_name(hostname: &str) -> String {
-    VaultHostObservation::new(hostname)
-        .simple_vault_host()
-        .extension_metadata_file_name()
+    nook_companion_core::ExtensionMetadataFileName::from(nook_companion_core::SimpleVaultHost::from(VaultHostObservation::from(hostname)))
         .into()
 }
 
@@ -315,22 +313,20 @@ impl NookOAuthOriginSupport {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_package_host(hostname: &str) -> nook_companion_core::ExtensionPackageHost {
-    VaultHostObservation::new(hostname)
-        .simple_vault_host()
-        .package_host()
+    nook_companion_core::SimpleVaultHost::from(VaultHostObservation::from(hostname)).into()
 }
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_sentinel_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_sentinel_vault_hostname()
+    VaultHostObservation::from(hostname).is_sentinel_vault_hostname()
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn nook_vault_app_exclude_match_patterns(
     base_url: &str,
 ) -> Result<Vec<String>, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).nook_vault_app_exclude_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).nook_vault_app_exclude_match_patterns()?)
 }
 
 /// `base_url` may be empty when no configured vault base is available.
@@ -344,7 +340,7 @@ impl NookOAuthOriginSupport {
     } else {
         VaultAppBaseSelection::Configured(base_url)
     };
-    Ok(VaultHostObservation::new(candidate_url).is_nook_vault_app_url(base_url)?)
+    Ok(VaultHostObservation::from(candidate_url).is_nook_vault_app_url(base_url)?)
 }
 
 #[wasm_bindgen]
@@ -352,7 +348,7 @@ impl NookOAuthOriginSupport {
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_simple_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_simple_vault(candidate_url)?)
 }
 
 #[wasm_bindgen]
@@ -360,7 +356,7 @@ impl NookOAuthOriginSupport {
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_sentinel_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_sentinel_vault(candidate_url)?)
 }
 
 #[cfg(test)]
@@ -377,9 +373,9 @@ mod tests {
             "This sentence should not become a code.",
         ]
         .join("\n");
-        assert!(BackupCodePageText::new(&text).page_has_backup_code_hint());
+        assert!(BackupCodePageText::from(text.as_str()).page_has_backup_code_hint());
         assert_eq!(
-            BackupCodePageText::new(&text).extract_backup_code_candidates(),
+            BackupCodePageText::from(text.as_str()).extract_backup_code_candidates(),
             vec!["A1B2-C3D4-E5F6".to_owned()]
         );
     }
@@ -471,9 +467,9 @@ mod tests {
         assert!(supported.is_supported());
         assert!(!supported.is_unsupported());
 
-        assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
-        assert!(VaultHostObservation::new("sentinel.nokey.sh").is_sentinel_vault_hostname());
-        match VaultHostPolicy::new("https://simple.nokey.sh").normalize_simple_vault_base_url() {
+        assert!(VaultHostObservation::from("simple.dev.nokey.sh").is_simple_vault_hostname());
+        assert!(VaultHostObservation::from("sentinel.nokey.sh").is_sentinel_vault_hostname());
+        match VaultHostPolicy::from("https://simple.nokey.sh").normalize_simple_vault_base_url() {
             Ok(normalized) => assert_eq!(normalized, "https://simple.nokey.sh/"),
             Err(error) => panic!("normalize failed: {error:?}"),
         }
@@ -529,11 +525,10 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn companion_heuristic_exports_cover_policy_and_url_paths_in_wasm() {
-        assert!(BackupCodePageText::new("backup code").page_has_backup_code_hint());
-        assert!(!BackupCodePageText::new("nothing useful").page_has_backup_code_hint());
-        let candidates =
-            BackupCodePageText::new("Save your backup codes\nA1B2-C3D4-E5F6\nignore".into())
-                .extract_backup_code_candidates();
+        assert!(BackupCodePageText::from("backup code").page_has_backup_code_hint());
+        assert!(!BackupCodePageText::from("nothing useful").page_has_backup_code_hint());
+        let candidates = BackupCodePageText::from("Save your backup codes\nA1B2-C3D4-E5F6\nignore")
+            .extract_backup_code_candidates();
         assert!(!candidates.is_empty());
         assert_eq!(expand_identity_text("  Login  "), "login");
 
@@ -627,31 +622,31 @@ mod browser_tests {
             nook_core::DEFAULT_SIMPLE_VAULT_URL
         );
         let base = "https://simple.nokey.sh/";
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .normalize_simple_vault_base_url()
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .simple_vault_url("events.json")
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .simple_vault_match_pattern()
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .matching_sentinel_vault_base_url()
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .sentinel_vault_match_patterns()
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .nook_vault_app_exclude_match_patterns()
             .unwrap();
-        let _ = VaultHostObservation::new("https://simple.nokey.sh/")
+        let _ = VaultHostObservation::from("https://simple.nokey.sh/")
             .is_nook_vault_app_url(VaultAppBaseSelection::Configured(base))
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .belongs_to_simple_vault("https://simple.nokey.sh/events.json")
             .unwrap();
-        let _ = VaultHostPolicy::new(base)
+        let _ = VaultHostPolicy::from(base)
             .belongs_to_sentinel_vault("https://simple.nokey.sh/events.json")
             .unwrap();
     }

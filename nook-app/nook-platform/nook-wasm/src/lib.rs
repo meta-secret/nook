@@ -89,18 +89,13 @@ mod test_fixtures {
         /// The secret access key of the S3 test connection.
         pub(crate) const S3_SECRET: &'static str = "TEST-ONLY-device-a-secret-not-real";
 
-        /// A test-only credential text.
-        pub(crate) fn secret(text: &str) -> Result<ProviderSecretText, ValidationError> {
-            ProviderSecretText::try_from(text.to_owned())
-        }
-
         /// A GitHub connection with a test-only token.
         pub(crate) fn github_connection(
             token: &str,
             repo: &str,
         ) -> Result<StorageConnection, ValidationError> {
             Ok(StorageConnection::Github {
-                token: Self::secret(token)?,
+                token: ProviderSecretText::try_from(token.to_owned())?,
                 repo: repo.to_owned(),
             })
         }
@@ -117,7 +112,7 @@ mod test_fixtures {
                 "2026-01-01T00:00:00Z".to_owned(),
                 StoredProvider::Github(GithubProvider {
                     repository: StoredGithubRepository::Repository(repository.to_owned()),
-                    token: Self::secret(token)?,
+                    token: ProviderSecretText::try_from(token.to_owned())?,
                 }),
             ))
         }
@@ -181,6 +176,7 @@ pub use manager::{
     NookStoredCompanionPairingActivationCandidate, NookVaultManager, NookVaultNameState,
     NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver,
 };
+use nook_i18n::keys;
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;
 pub use types::{
@@ -257,7 +253,7 @@ pub fn extension_sync_provider_credentials_scope()
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_extension_connect_scope(value: &str) -> bool {
-    ExtensionConnectScope::parse(value).is_ok()
+    ExtensionConnectScope::try_from(value).is_ok()
 }
 
 #[wasm_bindgen]
@@ -281,7 +277,7 @@ pub fn companion_pairing_provider_manifest_digest(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_genesis_phase_translation_key(phase: nook_core::SentinelGenesisPhase) -> String {
-    phase.translation_key().as_str().to_owned()
+    keys::LoginKey::from(phase).as_str().to_owned()
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -303,7 +299,7 @@ mod browser_tests {
         let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
         assert_eq!(store_id.value(), "store_abcdefghijk");
         assert_eq!(
-            NookStoreIdPresence::from_raw("")
+            NookStoreIdPresence::try_from("")
                 .map_err(NookError::from)?
                 .state(),
             NookStoreIdPresenceState::Absent,
@@ -341,7 +337,7 @@ mod browser_tests {
         let phase = SentinelGenesisPhase::Inactive;
         assert_eq!(
             sentinel_genesis_phase_translation_key(phase),
-            phase.translation_key().as_str()
+            keys::LoginKey::from(phase).as_str()
         );
         Ok(())
     }
@@ -376,9 +372,7 @@ pub(crate) use conversion::BrowserTimestamp;
 pub use types::TypedBoundaryError;
 pub(crate) use types::{TypedInput, TypedOutput};
 
-pub(crate) use conversion::{
-    LoadedVaultUnlockRequest, SyncResultSessionRequest, VaultMemberProjectionRequest,
-};
+pub(crate) use conversion::LoadedVaultUnlockRequest;
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use storage::event_db::EventDbRemoveEventFixture;

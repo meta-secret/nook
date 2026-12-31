@@ -81,7 +81,7 @@ impl ICloudEventStore<'_> {
                 ICloudQueryResult::Page(page) => page,
                 ICloudQueryResult::Refused { code } => return Err(operation.violation(code.into())),
             };
-            records.extend(parsed.records.into_rows());
+            records.extend(Vec::from(parsed.records));
             pages = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,
                 QueryCompletion::Continue(marker) => pages.advance(marker)?,
@@ -99,7 +99,7 @@ impl ICloudEventStore<'_> {
         Self::namespaces_tagged(TaggedNamespaces {
             web_auth_token,
             target,
-            prefix: PlacedNamespace::cloudkit_kind_prefix(kind),
+            prefix: kind.into(),
         })
         .await
     }
@@ -165,7 +165,7 @@ impl ICloudEventStore<'_> {
         if matches!(current.placement, VaultPlacement::Filed(ref placed) if placed != self.placed) {
             return Err(NookError::CloudInventoryConflict);
         }
-        let namespace = self.namespace();
+        let namespace = self.placed.cloudkit_tag();
         let names = current
             .ids
             .iter()
@@ -272,7 +272,6 @@ impl Deletion {
 mod fetch_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -307,7 +306,7 @@ mod fetch_tests {
             FetchRoute::ok("POST", QUERY, &second),
         ])?;
         let placed = ICloudEventStore::list_icloud_namespaces(
-            &WasmFixture::secret("web-token")?,
+            &ProviderSecretText::try_from("web-token".to_owned())?,
             &super::super::owner_share_fixture()?,
             EventLogNamespaceKind::Vault,
         )
@@ -333,7 +332,7 @@ mod fetch_tests {
         let _stub = FetchStub::install(vec![FetchRoute::failing("POST", QUERY, 421)])?;
         assert!(
             ICloudEventStore::list_icloud_namespaces(
-                &WasmFixture::secret("web-token")?,
+                &ProviderSecretText::try_from("web-token".to_owned())?,
                 &super::super::owner_share_fixture()?,
                 EventLogNamespaceKind::Keyring,
             )
@@ -357,7 +356,7 @@ mod fetch_tests {
             StoreId::parse("store_testtoken11")?,
         );
         let tag = location.cloudkit_tag();
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::super::owner_share_fixture()?,

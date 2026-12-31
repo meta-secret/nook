@@ -60,8 +60,10 @@ impl VersionFamily for LocalKeyringRecoveryVersions {
 }
 
 // A positional array cannot identify the target of a destructive cleanup.
-impl LocalKeyringRecoveryV1 {
-    pub(in crate::storage) fn decode(raw: &str) -> Result<LocalKeyringRecovery, NookError> {
+impl TryFrom<&str> for LocalKeyringRecoveryV1 {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         if !raw.trim_start().starts_with('{') {
             return Err(NookError::IndexedDb(
                 "Recovery cleanup decode error.".to_owned(),
@@ -71,12 +73,16 @@ impl LocalKeyringRecoveryV1 {
             .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
         Ok(LocalKeyringRecoveryVersions::V1(stored).curr())
     }
+}
+impl TryFrom<&LocalKeyringRecoveryV1> for String {
+    type Error = NookError;
 
-    fn encode(&self) -> Result<String, NookError> {
-        serde_json::to_string(self)
+    fn try_from(marker: &LocalKeyringRecoveryV1) -> Result<Self, Self::Error> {
+        serde_json::to_string(marker)
             .map_err(|_| NookError::IndexedDb("Recovery cleanup encode error.".to_owned()))
     }
-
+}
+impl LocalKeyringRecoveryV1 {
     pub(super) async fn load_pending(
         store: &rexie::Store,
     ) -> Result<RecoveryCleanupState, NookError> {
@@ -89,7 +95,7 @@ impl LocalKeyringRecoveryV1 {
         {
             StoredStringRecord::MissingKey => Ok(RecoveryCleanupState::Complete),
             StoredStringRecord::Stored(raw) => {
-                Self::decode(&raw).map(RecoveryCleanupState::Pending)
+                Self::try_from(raw.as_str()).map(RecoveryCleanupState::Pending)
             }
         }
     }
@@ -102,7 +108,7 @@ impl LocalKeyringRecoveryV1 {
     }
 
     pub(super) async fn write_pending(&self, store: &rexie::Store) -> Result<(), NookError> {
-        let raw = self.encode()?;
+        let raw = String::try_from(self)?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
             .map_err(|error| {
                 NookError::IndexedDb(format!("Recovery cleanup key error: {error:?}"))
@@ -173,12 +179,12 @@ mod tests {
             PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
             "pending_local_identity_recovery_cleanup_v1"
         );
-        let encoded = marker.encode()?;
+        let encoded = String::try_from(&marker)?;
         assert_eq!(
             encoded,
             r#"{"retired_app_id":null,"has_remaining_local_identities":true}"#
         );
-        assert_eq!(LocalKeyringRecovery::decode(&encoded)?, marker);
+        assert_eq!(LocalKeyringRecovery::try_from(encoded.as_str())?, marker);
         for invalid in [
             r#"{"has_remaining_local_identities":true}"#,
             "[null,false]",
@@ -186,7 +192,7 @@ mod tests {
             r#"{"retired_app_id":null,"has_remaining_local_identities":true,"has_remaining_local_identities":false}"#,
             r#"{"retired_app_id":null,"has_remaining_local_identities":false}{}"#,
         ] {
-            assert!(LocalKeyringRecovery::decode(invalid).is_err());
+            assert!(LocalKeyringRecovery::try_from(invalid).is_err());
         }
         Ok(())
     }
@@ -202,7 +208,7 @@ mod tests {
     async fn completion_preserves_changed_targets_and_clears_only_the_matching_marker()
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let recovery = LocalKeyringRecovery {
             retired_app_id: RetiredInstallation::App(app_key.app_id().clone()),
             has_remaining_local_keyrings: true,
@@ -271,7 +277,7 @@ mod tests {
     )]
     async fn pending_marker_round_trips_and_rejects_non_text_rows() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let recovery = LocalKeyringRecovery {
             retired_app_id: RetiredInstallation::App(app_key.app_id().clone()),
             has_remaining_local_keyrings: false,

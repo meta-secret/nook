@@ -31,16 +31,9 @@ pub enum VaultAccessStatus {
     RemoteMissing,
 }
 
-impl VaultAccessStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
 impl fmt::Display for VaultAccessStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str((*self).into())
     }
 }
 
@@ -91,24 +84,20 @@ pub struct VaultContentMetadata {
 }
 
 /// Borrowed stored vault content awaiting a connect action.
+#[derive(derive_more::From)]
 pub struct VaultContent<'a> {
     content: &'a str,
 }
 
-impl<'a> VaultContent<'a> {
-    #[must_use]
-    pub fn new(content: &'a str) -> Self {
-        Self { content }
-    }
-
+impl VaultContent<'_> {
     /// Whether connect should bootstrap a genesis vault for this content.
     pub fn requires_genesis(&self, intent: VaultGenesisIntent) -> VaultResult<bool> {
         if matches!(intent, VaultGenesisIntent::ForceFresh) || self.content.trim().is_empty() {
             return Ok(true);
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        Ok(!VaultRecordView::new(&records).has_multi_device_records()?)
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let records = VaultFormatDocument::from(self.content).deserialize(format)?;
+        Ok(!VaultRecordView::from(records.as_slice()).has_multi_device_records()?)
     }
 
     /// Pre-flight connect status tag for the web layer.
@@ -116,9 +105,9 @@ impl<'a> VaultContent<'a> {
         if self.content.trim().is_empty() {
             return Ok(VaultAccessStatus::NewVault);
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        if !VaultRecordView::new(&records).has_multi_device_records()? {
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let records = VaultFormatDocument::from(self.content).deserialize(format)?;
+        if !VaultRecordView::from(records.as_slice()).has_multi_device_records()? {
             return Ok(VaultAccessStatus::NewVault);
         }
         Ok(
@@ -129,42 +118,49 @@ impl<'a> VaultContent<'a> {
             .into(),
         )
     }
+}
+
+impl TryFrom<VaultContent<'_>> for VaultContentMetadata {
+    type Error = errors::VaultError;
 
     /// Read vault metadata without decrypting secrets.
-    pub fn capture_metadata(&self) -> VaultResult<VaultContentMetadata> {
-        let store_id = match crate::VaultFormatDocument::new(self.content).store_id()? {
+    fn try_from(content: VaultContent<'_>) -> Result<Self, Self::Error> {
+        let document = VaultFormatDocument::from(content.content);
+        let store_id = match document.store_id()? {
             VaultStoreIdentity::Assigned(store_id) => store_id,
             VaultStoreIdentity::Unassigned => {
                 return Err(errors::VaultFormatError::YamlMissingSections.into());
             }
         };
-        let vault_name = match crate::VaultFormatDocument::new(self.content).name()? {
+        let vault_name = match document.name()? {
             VaultName::Named(name) => name,
             VaultName::Unnamed => crate::VaultStoreIdentity::default_name_for_store_id(&store_id),
         };
-        let version = crate::VaultFormatDocument::new(self.content).version()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
-        Ok(VaultContentMetadata {
+        let version = document.version()?;
+        let architecture = document.architecture()?;
+        Ok(Self {
             store_id,
             vault_name,
             version,
             architecture,
         })
     }
+}
 
+impl VaultContent<'_> {
     /// Resolve keys and retain encrypted records without decrypting user items.
     pub fn unlock(self, identity: &AppKey) -> VaultResult<UnlockedVault> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let architecture = VaultFormatDocument::from(self.content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        let record_view = VaultRecordView::new(&stored_records);
+        let stored_records = VaultFormatDocument::from(self.content).deserialize(format)?;
+        let record_view = VaultRecordView::from(stored_records.as_slice());
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
         Ok(UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key,
             members_key,
         })
@@ -186,7 +182,7 @@ impl<'a> VaultContent<'a> {
         let keys = crate::SentinelKeyReconstruction::from_identities(&stored_records, identities)
             .reconstruct()?;
         UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key: keys.secrets_key,
             members_key: keys.members_key,
         }
@@ -202,7 +198,7 @@ impl<'a> VaultContent<'a> {
         let keys =
             crate::SentinelKeyReconstruction::from_opened(&stored_records, opened).reconstruct()?;
         UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key: keys.secrets_key,
             members_key: keys.members_key,
         }
@@ -210,32 +206,33 @@ impl<'a> VaultContent<'a> {
     }
 
     fn sentinel_records(&self) -> VaultResult<Vec<StoredSecretRecord>> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let architecture = VaultFormatDocument::from(self.content).architecture()?;
         if architecture.vault_type != VaultType::Sentinel {
             return Err(MultiDeviceError::InvalidSentinelThreshold.into());
         }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
+        let stored_records = VaultFormatDocument::from(self.content).deserialize(format)?;
         architecture.validate_records(&stored_records)?;
         Ok(stored_records)
     }
 }
 
-impl UnlockedVault {
-    #[must_use]
-    pub fn into_material(self) -> UnlockedVaultMaterial {
-        UnlockedVaultMaterial {
-            meta: self.meta,
-            secrets_key: self.secrets_key,
-            members_key: self.members_key,
+impl From<UnlockedVault> for UnlockedVaultMaterial {
+    fn from(vault: UnlockedVault) -> Self {
+        Self {
+            meta: vault.meta,
+            secrets_key: vault.secrets_key,
+            members_key: vault.members_key,
         }
     }
+}
 
+impl UnlockedVault {
     /// Consume resolved keys into a hydrated plaintext session database.
     pub fn hydrate(self) -> VaultResult<LoadedVault> {
         let crypto = VaultCrypto::new(&self.secrets_key)?;
         let stored_records = self.meta.to_stored_records();
-        let user_records = VaultRecordView::new(&stored_records).user_records()?;
+        let user_records = VaultRecordView::from(stored_records.as_slice()).user_records()?;
         let db = Database::from_stored_records_with_crypto(&user_records, &crypto)?;
         Ok(LoadedVault {
             database: db,
@@ -261,14 +258,17 @@ mod tests {
 
     #[test]
     fn vault_access_status_labels_are_stable_across_host_bindings() {
-        assert_eq!(VaultAccessStatus::NewVault.as_str(), "new_vault");
-        assert_eq!(VaultAccessStatus::Ready.as_str(), "ready");
+        assert_eq!(<&str>::from(VaultAccessStatus::NewVault), "new_vault");
+        assert_eq!(<&str>::from(VaultAccessStatus::Ready), "ready");
         assert_eq!(
-            VaultAccessStatus::NeedsEnrollment.as_str(),
+            <&str>::from(VaultAccessStatus::NeedsEnrollment),
             "needs_enrollment"
         );
-        assert_eq!(VaultAccessStatus::JoinPending.as_str(), "join_pending");
-        assert_eq!(VaultAccessStatus::RemoteMissing.as_str(), "remote_missing");
+        assert_eq!(<&str>::from(VaultAccessStatus::JoinPending), "join_pending");
+        assert_eq!(
+            <&str>::from(VaultAccessStatus::RemoteMissing),
+            "remote_missing"
+        );
     }
     use crate::{
         DeviceMode, ReplicationType, SentinelPolicy, StoreId, VaultKeys, VaultRecordSet,
@@ -280,13 +280,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_missingtype"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 "-----BEGIN AGE ENCRYPTED FILE-----\ninvalid".to_owned(),
             ),
         };
 
         assert!(matches!(
-            record.classify(),
+            crate::VaultMetaRecord::try_from(&record),
             Err(MultiDeviceError::MissingSecretType { .. })
         ));
         assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
@@ -294,9 +294,11 @@ mod tests {
 
     #[test]
     fn empty_content_requires_genesis() -> VaultResult<()> {
-        assert!(VaultContent::new("").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?);
         assert!(
-            VaultContent::new("  ").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
+            VaultContent::from("").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
+        );
+        assert!(
+            VaultContent::from("  ").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
         );
         Ok(())
     }
@@ -305,14 +307,14 @@ mod tests {
     fn genesis_yaml_reports_ready_for_enrolled_device() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
         assert!(
-            !VaultContent::new(yaml.as_str())
+            !VaultContent::from(&yaml)
                 .requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
         );
         assert_eq!(
-            VaultContent::new(yaml.as_str()).access_status(&identity)?,
+            VaultContent::from(&yaml).access_status(&identity)?,
             VaultAccessStatus::Ready
         );
-        let loaded = VaultContent::new(yaml.as_str()).load(&identity)?;
+        let loaded = VaultContent::from(&yaml).load(&identity)?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert!(loaded.database.list().is_empty());
         assert!(loaded.meta.auth.len() + loaded.meta.members.len() >= 2);
@@ -357,16 +359,14 @@ mod tests {
                 ready_participants: 0.into(),
             },
         );
-        let projection = VaultRecordSet::new(&[]).write_yaml_with_name_architecture(
+        let projection = VaultRecordSet::from([].as_slice()).write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(store_id.as_str()),
             VaultNameRef::Unnamed,
             VaultVersionWrite::Initial,
             &pending,
         )?;
         assert!(
-            VaultContent::new(projection.as_str())
-                .load(&identity)
-                .is_err(),
+            VaultContent::from(&projection).load(&identity).is_err(),
             "sentinel vault must reject ordinary single-device unlock even before shares exist"
         );
         Ok(())
@@ -400,8 +400,8 @@ mod tests {
             &architecture,
         )?;
 
-        assert!(VaultContent::new(yaml.as_str()).load(&first).is_err());
-        let loaded = VaultContent::new(yaml.as_str()).load_sentinel(&[first, second])?;
+        assert!(VaultContent::from(&yaml).load(&first).is_err());
+        let loaded = VaultContent::from(&yaml).load_sentinel(&[first, second])?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert_eq!(loaded.members_key, keys.members_key);
         assert_eq!(loaded.meta.sentinel_shares.len(), 3);

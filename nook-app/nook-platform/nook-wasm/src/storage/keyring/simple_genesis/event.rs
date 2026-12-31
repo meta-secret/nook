@@ -89,7 +89,7 @@ impl PreparedSimpleGenesisEvent {
                         ));
                     }
                 };
-                let mut current = PendingSimpleGenesis::decode(&raw)?;
+                let mut current = PendingSimpleGenesis::try_from(raw.as_str())?;
                 if current.store_id != expected.store_id
                     || current.keyring_id != expected.keyring_id
                     || current.created_at != expected.created_at
@@ -123,7 +123,7 @@ impl PreparedSimpleGenesisEvent {
                     },
                 };
                 *captured.borrow_mut() = Ok(pinned);
-                current.encode()
+                String::try_from(&current)
             },
         })
         .await?;
@@ -160,7 +160,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn pending_genesis_reuses_first_complete_signed_event() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let pending = OrdinarySimpleGenesisRequest {
             app_key: &app_key,
             label: "Personal",
@@ -221,13 +221,17 @@ mod tests {
                 event_yaml: Self::event_yaml()?,
             })
         }
-        fn input(&self) -> SimpleGenesisEventInput<'_> {
-            SimpleGenesisEventInput {
-                app_key: &self.app_key,
-                proposed_yaml: self.event_yaml.clone(),
+    }
+    impl<'a> From<&'a PinningFixture> for SimpleGenesisEventInput<'a> {
+        fn from(fixture: &'a PinningFixture) -> Self {
+            Self {
+                app_key: &fixture.app_key,
+                proposed_yaml: fixture.event_yaml.clone(),
                 proposed_signing_seed: Zeroizing::new("fixture-signer-content".to_owned()),
             }
         }
+    }
+    impl PinningFixture {
         async fn marker(&self) -> Result<String, NookError> {
             match NookDatabase::idb_get_string(super::PENDING_SIMPLE_GENESIS_KEY).await? {
                 StoredStringRecord::Stored(value) => Ok(value),
@@ -271,8 +275,8 @@ mod tests {
                 value: &original,
             })
             .await?;
-            let prepared = fixture.pending.prepare_event(fixture.input())?;
-            let replacement = replacement.encode()?;
+            let prepared = fixture.pending.prepare_event((&fixture).into())?;
+            let replacement = String::try_from(&replacement)?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: super::PENDING_SIMPLE_GENESIS_KEY,
                 value: &replacement,
@@ -299,16 +303,16 @@ mod tests {
         let fixture = PinningFixture::new().await?;
         let original = fixture.marker().await?;
         {
-            let _prepared = fixture.pending.prepare_event(fixture.input())?;
+            let _prepared = fixture.pending.prepare_event((&fixture).into())?;
         }
         assert_eq!(fixture.marker().await?, original);
         {
-            let _unpolled = fixture.pending.prepare_event(fixture.input())?.persist();
+            let _unpolled = fixture.pending.prepare_event((&fixture).into())?.persist();
         }
         assert_eq!(fixture.marker().await?, original);
         let pinned = fixture
             .pending
-            .prepare_event(fixture.input())?
+            .prepare_event((&fixture).into())?
             .persist()
             .await?;
         assert_eq!(pinned.event_yaml, fixture.event_yaml);
@@ -318,7 +322,7 @@ mod tests {
         assert!(!stored.contains("fixture-signer-content"));
         let resumed = fixture
             .pending
-            .prepare_event(fixture.input())?
+            .prepare_event((&fixture).into())?
             .persist()
             .await?;
         assert_eq!(resumed.event_yaml, pinned.event_yaml);

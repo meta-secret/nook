@@ -54,7 +54,7 @@ pub(crate) mod test_fixtures {
 
     pub(crate) use super::*;
     use crate::VaultOperation;
-    pub(crate) use crate::test_support::{public_key, signing_key};
+    pub(crate) use crate::test_support::signing_key;
     pub(crate) use crate::{EventError, EventId, EventStorageBytes};
 
     impl KeyringMemberKeys {
@@ -106,8 +106,8 @@ pub(crate) mod test_fixtures {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: public_key(&self.signer),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&self.signer),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
 
@@ -143,7 +143,7 @@ pub(crate) mod test_fixtures {
                 founder: founder.keys("Laptop"),
                 signing: founder.signing(&at),
             })?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(genesis)?
                 .log;
             Ok(Self {
@@ -218,7 +218,7 @@ pub(crate) mod test_fixtures {
                 invite_key: &invite_key,
                 expires_at: &expires_at,
             }
-            .operation();
+            .into();
             let founder = self.founder();
             let (_, status) = self.append(&founder, vec![operation])?;
             assert_eq!(status, KeyringEventInsertStatus::Applied);
@@ -255,7 +255,7 @@ pub(crate) mod test_fixtures {
     pub(crate) fn rename(app_id: &nook_auth2::AppId, label: &str) -> KeyringControlOperation {
         KeyringControlOperation::MemberRenamed {
             app_id: app_id.clone(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            label: MemberLabel::from(label.to_owned()),
         }
     }
 

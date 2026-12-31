@@ -8,7 +8,7 @@ use super::super::import_support::{CsvHeader, MAX_CSV_BYTES};
 use super::rows::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection};
 use super::{DashlaneImportError, DashlaneImportPlan};
 use std::io::{Cursor, Read};
-use zip::ZipArchive;
+use zip::{ZipArchive, result::ZipError};
 pub(super) struct DashlaneArchive<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
 }
@@ -19,23 +19,19 @@ struct ReadDashlaneEntry<'a> {
 impl<'a> DashlaneArchive<'a> {
     pub(super) fn open(bytes: &'a [u8]) -> Result<Self, DashlaneImportError> {
         Ok(Self {
-            archive: ZipArchive::new(Cursor::new(bytes)).map_err(DashlaneImportError::archive)?,
+            archive: ZipArchive::new(Cursor::new(bytes))?,
         })
     }
     pub(super) fn plan(mut self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         let mut selected = Vec::new();
         for index in 0..self.archive.len() {
-            let name = self
-                .archive
-                .by_index(index)
-                .map_err(DashlaneImportError::archive)?
-                .name()
-                .map_err(DashlaneImportError::archive)?
-                .into_owned();
+            let name = self.archive.by_index(index)?.name()?.into_owned();
             if !(DashlaneEntryName { name: &name }).is_csv() {
                 continue;
             }
-            if let DashlaneEntryKind::Supported(kind) = (DashlaneEntryName { name: &name }).kind() {
+            if let DashlaneEntryKind::Supported(kind) =
+                DashlaneEntryKind::from(&DashlaneEntryName { name: &name })
+            {
                 selected.push((kind, index));
             }
         }
@@ -68,17 +64,14 @@ impl<'a> DashlaneArchive<'a> {
         Ok(plan)
     }
     fn read_entry(mut self, index: usize) -> Result<ReadDashlaneEntry<'a>, DashlaneImportError> {
-        let file = self
-            .archive
-            .by_index(index)
-            .map_err(DashlaneImportError::archive)?;
+        let file = self.archive.by_index(index)?;
         if file.size() > MAX_CSV_BYTES as u64 {
             return Err(DashlaneImportError::CsvTooLarge);
         }
         let mut csv = zeroize::Zeroizing::new(String::new());
         file.take(MAX_CSV_BYTES as u64 + 1)
             .read_to_string(&mut csv)
-            .map_err(DashlaneImportError::archive)?;
+            .map_err(ZipError::from)?;
         if csv.len() > MAX_CSV_BYTES {
             return Err(DashlaneImportError::CsvTooLarge);
         }
@@ -93,6 +86,15 @@ enum DashlaneEntryKind {
 struct DashlaneEntryName<'a> {
     name: &'a str,
 }
+impl From<&DashlaneEntryName<'_>> for DashlaneEntryKind {
+    fn from(entry: &DashlaneEntryName<'_>) -> Self {
+        entry
+            .normalized()
+            .parse()
+            .map_or(Self::Ignored, Self::Supported)
+    }
+}
+
 impl DashlaneEntryName<'_> {
     fn basename(&self) -> &str {
         self.name.rsplit(['/', '\\']).next().unwrap_or(self.name)
@@ -105,12 +107,7 @@ impl DashlaneEntryName<'_> {
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
     }
     fn normalized(&self) -> String {
-        CsvHeader::new(self.basename().trim_end_matches(".csv")).normalized()
-    }
-    fn kind(&self) -> DashlaneEntryKind {
-        self.normalized()
-            .parse()
-            .map_or(DashlaneEntryKind::Ignored, DashlaneEntryKind::Supported)
+        CsvHeader::from(self.basename().trim_end_matches(".csv")).normalized()
     }
 }
 #[cfg(test)]
@@ -178,7 +175,7 @@ pub(super) mod tests {
         ] {
             let entry = DashlaneEntryName { name };
             assert_eq!(entry.is_csv(), csv);
-            assert_eq!(entry.kind(), kind);
+            assert_eq!(DashlaneEntryKind::from(&entry), kind);
         }
     }
 
@@ -201,7 +198,7 @@ pub(super) mod tests {
             ],
         }
         .build()?;
-        let plan = DashlaneExport::from_bytes(&zip).plan()?;
+        let plan = DashlaneExport::from(zip.as_slice()).plan()?;
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [SecretValue::Login(first), SecretValue::Login(second)] = plan.items.as_slice() else {
@@ -222,7 +219,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&zip).plan(),
+            DashlaneExport::from(zip.as_slice()).plan(),
             Err(DashlaneImportError::MissingColumn("title"))
         ));
         let malformed = DashlaneZipFixture {
@@ -233,7 +230,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&malformed).plan(),
+            DashlaneExport::from(malformed.as_slice()).plan(),
             Err(DashlaneImportError::InvalidArchive(_))
         ));
         Ok(())
@@ -250,7 +247,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&zip).plan(),
+            DashlaneExport::from(zip.as_slice()).plan(),
             Err(DashlaneImportError::CsvTooLarge)
         ));
         Ok(())

@@ -21,12 +21,11 @@ pub(super) enum NookDeviceAccessTextValue {
 #[derive(Clone)]
 pub struct NookDeviceAccessText(pub(super) NookDeviceAccessTextValue);
 
-impl NookDeviceAccessText {
-    pub(super) fn from_string(value: String) -> Self {
-        if value.is_empty() {
-            Self(NookDeviceAccessTextValue::Unknown)
-        } else {
-            Self(NookDeviceAccessTextValue::Known(value))
+impl From<String> for NookDeviceAccessText {
+    fn from(value: String) -> Self {
+        match value.len() {
+            0 => Self(NookDeviceAccessTextValue::Unknown),
+            _ => Self(NookDeviceAccessTextValue::Known(value)),
         }
     }
 }

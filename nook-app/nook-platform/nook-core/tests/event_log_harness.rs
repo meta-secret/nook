@@ -12,8 +12,8 @@ use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::RecordTypeDeclarationV1;
 use nook_core::{
-    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat,
-    VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
+    AgeArmoredCiphertext, SecretFingerprint, SecretPayloadYaml, Sha256Hex, SymmetricKey,
+    VaultError, VaultFormat, VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
 };
 
 use nook_core::{
@@ -158,7 +158,9 @@ impl EventLogDevice {
         let operation: VaultResult<_> = (|| {
             let identity = value.identity_fingerprint(&self.secrets_key)?;
             let version = value.fingerprint(&self.secrets_key)?;
-            let ciphertext = self.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = self
+                .crypto
+                .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok(VaultOperation::SecretCreated {
                 secret: EncryptedSecretPayload::from_armored(
                     &SecretId::from_vault_record(secret_id),
@@ -299,7 +301,8 @@ impl EventLogDevice {
     pub fn drop_crypto_simulating_sync(mut self) -> Result<Self, DeviceRejection> {
         let prepared: VaultResult<_> = (|| {
             let (secrets_key, members_key) =
-                VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
+                VaultProjectionCache::from(self.projection_cache_yaml.as_str())
+                    .unlock(&self.identity)?;
             let crypto = VaultCrypto::new(&secrets_key)?;
             Ok((secrets_key, members_key, crypto))
         })();
@@ -418,7 +421,7 @@ pub fn request_join(
     joiner: &AppKey,
     label: &str,
 ) -> Result<DeviceJoinRequested, DeviceRejection> {
-    let signing_public_key = device.session.signing.public_key();
+    let signing_public_key = nook_core::DeviceSigningPublicKey::from(&device.session.signing);
     let join = JoinRequest {
         device_id: joiner.app_id().clone(),
         public_key: joiner.public_key(),
@@ -429,7 +432,7 @@ pub fn request_join(
         device_id: join.device_id.clone(),
         encryption_public_key: join.public_key.clone(),
         signing_public_key,
-        label: MemberLabel::from_trusted(label.to_owned()),
+        label: MemberLabel::from(label.to_owned()),
     }])?;
     Ok(DeviceJoinRequested {
         device: appended.device,
@@ -447,7 +450,7 @@ pub fn approve_join(
             device_id: join.device_id.clone(),
             encryption_public_key: join.public_key.clone(),
             signing_public_key: join.signing_public_key.clone(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            label: MemberLabel::from(label.to_owned()),
             secrets_key_ciphertext: device.secrets_key.seal_for(&join.public_key)?,
             members_key_ciphertext: device.members_key.seal_for(&join.public_key)?,
         })

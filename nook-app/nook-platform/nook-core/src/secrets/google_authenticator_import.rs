@@ -70,34 +70,31 @@ pub struct GoogleAuthenticatorImportPlan {
 /// Original QR strings remain borrowed until consuming admission finishes.
 /// ```
 /// use nook_core::{GoogleAuthenticatorMigrationInput, GoogleAuthenticatorImportError};
-/// assert_eq!(GoogleAuthenticatorMigrationInput::from_uris(&[]).plan(), Err(GoogleAuthenticatorImportError::Empty));
+/// assert_eq!(GoogleAuthenticatorMigrationInput::from([].as_slice()).plan(), Err(GoogleAuthenticatorImportError::Empty));
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::GoogleAuthenticatorMigrationInput;
 /// let mut uris = Vec::new();
-/// let input = GoogleAuthenticatorMigrationInput::from_uris(&uris);
+/// let input = GoogleAuthenticatorMigrationInput::from(uris.as_slice());
 /// uris.clear();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::GoogleAuthenticatorMigrationInput;
-/// let input = GoogleAuthenticatorMigrationInput::from_uris(&[]);
+/// let input = GoogleAuthenticatorMigrationInput::from([].as_slice());
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::GoogleAuthenticatorMigrationInput;
-/// let input = GoogleAuthenticatorMigrationInput::from_uris(&[]);
+/// let input = GoogleAuthenticatorMigrationInput::from([].as_slice());
 /// let duplicate = input.clone();
 /// ```
+#[derive(derive_more::From)]
 pub struct GoogleAuthenticatorMigrationInput<'a> {
     uris: &'a [String],
 }
-impl<'a> GoogleAuthenticatorMigrationInput<'a> {
-    #[must_use]
-    pub fn from_uris(uris: &'a [String]) -> Self {
-        Self { uris }
-    }
+impl GoogleAuthenticatorMigrationInput<'_> {
     pub fn plan(self) -> Result<GoogleAuthenticatorImportPlan, GoogleAuthenticatorImportError> {
         ParsedMigrationBatch::parse(self.uris)?.complete()?.plan()
     }
@@ -122,15 +119,15 @@ pub(super) mod tests {
         pub(super) digits: MigrationDigits,
         pub(super) otp_type: MigrationOtpType,
     }
-    impl MigrationParameterFixture<'_> {
-        pub(super) fn build(self) -> OtpParameters {
-            OtpParameters {
-                secret: vec![self.secret_byte; 20],
-                name: self.name.to_owned(),
-                issuer: self.issuer.to_owned(),
-                algorithm: self.algorithm as i32,
-                digits: self.digits as i32,
-                otp_type: self.otp_type as i32,
+    impl From<MigrationParameterFixture<'_>> for OtpParameters {
+        fn from(fixture: MigrationParameterFixture<'_>) -> Self {
+            Self {
+                secret: vec![fixture.secret_byte; 20],
+                name: fixture.name.to_owned(),
+                issuer: fixture.issuer.to_owned(),
+                algorithm: fixture.algorithm as i32,
+                digits: fixture.digits as i32,
+                otp_type: fixture.otp_type as i32,
                 counter: 0,
             }
         }
@@ -141,14 +138,14 @@ pub(super) mod tests {
         pub(super) batch_index: i32,
         pub(super) batch_id: i32,
     }
-    impl MigrationPayloadFixture {
-        pub(super) fn build(self) -> MigrationPayload {
-            MigrationPayload {
-                otp_parameters: self.otp_parameters,
+    impl From<MigrationPayloadFixture> for MigrationPayload {
+        fn from(fixture: MigrationPayloadFixture) -> Self {
+            Self {
+                otp_parameters: fixture.otp_parameters,
                 version: 1,
-                batch_size: self.batch_size,
-                batch_index: self.batch_index,
-                batch_id: self.batch_id,
+                batch_size: fixture.batch_size,
+                batch_index: fixture.batch_index,
+                batch_id: fixture.batch_id,
             }
         }
     }
@@ -162,24 +159,23 @@ pub(super) mod tests {
     }
     #[test]
     fn imports_supported_totp_settings_and_normalizes_labels() -> anyhow::Result<()> {
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(&[MigrationPayloadFixture {
-            otp_parameters: vec![
-                MigrationParameterFixture {
+        let plan = GoogleAuthenticatorMigrationInput::from(
+            [MigrationPayload::from(MigrationPayloadFixture {
+                otp_parameters: vec![OtpParameters::from(MigrationParameterFixture {
                     secret_byte: 0x41,
                     name: "Example:alice@example.com",
                     issuer: "Example",
                     algorithm: MigrationAlgorithm::Sha256,
                     digits: MigrationDigits::Eight,
                     otp_type: MigrationOtpType::Totp,
-                }
-                .build(),
-            ],
-            batch_size: 1,
-            batch_index: 0,
-            batch_id: 17,
-        }
-        .build()
-        .uri()])
+                })],
+                batch_size: 1,
+                batch_index: 0,
+                batch_id: 17,
+            })
+            .uri()]
+            .as_slice(),
+        )
         .plan()?;
 
         assert_eq!(usize::from(plan.source_count), 1);
@@ -191,7 +187,7 @@ pub(super) mod tests {
         assert_eq!(item.account, "alice@example.com");
         assert_eq!(item.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(item.digits, TotpDigits::Eight);
-        assert_eq!(item.period.duration().as_secs(), 30);
+        assert_eq!(u64::from(item.period), 30);
         assert_eq!(item.secret.as_str(), "IFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKB");
         Ok(())
     }
@@ -204,8 +200,8 @@ pub(super) mod tests {
             "NjE5NGJjMTczNzcyNzc5ODc5MxACGAEgAA%3D%3D"
         );
 
-        let plan =
-            GoogleAuthenticatorMigrationInput::from_uris(&[migration_uri.to_owned()]).plan()?;
+        let plan = GoogleAuthenticatorMigrationInput::from([migration_uri.to_owned()].as_slice())
+            .plan()?;
 
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
@@ -215,44 +211,36 @@ pub(super) mod tests {
 
     #[test]
     fn imports_a_complete_out_of_order_batch() -> anyhow::Result<()> {
-        let first = MigrationPayloadFixture {
-            otp_parameters: vec![
-                MigrationParameterFixture {
-                    secret_byte: 1,
-                    name: "first@example.com",
-                    issuer: "First",
-                    algorithm: MigrationAlgorithm::Sha1,
-                    digits: MigrationDigits::Six,
-                    otp_type: MigrationOtpType::Totp,
-                }
-                .build(),
-            ],
+        let first = MigrationPayload::from(MigrationPayloadFixture {
+            otp_parameters: vec![OtpParameters::from(MigrationParameterFixture {
+                secret_byte: 1,
+                name: "first@example.com",
+                issuer: "First",
+                algorithm: MigrationAlgorithm::Sha1,
+                digits: MigrationDigits::Six,
+                otp_type: MigrationOtpType::Totp,
+            })],
             batch_size: 2,
             batch_index: 0,
             batch_id: 91,
-        }
-        .build()
+        })
         .uri();
-        let second = MigrationPayloadFixture {
-            otp_parameters: vec![
-                MigrationParameterFixture {
-                    secret_byte: 2,
-                    name: "second@example.com",
-                    issuer: "Second",
-                    algorithm: MigrationAlgorithm::Sha512,
-                    digits: MigrationDigits::Six,
-                    otp_type: MigrationOtpType::Totp,
-                }
-                .build(),
-            ],
+        let second = MigrationPayload::from(MigrationPayloadFixture {
+            otp_parameters: vec![OtpParameters::from(MigrationParameterFixture {
+                secret_byte: 2,
+                name: "second@example.com",
+                issuer: "Second",
+                algorithm: MigrationAlgorithm::Sha512,
+                digits: MigrationDigits::Six,
+                otp_type: MigrationOtpType::Totp,
+            })],
             batch_size: 2,
             batch_index: 1,
             batch_id: 91,
-        }
-        .build()
+        })
         .uri();
 
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(&[second, first]).plan()?;
+        let plan = GoogleAuthenticatorMigrationInput::from([second, first].as_slice()).plan()?;
 
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(plan.items.len(), 2);
@@ -265,47 +253,45 @@ pub(super) mod tests {
 
     #[test]
     fn rejects_incomplete_duplicate_and_mixed_batches() {
-        let first = MigrationPayloadFixture {
+        let first = MigrationPayload::from(MigrationPayloadFixture {
             otp_parameters: Vec::new(),
             batch_size: 2,
             batch_index: 0,
             batch_id: 10,
-        }
-        .build()
+        })
         .uri();
-        let other = MigrationPayloadFixture {
+        let other = MigrationPayload::from(MigrationPayloadFixture {
             otp_parameters: Vec::new(),
             batch_size: 2,
             batch_index: 1,
             batch_id: 11,
-        }
-        .build()
+        })
         .uri();
         assert_eq!(
-            GoogleAuthenticatorMigrationInput::from_uris(slice::from_ref(&first)).plan(),
+            GoogleAuthenticatorMigrationInput::from(slice::from_ref(&first)).plan(),
             Err(GoogleAuthenticatorImportError::IncompleteBatch(2.into()))
         );
         assert_eq!(
-            GoogleAuthenticatorMigrationInput::from_uris(&[first.clone(), first.clone()]).plan(),
+            GoogleAuthenticatorMigrationInput::from([first.clone(), first.clone()].as_slice())
+                .plan(),
             Err(GoogleAuthenticatorImportError::DuplicateBatchPart)
         );
         assert_eq!(
-            GoogleAuthenticatorMigrationInput::from_uris(&[first, other]).plan(),
+            GoogleAuthenticatorMigrationInput::from([first, other].as_slice()).plan(),
             Err(GoogleAuthenticatorImportError::MixedBatches)
         );
     }
 
     #[test]
     fn parsed_parameters_zeroize_all_sensitive_fields() {
-        let mut value = MigrationParameterFixture {
+        let mut value = OtpParameters::from(MigrationParameterFixture {
             secret_byte: 9,
             name: "Example:alice@example.com",
             issuer: "Example",
             algorithm: MigrationAlgorithm::Sha1,
             digits: MigrationDigits::Six,
             otp_type: MigrationOtpType::Totp,
-        }
-        .build();
+        });
 
         value.zeroize();
 
@@ -316,45 +302,44 @@ pub(super) mod tests {
 
     #[test]
     fn skips_hotp_md5_and_invalid_secret_entries() -> anyhow::Result<()> {
-        let mut short_secret = MigrationParameterFixture {
+        let mut short_secret = OtpParameters::from(MigrationParameterFixture {
             secret_byte: 5,
             name: "short",
             issuer: "Unsupported",
             algorithm: MigrationAlgorithm::Sha1,
             digits: MigrationDigits::Six,
             otp_type: MigrationOtpType::Totp,
-        }
-        .build();
+        });
         short_secret.secret = vec![5; 2];
         let entries = vec![
-            MigrationParameterFixture {
+            OtpParameters::from(MigrationParameterFixture {
                 secret_byte: 3,
                 name: "hotp",
                 issuer: "Unsupported",
                 algorithm: MigrationAlgorithm::Sha1,
                 digits: MigrationDigits::Six,
                 otp_type: MigrationOtpType::Hotp,
-            }
-            .build(),
-            MigrationParameterFixture {
+            }),
+            OtpParameters::from(MigrationParameterFixture {
                 secret_byte: 4,
                 name: "md5",
                 issuer: "Unsupported",
                 algorithm: MigrationAlgorithm::Md5,
                 digits: MigrationDigits::Six,
                 otp_type: MigrationOtpType::Totp,
-            }
-            .build(),
+            }),
             short_secret,
         ];
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(&[MigrationPayloadFixture {
-            otp_parameters: entries,
-            batch_size: 1,
-            batch_index: 0,
-            batch_id: 12,
-        }
-        .build()
-        .uri()])
+        let plan = GoogleAuthenticatorMigrationInput::from(
+            [MigrationPayload::from(MigrationPayloadFixture {
+                otp_parameters: entries,
+                batch_size: 1,
+                batch_index: 0,
+                batch_id: 12,
+            })
+            .uri()]
+            .as_slice(),
+        )
         .plan()?;
         assert!(plan.items.is_empty());
         assert_eq!(usize::from(plan.source_count), 3);
@@ -365,14 +350,16 @@ pub(super) mod tests {
     #[test]
     fn rejects_non_migration_and_malformed_payloads() {
         assert_eq!(
-            GoogleAuthenticatorMigrationInput::from_uris(&["otpauth://totp/example".to_owned()])
-                .plan(),
+            GoogleAuthenticatorMigrationInput::from(
+                ["otpauth://totp/example".to_owned()].as_slice()
+            )
+            .plan(),
             Err(GoogleAuthenticatorImportError::InvalidUri)
         );
         assert_eq!(
-            GoogleAuthenticatorMigrationInput::from_uris(&[
-                "otpauth-migration://offline?data=not-base64".to_owned()
-            ])
+            GoogleAuthenticatorMigrationInput::from(
+                ["otpauth-migration://offline?data=not-base64".to_owned()].as_slice()
+            )
             .plan(),
             Err(GoogleAuthenticatorImportError::InvalidPayload)
         );

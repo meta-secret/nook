@@ -8,11 +8,11 @@ use crate::EventDbSaveEventBytes;
 use crate::EventDbSaveHeads;
 use crate::KeyringDbSetKeyringMemberSigningPublicKey;
 use crate::NookDatabase;
-use crate::manager::prepared_provider::InventoryRead;
+use crate::manager::prepared_provider::{InventoryRead, ProviderFloorRef};
 use crate::storage::keyring::StoredKeyring;
 use crate::storage::remote_event::RemoteEventRead;
 
-use crate::manager::{PreparedProvider, PreparedRemote};
+use crate::manager::{PreparedProvider, PreparedRemote, VaultSessionState};
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::keyring;
@@ -53,7 +53,7 @@ impl SimpleGenesisOperationsInput<'_> {
                 device_id: self.identity.app_id().clone(),
                 encryption_public_key: self.identity.public_key(),
                 signing_public_key: self.signing_public_key.clone(),
-                label: MemberLabel::from_trusted("genesis".to_owned()),
+                label: MemberLabel::from("genesis".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             }]);
@@ -84,15 +84,19 @@ impl SimpleGenesisOperationsInput<'_> {
     }
 }
 
-impl NookVaultManager {
+impl TryFrom<&VaultSessionState> for EventLogLocation {
+    type Error = NookError;
+
     /// Where the open vault's events live at the prepared provider.
-    pub(in crate::manager) fn current_vault_location(&self) -> Result<EventLogLocation, NookError> {
-        let store_id = StoreId::parse(self.vault.store_id.trim()).map_err(|_| {
+    fn try_from(vault: &VaultSessionState) -> Result<Self, Self::Error> {
+        let store_id = StoreId::parse(vault.store_id.trim()).map_err(|_| {
             NookError::Database("Choose a vault before syncing its events.".to_owned())
         })?;
-        Ok(EventLogLocation::Vault(store_id))
+        Ok(Self::Vault(store_id))
     }
+}
 
+impl NookVaultManager {
     /// Where a write of one log goes: where the provider already files it, or,
     /// for a vault it does not hold yet, a new folder under the keyring of
     /// this installation's unlocked app key, which the provider remembers.
@@ -110,7 +114,7 @@ impl NookVaultManager {
                 Ok(placed)
             }
             (VaultPlacement::Unfiled, EventLogLocation::Keyring(keyring)) => {
-                Ok(PlacedNamespace::keyring_log(keyring.clone()))
+                Ok(PlacedNamespace::from(keyring.clone()))
             }
         }
     }
@@ -146,13 +150,13 @@ impl NookVaultManager {
         };
         remote.forget_placement(location);
         let placement = remote.placement(location).await?;
-        if remote.mode() == nook_core::StorageMode::S3 {
+        if nook_core::StorageMode::from(remote) == nook_core::StorageMode::S3 {
             if let VaultPlacement::Filed(placed) = placement {
                 remote.event_store(&placed).await?.delete_events().await?;
             }
             return Ok(());
         }
-        let target = remote.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
         let VaultPlacement::Filed(placed) = placement else {
             return CloudFloor::require_unfiled(&target, location).await;
         };
@@ -197,14 +201,14 @@ impl NookVaultManager {
         &self,
         event_id: &EventId,
     ) -> Result<RemoteEventRead, NookError> {
-        let location = self.current_vault_location()?;
+        let location = EventLogLocation::try_from(&self.vault)?;
         self.read_provider_event_at(&location, event_id).await
     }
 
     pub(in crate::manager) async fn bootstrap_event_log_genesis(
         &mut self,
     ) -> Result<(), NookError> {
-        let created_at = IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+        let created_at = IsoTimestamp::try_from(crate::BrowserTimestamp::now())?;
         self.bootstrap_event_log_genesis_inner(GenesisBootstrap {
             created_at: &created_at,
             pending: GenesisContext::ExistingVault,
@@ -238,7 +242,7 @@ impl NookVaultManager {
         self.activate_event_log_mode().await?;
         let (signing, seed) = self.authenticated_signer().await?;
         let actor_id = signing.actor_id()?;
-        let signing_public_key = signing.public_key();
+        let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signing);
         let key_epoch = self.ensure_key_epoch().await?;
         let identity = self.device_identity()?;
         let mut operations = vec![VaultOperation::VaultImported {
@@ -265,7 +269,7 @@ impl NookVaultManager {
                         device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: signing_public_key.clone(),
-                        label: MemberLabel::from_trusted("genesis".to_owned()),
+                        label: MemberLabel::from("genesis".to_owned()),
                     });
                 }
             }
@@ -295,11 +299,12 @@ impl NookVaultManager {
                 .await?;
             // A resumed genesis must belong to the signer still protected by
             // this app's key store, even if the entry changed while pinning.
-            let protected = self.ensure_signing_identity().await?;
+            let protected =
+                nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?);
             let pinned_key =
                 nook_core::SigningIdentity::from_seed_hex_stored(&pinned.signing_seed)?;
-            if protected.public_key() != pinned_key.public_key()
-                || protected.public_key() != signing.public_key()
+            if protected != nook_core::DeviceSigningPublicKey::from(&pinned_key)
+                || protected != nook_core::DeviceSigningPublicKey::from(&signing)
             {
                 return Err(NookError::Database(
                     "Genesis signer does not match this identity.".to_owned(),
@@ -311,7 +316,8 @@ impl NookVaultManager {
             proposed_bytes
         };
         let import = VaultEvent::parse_event_storage_bytes(&bytes.clone().into())?;
-        if import.body.actor_signing_public_key != signing.public_key() {
+        if import.body.actor_signing_public_key != nook_core::DeviceSigningPublicKey::from(&signing)
+        {
             return Err(NookError::Database(
                 "Genesis event belongs to another signer.".to_owned(),
             ));
@@ -356,7 +362,7 @@ impl NookVaultManager {
                 device_id: participant.device_id.clone(),
                 encryption_public_key: participant.encryption_public_key.clone(),
                 signing_public_key: participant.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(participant.label.clone()),
+                label: MemberLabel::from(participant.label.clone()),
             }
         }));
         operations.push(VaultOperation::SentinelSharesIssued {
@@ -376,9 +382,9 @@ impl NookVaultManager {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: StoreId::parse(&self.vault.store_id)?,
             actor_id,
-            actor_signing_public_key: signing.public_key(),
+            actor_signing_public_key: (&signing).into(),
             parents: Vec::new(),
-            created_at: IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?,
+            created_at: IsoTimestamp::try_from(crate::BrowserTimestamp::now())?,
             key_epoch: EventId::parse(&key_epoch)?,
             operations,
         };
@@ -484,7 +490,7 @@ mod tests {
 
         assert!(
             manager
-                .discover_provider_event_ids_at(&manager.current_vault_location()?)
+                .discover_provider_event_ids_at(&EventLogLocation::try_from(&manager.vault)?)
                 .await?
                 .is_empty()
         );

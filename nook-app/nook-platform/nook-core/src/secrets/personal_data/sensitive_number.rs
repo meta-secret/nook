@@ -4,7 +4,7 @@
 ///
 /// The visible tail is at most four characters and never more than half of the
 /// number, so short document numbers are not disclosed in full by a list row.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, derive_more::From)]
 pub(crate) struct SensitiveNumber<'a> {
     number: &'a str,
 }
@@ -12,11 +12,7 @@ pub(crate) struct SensitiveNumber<'a> {
 const MASK: &str = "••••";
 const MAX_VISIBLE_TAIL: usize = 4;
 
-impl<'a> SensitiveNumber<'a> {
-    pub(crate) fn new(number: &'a str) -> Self {
-        Self { number }
-    }
-
+impl SensitiveNumber<'_> {
     /// Last visible characters for safe list display (`4242`).
     pub(crate) fn last4(self) -> String {
         let characters = self.number.chars().count();
@@ -45,20 +41,20 @@ mod tests {
 
     #[test]
     fn long_numbers_reveal_only_four_trailing_characters() {
-        let card = SensitiveNumber::new("4111111111111111");
+        let card = SensitiveNumber::from("4111111111111111");
         assert_eq!(card.last4(), "1111");
         assert_eq!(card.masked(), "•••• 1111");
-        let iban = SensitiveNumber::new("GB82WEST12345698765432");
+        let iban = SensitiveNumber::from("GB82WEST12345698765432");
         assert_eq!(iban.last4(), "5432");
         assert_eq!(iban.masked(), "•••• 5432");
     }
 
     #[test]
     fn short_numbers_reveal_at_most_half() {
-        assert_eq!(SensitiveNumber::new("AB1234").last4(), "234");
-        assert_eq!(SensitiveNumber::new("1234").last4(), "34");
-        assert_eq!(SensitiveNumber::new("7").last4(), "");
-        assert_eq!(SensitiveNumber::new("7").masked(), "••••");
-        assert_eq!(SensitiveNumber::new("").masked(), "••••");
+        assert_eq!(SensitiveNumber::from("AB1234").last4(), "234");
+        assert_eq!(SensitiveNumber::from("1234").last4(), "34");
+        assert_eq!(SensitiveNumber::from("7").last4(), "");
+        assert_eq!(SensitiveNumber::from("7").masked(), "••••");
+        assert_eq!(SensitiveNumber::from("").masked(), "••••");
     }
 }

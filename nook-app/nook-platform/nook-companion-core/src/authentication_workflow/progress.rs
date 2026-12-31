@@ -19,35 +19,49 @@ pub enum AuthenticationWorkflowProgress {
     Enrollment(AuthenticatorEnrollmentProgress),
     Manual,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct InvalidWorkflowProgress;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid authentication workflow progress")]
+pub struct InvalidWorkflowProgress;
 
-impl AuthenticationWorkflowProgress {
-    #[must_use]
-    pub const fn current_step(self) -> AuthenticationWorkflowCurrentStep {
-        AuthenticationWorkflowCurrentStep(match self {
-            Self::LoginCredentials | Self::Manual => 1,
-            Self::SignupCredentials
-            | Self::PasswordChangeCredentials
-            | Self::Challenge
-            | Self::Enrollment(AuthenticatorEnrollmentProgress::Setup) => 2,
-            Self::Enrollment(AuthenticatorEnrollmentProgress::Verification) => 3,
-            Self::Enrollment(AuthenticatorEnrollmentProgress::Recovery) => 4,
+impl From<AuthenticationWorkflowProgress> for AuthenticationWorkflowCurrentStep {
+    fn from(progress: AuthenticationWorkflowProgress) -> Self {
+        Self(match progress {
+            AuthenticationWorkflowProgress::LoginCredentials
+            | AuthenticationWorkflowProgress::Manual => 1,
+            AuthenticationWorkflowProgress::SignupCredentials
+            | AuthenticationWorkflowProgress::PasswordChangeCredentials
+            | AuthenticationWorkflowProgress::Challenge
+            | AuthenticationWorkflowProgress::Enrollment(AuthenticatorEnrollmentProgress::Setup) => {
+                2
+            }
+            AuthenticationWorkflowProgress::Enrollment(
+                AuthenticatorEnrollmentProgress::Verification,
+            ) => 3,
+            AuthenticationWorkflowProgress::Enrollment(
+                AuthenticatorEnrollmentProgress::Recovery,
+            ) => 4,
         })
     }
-    #[must_use]
-    pub const fn total_steps(self) -> AuthenticationWorkflowTotalSteps {
-        AuthenticationWorkflowTotalSteps(match self {
-            Self::LoginCredentials | Self::Challenge => 3,
-            Self::SignupCredentials | Self::Enrollment(_) => 5,
-            Self::PasswordChangeCredentials => 4,
-            Self::Manual => 1,
+}
+
+impl From<AuthenticationWorkflowProgress> for AuthenticationWorkflowTotalSteps {
+    fn from(progress: AuthenticationWorkflowProgress) -> Self {
+        Self(match progress {
+            AuthenticationWorkflowProgress::LoginCredentials
+            | AuthenticationWorkflowProgress::Challenge => 3,
+            AuthenticationWorkflowProgress::SignupCredentials
+            | AuthenticationWorkflowProgress::Enrollment(_) => 5,
+            AuthenticationWorkflowProgress::PasswordChangeCredentials => 4,
+            AuthenticationWorkflowProgress::Manual => 1,
         })
     }
-    // Admission requires workflow context: several different activities encode 2/5.
-    pub(super) const fn admit(
-        snapshot: AuthenticationWorkflowSnapshot,
-    ) -> Result<Self, InvalidWorkflowProgress> {
+}
+
+// Admission requires workflow context: several different activities encode 2/5.
+impl TryFrom<AuthenticationWorkflowSnapshot> for AuthenticationWorkflowProgress {
+    type Error = InvalidWorkflowProgress;
+
+    fn try_from(snapshot: AuthenticationWorkflowSnapshot) -> Result<Self, Self::Error> {
         let progress = match snapshot.kind {
             AuthenticationWorkflowKind::Login => Self::LoginCredentials,
             AuthenticationWorkflowKind::Signup => Self::SignupCredentials,
@@ -80,13 +94,10 @@ impl AuthenticationWorkflowProgress {
                 Self::Enrollment(enrollment)
             }
         };
-        if snapshot.current_step.raw() == progress.current_step().raw()
-            && snapshot.total_steps.raw() == progress.total_steps().raw()
-        {
-            Ok(progress)
-        } else {
-            Err(InvalidWorkflowProgress)
-        }
+        (snapshot.current_step == AuthenticationWorkflowCurrentStep::from(progress)
+            && snapshot.total_steps == AuthenticationWorkflowTotalSteps::from(progress))
+        .then_some(progress)
+        .ok_or(InvalidWorkflowProgress)
     }
 }
 

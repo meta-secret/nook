@@ -2047,6 +2047,7 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "bech32",
+ "derive_more",
  "ed25519-dalek",
  "flate2",
  "getrandom",
@@ -2110,6 +2111,7 @@ dependencies = [
 name = "nook-companion-wasm"
 version = "1.0.0"
 dependencies = [
+ "derive_more",
  "nook-companion-core",
  "serde",
  "serde-wasm-bindgen",
@@ -2187,6 +2189,7 @@ dependencies = [
  "anyhow",
  "automerge",
  "base64 0.23.1",
+ "derive_more",
  "ed25519-dalek",
  "getrandom",
  "hex",

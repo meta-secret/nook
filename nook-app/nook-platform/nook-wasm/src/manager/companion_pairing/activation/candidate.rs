@@ -3,6 +3,7 @@
 //! Effect-time admission and opaque storage of an inert prepared candidate.
 
 use super::NookPreparedCompanionPairingActivation;
+use crate::manager::event_log::ExternalEventLogRecord;
 use crate::manager::{NookVaultManager, VaultNameState};
 use js_sys::Date;
 use nook_companion_core::{
@@ -29,6 +30,22 @@ pub struct NookStoredCompanionPairingActivationCandidate {
 struct PairingActivationEvent {
     event_id: EventId,
     bytes: EventStorageBytes,
+}
+
+impl TryFrom<ExternalEventLogRecord> for PairingActivationEvent {
+    type Error = CompanionPairingCandidateFailure;
+
+    fn try_from(record: ExternalEventLogRecord) -> Result<Self, Self::Error> {
+        record
+            .event
+            .validate_encrypted_payloads()
+            .map_err(|_| Self::Error::Integrity)?;
+        Ok(Self {
+            event_id: EventId::parse(&record.event_id).map_err(|_| Self::Error::Integrity)?,
+            bytes: VaultEvent::serialize_event_storage_yaml(&record.event)
+                .map_err(|_| Self::Error::Integrity)?,
+        })
+    }
 }
 
 struct PairingActivationCandidate {
@@ -102,17 +119,16 @@ enum CompanionPairingCandidateFailure {
     Storage,
 }
 
-impl CompanionPairingCandidateFailure {
-    fn public(&self) -> NookCompanionPairingCandidateFailure {
-        match self {
-            Self::Expiry => NookCompanionPairingCandidateFailure::Expiry,
-            Self::ManagerBinding => NookCompanionPairingCandidateFailure::ManagerBinding,
-            Self::ProviderBinding => NookCompanionPairingCandidateFailure::ProviderBinding,
-            Self::Replay => NookCompanionPairingCandidateFailure::Replay,
-            Self::EventAuthorization | Self::Integrity => {
-                NookCompanionPairingCandidateFailure::Integrity
-            }
-            Self::Storage => NookCompanionPairingCandidateFailure::Storage,
+impl From<CompanionPairingCandidateFailure> for NookCompanionPairingCandidateFailure {
+    fn from(failure: CompanionPairingCandidateFailure) -> Self {
+        match failure {
+            CompanionPairingCandidateFailure::Expiry => Self::Expiry,
+            CompanionPairingCandidateFailure::ManagerBinding => Self::ManagerBinding,
+            CompanionPairingCandidateFailure::ProviderBinding => Self::ProviderBinding,
+            CompanionPairingCandidateFailure::Replay => Self::Replay,
+            CompanionPairingCandidateFailure::EventAuthorization
+            | CompanionPairingCandidateFailure::Integrity => Self::Integrity,
+            CompanionPairingCandidateFailure::Storage => Self::Storage,
         }
     }
 }
@@ -145,15 +161,50 @@ enum CompanionPairingCandidateOutcome {
 #[wasm_bindgen]
 pub struct NookCompanionPairingCandidateOutcome(CompanionPairingCandidateOutcome);
 
-impl NookCompanionPairingCandidateOutcome {
-    fn from_result(
+impl From<Result<storage::StoredPairingActivationCandidate, CompanionPairingCandidateFailure>>
+    for NookCompanionPairingCandidateOutcome
+{
+    fn from(
         result: Result<storage::StoredPairingActivationCandidate, CompanionPairingCandidateFailure>,
     ) -> Self {
         match result {
             Ok(inner) => Self(CompanionPairingCandidateOutcome::Stored(Box::new(
                 NookStoredCompanionPairingActivationCandidate { _inner: inner },
             ))),
-            Err(failure) => Self(CompanionPairingCandidateOutcome::Rejected(failure.public())),
+            Err(failure) => Self(CompanionPairingCandidateOutcome::Rejected(failure.into())),
+        }
+    }
+}
+
+impl From<&CompanionPairingCandidateOutcome> for NookCompanionPairingCandidateOutcomeState {
+    fn from(outcome: &CompanionPairingCandidateOutcome) -> Self {
+        match outcome {
+            CompanionPairingCandidateOutcome::Stored(_) => Self::Stored,
+            CompanionPairingCandidateOutcome::Rejected(_) => Self::Rejected,
+        }
+    }
+}
+
+impl TryFrom<CompanionPairingCandidateOutcome> for NookStoredCompanionPairingActivationCandidate {
+    type Error = NookCompanionPairingCandidateFailure;
+
+    fn try_from(outcome: CompanionPairingCandidateOutcome) -> Result<Self, Self::Error> {
+        match outcome {
+            CompanionPairingCandidateOutcome::Stored(candidate) => Ok(*candidate),
+            CompanionPairingCandidateOutcome::Rejected(_) => {
+                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
+            }
+        }
+    }
+}
+
+impl TryFrom<CompanionPairingCandidateOutcome> for NookCompanionPairingCandidateFailure {
+    type Error = Self;
+
+    fn try_from(outcome: CompanionPairingCandidateOutcome) -> Result<Self, Self::Error> {
+        match outcome {
+            CompanionPairingCandidateOutcome::Rejected(failure) => Ok(failure),
+            CompanionPairingCandidateOutcome::Stored(_) => Err(Self::OutcomeAccess),
         }
     }
 }
@@ -163,37 +214,23 @@ impl NookCompanionPairingCandidateOutcome {
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn state(&self) -> NookCompanionPairingCandidateOutcomeState {
-        match &self.0 {
-            CompanionPairingCandidateOutcome::Stored(_) => {
-                NookCompanionPairingCandidateOutcomeState::Stored
-            }
-            CompanionPairingCandidateOutcome::Rejected(_) => {
-                NookCompanionPairingCandidateOutcomeState::Rejected
-            }
-        }
+        let Self(outcome) = self;
+        outcome.into()
     }
 
     pub fn into_stored(
         self,
     ) -> Result<NookStoredCompanionPairingActivationCandidate, NookCompanionPairingCandidateFailure>
     {
-        match self.0 {
-            CompanionPairingCandidateOutcome::Stored(candidate) => Ok(*candidate),
-            CompanionPairingCandidateOutcome::Rejected(_) => {
-                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
-            }
-        }
+        let Self(outcome) = self;
+        outcome.try_into()
     }
 
     pub fn into_failure(
         self,
     ) -> Result<NookCompanionPairingCandidateFailure, NookCompanionPairingCandidateFailure> {
-        match self.0 {
-            CompanionPairingCandidateOutcome::Rejected(failure) => Ok(failure),
-            CompanionPairingCandidateOutcome::Stored(_) => {
-                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
-            }
-        }
+        let Self(outcome) = self;
+        outcome.try_into()
     }
 }
 
@@ -290,7 +327,7 @@ impl CurrentActivationBinding<'_> {
             .providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
-        if digest.as_str() != self.approval.provider_manifest_digest.as_str() {
+        if self.approval.provider_manifest_digest != digest {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
         Ok(identity)
@@ -312,18 +349,7 @@ impl NookPreparedCompanionPairingActivation {
             .records
             .0
             .into_iter()
-            .map(|record| {
-                record
-                    .event
-                    .validate_encrypted_payloads()
-                    .map_err(|_| CompanionPairingCandidateFailure::Integrity)?;
-                Ok(PairingActivationEvent {
-                    event_id: EventId::parse(&record.event_id)
-                        .map_err(|_| CompanionPairingCandidateFailure::Integrity)?,
-                    bytes: VaultEvent::serialize_event_storage_yaml(&record.event)
-                        .map_err(|_| CompanionPairingCandidateFailure::Integrity)?,
-                })
-            })
+            .map(PairingActivationEvent::try_from)
             .collect::<Result<Vec<_>, CompanionPairingCandidateFailure>>()?;
         let approval = self.approval.binding;
         let admission = PairingActivationStorageAdmission {
@@ -354,9 +380,9 @@ impl NookPreparedCompanionPairingActivation {
             clock: &clock,
         }) {
             Ok(candidate) => candidate,
-            Err(failure) => return NookCompanionPairingCandidateOutcome::from_result(Err(failure)),
+            Err(failure) => return NookCompanionPairingCandidateOutcome::from(Err(failure)),
         };
-        NookCompanionPairingCandidateOutcome::from_result(
+        NookCompanionPairingCandidateOutcome::from(
             PairingActivationStore::commit(storage::PairingActivationCommit {
                 admission,
                 clock: &clock,
@@ -377,8 +403,8 @@ mod tests {
         observations: RefCell<VecDeque<CompanionPairingEpochMilliseconds>>,
     }
 
-    impl DeterministicClock {
-        pub(super) fn new(values: Vec<CompanionPairingEpochMilliseconds>) -> Self {
+    impl From<Vec<CompanionPairingEpochMilliseconds>> for DeterministicClock {
+        fn from(values: Vec<CompanionPairingEpochMilliseconds>) -> Self {
             Self {
                 observations: RefCell::new(values.into()),
             }
@@ -445,7 +471,7 @@ mod tests {
                 manager: _,
             } = self.prepared.into_candidate(&CandidatePreparation {
                 manager: &self.manager,
-                clock: &DeterministicClock::new(vec![epoch]),
+                clock: &DeterministicClock::from(vec![epoch]),
             })?;
             Ok(CandidateCommitFixture {
                 candidate,
@@ -545,23 +571,31 @@ mod tests {
                     NookCompanionPairingCandidateFailure::Storage,
                 ),
             ] {
-                assert_eq!(failure.public(), public);
+                assert_eq!(NookCompanionPairingCandidateFailure::from(failure), public);
             }
         }
 
         fn assert_wrong_access_rejected() -> anyhow::Result<()> {
-            let rejected = NookCompanionPairingCandidateOutcome::from_result(Err(
+            let rejected = NookCompanionPairingCandidateOutcome::from(Err(
                 CompanionPairingCandidateFailure::Replay,
             ));
+            assert_eq!(
+                rejected.state(),
+                NookCompanionPairingCandidateOutcomeState::Rejected
+            );
             assert!(matches!(
                 rejected.into_stored(),
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
             ));
-            let stored = NookCompanionPairingCandidateOutcome::from_result(Ok(
+            let stored = NookCompanionPairingCandidateOutcome::from(Ok(
                 storage::StoredPairingActivationCandidate {
                     _candidate: CandidateFixture::candidate()?,
                 },
             ));
+            assert_eq!(
+                stored.state(),
+                NookCompanionPairingCandidateOutcomeState::Stored
+            );
             assert!(matches!(
                 stored.into_failure(),
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
@@ -618,7 +652,7 @@ mod tests {
         assert!(matches!(
             prepared.into_candidate(&CandidatePreparation {
                 manager,
-                clock: &DeterministicClock::new(vec![ActivationFixture::epoch("160")?]),
+                clock: &DeterministicClock::from(vec![ActivationFixture::epoch("160")?]),
             }),
             Err(CompanionPairingCandidateFailure::EventAuthorization)
         ));
@@ -644,7 +678,7 @@ mod tests {
         assert!(matches!(
             prepared.into_candidate(&CandidatePreparation {
                 manager,
-                clock: &DeterministicClock::new(Vec::new()),
+                clock: &DeterministicClock::from(Vec::new()),
             }),
             Err(CompanionPairingCandidateFailure::Integrity)
         ));

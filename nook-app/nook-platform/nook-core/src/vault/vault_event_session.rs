@@ -10,7 +10,6 @@ use crate::LocalEventBytes;
 use crate::ResolveMemberRosterRequest;
 use crate::{EpochMetadataState, EventError, EventInsertStatus, VaultEpochError};
 use nook_auth2::{BuildMembersRecordsRequest, VaultMember};
-use nook_event_log::EventGraphRejection;
 
 use crate::errors::{VaultError, VaultResult};
 use crate::vault_ids::{AuthKeyId, StoreId};
@@ -18,7 +17,7 @@ use crate::vault_wire::{IsoTimestamp, Sha256Hex};
 use crate::{
     AppendEventInput, CanonicalEventBodyBytes, Database, EventId, EventStorageBytes,
     LocalEventStore, ObservedHeads, SecretEpochReencryption, SigningIdentity, StoredSecretRecord,
-    VaultCrypto, VaultMetaState, VaultOperation, VaultProjection,
+    VaultCrypto, VaultMetaState, VaultOperation, VaultProjection, VaultUserRecordBatch,
 };
 
 /// In-memory event-log session state shared by WASM adapters and integration tests.
@@ -67,10 +66,9 @@ pub struct VaultEventSessionRejection {
     #[source]
     pub cause: VaultError,
 }
-impl VaultEventSessionRejection {
-    #[must_use]
-    pub fn into_cause(self) -> VaultError {
-        self.cause
+impl From<VaultEventSessionRejection> for VaultError {
+    fn from(rejection: VaultEventSessionRejection) -> Self {
+        rejection.cause
     }
 }
 pub struct VaultOutboxFlush<'a> {
@@ -151,7 +149,7 @@ impl VaultEventSession {
                 store_id: &store_id,
                 actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::parse(&self.heads)?.into(),
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: input.operations,
@@ -196,7 +194,7 @@ impl VaultEventSession {
                         event,
                         expected_store_id: &self.store_id,
                     })
-                    .map_err(EventGraphRejection::into_cause)?;
+                    .map_err(EventError::from)?;
                 if let EventInsertStatus::Quarantined(reason) = inserted.status {
                     return Err(EventError::LocalAppendQuarantined { event_id, reason }.into());
                 }
@@ -282,7 +280,7 @@ impl VaultEventSession {
         let projection = VaultProjection::from_graph(&graph, &self.store_id)?;
         let live = projection.live_secrets(&graph);
         let user_records: Vec<StoredSecretRecord> = live.into_values().collect();
-        crate::VaultUserRecordBatch::new(user_records).hydrate(crypto, state)
+        VaultUserRecordBatch::from(user_records).hydrate(crypto, state)
     }
 
     pub fn members_checkpoint_hash(
@@ -374,7 +372,7 @@ impl VaultEventSession {
                 store_id: &store_id,
                 actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::parse(&self.heads)?.into(),
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: vec![trigger],

@@ -13,31 +13,11 @@ pub struct ExtensionPairingApprovalEpochMilliseconds(u64);
 impl ExtensionPairingApprovalEpochMilliseconds {
     pub const MINIMUM: Self = Self(1);
 
-    fn parse(value: f64) -> Result<Self, ExtensionPairingStateError> {
-        if !value.is_finite()
-            || value <= 0.0
-            || value.fract() != 0.0
-            || value > MAX_SAFE_INTEGER_MILLISECONDS_NUMBER
-        {
-            return Err(ExtensionPairingStateError::InvalidGrant);
-        }
-        let value = format!("{value:.0}")
-            .parse::<u64>()
-            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
-        Self::from_unix_milliseconds(value)
-    }
-
     pub fn validate(self) -> Result<(), ExtensionPairingStateError> {
         if self.0 == 0 || self.0 > MAX_SAFE_INTEGER_MILLISECONDS {
             return Err(ExtensionPairingStateError::InvalidGrant);
         }
         Ok(())
-    }
-
-    fn from_unix_milliseconds(value: u64) -> Result<Self, ExtensionPairingStateError> {
-        let timestamp = Self(value);
-        timestamp.validate()?;
-        Ok(timestamp)
     }
 }
 
@@ -52,7 +32,19 @@ impl TryFrom<f64> for ExtensionPairingApprovalEpochMilliseconds {
         )
     )]
     fn try_from(value: f64) -> Result<Self, Self::Error> {
-        Self::parse(value)
+        if !value.is_finite()
+            || value <= 0.0
+            || value.fract() != 0.0
+            || value > MAX_SAFE_INTEGER_MILLISECONDS_NUMBER
+        {
+            return Err(ExtensionPairingStateError::InvalidGrant);
+        }
+        let value = format!("{value:.0}")
+            .parse::<u64>()
+            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
+        let timestamp = Self(value);
+        timestamp.validate()?;
+        Ok(timestamp)
     }
 }
 
@@ -69,9 +61,9 @@ mod tests {
 
     #[test]
     fn approval_timestamp_has_total_equality_and_ordering() -> anyhow::Result<()> {
-        let earlier = ExtensionPairingApprovalEpochMilliseconds::parse(1_784_937_600_000.0)?;
-        let same = ExtensionPairingApprovalEpochMilliseconds::parse(1_784_937_600_000.0)?;
-        let later = ExtensionPairingApprovalEpochMilliseconds::parse(1_784_937_600_001.0)?;
+        let earlier = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_000.0)?;
+        let same = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_000.0)?;
+        let later = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_001.0)?;
 
         assert_eq!(earlier, same);
         assert_eq!(earlier.cmp(&same), Ordering::Equal);
@@ -83,7 +75,8 @@ mod tests {
     #[test]
     fn approval_timestamp_preserves_numeric_wire_with_exact_integer_precision() -> anyhow::Result<()>
     {
-        let timestamp = ExtensionPairingApprovalEpochMilliseconds::parse(9_007_199_254_740_991.0)?;
+        let timestamp =
+            ExtensionPairingApprovalEpochMilliseconds::try_from(9_007_199_254_740_991.0)?;
 
         assert_eq!(timestamp.0, 9_007_199_254_740_991);
         assert_eq!(serde_json::to_string(&timestamp)?, "9007199254740991");
@@ -105,7 +98,7 @@ mod tests {
             1.5,
             9_007_199_254_740_992.0,
         ] {
-            assert!(ExtensionPairingApprovalEpochMilliseconds::parse(value).is_err());
+            assert!(ExtensionPairingApprovalEpochMilliseconds::try_from(value).is_err());
         }
     }
 

@@ -75,31 +75,30 @@ pub(super) struct NumericNewtype<'cx, 'tcx> {
     pub(super) cx: &'cx LateContext<'tcx>,
     pub(super) ty: Ty<'tcx>,
 }
-impl<'tcx> NumericNewtype<'_, 'tcx> {
-    pub(super) fn primitive(self) -> NumericNewtypePrimitive<'tcx> {
-        let ty::Adt(definition, arguments) = self.ty.kind() else {
-            return NumericNewtypePrimitive::NotNumericNewtype;
+impl<'tcx> From<NumericNewtype<'_, 'tcx>> for NumericNewtypePrimitive<'tcx> {
+    fn from(newtype: NumericNewtype<'_, 'tcx>) -> Self {
+        let NumericNewtype { cx, ty } = newtype;
+        let ty::Adt(definition, arguments) = ty.kind() else {
+            return Self::NotNumericNewtype;
         };
-        let Some(definition_id) = definition.did().as_local() else {
-            return NumericNewtypePrimitive::NotNumericNewtype;
+        let mut fields = match definition.did().as_local() {
+            Some(id)
+                if cx.effective_visibilities.is_reachable(id)
+                    && definition.is_struct()
+                    && arguments.is_empty() =>
+            {
+                definition.non_enum_variant().fields.iter()
+            }
+            _ => return Self::NotNumericNewtype,
         };
-        if !self.cx.effective_visibilities.is_reachable(definition_id)
-            || !definition.is_struct()
-            || !arguments.is_empty()
-        {
-            return NumericNewtypePrimitive::NotNumericNewtype;
-        }
-        let mut fields = definition.non_enum_variant().fields.iter();
-        let (Some(field), None) = (fields.next(), fields.next()) else {
-            return NumericNewtypePrimitive::NotNumericNewtype;
+        let field = match (fields.next(), fields.next()) {
+            (Some(field), None) if !field.vis.is_public() => field,
+            _ => return Self::NotNumericNewtype,
         };
-        if field.vis.is_public() {
-            return NumericNewtypePrimitive::NotNumericNewtype;
-        }
-        let field_ty = field.ty(self.cx.tcx, arguments).skip_normalization();
+        let field_ty = field.ty(cx.tcx, arguments).skip_normalization();
         match field_ty.kind() {
-            ty::Int(_) | ty::Uint(_) | ty::Float(_) => NumericNewtypePrimitive::Numeric(field_ty),
-            _ => NumericNewtypePrimitive::NotNumericNewtype,
+            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Self::Numeric(field_ty),
+            _ => Self::NotNumericNewtype,
         }
     }
 }

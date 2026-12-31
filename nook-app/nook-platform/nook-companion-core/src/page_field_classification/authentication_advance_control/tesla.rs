@@ -50,7 +50,7 @@ impl AuthenticationAdvanceControlObservation {
             && self.one_time_code_field_count.is_zero()
             && !self.semantic_submit_control_count.is_multiple()
             && matches!(
-                AuthenticationControlText::new(&self.label)
+                AuthenticationControlText::from(self.label.as_str())
                     .expand_identity_text()
                     .as_str(),
                 "sign in"
@@ -71,7 +71,8 @@ impl AuthenticationAdvanceControlObservation {
                     | "登录"
                     | "登入"
             )
-            && AuthenticationControlText::new(&self.machine_identity).expand_identity_text()
+            && AuthenticationControlText::from(self.machine_identity.as_str())
+                .expand_identity_text()
                 == "tds btn"
     }
 }

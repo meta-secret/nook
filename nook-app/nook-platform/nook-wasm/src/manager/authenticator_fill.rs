@@ -76,7 +76,7 @@ impl NookVaultManager {
 mod wasm_tests {
     use super::*;
     use crate::manager::VaultCryptoState;
-    use nook_core::{AuthenticatorSecret, StoredRecordPayload, VaultCrypto};
+    use nook_core::{AuthenticatorSecret, SecretPayloadYaml, StoredRecordPayload, VaultCrypto};
     use wasm_bindgen_test::*;
 
     fn insert_secret(
@@ -90,14 +90,11 @@ mod wasm_tests {
             SecretValue::SecureNote(_) => SecretType::SecureNote,
             _ => anyhow::bail!("unsupported test secret"),
         };
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
-            (
-                secret_type,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (secret_type, StoredRecordPayload::from(ciphertext)),
         );
         Ok(())
     }
@@ -111,7 +108,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_alpha_auth1",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Alpha:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Alpha",
             )?),
         )?;
@@ -119,7 +116,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_beta_auth01",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Beta:bob@example.com?secret=KRSXG5DSNFXGOIDB&issuer=Beta",
             )?),
         )?;
@@ -159,7 +156,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_SMypl8K0w9a",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Alpha:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Alpha",
             )?),
         )?;

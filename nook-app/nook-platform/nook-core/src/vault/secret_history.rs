@@ -75,25 +75,26 @@ pub enum SecretHistoryDevice {
     Unrecorded,
 }
 
-impl SecretHistoryDevice {
-    #[must_use]
-    pub const fn translation_key(&self) -> keys::VaultKey {
-        match self {
-            Self::ThisDevice => keys::VaultKey::FieldsHistoryDeviceThis,
-            Self::Member {
+impl From<&SecretHistoryDevice> for keys::VaultKey {
+    fn from(value: &SecretHistoryDevice) -> Self {
+        match value {
+            SecretHistoryDevice::ThisDevice => Self::FieldsHistoryDeviceThis,
+            SecretHistoryDevice::Member {
                 label: MemberLabelState::Named(_),
                 ..
-            } => keys::VaultKey::FieldsHistoryDeviceNamed,
-            Self::Member {
+            } => Self::FieldsHistoryDeviceNamed,
+            SecretHistoryDevice::Member {
                 label: MemberLabelState::Unnamed,
                 ..
-            } => keys::VaultKey::FieldsHistoryDeviceUnnamed,
-            Self::FormerMember { .. } => keys::VaultKey::FieldsHistoryDeviceRemoved,
-            Self::Unrecorded => keys::VaultKey::FieldsHistoryDeviceUnrecorded,
+            } => Self::FieldsHistoryDeviceUnnamed,
+            SecretHistoryDevice::FormerMember { .. } => Self::FieldsHistoryDeviceRemoved,
+            SecretHistoryDevice::Unrecorded => Self::FieldsHistoryDeviceUnrecorded,
         }
     }
+}
 
-    /// The `{device}` replacement for [`Self::translation_key`].
+impl SecretHistoryDevice {
+    /// The `{device}` replacement in the device history message.
     #[must_use]
     pub fn display_value(&self) -> String {
         match self {
@@ -126,16 +127,17 @@ pub enum SecretHistoryOrigin {
     CarriedForwardSince { at: IsoTimestamp },
 }
 
-impl SecretHistoryOrigin {
-    #[must_use]
-    pub const fn translation_key(&self) -> keys::VaultKey {
-        match self {
-            Self::Created { .. } => keys::VaultKey::FieldsHistoryCreated,
-            Self::Imported { .. } => keys::VaultKey::FieldsHistoryImported,
-            Self::CarriedForwardSince { .. } => keys::VaultKey::FieldsHistoryInVaultSince,
+impl From<&SecretHistoryOrigin> for keys::VaultKey {
+    fn from(value: &SecretHistoryOrigin) -> Self {
+        match value {
+            SecretHistoryOrigin::Created { .. } => Self::FieldsHistoryCreated,
+            SecretHistoryOrigin::Imported { .. } => Self::FieldsHistoryImported,
+            SecretHistoryOrigin::CarriedForwardSince { .. } => Self::FieldsHistoryInVaultSince,
         }
     }
+}
 
+impl SecretHistoryOrigin {
     #[must_use]
     pub fn at(&self) -> &IsoTimestamp {
         match self {
@@ -144,13 +146,21 @@ impl SecretHistoryOrigin {
             }
         }
     }
+}
 
-    /// The creating device; known only for items created in this vault.
-    #[must_use]
-    pub fn device(&self) -> Option<&SecretHistoryDevice> {
-        match self {
-            Self::Created { device, .. } => Some(device),
-            Self::Imported { .. } | Self::CarriedForwardSince { .. } => None,
+/// Only a creation event has a device, even if the signer is unrecorded.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SecretOriginDevice<'a> {
+    Recorded(&'a SecretHistoryDevice),
+    NotApplicable,
+}
+
+impl<'a> From<&'a SecretHistoryOrigin> for SecretOriginDevice<'a> {
+    fn from(origin: &'a SecretHistoryOrigin) -> Self {
+        match origin {
+            SecretHistoryOrigin::Created { device, .. } => Self::Recorded(device),
+            SecretHistoryOrigin::Imported { .. }
+            | SecretHistoryOrigin::CarriedForwardSince { .. } => Self::NotApplicable,
         }
     }
 }
@@ -343,15 +353,11 @@ mod tests {
             SigningKey::from_bytes(&[seed; 32])
         }
 
-        fn public_key(signer: &SigningKey) -> DeviceSigningPublicKey {
-            DeviceSigningPublicKey::from_trusted(hex::encode(signer.verifying_key().as_bytes()))
-        }
-
         fn payload(id: &str) -> EncryptedSecretPayload {
             EncryptedSecretPayload {
                 id: SecretId::from_vault_record(id),
                 secret_type: SecretType::Passkey,
-                ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{id}")),
+                ciphertext: OpaqueCiphertext::from(format!("cipher-{id}")),
                 identity_fingerprint: SecretFingerprint::from_trusted(format!("identity-{id}")),
                 fingerprint: SecretFingerprint::from_trusted(format!("version-{id}")),
             }
@@ -374,7 +380,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: StoreId::parse("store_testtoken11")?,
                     actor_id: SigningIdentity::actor_id_for_verifying_key(&signer.verifying_key())?,
-                    actor_signing_public_key: HistoryFixture::public_key(signer),
+                    actor_signing_public_key: DeviceSigningPublicKey::from(signer),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::from_trusted(created_at.to_owned()),
                     key_epoch: HistoryFixture::event_id(999),
@@ -391,9 +397,9 @@ mod tests {
             self.secrets.insert(
                 payload.id.clone(),
                 ProjectedSecret {
-                    record: payload.to_stored(),
-                    identity_fingerprint: payload.identity_fingerprint.clone(),
-                    fingerprint: payload.fingerprint.clone(),
+                    record: (&payload).into(),
+                    identity_fingerprint: payload.identity_fingerprint,
+                    fingerprint: payload.fingerprint,
                     created_by,
                     lifecycle: ProjectedSecretLifecycle::Live,
                     origin,
@@ -475,7 +481,7 @@ mod tests {
             "2026-03-01T00:00:00Z",
             ("secret_version2000", "secret_version3000"),
         )?;
-        let creator_key = HistoryFixture::public_key(&creator);
+        let creator_key = DeviceSigningPublicKey::from(&creator);
 
         let history = fixture.derive(
             &[],
@@ -491,7 +497,7 @@ mod tests {
             }
         );
         assert_eq!(
-            history.origin.translation_key(),
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryCreated
         );
         assert_eq!(
@@ -529,8 +535,8 @@ mod tests {
 
         assert_eq!(history.revision, SecretRevision::Original);
         assert_eq!(
-            history.origin.device(),
-            Some(&SecretHistoryDevice::Unrecorded)
+            SecretOriginDevice::from(&history.origin),
+            SecretOriginDevice::Recorded(&SecretHistoryDevice::Unrecorded)
         );
         Ok(())
     }
@@ -572,9 +578,12 @@ mod tests {
                 at: IsoTimestamp::from_trusted("2026-05-05T00:00:00Z".to_owned()),
             }
         );
-        assert_eq!(history.origin.device(), None);
         assert_eq!(
-            history.origin.translation_key(),
+            SecretOriginDevice::from(&history.origin),
+            SecretOriginDevice::NotApplicable
+        );
+        assert_eq!(
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryInVaultSince
         );
         assert!(matches!(history.revision, SecretRevision::Revised { .. }));
@@ -608,7 +617,7 @@ mod tests {
             }
         );
         assert_eq!(
-            history.origin.translation_key(),
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryImported
         );
         Ok(())
@@ -635,8 +644,8 @@ mod tests {
                 VaultOperation::JoinApproved {
                     device_id: identity.app_id().clone(),
                     encryption_public_key: identity.public_key(),
-                    signing_public_key: HistoryFixture::public_key(signer),
-                    label: MemberLabel::from_trusted("join label".to_owned()),
+                    signing_public_key: DeviceSigningPublicKey::from(signer),
+                    label: MemberLabel::from("join label".to_owned()),
                     secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted_armored(
                         "armored".to_owned(),
                     ),
@@ -677,19 +686,19 @@ mod tests {
             "secret_laptop20000",
         )?;
 
-        let created_on = history.origin.device().cloned();
+        let created_on = SecretOriginDevice::from(&history.origin);
         assert_eq!(
             created_on,
-            Some(SecretHistoryDevice::Member {
+            SecretOriginDevice::Recorded(&SecretHistoryDevice::Member {
                 device_id: laptop_identity.app_id().clone(),
                 label: MemberLabelState::Named("Work laptop".to_owned()),
             })
         );
-        let Some(named) = created_on else {
+        let SecretOriginDevice::Recorded(named) = created_on else {
             anyhow::bail!("a created item must report its creating device");
         };
         assert_eq!(
-            named.translation_key(),
+            keys::VaultKey::from(named),
             keys::VaultKey::FieldsHistoryDeviceNamed
         );
         assert_eq!(named.display_value(), "Work laptop");
@@ -703,7 +712,7 @@ mod tests {
             }
         );
         assert_eq!(
-            device.translation_key(),
+            keys::VaultKey::from(&device),
             keys::VaultKey::FieldsHistoryDeviceRemoved
         );
         assert_eq!(device.display_value(), removed_identity.app_id().as_str());
@@ -712,7 +721,7 @@ mod tests {
             label: MemberLabelState::Unnamed,
         };
         assert_eq!(
-            unnamed.translation_key(),
+            keys::VaultKey::from(&unnamed),
             keys::VaultKey::FieldsHistoryDeviceUnnamed
         );
         assert_eq!(unnamed.display_value(), laptop_identity.app_id().as_str());

@@ -77,14 +77,12 @@ mod tests {
         assert_eq!(key_store.entries().len(), 2);
         let first_signing_public_key = key_store
             .entry(&first.keyring.keyring_id)
-            .require_protected()
-            .map_err(NookDatabase::map_domain_error)?
+            .require_protected()?
             .signing_public_key(&first_key)
             .map_err(|error| NookError::Database(error.to_string()))?;
         let second_signing_public_key = key_store
             .entry(&second.keyring.keyring_id)
-            .require_protected()
-            .map_err(NookDatabase::map_domain_error)?
+            .require_protected()?
             .signing_public_key(&second_key)
             .map_err(|error| NookError::Database(error.to_string()))?;
         assert_ne!(first_signing_public_key, second_signing_public_key);

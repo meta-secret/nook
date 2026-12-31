@@ -7,7 +7,7 @@
 use crate::{
     ExtensionConnectScope, ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType,
 };
-use nook_auth2::StoreId;
+use nook_auth2::{Sha256Hex, StoreId};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -90,7 +90,7 @@ impl CompanionPairingEpochMilliseconds {
 pub struct CompanionPairingProviderManifestDigest(String);
 
 impl CompanionPairingProviderManifestDigest {
-    pub fn parse(value: &str) -> Result<Self, CompanionPairingError> {
+    fn validate_text(value: &str) -> Result<(), CompanionPairingError> {
         if value.len() != 64
             || !value
                 .bytes()
@@ -98,12 +98,28 @@ impl CompanionPairingProviderManifestDigest {
         {
             return Err(CompanionPairingError::InvalidValue);
         }
-        Ok(Self(value.to_owned()))
+        Ok(())
     }
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+    fn validate(&self) -> Result<(), CompanionPairingError> {
+        let Self(value) = self;
+        Self::validate_text(value)
+    }
+}
+
+impl TryFrom<&str> for CompanionPairingProviderManifestDigest {
+    type Error = CompanionPairingError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::validate_text(value)?;
+        Ok(Self(value.to_owned()))
+    }
+}
+
+impl PartialEq<Sha256Hex> for CompanionPairingProviderManifestDigest {
+    fn eq(&self, calculated: &Sha256Hex) -> bool {
+        let Self(value) = self;
+        calculated == value.as_str()
     }
 }
 
@@ -316,17 +332,11 @@ impl CompanionPairingApproval {
         observed_at: CompanionPairingEpochMilliseconds,
     ) -> Result<(), CompanionPairingError> {
         self.request.validate_at(observed_at)?;
-        Self::validate_manifest_digest(&self.provider_manifest_digest)?;
+        self.provider_manifest_digest.validate()?;
         if self.vault_name.trim().is_empty() || self.approved_at.validate().is_err() {
             return Err(CompanionPairingError::InvalidValue);
         }
         Ok(())
-    }
-
-    fn validate_manifest_digest(
-        digest: &CompanionPairingProviderManifestDigest,
-    ) -> Result<(), CompanionPairingError> {
-        CompanionPairingProviderManifestDigest::parse(digest.as_str()).map(|_| ())
     }
 
     /// Revalidates approval freshness and structure at an effect boundary.
@@ -496,8 +506,8 @@ mod tests {
         }
 
         fn provider_manifest_digest() -> anyhow::Result<CompanionPairingProviderManifestDigest> {
-            Ok(CompanionPairingProviderManifestDigest::parse(
-                &"a".repeat(64),
+            Ok(CompanionPairingProviderManifestDigest::try_from(
+                "a".repeat(64).as_str(),
             )?)
         }
 
@@ -585,6 +595,37 @@ mod tests {
     #[test]
     fn approval_revalidates_at_effect_time() -> anyhow::Result<()> {
         PairingFixture::assert_approval_revalidation()
+    }
+
+    #[test]
+    fn manifest_digest_requires_exact_lowercase_hex_even_after_deserialization()
+    -> anyhow::Result<()> {
+        let encoded = "0123456789abcdef".repeat(4);
+        let digest = CompanionPairingProviderManifestDigest::try_from(encoded.as_str())?;
+        assert_eq!(digest, Sha256Hex::parse(&encoded)?);
+        assert_ne!(digest, Sha256Hex::parse(&encoded.to_ascii_uppercase())?);
+        assert_ne!(digest, Sha256Hex::parse(&"a".repeat(64))?);
+
+        for invalid in [
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            encoded.to_ascii_uppercase(),
+            format!(" {encoded}"),
+        ] {
+            assert_eq!(
+                CompanionPairingProviderManifestDigest::try_from(invalid.as_str()),
+                Err(CompanionPairingError::InvalidValue)
+            );
+            let mut approval = PairingFixture::approval()?;
+            approval.provider_manifest_digest =
+                serde_json::from_value(serde_json::Value::String(invalid))?;
+            assert_eq!(
+                approval.revalidate_at(PairingFixture::epoch("175")?),
+                Err(CompanionPairingError::InvalidValue)
+            );
+        }
+        Ok(())
     }
 
     #[test]

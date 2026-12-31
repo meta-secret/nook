@@ -56,7 +56,7 @@ impl ProviderInstant {
 
 /// When a provider says a listed item was created. Transports whose
 /// listings carry no cheap timestamps report nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Tsify)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum ProviderVaultTime {
     Unreported,
@@ -64,19 +64,6 @@ pub enum ProviderVaultTime {
         #[tsify(type = "number")]
         at: ProviderInstant,
     },
-}
-
-impl ProviderVaultTime {
-    fn instant(self) -> Option<ProviderInstant> {
-        match self {
-            Self::Unreported => None,
-            Self::Reported { at } => Some(at),
-        }
-    }
-
-    fn from_instant(instant: Option<ProviderInstant>) -> Self {
-        instant.map_or(Self::Unreported, |at| Self::Reported { at })
-    }
 }
 
 /// How many event files a vault namespace holds.
@@ -122,28 +109,24 @@ pub enum ProviderVaultName {
     },
 }
 
-impl ProviderVaultName {
+impl From<&str> for ProviderVaultName {
     /// A decrypted or kept name; a blank one is none.
-    pub(crate) fn named(name: &str) -> Self {
-        let name = name.trim();
-        if name.is_empty() {
-            Self::Unknown
-        } else {
-            Self::Named {
+    fn from(name: &str) -> Self {
+        match name.trim() {
+            "" => Self::Unknown,
+            name => Self::Named {
                 name: name.to_owned(),
-            }
+            },
         }
     }
+}
 
+impl ProviderVaultName {
     pub(crate) fn of(store_id: &StoreId, names: &[KnownVaultName]) -> Self {
         names
             .iter()
             .find(|known| &known.store_id == store_id)
-            .map(|known| known.name.trim())
-            .filter(|name| !name.is_empty())
-            .map_or(Self::Unknown, |name| Self::Named {
-                name: name.to_owned(),
-            })
+            .map_or(Self::Unknown, |known| Self::from(known.name.as_str()))
     }
 }
 
@@ -208,13 +191,13 @@ impl FilingKeyring {
             .iter()
             .find(|listed| listed.keyring_id == keyring_id);
         let name = match listed.map(|listed| &listed.public_name) {
-            Some(KeyringPublicName::Published(name)) => ProviderVaultName::named(name.as_str()),
+            Some(KeyringPublicName::Published(name)) => ProviderVaultName::from(name.as_str()),
             Some(KeyringPublicName::Unpublished) | None => known
                 .names
                 .iter()
                 .find(|known| known.keyring_id == keyring_id)
                 .map_or(ProviderVaultName::Unknown, |known| {
-                    ProviderVaultName::named(&known.name)
+                    ProviderVaultName::from(known.name.as_str())
                 }),
         };
         Self {
@@ -247,6 +230,30 @@ pub struct ProviderVaultSummary {
     pub access: ProviderVaultAccess,
 }
 
+/// Listing order is independent of the labels on other keyrings.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ListingRank {
+    Syncs,
+    Granted,
+    OtherKeyringHere,
+    Unchecked,
+    Requested,
+    Locked,
+}
+
+impl From<&ProviderVaultAccess> for ListingRank {
+    fn from(access: &ProviderVaultAccess) -> Self {
+        match access {
+            ProviderVaultAccess::Syncs => Self::Syncs,
+            ProviderVaultAccess::Granted => Self::Granted,
+            ProviderVaultAccess::OtherKeyringHere { .. } => Self::OtherKeyringHere,
+            ProviderVaultAccess::Unchecked => Self::Unchecked,
+            ProviderVaultAccess::Requested => Self::Requested,
+            ProviderVaultAccess::Locked => Self::Locked,
+        }
+    }
+}
+
 impl ProviderVaultSummary {
     pub(crate) fn short_id(store_id: &StoreId) -> String {
         let raw = store_id.as_str();
@@ -270,20 +277,17 @@ impl ProviderVaultSummary {
             events,
         } = observation;
         let access = keys.access(&store_id)?;
-        let event_times = events
-            .iter()
-            .filter_map(|time| time.instant())
-            .collect::<Vec<_>>();
-        let created = namespace_created
-            .instant()
-            .into_iter()
-            .chain(event_times.iter().copied())
-            .min();
-        let last_activity = event_times
+        let created = events
             .iter()
             .copied()
-            .max()
-            .or_else(|| namespace_created.instant());
+            .chain([namespace_created])
+            .filter(|time| matches!(time, ProviderVaultTime::Reported { .. }))
+            .min()
+            .unwrap_or(ProviderVaultTime::Unreported);
+        let last_activity = match events.iter().copied().max() {
+            Some(time @ ProviderVaultTime::Reported { .. }) => time,
+            Some(ProviderVaultTime::Unreported) | None => namespace_created,
+        };
         Ok(Self {
             short_id: Self::short_id(&store_id),
             name: ProviderVaultName::of(&store_id, names.vaults),
@@ -295,8 +299,8 @@ impl ProviderVaultSummary {
                 },
             ),
             store_id,
-            created: ProviderVaultTime::from_instant(created),
-            last_activity: ProviderVaultTime::from_instant(last_activity),
+            created,
+            last_activity,
             event_count: ProviderEventCount::of(events.len()),
             access,
         })
@@ -304,15 +308,9 @@ impl ProviderVaultSummary {
 
     /// The vaults that sync first, then by access, then the most recently active.
     fn listing_order(&self, other: &Self) -> Ordering {
-        self.access
-            .listing_rank()
-            .cmp(&other.access.listing_rank())
-            .then_with(|| {
-                other
-                    .last_activity
-                    .instant()
-                    .cmp(&self.last_activity.instant())
-            })
+        ListingRank::from(&self.access)
+            .cmp(&ListingRank::from(&other.access))
+            .then_with(|| other.last_activity.cmp(&self.last_activity))
             .then_with(|| self.store_id.cmp(&other.store_id))
     }
 }
@@ -388,11 +386,10 @@ pub enum ProviderKeyringDiscovery {
     },
 }
 
-impl ProviderVaultListing {
+impl From<ProviderVaultListing> for ProviderKeyringDiscovery {
     /// The keyrings this listing offers to recover, or none.
-    #[must_use]
-    pub fn keyring_discovery(self) -> ProviderKeyringDiscovery {
-        let Self { vaults, keyrings } = self;
+    fn from(listing: ProviderVaultListing) -> Self {
+        let ProviderVaultListing { vaults, keyrings } = listing;
         if keyrings.is_empty() {
             ProviderKeyringDiscovery::Empty
         } else {
@@ -865,14 +862,15 @@ mod tests {
     #[test]
     fn a_provider_holding_one_vault_lists_its_keyring() -> anyhow::Result<()> {
         let logs = [keyring_log(&filer()?, &[store("store_onlyvault01")?])?];
-        let discovery = ProviderVaultListingRequest {
-            observations: vec![filed_vault("store_onlyvault01")?],
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &logs,
-        }
-        .listing()?
-        .keyring_discovery();
+        let discovery = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: vec![filed_vault("store_onlyvault01")?],
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &logs,
+            }
+            .listing()?,
+        );
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("one vault's keyring must be listed, not opened");
         };
@@ -924,21 +922,22 @@ mod tests {
         };
         assert_eq!(observed.name, ProviderVaultName::Unknown);
         assert_eq!(unavailable.store_id, absent);
-        assert_eq!(unavailable.name, ProviderVaultName::named("Local"));
+        assert_eq!(unavailable.name, ProviderVaultName::from("Local"));
         Ok(())
     }
 
     #[test]
     fn a_keyring_that_owns_no_vault_is_listed() -> anyhow::Result<()> {
         let logs = [keyring_log(&filer()?, &[])?];
-        let discovery = ProviderVaultListingRequest {
-            observations: Vec::new(),
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &logs,
-        }
-        .listing()?
-        .keyring_discovery();
+        let discovery = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: Vec::new(),
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &logs,
+            }
+            .listing()?,
+        );
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = discovery else {
             anyhow::bail!("a keyring without vaults must be listed");
         };
@@ -955,24 +954,26 @@ mod tests {
 
     #[test]
     fn a_provider_without_a_keyring_lists_nothing() -> anyhow::Result<()> {
-        let empty = ProviderVaultListingRequest {
-            observations: Vec::new(),
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &[],
-        }
-        .listing()?
-        .keyring_discovery();
+        let empty = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: Vec::new(),
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &[],
+            }
+            .listing()?,
+        );
         assert_eq!(empty, ProviderKeyringDiscovery::Empty);
         // A vault folder without its keyring's log offers no way in.
-        let unowned = ProviderVaultListingRequest {
-            observations: vec![filed_vault("store_strayvault1")?],
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &[],
-        }
-        .listing()?
-        .keyring_discovery();
+        let unowned = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: vec![filed_vault("store_strayvault1")?],
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &[],
+            }
+            .listing()?,
+        );
         assert_eq!(unowned, ProviderKeyringDiscovery::Empty);
         Ok(())
     }

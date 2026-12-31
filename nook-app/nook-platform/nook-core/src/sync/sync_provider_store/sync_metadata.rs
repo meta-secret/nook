@@ -6,7 +6,7 @@
 
 use crate::{
     ManagerStoreScopeRef, ProviderSyncCheckpoint, ProviderSyncRevision, ProviderSyncRevisionRef,
-    ProviderSyncedVaultVersion, ProviderVaultScope, StorageProvider,
+    ProviderSyncedVaultVersion, ProviderVaultScope, StorageProvider, VaultFormatDocument,
 };
 
 impl StorageProvider {
@@ -21,7 +21,7 @@ impl StorageProvider {
         manager_store_id: ManagerStoreScopeRef<'_>,
         synced_at: &str,
     ) -> Vec<Self> {
-        let version = match crate::VaultFormatDocument::new(vault_yaml).version() {
+        let version = match VaultFormatDocument::from(vault_yaml).version() {
             Ok(version) => match i64::try_from(u64::from(version)) {
                 Ok(version) if version > 0 => ProviderSyncedVaultVersion::Version(version.into()),
                 Ok(_) | Err(_) => ProviderSyncedVaultVersion::Unknown,

@@ -18,9 +18,9 @@ pub use display_text::{NookDeviceAccessText, NookDeviceAccessTextKind};
 #[cfg(test)]
 use nook_core::MemberLabelState;
 use nook_core::{
-    AppId, AuthenticatorGuidEvidence, DeviceAccessCredentialKind, DeviceAccessProtectionKind,
-    DeviceCredentialProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
-    PersistedDeviceIdentityState, StoreId,
+    AppId, AuthenticatorGuidEvidence, DeviceAccessCredentialKind, DeviceAccessKeyringState,
+    DeviceAccessProtectionKind, DeviceCredentialProfile, PasskeyAuthenticatorAttachment,
+    PasskeyBackupState, PasskeyKeeperKind, PersistedDeviceIdentityState, StoreId,
 };
 pub use passkey_metadata::{NookPasskeyAttachmentState, NookPasskeyBackupState};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -49,8 +49,8 @@ enum NookPasskeyTimestampEvidenceValue {
 #[derive(Clone)]
 pub struct NookPasskeyTimestampEvidence(NookPasskeyTimestampEvidenceValue);
 
-impl NookPasskeyTimestampEvidence {
-    fn from_created(value: device_access::PasskeyCreatedAtEvidence) -> Self {
+impl From<PasskeyCreatedAtEvidence> for NookPasskeyTimestampEvidence {
+    fn from(value: PasskeyCreatedAtEvidence) -> Self {
         match value {
             PasskeyCreatedAtEvidence::Unavailable => {
                 Self(NookPasskeyTimestampEvidenceValue::Unavailable)
@@ -60,8 +60,10 @@ impl NookPasskeyTimestampEvidence {
             ),
         }
     }
+}
 
-    fn from_last_used(value: device_access::PasskeyLastUsedAtEvidence) -> Self {
+impl From<PasskeyLastUsedAtEvidence> for NookPasskeyTimestampEvidence {
+    fn from(value: PasskeyLastUsedAtEvidence) -> Self {
         match value {
             PasskeyLastUsedAtEvidence::NotYetObserved => {
                 Self(NookPasskeyTimestampEvidenceValue::NotYetObserved)
@@ -413,17 +415,19 @@ impl NookDeviceAccessSnapshot {
             protected,
         } = request;
         let session_device_id = session_device_id.trim();
-        let keyring_state = nook_core::DeviceAccessKeyringObservation {
-            session_unlocked,
-            session_device_id,
-            persisted_identity: match &protected {
-                ProtectedKeyringLookup::Configured(_) => PersistedDeviceIdentityState::Established,
-                ProtectedKeyringLookup::Unconfigured => {
-                    PersistedDeviceIdentityState::NotEstablished
-                }
-            },
-        }
-        .keyring_state();
+        let keyring_state =
+            DeviceAccessKeyringState::from(nook_core::DeviceAccessKeyringObservation {
+                session_unlocked,
+                session_device_id,
+                persisted_identity: match &protected {
+                    ProtectedKeyringLookup::Configured(_) => {
+                        PersistedDeviceIdentityState::Established
+                    }
+                    ProtectedKeyringLookup::Unconfigured => {
+                        PersistedDeviceIdentityState::NotEstablished
+                    }
+                },
+            });
         let session_uses_companion = !session_device_id.is_empty()
             && match &protected {
                 ProtectedKeyringLookup::Configured(keyring) => {
@@ -436,7 +440,7 @@ impl NookDeviceAccessSnapshot {
         } else {
             match &protected {
                 ProtectedKeyringLookup::Configured(keyring) => {
-                    DeviceAccessProtectionKind::classify(&keyring.wrapped_identity)
+                    DeviceAccessProtectionKind::from(&keyring.wrapped_identity)
                 }
                 ProtectedKeyringLookup::Unconfigured => DeviceAccessProtectionKind::Missing,
             }
@@ -448,14 +452,12 @@ impl NookDeviceAccessSnapshot {
                 ProtectedKeyringLookup::Configured(keyring) => {
                     let device_id = &keyring.app_id;
                     let record = &keyring.wrapped_identity;
-                    let credential_id = record
-                        .credential_id()
+                    let credential_id = nook_core::WebAuthnCredentialId::try_from(record)
                         .map(|bytes| {
                             nook_core::PasskeyAccessProfile::credential_identifier(bytes.as_ref())
                         })
                         .unwrap_or_default();
-                    let user_handle_id = record
-                        .user_handle()
+                    let user_handle_id = nook_core::WebAuthnUserHandle::try_from(record)
                         .map(|bytes| {
                             nook_core::PasskeyAccessProfile::user_handle_identifier(bytes.as_ref())
                         })
@@ -508,32 +510,28 @@ impl NookDeviceAccessSnapshot {
         Ok(NookDeviceAccessSnapshot {
             protection,
             keyring_state,
-            device_id: NookDeviceAccessText::from_string(device_id),
-            credential_id: NookDeviceAccessText::from_string(credential_id),
-            user_handle_id: NookDeviceAccessText::from_string(user_handle_id),
-            passkey_name: NookDeviceAccessText::from_string(passkey.nook_name),
-            provider_label: NookDeviceAccessText::from_string(passkey.provider_label),
-            created_at: NookPasskeyTimestampEvidence::from_created(passkey.created_at),
-            last_used_at: NookPasskeyTimestampEvidence::from_last_used(passkey.last_used_at),
-            attachment: NookPasskeyAttachmentState::attachment_state(
-                passkey.observation.attachment,
-            ),
+            device_id: NookDeviceAccessText::from(device_id),
+            credential_id: NookDeviceAccessText::from(credential_id),
+            user_handle_id: NookDeviceAccessText::from(user_handle_id),
+            passkey_name: NookDeviceAccessText::from(passkey.nook_name),
+            provider_label: NookDeviceAccessText::from(passkey.provider_label),
+            created_at: NookPasskeyTimestampEvidence::from(passkey.created_at),
+            last_used_at: NookPasskeyTimestampEvidence::from(passkey.last_used_at),
+            attachment: NookPasskeyAttachmentState::from(passkey.observation.attachment),
             transports: passkey
                 .observation
                 .transports
                 .into_iter()
                 .map(|kind| NookPasskeyTransport { kind })
                 .collect(),
-            backup_state: NookPasskeyBackupState::backup_state(passkey.observation.backup_state),
+            backup_state: NookPasskeyBackupState::from(passkey.observation.backup_state),
             aaguid: match passkey.observation.aaguid.clone() {
-                AuthenticatorGuidEvidence::Reported(aaguid) => {
-                    NookDeviceAccessText::from_string(aaguid)
-                }
+                AuthenticatorGuidEvidence::Reported(aaguid) => NookDeviceAccessText::from(aaguid),
                 AuthenticatorGuidEvidence::NotReported => {
                     NookDeviceAccessText(NookDeviceAccessTextValue::Unknown)
                 }
             },
-            keeper: nook_core::PasskeyKeeperKind::classify(&passkey.observation.aaguid),
+            keeper: PasskeyKeeperKind::from(&passkey.observation.aaguid),
             observed_browser: passkey.observation.browser,
             observed_platform: passkey.observation.platform,
             vaults,
@@ -617,11 +615,11 @@ impl NookDeviceVaultAccess {
                         NookDeviceAccessText(NookDeviceAccessTextValue::Unknown)
                     }
                     VaultUnlockHistory::Unlocked(timestamp) => {
-                        NookDeviceAccessText::from_string(timestamp.to_string())
+                        NookDeviceAccessText::from(timestamp.to_string())
                     }
                 },
                 verified_at: match verified_at {
-                    Some(timestamp) => NookDeviceAccessText::from_string(timestamp),
+                    Some(timestamp) => NookDeviceAccessText::from(timestamp),
                     None => NookDeviceAccessText(NookDeviceAccessTextValue::Unknown),
                 },
             });
@@ -652,7 +650,7 @@ pub async fn set_device_access_passkey_provider_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, IsoTimestamp, Keyring};
+    use nook_core::{AppKey, IsoTimestamp, Keyring, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn vault_row(store_id: &nook_core::StoreId, label: &str) -> NookDeviceVaultAccess {
@@ -677,11 +675,13 @@ mod tests {
             Keyring::create_with_app_key("Work", &companion_key, MemberLabelState::Unnamed)?;
         let opened_keyring = current
             .generate_vault_dek(current_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         current = opened_keyring.keyring;
         let opened_keyring = companion
             .generate_vault_dek(companion_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         companion = opened_keyring.keyring;
         let vaults = vec![
             vault_row(&current_store, "Personal vault"),
@@ -717,11 +717,13 @@ mod tests {
         let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
         let opened_keyring = personal
             .generate_vault_dek(personal_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         personal = opened_keyring.keyring;
         let opened_keyring = work
             .generate_vault_dek(work_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         work = opened_keyring.keyring;
         let mut personal_profile = DeviceAccessProfile::default();
         personal_profile = personal_profile.record_verified_vault_access(
@@ -916,15 +918,15 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn device_access_projection_wrappers_cover_unknown_and_known_states() {
-        let unknown = NookDeviceAccessText::from_string(String::new());
+        let unknown = NookDeviceAccessText::from(String::new());
         assert_eq!(unknown.kind(), NookDeviceAccessTextKind::Unknown);
         assert!(unknown.value().is_err());
-        let known = NookDeviceAccessText::from_string("label".into());
+        let known = NookDeviceAccessText::from(String::from("label"));
         assert_eq!(known.kind(), NookDeviceAccessTextKind::Known);
         assert_eq!(known.value().unwrap(), "label");
 
         let created_unknown =
-            NookPasskeyTimestampEvidence::from_created(PasskeyCreatedAtEvidence::Unavailable);
+            NookPasskeyTimestampEvidence::from(PasskeyCreatedAtEvidence::Unavailable);
         assert_eq!(
             created_unknown.kind(),
             NookPasskeyTimestampEvidenceKind::Unavailable
@@ -932,17 +934,16 @@ mod browser_tests {
         assert!(created_unknown.value().is_err());
         let timestamp =
             nook_core::IsoTimestamp::from_trusted("2026-09-01T00:00:00.000Z".to_owned());
-        let created_known =
-            NookPasskeyTimestampEvidence::from_created(PasskeyCreatedAtEvidence::Known {
-                timestamp: timestamp.clone(),
-            });
+        let created_known = NookPasskeyTimestampEvidence::from(PasskeyCreatedAtEvidence::Known {
+            timestamp: timestamp.clone(),
+        });
         assert_eq!(
             created_known.kind(),
             NookPasskeyTimestampEvidenceKind::Known
         );
         assert_eq!(created_known.value().unwrap(), timestamp.to_string());
         let not_observed =
-            NookPasskeyTimestampEvidence::from_last_used(PasskeyLastUsedAtEvidence::NotYetObserved);
+            NookPasskeyTimestampEvidence::from(PasskeyLastUsedAtEvidence::NotYetObserved);
         assert_eq!(
             not_observed.kind(),
             NookPasskeyTimestampEvidenceKind::NotYetObserved
@@ -980,5 +981,5 @@ mod browser_tests {
 pub fn device_access_credential_kind(
     protection: DeviceAccessProtectionKind,
 ) -> DeviceAccessCredentialKind {
-    protection.credential_kind()
+    DeviceAccessCredentialKind::from(protection)
 }

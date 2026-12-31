@@ -82,14 +82,12 @@ enum Command {
     CheckSelector,
 }
 
-impl Command {
-    fn parse(raw: &str) -> Result<Self, CodegenError> {
-        Self::deserialize(StrDeserializer::<DecodeError>::new(raw)).map_err(|source| {
-            CodegenError::UnknownCommand {
-                raw: raw.to_owned(),
-                source,
-            }
-        })
+impl TryFrom<String> for Command {
+    type Error = CodegenError;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        Self::deserialize(StrDeserializer::<DecodeError>::new(&raw))
+            .map_err(|source| CodegenError::UnknownCommand { raw, source })
     }
 }
 
@@ -198,7 +196,7 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
     if args.next().is_some() {
         return Err(CodegenError::ExtraArguments);
     }
-    let action = match Command::parse(&command)? {
+    let action = match Command::try_from(command)? {
         Command::Generate => Action::Generate,
         Command::Check => Action::Check,
         Command::GenerateSelector => {
@@ -218,7 +216,7 @@ fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
     let chrome_en = catalogs.compose(Application::Extension, Locale::En);
     let chrome_ru = catalogs.compose(Application::Extension, Locale::Ru);
     for (locale, bundle) in [(Locale::En, &chrome_en), (Locale::Ru, &chrome_ru)] {
-        let code = locale.code();
+        let code = <&str>::from(locale);
         outputs.files.push((
             extension_dir.join(format!("generated/_locales/{code}/messages.json")),
             extension::chrome_messages(bundle)?,
@@ -242,15 +240,21 @@ mod tests {
 
     #[test]
     fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), CodegenError> {
-        assert_eq!(Command::parse("generate")?, Command::Generate);
-        assert_eq!(Command::parse("check")?, Command::Check);
+        assert_eq!(Command::try_from("generate".to_owned())?, Command::Generate);
+        assert_eq!(Command::try_from("check".to_owned())?, Command::Check);
         assert_eq!(
-            Command::parse("generate-selector")?,
+            Command::try_from("generate-selector".to_owned())?,
             Command::GenerateSelector
         );
-        assert_eq!(Command::parse("check-selector")?, Command::CheckSelector);
+        assert_eq!(
+            Command::try_from("check-selector".to_owned())?,
+            Command::CheckSelector
+        );
         for invalid in ["generate_selector", "anything-selector", "check "] {
-            assert!(Command::parse(invalid).is_err());
+            assert!(matches!(
+                Command::try_from(invalid.to_owned()),
+                Err(CodegenError::UnknownCommand { raw, .. }) if raw == invalid
+            ));
         }
         Ok(())
     }

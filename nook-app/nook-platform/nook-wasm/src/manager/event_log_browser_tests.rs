@@ -16,8 +16,8 @@ use crate::vault_api_local::list_local_vaults;
 use nook_core::{
     AppKey, ConnectAccessStatus, DeviceAccessKeyringState, DeviceKeyProtectionSetup, DeviceMode,
     DeviceProtectionStatus, KeyringId, KeyringSelection, SigningIdentity, VaultApplication,
-    VaultArchitecture, VaultNameRef, VaultOperation, VaultStoreIdentity, VaultStoreIdentityRef,
-    VaultType, VaultVersionWrite,
+    VaultArchitecture, VaultFormatDocument, VaultNameRef, VaultOperation, VaultStoreIdentity,
+    VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{AssessConnectAccessRequest, VaultMetaState};
 use secrecy::ExposeSecret;
@@ -31,11 +31,12 @@ async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
     NookDatabase::clear_keyring_directory_for_test().await?;
     let app_key = AppKey::generate()?;
     manager.protect_test_identity(&app_key).await?;
-    let established = manager.ensure_signing_identity().await?.public_key();
+    let established =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
     let mut reopened = NookVaultManager::new();
     reopened.set_test_app_key(&app_key);
     assert_eq!(
-        reopened.ensure_signing_identity().await?.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&reopened.ensure_signing_identity().await?),
         established
     );
     NookDatabase::clear_keyring_directory_for_test().await?;
@@ -159,7 +160,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
         .keyring_id();
     let first_app_id = manager.device_id();
-    let first_signing_public_key = manager.ensure_signing_identity().await?.public_key();
+    let first_signing_public_key =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
 
     manager
         .begin_local_keyring_creation("Work")
@@ -203,7 +205,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
             .map_err(|error| anyhow::anyhow!("read observer app id: {error:?}"))?,
         second_app_id
     );
-    let second_signing_public_key = manager.ensure_signing_identity().await?.public_key();
+    let second_signing_public_key =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
     assert_ne!(first_signing_public_key, second_signing_public_key);
 
     manager
@@ -224,7 +227,7 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .await
         .map_err(|error| anyhow::anyhow!("unlock first keyring: {error:?}"))?;
     assert_eq!(
-        manager.ensure_signing_identity().await?.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
         first_signing_public_key
     );
     manager.lock_device_identity();
@@ -457,7 +460,7 @@ async fn simple_genesis_preserves_the_keyrings_signer() -> anyhow::Result<()> {
     }?;
     assert_eq!(
         entry.signing_public_key(&app_key)?,
-        manager.ensure_signing_identity().await?.public_key()
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?)
     );
     manager
         .delete_local_browser_data()
@@ -544,15 +547,12 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
             .map_err(|error| anyhow::anyhow!("append candidate update: {error}"))?;
     }
     let signer = source.ensure_signing_identity().await?;
-    let signing_public_key = signer.public_key();
+    let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signer);
     let records = source
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     Ok(ImportFixture {
         records,
@@ -595,7 +595,7 @@ async fn replacement_manager(
         nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
     replacement.event_log.key_epoch = "previous-key-epoch".to_owned();
     replacement.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-        provider: ProviderCacheRef::fixture("previous-provider"),
+        provider: ProviderCacheRef::from("previous-provider"),
         connection: WasmFixture::github_connection("previous-access-token", "previous/repository")?,
     });
     Ok((replacement, previous_store_id))
@@ -616,7 +616,7 @@ async fn assert_rollback(
     let SyncOutbox::Bound(target) = &manager.sync_outbox else {
         anyhow::bail!("the rollback keeps the previous outbox");
     };
-    assert_eq!(target.provider.as_str(), "previous-provider");
+    assert_eq!(<&str>::from(&target.provider), "previous-provider");
     assert_eq!(
         target.connection,
         WasmFixture::github_connection("previous-access-token", "previous/repository")?
@@ -632,7 +632,7 @@ async fn assert_rollback(
         }
     };
     assert_eq!(
-        nook_core::VaultFormatDocument::new(&projection).store_id()?,
+        VaultFormatDocument::from(projection.as_str()).store_id()?,
         VaultStoreIdentity::Assigned(previous_store_id.to_owned())
     );
     Ok(())
@@ -796,7 +796,8 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
     let fixture = import_fixture(false).await?;
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
     let previous_keys = replacement.vault.crypto.keys()?.clone();
-    let unrelated_signing_key = SigningIdentity::generate()?.0.public_key();
+    let (unrelated_signer, _) = SigningIdentity::generate()?;
+    let unrelated_signing_key = nook_core::DeviceSigningPublicKey::from(&unrelated_signer);
     let status = replacement
         .import_extension_event_log_records(fixture.records, || {
             Ok(ExtensionImportTargets {
@@ -832,10 +833,7 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect::<Vec<_>>();
 
     let previous_store_id = nook_core::StoreId::generate()?.to_string();

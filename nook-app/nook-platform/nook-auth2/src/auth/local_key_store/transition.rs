@@ -15,9 +15,9 @@ pub struct LocalKeyStoreEntryRejection {
     pub cause: MultiDeviceError,
 }
 
-impl LocalKeyStoreEntryRejection {
-    pub fn into_cause(self) -> MultiDeviceError {
-        self.cause
+impl From<LocalKeyStoreEntryRejection> for MultiDeviceError {
+    fn from(rejected: LocalKeyStoreEntryRejection) -> Self {
+        rejected.cause
     }
 }
 
@@ -29,9 +29,9 @@ pub struct LocalKeyStoreRejection {
     pub cause: MultiDeviceError,
 }
 
-impl LocalKeyStoreRejection {
-    pub fn into_cause(self) -> MultiDeviceError {
-        self.cause
+impl From<LocalKeyStoreRejection> for MultiDeviceError {
+    fn from(rejected: LocalKeyStoreRejection) -> Self {
+        rejected.cause
     }
 }
 

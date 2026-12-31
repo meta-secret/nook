@@ -1,7 +1,7 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{AgeArmoredCiphertext, SecretRecord, SecretRecordFilter};
+use nook_core::{AgeArmoredCiphertext, SecretPayloadYaml, SecretRecord, SecretRecordFilter};
 use std::io;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -37,13 +37,15 @@ fn test_key() -> anyhow::Result<SymmetricKey> {
 
 fn encrypted_api_key(crypto: &VaultCrypto, value: &str) -> anyhow::Result<String> {
     Ok(crypto
-        .encrypt_value(api_key(value).to_yaml()?.as_str())?
+        .encrypt_value(SecretPayloadYaml::try_from(&api_key(value))?)?
         .as_str()
         .to_owned())
 }
 
 fn api_key_yaml(value: &str) -> anyhow::Result<String> {
-    Ok(api_key(value).to_yaml()?.as_str().to_owned())
+    Ok(SecretPayloadYaml::try_from(&api_key(value))?
+        .as_str()
+        .to_owned())
 }
 
 fn sample_db() -> Database {
@@ -105,7 +107,7 @@ fn load_vault(
     yaml: &str,
     crypto: &VaultCrypto,
 ) -> anyhow::Result<(Database, HashMap<SecretId, String>)> {
-    let records = VaultFormatDocument::new(yaml).deserialize(VaultFormat::Yaml)?;
+    let records = VaultFormatDocument::from(yaml).deserialize(VaultFormat::Yaml)?;
     let mut armored = HashMap::with_capacity(records.len());
     for record in &records {
         armored.insert(record.key.clone(), record.value.as_str().to_owned());
@@ -136,7 +138,7 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
     assert!(!stored_record.value.as_str().contains("login.example.com"));
 
     let yaml = VaultRecordSet::serialize(&stored, VaultFormat::Yaml)?;
-    let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let parsed = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
     let restored = Database::from_stored_records_with_crypto(&parsed, &crypto)?;
 
     assert_eq!(
@@ -207,13 +209,13 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
 
     let old_secret_id = sid("github.com");
     let old_id = old_secret_id.as_str().to_owned();
-    let old_yaml = api_key_yaml("hunter2")?;
+    let old_yaml = SecretPayloadYaml::try_from(&api_key("hunter2"))?;
     db.insert(old_secret_id.clone(), api_key("hunter2"));
     state.secrets.insert(
         old_secret_id.clone(),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(crypto.encrypt_value(&old_yaml)?.as_str().to_owned()),
+            StoredRecordPayload::from(crypto.encrypt_value(old_yaml)?),
         ),
     );
 
@@ -297,11 +299,8 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         sid("keep"),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
-                crypto
-                    .encrypt_value(api_key_yaml("a")?)?
-                    .as_str()
-                    .to_owned(),
+            StoredRecordPayload::from(
+                crypto.encrypt_value(SecretPayloadYaml::try_from(&api_key("a"))?)?,
             ),
         ),
     );
@@ -309,11 +308,8 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         sid("replace-me"),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
-                crypto
-                    .encrypt_value(api_key_yaml("b")?)?
-                    .as_str()
-                    .to_owned(),
+            StoredRecordPayload::from(
+                crypto.encrypt_value(SecretPayloadYaml::try_from(&api_key("b"))?)?,
             ),
         ),
     );

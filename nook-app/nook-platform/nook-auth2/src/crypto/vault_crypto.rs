@@ -4,6 +4,7 @@ use std::{
 };
 
 use crate::errors::{VaultCryptoError, VaultCryptoResult};
+use crate::wire::DecryptedBytes;
 use crate::{AgeArmoredCiphertext, DecryptedPlaintext, SymmetricKey};
 use age::scrypt;
 
@@ -150,7 +151,8 @@ impl VaultCrypto {
         reader
             .read_to_end(&mut decrypted)
             .map_err(|e| VaultCryptoError::Read(e.to_string()))?;
-        DecryptedPlaintext::from_utf8(decrypted).map_err(|e| VaultCryptoError::Read(e.to_string()))
+        DecryptedPlaintext::try_from(DecryptedBytes(decrypted))
+            .map_err(|e| VaultCryptoError::Read(e.to_string()))
     }
 }
 

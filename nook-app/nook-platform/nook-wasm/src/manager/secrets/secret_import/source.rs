@@ -1,3 +1,5 @@
+use nook_core::PasswordManagerSource;
+
 #[derive(Clone, Copy)]
 pub(super) enum SecretImportSource {
     ApplePasswords,
@@ -12,49 +14,74 @@ pub(super) enum SecretImportSource {
     ProtonPass,
 }
 
-impl SecretImportSource {
-    pub(super) const fn status(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "IMPORT_APPLE_PASSWORDS_START",
-            Self::Bitwarden => "IMPORT_BITWARDEN_START",
-            Self::ChromePasswords => "IMPORT_CHROME_PASSWORDS_START",
-            Self::Dashlane => "IMPORT_DASHLANE_START",
-            Self::GoogleAuthenticator => "IMPORT_GOOGLE_AUTHENTICATOR_START",
-            Self::KeePassXc => "IMPORT_KEEPASSXC_START",
-            Self::Keeper => "IMPORT_KEEPER_START",
-            Self::LastPass => "IMPORT_LASTPASS_START",
-            Self::OnePassword => "IMPORT_ONEPASSWORD_START",
-            Self::ProtonPass => "IMPORT_PROTON_PASS_START",
+impl From<PasswordManagerSource> for SecretImportSource {
+    fn from(source: PasswordManagerSource) -> Self {
+        match source {
+            PasswordManagerSource::KeePassXc => Self::KeePassXc,
+            PasswordManagerSource::Keeper => Self::Keeper,
         }
     }
+}
 
-    pub(super) const fn action(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "import-apple-passwords",
-            Self::Bitwarden => "import-bitwarden",
-            Self::ChromePasswords => "import-chrome-passwords",
-            Self::Dashlane => "import-dashlane",
-            Self::GoogleAuthenticator => "import-google-authenticator",
-            Self::KeePassXc => "import-keepassxc",
-            Self::Keeper => "import-keeper",
-            Self::LastPass => "import-lastpass",
-            Self::OnePassword => "import-onepassword",
-            Self::ProtonPass => "import-proton-pass",
-        }
-    }
+pub(super) struct SecretImportActivity {
+    pub(super) status: &'static str,
+    pub(super) action: &'static str,
+    pub(super) label: &'static str,
+}
 
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "Safari / Apple Passwords",
-            Self::Bitwarden => "Bitwarden",
-            Self::ChromePasswords => "Chrome passwords",
-            Self::Dashlane => "Dashlane",
-            Self::GoogleAuthenticator => "Google Authenticator",
-            Self::KeePassXc => "KeePassXC",
-            Self::Keeper => "Keeper",
-            Self::LastPass => "LastPass",
-            Self::OnePassword => "1Password",
-            Self::ProtonPass => "Proton Pass",
+impl From<SecretImportSource> for SecretImportActivity {
+    fn from(source: SecretImportSource) -> Self {
+        match source {
+            SecretImportSource::ApplePasswords => Self {
+                status: "IMPORT_APPLE_PASSWORDS_START",
+                action: "import-apple-passwords",
+                label: "Safari / Apple Passwords",
+            },
+            SecretImportSource::Bitwarden => Self {
+                status: "IMPORT_BITWARDEN_START",
+                action: "import-bitwarden",
+                label: "Bitwarden",
+            },
+            SecretImportSource::ChromePasswords => Self {
+                status: "IMPORT_CHROME_PASSWORDS_START",
+                action: "import-chrome-passwords",
+                label: "Chrome passwords",
+            },
+            SecretImportSource::Dashlane => Self {
+                status: "IMPORT_DASHLANE_START",
+                action: "import-dashlane",
+                label: "Dashlane",
+            },
+            SecretImportSource::GoogleAuthenticator => Self {
+                status: "IMPORT_GOOGLE_AUTHENTICATOR_START",
+                action: "import-google-authenticator",
+                label: "Google Authenticator",
+            },
+            SecretImportSource::KeePassXc => Self {
+                status: "IMPORT_KEEPASSXC_START",
+                action: "import-keepassxc",
+                label: "KeePassXC",
+            },
+            SecretImportSource::Keeper => Self {
+                status: "IMPORT_KEEPER_START",
+                action: "import-keeper",
+                label: "Keeper",
+            },
+            SecretImportSource::LastPass => Self {
+                status: "IMPORT_LASTPASS_START",
+                action: "import-lastpass",
+                label: "LastPass",
+            },
+            SecretImportSource::OnePassword => Self {
+                status: "IMPORT_ONEPASSWORD_START",
+                action: "import-onepassword",
+                label: "1Password",
+            },
+            SecretImportSource::ProtonPass => Self {
+                status: "IMPORT_PROTON_PASS_START",
+                action: "import-proton-pass",
+                label: "Proton Pass",
+            },
         }
     }
 }
@@ -137,9 +164,10 @@ mod tests {
         ];
 
         for (source, status, action, label) in cases {
-            assert_eq!(source.status(), status);
-            assert_eq!(source.action(), action);
-            assert_eq!(source.label(), label);
+            let activity = SecretImportActivity::from(source);
+            assert_eq!(activity.status, status);
+            assert_eq!(activity.action, action);
+            assert_eq!(activity.label, label);
         }
     }
 }

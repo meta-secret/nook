@@ -88,20 +88,12 @@ pub(crate) struct DriveNamespace<'a> {
 }
 
 impl DriveNamespace<'_> {
-    fn parent_id(parent: &DriveEventParent) -> &str {
-        parent.folder_id.as_str()
-    }
-
-    fn child_parent(folder_id: String) -> DriveEventParent {
-        DriveEventParent { folder_id }
-    }
-
     fn escape(value: &str) -> String {
         value.replace('\\', "\\\\").replace('\'', "\\'")
     }
 
     fn query(parent: &DriveEventParent, query: &FolderQuery<'_>) -> String {
-        let escaped_parent = Self::escape(Self::parent_id(parent));
+        let escaped_parent = Self::escape(&parent.folder_id);
         let scope = format!(
             "mimeType = '{DRIVE_FOLDER_MIME_TYPE}' and '{escaped_parent}' in parents and trashed = false"
         );
@@ -114,9 +106,11 @@ impl DriveNamespace<'_> {
     fn select(folders: &[NamespaceFolder]) -> Result<DriveFolderLookup, NookError> {
         match folders {
             [] => Ok(DriveFolderLookup::Absent),
-            [folder] if !folder.id.trim().is_empty() => Ok(DriveFolderLookup::Found(
-                Self::child_parent(folder.id.trim().to_owned()),
-            )),
+            [folder] if !folder.id.trim().is_empty() => {
+                Ok(DriveFolderLookup::Found(DriveEventParent {
+                    folder_id: folder.id.trim().to_owned(),
+                }))
+            }
             [_] => Err(DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)),
             _ => Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)),
         }
@@ -162,7 +156,7 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
                 );
             }
-            for folder in files.into_rows() {
+            for folder in Vec::from(files) {
                 if folder.mime_type == nook_core::DriveMimeType::Folder
                     && match query {
                         FolderQuery::Children => true,
@@ -172,7 +166,7 @@ impl DriveNamespace<'_> {
                     folders.push(folder);
                 }
             }
-            page_token = match DrivePageRequest::after(next_page_token) {
+            page_token = match PageAfter::from(next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => return Ok(folders),
             };
@@ -189,7 +183,7 @@ impl DriveNamespace<'_> {
                     .json(&NamespaceFolderMetadata {
                         name,
                         mime_type: nook_core::DriveMimeType::Folder,
-                        parents: [Self::parent_id(parent)],
+                        parents: [&parent.folder_id],
                     }),
             )
             .await?;
@@ -228,7 +222,7 @@ impl DriveNamespace<'_> {
         // one of two ambiguous parents.
         Ok(match self.existing(parent, name).await? {
             DriveFolderLookup::Found(folder) => folder,
-            DriveFolderLookup::Absent => Self::child_parent(created),
+            DriveFolderLookup::Absent => DriveEventParent { folder_id: created },
         })
     }
 
@@ -258,7 +252,9 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
                 );
             }
-            let keyring_folder = Self::child_parent(keyring.id.trim().to_owned());
+            let keyring_folder = DriveEventParent {
+                folder_id: keyring.id.trim().to_owned(),
+            };
             let mut namespace_names = BTreeSet::new();
             for folder in Self::folders(FolderLookup {
                 token,
@@ -272,14 +268,16 @@ impl DriveNamespace<'_> {
                     continue;
                 };
                 let folder_id = folder.id.trim();
-                if placed.location().kind() == kind {
+                if nook_core::EventLogNamespaceKind::from(placed.location()) == kind {
                     if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
                         return Err(DriveRequest::NamespaceLookup
                             .protocol(ProtocolViolation::AmbiguousNamespace));
                     }
                     listed.push(ListedNamespaceFolder {
                         placed,
-                        folder: Self::child_parent(folder_id.to_owned()),
+                        folder: DriveEventParent {
+                            folder_id: folder_id.to_owned(),
+                        },
                         created: folder.created_time,
                     });
                 }
@@ -329,7 +327,9 @@ mod tests {
     fn namespace_folders_stay_inside_their_parent_scope() -> anyhow::Result<()> {
         let shared = DriveEventParent::shared_folder_id("shared-root");
         assert_eq!(
-            DriveNamespace::child_parent("child".to_owned()),
+            DriveEventParent {
+                folder_id: "child".to_owned()
+            },
             DriveEventParent::shared_folder_id("child")
         );
         assert_eq!(
@@ -372,7 +372,6 @@ mod fetch_tests {
     use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::remote_event::RemoteEventRead;
-    use crate::test_fixtures::WasmFixture;
     use nook_core::StoreId;
     use nook_core::{EventId, EventLogLocation};
     use std::str;
@@ -410,7 +409,7 @@ mod fetch_tests {
         )
     )]
     async fn resolve_reuses_the_keyring_and_vault_folders_across_pages() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let stub = FetchStub::install(vec![
             FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
@@ -444,7 +443,7 @@ mod fetch_tests {
         )
     )]
     async fn resolve_creates_missing_folders_and_rechecks_them() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let root = DriveEventParent::shared_folder_id("root-folder");
         let stub = FetchStub::install(vec![
@@ -493,7 +492,7 @@ mod fetch_tests {
         )
     )]
     async fn duplicate_or_failed_lookups_fail_closed() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let namespace = DriveNamespace {
             token: &token,
@@ -545,7 +544,7 @@ mod fetch_tests {
         )
     )]
     async fn listing_walks_each_keyring_folder() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let routes = || {
             vec![
                 FetchRoute::ok(
@@ -593,7 +592,7 @@ mod fetch_tests {
         let stub = FetchStub::install(routes())?;
         assert_eq!(
             DriveNamespace::list_placed(&token, &root, EventLogNamespaceKind::Keyring).await?,
-            [PlacedNamespace::keyring_log(first)]
+            [PlacedNamespace::from(first)]
         );
         drop(stub);
 
@@ -615,7 +614,7 @@ mod fetch_tests {
         )
     )]
     async fn deleting_a_namespace_removes_its_folder() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         // The store's parent is the namespace folder itself.
         let store = DriveEventStore {
@@ -646,7 +645,7 @@ mod fetch_tests {
         )
     )]
     async fn an_event_with_no_file_reads_as_unavailable() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let store = DriveEventStore {
             token: &token,
@@ -668,7 +667,7 @@ mod fetch_tests {
         )
     )]
     async fn an_attested_event_reads_its_signed_bytes_by_file_id() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let fixture = EventFixture::new()?;
         let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
         let store = DriveEventStore {

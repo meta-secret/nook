@@ -101,14 +101,6 @@ impl TypedJsonAssertionVisitor {
         })
     }
 
-    fn local_identifier(pattern: &Pat) -> IdentifierPattern<'_> {
-        match pattern {
-            Pat::Ident(identifier) => IdentifierPattern::Binding(&identifier.ident),
-            Pat::Type(typed) => Self::local_identifier(&typed.pat),
-            _ => IdentifierPattern::OtherPattern,
-        }
-    }
-
     fn type_is_json_value(pattern: &Pat) -> bool {
         let Pat::Type(typed) = pattern else {
             return false;
@@ -148,22 +140,8 @@ impl TypedJsonAssertionVisitor {
         }
     }
 
-    fn indexed_root_identifier(expression: &Expr) -> IdentifierPattern<'_> {
-        match expression {
-            Expr::Path(path) if path.path.segments.len() == 1 => match path.path.segments.first() {
-                Some(segment) => IdentifierPattern::Binding(&segment.ident),
-                None => IdentifierPattern::OtherPattern,
-            },
-            Expr::Index(index) => Self::indexed_root_identifier(&index.expr),
-            Expr::Group(value) => Self::indexed_root_identifier(&value.expr),
-            Expr::Paren(value) => Self::indexed_root_identifier(&value.expr),
-            Expr::Reference(value) => Self::indexed_root_identifier(&value.expr),
-            _ => IdentifierPattern::OtherPattern,
-        }
-    }
-
     fn receiver_is_json_value(&self, expression: &Expr) -> bool {
-        match Self::indexed_root_identifier(expression) {
+        match IdentifierPattern::from(expression) {
             IdentifierPattern::Binding(identifier) => {
                 let name = identifier.to_string();
                 name == "json"
@@ -231,7 +209,7 @@ impl<'ast> Visit<'ast> for TypedJsonAssertionVisitor {
 
     fn visit_local(&mut self, local: &'ast Local) {
         if self.in_test
-            && let IdentifierPattern::Binding(identifier) = Self::local_identifier(&local.pat)
+            && let IdentifierPattern::Binding(identifier) = IdentifierPattern::from(&local.pat)
             && (Self::type_is_json_value(&local.pat)
                 || local
                     .init
@@ -248,6 +226,32 @@ impl<'ast> Visit<'ast> for TypedJsonAssertionVisitor {
             self.lines.push(value.path.span().start().line);
         }
         visit::visit_macro(self, value);
+    }
+}
+
+impl<'ast> From<&'ast Pat> for IdentifierPattern<'ast> {
+    fn from(pattern: &'ast Pat) -> Self {
+        match pattern {
+            Pat::Ident(identifier) => Self::Binding(&identifier.ident),
+            Pat::Type(typed) => Self::from(typed.pat.as_ref()),
+            _ => Self::OtherPattern,
+        }
+    }
+}
+
+impl<'ast> From<&'ast Expr> for IdentifierPattern<'ast> {
+    fn from(expression: &'ast Expr) -> Self {
+        match expression {
+            Expr::Path(path) if path.path.segments.len() == 1 => match path.path.segments.first() {
+                Some(segment) => Self::Binding(&segment.ident),
+                None => Self::OtherPattern,
+            },
+            Expr::Index(index) => Self::from(index.expr.as_ref()),
+            Expr::Group(value) => Self::from(value.expr.as_ref()),
+            Expr::Paren(value) => Self::from(value.expr.as_ref()),
+            Expr::Reference(value) => Self::from(value.expr.as_ref()),
+            _ => Self::OtherPattern,
+        }
     }
 }
 

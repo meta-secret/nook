@@ -1,11 +1,6 @@
+#[derive(derive_more::From)]
 pub struct DockerfileRepository<'a> {
     root: &'a Path,
-}
-impl<'a> DockerfileRepository<'a> {
-    #[must_use]
-    pub fn new(root: &'a Path) -> Self {
-        Self { root }
-    }
 }
 use super::{RustBoundarySources, Violation};
 use std::ffi::OsStr;
@@ -134,7 +129,7 @@ mod tests {
         )?;
         fs::write(root.join("notes.txt"), "--mount=type=cache")?;
 
-        let violations = DockerfileRepository::new(root).dockerfile_cache_mounts()?;
+        let violations = DockerfileRepository::from(root).dockerfile_cache_mounts()?;
 
         assert_eq!(
             violations,
@@ -161,7 +156,7 @@ mod tests {
     fn fails_when_repository_root_contains_no_dockerfiles() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
-        let error = DockerfileRepository::new(root)
+        let error = DockerfileRepository::from(root)
             .dockerfile_cache_mounts()
             .err()
             .ok_or_else(|| anyhow::anyhow!("dockerfile cache test should reject invalid input"))?;

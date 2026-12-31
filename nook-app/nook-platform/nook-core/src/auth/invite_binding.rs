@@ -75,10 +75,10 @@ mod tests {
             failure,
             NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse))
         );
-        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report = failure.report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse)
+            MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
         Ok(())
     }

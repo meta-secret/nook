@@ -50,6 +50,15 @@ impl BoundedLabel<'_> {
     }
 }
 
+impl From<&NookReviewedAuthenticatorLabels> for NookReviewedAuthenticatorLabelsVerdict {
+    fn from(labels: &NookReviewedAuthenticatorLabels) -> Self {
+        match labels.validate() {
+            Ok(()) => Self::Valid,
+            Err(_) => Self::Invalid,
+        }
+    }
+}
+
 impl NookReviewedAuthenticatorLabels {
     /// The service name is required (the existing authenticator rule); after
     /// trimming, the service name has at most 128 and the account at most 256
@@ -68,14 +77,6 @@ impl NookReviewedAuthenticatorLabels {
         }
         .check()
     }
-
-    #[must_use]
-    pub fn verdict(&self) -> NookReviewedAuthenticatorLabelsVerdict {
-        match self.validate() {
-            Ok(()) => NookReviewedAuthenticatorLabelsVerdict::Valid,
-            Err(_) => NookReviewedAuthenticatorLabelsVerdict::Invalid,
-        }
-    }
 }
 
 /// A consented save of one previewed `otpauth://totp/...` candidate.
@@ -85,14 +86,16 @@ pub struct AuthenticatorEnrollmentSave<'a> {
     pub labels: NookReviewedAuthenticatorLabels,
 }
 
-impl AuthenticatorEnrollmentSave<'_> {
+impl TryFrom<AuthenticatorEnrollmentSave<'_>> for AuthenticatorSecret {
+    type Error = AuthenticatorEnrollmentError;
+
     /// Validate the reviewed labels and URI, then build the item to persist.
-    pub fn authenticator(self) -> Result<AuthenticatorSecret, AuthenticatorEnrollmentError> {
-        self.labels.validate()?;
-        let mut authenticator = AuthenticatorSecret::from_otpauth_uri(self.otpauth_uri)?;
-        authenticator.issuer = self.labels.reviewed_issuer;
-        authenticator.account = self.labels.reviewed_account;
-        match self.page_origin.trim() {
+    fn try_from(save: AuthenticatorEnrollmentSave<'_>) -> Result<Self, Self::Error> {
+        save.labels.validate()?;
+        let mut authenticator = Self::try_from(save.otpauth_uri)?;
+        authenticator.issuer = save.labels.reviewed_issuer;
+        authenticator.account = save.labels.reviewed_account;
+        match save.page_origin.trim() {
             "" => {}
             origin => origin.clone_into(&mut authenticator.website_url),
         }
@@ -106,7 +109,10 @@ mod tests {
         AuthenticatorEnrollmentSave, NookReviewedAuthenticatorLabels,
         NookReviewedAuthenticatorLabelsVerdict,
     };
-    use crate::{AuthenticatorEnrollmentError, TotpAlgorithm, TotpDigits, ValidationError};
+    use crate::{
+        AuthenticatorEnrollmentError, AuthenticatorSecret, TotpAlgorithm, TotpDigits,
+        ValidationError,
+    };
 
     struct LabelFixture<'a> {
         issuer: &'a str,
@@ -118,21 +124,24 @@ mod tests {
         expected: &'a AuthenticatorEnrollmentError,
     }
 
-    impl LabelFixture<'_> {
-        fn labels(&self) -> NookReviewedAuthenticatorLabels {
-            NookReviewedAuthenticatorLabels {
-                reviewed_issuer: self.issuer.to_owned(),
-                reviewed_account: self.account.to_owned(),
-            }
-        }
+    impl TryFrom<&LabelFixture<'_>> for AuthenticatorSecret {
+        type Error = AuthenticatorEnrollmentError;
 
-        fn save(&self) -> Result<crate::AuthenticatorSecret, AuthenticatorEnrollmentError> {
-            AuthenticatorEnrollmentSave {
+        fn try_from(fixture: &LabelFixture<'_>) -> Result<Self, Self::Error> {
+            Self::try_from(AuthenticatorEnrollmentSave {
                 otpauth_uri: "otpauth://totp/Decoded:decoded?secret=JBSWY3DPEHPK3PXP&issuer=Decoded&algorithm=SHA256&digits=8",
                 page_origin: "https://www.example.com",
-                labels: self.labels(),
+                labels: fixture.into(),
+            })
+        }
+    }
+
+    impl From<&LabelFixture<'_>> for NookReviewedAuthenticatorLabels {
+        fn from(fixture: &LabelFixture<'_>) -> Self {
+            Self {
+                reviewed_issuer: fixture.issuer.to_owned(),
+                reviewed_account: fixture.account.to_owned(),
             }
-            .authenticator()
         }
     }
 
@@ -154,10 +163,12 @@ mod tests {
             },
         ] {
             assert_eq!(
-                fixture.labels().verdict(),
+                NookReviewedAuthenticatorLabelsVerdict::from(
+                    &NookReviewedAuthenticatorLabels::from(&fixture)
+                ),
                 NookReviewedAuthenticatorLabelsVerdict::Valid
             );
-            let item = fixture.save()?;
+            let item = AuthenticatorSecret::try_from(&fixture)?;
             assert_eq!(item.issuer, fixture.issuer.trim());
             assert_eq!(item.account, fixture.account.trim());
             assert_eq!(item.website_url, "https://www.example.com");
@@ -218,10 +229,14 @@ mod tests {
             },
         ] {
             assert_eq!(
-                fixture.labels().verdict(),
+                NookReviewedAuthenticatorLabelsVerdict::from(
+                    &NookReviewedAuthenticatorLabels::from(&fixture)
+                ),
                 NookReviewedAuthenticatorLabelsVerdict::Invalid
             );
-            assert!(matches!(fixture.save(), Err(error) if &error == expected));
+            assert!(
+                matches!(AuthenticatorSecret::try_from(&fixture), Err(error) if &error == expected)
+            );
         }
     }
 }

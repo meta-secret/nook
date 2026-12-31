@@ -16,30 +16,32 @@ pub struct ProviderFailure {
     pub cause: ProviderFailureCause,
 }
 
-impl ProviderFailure {
+impl From<ProviderFailure> for FailureMessage {
     /// Name a rejected credential or an unverifiable Drive event without
     /// exposing any of the response body.
-    pub(super) fn message(self) -> FailureMessage {
-        match self.cause {
-            ProviderFailureCause::Answered(answer) => self.request.answer_message(answer.meaning),
+    fn from(failure: ProviderFailure) -> Self {
+        match failure.cause {
+            ProviderFailureCause::Answered(answer) => {
+                failure.request.answer_message(answer.meaning)
+            }
             ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             | ProviderFailureCause::Protocol(
                 ProtocolViolation::UnexpectedEvent | ProtocolViolation::EventContentDiverged,
-            ) if self.request == ProviderRequest::GoogleDrive(DriveRequest::EventRead) => {
-                FailureMessage::Own(MessageKey::of(
+            ) if failure.request == ProviderRequest::GoogleDrive(DriveRequest::EventRead) => {
+                Self::Own(MessageKey::from(
                     keys::ProviderSetupKey::GoogleEventUnverified,
                 ))
             }
             ProviderFailureCause::Signing(_)
             | ProviderFailureCause::Transport(_)
             | ProviderFailureCause::MalformedAnswer(_)
-            | ProviderFailureCause::Protocol(_) => FailureMessage::Operation,
+            | ProviderFailureCause::Protocol(_) => Self::Operation,
         }
     }
 }
 
 /// The provider and the request site that failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(
     tag = "kind",
     content = "detail",
@@ -57,7 +59,7 @@ impl ProviderRequest {
     fn answer_message(self, meaning: StatusMeaning) -> FailureMessage {
         match self {
             Self::GoogleDrive(_) => match meaning {
-                StatusMeaning::Unauthorized => FailureMessage::Own(MessageKey::of(
+                StatusMeaning::Unauthorized => FailureMessage::Own(MessageKey::from(
                     keys::AuthStorageKey::GoogleDriveSignInExpired,
                 )),
                 StatusMeaning::Informational
@@ -74,7 +76,7 @@ impl ProviderRequest {
             },
             Self::GitHub(_) => match meaning {
                 StatusMeaning::Unauthorized => {
-                    FailureMessage::Own(MessageKey::of(keys::AuthStorageKey::GithubTokenRejected))
+                    FailureMessage::Own(MessageKey::from(keys::AuthStorageKey::GithubTokenRejected))
                 }
                 StatusMeaning::Informational
                 | StatusMeaning::UnexpectedSuccess
@@ -92,7 +94,7 @@ impl ProviderRequest {
             // a refused, unknown, or mis-signed key alike.
             Self::S3(_) => match meaning {
                 StatusMeaning::Forbidden => {
-                    FailureMessage::Own(MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied))
+                    FailureMessage::Own(MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied))
                 }
                 StatusMeaning::Informational
                 | StatusMeaning::UnexpectedSuccess

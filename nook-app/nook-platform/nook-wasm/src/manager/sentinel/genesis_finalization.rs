@@ -10,8 +10,8 @@ use crate::storage::indexed_db::StoredSentinelShareDelivery;
 
 use crate::{NookError, NookSentinelGenesisFinalizeResult};
 use nook_core::{
-    SentinelGenesisOutput, SentinelGenesisPhase, SigningIdentity, VaultMetaState, VaultNameRef,
-    VaultStoreIdentityRef, VaultVersionWrite,
+    SentinelGenesisOutput, SentinelGenesisPhase, SigningIdentity, VaultFormatDocument,
+    VaultMetaState, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -41,10 +41,7 @@ impl PendingSentinelGenesisFinalization {
         let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
             &output.stored_records,
             VaultStoreIdentityRef::Assigned(&store_id),
-            match &vault_name {
-                VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                VaultNameState::Named(name) => VaultNameRef::Named(name),
-            },
+            VaultNameRef::from(&vault_name),
             VaultVersionWrite::Initial,
             &output.architecture,
         )?;
@@ -62,7 +59,7 @@ impl PendingSentinelGenesisFinalization {
     pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
         let pending: Self = serde_json::from_str(json)
             .map_err(|_| NookError::invariant("Invalid Sentinel finalization."))?;
-        let document = nook_core::VaultFormatDocument::new(&pending.yaml);
+        let document = VaultFormatDocument::from(pending.yaml.as_str());
         document.validate_for_storage()?;
         let request = &pending.request;
         request.policy.validate()?;
@@ -198,8 +195,8 @@ impl NookVaultManager {
         let ready = match session.prepare(signing.signing_key()) {
             Ok(ready) => ready,
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
-                self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+                let (session, error) = <(_, _)>::from(rejected);
+                self.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
                 self.sentinel_genesis = CeremonyState::Active(session);
                 return Err(error.into());
             }
@@ -231,10 +228,10 @@ impl NookVaultManager {
         &mut self,
         pending: PendingSentinelGenesisFinalization,
     ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
-        let format = nook_core::VaultFormatDocument::new(&pending.yaml).detect()?;
-        let records = nook_core::VaultFormatDocument::new(&pending.yaml).deserialize(format)?;
+        let format = VaultFormatDocument::from(pending.yaml.as_str()).detect()?;
+        let records = VaultFormatDocument::from(pending.yaml.as_str()).deserialize(format)?;
         pending.architecture.validate_records(&records)?;
-        let meta = VaultMetaState::from_stored_records(&records)?;
+        let meta = VaultMetaState::try_from(records.as_slice())?;
 
         NookDatabase::save_to_indexed_db(&pending.yaml).await?;
         self.vault.reset();
@@ -262,7 +259,7 @@ impl NookVaultManager {
                 expected_request: &pending.request,
                 identity: &identity,
             })
-            .and_then(nook_core::CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         let stored_json = serde_json::to_string(&StoredSentinelGenesisDelivery {
             request: pending.request.clone(),
             delivery: own_delivery.clone(),
@@ -337,7 +334,7 @@ mod tests {
             manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
             let session = Self::args().start(&identity, &signer)?;
-            manager.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+            manager.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
             manager.sentinel_genesis = CeremonyState::Active(session);
             manager.assign_vault_name("Genesis fixture");
             Ok(Self { manager, signer })
@@ -350,7 +347,7 @@ mod tests {
                 Ok(_) => return Err(anyhow::anyhow!("expected finalization failure")),
             };
             assert_eq!(
-                error.failure(),
+                nook_core::NookFailure::from(&error),
                 nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
                     nook_core::EnginePrecondition::SentinelGenesisInactive
                 ))
@@ -398,7 +395,7 @@ mod tests {
                 })
                 .and_then(nook_core::CheckedSentinelGenesisResponse::sign)?;
             let session = session.collect(response)?;
-            self.manager.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+            self.manager.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
             self.manager.sentinel_genesis = CeremonyState::Active(session);
             Ok(())
         }
@@ -584,8 +581,8 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("durable genesis completion failed"))?;
         assert_eq!(result.store_id(), pending.store_id);
         assert_eq!(fixture.manager.vault.store_id, pending.store_id);
-        let expected = nook_core::VaultFormatDocument::new(&pending.yaml)
-            .deserialize(nook_core::VaultFormatDocument::new(&pending.yaml).detect()?)?;
+        let expected = VaultFormatDocument::from(pending.yaml.as_str())
+            .deserialize(VaultFormatDocument::from(pending.yaml.as_str()).detect()?)?;
         let actual = fixture.manager.stored_records_snapshot();
         assert_eq!(actual.len(), expected.len());
         assert!(expected.iter().all(|record| actual.contains(record)));

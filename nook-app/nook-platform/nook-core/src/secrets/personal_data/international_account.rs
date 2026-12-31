@@ -29,7 +29,7 @@ impl fmt::Debug for InternationalAccountSecret {
     }
 }
 
-/// Named values required by `InternationalAccountSecret::from_fields`.
+/// Named values required by `InternationalAccountSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct InternationalAccountFields<'a> {
     pub account_holder: &'a str,
@@ -44,19 +44,21 @@ const IBAN_MODULUS: u32 = 97;
 /// ISO 9362: 8 characters, or 11 with a branch code.
 const BIC_LENGTHS: [usize; 2] = [8, 11];
 
-impl InternationalAccountSecret {
+impl TryFrom<InternationalAccountFields<'_>> for InternationalAccountSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: InternationalAccountFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: InternationalAccountFields<'_>) -> Result<Self, Self::Error> {
         let InternationalAccountFields {
             account_holder,
             bank_name,
             iban,
             swift_bic,
         } = request;
-        let account_holder = PersonalText::parse(account_holder)?;
-        let bank_name = PersonalText::parse(bank_name)?;
-        let mut iban = InternationalAccountSecret::normalize_iban(iban)?;
-        let swift_bic = InternationalAccountSecret::normalize_swift_bic(swift_bic)?;
+        let account_holder = PersonalText::try_from(account_holder)?;
+        let bank_name = PersonalText::try_from(bank_name)?;
+        let mut iban = Self::normalize_iban(iban)?;
+        let swift_bic = Self::normalize_swift_bic(swift_bic)?;
         Ok(Self {
             account_holder: account_holder.into_string(),
             bank_name: bank_name.into_string(),
@@ -64,33 +66,36 @@ impl InternationalAccountSecret {
             swift_bic,
         })
     }
+}
 
+impl<'a> From<&'a InternationalAccountSecret> for InternationalAccountFields<'a> {
+    /// Borrow the stored values as validation input.
+    fn from(account: &'a InternationalAccountSecret) -> Self {
+        Self {
+            account_holder: &account.account_holder,
+            bank_name: &account.bank_name,
+            iban: &account.iban,
+            swift_bic: &account.swift_bic,
+        }
+    }
+}
+
+impl InternationalAccountSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(self.fields())
-    }
-
-    /// Borrow the stored values as validation input.
-    #[must_use]
-    pub fn fields(&self) -> InternationalAccountFields<'_> {
-        InternationalAccountFields {
-            account_holder: &self.account_holder,
-            bank_name: &self.bank_name,
-            iban: &self.iban,
-            swift_bic: &self.swift_bic,
-        }
+        Self::try_from(InternationalAccountFields::from(&self))
     }
 
     /// Trailing IBAN characters for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.iban).last4()
+        SensitiveNumber::from(self.iban.as_str()).last4()
     }
 
     /// Masked IBAN for list rows and default detail (`•••• 5432`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.iban).masked()
+        SensitiveNumber::from(self.iban.as_str()).masked()
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -206,7 +211,7 @@ mod tests {
 
     #[test]
     fn normalizes_iban_and_lowercase_bic_and_masks_the_iban() -> anyhow::Result<()> {
-        let account = InternationalAccountSecret::from_fields(fields())?;
+        let account = InternationalAccountSecret::try_from(fields())?;
         assert_eq!(account.account_holder, "Ada Lovelace");
         assert_eq!(account.iban, "GB82WEST12345698765432");
         assert_eq!(account.swift_bic, "NWBKGB2L");
@@ -223,10 +228,7 @@ mod tests {
             "FR14 2004 1010 0505 0001 3M02 606",
             "NO93 8601 1117 947",
         ] {
-            InternationalAccountSecret::from_fields(InternationalAccountFields {
-                iban,
-                ..fields()
-            })?;
+            InternationalAccountSecret::try_from(InternationalAccountFields { iban, ..fields() })?;
         }
         for iban in [
             "GB82WEST12345698765433",
@@ -239,7 +241,7 @@ mod tests {
             "1282WEST12345698765432",
         ] {
             assert_eq!(
-                InternationalAccountSecret::from_fields(InternationalAccountFields {
+                InternationalAccountSecret::try_from(InternationalAccountFields {
                     iban,
                     ..fields()
                 }),
@@ -248,7 +250,7 @@ mod tests {
             );
         }
         assert_eq!(
-            InternationalAccountSecret::from_fields(InternationalAccountFields {
+            InternationalAccountSecret::try_from(InternationalAccountFields {
                 iban: "  ",
                 ..fields()
             }),
@@ -259,7 +261,7 @@ mod tests {
 
     #[test]
     fn swift_bic_is_optional_and_accepts_8_or_11_characters() -> anyhow::Result<()> {
-        let without = InternationalAccountSecret::from_fields(InternationalAccountFields {
+        let without = InternationalAccountSecret::try_from(InternationalAccountFields {
             swift_bic: "",
             ..fields()
         })?;
@@ -269,7 +271,7 @@ mod tests {
             ("deutdeff500", "DEUTDEFF500"),
             ("COBA DE FF XXX", "COBADEFFXXX"),
         ] {
-            let account = InternationalAccountSecret::from_fields(InternationalAccountFields {
+            let account = InternationalAccountSecret::try_from(InternationalAccountFields {
                 swift_bic: raw,
                 ..fields()
             })?;
@@ -285,7 +287,7 @@ mod tests {
             "DEUTDEFF50-",
         ] {
             assert_eq!(
-                InternationalAccountSecret::from_fields(InternationalAccountFields {
+                InternationalAccountSecret::try_from(InternationalAccountFields {
                     swift_bic,
                     ..fields()
                 }),
@@ -299,7 +301,7 @@ mod tests {
     #[test]
     fn rejects_control_characters_in_names() {
         assert_eq!(
-            InternationalAccountSecret::from_fields(InternationalAccountFields {
+            InternationalAccountSecret::try_from(InternationalAccountFields {
                 bank_name: "Bank\u{1b}",
                 ..fields()
             }),
@@ -309,7 +311,7 @@ mod tests {
 
     #[test]
     fn debug_redacts_every_value_and_zeroize_clears_fields() -> anyhow::Result<()> {
-        let mut account = InternationalAccountSecret::from_fields(fields())?;
+        let mut account = InternationalAccountSecret::try_from(fields())?;
         assert_eq!(format!("{account:?}"), "InternationalAccountSecret { .. }");
         account.zeroize_plaintext();
         assert!(account.account_holder.is_empty());

@@ -30,7 +30,7 @@ impl fmt::Debug for PersonSecret {
     }
 }
 
-/// Named values required by `PersonSecret::from_fields`.
+/// Named values required by `PersonSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct PersonFields<'a> {
     pub given_name: &'a str,
@@ -46,9 +46,11 @@ pub struct PersonFields<'a> {
 /// Phone punctuation accepted between digits.
 const PHONE_PUNCTUATION: &[char] = &['+', '(', ')', '-', '.', ' '];
 
-impl PersonSecret {
+impl TryFrom<PersonFields<'_>> for PersonSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: PersonFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: PersonFields<'_>) -> Result<Self, Self::Error> {
         let PersonFields {
             given_name,
             middle_name,
@@ -59,8 +61,8 @@ impl PersonSecret {
             home_phone,
             work_phone,
         } = request;
-        let given_name = PersonalText::parse(given_name)?;
-        let family_name = PersonalText::parse(family_name)?;
+        let given_name = PersonalText::try_from(given_name)?;
+        let family_name = PersonalText::try_from(family_name)?;
         let (given_name, family_name) = match (given_name, family_name) {
             (PersonalText::Empty, PersonalText::Empty) => {
                 return Err(ValidationError::PersonNameRequired);
@@ -69,36 +71,40 @@ impl PersonSecret {
         };
         Ok(Self {
             given_name,
-            middle_name: PersonalText::parse(middle_name)?.into_string(),
+            middle_name: PersonalText::try_from(middle_name)?.into_string(),
             family_name,
-            birth_date: DateEntry::parse(birth_date)
-                .map_err(|_| ValidationError::PersonBirthDateInvalid)?
-                .into_string(),
-            email: PersonSecret::normalize_email(email)?,
-            mobile_phone: PersonSecret::normalize_phone(mobile_phone)?,
-            home_phone: PersonSecret::normalize_phone(home_phone)?,
-            work_phone: PersonSecret::normalize_phone(work_phone)?,
+            birth_date: String::from(
+                DateEntry::parse(birth_date)
+                    .map_err(|_| ValidationError::PersonBirthDateInvalid)?,
+            ),
+            email: Self::normalize_email(email)?,
+            mobile_phone: Self::normalize_phone(mobile_phone)?,
+            home_phone: Self::normalize_phone(home_phone)?,
+            work_phone: Self::normalize_phone(work_phone)?,
         })
     }
+}
 
+impl<'a> From<&'a PersonSecret> for PersonFields<'a> {
+    /// Borrow the stored values as validation input.
+    fn from(person: &'a PersonSecret) -> Self {
+        Self {
+            given_name: &person.given_name,
+            middle_name: &person.middle_name,
+            family_name: &person.family_name,
+            birth_date: &person.birth_date,
+            email: &person.email,
+            mobile_phone: &person.mobile_phone,
+            home_phone: &person.home_phone,
+            work_phone: &person.work_phone,
+        }
+    }
+}
+
+impl PersonSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(self.fields())
-    }
-
-    /// Borrow the stored values as validation input.
-    #[must_use]
-    pub fn fields(&self) -> PersonFields<'_> {
-        PersonFields {
-            given_name: &self.given_name,
-            middle_name: &self.middle_name,
-            family_name: &self.family_name,
-            birth_date: &self.birth_date,
-            email: &self.email,
-            mobile_phone: &self.mobile_phone,
-            home_phone: &self.home_phone,
-            work_phone: &self.work_phone,
-        }
+        Self::try_from(PersonFields::from(&self))
     }
 
     /// The phone a form's single phone field receives: mobile, then home,
@@ -152,7 +158,7 @@ impl Zeroize for PersonSecret {
 impl PersonSecret {
     /// Accept a simple `local@domain.tld` shape without whitespace.
     fn normalize_email(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
+        let text = PersonalText::try_from(raw)?;
         let PersonalText::Text(email) = &text else {
             return Ok(String::new());
         };
@@ -175,7 +181,7 @@ impl PersonSecret {
 
     /// Accept digits with common phone punctuation; at least one digit.
     fn normalize_phone(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
+        let text = PersonalText::try_from(raw)?;
         let PersonalText::Text(phone) = &text else {
             return Ok(String::new());
         };
@@ -212,7 +218,7 @@ mod tests {
 
     #[test]
     fn normalizes_trimmed_fields_and_joins_full_name() -> anyhow::Result<()> {
-        let person = PersonSecret::from_fields(fields())?;
+        let person = PersonSecret::try_from(fields())?;
         assert_eq!(person.given_name, "Ada");
         assert_eq!(person.family_name, "Lovelace");
         assert_eq!(person.birth_date, "1815-12-10");
@@ -228,14 +234,14 @@ mod tests {
     #[test]
     fn requires_given_or_family_name() -> anyhow::Result<()> {
         assert_eq!(
-            PersonSecret::from_fields(PersonFields {
+            PersonSecret::try_from(PersonFields {
                 given_name: " ",
                 family_name: "",
                 ..fields()
             }),
             Err(ValidationError::PersonNameRequired)
         );
-        let family_only = PersonSecret::from_fields(PersonFields {
+        let family_only = PersonSecret::try_from(PersonFields {
             given_name: "",
             middle_name: "",
             ..fields()
@@ -246,7 +252,7 @@ mod tests {
 
     #[test]
     fn optional_fields_may_be_blank() -> anyhow::Result<()> {
-        let person = PersonSecret::from_fields(PersonFields {
+        let person = PersonSecret::try_from(PersonFields {
             given_name: "Ada",
             middle_name: "",
             family_name: "",
@@ -270,7 +276,7 @@ mod tests {
             ("", "", "+1 555 0102", "+1 555 0102"),
             ("", "", "", ""),
         ] {
-            let person = PersonSecret::from_fields(PersonFields {
+            let person = PersonSecret::try_from(PersonFields {
                 mobile_phone,
                 home_phone,
                 work_phone,
@@ -285,7 +291,7 @@ mod tests {
     fn rejects_invalid_birth_dates_emails_phones_and_control_text() {
         for birth_date in ["1815-02-30", "10/12/1815", "1815-12-1"] {
             assert_eq!(
-                PersonSecret::from_fields(PersonFields {
+                PersonSecret::try_from(PersonFields {
                     birth_date,
                     ..fields()
                 }),
@@ -303,7 +309,7 @@ mod tests {
             "ada lovelace@example.com",
         ] {
             assert_eq!(
-                PersonSecret::from_fields(PersonFields { email, ..fields() }),
+                PersonSecret::try_from(PersonFields { email, ..fields() }),
                 Err(ValidationError::PersonEmailInvalid),
                 "{email}"
             );
@@ -324,14 +330,14 @@ mod tests {
                 },
             ] {
                 assert_eq!(
-                    PersonSecret::from_fields(fields),
+                    PersonSecret::try_from(fields),
                     Err(ValidationError::PersonPhoneInvalid),
                     "{phone}"
                 );
             }
         }
         assert_eq!(
-            PersonSecret::from_fields(PersonFields {
+            PersonSecret::try_from(PersonFields {
                 middle_name: "Au\u{0}gusta",
                 ..fields()
             }),
@@ -341,7 +347,7 @@ mod tests {
 
     #[test]
     fn debug_redacts_every_personal_value_and_zeroize_clears_fields() -> anyhow::Result<()> {
-        let mut person = PersonSecret::from_fields(fields())?;
+        let mut person = PersonSecret::try_from(fields())?;
         let debug = format!("{person:?}");
         assert_eq!(debug, "PersonSecret { .. }");
         person.zeroize_plaintext();

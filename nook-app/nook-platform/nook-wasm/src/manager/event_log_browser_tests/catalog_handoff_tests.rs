@@ -31,7 +31,8 @@ impl CatalogPairingFixture {
             .await
             .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
         let device = extension.device_identity()?;
-        let signing_key = extension.ensure_signing_identity().await?.public_key();
+        let signing_key =
+            nook_core::DeviceSigningPublicKey::from(&extension.ensure_signing_identity().await?);
         let keys = publisher.vault.crypto.keys()?;
         let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
         let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
@@ -39,7 +40,7 @@ impl CatalogPairingFixture {
             device_id: device.app_id().clone(),
             encryption_public_key: device.public_key(),
             signing_public_key: signing_key.clone(),
-            label: MemberLabel::from_trusted("Synthetic extension".to_owned()),
+            label: MemberLabel::from("Synthetic extension".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
@@ -59,7 +60,7 @@ impl CatalogPairingFixture {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: StoreId::parse(&source.store_id)?,
                 actor_id: source.signer.actor_id()?,
-                actor_signing_public_key: source.signer.public_key(),
+                actor_signing_public_key: (&source.signer).into(),
                 parents: vec![genesis.event.id()?],
                 created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
                 key_epoch: genesis.event.body.key_epoch.clone(),
@@ -122,10 +123,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|record| ExternalEventLogRecord {
-            event_id: record.event_id,
-            event: record.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
 
     let hint = publisher
@@ -160,7 +158,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     );
     let receipt_id = receipt.id()?;
     let receipt_bytes = VaultEvent::serialize_event_storage_yaml(&receipt)?;
-    VaultEventPersistence::new(store_id.as_str())
+    VaultEventPersistence::from(&store_id)
         .union_remote(RemoteEventUnion {
             events: &[(receipt_id, receipt_bytes.into())],
         })
@@ -242,7 +240,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
             device_id: device_id.clone(),
             encryption_public_key: pairing.device.public_key(),
             signing_public_key: pairing.signing_key.clone(),
-            label: MemberLabel::from_trusted("Receiver".to_owned()),
+            label: MemberLabel::from("Receiver".to_owned()),
         }])
         .await?;
     owner.apply_event_projection_to_session().await?;
@@ -251,10 +249,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|r| ExternalEventLogRecord {
-            event_id: r.event_id,
-            event: r.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     let pending = fixture.listed_source(&target).await?.encode()?;
     assert!(
@@ -271,10 +266,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|r| ExternalEventLogRecord {
-            event_id: r.event_id,
-            event: r.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     pairing.select(&mut fixture);
     let stale = fixture.listed_source(&target).await?.encode()?;

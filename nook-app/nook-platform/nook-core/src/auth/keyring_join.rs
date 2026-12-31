@@ -52,7 +52,7 @@ impl KeyringJoinAnswer<'_> {
     pub fn approval(&self) -> VaultResult<Vec<KeyringControlOperation>> {
         self.require_member()?;
         let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
+        let vaults = Vec::from(&opened);
         let mut operations = vec![self.state.approval_operation(&KeyringApprovalRequest {
             app_id: self.app_id,
             vaults: &vaults,
@@ -102,7 +102,7 @@ impl KeyringMemberAdd<'_> {
         };
         answer.require_member()?;
         let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
+        let vaults = Vec::from(&opened);
         let mut operations = vec![self.state.addition_operation(&KeyringMemberAddition {
             member: self.member,
             vaults: &vaults,
@@ -227,7 +227,9 @@ impl KeyringJoinCompletion<'_> {
                     .state
                     .member(self.app_key.app_id())
                     .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
-                if member.keys.signing_public_key != self.signer.public_key() {
+                if member.keys.signing_public_key
+                    != crate::DeviceSigningPublicKey::from(self.signer)
+                {
                     return Err(MultiDeviceError::PasskeySignerNotListed {
                         keyring_id: self.state.keyring_id.to_string(),
                     }
@@ -291,8 +293,8 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                signing_public_key: (&self.signer).into(),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -310,7 +312,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-27T09:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys("Laptop"),
@@ -453,7 +455,7 @@ mod tests {
                             app_id: in_use_key.app_id().clone(),
                             auth_id: in_use_key.auth_id(),
                             public_key,
-                            signing_public_key: signer.public_key(),
+                            signing_public_key: (&signer).into(),
                             label: MemberLabelState::Unnamed,
                         }],
                         revoked: Vec::new(),

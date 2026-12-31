@@ -119,21 +119,20 @@ pub enum AuthenticatorEnrollmentConfirmResponse {
 #[error("authenticator enrollment response is malformed")]
 pub struct AuthenticatorEnrollmentResponseDecodeError;
 
-impl AuthenticatorEnrollmentStageResponse {
-    pub fn from_wire(
-        wire: AuthenticatorEnrollmentStageResponseWire,
-    ) -> Result<AuthenticatorEnrollmentStageResponse, AuthenticatorEnrollmentResponseDecodeError>
-    {
+impl TryFrom<AuthenticatorEnrollmentStageResponseWire> for AuthenticatorEnrollmentStageResponse {
+    type Error = AuthenticatorEnrollmentResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorEnrollmentStageResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorEnrollmentStageResponseWire::Staged(
                 AuthenticatorEnrollmentStagedWire { ok: true, stage_id },
-            ) if !stage_id.trim().is_empty() => Ok(AuthenticatorEnrollmentStageResponse::Staged {
+            ) if !stage_id.trim().is_empty() => Ok(Self::Staged {
                 kind: AuthenticatorEnrollmentStageResponseKind::Staged,
                 stage_id,
             }),
             AuthenticatorEnrollmentStageResponseWire::Rejected(
                 AuthenticatorEnrollmentRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorEnrollmentStageResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorEnrollmentStageResponseKind::Rejected,
                 reason,
             }),
@@ -145,31 +144,28 @@ impl AuthenticatorEnrollmentStageResponse {
     }
 }
 
-impl AuthenticatorEnrollmentConfirmResponse {
-    pub fn from_wire(
-        wire: AuthenticatorEnrollmentConfirmResponseWire,
-    ) -> Result<AuthenticatorEnrollmentConfirmResponse, AuthenticatorEnrollmentResponseDecodeError>
-    {
+impl TryFrom<AuthenticatorEnrollmentConfirmResponseWire>
+    for AuthenticatorEnrollmentConfirmResponse
+{
+    type Error = AuthenticatorEnrollmentResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorEnrollmentConfirmResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorEnrollmentConfirmResponseWire::Completed(
                 AuthenticatorEnrollmentCompletedWire {
                     ok: true,
                     secret_id,
                 },
-            ) if !secret_id.trim().is_empty() => {
-                Ok(AuthenticatorEnrollmentConfirmResponse::Completed {
-                    kind: AuthenticatorEnrollmentConfirmResponseKind::Completed,
-                    secret_id,
-                })
-            }
+            ) if !secret_id.trim().is_empty() => Ok(Self::Completed {
+                kind: AuthenticatorEnrollmentConfirmResponseKind::Completed,
+                secret_id,
+            }),
             AuthenticatorEnrollmentConfirmResponseWire::Rejected(
                 AuthenticatorEnrollmentRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => {
-                Ok(AuthenticatorEnrollmentConfirmResponse::Rejected {
-                    kind: AuthenticatorEnrollmentConfirmResponseKind::Rejected,
-                    reason,
-                })
-            }
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
+                kind: AuthenticatorEnrollmentConfirmResponseKind::Rejected,
+                reason,
+            }),
             AuthenticatorEnrollmentConfirmResponseWire::Completed(_)
             | AuthenticatorEnrollmentConfirmResponseWire::Rejected(_) => {
                 Err(AuthenticatorEnrollmentResponseDecodeError)
@@ -188,7 +184,7 @@ mod tests {
             r#"{"ok":true,"stageId":"stage-1"}"#,
         )?;
         assert_eq!(
-            AuthenticatorEnrollmentStageResponse::from_wire(staged)?,
+            AuthenticatorEnrollmentStageResponse::try_from(staged)?,
             AuthenticatorEnrollmentStageResponse::Staged {
                 kind: AuthenticatorEnrollmentStageResponseKind::Staged,
                 stage_id: "stage-1".to_owned(),
@@ -199,7 +195,7 @@ mod tests {
             r#"{"ok":true,"secretId":"secret-1"}"#,
         )?;
         assert_eq!(
-            AuthenticatorEnrollmentConfirmResponse::from_wire(completed)?,
+            AuthenticatorEnrollmentConfirmResponse::try_from(completed)?,
             AuthenticatorEnrollmentConfirmResponse::Completed {
                 kind: AuthenticatorEnrollmentConfirmResponseKind::Completed,
                 secret_id: "secret-1".to_owned(),
@@ -217,7 +213,7 @@ mod tests {
         ] {
             let wire =
                 serde_json::from_str::<AuthenticatorEnrollmentStageResponseWire>(serialized)?;
-            assert!(AuthenticatorEnrollmentStageResponse::from_wire(wire).is_err());
+            assert!(AuthenticatorEnrollmentStageResponse::try_from(wire).is_err());
         }
         for serialized in [
             r#"{"ok":true,"secretId":" "}"#,
@@ -226,7 +222,7 @@ mod tests {
         ] {
             let wire =
                 serde_json::from_str::<AuthenticatorEnrollmentConfirmResponseWire>(serialized)?;
-            assert!(AuthenticatorEnrollmentConfirmResponse::from_wire(wire).is_err());
+            assert!(AuthenticatorEnrollmentConfirmResponse::try_from(wire).is_err());
         }
         assert!(
             serde_json::from_str::<AuthenticatorEnrollmentConfirmResponseWire>(

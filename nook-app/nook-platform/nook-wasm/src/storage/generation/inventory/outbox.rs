@@ -56,9 +56,7 @@ impl OutboxInspection {
         // An empty index serializes to two characters. Bound even whitespace
         // padding before copying any provider metadata into WASM memory.
         match text.length() {
-            0..=128 => {
-                SimpleLocalMigration::outbox_index(&VaultGenerationValue::Text(String::from(text)))
-            }
+            0..=128 => SimpleLocalMigration::from(&VaultGenerationValue::Text(String::from(text))),
             _ => SimpleLocalMigration::Unknown,
         }
     }

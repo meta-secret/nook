@@ -29,7 +29,7 @@ impl fmt::Debug for DomesticAccountSecret {
     }
 }
 
-/// Named values required by `DomesticAccountSecret::from_fields`.
+/// Named values required by `DomesticAccountSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct DomesticAccountFields<'a> {
     pub account_holder: &'a str,
@@ -44,19 +44,21 @@ const ROUTING_NUMBER_DIGITS: usize = 9;
 /// ABA checksum weights applied to digits 1–9.
 const ROUTING_WEIGHTS: [u32; ROUTING_NUMBER_DIGITS] = [3, 7, 1, 3, 7, 1, 3, 7, 1];
 
-impl DomesticAccountSecret {
+impl TryFrom<DomesticAccountFields<'_>> for DomesticAccountSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: DomesticAccountFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: DomesticAccountFields<'_>) -> Result<Self, Self::Error> {
         let DomesticAccountFields {
             account_holder,
             bank_name,
             account_number,
             routing_number,
         } = request;
-        let account_holder = PersonalText::parse(account_holder)?;
-        let bank_name = PersonalText::parse(bank_name)?;
-        let mut account_number = DomesticAccountSecret::normalize_account_number(account_number)?;
-        let mut routing_number = DomesticAccountSecret::normalize_routing_number(routing_number)?;
+        let account_holder = PersonalText::try_from(account_holder)?;
+        let bank_name = PersonalText::try_from(bank_name)?;
+        let mut account_number = Self::normalize_account_number(account_number)?;
+        let mut routing_number = Self::normalize_routing_number(routing_number)?;
         Ok(Self {
             account_holder: account_holder.into_string(),
             bank_name: bank_name.into_string(),
@@ -64,33 +66,36 @@ impl DomesticAccountSecret {
             routing_number: mem::take(&mut *routing_number),
         })
     }
+}
 
+impl<'a> From<&'a DomesticAccountSecret> for DomesticAccountFields<'a> {
+    /// Borrow the stored values as validation input.
+    fn from(account: &'a DomesticAccountSecret) -> Self {
+        Self {
+            account_holder: &account.account_holder,
+            bank_name: &account.bank_name,
+            account_number: &account.account_number,
+            routing_number: &account.routing_number,
+        }
+    }
+}
+
+impl DomesticAccountSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(self.fields())
-    }
-
-    /// Borrow the stored values as validation input.
-    #[must_use]
-    pub fn fields(&self) -> DomesticAccountFields<'_> {
-        DomesticAccountFields {
-            account_holder: &self.account_holder,
-            bank_name: &self.bank_name,
-            account_number: &self.account_number,
-            routing_number: &self.routing_number,
-        }
+        Self::try_from(DomesticAccountFields::from(&self))
     }
 
     /// Trailing account-number digits for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.account_number).last4()
+        SensitiveNumber::from(self.account_number.as_str()).last4()
     }
 
     /// Masked account number for list rows and default detail (`•••• 6789`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.account_number).masked()
+        SensitiveNumber::from(self.account_number.as_str()).masked()
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -178,7 +183,7 @@ mod tests {
 
     #[test]
     fn normalizes_separators_and_masks_the_account_number() -> anyhow::Result<()> {
-        let account = DomesticAccountSecret::from_fields(fields())?;
+        let account = DomesticAccountSecret::try_from(fields())?;
         assert_eq!(account.account_holder, "Ada Lovelace");
         assert_eq!(account.account_number, "000123456789");
         assert_eq!(account.routing_number, "021000021");
@@ -191,7 +196,7 @@ mod tests {
     #[test]
     fn account_number_requires_4_to_17_digits() -> anyhow::Result<()> {
         for account_number in ["1234", "12345678901234567"] {
-            let account = DomesticAccountSecret::from_fields(DomesticAccountFields {
+            let account = DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_number,
                 ..fields()
             })?;
@@ -199,7 +204,7 @@ mod tests {
         }
         for account_number in ["123", "123456789012345678", "12345A789", "1234.5678"] {
             assert_eq!(
-                DomesticAccountSecret::from_fields(DomesticAccountFields {
+                DomesticAccountSecret::try_from(DomesticAccountFields {
                     account_number,
                     ..fields()
                 }),
@@ -208,7 +213,7 @@ mod tests {
             );
         }
         assert_eq!(
-            DomesticAccountSecret::from_fields(DomesticAccountFields {
+            DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_number: " - ",
                 ..fields()
             }),
@@ -220,7 +225,7 @@ mod tests {
     #[test]
     fn routing_number_requires_nine_digits_with_a_valid_aba_checksum() -> anyhow::Result<()> {
         for routing_number in ["011000015", "021000021", "121000358"] {
-            DomesticAccountSecret::from_fields(DomesticAccountFields {
+            DomesticAccountSecret::try_from(DomesticAccountFields {
                 routing_number,
                 ..fields()
             })?;
@@ -233,7 +238,7 @@ mod tests {
             "02100002A",
         ] {
             assert_eq!(
-                DomesticAccountSecret::from_fields(DomesticAccountFields {
+                DomesticAccountSecret::try_from(DomesticAccountFields {
                     routing_number,
                     ..fields()
                 }),
@@ -242,7 +247,7 @@ mod tests {
             );
         }
         assert_eq!(
-            DomesticAccountSecret::from_fields(DomesticAccountFields {
+            DomesticAccountSecret::try_from(DomesticAccountFields {
                 routing_number: "",
                 ..fields()
             }),
@@ -253,7 +258,7 @@ mod tests {
 
     #[test]
     fn debug_redacts_every_value_and_zeroize_clears_fields() -> anyhow::Result<()> {
-        let mut account = DomesticAccountSecret::from_fields(fields())?;
+        let mut account = DomesticAccountSecret::try_from(fields())?;
         assert_eq!(format!("{account:?}"), "DomesticAccountSecret { .. }");
         account.zeroize_plaintext();
         assert!(account.account_holder.is_empty());

@@ -739,8 +739,7 @@ mod tests {
                     anyhow::bail!("expected a replacement");
                 };
                 let mut reencrypted = new_secret.clone();
-                reencrypted.ciphertext =
-                    nook_auth2::OpaqueCiphertext::from_trusted("new epoch".to_owned());
+                reencrypted.ciphertext = nook_auth2::OpaqueCiphertext::from("new epoch".to_owned());
                 secrets.push(reencrypted);
             }
             let mut body = revoke.body.clone();

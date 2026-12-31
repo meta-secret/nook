@@ -26,7 +26,7 @@ use crate::storage::keyring::{PendingSimpleGenesis, SimpleGenesisCompletion};
 
 use crate::storage::keyring;
 use crate::{NookError, NookStorageConnection};
-use nook_core::{AssessConnectAccessRequest, VaultMetaState};
+use nook_core::{AssessConnectAccessRequest, NookFailure, VaultMetaState, VaultRecoveryErrorKind};
 use nook_core::{ConnectAccessStatus, StorageConnection, StorageMode, VaultAccessStatus};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -39,15 +39,18 @@ mod tests {
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    use nook_core::{EventId, StoreId};
+    use nook_core::{EventId, MessageKey, StoreId};
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[wasm_bindgen_test]
     async fn a_403_from_the_server_rejects_the_assessment_as_a_refused_key() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::test_fixtures::WasmFixture;
         use js_sys::Reflect;
         let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
             .map_err(|error| anyhow::anyhow!("{error}"))?;
@@ -63,12 +66,11 @@ mod tests {
             anyhow::bail!("a refused key fails the assessment");
         };
 
-        let report = failure.failure().report(nook_core::MessageKey::of(
-            nook_i18n::keys::AuthStorageKey::SyncFailed,
-        ));
+        let report =
+            NookFailure::from(&failure).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            nook_core::MessageKey::of(nook_i18n::keys::ErrorsKey::S3KeyAccessDenied)
+            MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied)
         );
 
         assert!(
@@ -93,9 +95,9 @@ mod tests {
         manager.storage.provider =
             PreparedProvider::drive_fixture("rejected-token", "rejected-folder")?;
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-            provider: manager.storage.provider.cache_ref(),
+            provider: (&manager.storage.provider).into(),
             connection: StorageConnection::GoogleDrive {
-                token: WasmFixture::secret("rejected-token")?,
+                token: ProviderSecretText::try_from("rejected-token".to_owned())?,
                 folder_id: nook_core::GoogleDriveFolderId::parse("rejected-folder")?,
             },
         });
@@ -142,7 +144,7 @@ mod tests {
             VaultAccessStatus::NewVault
         );
         manager.restore_local_after_provider_assessment().await?;
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
 
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -166,7 +168,7 @@ mod tests {
                 .stored_records_snapshot()
                 .iter()
                 .any(|record| matches!(
-                    (record).classify(),
+                    nook_core::VaultMetaRecord::try_from(record),
                     Ok(nook_core::VaultMetaRecord::Auth(..))
                 ))
         );
@@ -193,7 +195,7 @@ mod tests {
                 .stored_records_snapshot()
                 .iter()
                 .any(|record| matches!(
-                    (record).classify(),
+                    nook_core::VaultMetaRecord::try_from(record),
                     Ok(nook_core::VaultMetaRecord::Auth(..))
                 ))
         );
@@ -397,7 +399,7 @@ impl NookVaultManager {
     ) -> Result<VaultAccessStatus, NookError> {
         self.prepare_storage(connection).await?;
         let identity = self.unlocked_app_key()?;
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             self.sync_events_from_current_provider().await?;
             if !self.vault.store_id.is_empty() && self.event_log_has_events().await? {
                 let status = VaultAccessStatus::from(VaultMetaState::assess_connect_access(
@@ -406,11 +408,11 @@ impl NookVaultManager {
                         identity: &identity,
                     },
                 )?);
-                drop(
-                    self.status
-                        .tx
-                        .send(format!("ASSESS_{}_{}", self.storage.mode(), status)),
-                );
+                drop(self.status.tx.send(format!(
+                    "ASSESS_{}_{}",
+                    StorageMode::from(&self.storage),
+                    status
+                )));
                 return Ok(status);
             }
             return Ok(VaultAccessStatus::RemoteMissing);
@@ -443,15 +445,15 @@ impl NookVaultManager {
                 )?)
             }
         };
-        drop(
-            self.status
-                .tx
-                .send(format!("ASSESS_{}_{}", self.storage.mode(), status)),
-        );
+        drop(self.status.tx.send(format!(
+            "ASSESS_{}_{}",
+            StorageMode::from(&self.storage),
+            status
+        )));
         tracing::info!(
             scope = "wasm-connect",
             status = %status,
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             "assess_vault_connect"
         );
         Ok(status)
@@ -508,14 +510,14 @@ impl NookVaultManager {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             force_genesis = matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh),
             "connect started"
         );
         self.prepare_storage(connection).await?;
         let identity = self.unlocked_app_key()?;
 
-        let has_content = if self.storage.mode() == StorageMode::Local {
+        let has_content = if StorageMode::from(&self.storage) == StorageMode::Local {
             let content = self.fetch_local_vault_content().await?;
             if content.trim().is_empty() {
                 false
@@ -531,7 +533,7 @@ impl NookVaultManager {
         let use_genesis = matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh)
             || (!has_content && !self.event_log_has_events().await?);
         let completed_genesis = if use_genesis {
-            SimpleGenesisProgress::pending(self.bootstrap_genesis_connect(&identity).await?)
+            SimpleGenesisProgress::from(self.bootstrap_genesis_connect(&identity).await?)
         } else {
             self.connect_current_event_log(&identity).await?;
             SimpleGenesisProgress::NotPending
@@ -573,7 +575,7 @@ impl NookVaultManager {
         drop(self.status.tx.send("READY".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             genesis = use_genesis,
             secrets = self.vault.meta.secrets.len(),
             "connect complete"
@@ -644,8 +646,8 @@ impl NookVaultManager {
                 Ok(())
             }
             Err(err)
-                if nook_core::NookFailure::from(&err).recovery_kind()
-                    == nook_core::VaultRecoveryErrorKind::SentinelCeremonyRequired =>
+                if VaultRecoveryErrorKind::from(&NookFailure::from(&err))
+                    == VaultRecoveryErrorKind::SentinelCeremonyRequired =>
             {
                 self.prepare_sentinel_ceremony_session(&projection)?;
                 Err(err)

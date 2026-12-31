@@ -41,49 +41,59 @@ pub enum BrowserFailure {
     ExtensionProvidersHandOverFailed,
 }
 
-impl BrowserFailure {
-    pub(super) fn message(self) -> FailureMessage {
-        FailureMessage::Own(match self {
-            Self::InviteLocalProvider => {
-                MessageKey::of(keys::IdentityControlKey::JoinLocalProvider)
+impl From<BrowserFailure> for FailureMessage {
+    fn from(failure: BrowserFailure) -> Self {
+        Self::Own(match failure {
+            BrowserFailure::InviteLocalProvider => {
+                MessageKey::from(keys::IdentityControlKey::JoinLocalProvider)
             }
-            Self::InviteKeysRequired => MessageKey::of(keys::JoinKey::KeysRequired),
-            Self::GoogleSignInRequired => MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
-            Self::SentinelActionUnavailable | Self::VerificationInProgress => {
-                return FailureMessage::Operation;
+            BrowserFailure::InviteKeysRequired => MessageKey::from(keys::JoinKey::KeysRequired),
+            BrowserFailure::GoogleSignInRequired => {
+                MessageKey::from(keys::ProviderSetupKey::SignInWithGoogle)
             }
-            Self::DuplicateProvider => MessageKey::of(keys::AuthStorageKey::DuplicateSyncProvider),
-            Self::LocalFolderUnsupported => {
-                MessageKey::of(keys::ProviderSetupKey::LocalFolderUnsupportedBrowser)
+            BrowserFailure::SentinelActionUnavailable | BrowserFailure::VerificationInProgress => {
+                return Self::Operation;
             }
-            Self::LocalFolderAutomationUnavailable => {
-                MessageKey::of(keys::ProviderSetupKey::LocalFolderAutomatedBrowserError)
+            BrowserFailure::DuplicateProvider => {
+                MessageKey::from(keys::AuthStorageKey::DuplicateSyncProvider)
             }
-            Self::LocalFolderUnavailable => {
-                MessageKey::of(keys::ErrorsKey::LocalBackupFolderRequired)
+            BrowserFailure::LocalFolderUnsupported => {
+                MessageKey::from(keys::ProviderSetupKey::LocalFolderUnsupportedBrowser)
             }
-            Self::ManagerUnavailable => MessageKey::of(keys::ErrorsKey::EngineUnavailable),
-            Self::GenerationChanged | Self::GenerationUnavailable | Self::DeletionActive => {
-                MessageKey::of(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab)
+            BrowserFailure::LocalFolderAutomationUnavailable => {
+                MessageKey::from(keys::ProviderSetupKey::LocalFolderAutomatedBrowserError)
             }
-            Self::TimedOut => MessageKey::of(keys::ToastsKey::ErrorTimeout),
-            Self::VaultSelectionFailed => MessageKey::of(keys::ErrorsKey::VaultSelectionFailed),
-            Self::ExtensionApprovalContextChanged => {
-                MessageKey::of(keys::ExtensionKey::ConsentApprovalFailed)
+            BrowserFailure::LocalFolderUnavailable => {
+                MessageKey::from(keys::ErrorsKey::LocalBackupFolderRequired)
             }
-            Self::ExtensionProvidersHandOverFailed => {
-                MessageKey::of(keys::ExtensionKey::ProvidersHandoverFailed)
+            BrowserFailure::ManagerUnavailable => {
+                MessageKey::from(keys::ErrorsKey::EngineUnavailable)
             }
-            Self::ExtensionPublicationFailed | Self::LockUnavailable | Self::LockFailed => {
-                MessageKey::of(keys::AuthStorageKey::SyncFailed)
+            BrowserFailure::GenerationChanged
+            | BrowserFailure::GenerationUnavailable
+            | BrowserFailure::DeletionActive => {
+                MessageKey::from(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab)
             }
-            Self::PeerTimeout
-            | Self::PeerFailed
-            | Self::BroadcastFailed
-            | Self::BrowserCleanupFailed
-            | Self::DatabaseCleanupFailed
-            | Self::LoggingCleanupFailed
-            | Self::ReloadFailed => MessageKey::of(keys::SettingsKey::DeleteLocalError),
+            BrowserFailure::TimedOut => MessageKey::from(keys::ToastsKey::ErrorTimeout),
+            BrowserFailure::VaultSelectionFailed => {
+                MessageKey::from(keys::ErrorsKey::VaultSelectionFailed)
+            }
+            BrowserFailure::ExtensionApprovalContextChanged => {
+                MessageKey::from(keys::ExtensionKey::ConsentApprovalFailed)
+            }
+            BrowserFailure::ExtensionProvidersHandOverFailed => {
+                MessageKey::from(keys::ExtensionKey::ProvidersHandoverFailed)
+            }
+            BrowserFailure::ExtensionPublicationFailed
+            | BrowserFailure::LockUnavailable
+            | BrowserFailure::LockFailed => MessageKey::from(keys::AuthStorageKey::SyncFailed),
+            BrowserFailure::PeerTimeout
+            | BrowserFailure::PeerFailed
+            | BrowserFailure::BroadcastFailed
+            | BrowserFailure::BrowserCleanupFailed
+            | BrowserFailure::DatabaseCleanupFailed
+            | BrowserFailure::LoggingCleanupFailed
+            | BrowserFailure::ReloadFailed => MessageKey::from(keys::SettingsKey::DeleteLocalError),
         })
     }
 }
@@ -127,64 +137,70 @@ pub enum SignInFailure {
     SharedConnection,
 }
 
-impl SignInFailure {
-    pub(super) fn message(self) -> FailureMessage {
-        FailureMessage::Own(match self {
-            Self::GoogleConfiguration => {
-                MessageKey::of(keys::ProviderSetupKey::GoogleOauthUnconfigured)
+impl From<SignInFailure> for FailureMessage {
+    fn from(failure: SignInFailure) -> Self {
+        Self::Own(match failure {
+            SignInFailure::GoogleConfiguration => {
+                MessageKey::from(keys::ProviderSetupKey::GoogleOauthUnconfigured)
             }
-            Self::GoogleScript
-            | Self::GoogleRequest
-            | Self::GoogleResponse
-            | Self::GoogleAccountLookup
-            | Self::GoogleInvalidConfiguration
-            | Self::GoogleCancelled
-            | Self::GooglePopupBlocked
-            | Self::RequestInProgress => MessageKey::of(keys::ErrorsKey::GoogleSignInRequired),
-            Self::GoogleScopeDenied => MessageKey::of(keys::ProviderSetupKey::GoogleScopeDenied),
-            Self::GoogleSharedSignInRequired => {
-                MessageKey::of(keys::ProviderSetupKey::GoogleSharedSignInFirst)
+            SignInFailure::GoogleScript
+            | SignInFailure::GoogleRequest
+            | SignInFailure::GoogleResponse
+            | SignInFailure::GoogleAccountLookup
+            | SignInFailure::GoogleInvalidConfiguration
+            | SignInFailure::GoogleCancelled
+            | SignInFailure::GooglePopupBlocked
+            | SignInFailure::RequestInProgress => {
+                MessageKey::from(keys::ErrorsKey::GoogleSignInRequired)
             }
-            Self::GoogleSharedCreation => {
-                MessageKey::of(keys::ProviderSetupKey::GoogleSharedCreateFailed)
+            SignInFailure::GoogleScopeDenied => {
+                MessageKey::from(keys::ProviderSetupKey::GoogleScopeDenied)
             }
-            Self::GoogleVaultFolderAmbiguous => {
-                MessageKey::of(keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous)
+            SignInFailure::GoogleSharedSignInRequired => {
+                MessageKey::from(keys::ProviderSetupKey::GoogleSharedSignInFirst)
             }
-            Self::GoogleVaultListing => {
-                MessageKey::of(keys::ProviderSetupKey::GoogleVaultsListFailed)
+            SignInFailure::GoogleSharedCreation => {
+                MessageKey::from(keys::ProviderSetupKey::GoogleSharedCreateFailed)
             }
-            Self::SharedLinkRequired => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedLinkRequired)
+            SignInFailure::GoogleVaultFolderAmbiguous => {
+                MessageKey::from(keys::ErrorsKey::ValidationGoogleDriveVaultFolderAmbiguous)
             }
-            Self::SharedLocationMissing => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedLocationMissing)
+            SignInFailure::GoogleVaultListing => {
+                MessageKey::from(keys::ProviderSetupKey::GoogleVaultsListFailed)
             }
-            Self::SharedSignInRequired => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedSignInFirst)
+            SignInFailure::SharedLinkRequired => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedLinkRequired)
             }
-            Self::SharedCreation => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedCreateFailed)
+            SignInFailure::SharedLocationMissing => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedLocationMissing)
             }
-            Self::SharedIdentifierMissing => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedIdentifierMissing)
+            SignInFailure::SharedSignInRequired => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedSignInFirst)
             }
-            Self::SharedConnection => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSharedConnectFailed)
+            SignInFailure::SharedCreation => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedCreateFailed)
             }
-            Self::TimedOut => MessageKey::of(keys::ProviderSetupKey::IcloudSignInTimeout),
-            Self::CloudKitScript
-            | Self::CloudKitUnavailable
-            | Self::CloudKitAuthentication
-            | Self::ControlUnavailable
-            | Self::TokenUnavailable
-            | Self::Cancelled
-            | Self::PopupBlocked
-            | Self::CleanupFailed
-            | Self::BrowserStorage
-            | Self::InvalidChallenge
-            | Self::InvalidConfiguration => {
-                MessageKey::of(keys::ProviderSetupKey::IcloudSignInFailed)
+            SignInFailure::SharedIdentifierMissing => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedIdentifierMissing)
+            }
+            SignInFailure::SharedConnection => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSharedConnectFailed)
+            }
+            SignInFailure::TimedOut => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSignInTimeout)
+            }
+            SignInFailure::CloudKitScript
+            | SignInFailure::CloudKitUnavailable
+            | SignInFailure::CloudKitAuthentication
+            | SignInFailure::ControlUnavailable
+            | SignInFailure::TokenUnavailable
+            | SignInFailure::Cancelled
+            | SignInFailure::PopupBlocked
+            | SignInFailure::CleanupFailed
+            | SignInFailure::BrowserStorage
+            | SignInFailure::InvalidChallenge
+            | SignInFailure::InvalidConfiguration => {
+                MessageKey::from(keys::ProviderSetupKey::IcloudSignInFailed)
             }
         })
     }
@@ -224,19 +240,19 @@ mod tests {
 
     #[test]
     fn invite_and_sign_in_actions_show_their_own_guidance() {
-        let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
+        let operation = MessageKey::from(keys::JoinKey::InviteNotAccepted);
         for (reason, message) in [
             (
                 BrowserFailure::InviteLocalProvider,
-                MessageKey::of(keys::IdentityControlKey::JoinLocalProvider),
+                MessageKey::from(keys::IdentityControlKey::JoinLocalProvider),
             ),
             (
                 BrowserFailure::InviteKeysRequired,
-                MessageKey::of(keys::JoinKey::KeysRequired),
+                MessageKey::from(keys::JoinKey::KeysRequired),
             ),
             (
                 BrowserFailure::GoogleSignInRequired,
-                MessageKey::of(keys::ProviderSetupKey::SignInWithGoogle),
+                MessageKey::from(keys::ProviderSetupKey::SignInWithGoogle),
             ),
             (BrowserFailure::SentinelActionUnavailable, operation.clone()),
             (BrowserFailure::VerificationInProgress, operation.clone()),
@@ -252,7 +268,7 @@ mod tests {
             BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationLookup,
         };
 
-        let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
+        let operation = MessageKey::from(keys::JoinKey::InviteNotAccepted);
         for failure in BrowserFailure::iter()
             .map(NookFailure::Browser)
             .chain(SignInFailure::iter().map(NookFailure::SignIn))
@@ -264,7 +280,7 @@ mod tests {
                     matches!(
                         CatalogApplication::Full.lookup(BundledLookupRequest {
                             locale,
-                            key: report.message_key.as_str(),
+                            key: (&report.message_key).into(),
                         }),
                         TranslationLookup::Found(message) if !message.is_empty()
                     ),

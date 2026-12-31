@@ -196,8 +196,8 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
                 approved_at: Self::approval_timestamp("100")?,
-                provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
-                    &"a".repeat(64),
+                provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
+                    "a".repeat(64).as_str(),
                 )
                 .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?,
             })
@@ -288,7 +288,7 @@ mod tests {
         }
         .into_ts()
         .map_err(|_| JsError::new("Observation could not be encoded."))?;
-        let digest = CompanionPairingProviderManifestDigest::parse(&"b".repeat(64))?
+        let digest = CompanionPairingProviderManifestDigest::try_from("b".repeat(64).as_str())?
             .into_ts()
             .map_err(|_| JsError::new("Digest could not be encoded."))?;
         let website = NookCompanionPairingWebsiteProtocol::new(&observation)?;
@@ -402,7 +402,7 @@ mod tests {
                 })
                 .into_ts()
                 .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-                &(CompanionPairingProviderManifestDigest::parse(&"b".repeat(64))
+                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64).as_str())
                     .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?)
                 .into_ts()
                 .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
@@ -448,7 +448,7 @@ mod tests {
                 })
                 .into_ts()
                 .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-                &(CompanionPairingProviderManifestDigest::parse(&"b".repeat(64))
+                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64).as_str())
                     .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?)
                 .into_ts()
                 .map_err(|_| JsError::new("Typed test input could not be encoded."))?,

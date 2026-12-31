@@ -64,8 +64,7 @@ impl NookVaultManager {
     ) -> Result<KeyringId, NookError> {
         match NookDatabase::load_keyring_directory()
             .await?
-            .keyring_for_app_key(app_key)
-            .map_err(NookDatabase::map_domain_error)?
+            .keyring_for_app_key(app_key)?
         {
             AppKeyMembership::Enrolled(keyring_id) => Ok(keyring_id),
             AppKeyMembership::Unenrolled => Err(NookError::Precondition(
@@ -94,13 +93,13 @@ impl NookVaultManager {
         Ok(KeyringMemberKeys {
             app_id: app_key.app_id().clone(),
             encryption_public_key: app_key.public_key(),
-            signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted(label),
+            signing_public_key: (&signing).into(),
+            label: MemberLabel::from(label),
         })
     }
 
     pub(in crate::manager) fn keyring_event_time() -> Result<IsoTimestamp, NookError> {
-        IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string()).map_err(Into::into)
+        IsoTimestamp::try_from(crate::BrowserTimestamp::now()).map_err(Into::into)
     }
 
     /// Cache an active member's replicated membership and own DEK grants in
@@ -130,7 +129,7 @@ impl NookVaultManager {
         let connection = connection.decode()?;
         let app_key = self.unlocked_app_key()?;
         let keyring_id = Self::current_keyring_id(&app_key).await?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
+        let restore_local = StorageMode::from(&self.storage) == StorageMode::Local;
         let result = async {
             self.prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
@@ -201,11 +200,12 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use crate::{NookEnrollmentIssueInput, NookEnrollmentProvider};
     use nook_core::KeyringEventSigning;
+    use nook_core::ProviderSecretText;
     use nook_core::{
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,
     };
-    use nook_core::{InviteGrant, MessageKey};
+    use nook_core::{InviteContinuation, InviteGrant, MessageKey, NookFailure};
     use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
@@ -270,8 +270,8 @@ mod browser_tests {
                 member: &KeyringMemberKeys {
                     app_id: self.app.app_id().clone(),
                     encryption_public_key: self.app.public_key(),
-                    signing_public_key: self.signer.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    signing_public_key: (&self.signer).into(),
+                    label: MemberLabel::from(String::new()),
                 },
             }
             .operation()
@@ -302,24 +302,17 @@ mod browser_tests {
             .load_graph(&store_id)?;
         let mut device = listed_vault::VaultOpeningDevice {
             app_key: &app_key,
-            signing_key: founder
-                .manager
-                .ensure_signing_identity()
-                .await?
-                .public_key(),
+            signing_key: (&founder.manager.ensure_signing_identity().await?).into(),
         };
         assert!(device.device_grant(&graph)?.is_some());
-        device.signing_key = Joiner::new()?.signer.public_key();
+        device.signing_key = (&Joiner::new()?.signer).into();
         assert!(device.device_grant(&graph).is_err());
         let records = founder
             .manager
             .export_event_log_records()
             .await?
             .into_iter()
-            .map(|record| crate::manager::event_log::ExternalEventLogRecord {
-                event_id: record.event_id,
-                event: record.event,
-            })
+            .map(crate::manager::event_log::ExternalEventLogRecord::from)
             .collect();
         let other_store = nook_core::StoreId::generate()?;
         let mut opener = NookVaultManager::new();
@@ -397,7 +390,7 @@ mod browser_tests {
                 invite_key: &invite.signing_seed.signing_key()?,
                 expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             }
-            .operation();
+            .into();
             self.manager
                 .append_keyring_operations(vec![expired])
                 .await?;
@@ -797,12 +790,11 @@ mod browser_tests {
         else {
             anyhow::bail!("an expired link cannot enroll a device");
         };
-        let report = expiry
-            .failure()
-            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report =
+            NookFailure::from(&expiry).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::JoinKey::InviteExpired)
+            MessageKey::from(keys::JoinKey::InviteExpired)
         );
         for _ in 0..2 {
             WasmFixture::js(
@@ -823,12 +815,11 @@ mod browser_tests {
         else {
             anyhow::bail!("another installation needs a fresh link");
         };
-        let report = consumed
-            .failure()
-            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report =
+            NookFailure::from(&consumed).report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::JoinKey::InviteAlreadyUsed)
+            MessageKey::from(keys::JoinKey::InviteAlreadyUsed)
         );
         WasmFixture::js(second.delete_local_browser_data().await)?;
         Ok(())
@@ -933,8 +924,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use nook_core::{
-            FlowFailure, InviteJoinStep, NookFailure, ProviderJoinStep, ProviderSwitchBack,
-            TokenSource,
+            FlowFailure, InviteJoinStep, ProviderJoinStep, ProviderSwitchBack, TokenSource,
         };
         let mut founder = Founder::new().await?;
         WasmFixture::js(founder.manager.ensure_keyring_control_log().await)?;
@@ -942,7 +932,7 @@ mod browser_tests {
         let code = founder.issue_code(&id).await?;
         let mut joining = Joiner::fresh_manager_at(&id).await?;
         let connection = StorageConnection::GoogleDrive {
-            token: WasmFixture::secret("test-only-expired-token")?,
+            token: ProviderSecretText::try_from("test-only-expired-token".to_owned())?,
             folder_id: nook_core::GoogleDriveFolderId::parse("folder-1")?,
         }
         .encode()?;
@@ -960,7 +950,7 @@ mod browser_tests {
             )
             .await
             .expect_err("expired sign in");
-        let failure = error.failure();
+        let failure = NookFailure::from(&error);
         let NookFailure::Flow(FlowFailure::InviteJoin(join)) = &failure else {
             anyhow::bail!("missing invite step")
         };
@@ -971,16 +961,16 @@ mod browser_tests {
         );
         assert_eq!(join.switch_back, ProviderSwitchBack::NotRequired);
         assert_eq!(
-            failure.invite_continuation(),
-            nook_core::InviteContinuation::Retryable
+            InviteContinuation::from(&failure),
+            InviteContinuation::Retryable
         );
-        let report = failure.report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+        let report = failure.report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+            MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
         );
         assert_eq!(stub.calls().len(), 1);
-        assert_eq!(joining.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&joining.storage), StorageMode::Local);
         assert!(matches!(
             joining.sync_outbox,
             crate::manager::SyncOutbox::Unbound

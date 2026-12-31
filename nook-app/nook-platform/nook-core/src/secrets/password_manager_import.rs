@@ -93,7 +93,7 @@ impl PasswordManagerExport<'_> {
         let csv = str::from_utf8(self.bytes).map_err(|_| ErrorKind::Invalid)?;
         match self.source {
             PasswordManagerSource::Keeper => {
-                let plan = KeeperCsvInput::new(csv)
+                let plan = KeeperCsvInput::from(csv)
                     .plan()
                     .map_err(|error| match error {
                         KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => {
@@ -108,7 +108,7 @@ impl PasswordManagerExport<'_> {
                 })
             }
             PasswordManagerSource::KeePassXc => {
-                let plan = KeePassXcCsvInput::new(csv)
+                let plan = KeePassXcCsvInput::from(csv)
                     .plan()
                     .map_err(|error| match error {
                         KeePassXcImportError::CsvTooLarge

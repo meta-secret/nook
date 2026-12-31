@@ -27,7 +27,7 @@ use preparation::{
     CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, PreparedSecretImport,
 };
 use proton_crypto::ProtonPassCrypto;
-use source::SecretImportSource;
+use source::{SecretImportActivity, SecretImportSource};
 
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
@@ -50,11 +50,7 @@ impl NookVaultManager {
         .plan()?;
         drop(password);
         drop(export);
-        let source = match source {
-            PasswordManagerSource::KeePassXc => SecretImportSource::KeePassXc,
-            PasswordManagerSource::Keeper => SecretImportSource::Keeper,
-        };
-        self.commit_secret_import(plan.items, plan.skipped_unsupported, source)
+        self.commit_secret_import(plan.items, plan.skipped_unsupported, source.into())
             .await
     }
 
@@ -64,7 +60,8 @@ impl NookVaultManager {
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
     ) -> Result<NookImportResult, NookError> {
-        drop(self.status.tx.send(source.status().to_owned()));
+        let activity = SecretImportActivity::from(source);
+        drop(self.status.tx.send(activity.status.to_owned()));
         self.ensure_vault_crypto_from_cache().await?;
         if !self
             .vault
@@ -94,7 +91,7 @@ impl NookVaultManager {
                 catalog,
             })
             .await?;
-        prepared.commit(self, source, skipped_unsupported).await
+        prepared.commit(self, activity, skipped_unsupported).await
     }
 }
 
@@ -102,7 +99,7 @@ impl PreparedSecretImport {
     async fn commit(
         self,
         manager: &mut NookVaultManager,
-        source: SecretImportSource,
+        activity: SecretImportActivity,
         skipped_unsupported: SecretImportUnsupportedRecordCount,
     ) -> Result<NookImportResult, NookError> {
         let Self {
@@ -139,8 +136,8 @@ impl PreparedSecretImport {
         drop(manager.status.tx.send("READY".to_owned()));
         tracing::info!(
             scope = "wasm-secrets",
-            action = source.action(),
-            import_source = source.label(),
+            action = activity.action,
+            import_source = activity.label,
             imported,
             skipped_unsupported = usize::from(skipped_unsupported),
             skipped_duplicates,
@@ -270,7 +267,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = LastPassCsvInput::new(csv.as_str())
+        let plan = LastPassCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -321,7 +318,7 @@ impl NookVaultManager {
         archive: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let archive = Zeroizing::new(archive);
-        let plan = OnePasswordExport::from_bytes(archive.as_slice())
+        let plan = OnePasswordExport::from(archive.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(archive);
@@ -350,7 +347,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
+        let plan = ApplePasswordsExportInput::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -371,7 +368,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = ChromePasswordsCsvInput::new(csv.as_str())
+        let plan = ChromePasswordsCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -399,7 +396,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = DashlaneExport::from_bytes(export.as_slice())
+        let plan = DashlaneExport::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -420,7 +417,7 @@ impl NookVaultManager {
         migration_uris: Vec<String>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let migration_uris = Zeroizing::new(migration_uris);
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
+        let plan = GoogleAuthenticatorMigrationInput::from(migration_uris.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(migration_uris);
@@ -449,7 +446,7 @@ impl NookVaultManager {
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
-        let plan = ProtonPassImportInput::from_bytes(export.as_slice())
+        let plan = ProtonPassImportInput::from(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await?;
         drop(password);
@@ -508,7 +505,7 @@ mod secret_import_browser_tests {
     use super::*;
     use crate::NookDatabase;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, SecretValue};
+    use nook_core::{AppKey, MessageKey, NookFailure, SecretValue};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -555,12 +552,11 @@ mod secret_import_browser_tests {
                 NookVaultManager::check_password_manager_size(prefix.clone(), size),
             ] {
                 let error = result.expect_err("size cannot be represented by WASM");
-                let report = error
-                    .failure()
-                    .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
+                let report = NookFailure::from(&error)
+                    .report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
                 assert_eq!(
                     report.message_key,
-                    nook_core::MessageKey::of(keys::PasswordImportKey::ExportTooLarge)
+                    MessageKey::from(keys::PasswordImportKey::ExportTooLarge)
                 );
             }
         }
@@ -601,10 +597,9 @@ mod secret_import_browser_tests {
             let Err(error) = result else {
                 anyhow::bail!("unexpected import of a malformed export");
             };
-            let report = error
-                .failure()
-                .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
-            assert_eq!(report.message_key.as_str(), expected);
+            let report = NookFailure::from(&error)
+                .report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
+            assert_eq!(<&str>::from(&report.message_key), expected);
             assert!(!String::from(error.message()).contains("fixture"));
         }
         assert!(manager.drain_status_log().is_empty());
@@ -825,7 +820,7 @@ mod secret_import_browser_tests {
             prepared
                 .commit(
                     &mut manager,
-                    SecretImportSource::Bitwarden,
+                    SecretImportSource::Bitwarden.into(),
                     SecretImportUnsupportedRecordCount::default(),
                 )
                 .await,

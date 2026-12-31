@@ -7,7 +7,7 @@
 use super::{PreparedExport, ProtonPassImportError};
 use std::io::{Cursor, Read};
 use zeroize::Zeroizing;
-use zip::ZipArchive;
+use zip::{ZipArchive, result::ZipError};
 pub(super) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const DATA_FILE: &str = "Proton Pass/data.json";
 enum DataFormat {
@@ -20,7 +20,7 @@ pub(super) struct ProtonPassArchive<'a> {
 impl<'a> ProtonPassArchive<'a> {
     pub(super) fn open(bytes: &'a [u8]) -> Result<Self, ProtonPassImportError> {
         Ok(Self {
-            archive: ZipArchive::new(Cursor::new(bytes)).map_err(ProtonPassImportError::invalid)?,
+            archive: ZipArchive::new(Cursor::new(bytes))?,
         })
     }
     pub(super) fn select_data(
@@ -28,11 +28,8 @@ impl<'a> ProtonPassArchive<'a> {
     ) -> Result<SelectedProtonPassData<'a>, ProtonPassImportError> {
         let mut selected = None;
         for index in 0..self.archive.len() {
-            let file = self
-                .archive
-                .by_index(index)
-                .map_err(ProtonPassImportError::invalid)?;
-            let name = file.name().map_err(ProtonPassImportError::invalid)?;
+            let file = self.archive.by_index(index)?;
+            let name = file.name()?;
             let format = match name.as_ref() {
                 DATA_FILE => DataFormat::Json,
                 "data.pgp" => DataFormat::Pgp,
@@ -46,13 +43,7 @@ impl<'a> ProtonPassArchive<'a> {
             }
         }
         let (index, format) = selected.ok_or(ProtonPassImportError::MissingDataFile)?;
-        if self
-            .archive
-            .by_index(index)
-            .map_err(ProtonPassImportError::invalid)?
-            .size()
-            > MAX_EXPORT_DATA_BYTES
-        {
+        if self.archive.by_index(index)?.size() > MAX_EXPORT_DATA_BYTES {
             return Err(ProtonPassImportError::ExportTooLarge);
         }
         Ok(SelectedProtonPassData {
@@ -90,11 +81,10 @@ impl SelectedProtonPassData<'_> {
         let mut json = Zeroizing::new(String::new());
         self.archive
             .archive
-            .by_index(self.index)
-            .map_err(ProtonPassImportError::invalid)?
+            .by_index(self.index)?
             .take(MAX_EXPORT_DATA_BYTES + 1)
             .read_to_string(&mut json)
-            .map_err(ProtonPassImportError::invalid)?;
+            .map_err(ZipError::from)?;
         if u64::try_from(json.len()).unwrap_or(u64::MAX) > MAX_EXPORT_DATA_BYTES {
             return Err(ProtonPassImportError::ExportTooLarge);
         }
@@ -125,7 +115,7 @@ mod tests {
             let bytes = writer.finish()?.into_inner();
             for password in ["", "nook-synthetic"] {
                 assert!(matches!(
-                    ProtonPassImportInput::from_bytes(&bytes).prepare(password),
+                    ProtonPassImportInput::from(bytes.as_slice()).prepare(password),
                     Err(ProtonPassImportError::InvalidExport(_))
                 ));
             }
@@ -157,7 +147,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&bytes).plan(),
+            ProtonPassImportInput::from(bytes.as_slice()).plan(),
             Err(ProtonPassImportError::InvalidExport(_))
         ));
         Ok(())
@@ -176,7 +166,7 @@ mod tests {
                 data: b"encrypted",
             }
             .build()?;
-            match ProtonPassImportInput::from_bytes(&bytes).plan() {
+            match ProtonPassImportInput::from(bytes.as_slice()).plan() {
                 Err(ProtonPassImportError::EncryptedExport) => {
                     assert!(encrypted);
                 }
@@ -194,7 +184,7 @@ mod tests {
         let mut json = " ".repeat(usize::try_from(MAX_EXPORT_DATA_BYTES)?);
         json.push_str(r#"{"vaults":{}}"#);
         assert!(
-            ProtonPassImportInput::from_bytes(json.as_bytes())
+            ProtonPassImportInput::from(json.as_bytes())
                 .plan()?
                 .items
                 .is_empty()
@@ -205,7 +195,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&bytes).plan(),
+            ProtonPassImportInput::from(bytes.as_slice()).plan(),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
         Ok(())

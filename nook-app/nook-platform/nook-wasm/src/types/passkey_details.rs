@@ -1,6 +1,7 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use nook_core::{ResolvedPasskeyDetails, SecretId};
+use nook_i18n::keys::VaultKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether an optional passkey name adds information to the detail panel.
@@ -13,8 +14,8 @@ pub enum NookPasskeyNameState {
     Distinct,
 }
 
-impl NookPasskeyNameState {
-    fn of(name: Option<&String>) -> Self {
+impl From<Option<&str>> for NookPasskeyNameState {
+    fn from(name: Option<&str>) -> Self {
         name.map_or(Self::Repeated, |_| Self::Distinct)
     }
 }
@@ -29,8 +30,8 @@ pub struct NookPasskeyDetails {
     current_record_id: SecretId,
 }
 
-impl NookPasskeyDetails {
-    pub(crate) fn from_core(resolved: ResolvedPasskeyDetails) -> Self {
+impl From<ResolvedPasskeyDetails> for NookPasskeyDetails {
+    fn from(resolved: ResolvedPasskeyDetails) -> Self {
         Self {
             inner: resolved.details,
             current_record_id: resolved.current_record_id,
@@ -56,7 +57,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = relyingPartyNameState)]
     #[must_use]
     pub fn relying_party_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::of(self.inner.relying_party_name.as_ref())
+        NookPasskeyNameState::from(self.inner.relying_party_name.as_deref())
     }
 
     /// Website display name; empty when its state is `Repeated`.
@@ -69,7 +70,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = userNameState)]
     #[must_use]
     pub fn user_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::of(self.inner.distinct_user_name.as_ref())
+        NookPasskeyNameState::from(self.inner.distinct_user_name.as_deref())
     }
 
     /// Account user name; empty when its state is `Repeated`.
@@ -82,7 +83,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = algorithmLabelKey)]
     #[must_use]
     pub fn algorithm_label_key(&self) -> String {
-        self.inner.algorithm.translation_key().as_str().to_owned()
+        VaultKey::from(self.inner.algorithm).as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = publicKeyFingerprint)]
@@ -107,9 +108,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = discoverableLabelKey)]
     #[must_use]
     pub fn discoverable_label_key(&self) -> String {
-        self.inner
-            .discoverability
-            .translation_key()
+        VaultKey::from(self.inner.discoverability)
             .as_str()
             .to_owned()
     }
@@ -117,11 +116,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = backupStatusLabelKey)]
     #[must_use]
     pub fn backup_status_label_key(&self) -> String {
-        self.inner
-            .backup_status
-            .translation_key()
-            .as_str()
-            .to_owned()
+        VaultKey::from(self.inner.backup_status).as_str().to_owned()
     }
 }
 
@@ -130,8 +125,8 @@ mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
-        PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
-        PasskeySecret,
+        PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyDetails, PasskeyPrivateKeyPkcs8,
+        PasskeyPublicKeyCose, PasskeySecret,
     };
     use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -147,10 +142,12 @@ mod tests {
             user_name: "Alice".to_owned(),
             user_display_name: "Alice".to_owned(),
             key: PasskeyCredentialKey::Es256 {
-                private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse(
+                private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(
                     URL_SAFE_NO_PAD.encode([7_u8; 96]),
                 )?,
-                public_key_cose: PasskeyPublicKeyCose::parse(URL_SAFE_NO_PAD.encode([10_u8; 77]))?,
+                public_key_cose: PasskeyPublicKeyCose::try_from(
+                    URL_SAFE_NO_PAD.encode([10_u8; 77]),
+                )?,
             },
             signature_count: 3.into(),
             discoverable: true,
@@ -159,9 +156,9 @@ mod tests {
         };
 
         let record_id = SecretId::generate()?;
-        let details = NookPasskeyDetails::from_core(ResolvedPasskeyDetails {
+        let details = NookPasskeyDetails::from(ResolvedPasskeyDetails {
             current_record_id: record_id.clone(),
-            details: passkey.details()?,
+            details: PasskeyDetails::try_from(&passkey)?,
         });
 
         assert_eq!(details.current_record_id(), record_id.as_str());

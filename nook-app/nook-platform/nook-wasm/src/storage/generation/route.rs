@@ -23,8 +23,8 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
             plan: source
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
-            locator_key: GenerationDatabase::for_format(target).locator_key()?,
-            source_database: GenerationDatabase::for_format(source).name(),
+            locator_key: GenerationDatabase::from(target).locator_key()?,
+            source_database: GenerationDatabase::from(source).into(),
             managed_source: source != VaultGenerationFormat::Baseline,
         })
     }
@@ -47,8 +47,7 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
             if format == VaultGenerationFormat::Baseline {
                 return Ok((format, SimpleGeneration::baseline_reader().await?));
             }
-            let db =
-                NookDatabase::open_named_database(GenerationDatabase::for_format(format)).await?;
+            let db = NookDatabase::open_named_database(GenerationDatabase::from(format)).await?;
             match SimpleGeneration::durable_state(&db).await? {
                 GenerationState::Active | GenerationState::Retained(_) => return Ok((format, db)),
                 GenerationState::Staged if Self::recover_staged(format, &db).await? => {
@@ -74,14 +73,13 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
                 .iter()
                 .copied()
                 .find(|format| {
-                    *format != target && GenerationDatabase::for_format(*format).name() == name
+                    *format != target && <&str>::from(GenerationDatabase::from(*format)) == name
                 })
                 .ok_or_else(SimpleGeneration::failure)?;
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
                 VaultGenerationFormat::Isolated => {
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(origin))
-                        .await?
+                    NookDatabase::open_named_database(GenerationDatabase::from(origin)).await?
                 }
             };
             Ok((Self::between(origin, target)?, source))
@@ -248,7 +246,7 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
     ) -> Result<(), NookError> {
         // All reads and the single publication write are native requests in
         // one transaction over the entire source. No cross-database await.
-        let product_stores = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let product_stores = VaultGenerationStore::ALL.map(<&str>::from);
         let stores: &[&str] = if self.managed_source {
             &ALL_STORES
         } else {
@@ -391,7 +389,7 @@ mod tests {
                 }
                 stores.insert(store, rows);
             }
-            VaultGenerationImage::from_stores(stores).map(Some)
+            VaultGenerationImage::try_from(stores).map(Some)
         }
         fn verify<const N: usize>(
             before: &VaultGenerationImage,
@@ -612,7 +610,7 @@ mod tests {
             })
             .map_err(|rejection| rejection.cause)?;
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let wrapped = DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+        let wrapped = DeviceIdentityProtection::from(&app.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 32])?,
                 user_handle: setup.user_handle(),

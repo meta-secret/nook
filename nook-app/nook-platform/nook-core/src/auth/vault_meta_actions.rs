@@ -29,15 +29,12 @@ pub struct VaultMetaOperationRequest<'a> {
 }
 
 /// Owns the mutable metadata projection while event-log operations are replayed.
+#[derive(derive_more::From)]
 pub struct VaultMetaOperationApplier<'a> {
     state: &'a mut VaultMetaState,
 }
 
-impl<'a> VaultMetaOperationApplier<'a> {
-    pub fn new(state: &'a mut VaultMetaState) -> Self {
-        Self { state }
-    }
-
+impl VaultMetaOperationApplier<'_> {
     /// Apply one core event-log metadata operation.
     pub fn apply(&mut self, request: &VaultMetaOperationRequest<'_>) -> MultiDeviceResult<()> {
         let operation = request.operation;
@@ -217,16 +214,12 @@ struct SentinelParticipantRequest<'a> {
 }
 
 /// Owns event-graph replay into a disposable vault metadata projection.
+#[derive(derive_more::From)]
 pub struct VaultMetaGraphProjection<'a> {
     graph: &'a EventGraph,
 }
 
 impl<'a> VaultMetaGraphProjection<'a> {
-    #[must_use]
-    pub fn new(graph: &'a EventGraph) -> Self {
-        Self { graph }
-    }
-
     /// Rebuild graph-owned metadata while retaining the existing secret projection.
     pub fn materialize(&self, state: &mut VaultMetaState) -> MultiDeviceResult<()> {
         let mut rebuilt = self.replay()?.state;
@@ -286,7 +279,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
                 }
             };
             for operation in &event.body.operations {
-                VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+                VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
                     operation,
                     requested_at: &event.body.created_at,
                 })?;
@@ -303,7 +296,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
                             device_id: device_id.clone(),
                             public_key: encryption_public_key.clone(),
                             enrolled_at: event.body.created_at.as_str().to_owned(),
-                            label: ApprovedMember::label(label),
+                            label: MemberLabelState::from(label.clone()),
                         };
                         active.insert(
                             device_id.clone(),
@@ -336,7 +329,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
                     }
                     VaultOperation::MemberRenamed { device_id, label } => {
                         if let Some(approved) = active.get_mut(device_id) {
-                            approved.member.label = ApprovedMember::label(label);
+                            approved.member.label = MemberLabelState::from(label.clone());
                             if approved.source == MemberSource::Checkpoint {
                                 approved.source = MemberSource::RenamedAfterCheckpoint;
                             }
@@ -442,7 +435,9 @@ impl ApprovedProjection<'_> {
         let records = state
             .members
             .iter()
-            .map(|(id, value)| VaultMetaRecord::Member(id.clone(), value.clone()).to_stored())
+            .map(|(id, value)| {
+                StoredSecretRecord::try_from(VaultMetaRecord::Member(id.clone(), value.clone()))
+            })
             .collect::<MultiDeviceResult<Vec<_>>>()?;
         let existing = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
@@ -472,16 +467,6 @@ struct ApprovedMember {
     source: MemberSource,
 }
 
-impl ApprovedMember {
-    fn label(label: &MemberLabel) -> MemberLabelState {
-        if label.as_str().is_empty() {
-            MemberLabelState::Unnamed
-        } else {
-            MemberLabelState::Named(label.as_str().to_owned())
-        }
-    }
-}
-
 /// Identifies the exact device key tuple whose active graph grant is queried.
 pub struct EventGraphDeviceAccessRequest<'a> {
     pub expected_device_id: &'a AppId,
@@ -497,16 +482,12 @@ pub enum DeviceAuthorization {
 }
 
 /// Owns graph-based authorization queries for one event log.
+#[derive(derive_more::From)]
 pub struct EventGraphDeviceAccess<'a> {
     graph: &'a EventGraph,
 }
 
-impl<'a> EventGraphDeviceAccess<'a> {
-    #[must_use]
-    pub fn new(graph: &'a EventGraph) -> Self {
-        Self { graph }
-    }
-
+impl EventGraphDeviceAccess<'_> {
     pub fn has_access(
         &self,
         request: &EventGraphDeviceAccessRequest<'_>,
@@ -528,7 +509,7 @@ impl<'a> EventGraphDeviceAccess<'a> {
                 "Extension device_id does not match its encryption public key.".to_owned(),
             ));
         }
-        let replay = VaultMetaGraphProjection::new(self.graph).replay()?;
+        let replay = VaultMetaGraphProjection::from(self.graph).replay()?;
         let Some(approved) = replay.active.get(request.expected_device_id) else {
             return Ok(DeviceAuthorization::NotGranted);
         };
@@ -545,18 +526,14 @@ impl<'a> EventGraphDeviceAccess<'a> {
 }
 
 /// Owns the active authorization-recipient projection for an event graph.
+#[derive(derive_more::From)]
 pub struct EventGraphAuthorizationProjection<'a> {
     graph: &'a EventGraph,
 }
 
-impl<'a> EventGraphAuthorizationProjection<'a> {
-    #[must_use]
-    pub fn new(graph: &'a EventGraph) -> Self {
-        Self { graph }
-    }
-
+impl EventGraphAuthorizationProjection<'_> {
     pub fn active_auth_ids(&self) -> MultiDeviceResult<Vec<AuthKeyId>> {
-        let replay = VaultMetaGraphProjection::new(self.graph).replay()?;
+        let replay = VaultMetaGraphProjection::from(self.graph).replay()?;
         let mut auth_ids = replay
             .active
             .into_values()
@@ -579,15 +556,14 @@ pub struct SentinelMemberRecordProjection<'a> {
     members_key: &'a SymmetricKey,
 }
 
-impl<'a> SentinelMemberRecordProjection<'a> {
-    #[must_use]
-    pub fn new(request: &SentinelMemberRecordProjectionRequest<'a>) -> Self {
-        Self {
-            state: request.state,
-            members_key: request.members_key,
-        }
+impl<'a> From<SentinelMemberRecordProjectionRequest<'a>> for SentinelMemberRecordProjection<'a> {
+    fn from(request: SentinelMemberRecordProjectionRequest<'a>) -> Self {
+        let SentinelMemberRecordProjectionRequest { state, members_key } = request;
+        Self { state, members_key }
     }
+}
 
+impl SentinelMemberRecordProjection<'_> {
     /// Rebuild encrypted `members:` rows while preserving deterministic roster order.
     pub fn build(&self) -> MultiDeviceResult<Vec<crate::StoredSecretRecord>> {
         let mut roster = self
@@ -632,16 +608,16 @@ mod tests {
                 threshold: 2.into(),
             },
         )?;
-        let mut state = VaultMetaState::from_stored_records(&shares)?;
+        let mut state = VaultMetaState::try_from(shares.as_slice())?;
         let (signing, _) = SigningIdentity::generate()?;
         let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
         let device_id = member.app_id();
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &VaultOperation::SentinelParticipantEnrolled {
                 device_id: device_id.clone(),
                 encryption_public_key: member.public_key(),
-                signing_public_key: signing.public_key(),
-                label: MemberLabel::from_trusted("Member".to_owned()),
+                signing_public_key: (&signing).into(),
+                label: MemberLabel::from("Member".to_owned()),
             },
             requested_at: &requested_at,
         })?;
@@ -650,7 +626,7 @@ mod tests {
             JoinRequest {
                 device_id: device_id.clone(),
                 public_key: member.public_key(),
-                signing_public_key: signing.public_key(),
+                signing_public_key: (&signing).into(),
                 requested_at: requested_at.as_str().to_owned(),
             },
         );
@@ -658,7 +634,7 @@ mod tests {
         let malformed = serde_json::json!({
             "device_id": device_id,
             "public_key": "invalid recipient",
-            "signing_public_key": signing.public_key(),
+            "signing_public_key": crate::DeviceSigningPublicKey::from(&signing),
             "requested_at": requested_at,
         });
         let record = serde_json::from_value(serde_json::json!({
@@ -678,7 +654,7 @@ mod tests {
             operation: &revoke,
             requested_at: &requested_at,
         };
-        VaultMetaOperationApplier::new(&mut state).apply(&request)?;
+        VaultMetaOperationApplier::from(&mut state).apply(&request)?;
         assert!(!state.enrolled_devices.contains_key(device_id));
         assert!(!state.sentinel_participants.contains_key(device_id));
         assert!(!state.sentinel_shares.contains_key(device_id));
@@ -695,10 +671,10 @@ mod tests {
         let pending = crate::JoinRequestIssuance::with_signing_key(
             &applicant,
             requested_at.as_str(),
-            &signing.public_key(),
+            &crate::DeviceSigningPublicKey::from(&signing),
         )
         .issue()?;
-        let mut state = VaultMetaState::from_stored_records(&[pending])?;
+        let mut state = VaultMetaState::try_from([pending].as_slice())?;
         let before = state.clone();
         let keys = VaultKeys::generate()?;
         let auth = other.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -706,13 +682,13 @@ mod tests {
         let approval = VaultOperation::JoinApproved {
             device_id: applicant.app_id().clone(),
             encryption_public_key: other.public_key(),
-            signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Applicant".to_owned()),
+            signing_public_key: (&signing).into(),
+            label: MemberLabel::from("Applicant".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
         assert!(matches!(
-            VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+            VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
                 operation: &approval,
                 requested_at: &requested_at,
             }),

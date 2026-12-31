@@ -20,7 +20,7 @@ fn concurrent_replace_creates_conflict() -> VaultResult<()> {
             new_secret: EncryptedSecretPayload {
                 id: SecretId::from_vault_record("secret_newaaaaaaa0"),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-secret_newaaaaaaa".to_owned()),
+                ciphertext: OpaqueCiphertext::from("cipher-secret_newaaaaaaa".to_owned()),
                 identity_fingerprint: test_fingerprint("replace-a-identity"),
                 fingerprint: test_fingerprint("replace-a-version"),
             },
@@ -33,7 +33,7 @@ fn concurrent_replace_creates_conflict() -> VaultResult<()> {
             new_secret: EncryptedSecretPayload {
                 id: SecretId::from_vault_record("secret_newbbbbbbb0"),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-secret_newbbbbbbb".to_owned()),
+                ciphertext: OpaqueCiphertext::from("cipher-secret_newbbbbbbb".to_owned()),
                 identity_fingerprint: test_fingerprint("replace-b-identity"),
                 fingerprint: test_fingerprint("replace-b-version"),
             },
@@ -189,7 +189,7 @@ fn join_merge_single_head() -> VaultResult<()> {
             secret: EncryptedSecretPayload {
                 id: SecretId::from_vault_record("secret_joinmerge10"),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-join".to_owned()),
+                ciphertext: OpaqueCiphertext::from("cipher-join".to_owned()),
                 identity_fingerprint: test_fingerprint("join-identity"),
                 fingerprint: test_fingerprint("join-version"),
             },

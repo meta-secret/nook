@@ -25,7 +25,7 @@ use nook_core::ActiveVaultScope;
 use nook_core::CompactToken;
 use nook_core::LocalProviderRowChange;
 use nook_core::LocalVaultPresence;
-use nook_core::ProviderCredentialRejection;
+use nook_core::MultiDeviceError;
 use nook_core::VaultFormatDocument;
 use nook_core::VaultSyncComparison;
 use nook_core::{
@@ -350,7 +350,7 @@ let mut snapshot = snapshot.decode()?;
     let public_key = DevicePublicKey::try_from(device_public_key.to_owned())?;
     snapshot = snapshot
         .seal_credentials_for(&public_key)
-        .map_err(ProviderCredentialRejection::into_cause)?;
+        .map_err(MultiDeviceError::from)?;
 let result = Ok::<_, crate::NookError>(snapshot)?;
 Ok(result.encode()?)
 }
@@ -521,7 +521,7 @@ pub fn ensure_local_provider_row(
     )
 )]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn read_vault_version(yaml: &str) -> u64 {
-    VaultFormatDocument::new(yaml)
+    VaultFormatDocument::from(yaml)
         .version()
         .map_or(0, Into::into)
 }
@@ -639,7 +639,7 @@ mod projection_tests {
         assert!(unchanged.pending_joins().is_empty());
         assert!(unchanged.vault_members().is_empty());
 
-        let assessed = NookVaultSyncResult::with_access_status(VaultAccessStatus::Ready);
+        let assessed = NookVaultSyncResult::from(VaultAccessStatus::Ready);
         assert!(assessed.changed());
         assert_eq!(assessed.access_state(), NookVaultSyncAccessState::Assessed);
         assert!(assessed.access_status().is_ok());
@@ -818,7 +818,7 @@ mod projection_tests {
             with_local
                 .providers
                 .iter()
-                .map(StorageProvider::kind)
+                .map(ProviderKind::from)
                 .collect::<Vec<_>>(),
             vec![ProviderKind::Local]
         );

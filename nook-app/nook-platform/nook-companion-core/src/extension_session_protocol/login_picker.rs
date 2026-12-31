@@ -89,16 +89,16 @@ impl From<LoginPickerOpenResponseKind> for u8 {
 #[error("login picker open response is malformed")]
 pub struct LoginPickerOpenResponseDecodeError;
 
-impl LoginPickerOpenResponse {
-    pub fn decode_login_picker_open_response(
-        wire: LoginPickerOpenResponseWire,
-    ) -> Result<LoginPickerOpenResponse, LoginPickerOpenResponseDecodeError> {
+impl TryFrom<LoginPickerOpenResponseWire> for LoginPickerOpenResponse {
+    type Error = LoginPickerOpenResponseDecodeError;
+
+    fn try_from(wire: LoginPickerOpenResponseWire) -> Result<Self, Self::Error> {
         match wire {
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Ready {
                 ok,
                 request_id,
                 expires_at,
-            }) if ok && !request_id.trim().is_empty() => Ok(LoginPickerOpenResponse::Ready {
+            }) if ok && !request_id.trim().is_empty() => Ok(Self::Ready {
                 kind: LoginPickerOpenResponseKind::Ready,
                 request_id,
                 expires_at,
@@ -106,19 +106,19 @@ impl LoginPickerOpenResponse {
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Locked { ok })
                 if ok =>
             {
-                Ok(LoginPickerOpenResponse::Locked {
+                Ok(Self::Locked {
                     kind: LoginPickerOpenResponseKind::Locked,
                 })
             }
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Unavailable {
                 ok,
-            }) if ok => Ok(LoginPickerOpenResponse::Unavailable {
+            }) if ok => Ok(Self::Unavailable {
                 kind: LoginPickerOpenResponseKind::Unavailable,
             }),
             LoginPickerOpenResponseWire::Failed(LoginPickerOpenFailedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(LoginPickerOpenResponse::Failed {
+            }) if !reason.trim().is_empty() => Ok(Self::Failed {
                 kind: LoginPickerOpenResponseKind::Failed,
             }),
             LoginPickerOpenResponseWire::Available(_)
@@ -139,7 +139,7 @@ mod tests {
             r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":42}"#,
         )?;
         assert_eq!(
-            LoginPickerOpenResponse::decode_login_picker_open_response(ready)?,
+            LoginPickerOpenResponse::try_from(ready)?,
             LoginPickerOpenResponse::Ready {
                 kind: LoginPickerOpenResponseKind::Ready,
                 request_id: "request".to_owned(),
@@ -181,10 +181,7 @@ mod tests {
             ),
         ] {
             let wire = serde_json::from_str::<LoginPickerOpenResponseWire>(serialized)?;
-            assert_eq!(
-                LoginPickerOpenResponse::decode_login_picker_open_response(wire)?,
-                expected
-            );
+            assert_eq!(LoginPickerOpenResponse::try_from(wire)?, expected);
         }
 
         for serialized in [
@@ -196,7 +193,7 @@ mod tests {
             r#"{"ok":false,"reason":" "}"#,
         ] {
             let wire = serde_json::from_str::<LoginPickerOpenResponseWire>(serialized)?;
-            assert!(LoginPickerOpenResponse::decode_login_picker_open_response(wire).is_err());
+            assert!(LoginPickerOpenResponse::try_from(wire).is_err());
         }
         Ok(())
     }

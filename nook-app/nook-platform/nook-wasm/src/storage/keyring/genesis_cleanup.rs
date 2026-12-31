@@ -34,7 +34,7 @@ impl SimpleGenesisCompletion<'_> {
             let raw: String = serde_wasm_bindgen::from_value(current).map_err(|error| {
                 NookError::IndexedDb(format!("Genesis cleanup decode error: {error:?}"))
             })?;
-            let pending = PendingSimpleGenesis::decode(&raw)?;
+            let pending = PendingSimpleGenesis::try_from(raw.as_str())?;
             if pending.store_id == completed.store_id
                 && pending.keyring_id == completed.keyring_id
                 && pending.created_at == completed.created_at

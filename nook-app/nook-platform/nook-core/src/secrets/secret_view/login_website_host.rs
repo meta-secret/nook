@@ -128,8 +128,8 @@ mod tests {
     use super::*;
     use crate::{
         CredentialKind, FocusedLoginFillError, FocusedLoginFillOrigin, FocusedLoginFillProjection,
-        LoginHostMatchRequest, LoginSecret, SecretId, SecretRecord, SecretSearchCatalog,
-        SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        LoginHostMatchRequest, LoginSecret, SecretId, SecretPayloadYaml, SecretRecord,
+        SecretSearchCatalog, SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
         WebsiteLoginSaveCandidate, WebsiteLoginSaveDecision, WebsiteLoginSaveRequest,
     };
     use std::collections::HashMap;
@@ -174,13 +174,10 @@ mod tests {
             };
             let keys = VaultKeys::generate()?;
             let crypto = VaultCrypto::new(&keys.secrets_key)?;
-            let ciphertext = crypto.encrypt_value(record.data.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&record.data)?)?;
             let records = HashMap::from([(
                 id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             )]);
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&records, &crypto, &keys.secrets_key)?;

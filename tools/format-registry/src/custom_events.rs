@@ -2,7 +2,7 @@
 use crate::custom::CodecError;
 use nook_auth2::{DeviceSigningPublicKey, OpaqueCiphertext, Sha256Hex};
 use nook_event_log::{
-    Ed25519Signature, EpochMetadataState, EpochVaultName, EventId, VaultOperation,
+    Ed25519Signature, EpochMetadataState, EpochVaultName, EventError, EventId, VaultOperation,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -13,24 +13,23 @@ pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Codec
         "nook_auth2::wire::metadata::DeviceSigningPublicKey" => {
             let key = "aF".repeat(32);
             json!({"encoding":"Ed25519 hexadecimal public key or empty string", "examples":[
-                scalar::<DeviceSigningPublicKey>("")?, scalar::<DeviceSigningPublicKey>(&key)?
+                scalar::<DeviceSigningPublicKey>("")?, scalar::<DeviceSigningPublicKey>(key)?
             ], "rejectsMalformed":rejects::<DeviceSigningPublicKey>("short")})
         }
         "nook_event_log::canonical::Ed25519Signature" => {
             let value = format!("ed25519:{}", "01".repeat(64));
             json!({"encoding":"ed25519: followed by 64 hexadecimal octets",
-                "example":scalar::<Ed25519Signature>(&value)?,
+                "example":scalar::<Ed25519Signature>(value)?,
                 "rejectsMalformed":rejects::<Ed25519Signature>("ed25519:00")})
         }
         "nook_event_log::canonical::EventId" => {
             let value = EventId::from_sha256_hex(&"01".repeat(32))?;
             json!({"encoding":"sha256u: followed by unpadded base64url of a 32-byte SHA-256 digest",
-                "example":scalar::<EventId>(value.as_str())?,
+                "example":scalar::<EventId>(value)?,
                 "rejectsMalformed":rejects::<EventId>("sha256u:bad")})
         }
         "nook_event_log::epoch_vault_name::EpochVaultName" => {
-            let named =
-                EpochVaultName::Named(OpaqueCiphertext::from_trusted("ciphertext".to_owned()));
+            let named = EpochVaultName::from(OpaqueCiphertext::from("ciphertext".to_owned()));
             json!({"field":"vault_name",
                 "unnamed":checkpoint_field(EpochVaultName::Unnamed, "vault_name")?,
                 "named":checkpoint_field(named, "vault_name")?})
@@ -40,8 +39,10 @@ pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Codec
     Ok(Some(value))
 }
 
-fn scalar<T: DeserializeOwned + Serialize>(input: &str) -> Result<Value, serde_json::Error> {
-    let decoded: T = serde_json::from_value(json!(input))?;
+fn scalar<T: DeserializeOwned + Serialize>(
+    input: impl Serialize,
+) -> Result<Value, serde_json::Error> {
+    let decoded: T = serde_json::from_value(serde_json::to_value(input)?)?;
     serde_json::to_value(decoded)
 }
 
@@ -52,7 +53,7 @@ fn rejects<T: DeserializeOwned>(input: &str) -> bool {
 fn checkpoint_field(name: EpochVaultName, key: &'static str) -> Result<Value, CodecError> {
     let operation = VaultOperation::EpochCheckpoint {
         secrets: Vec::new(),
-        members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
+        members_checkpoint_hash: Sha256Hex::try_from("00".repeat(32)).map_err(EventError::from)?,
         rotated_meta_records: EpochMetadataState::from(Vec::new()),
         vault_name: name,
     };
@@ -70,6 +71,31 @@ fn checkpoint_field(name: EpochVaultName, key: &'static str) -> Result<Value, Co
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_witnesses_preserve_the_released_digest_and_vault_name_encoding()
+    -> Result<(), CodecError> {
+        assert_eq!(
+            wire(Path::new("."), "nook_event_log::canonical::EventId")?,
+            Some(json!({
+                "encoding": "sha256u: followed by unpadded base64url of a 32-byte SHA-256 digest",
+                "example": "sha256u:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+                "rejectsMalformed": true,
+            }))
+        );
+        assert_eq!(
+            wire(
+                Path::new("."),
+                "nook_event_log::epoch_vault_name::EpochVaultName"
+            )?,
+            Some(json!({
+                "field": "vault_name",
+                "unnamed": {"omitted": true},
+                "named": {"stored": "ciphertext"},
+            }))
+        );
+        Ok(())
+    }
 
     #[test]
     fn checkpoints_require_an_explicit_metadata_replacement() -> Result<(), CodecError> {

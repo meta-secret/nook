@@ -115,7 +115,7 @@ impl KeyringSigningSource<'_> {
         });
         let signing = SigningIdentity::from_seed_hex_stored(&seed)
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let signing_public_key = signing.public_key();
+        let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signing);
         EstablishedSigningKey(self.established).check(&signing_public_key)?;
         Ok(CheckedKeyringSigningMaterial {
             seed,
@@ -235,10 +235,13 @@ mod tests {
     use super::*;
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
         for (established, vaults) in [
-            (signer.public_key(), KeyringVaultEvidence::Empty),
+            (
+                nook_core::DeviceSigningPublicKey::from(&signer),
+                KeyringVaultEvidence::Empty,
+            ),
             (
                 DeviceSigningPublicKey::Unavailable,
                 KeyringVaultEvidence::Established,

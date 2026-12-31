@@ -91,7 +91,7 @@ mod tests {
             let setup = crate::DeviceKeyProtectionSetup::generate()?;
             let credential = crate::WebAuthnCredentialId::try_from(vec![7; 32])?;
             let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-            let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string())
+            let wrapped = crate::DeviceIdentityProtection::from(&app_key.secret_string())
                 .with_passkey(&crate::PasskeyProtectionInput {
                     credential_id: &credential,
                     user_handle: setup.user_handle(),
@@ -107,7 +107,7 @@ mod tests {
             Ok(Self {
                 directory: keyring.directory,
                 output,
-                key_store: LocalKeyStore::from_entries(vec![entry])?,
+                key_store: LocalKeyStore::try_from(vec![entry])?,
             })
         }
 

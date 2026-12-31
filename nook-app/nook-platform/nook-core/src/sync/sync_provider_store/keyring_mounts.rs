@@ -10,7 +10,8 @@ use nook_auth2::{KeyringId, StoreId};
 use nook_event_log::{EventLogLocation, KeyringMountTarget, KeyringProviderMount, ProviderMountId};
 
 use crate::{
-    LocalFolderHandleId, ProviderRows, StorageConnection, StorageProvider, StoredProvider,
+    AuthProvidersSnapshot, LocalFolderHandleId, ProviderRows, StorageConnection, StorageProvider,
+    StoredProvider,
 };
 
 /// Whether a provider row can carry a keyring's control log.
@@ -52,12 +53,10 @@ pub enum KeyringVaultReach {
     FolderRecords(LocalFolderHandleId),
 }
 
-/// The first row that replicates a vault, if a row does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderRowLookup<'a> {
-    Found(&'a StorageProvider),
-    NotFound,
-}
+/// No saved row replicates the requested vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("No saved provider row replicates the requested vault")]
+pub struct ProviderRowNotFound;
 
 /// One provider row and the namespace one event log uses there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,19 +65,19 @@ pub struct ProviderReplicationTarget {
     pub location: EventLogLocation,
 }
 
-impl StorageProvider {
+impl From<&StorageProvider> for KeyringMountCapability {
     /// Credential-free mount target of this row.
-    #[must_use]
-    pub fn keyring_mount_capability(&self) -> KeyringMountCapability {
-        self.provider.keyring_mount_capability()
+    fn from(row: &StorageProvider) -> Self {
+        Self::from(&row.provider)
     }
+}
 
+impl From<&StorageProvider> for DeviceJoinReach {
     /// A joining app reads the keyring log through a mount it can reach, so
     /// only cloud mounts carry joins. A local folder is chosen per
     /// installation.
-    #[must_use]
-    pub fn device_join_reach(&self) -> DeviceJoinReach {
-        match self.keyring_mount_capability() {
+    fn from(row: &StorageProvider) -> Self {
+        match KeyringMountCapability::from(row) {
             KeyringMountCapability::Mountable(KeyringMountTarget::LocalFolder { .. })
             | KeyringMountCapability::LocalOnly => DeviceJoinReach::ThisDeviceOnly,
             KeyringMountCapability::Mountable(
@@ -89,25 +88,26 @@ impl StorageProvider {
             ) => DeviceJoinReach::OtherDevices,
         }
     }
+}
 
+impl From<StorageProvider> for KeyringVaultReach {
     /// How a vault the keyring granted opens through this row.
-    #[must_use]
-    pub fn keyring_vault_reach(&self) -> KeyringVaultReach {
-        match &self.provider {
-            StoredProvider::LocalFolder(folder) => {
-                KeyringVaultReach::FolderRecords(folder.handle_id.clone())
-            }
-            StoredProvider::Local {}
+    fn from(row: StorageProvider) -> Self {
+        match row.provider {
+            StoredProvider::LocalFolder(folder) => Self::FolderRecords(folder.handle_id),
+            provider @ (StoredProvider::Local {}
             | StoredProvider::Github(_)
             | StoredProvider::OauthFile(_)
-            | StoredProvider::S3(_) => KeyringVaultReach::Connection(self.storage_connection()),
+            | StoredProvider::S3(_)) => Self::Connection(StorageConnection::from(provider)),
         }
     }
+}
 
+impl StorageProvider {
     /// Where this row stores one vault's events.
     #[must_use]
     pub fn vault_placement(&self, store_id: &StoreId) -> ProviderVaultPlacement {
-        match self.keyring_mount_capability() {
+        match KeyringMountCapability::from(self) {
             KeyringMountCapability::Mountable(_) => {
                 ProviderVaultPlacement::Mounted(EventLogLocation::Vault(store_id.clone()))
             }
@@ -139,7 +139,7 @@ impl ProviderRows<'_> {
             .iter()
             .filter(|provider| {
                 matches!(
-                    provider.keyring_mount_capability(),
+                    KeyringMountCapability::from(*provider),
                     KeyringMountCapability::Mountable(_)
                 )
             })
@@ -158,7 +158,7 @@ impl ProviderRows<'_> {
     ) -> nook_event_log::EventResult<Vec<KeyringProviderMount>> {
         let mut mounts: Vec<KeyringProviderMount> = Vec::new();
         for provider in self.providers {
-            let KeyringMountCapability::Mountable(target) = provider.keyring_mount_capability()
+            let KeyringMountCapability::Mountable(target) = KeyringMountCapability::from(provider)
             else {
                 continue;
             };
@@ -177,19 +177,20 @@ impl ProviderRows<'_> {
         }
         Ok(mounts)
     }
+}
 
+impl AuthProvidersSnapshot {
     /// The first row that replicates one vault.
-    #[must_use]
-    pub fn vault_row(&self, store_id: &StoreId) -> ProviderRowLookup<'_> {
-        match self.providers.iter().find(|provider| {
-            matches!(
-                provider.vault_placement(store_id),
-                ProviderVaultPlacement::Mounted(_)
-            )
-        }) {
-            Some(provider) => ProviderRowLookup::Found(provider),
-            None => ProviderRowLookup::NotFound,
-        }
+    pub fn vault_row(self, store_id: &StoreId) -> Result<StorageProvider, ProviderRowNotFound> {
+        self.providers
+            .into_iter()
+            .find(|provider| {
+                matches!(
+                    provider.vault_placement(store_id),
+                    ProviderVaultPlacement::Mounted(_)
+                )
+            })
+            .ok_or(ProviderRowNotFound)
     }
 }
 
@@ -201,12 +202,12 @@ mod tests {
     use nook_event_log::{EventLogLocation, KeyringMountTarget, S3MountTarget};
 
     use super::{
-        DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderRowLookup,
+        DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderRowNotFound,
         ProviderVaultPlacement,
     };
     use crate::{
-        LocalFolderHandleId, ProviderRows, ProviderVaultScope, S3Connection, S3ConnectionDraft,
-        S3KeyPrefix, StorageConnection, StorageProvider, StoredProvider,
+        AuthProvidersSnapshot, LocalFolderHandleId, ProviderRows, ProviderVaultScope, S3Connection,
+        S3ConnectionDraft, S3KeyPrefix, StorageConnection, StorageProvider, StoredProvider,
     };
 
     fn local(id: &str, store_id: &StoreId) -> StorageProvider {
@@ -237,11 +238,14 @@ mod tests {
     fn only_cloud_mounts_let_another_device_join() -> anyhow::Result<()> {
         let store_id = StoreId::generate()?;
         assert_eq!(
-            local("local", &store_id).device_join_reach(),
+            DeviceJoinReach::from(&local("local", &store_id)),
             DeviceJoinReach::ThisDeviceOnly
         );
         let folder = StorageProvider::fixture("folder", StoredProvider::local_folder_fixture()?);
-        assert_eq!(folder.device_join_reach(), DeviceJoinReach::ThisDeviceOnly);
+        assert_eq!(
+            DeviceJoinReach::from(&folder),
+            DeviceJoinReach::ThisDeviceOnly
+        );
         for provider in [
             StoredProvider::github_fixture()?,
             StoredProvider::google_drive_fixture()?,
@@ -249,7 +253,7 @@ mod tests {
             StoredProvider::s3_fixture()?,
         ] {
             assert_eq!(
-                StorageProvider::fixture("cloud", provider).device_join_reach(),
+                DeviceJoinReach::from(&StorageProvider::fixture("cloud", provider)),
                 DeviceJoinReach::OtherDevices
             );
         }
@@ -260,24 +264,24 @@ mod tests {
     fn a_granted_vault_opens_from_a_local_folder_s_own_records() -> anyhow::Result<()> {
         let folder = StorageProvider::fixture("folder", StoredProvider::local_folder_fixture()?);
         assert_eq!(
-            folder.keyring_vault_reach(),
+            KeyringVaultReach::from(folder),
             KeyringVaultReach::FolderRecords(LocalFolderHandleId::try_from("handle-1".to_owned())?)
         );
         let store_id = StoreId::generate()?;
         assert_eq!(
-            local("local", &store_id).keyring_vault_reach(),
+            KeyringVaultReach::from(local("local", &store_id)),
             KeyringVaultReach::Connection(StorageConnection::Local)
         );
         for provider in [
-            StoredProvider::github_fixture()?,
-            StoredProvider::google_drive_fixture()?,
-            StoredProvider::icloud_fixture()?,
-            StoredProvider::s3_fixture()?,
+            StoredProvider::github_fixture,
+            StoredProvider::google_drive_fixture,
+            StoredProvider::icloud_fixture,
+            StoredProvider::s3_fixture,
         ] {
-            let row = StorageProvider::fixture("cloud", provider);
+            let row = StorageProvider::fixture("cloud", provider()?);
             assert_eq!(
-                row.keyring_vault_reach(),
-                KeyringVaultReach::Connection(row.storage_connection())
+                KeyringVaultReach::from(row),
+                KeyringVaultReach::Connection(StorageConnection::from(provider()?))
             );
         }
         Ok(())
@@ -306,15 +310,16 @@ mod tests {
             this_browser.vault_placement(&store_id),
             ProviderVaultPlacement::ThisBrowser
         );
-        assert_eq!(rows.vault_row(&store_id), ProviderRowLookup::Found(&github));
-        let only_local = vec![this_browser];
-        assert_eq!(
-            ProviderRows {
-                providers: &only_local
-            }
-            .vault_row(&store_id),
-            ProviderRowLookup::NotFound
-        );
+        let snapshot = AuthProvidersSnapshot {
+            providers,
+            ..AuthProvidersSnapshot::default()
+        };
+        assert_eq!(snapshot.vault_row(&store_id), Ok(github));
+        let only_local = AuthProvidersSnapshot {
+            providers: vec![this_browser],
+            ..AuthProvidersSnapshot::default()
+        };
+        assert_eq!(only_local.vault_row(&store_id), Err(ProviderRowNotFound));
         Ok(())
     }
 
@@ -322,7 +327,7 @@ mod tests {
     fn an_s3_row_is_one_mount_whatever_key_or_region_reaches_it() -> anyhow::Result<()> {
         let device_a = s3("s3-a", "device-a", "us-east-1")?;
         assert_eq!(
-            device_a.keyring_mount_capability(),
+            KeyringMountCapability::from(&device_a),
             KeyringMountCapability::Mountable(KeyringMountTarget::S3(S3MountTarget {
                 endpoint: "http://127.0.0.1:8333".to_owned(),
                 bucket: "nook-dev".to_owned(),

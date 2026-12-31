@@ -88,30 +88,39 @@ pub(crate) enum SimpleGenesisProgress {
     NotPending,
     Pending(Box<PendingSimpleGenesis>),
 }
-impl SimpleGenesisProgress {
-    pub(crate) fn pending(pending: PendingSimpleGenesis) -> Self {
+
+impl From<PendingSimpleGenesisV1> for SimpleGenesisProgress {
+    fn from(pending: PendingSimpleGenesisV1) -> Self {
         Self::Pending(Box::new(pending))
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn require_pending(self) -> Result<PendingSimpleGenesis, NookError> {
-        match self {
-            Self::Pending(pending) => Ok(*pending),
-            Self::NotPending => Err(NookError::IndexedDb(
+#[cfg(test)]
+impl TryFrom<SimpleGenesisProgress> for PendingSimpleGenesisV1 {
+    type Error = NookError;
+
+    fn try_from(progress: SimpleGenesisProgress) -> Result<Self, Self::Error> {
+        match progress {
+            SimpleGenesisProgress::Pending(pending) => Ok(*pending),
+            SimpleGenesisProgress::NotPending => Err(NookError::IndexedDb(
                 "Pending Simple genesis is missing.".to_owned(),
             )),
         }
     }
 }
 
-impl PendingSimpleGenesisV1 {
-    pub(in crate::storage) fn decode(raw: &str) -> Result<PendingSimpleGenesis, NookError> {
+impl TryFrom<&str> for PendingSimpleGenesisV1 {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let stored = PendingMarker::Genesis
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
         Ok(PendingSimpleGenesisVersions::V1(stored).curr())
     }
+}
+impl PendingSimpleGenesisV1 {
     pub(in crate::storage) fn validate_for_storage(&self) -> Result<(), NookError> {
         if let PendingSimpleGenesisEvent::EventPinned {
             event_yaml,
@@ -125,11 +134,17 @@ impl PendingSimpleGenesisV1 {
         }
         Ok(())
     }
-    pub(super) fn encode(&self) -> Result<String, NookError> {
-        self.validate_for_storage()?;
-        serde_json::to_string(self)
+}
+impl TryFrom<&PendingSimpleGenesisV1> for String {
+    type Error = NookError;
+
+    fn try_from(marker: &PendingSimpleGenesisV1) -> Result<Self, Self::Error> {
+        marker.validate_for_storage()?;
+        serde_json::to_string(marker)
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis encode error.".to_owned()))
     }
+}
+impl PendingSimpleGenesisV1 {
     pub(crate) async fn load_for_store(store_id: &str) -> Result<SimpleGenesisProgress, NookError> {
         if store_id.is_empty() {
             return Ok(SimpleGenesisProgress::NotPending);
@@ -140,7 +155,7 @@ impl PendingSimpleGenesisV1 {
             return Ok(SimpleGenesisProgress::NotPending);
         };
         Ok(if pending.store_id == store_id {
-            SimpleGenesisProgress::pending(*pending)
+            SimpleGenesisProgress::from(*pending)
         } else {
             SimpleGenesisProgress::NotPending
         })
@@ -149,7 +164,7 @@ impl PendingSimpleGenesisV1 {
         match NookDatabase::idb_get_string(PENDING_SIMPLE_GENESIS_KEY).await? {
             StoredStringRecord::MissingKey => Ok(SimpleGenesisProgress::NotPending),
             StoredStringRecord::Stored(raw) => {
-                PendingSimpleGenesis::decode(&raw).map(SimpleGenesisProgress::pending)
+                PendingSimpleGenesis::try_from(raw.as_str()).map(SimpleGenesisProgress::from)
             }
         }
     }
@@ -164,7 +179,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
         if let StoredStringRecord::Stored(raw) =
             NookDatabase::idb_get_string(PENDING_SIMPLE_GENESIS_KEY).await?
         {
-            return PendingSimpleGenesis::decode(&raw);
+            return PendingSimpleGenesis::try_from(raw.as_str());
         }
         let keyring =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
@@ -176,7 +191,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
             store_id: nook_core::StoreId::generate()
                 .map_err(|error| NookError::Database(error.to_string()))?,
             keyring_id: keyring.keyring_id,
-            created_at: IsoTimestamp::parse(&BrowserTimestamp::now().into_iso_string())
+            created_at: IsoTimestamp::try_from(BrowserTimestamp::now())
                 .map_err(|error| NookError::Database(error.to_string()))?,
             event_state: PendingSimpleGenesisEvent::AwaitingEvent {},
         };
@@ -190,9 +205,11 @@ impl OrdinarySimpleGenesisRequest<'_> {
             update: move |current| {
                 let pending = match current {
                     StoredStringRecord::MissingKey => proposed,
-                    StoredStringRecord::Stored(raw) => PendingSimpleGenesis::decode(&raw)?,
+                    StoredStringRecord::Stored(raw) => {
+                        PendingSimpleGenesis::try_from(raw.as_str())?
+                    }
                 };
-                let encoded = pending.encode()?;
+                let encoded = String::try_from(&pending)?;
                 *captured.borrow_mut() = Ok(pending);
                 Ok(encoded)
             },
@@ -210,7 +227,7 @@ mod tests {
 
     use nook_core::KeyringCreation;
 
-    use nook_core::{AppKey, IsoTimestamp, KeyringId};
+    use nook_core::{AppKey, IsoTimestamp, KeyringId, MultiDeviceError};
 
     use super::{OrdinarySimpleGenesisRequest, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis};
     use crate::NookError;
@@ -232,13 +249,16 @@ mod tests {
             created_at: IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             event_state: super::PendingSimpleGenesisEvent::AwaitingEvent {},
         };
-        let encoded = pending.encode()?;
+        let encoded = String::try_from(&pending)?;
         assert_eq!(PENDING_SIMPLE_GENESIS_KEY, "pending_simple_genesis_v1");
         assert_eq!(
             encoded,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#
         );
-        assert_eq!(PendingSimpleGenesis::decode(&encoded)?.encode()?, encoded);
+        assert_eq!(
+            String::try_from(&PendingSimpleGenesis::try_from(encoded.as_str())?)?,
+            encoded
+        );
         for invalid in [
             r#"["store_abcdefghijk","idn_abcdefghijk","2000-01-01T00:00:00Z",{"kind":"awaiting-event"}]"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":["awaiting-event"]}"#,
@@ -246,7 +266,7 @@ mod tests {
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event","unexpected":true}}"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"unknown-state"}}"#,
         ] {
-            assert!(matches!(PendingSimpleGenesis::decode(invalid),
+            assert!(matches!(PendingSimpleGenesis::try_from(invalid),
                 Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error."));
         }
         Ok(())
@@ -262,14 +282,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn pending_genesis_survives_selection_change() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let pending = OrdinarySimpleGenesisRequest {
             app_key: &app_key,
             label: "Personal",
         }
         .begin_or_resume()
         .await?;
-        let another_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let another_key = AppKey::generate()?;
         let selected_key = another_key.clone();
         NookDatabase::update_keyring_directory(move |mut directory| {
             let resolved_keyring = directory
@@ -278,7 +298,7 @@ mod tests {
                     app_key: &selected_key,
                     member_label: MemberLabelState::Unnamed,
                 })
-                .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+                .map_err(MultiDeviceError::from)?;
             directory = resolved_keyring.directory;
             Ok(KeyringDirectoryWrite::from(directory))
         })
@@ -315,7 +335,7 @@ mod tests {
     async fn cleanup_preserves_marker_when_any_completion_keyring_differs() -> Result<(), NookError>
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let pending = OrdinarySimpleGenesisRequest {
             app_key: &app_key,
             label: "Personal",
@@ -329,11 +349,11 @@ mod tests {
             )),
         }?;
         let different_store = PendingSimpleGenesis {
-            store_id: nook_core::StoreId::generate().map_err(NookDatabase::map_domain_error)?,
+            store_id: nook_core::StoreId::generate()?,
             ..pending.clone()
         };
         let different_keyring = PendingSimpleGenesis {
-            keyring_id: KeyringId::generate().map_err(NookDatabase::map_domain_error)?,
+            keyring_id: KeyringId::generate()?,
             ..pending.clone()
         };
         let different_time = PendingSimpleGenesis {

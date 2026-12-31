@@ -237,7 +237,7 @@ impl WrappedDeviceIdentityV3 {
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         let secret = DeviceIdentitySecret::parse(text)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let app = AppKey::from_secret_str(&secret)
+        let app = AppKey::try_from(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         if app.app_id().as_str() != input.stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
@@ -330,12 +330,12 @@ mod tests {
         let words = Zeroizing::new(challenge.expose().to_owned());
         let display = challenge.display();
         let (app, wrapped) = challenge.confirm(display.expose_secret())?.protect()?;
-        assert!(wrapped.device_mode().is_none());
-        assert!(wrapped.assertion_request().is_err());
+        assert!(Option::<crate::PasskeyDeviceProtectionMode>::from(&wrapped).is_none());
+        assert!(crate::PasskeyAssertionRequest::try_from(&wrapped).is_err());
         let id = KeyringId::generate()?;
         let seed = Zeroizing::new("11".repeat(32));
         let entry = LocalKeyStoreEntry::protected(id.clone(), &app, wrapped, &seed)?;
-        let store = LocalKeyStore::from_entries(vec![entry])?;
+        let store = LocalKeyStore::try_from(vec![entry])?;
         let wire = serde_json::to_string(&LocalKeyStoreVersions::from(store))?;
         assert!(!wire.contains(words.as_str()));
         assert!(!wire.contains(display.expose_secret()));
@@ -356,7 +356,7 @@ mod tests {
         })?;
         let same_identity = opened == displayed;
         assert!(same_identity);
-        let unlocked = AppKey::from_secret_str(&opened)?;
+        let unlocked = AppKey::try_from(&opened)?;
         let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
         assert!(seed_matches);
         let wrong = GeneratedDevicePassphrase::generate()?;

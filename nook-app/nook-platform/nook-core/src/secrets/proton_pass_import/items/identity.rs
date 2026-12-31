@@ -66,7 +66,7 @@ impl ProtonPassVaultItem<'_> {
         let person = if split_names && !identity.full_name.trim().is_empty() {
             PersonalImportPart::Unsupported
         } else {
-            PersonalImportPart::person(PersonFields {
+            PersonalImportPart::from(PersonFields {
                 given_name: &identity.first_name,
                 middle_name: &identity.middle_name,
                 family_name: &identity.last_name,
@@ -79,7 +79,7 @@ impl ProtonPassVaultItem<'_> {
         };
         // Proton Pass exports no printed name for its documents.
         let document = |kind, number: &str| {
-            PersonalImportPart::document(IdentityDocumentFields {
+            PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number,
                 issuer: "",
@@ -89,10 +89,10 @@ impl ProtonPassVaultItem<'_> {
                 name_as_printed: "",
             })
         };
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
                 person,
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: self.item.data.metadata.name.trim(),
                     address_line1: &identity.street_address,
                     address_line2: &identity.floor,
@@ -108,8 +108,7 @@ impl ProtonPassVaultItem<'_> {
                 ),
                 PersonalImportPart::identity_ssn_field(&identity.social_security_number),
             ],
-        }
-        .disposition()
+        })
     }
 }
 
@@ -130,7 +129,7 @@ mod tests {
             "licenseNumber":"","website":"","company":"","jobTitle":"",
             "workPhoneNumber":"+44 20 7946 0001","secondPhoneNumber":"+44 20 7946 0002",
             "extraSections":[]}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
@@ -161,7 +160,7 @@ mod tests {
         let json = r#"{"vaults":{"a":{"items":[{"data":{"type":"identity",
           "metadata":{"name":"Taxpayer"},"content":{"firstName":"Ada","lastName":"Lovelace",
             "streetAddress":"1 Main St","city":"Springfield","socialSecurityNumber":"912-70-1234"}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert!(matches!(
@@ -178,7 +177,7 @@ mod tests {
           {"data":{"type":"identity","metadata":{"name":"Mail"},"content":{"fullName":"Ada Lovelace","streetAddress":"1 Main St"}}},
           {"data":{"type":"identity","metadata":{"name":"Bad"},"content":{"firstName":"Ada","birthdate":"10/12/1815"}}},
           {"data":{"type":"identity","metadata":{"name":"Unissued SSN"},"content":{"socialSecurityNumber":"000-00-0000"}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 4);
         assert_eq!(usize::from(plan.skipped_unsupported), 3);
         let [SecretValue::Address(address)] = plan.items.as_slice() else {

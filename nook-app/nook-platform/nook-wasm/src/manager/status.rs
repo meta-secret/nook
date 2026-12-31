@@ -96,7 +96,7 @@ mod tests {
         manager.status.tx = replacement;
         assert!(matches!(
             manager.next_status().await,
-            Err(rejection) if rejection.failure() == NookFailure::Engine(
+            Err(rejection) if NookFailure::from(&rejection) == NookFailure::Engine(
                 EngineFailure::Precondition(EnginePrecondition::StatusChannelClosed)
             )
         ));

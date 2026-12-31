@@ -30,8 +30,8 @@ impl NookVaultManager {
             Self::validate_event_record_id(&event_id, &record.event)?;
             record.event.validate_encrypted_payloads()?;
             let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
-            let record_store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
-                .map(CheckedRemoteEvent::into_store_id)?;
+            let record_store_id =
+                CheckedRemoteEvent::parse(&event_id, &bytes).map(StoreId::from)?;
             if record_store_id != *expected_store_id {
                 return Err(NookError::Database(format!(
                     "Approved vault store_id {} does not match imported store_id {}.",
@@ -100,7 +100,7 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let has_active_grant =
-            EventGraphDeviceAccess::new(&graph).has_access(&EventGraphDeviceAccessRequest {
+            EventGraphDeviceAccess::from(&graph).has_access(&EventGraphDeviceAccessRequest {
                 expected_device_id: &targets.device_id,
                 expected_public_key: &targets.device_public_key,
                 expected_signing_public_key: &targets.device_signing_public_key,
@@ -108,7 +108,7 @@ impl NookVaultManager {
         // Derive envelopes from the same loaded graph, not a prior in-memory
         // meta snapshot that may disagree after quarantine filtering.
         let mut granted_meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph).materialize(&mut granted_meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut granted_meta)?;
         let auth_id = targets.device_public_key.auth_id()?;
         let has_device_envelope = granted_meta.auth.contains_key(&auth_id);
         let access_granted = has_active_grant && has_device_envelope;

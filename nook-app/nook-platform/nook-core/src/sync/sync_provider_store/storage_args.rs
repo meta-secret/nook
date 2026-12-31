@@ -9,9 +9,9 @@ use tsify::Tsify;
 
 use crate::errors::ValidationResult;
 use crate::{
-    GoogleDriveFolderId, ICloudShareTargetId, ProviderDraftGap, ProviderReplicationCapability,
-    ProviderSecretText, ReplicationSupport, ReplicationType, S3Connection, StorageMode,
-    StorageProvider,
+    GoogleDriveFolderId, ICloudShareTargetId, ProviderDraftGap, ProviderKind,
+    ProviderReplicationCapability, ProviderSecretText, ReplicationSupport, ReplicationType,
+    S3Connection, StorageMode, StorageProvider,
 };
 
 /// Where the manager opens a vault: the provider and everything it connects
@@ -63,15 +63,14 @@ pub enum StagedStorageConnection {
     Ready(StorageConnection),
 }
 
-impl StorageConnection {
-    #[must_use]
-    pub const fn mode(&self) -> StorageMode {
-        match self {
-            Self::Local => StorageMode::Local,
-            Self::Github { .. } => StorageMode::Github,
-            Self::GoogleDrive { .. } => StorageMode::GoogleDrive,
-            Self::ICloud { .. } => StorageMode::ICloud,
-            Self::S3 { .. } => StorageMode::S3,
+impl From<&StorageConnection> for StorageMode {
+    fn from(connection: &StorageConnection) -> Self {
+        match connection {
+            StorageConnection::Local => StorageMode::Local,
+            StorageConnection::Github { .. } => StorageMode::Github,
+            StorageConnection::GoogleDrive { .. } => StorageMode::GoogleDrive,
+            StorageConnection::ICloud { .. } => StorageMode::ICloud,
+            StorageConnection::S3 { .. } => StorageMode::S3,
         }
     }
 }
@@ -94,32 +93,31 @@ pub struct ProviderLabelLabels {
     pub icloud: String,
 }
 
-impl StorageProvider {
+impl From<&StorageProvider> for ProviderReplicationCapability {
+    fn from(row: &StorageProvider) -> Self {
+        Self::from(ProviderKind::from(row))
+    }
+}
+
+impl From<StorageProvider> for StorageConnection {
     /// Where the manager opens a vault through this row.
-    #[must_use]
-    pub fn storage_connection(&self) -> StorageConnection {
-        self.provider.storage_connection()
+    fn from(row: StorageProvider) -> Self {
+        Self::from(row.provider)
     }
+}
 
-    #[must_use]
-    pub const fn replication_capability(&self) -> ProviderReplicationCapability {
-        self.kind().replication_capability()
-    }
-
+impl StorageProvider {
     /// The row's capability when it supports `replication_type`.
     pub fn validate_replication(
         &self,
         replication_type: ReplicationType,
     ) -> ValidationResult<ProviderReplicationCapability> {
-        self.replication_capability().validate(replication_type)
+        ProviderReplicationCapability::from(self).validate(replication_type)
     }
 
     #[must_use]
-    pub const fn replication_support(
-        &self,
-        replication_type: ReplicationType,
-    ) -> ReplicationSupport {
-        self.replication_capability().supports(replication_type)
+    pub fn replication_support(&self, replication_type: ReplicationType) -> ReplicationSupport {
+        ProviderReplicationCapability::from(self).supports(replication_type)
     }
 }
 
@@ -178,7 +176,7 @@ mod tests {
                 json!({ "mode": "icloud", "token": "TEST-ONLY-token", "shareTarget": share.as_str() }),
             ),
         ] {
-            assert_eq!(connection.mode(), mode);
+            assert_eq!(StorageMode::from(&connection), mode);
             assert_eq!(serde_json::to_value(&connection)?, wire);
             assert_eq!(
                 serde_json::from_value::<StorageConnection>(wire)?,
@@ -207,7 +205,7 @@ mod tests {
         let connection = StorageConnection::S3 {
             connection: S3Connection::fixture()?,
         };
-        assert_eq!(connection.mode(), StorageMode::S3);
+        assert_eq!(StorageMode::from(&connection), StorageMode::S3);
         let wire = serde_json::to_value(&connection)?;
         assert_eq!(
             wire,
@@ -243,13 +241,13 @@ mod tests {
     fn a_row_connects_through_its_provider() -> anyhow::Result<()> {
         let s3 = StorageProvider::fixture("s3", StoredProvider::s3_fixture()?);
         assert_eq!(
-            s3.storage_connection(),
+            StorageConnection::from(s3),
             StorageConnection::S3 {
                 connection: S3Connection::fixture()?
             }
         );
         let folder = StorageProvider::fixture("folder", StoredProvider::local_folder_fixture()?);
-        assert_eq!(folder.storage_connection(), StorageConnection::Local);
+        assert_eq!(StorageConnection::from(folder), StorageConnection::Local);
         Ok(())
     }
 }

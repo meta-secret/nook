@@ -840,8 +840,14 @@ impl CanonicalNumericConversion<'_, '_> {
         let (Some(target), Some(source), None) = (types.next(), types.next(), types.next()) else {
             return false;
         };
-        matches!((NumericNewtype { cx, ty: target }).primitive(), NumericNewtypePrimitive::Numeric(primitive) if primitive == source)
-            || matches!((NumericNewtype { cx, ty: source }).primitive(), NumericNewtypePrimitive::Numeric(primitive) if primitive == target)
+        [(target, source), (source, target)]
+            .into_iter()
+            .any(|(ty, counterpart)| {
+                matches!(
+                    NumericNewtypePrimitive::from(NumericNewtype { cx, ty }),
+                    NumericNewtypePrimitive::Numeric(primitive) if primitive == counterpart
+                )
+            })
     }
 }
 

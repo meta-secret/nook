@@ -13,14 +13,11 @@ use web_sys::{
 
 use crate::storage::device_access::PasskeyBrowserObservation;
 
+#[derive(derive_more::From)]
 pub(crate) struct BrowserPasskeyObservation<'a> {
     credential: &'a PublicKeyCredential,
 }
-impl<'a> BrowserPasskeyObservation<'a> {
-    pub(crate) fn new(credential: &'a PublicKeyCredential) -> Self {
-        Self { credential }
-    }
-}
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(extends = PublicKeyCredential, typescript_type = "PublicKeyCredential")]
@@ -48,17 +45,22 @@ enum AuthenticatorDataObservation {
     Unavailable,
     Observed(Vec<u8>),
 }
-impl AuthenticatorDataObservation {
-    fn backup_state(&self) -> PasskeyBackupState {
-        match self {
-            Self::Unavailable => PasskeyBackupState::Unknown,
-            Self::Observed(data) => BrowserPasskeyObservation::backup_state(data),
+impl From<&AuthenticatorDataObservation> for PasskeyBackupState {
+    fn from(observation: &AuthenticatorDataObservation) -> Self {
+        match observation {
+            AuthenticatorDataObservation::Unavailable => Self::Unknown,
+            AuthenticatorDataObservation::Observed(data) => {
+                BrowserPasskeyObservation::backup_state(data)
+            }
         }
     }
-    fn aaguid(&self) -> AuthenticatorGuidEvidence {
-        match self {
-            Self::Unavailable => AuthenticatorGuidEvidence::NotReported,
-            Self::Observed(data) => BrowserPasskeyObservation::aaguid(data),
+}
+
+impl From<&AuthenticatorDataObservation> for AuthenticatorGuidEvidence {
+    fn from(observation: &AuthenticatorDataObservation) -> Self {
+        match observation {
+            AuthenticatorDataObservation::Unavailable => Self::NotReported,
+            AuthenticatorDataObservation::Observed(data) => BrowserPasskeyObservation::aaguid(data),
         }
     }
 }
@@ -72,14 +74,14 @@ impl BrowserPasskeyObservation<'_> {
         let credential = self.credential;
         let response: AuthenticatorAttestationResponse = credential.response().unchecked_into();
         let authenticator_data = match response.get_authenticator_data() {
-            Ok(buffer) => BrowserPasskeyObservation::authenticator_data(&buffer),
+            Ok(buffer) => AuthenticatorDataObservation::from(&buffer),
             Err(_) => AuthenticatorDataObservation::Unavailable,
         };
         PasskeyBrowserObservation {
-            attachment: BrowserPasskeyObservation::new(credential).attachment(),
+            attachment: self.attachment(),
             transports: BrowserPasskeyObservation::registration_transports(&response),
-            backup_state: authenticator_data.backup_state(),
-            aaguid: authenticator_data.aaguid(),
+            backup_state: PasskeyBackupState::from(&authenticator_data),
+            aaguid: AuthenticatorGuidEvidence::from(&authenticator_data),
             ..Self::client_environment()
         }
     }
@@ -111,12 +113,11 @@ impl BrowserPasskeyObservation<'_> {
     pub(crate) fn observe_assertion(&self) -> PasskeyBrowserObservation {
         let credential = self.credential;
         let response: AuthenticatorAssertionResponse = credential.response().unchecked_into();
-        let authenticator_data =
-            BrowserPasskeyObservation::authenticator_data(&response.authenticator_data());
+        let authenticator_data = AuthenticatorDataObservation::from(&response.authenticator_data());
         PasskeyBrowserObservation {
-            attachment: BrowserPasskeyObservation::new(credential).attachment(),
+            attachment: self.attachment(),
             transports: Vec::new(),
-            backup_state: authenticator_data.backup_state(),
+            backup_state: PasskeyBackupState::from(&authenticator_data),
             aaguid: AuthenticatorGuidEvidence::NotReported,
             ..Self::client_environment()
         }
@@ -153,8 +154,8 @@ impl BrowserPasskeyObservation<'_> {
     }
 }
 
-impl BrowserPasskeyObservation<'_> {
-    fn authenticator_data(buffer: &ArrayBuffer) -> AuthenticatorDataObservation {
+impl From<&ArrayBuffer> for AuthenticatorDataObservation {
+    fn from(buffer: &ArrayBuffer) -> Self {
         let array = Uint8Array::new(buffer);
         if array.length() == 0 {
             AuthenticatorDataObservation::Unavailable
@@ -410,13 +411,13 @@ mod tests {
     fn authenticator_data_and_aaguid_fail_closed_for_short_or_unattested_data() -> anyhow::Result<()>
     {
         assert_eq!(
-            BrowserPasskeyObservation::authenticator_data(&ArrayBuffer::new(0)),
+            AuthenticatorDataObservation::from(&ArrayBuffer::new(0)),
             AuthenticatorDataObservation::Unavailable
         );
         let buffer = ArrayBuffer::new(2);
         Uint8Array::new(&buffer).copy_from(&[1, 2]);
         assert_eq!(
-            BrowserPasskeyObservation::authenticator_data(&buffer),
+            AuthenticatorDataObservation::from(&buffer),
             AuthenticatorDataObservation::Observed(vec![1, 2])
         );
 

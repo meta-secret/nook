@@ -103,9 +103,9 @@ mod tests {
     use nook_companion_core::{BrowserTabTarget, BrowserTabUrl, BrowserTabUrlObservation};
     use nook_core::{
         AuthenticatorSecret, CredentialKind, FocusedLoginFillOrigin, LoginHostMatch, LoginSecret,
-        SecretId, SecretSearchCatalog, SecretType, SecretValue, SecureNoteSecret,
-        StoredRecordPayload, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret, VaultCrypto,
-        VaultKeys, WebsiteHost,
+        SecretId, SecretPayloadYaml, SecretSearchCatalog, SecretType, SecretValue,
+        SecureNoteSecret, StoredRecordPayload, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret,
+        VaultCrypto, VaultKeys, WebsiteHost,
     };
 
     /// Unlocked manager fixture whose catalog is reconciled from the inserted records.
@@ -179,12 +179,12 @@ mod tests {
         fn with_record(mut self, record: &LoginFillVaultRecord) -> anyhow::Result<Self> {
             let ciphertext = self
                 .crypto
-                .encrypt_value(record.value.to_yaml()?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&record.value)?)?;
             self.manager.vault.meta.secrets.insert(
                 SecretId::parse(record.id)?,
                 (
-                    record.value.secret_type(),
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    SecretType::from(&record.value),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             );
             Ok(self)
@@ -264,13 +264,10 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -322,13 +319,10 @@ mod tests {
                 password: "synthetic-chase-password".to_owned(),
                 notes: "never-projected".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -342,7 +336,7 @@ mod tests {
                 assert_eq!(account.website_url(), website_url);
                 assert_eq!(
                     account.website_host(),
-                    WebsiteHost::normalize(website_url)?.as_str()
+                    WebsiteHost::try_from(website_url)?.as_str()
                 );
                 let credential = manager.reveal_matching_login_for_fill(&RevealLoginRequest {
                     secret_id: "secret_SMypl8K0w9a",
@@ -402,13 +396,10 @@ mod tests {
             password: "selected-password".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             selected,
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         );
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -419,7 +410,7 @@ mod tests {
             SecretId::parse("secret_unrelated01")?,
             (
                 SecretType::Login,
-                StoredRecordPayload::from_trusted("unreadable".to_owned()),
+                StoredRecordPayload::from("unreadable".to_owned()),
             ),
         );
         manager.vault.crypto = VaultCryptoState::unlock(keys)?;
@@ -462,15 +453,15 @@ mod tests {
     fn listing_and_reveal_enforce_origin_and_secret_type() -> anyhow::Result<()> {
         let manager = LoginFillVault::example_site()?;
         // The side panel derives the requesting origin from the tab URL in Rust.
-        let BrowserTabTarget::Web(tab) = BrowserTabUrlObservation::Observed {
+        let observation = BrowserTabUrlObservation::Observed {
             url: BrowserTabUrl::from(
                 "https://alice:pw@example.com/account?next=/home#top".to_owned(),
             ),
-        }
-        .classify() else {
+        };
+        let BrowserTabTarget::Web(tab) = BrowserTabTarget::from(observation) else {
             anyhow::bail!("expected the synthetic page to be a website target");
         };
-        let origin = tab.origin().as_str();
+        let origin = <&str>::from(tab.origin());
         assert_eq!(origin, "https://example.com");
 
         let accounts = manager.list_matching_login_accounts(origin)?;

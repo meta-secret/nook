@@ -3,8 +3,8 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    AppId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
-    VaultEventSession,
+    AppId, LocalEventStore, ObservedHeads, SecretPayloadYaml, SigningIdentity, VaultCrypto,
+    VaultError, VaultEventSession,
 };
 
 use std::slice;
@@ -80,7 +80,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         store_id: &store_id,
         actor_id: &device.actor_id()?,
         signing_identity: &device.session.signing,
-        parents: ObservedHeads::parse(&device.session.heads)?.as_parents(),
+        parents: ObservedHeads::parse(&device.session.heads)?.into(),
         key_epoch: &EventId::parse(&device.session.key_epoch)?,
         created_at: &IsoTimestamp::parse(TS)?,
         operations: vec![trigger.clone()],
@@ -200,22 +200,10 @@ fn test_fingerprint(label: &str) -> SecretFingerprint {
     SecretFingerprint::from_trusted(format!("test:{label}"))
 }
 
-fn event_id_set(device: &EventLogDevice) -> BTreeSet<String> {
-    device
-        .session
-        .store
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
-}
-
-fn provider_event_id_set(provider: &nook_core::LocalEventStore) -> BTreeSet<String> {
-    provider
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
+impl From<&EventLogDevice> for BTreeSet<EventId> {
+    fn from(device: &EventLogDevice) -> Self {
+        Self::from_iter(device.session.store.event_ids())
+    }
 }
 
 fn expect_provider_event_sets_equal(
@@ -226,16 +214,18 @@ fn expect_provider_event_sets_equal(
     let first_name = iter
         .next()
         .ok_or_else(|| missing_provider_bucket("provider-set"))?;
-    let first = provider_event_id_set(
+    let first = BTreeSet::from_iter(
         providers
             .get(*first_name)
-            .ok_or_else(|| missing_provider_bucket(first_name))?,
+            .ok_or_else(|| missing_provider_bucket(first_name))?
+            .event_ids(),
     );
     for name in iter {
-        let current = provider_event_id_set(
+        let current = BTreeSet::from_iter(
             providers
                 .get(*name)
-                .ok_or_else(|| missing_provider_bucket(name))?,
+                .ok_or_else(|| missing_provider_bucket(name))?
+                .event_ids(),
         );
         assert_eq!(current, first, "{name} did not contain the same event set");
     }
@@ -261,7 +251,9 @@ impl SecureNoteFixture<'_> {
         });
         let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
         let fingerprint = value.fingerprint(&device.secrets_key)?;
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = device
+            .crypto
+            .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload::from_armored(
                 &SecretId::from_vault_record(secret_id),
@@ -306,7 +298,7 @@ fn child_event_with_genesis(
             secret: EncryptedSecretPayload {
                 id: SecretId::from_vault_record(secret_id),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
+                ciphertext: OpaqueCiphertext::from(ciphertext.to_owned()),
                 identity_fingerprint: test_fingerprint("child-identity"),
                 fingerprint: test_fingerprint("child-version"),
             },
@@ -473,7 +465,10 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .union_remote(&a_events)
         .map_err(|rejected| rejected.cause)?;
 
-    assert_eq!(event_id_set(&left_grouped), event_id_set(&right_grouped));
+    assert_eq!(
+        BTreeSet::from(&left_grouped),
+        BTreeSet::from(&right_grouped)
+    );
     assert_eq!(
         live_secret_ids(&left_grouped)?,
         live_secret_ids(&right_grouped)?
@@ -543,8 +538,8 @@ fn provider_delivery_order_does_not_change_event_set_or_projection() -> VaultRes
         .map_err(|rejected| rejected.cause)?;
 
     assert_eq!(
-        event_id_set(&github_drive_icloud),
-        event_id_set(&icloud_drive_github)
+        BTreeSet::from(&github_drive_icloud),
+        BTreeSet::from(&icloud_drive_github)
     );
     assert_eq!(
         live_secret_ids(&github_drive_icloud)?,

@@ -69,7 +69,7 @@ mod tests {
             vec!["draft", "remote"]
         );
         assert_eq!(
-            merged.providers.first().map(StorageProvider::kind),
+            merged.providers.first().map(ProviderKind::from),
             Some(ProviderKind::Github)
         );
         Ok(())

@@ -27,15 +27,6 @@ pub enum IdentityDocumentKind {
     Membership,
 }
 
-impl IdentityDocumentKind {
-    /// Stable wire name (`passport`, `national-id`, `drivers-license`,
-    /// `social-security`, `tax-id`, `membership`).
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
 /// Encrypted identity-document plaintext payload (`camelCase` YAML).
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -63,7 +54,7 @@ impl fmt::Debug for IdentityDocumentSecret {
     }
 }
 
-/// Named values required by `IdentityDocumentSecret::from_fields`.
+/// Named values required by `IdentityDocumentSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct IdentityDocumentFields<'a> {
     pub kind: IdentityDocumentKind,
@@ -78,9 +69,11 @@ pub struct IdentityDocumentFields<'a> {
 /// US Social Security number digits.
 const SSN_DIGITS: usize = 9;
 
-impl IdentityDocumentSecret {
+impl TryFrom<IdentityDocumentFields<'_>> for IdentityDocumentSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: IdentityDocumentFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: IdentityDocumentFields<'_>) -> Result<Self, Self::Error> {
         let IdentityDocumentFields {
             kind,
             number,
@@ -91,12 +84,12 @@ impl IdentityDocumentSecret {
             name_as_printed,
         } = request;
         let number = Zeroizing::new(
-            PersonalText::parse(number)?
+            PersonalText::try_from(number)?
                 .require(ValidationError::IdentityDocumentNumberRequired)?,
         );
         let mut number = match kind {
             IdentityDocumentKind::SocialSecurity => {
-                IdentityDocumentSecret::normalize_social_security_number(&number)?
+                Self::normalize_social_security_number(&number)?
             }
             IdentityDocumentKind::Passport
             | IdentityDocumentKind::NationalId
@@ -114,44 +107,47 @@ impl IdentityDocumentSecret {
         }
         Ok(Self {
             kind,
-            issuer: PersonalText::parse(issuer)?.into_string(),
-            issuing_country: PersonalText::parse(issuing_country)?.into_string(),
-            issue_date: issue_date.into_string(),
-            expiry_date: expiry_date.into_string(),
-            name_as_printed: PersonalText::parse(name_as_printed)?.into_string(),
+            issuer: PersonalText::try_from(issuer)?.into_string(),
+            issuing_country: PersonalText::try_from(issuing_country)?.into_string(),
+            issue_date: String::from(issue_date),
+            expiry_date: String::from(expiry_date),
+            name_as_printed: PersonalText::try_from(name_as_printed)?.into_string(),
             number: mem::take(&mut *number),
         })
     }
+}
 
+impl<'a> From<&'a IdentityDocumentSecret> for IdentityDocumentFields<'a> {
+    /// Borrow the stored values as validation input.
+    fn from(document: &'a IdentityDocumentSecret) -> Self {
+        Self {
+            kind: document.kind,
+            number: &document.number,
+            issuer: &document.issuer,
+            issuing_country: &document.issuing_country,
+            issue_date: &document.issue_date,
+            expiry_date: &document.expiry_date,
+            name_as_printed: &document.name_as_printed,
+        }
+    }
+}
+
+impl IdentityDocumentSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(self.fields())
-    }
-
-    /// Borrow the stored values as validation input.
-    #[must_use]
-    pub fn fields(&self) -> IdentityDocumentFields<'_> {
-        IdentityDocumentFields {
-            kind: self.kind,
-            number: &self.number,
-            issuer: &self.issuer,
-            issuing_country: &self.issuing_country,
-            issue_date: &self.issue_date,
-            expiry_date: &self.expiry_date,
-            name_as_printed: &self.name_as_printed,
-        }
+        Self::try_from(IdentityDocumentFields::from(&self))
     }
 
     /// Trailing document-number characters for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.number).last4()
+        SensitiveNumber::from(self.number.as_str()).last4()
     }
 
     /// Masked document number for list rows and default detail (`•••• 4567`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.number).masked()
+        SensitiveNumber::from(self.number.as_str()).masked()
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -224,7 +220,7 @@ mod tests {
 
     #[test]
     fn normalizes_fields_and_masks_number() -> anyhow::Result<()> {
-        let document = IdentityDocumentSecret::from_fields(fields())?;
+        let document = IdentityDocumentSecret::try_from(fields())?;
         assert_eq!(document.number, "X1234567");
         assert_eq!(document.last4(), "4567");
         assert_eq!(document.masked_number(), "•••• 4567");
@@ -242,7 +238,7 @@ mod tests {
             (IdentityDocumentKind::TaxId, "tax-id"),
             (IdentityDocumentKind::Membership, "membership"),
         ] {
-            assert_eq!(kind.as_str(), wire);
+            assert_eq!(<&str>::from(kind), wire);
             assert_eq!(serde_json::to_string(&kind)?, format!("\"{wire}\""));
         }
         assert!(serde_json::from_str::<IdentityDocumentKind>("\"visa\"").is_err());
@@ -252,7 +248,7 @@ mod tests {
     #[test]
     fn social_security_numbers_are_nine_issued_digits() -> anyhow::Result<()> {
         let ssn = |number| {
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::SocialSecurity,
                 number,
                 issuing_country: "",
@@ -292,7 +288,7 @@ mod tests {
 
     #[test]
     fn tax_ids_and_memberships_keep_trimmed_text_and_issuer() -> anyhow::Result<()> {
-        let tax_id = IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let tax_id = IdentityDocumentSecret::try_from(IdentityDocumentFields {
             kind: IdentityDocumentKind::TaxId,
             number: " DE 123 456 789 ",
             issuer: " Bundeszentralamt für Steuern ",
@@ -303,7 +299,7 @@ mod tests {
         })?;
         assert_eq!(tax_id.number, "DE 123 456 789");
         assert_eq!(tax_id.issuer, "Bundeszentralamt für Steuern");
-        let membership = IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let membership = IdentityDocumentSecret::try_from(IdentityDocumentFields {
             kind: IdentityDocumentKind::Membership,
             number: "M-0042",
             issuer: "Analytical Society",
@@ -314,7 +310,7 @@ mod tests {
         })?;
         assert_eq!(membership.issue_date, "2019-05");
         assert_eq!(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Membership,
                 number: "",
                 ..fields()
@@ -327,7 +323,7 @@ mod tests {
     #[test]
     fn requires_number_and_valid_ordered_dates() -> anyhow::Result<()> {
         assert_eq!(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 number: " ",
                 ..fields()
             }),
@@ -342,7 +338,7 @@ mod tests {
             ("", "12/2030"),
         ] {
             assert_eq!(
-                IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+                IdentityDocumentSecret::try_from(IdentityDocumentFields {
                     issue_date,
                     expiry_date,
                     ..fields()
@@ -356,7 +352,7 @@ mod tests {
             ("2030-02-01", "2030-01"),
         ] {
             assert_eq!(
-                IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+                IdentityDocumentSecret::try_from(IdentityDocumentFields {
                     issue_date,
                     expiry_date,
                     ..fields()
@@ -365,14 +361,14 @@ mod tests {
                 "{issue_date} {expiry_date}"
             );
         }
-        let same_month = IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let same_month = IdentityDocumentSecret::try_from(IdentityDocumentFields {
             issue_date: "2030-01-15",
             expiry_date: "2030-01",
             ..fields()
         })?;
         assert_eq!(same_month.expiry_date, "2030-01");
         assert_eq!(same_month.issue_date, "2030-01-15");
-        let undated = IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let undated = IdentityDocumentSecret::try_from(IdentityDocumentFields {
             issue_date: "",
             expiry_date: "",
             ..fields()
@@ -383,7 +379,7 @@ mod tests {
 
     #[test]
     fn debug_shows_only_kind_and_zeroize_clears_fields() -> anyhow::Result<()> {
-        let mut document = IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let mut document = IdentityDocumentSecret::try_from(IdentityDocumentFields {
             issuer: "HM Passport Office",
             ..fields()
         })?;

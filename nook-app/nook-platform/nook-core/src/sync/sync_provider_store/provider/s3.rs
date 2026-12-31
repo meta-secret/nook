@@ -13,7 +13,7 @@
 
 use std::iter;
 
-use nook_event_log::{KeyringMountTarget, S3MountTarget};
+use nook_event_log::S3MountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -58,22 +58,19 @@ impl S3SpareKeyRequest {
         let StoredProvider::S3(connection) = &mut provider.provider else {
             return Err(ValidationError::S3StorageTargetInvalid);
         };
-        let Ok((access_key_id, secret_access_key)) = key.parse() else {
+        let Ok(validated) = S3AccessKey::try_from(&key) else {
             return Ok(S3SpareKeyAddition::Invalid {
                 fields: key.field_errors(),
             });
         };
-        if connection.saves_key(&access_key_id) {
+        if connection.saves_key(&validated.access_key_id) {
             return Ok(S3SpareKeyAddition::Invalid {
                 fields: vec![
                     S3DraftField::AccessKeyId.rejection(ValidationKind::S3AccessKeyIdDuplicate),
                 ],
             });
         }
-        connection.spare_keys.push(S3AccessKey {
-            access_key_id,
-            secret_access_key,
-        });
+        connection.spare_keys.push(validated);
         Ok(S3SpareKeyAddition::Added {
             provider: Box::new(provider),
         })
@@ -95,6 +92,60 @@ impl S3SpareKeyRemoval {
             .spare_keys
             .retain(|spare| spare.access_key_id != access_key_id.trim());
         Ok(provider)
+    }
+}
+
+impl From<S3Connection> for S3Location {
+    /// Where the row's objects live, without its key.
+    fn from(connection: S3Connection) -> Self {
+        S3Location {
+            endpoint: connection.endpoint,
+            region: connection.region,
+            bucket: connection.bucket,
+            key_prefix: connection.key_prefix,
+        }
+    }
+}
+
+impl From<&S3Connection> for S3EnrollmentLocation {
+    /// The location an invite carries for this row, whoever adds the key.
+    fn from(connection: &S3Connection) -> Self {
+        S3EnrollmentLocation {
+            endpoint: connection.endpoint.clone(),
+            region: connection.region.clone(),
+            bucket: connection.bucket.clone(),
+            key_prefix: connection.key_prefix.clone(),
+        }
+    }
+}
+
+impl From<&S3Connection> for S3EnrollmentKey {
+    /// This row's own key, as an invite carrying the inviter's key holds it:
+    /// the plaintext secret, encrypted by the invite's passphrase as the
+    /// GitHub token is.
+    fn from(connection: &S3Connection) -> Self {
+        S3EnrollmentKey::Included {
+            access_key_id: connection.access_key_id.clone(),
+            secret_access_key: connection.secret_access_key.clone(),
+        }
+    }
+}
+
+impl From<&S3Connection> for S3MountTarget {
+    /// Where the objects live, without the key or the region that reach them.
+    fn from(connection: &S3Connection) -> Self {
+        S3MountTarget {
+            endpoint: connection.endpoint.clone(),
+            bucket: connection.bucket.clone(),
+            key_prefix: connection.key_prefix.clone(),
+        }
+    }
+}
+
+impl From<&S3Connection> for nook_event_log::KeyringMountTargetV1 {
+    /// The credential-free mount record of this location.
+    fn from(connection: &S3Connection) -> Self {
+        Self::S3(S3MountTarget::from(connection))
     }
 }
 
@@ -122,28 +173,6 @@ impl S3Connection {
         format!("{host} · {}", self.access_key_id)
     }
 
-    /// Where the row's objects live, without its key.
-    #[must_use]
-    pub fn location(&self) -> S3Location {
-        S3Location {
-            endpoint: self.endpoint.clone(),
-            region: self.region.clone(),
-            bucket: self.bucket.clone(),
-            key_prefix: self.key_prefix.clone(),
-        }
-    }
-
-    /// The location an invite carries for this row, whoever adds the key.
-    #[must_use]
-    pub fn enrollment_location(&self) -> S3EnrollmentLocation {
-        S3EnrollmentLocation {
-            endpoint: self.endpoint.clone(),
-            region: self.region.clone(),
-            bucket: self.bucket.clone(),
-            key_prefix: self.key_prefix.clone(),
-        }
-    }
-
     /// Whether the row signs with this key id or saves it as a spare.
     fn saves_key(&self, access_key_id: &str) -> bool {
         self.access_key_id == access_key_id
@@ -168,11 +197,9 @@ impl S3Connection {
     /// The connection a storage request signs with: the row's own key and
     /// none of its spares.
     #[must_use]
-    pub fn signing_connection(&self) -> Self {
-        Self {
-            spare_keys: Vec::new(),
-            ..self.clone()
-        }
+    pub fn signing_connection(mut self) -> Self {
+        self.spare_keys.clear();
+        self
     }
 
     /// Every secret the row holds: its own key's, then each spare's.
@@ -180,33 +207,6 @@ impl S3Connection {
         iter::once(&self.secret_access_key)
             .chain(self.spare_keys.iter().map(|spare| &spare.secret_access_key))
             .collect()
-    }
-
-    /// This row's own key, as an invite carrying the inviter's key holds it:
-    /// the plaintext secret, encrypted by the invite's passphrase as the
-    /// GitHub token is.
-    #[must_use]
-    pub fn enrollment_key(&self) -> S3EnrollmentKey {
-        S3EnrollmentKey::Included {
-            access_key_id: self.access_key_id.clone(),
-            secret_access_key: self.secret_access_key.clone(),
-        }
-    }
-
-    /// Where the objects live, without the key or the region that reach them.
-    #[must_use]
-    pub fn mount_location(&self) -> S3MountTarget {
-        S3MountTarget {
-            endpoint: self.endpoint.clone(),
-            bucket: self.bucket.clone(),
-            key_prefix: self.key_prefix.clone(),
-        }
-    }
-
-    /// The credential-free mount record of this location.
-    #[must_use]
-    pub fn mount_target(&self) -> KeyringMountTarget {
-        KeyringMountTarget::S3(self.mount_location())
     }
 
     pub(crate) fn transition_secrets<E>(
@@ -239,9 +239,10 @@ mod tests {
     use super::{S3SpareKeyAddition, S3SpareKeyRemoval, S3SpareKeyRequest};
     use crate::errors::ValidationError;
     use crate::{
-        ProviderSecretText, S3Connection, S3DraftField, S3EnrollmentKey, S3KeyDraft, S3KeyPrefix,
-        StorageProvider, StoredProvider,
+        ProviderSecretText, S3Connection, S3DraftField, S3EnrollmentKey, S3EnrollmentLocation,
+        S3KeyDraft, S3KeyPrefix, S3Location, StorageConnection, StorageProvider, StoredProvider,
     };
+    use nook_event_log::S3MountTarget;
 
     const SPARE_SECRET: &str = "TEST-ONLY-device-b-secret";
 
@@ -299,16 +300,14 @@ mod tests {
                 .iter()
                 .all(|key| key.secret_access_key.expose().starts_with("sealed:"))
         );
-        // A storage request signs with the row's own key alone.
-        assert!(
-            connection(&saved)?
-                .signing_connection()
-                .spare_keys
-                .is_empty()
-        );
         assert!(!format!("{saved:?}").contains(SPARE_SECRET));
         let wire = serde_json::to_value(&saved)?;
         assert_eq!(serde_json::from_value::<StorageProvider>(wire)?, saved);
+        // A storage request signs with the row's own key alone.
+        let StorageConnection::S3 { connection } = StorageConnection::from(saved) else {
+            anyhow::bail!("an S3 row connects to S3");
+        };
+        assert!(connection.spare_keys.is_empty());
         Ok(())
     }
 
@@ -397,16 +396,17 @@ mod tests {
         assert_eq!(connection.label(), "S3 · nook-dev/e2e/run-1");
         assert_eq!(connection.storage_detail(), "127.0.0.1:8333 · device-a");
         assert_eq!(
-            connection.mount_location().location_identity(),
+            S3MountTarget::from(&connection).location_identity(),
             connection.location_identity()
         );
         connection.key_prefix = S3KeyPrefix::BucketRoot;
         assert_eq!(connection.label(), "S3 · nook-dev");
         assert_eq!(
-            connection.enrollment_location().key_prefix,
+            S3EnrollmentLocation::from(&connection).key_prefix,
             S3KeyPrefix::BucketRoot
         );
-        assert_eq!(connection.location().label(), connection.label());
+        let label = connection.label();
+        assert_eq!(S3Location::from(connection).label(), label);
         Ok(())
     }
 }

@@ -69,20 +69,19 @@ pub enum AuthenticatorBackupAttachResponse {
 #[error("authenticator backup attach response is malformed")]
 pub struct AuthenticatorBackupAttachResponseDecodeError;
 
-impl AuthenticatorBackupAttachResponse {
-    pub fn from_wire(
-        wire: AuthenticatorBackupAttachResponseWire,
-    ) -> Result<AuthenticatorBackupAttachResponse, AuthenticatorBackupAttachResponseDecodeError>
-    {
+impl TryFrom<AuthenticatorBackupAttachResponseWire> for AuthenticatorBackupAttachResponse {
+    type Error = AuthenticatorBackupAttachResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorBackupAttachResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorBackupAttachResponseWire::Completed(
                 AuthenticatorBackupAttachCompletedWire { ok: true },
-            ) => Ok(AuthenticatorBackupAttachResponse::Completed {
+            ) => Ok(Self::Completed {
                 kind: AuthenticatorBackupAttachResponseKind::Completed,
             }),
             AuthenticatorBackupAttachResponseWire::Rejected(
                 AuthenticatorBackupAttachRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorBackupAttachResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorBackupAttachResponseKind::Rejected,
                 reason,
             }),
@@ -101,7 +100,7 @@ mod tests {
     #[test]
     fn decodes_completed_and_rejected_backup_attachment() {
         assert_eq!(
-            AuthenticatorBackupAttachResponse::from_wire(
+            AuthenticatorBackupAttachResponse::try_from(
                 AuthenticatorBackupAttachResponseWire::Completed(
                     AuthenticatorBackupAttachCompletedWire { ok: true },
                 ),
@@ -111,7 +110,7 @@ mod tests {
             })
         );
         assert_eq!(
-            AuthenticatorBackupAttachResponse::from_wire(
+            AuthenticatorBackupAttachResponse::try_from(
                 AuthenticatorBackupAttachResponseWire::Rejected(
                     AuthenticatorBackupAttachRejectedWire {
                         ok: false,
@@ -146,7 +145,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                AuthenticatorBackupAttachResponse::from_wire(malformed),
+                AuthenticatorBackupAttachResponse::try_from(malformed),
                 Err(AuthenticatorBackupAttachResponseDecodeError)
             );
         }

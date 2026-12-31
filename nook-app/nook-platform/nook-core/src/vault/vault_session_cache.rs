@@ -25,16 +25,12 @@ pub enum ProjectionCacheScope<'a> {
 }
 
 /// Borrowed projection-cache YAML awaiting a key hydration action.
+#[derive(derive_more::From)]
 pub struct VaultProjectionCache<'a> {
     yaml: &'a str,
 }
 
-impl<'a> VaultProjectionCache<'a> {
-    #[must_use]
-    pub fn new(yaml: &'a str) -> Self {
-        Self { yaml }
-    }
-
+impl VaultProjectionCache<'_> {
     /// Resolve both vault keys for the session's vault. A cache of another
     /// vault fails closed: its keys would decrypt nothing of this one.
     pub fn unlock_for(
@@ -48,7 +44,7 @@ impl<'a> VaultProjectionCache<'a> {
         match scope {
             ProjectionCacheScope::Unselected => {}
             ProjectionCacheScope::Vault(expected) => {
-                match VaultFormatDocument::new(self.yaml).store_id()? {
+                match VaultFormatDocument::from(self.yaml).store_id()? {
                     VaultStoreIdentity::Assigned(cached) if cached == expected.as_str() => {}
                     VaultStoreIdentity::Assigned(_) | VaultStoreIdentity::Unassigned => {
                         return Err(SessionError::ProjectionCacheOfAnotherVault.into());
@@ -64,13 +60,13 @@ impl<'a> VaultProjectionCache<'a> {
         if self.yaml.trim().is_empty() {
             return Err(SessionError::EmptyProjectionCache.into());
         }
-        let architecture = crate::VaultFormatDocument::new(self.yaml).architecture()?;
+        let architecture = VaultFormatDocument::from(self.yaml).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        let format = VaultFormatDocument::new(self.yaml).detect()?;
-        let records = VaultFormatDocument::new(self.yaml).deserialize(format)?;
-        let record_view = VaultRecordView::new(&records);
+        let format = VaultFormatDocument::from(self.yaml).detect()?;
+        let records = VaultFormatDocument::from(self.yaml).deserialize(format)?;
+        let record_view = VaultRecordView::from(records.as_slice());
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
         Ok((secrets_key, members_key))
@@ -91,8 +87,7 @@ mod tests {
     #[test]
     fn hydrate_keys_from_genesis_projection_yaml() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
-        let (secrets_key, members_key) =
-            VaultProjectionCache::new(yaml.as_str()).unlock(&identity)?;
+        let (secrets_key, members_key) = VaultProjectionCache::from(&yaml).unlock(&identity)?;
         let matching = secrets_key == keys.secrets_key && members_key == keys.members_key;
         assert!(matching);
         Ok(())
@@ -104,17 +99,17 @@ mod tests {
     #[test]
     fn a_cache_unlocks_only_the_vault_it_belongs_to() -> anyhow::Result<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
-        let cached = match VaultFormatDocument::new(yaml.as_str()).store_id()? {
+        let cached = match VaultFormatDocument::from(&yaml).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => StoreId::parse(&store_id)?,
             VaultStoreIdentity::Unassigned => anyhow::bail!("the fixture names its vault"),
         };
-        let own = VaultProjectionCache::new(yaml.as_str())
+        let own = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Vault(&cached))?;
         let matching = own.0 == keys.secrets_key && own.1 == keys.members_key;
         assert!(matching);
 
         let other = StoreId::generate()?;
-        let refused = VaultProjectionCache::new(yaml.as_str())
+        let refused = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Vault(&other))
             .err()
             .ok_or_else(|| anyhow::anyhow!("another vault's cache must not unlock this one"))?;
@@ -123,12 +118,12 @@ mod tests {
             VaultError::Session(SessionError::ProjectionCacheOfAnotherVault)
         ));
 
-        let unselected = VaultProjectionCache::new(yaml.as_str())
+        let unselected = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Unselected)?;
         let same_keys = unselected == own;
         assert!(same_keys);
         assert!(matches!(
-            VaultProjectionCache::new(" ")
+            VaultProjectionCache::from(" ")
                 .unlock_for(&identity, ProjectionCacheScope::Vault(&other)),
             Err(VaultError::Session(SessionError::EmptyProjectionCache))
         ));
@@ -138,8 +133,8 @@ mod tests {
     #[test]
     fn hydrate_fails_on_empty_cache() -> VaultResult<()> {
         let identity = AppKey::generate()?;
-        assert!(VaultProjectionCache::new("").unlock(&identity).is_err());
-        assert!(VaultProjectionCache::new("   ").unlock(&identity).is_err());
+        assert!(VaultProjectionCache::from("").unlock(&identity).is_err());
+        assert!(VaultProjectionCache::from("   ").unlock(&identity).is_err());
         Ok(())
     }
 
@@ -175,7 +170,7 @@ mod tests {
             &architecture,
         )?;
 
-        let err = VaultProjectionCache::new(yaml.as_str())
+        let err = VaultProjectionCache::from(&yaml)
             .unlock(&first)
             .err()
             .ok_or_else(|| {

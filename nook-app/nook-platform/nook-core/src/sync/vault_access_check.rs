@@ -217,7 +217,7 @@ impl PasskeyAccessCheck<'_> {
             if listed.events.is_empty() {
                 continue;
             }
-            let log = KeyringControlLog::new(listed.keyring_id.clone())
+            let log = KeyringControlLog::from(listed.keyring_id.clone())
                 .union_storage_bytes(&listed.events)
                 .map_err(|rejection| rejection.cause)?;
             let verified = VerifiedKeyring::read(&log)?;
@@ -231,9 +231,9 @@ impl PasskeyAccessCheck<'_> {
             };
             let app_id = app_key.app_id();
             let name = match &state.public_name {
-                KeyringPublicName::Published(name) => ProviderVaultName::named(name.as_str()),
+                KeyringPublicName::Published(name) => ProviderVaultName::from(name.as_str()),
                 KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => ProviderVaultName::named(app_key.open_utf8(sealed)?.as_str()),
+                    Some(sealed) => ProviderVaultName::from(app_key.open_utf8(sealed)?.as_str()),
                     None => ProviderVaultName::Unknown,
                 },
             };
@@ -402,7 +402,7 @@ impl CheckedVaultSource {
     /// The vault's secrets key, when its own log enrolled the app key.
     fn enrolled_key(&self, app_keys: &[&AppKey]) -> VaultResult<Option<SymmetricKey>> {
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&self.graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&self.graph).materialize(&mut meta)?;
         let Some(app_key) = app_keys
             .iter()
             .copied()
@@ -411,7 +411,9 @@ impl CheckedVaultSource {
             return Ok(None);
         };
         let records = meta.to_stored_records();
-        Ok(Some(VaultRecordView::new(&records).secrets_key(app_key)?))
+        Ok(Some(
+            VaultRecordView::from(records.as_slice()).secrets_key(app_key)?,
+        ))
     }
 
     /// The vault's name, decrypted with its secrets key.
@@ -422,7 +424,7 @@ impl CheckedVaultSource {
             ProjectedVaultName::Named(ciphertext) => {
                 let armored =
                     AgeArmoredCiphertext::from_trusted_armored(ciphertext.as_str().to_owned());
-                ProviderVaultName::named(crypto.decrypt_value(&armored)?.as_str())
+                ProviderVaultName::from(crypto.decrypt_value(&armored)?.as_str())
             }
         })
     }
@@ -470,14 +472,14 @@ mod tests {
                 signing_key: signer.signing_key(),
                 created_at: &at,
             };
-            let mut log = KeyringControlLog::new(keyring_id.clone())
+            let mut log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: KeyringMemberKeys {
                         app_id: app_key.app_id().clone(),
                         encryption_public_key: app_key.public_key(),
-                        signing_public_key: signer.public_key(),
-                        label: MemberLabel::from_trusted(String::new()),
+                        signing_public_key: (&signer).into(),
+                        label: MemberLabel::from(String::new()),
                     },
                     signing: KeyringEventSigning {
                         signing_key: signer.signing_key(),
@@ -521,12 +523,12 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signer.actor_id()?,
-                    actor_signing_public_key: signer.public_key(),
+                    actor_signing_public_key: (&signer).into(),
                     parents: vec![genesis.id()?],
                     created_at: at.clone(),
                     key_epoch: epoch.clone(),
                     operations: vec![VaultOperation::VaultNamed {
-                        name: OpaqueCiphertext::from_trusted(sealed_name.as_str().to_owned()),
+                        name: OpaqueCiphertext::from(sealed_name.as_str().to_owned()),
                     }],
                 },
                 signer.signing_key(),
@@ -565,7 +567,7 @@ mod tests {
             &self,
             input: &PasskeyRecoveryInput<'_>,
         ) -> anyhow::Result<LocalKeyStoreEntry> {
-            let wrapped = DeviceIdentityProtection::new(&self.app_key.secret_string())
+            let wrapped = DeviceIdentityProtection::from(&self.app_key.secret_string())
                 .with_passkey(&PasskeyProtectionInput {
                     credential_id: input.credential_id,
                     user_handle: input.user_handle,
@@ -614,10 +616,10 @@ mod tests {
         };
         let first = NamedKeyring::new()?;
         let second = NamedKeyring::new()?;
-        let legacy = NamedKeyring::with_key(AppKey::from_secret_str(
+        let legacy = NamedKeyring::with_key(AppKey::try_from(
             &input.user_handle.derive_identity(input.prf_output)?,
         )?)?;
-        let store = LocalKeyStore::from_entries(vec![
+        let store = LocalKeyStore::try_from(vec![
             first.local_entry(&input)?,
             second.local_entry(&input)?,
         ])?;
@@ -674,7 +676,7 @@ mod tests {
             prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
         };
         let named = NamedKeyring::new()?;
-        let store = LocalKeyStore::from_entries(vec![named.local_entry(&input)?])?;
+        let store = LocalKeyStore::try_from(vec![named.local_entry(&input)?])?;
         let other_credential = PasskeyRecoveryInput {
             credential_id: &WebAuthnCredentialId::try_from(vec![9; 48])?,
             ..input
@@ -714,7 +716,7 @@ mod tests {
         assert_eq!(report.opened_keyring(), Some(&keyring_id));
         let founder = crate::ProviderKeyringDevice {
             app_id: named.app_key.app_id().clone(),
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         };
         assert_eq!(
             report.credential,
@@ -727,7 +729,7 @@ mod tests {
             [KeyringCheck {
                 words: KeyringWords::of(&keyring_id),
                 keyring_id: keyring_id.clone(),
-                name: ProviderVaultName::named("Personal"),
+                name: ProviderVaultName::from("Personal"),
                 outcome: KeyringCheckOutcome::Opens,
                 devices: ProviderKeyringDevices::Listed {
                     devices: vec![founder.clone()],
@@ -747,7 +749,7 @@ mod tests {
                     short_id: ProviderVaultSummary::short_id(&named.store_id),
                     store_id: named.store_id.clone(),
                     outcome: VaultCheckOutcome::Opens {
-                        name: ProviderVaultName::named("Family"),
+                        name: ProviderVaultName::from("Family"),
                     },
                 }],
             }]
@@ -790,7 +792,7 @@ mod tests {
 
         let name = granted(&named, events).name(&named.keys.secrets_key)?;
 
-        assert_eq!(name, ProviderVaultName::named("Family"));
+        assert_eq!(name, ProviderVaultName::from("Family"));
         Ok(())
     }
 

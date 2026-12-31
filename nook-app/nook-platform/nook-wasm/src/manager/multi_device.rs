@@ -53,7 +53,7 @@ impl NookVaultManager {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key().clone(),
             signing_public_key: signing_pk,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         }])
         .await?;
         Ok(())
@@ -72,7 +72,7 @@ impl NookVaultManager {
         }
         let identity = self.device_identity()?;
         let records = self.stored_records_snapshot();
-        let pending = nook_core::VaultRecordView::new(&records).list_join_requests()?;
+        let pending = nook_core::VaultRecordView::from(records.as_slice()).list_join_requests()?;
         let join_device = AppId::parse(&join_device_id)?;
         let join = pending
             .into_iter()
@@ -100,7 +100,7 @@ impl NookVaultManager {
             device_id: event_device_id,
             encryption_public_key: event_public_key,
             signing_public_key: event_signing_public_key,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         }])
@@ -127,7 +127,7 @@ impl NookVaultManager {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
-            requested_at: BrowserTimestamp::now().into_iso_string(),
+            requested_at: String::from(BrowserTimestamp::now()),
         };
         // The signed event and encrypted roster each retain this public identity tuple.
         let event_device_id = join.device_id.clone();
@@ -150,7 +150,7 @@ impl NookVaultManager {
             device_id: event_device_id,
             encryption_public_key: event_public_key,
             signing_public_key: event_signing_public_key,
-            label: MemberLabel::from_trusted(label),
+            label: MemberLabel::from(label),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         }];
@@ -180,7 +180,7 @@ impl NookVaultManager {
             return Err(NookError::Database("Join request not found.".to_owned()).into());
         }
         let updated = nook_core::JoinRequestDenial::new(&records, &join_device).apply();
-        self.vault.meta = VaultMetaState::from_stored_records(&updated)?;
+        self.vault.meta = VaultMetaState::try_from(updated.as_slice())?;
         self.persist_vault_change(vec![VaultOperation::JoinDenied {
             device_id: join_device,
         }])
@@ -308,10 +308,11 @@ mod browser_tests {
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
         let joiner = nook_core::AppKey::generate()?;
+        let (joiner_signer, _) = nook_core::SigningIdentity::generate()?;
         let join_record = nook_core::JoinRequestIssuance::with_signing_key(
             &joiner,
             "2026-09-07T00:01:00Z",
-            &nook_core::SigningIdentity::generate()?.0.public_key(),
+            &nook_core::DeviceSigningPublicKey::from(&joiner_signer),
         )
         .issue()?;
         manager.vault.meta.apply_record(&join_record)?;
@@ -408,10 +409,11 @@ mod browser_tests {
             },
         );
         let candidate = nook_core::AppKey::generate()?;
+        let (candidate_signer, _) = nook_core::SigningIdentity::generate()?;
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,
             "2026-09-07T00:01:00Z",
-            &nook_core::SigningIdentity::generate()?.0.public_key(),
+            &nook_core::DeviceSigningPublicKey::from(&candidate_signer),
         )
         .issue()?;
         manager.vault.meta.apply_record(&request)?;

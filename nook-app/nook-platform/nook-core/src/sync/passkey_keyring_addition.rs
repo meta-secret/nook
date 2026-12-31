@@ -19,11 +19,10 @@ use tsify::Tsify;
 
 use crate::errors::VaultResult;
 use crate::{
-    AppKey, KeyringControlLog, KeyringControlState, KeyringDirectory, KeyringDirectoryRejection,
-    KeyringId, KeyringPublicName, KeyringSelection, KeyringWords, MultiDeviceError,
-    ProviderKeyringLogEvents, ReplicatedKeyringAddition, ReplicatedKeyringMembership,
-    ReplicatedKeyringStanding, ReplicatedMembershipRequest, SigningIdentity, SigningSeedHex,
-    StoreId,
+    AppKey, KeyringControlLog, KeyringControlState, KeyringDirectory, KeyringId, KeyringPublicName,
+    KeyringSelection, KeyringWords, MultiDeviceError, ProviderKeyringLogEvents,
+    ReplicatedKeyringAddition, ReplicatedKeyringMembership, ReplicatedKeyringStanding,
+    ReplicatedMembershipRequest, SigningSeedHex, StoreId,
 };
 
 /// A checked passkey's app key and signer, one keyring a source holds, and
@@ -73,7 +72,7 @@ impl PasskeyKeyringAddition<'_> {
             .find(|listed| &listed.keyring_id == self.keyring_id)
             .filter(|listed| !listed.events.is_empty())
             .ok_or_else(not_found)?;
-        let log = KeyringControlLog::new(self.keyring_id.clone())
+        let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(&listed.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -91,7 +90,8 @@ impl PasskeyKeyringAddition<'_> {
         }?;
         // A member whose signer the passkey does not derive could not sign
         // here, so it is not added.
-        let signer = SigningIdentity::from_seed_hex_stored(self.signer.as_str())?.public_key();
+        let signer = crate::DeviceSigningPublicKey::try_from(self.signer)
+            .map_err(crate::EventError::from)?;
         if member.keys.signing_public_key != signer {
             return Err(MultiDeviceError::PasskeySignerNotListed {
                 keyring_id: self.keyring_id.to_string(),
@@ -135,7 +135,7 @@ impl PasskeyKeyringAddition<'_> {
                     removed_vaults: projection.removed_vaults,
                 },
             })
-            .map_err(KeyringDirectoryRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         let selection = match self.directory.selection() {
             KeyringSelection::Empty => AddedKeyringSelection::InUse,
             KeyringSelection::Selected(_) => AddedKeyringSelection::BesideKeyringInUse,
@@ -152,6 +152,7 @@ impl PasskeyKeyringAddition<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SigningIdentity;
     use crate::errors::VaultError;
     use crate::{
         EventId, IsoTimestamp, KeyringCreation, KeyringEvent, KeyringEventSigning,
@@ -170,7 +171,7 @@ mod tests {
 
     impl LaptopPasskey {
         fn new() -> anyhow::Result<Self> {
-            let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let material = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
                 user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
                 prf_input: &WebAuthnPrfInput::deterministic(),
@@ -181,7 +182,7 @@ mod tests {
                 anyhow::bail!("a passkey-derived app key derives its signer");
             };
             Ok(Self {
-                app_key: AppKey::from_secret_str(material.identity_secret())?,
+                app_key: AppKey::try_from(material.identity_secret())?,
                 signer,
             })
         }
@@ -216,14 +217,14 @@ mod tests {
             let epoch = EventId::from_sha256_hex(
                 nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),
             )?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: KeyringMemberKeys {
                         app_id: laptop.app_key.app_id().clone(),
                         encryption_public_key: laptop.app_key.public_key(),
-                        signing_public_key: signer.public_key(),
-                        label: MemberLabel::from_trusted("Laptop".to_owned()),
+                        signing_public_key: (&signer).into(),
+                        label: MemberLabel::from("Laptop".to_owned()),
                     },
                     signing: KeyringEventSigning {
                         signing_key: signer.signing_key(),

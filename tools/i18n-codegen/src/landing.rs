@@ -191,7 +191,7 @@ fn placeholders(template: &str) -> Result<BTreeSet<Placeholder>, LandingError> {
 pub(crate) fn outputs(root: &Path) -> Result<Vec<crate::render::Output>, LandingError> {
     let landing = root.join(APP).join("src/landing");
     let catalogs = [Locale::En, Locale::Ru].map(|locale| -> Result<Messages, LandingError> {
-        let code = locale.code();
+        let code = <&str>::from(locale);
         let path = landing.join("locales").join(format!("{code}.json"));
         let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
             path: path.clone(),
@@ -272,7 +272,7 @@ pub(crate) fn outputs(root: &Path) -> Result<Vec<crate::render::Output>, Landing
             labels.insert(pascal_case(key), text.clone());
         }
         views.insert(
-            locale.code(),
+            <&str>::from(locale),
             LandingView {
                 labels,
                 targets: rendered,

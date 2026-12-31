@@ -179,7 +179,7 @@ impl<'a> AdmittedSentinelQuorum<'a> {
     fn reconstruct(self) -> MultiDeviceResult<VaultKeys> {
         let root =
             slip39::SentinelSecretRecoveryRequest::sentinel(&self.slip39_mnemonics).recover()?;
-        SentinelVaultKeyDerivation::new(&root).derive()
+        SentinelVaultKeyDerivation::from(&root).derive()
     }
 }
 
@@ -188,12 +188,13 @@ pub(super) struct SentinelVaultKeyDerivation<'a> {
     root: &'a [u8; 32],
 }
 
-impl<'a> SentinelVaultKeyDerivation<'a> {
-    #[must_use]
-    pub(super) fn new(root: &'a [u8; 32]) -> Self {
+impl<'a> From<&'a Zeroizing<[u8; 32]>> for SentinelVaultKeyDerivation<'a> {
+    fn from(root: &'a Zeroizing<[u8; 32]>) -> Self {
         Self { root }
     }
+}
 
+impl SentinelVaultKeyDerivation<'_> {
     pub(super) fn derive(self) -> MultiDeviceResult<VaultKeys> {
         let hkdf = Hkdf::<Sha256>::new(None, self.root);
         let mut secrets = Zeroizing::new([0_u8; 32]);

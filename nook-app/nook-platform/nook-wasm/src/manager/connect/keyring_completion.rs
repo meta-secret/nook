@@ -36,7 +36,8 @@ impl NookVaultManager {
             app_key: identity,
             label: &label,
         };
-        let VaultStoreIdentityRef::Assigned(assigned) = self.vault.store_identity() else {
+        let VaultStoreIdentityRef::Assigned(assigned) = VaultStoreIdentityRef::from(&self.vault)
+        else {
             NookDatabase::ensure_local_keyring_for_app_key(local_keyring).await?;
             return Ok(());
         };

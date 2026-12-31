@@ -26,7 +26,7 @@ pub(crate) enum WebProtocol {
 }
 
 #[derive(strum::EnumString)]
-enum CeremonyException {
+pub(crate) enum CeremonyException {
     #[strum(serialize = "NotAllowedError")]
     NotAllowed,
     #[strum(serialize = "SecurityError")]
@@ -39,6 +39,33 @@ enum CeremonyException {
     NotSupported,
     #[strum(serialize = "ConstraintError")]
     Constraint,
+    Unknown,
+}
+
+impl From<&Object> for CeremonyException {
+    /// The message may expose an origin or account. Only the exception name is safe.
+    fn from(error: &Object) -> Self {
+        Reflect::get(error, &JsString::from("name"))
+            .ok()
+            .and_then(|value| value.as_string())
+            .and_then(|name| name.parse().ok())
+            .unwrap_or(Self::Unknown)
+    }
+}
+
+impl From<CeremonyException> for NookError {
+    fn from(exception: CeremonyException) -> Self {
+        let refusal = match exception {
+            CeremonyException::NotAllowed => PasskeyRefusal::CeremonyNotAllowed,
+            CeremonyException::Security => PasskeyRefusal::CeremonyBlocked,
+            CeremonyException::Abort => PasskeyRefusal::CeremonyAborted,
+            CeremonyException::InvalidState => PasskeyRefusal::CredentialExcluded,
+            CeremonyException::NotSupported => PasskeyRefusal::CeremonyUnsupported,
+            CeremonyException::Constraint => PasskeyRefusal::CeremonyConstraint,
+            CeremonyException::Unknown => PasskeyRefusal::AuthenticatorFailed,
+        };
+        Self::Refusal(Refusal::Passkey(refusal))
+    }
 }
 
 /// Browser property reports retain undefined versus explicit null at the JS edge.
@@ -90,9 +117,9 @@ pub(crate) struct BrowserPasskeyTrySignalCurrentUserDetails<'a> {
     pub(crate) passkey_label: &'a str,
 }
 
-/// Named values required by `BrowserPasskeyClient::bytes_from_buffer`.
+/// A browser buffer and the field name to report if the buffer is empty.
 #[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyBytesFromBuffer<'a> {
+pub(crate) struct BrowserPasskeyBuffer<'a> {
     pub(crate) value: &'a js_sys::ArrayBuffer,
     pub(crate) name: &'a str,
 }
@@ -142,9 +169,7 @@ impl BrowserPasskeyClient {
             .navigator()
             .credentials()
             .create_with_options(options)
-            .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
-            })?;
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?;
         BrowserPasskeyClient::credential_from_promise(promise).await
     }
 }
@@ -159,9 +184,7 @@ impl BrowserPasskeyClient {
             .navigator()
             .credentials()
             .get_with_options(options)
-            .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
-            })?;
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?;
         BrowserPasskeyClient::credential_from_promise(promise).await
     }
 }
@@ -193,7 +216,7 @@ impl BrowserPasskeyClient {
 
 impl BrowserPasskeyClient {
     pub(crate) fn credential_id(credential: &PublicKeyCredential) -> Result<Vec<u8>, NookError> {
-        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &credential.raw_id(),
             name: "passkey rawId",
         })
@@ -232,7 +255,7 @@ impl BrowserPasskeyClient {
         let user_handle = response
             .user_handle()
             .ok_or_else(|| NookError::invariant("Missing passkey userHandle"))?;
-        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &user_handle,
             name: "passkey userHandle",
         })
@@ -287,27 +310,9 @@ impl BrowserPasskeyClient {
     ) -> Result<PublicKeyCredential, NookError> {
         JsFuture::from(promise)
             .await
-            .map_err(|error| Self::credential_ceremony_error(&error.unchecked_into()))?
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?
             .dyn_into()
             .map_err(|_| NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted)))
-    }
-
-    /// Only use the DOM exception name. The message may expose an origin,
-    /// account, or other browser details, and cancellation is ambiguous.
-    pub(crate) fn credential_ceremony_error(error: &js_sys::Object) -> NookError {
-        let name = Reflect::get(error, &JsString::from("name"))
-            .ok()
-            .and_then(|value| value.as_string());
-        let refusal = match name.and_then(|name| name.parse::<CeremonyException>().ok()) {
-            Some(CeremonyException::NotAllowed) => PasskeyRefusal::CeremonyNotAllowed,
-            Some(CeremonyException::Security) => PasskeyRefusal::CeremonyBlocked,
-            Some(CeremonyException::Abort) => PasskeyRefusal::CeremonyAborted,
-            Some(CeremonyException::InvalidState) => PasskeyRefusal::CredentialExcluded,
-            Some(CeremonyException::NotSupported) => PasskeyRefusal::CeremonyUnsupported,
-            Some(CeremonyException::Constraint) => PasskeyRefusal::CeremonyConstraint,
-            None => PasskeyRefusal::AuthenticatorFailed,
-        };
-        NookError::Refusal(Refusal::Passkey(refusal))
     }
 
     async fn try_signal_current_user_details(
@@ -377,9 +382,11 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    fn bytes_from_buffer(request: BrowserPasskeyBytesFromBuffer<'_>) -> Result<Vec<u8>, NookError> {
-        let BrowserPasskeyBytesFromBuffer { value, name } = request;
+impl TryFrom<BrowserPasskeyBuffer<'_>> for Vec<u8> {
+    type Error = NookError;
+
+    fn try_from(request: BrowserPasskeyBuffer<'_>) -> Result<Self, Self::Error> {
+        let BrowserPasskeyBuffer { value, name } = request;
         let bytes = Uint8Array::new(value);
         if bytes.length() == 0 {
             return Err(NookError::invariant(&format!("Empty {name}")));
@@ -485,7 +492,9 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
-        use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
+        use nook_core::{
+            NookFailure, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest,
+        };
         let error = BrowserPasskeyClient::require_secure_context(false)
             .expect_err("insecure WebAuthn origin must be blocked");
         let failure = NookFailure::from(&error);
@@ -497,7 +506,10 @@ mod tests {
             let request: PasskeyFailureRequest = serde_json::from_value(serde_json::json!({
                 "action": action, "hostname": "untrusted.example", "failure": failure,
             }))?;
-            assert_eq!(request.report().disposition, PasskeyDisposition::Unchanged);
+            assert_eq!(
+                PasskeyFailureReport::from(request).disposition,
+                PasskeyDisposition::Unchanged
+            );
         }
         Ok(())
     }
@@ -515,7 +527,8 @@ mod tests {
         ] {
             let error = js_sys::Error::new("SecurityError: secret origin, NotAllowedError");
             error.set_name(name);
-            let result = BrowserPasskeyClient::credential_ceremony_error(&error);
+            let exception: &Object = &error;
+            let result = NookError::from(CeremonyException::from(exception));
             assert_eq!(
                 nook_core::NookFailure::from(&result),
                 nook_core::NookFailure::Refusal(Refusal::Passkey(refusal))
@@ -535,7 +548,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn browser_helpers_cover_binary_and_reflected_option_shapes() -> Result<(), NookError> {
         let empty = ArrayBuffer::new(0);
-        let empty_error = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        let empty_error = Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &empty,
             name: "passkey rawId",
         })
@@ -546,7 +559,7 @@ mod browser_tests {
         let bytes = Uint8Array::new(&buffer);
         bytes.copy_from(&[4, 8, 15]);
         assert_eq!(
-            BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+            Vec::<u8>::try_from(BrowserPasskeyBuffer {
                 value: &buffer,
                 name: "passkey rawId"
             })?,
@@ -673,7 +686,7 @@ mod browser_tests {
             &JsString::from("cancelled"),
         )
         .map_err(|_| NookError::invariant("failed to set error message"))?;
-        let converted = BrowserPasskeyClient::credential_ceremony_error(&error);
+        let converted = NookError::from(CeremonyException::from(&error));
         assert!(matches!(
             converted,
             NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted))
@@ -685,7 +698,7 @@ mod browser_tests {
         )
         .map_err(|_| NookError::invariant("failed to set not-allowed error name"))?;
         assert!(matches!(
-            BrowserPasskeyClient::credential_ceremony_error(&error),
+            NookError::from(CeremonyException::from(&error)),
             NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed))
         ));
         Ok(())

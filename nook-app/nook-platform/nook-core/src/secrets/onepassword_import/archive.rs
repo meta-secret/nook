@@ -8,7 +8,7 @@ use super::items::ExportData;
 use super::{OnePasswordImportError, OnePasswordImportPlan};
 use serde::Deserialize;
 use std::io::{Cursor, Read};
-use zip::{ZipArchive, result};
+use zip::{ZipArchive, result::ZipError};
 #[derive(Debug, Deserialize)]
 #[serde(from = "u32")]
 enum ExportVersion {
@@ -59,8 +59,7 @@ impl<'a> OnePasswordArchive<'a> {
         }
         Ok(Self {
             archive: BoundedOnePasswordZip {
-                archive: ZipArchive::new(Cursor::new(bytes))
-                    .map_err(OnePasswordImportError::archive)?,
+                archive: ZipArchive::new(Cursor::new(bytes))?,
             },
         })
     }
@@ -92,7 +91,7 @@ pub(super) struct CheckedOnePasswordArchive<'a> {
 impl CheckedOnePasswordArchive<'_> {
     pub(super) fn plan(self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
         let data = self.archive.read(OnePasswordEntry::Data)?;
-        ExportData::parse(&data.text).map(ExportData::plan)
+        ExportData::try_from(data.text.as_str()).map(ExportData::plan)
     }
 }
 #[derive(Clone, Copy)]
@@ -100,21 +99,29 @@ enum OnePasswordEntry {
     Attributes,
     Data,
 }
-impl OnePasswordEntry {
-    fn too_large(self) -> OnePasswordImportError {
-        match self {
-            Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
-            Self::Data => OnePasswordImportError::ExportDataTooLarge,
-        }
-    }
+struct OnePasswordEntrySpec {
+    name: &'static str,
+    max_bytes: u64,
+    too_large: OnePasswordImportError,
+}
 
-    fn specification(self) -> (&'static str, u64) {
-        match self {
-            Self::Attributes => ("export.attributes", 64 * 1024),
-            Self::Data => ("export.data", MAX_EXPORT_DATA_BYTES),
+impl From<OnePasswordEntry> for OnePasswordEntrySpec {
+    fn from(entry: OnePasswordEntry) -> Self {
+        match entry {
+            OnePasswordEntry::Attributes => Self {
+                name: "export.attributes",
+                max_bytes: 64 * 1024,
+                too_large: OnePasswordImportError::ArchiveTooLarge,
+            },
+            OnePasswordEntry::Data => Self {
+                name: "export.data",
+                max_bytes: MAX_EXPORT_DATA_BYTES,
+                too_large: OnePasswordImportError::ExportDataTooLarge,
+            },
         }
     }
 }
+
 struct BoundedOnePasswordZip<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
 }
@@ -127,20 +134,24 @@ impl<'a> BoundedOnePasswordZip<'a> {
         mut self,
         entry: OnePasswordEntry,
     ) -> Result<ReadOnePasswordEntry<'a>, OnePasswordImportError> {
-        let (name, max_bytes) = entry.specification();
+        let OnePasswordEntrySpec {
+            name,
+            max_bytes,
+            too_large,
+        } = entry.into();
         let file = self.archive.by_name(name).map_err(|error| match error {
-            result::ZipError::FileNotFound => OnePasswordImportError::MissingEntry(name),
-            other => OnePasswordImportError::archive(other),
+            ZipError::FileNotFound => OnePasswordImportError::MissingEntry(name),
+            other => other.into(),
         })?;
         if file.size() > max_bytes {
-            return Err(entry.too_large());
+            return Err(too_large);
         }
         let mut text = zeroize::Zeroizing::new(String::new());
         file.take(max_bytes + 1)
             .read_to_string(&mut text)
-            .map_err(OnePasswordImportError::archive)?;
+            .map_err(ZipError::from)?;
         if u64::try_from(text.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(entry.too_large());
+            return Err(too_large);
         }
         Ok(ReadOnePasswordEntry {
             archive: self,

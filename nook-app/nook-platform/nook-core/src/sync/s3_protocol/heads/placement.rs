@@ -66,20 +66,28 @@ struct Entry {
     tag: String,
 }
 
-impl S3HeadNamespace<'_> {
-    #[must_use]
-    pub fn placement(self) -> S3Placement {
-        match self.placed.location() {
+impl From<S3HeadNamespace<'_>> for S3Placement {
+    fn from(namespace: S3HeadNamespace<'_>) -> Self {
+        match namespace.placed.location() {
             EventLogLocation::Keyring(_) => S3Placement::Keyring,
             EventLogLocation::Vault(store) => S3Placement::Vault(S3PlacementClaim {
-                provider: Address::provider(self.connection),
-                key: S3PlacementClaim::key(self.connection, store),
+                provider: Address::provider(namespace.connection),
+                key: S3PlacementClaim::key(namespace.connection, store),
                 record: Record {
                     version: Version::V1,
                     store: store.clone(),
-                    keyring: self.placed.keyring().clone(),
+                    keyring: namespace.placed.keyring().clone(),
                 },
             }),
+        }
+    }
+}
+
+impl From<&S3PlacementClaim> for S3ListObjects {
+    fn from(claim: &S3PlacementClaim) -> Self {
+        S3ListObjects {
+            prefix: claim.key.clone(),
+            page: S3ListPage::First,
         }
     }
 }
@@ -116,7 +124,7 @@ impl S3PlacementClaim {
         if response.status.as_u16() == 404 {
             return Ok(VaultPlacement::Unfiled);
         }
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Marker.check_chunk(&[], &body)?;
         let record: Record =
             serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -154,16 +162,8 @@ impl S3PlacementClaim {
         }
     }
 
-    #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        S3ListObjects {
-            prefix: self.key.clone(),
-            page: S3ListPage::First,
-        }
-    }
-
     pub fn removal(self, response: S3Response) -> Result<S3PlacementRemoval, S3RequestFailure> {
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Listing.check_chunk(&[], &body)?;
         let mut listing: Listing =
             de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -219,6 +219,15 @@ mod tests {
         store: StoreId,
         placement: PlacedNamespace,
     }
+    impl<'a> From<&'a Fixture> for S3RequestSigner<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                connection: &fixture.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+    }
+
     impl Fixture {
         fn new(keyring: &str) -> anyhow::Result<Self> {
             let store = StoreId::parse("store_abcdefghijk")?;
@@ -234,23 +243,16 @@ mod tests {
                 connection: &self.connection,
                 placed: &self.placement,
             };
-            match namespace.placement() {
+            match S3Placement::from(namespace) {
                 S3Placement::Vault(claim) => Ok(claim),
                 S3Placement::Keyring => anyhow::bail!("missing vault claim"),
-            }
-        }
-
-        fn signer(&self) -> S3RequestSigner<'_> {
-            S3RequestSigner {
-                connection: &self.connection,
-                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
             }
         }
 
         fn stored(&self) -> anyhow::Result<S3Response> {
             Ok(S3Response {
                 status: StatusCode::OK,
-                body: self.claim()?.create(self.signer())?.into_body(),
+                body: self.claim()?.create(self.into())?.into_body(),
             })
         }
 
@@ -264,7 +266,7 @@ mod tests {
         }
         fn removal(&self) -> anyhow::Result<S3PlacementDelete> {
             let claim = self.claim()?;
-            let listing = Self::listing(&claim.listing().prefix);
+            let listing = Self::listing(&S3ListObjects::from(&claim).prefix);
             match claim.removal(listing)? {
                 S3PlacementRemoval::Absent => anyhow::bail!("missing claim"),
                 S3PlacementRemoval::Present(delete) => Ok(delete),
@@ -277,7 +279,7 @@ mod tests {
     -> anyhow::Result<()> {
         let winner = Fixture::new("idn_abcdefghijk")?;
         let competing = Fixture::new("idn_lmnopqrstuv")?;
-        let create = winner.claim()?.create(winner.signer())?;
+        let create = winner.claim()?.create((&winner).into())?;
         // The provider claim has a fixed byte representation across client releases.
         assert_eq!(
             create.body().as_ref(),
@@ -285,7 +287,7 @@ mod tests {
         );
         assert_eq!(
             create.uri(),
-            competing.claim()?.create(competing.signer())?.uri()
+            competing.claim()?.create((&competing).into())?.uri()
         );
         assert!(
             create
@@ -298,7 +300,7 @@ mod tests {
             Some(&HeaderValue::from_static("*"))
         );
         assert_eq!(
-            S3PlacementClaim::lookup(winner.signer(), &winner.store)?.uri(),
+            S3PlacementClaim::lookup((&winner).into(), &winner.store)?.uri(),
             create.uri()
         );
         assert_eq!(
@@ -332,8 +334,8 @@ mod tests {
     -> anyhow::Result<()> {
         let owner = Fixture::new("idn_abcdefghijk")?;
         let other = Fixture::new("idn_lmnopqrstuv")?;
-        let read = owner.removal()?.read(owner.signer())?;
-        let delete = owner.removal()?.delete(owner.signer(), owner.stored()?)?;
+        let read = owner.removal()?.read((&owner).into())?;
+        let delete = owner.removal()?.delete((&owner).into(), owner.stored()?)?;
         assert_eq!(read.uri(), delete.uri());
         for request in [read, delete] {
             assert_eq!(
@@ -344,7 +346,7 @@ mod tests {
         assert!(
             owner
                 .removal()?
-                .delete(owner.signer(), other.stored()?)
+                .delete((&owner).into(), other.stored()?)
                 .is_err()
         );
         assert!(

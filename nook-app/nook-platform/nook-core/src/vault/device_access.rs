@@ -121,14 +121,14 @@ pub enum DeviceAccessCredentialKind {
     DevicePassphrase,
 }
 
-impl DeviceAccessProtectionKind {
-    #[must_use]
-    pub const fn credential_kind(self) -> DeviceAccessCredentialKind {
-        match self {
-            Self::Missing => DeviceAccessCredentialKind::Unavailable,
-            Self::CompanionSession => DeviceAccessCredentialKind::CompanionSession,
-            Self::DevicePassphrase => DeviceAccessCredentialKind::DevicePassphrase,
-            Self::PasskeyStandard | Self::PasskeyAntiHacker => DeviceAccessCredentialKind::Passkey,
+impl From<DeviceAccessProtectionKind> for DeviceAccessCredentialKind {
+    fn from(protection: DeviceAccessProtectionKind) -> Self {
+        match protection {
+            DeviceAccessProtectionKind::Missing => Self::Unavailable,
+            DeviceAccessProtectionKind::CompanionSession => Self::CompanionSession,
+            DeviceAccessProtectionKind::DevicePassphrase => Self::DevicePassphrase,
+            DeviceAccessProtectionKind::PasskeyStandard
+            | DeviceAccessProtectionKind::PasskeyAntiHacker => Self::Passkey,
         }
     }
 }
@@ -421,7 +421,7 @@ mod tests {
             KeyringSelection::Selected(selected_work),
         )?;
 
-        let linked = KeyringVaultLinks::new(&KeyringVaultLinksRequest {
+        let linked = KeyringVaultLinks::from(KeyringVaultLinksRequest {
             directory: &directory,
             store_id: &personal_store,
         })
@@ -447,7 +447,7 @@ mod tests {
         let directory = KeyringDirectory::from_records(vec![personal], KeyringSelection::Empty)?;
 
         assert!(
-            KeyringVaultLinks::new(&KeyringVaultLinksRequest {
+            KeyringVaultLinks::from(KeyringVaultLinksRequest {
                 directory: &directory,
                 store_id: &unknown_store,
             })
@@ -517,15 +517,15 @@ mod tests {
     fn classifies_every_persisted_protection_shape() -> anyhow::Result<()> {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let standard_credential = crate::WebAuthnCredentialId::try_from(vec![7; 32])?;
-        let standard = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let standard = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &standard_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         let identity = AppKey::generate()?;
         let wrapped_credential = crate::WebAuthnCredentialId::try_from(vec![8; 32])?;
         let wrapped_output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-        let anti_hacker = DeviceIdentityProtection::new(&identity.secret_string()).with_passkey(
+        let anti_hacker = DeviceIdentityProtection::from(&identity.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &wrapped_credential,
                 user_handle: setup.user_handle(),
@@ -534,7 +534,7 @@ mod tests {
             },
         )?;
         assert_eq!(
-            anti_hacker.device_mode(),
+            Option::<PasskeyDeviceProtectionMode>::from(&anti_hacker),
             Some(PasskeyDeviceProtectionMode::AntiHacker)
         );
 
@@ -543,11 +543,11 @@ mod tests {
             DeviceAccessProtectionKind::Missing
         );
         assert_eq!(
-            DeviceAccessProtectionKind::classify(&standard),
+            DeviceAccessProtectionKind::from(&standard),
             DeviceAccessProtectionKind::PasskeyStandard
         );
         assert_eq!(
-            DeviceAccessProtectionKind::classify(&anti_hacker),
+            DeviceAccessProtectionKind::from(&anti_hacker),
             DeviceAccessProtectionKind::PasskeyAntiHacker
         );
         Ok(())
@@ -647,12 +647,45 @@ mod tests {
     }
 
     #[test]
+    fn missing_passkey_metadata_rejects_each_ownership_form() {
+        let mut profile = DeviceAccessProfile::default();
+        assert!(matches!(
+            <&PasskeyAccessProfile>::try_from(&profile),
+            Err(PasskeyMetadataUnrecorded)
+        ));
+        assert!(matches!(
+            <&mut PasskeyAccessProfile>::try_from(&mut profile),
+            Err(PasskeyMetadataUnrecorded)
+        ));
+        assert!(matches!(
+            PasskeyAccessProfile::try_from(profile),
+            Err(PasskeyMetadataUnrecorded)
+        ));
+    }
+
+    #[test]
+    fn changing_borrowed_passkey_metadata_updates_the_owned_profile() -> anyhow::Result<()> {
+        let mut profile = DeviceAccessProfile::default()
+            .set_passkey_name("passkey:first", "MacBook passkey".to_owned())?;
+        <&mut PasskeyAccessProfile>::try_from(&mut profile)?.provider_label =
+            "Bitwarden".to_owned();
+        assert_eq!(
+            <&PasskeyAccessProfile>::try_from(&profile)?.provider_label,
+            "Bitwarden"
+        );
+        let passkey = PasskeyAccessProfile::try_from(profile)?;
+        assert_eq!(passkey.provider_label, "Bitwarden");
+        assert_eq!(passkey.credential_fingerprint, "passkey:first");
+        Ok(())
+    }
+
+    #[test]
     fn passkey_name_transition_creates_metadata_for_an_empty_profile() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
 
         profile = profile.set_passkey_name("passkey:first", "MacBook passkey".to_owned())?;
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.credential_fingerprint, "passkey:first");
         assert_eq!(passkey.nook_name, "MacBook passkey");
         Ok(())
@@ -669,11 +702,11 @@ mod tests {
             PasskeyCreationCeremony::RegistrationAndAssertion,
         );
         profile = profile.set_passkey_provider_label("passkey:first", "Proton Pass".to_owned())?;
-        let evidence = profile.require_passkey()?.clone();
+        let evidence = <&PasskeyAccessProfile>::try_from(&profile)?.clone();
 
         profile = profile.set_passkey_name("passkey:first", "New name".to_owned())?;
 
-        let renamed = profile.require_passkey()?;
+        let renamed = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(renamed.nook_name, "New name");
         assert_eq!(renamed.provider_label, evidence.provider_label);
         assert_eq!(renamed.created_at, evidence.created_at);
@@ -709,57 +742,51 @@ mod tests {
     #[test]
     fn distinguishes_missing_locked_and_unlocked_keyring_sessions() {
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Missing
         );
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "",
                 persisted_identity: PersistedDeviceIdentityState::Established,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-persisted",
                 persisted_identity: PersistedDeviceIdentityState::Established,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Locked
         );
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-session",
                 persisted_identity: PersistedDeviceIdentityState::Established,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: true.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Unlocked
         );
         assert_eq!(
-            DeviceAccessKeyringObservation {
+            DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
                 session_unlocked: false.into(),
                 session_device_id: "device-companion",
                 persisted_identity: PersistedDeviceIdentityState::NotEstablished,
-            }
-            .keyring_state(),
+            }),
             DeviceAccessKeyringState::Locked
         );
     }
@@ -820,7 +847,7 @@ mod tests {
             PasskeyCreationCeremony::RegistrationAndAssertion,
         );
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.nook_name, "Replacement credential");
         assert!(passkey.provider_label.is_empty());
         assert_eq!(
@@ -854,7 +881,7 @@ mod tests {
             timestamp("2026-03-01T00:00:00.000Z"),
         );
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.observation.transports, [PasskeyTransport::Internal]);
         assert_eq!(
             passkey.observation.backup_state,
@@ -891,7 +918,11 @@ mod tests {
             DeviceAccessProfileTransitionError::CredentialChanged
         );
         let profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
+        assert!(
+            <&PasskeyAccessProfile>::try_from(&profile)?
+                .provider_label
+                .is_empty()
+        );
         Ok(())
     }
 

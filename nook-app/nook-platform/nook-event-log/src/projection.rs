@@ -10,12 +10,12 @@ mod operation_application;
 mod replacements;
 mod security_conflicts;
 
+use crate::ConcurrentEpochRotations;
 use crate::EventLookup;
 use crate::SecretFingerprint;
 use crate::canonical::EventId;
 use crate::epoch::{EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch};
 use crate::graph::EventGraph;
-use crate::{ConcurrentEpochRotations, VaultOperation};
 use crate::{EventError, EventResult};
 use nook_auth2::{OpaqueCiphertext, StoredSecretRecord};
 use nook_auth2::{SecretId, StoreId};
@@ -187,9 +187,7 @@ impl VaultProjection {
             }
 
             for operation in &event.body.operations {
-                if let EpochTransition::Rotated(reason) =
-                    VaultOperation::operation_starts_epoch(operation)
-                {
+                if let EpochTransition::Rotated(reason) = EpochTransition::from(operation) {
                     epoch_events.insert(event_id.clone(), reason);
                     security_events.insert(event_id.clone(), reason);
                 }
@@ -318,8 +316,8 @@ mod tests {
         EncryptedSecretPayload, GenesisImportPayload, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultOperation,
     };
-    use crate::test_support::{actor, epoch, public_key, signing_key as key, store};
-    use crate::{EventGraphRejection, EventResult, GenesisImportRequest, SecretFingerprint};
+    use crate::test_support::{actor, epoch, signing_key as key, store};
+    use crate::{EventResult, GenesisImportRequest, SecretFingerprint};
     use ed25519_dalek::SigningKey;
     use nook_auth2::SecretType;
     use nook_auth2::{AppId, IsoTimestamp, OpaqueCiphertext, SecretId, Sha256Hex};
@@ -337,7 +335,7 @@ mod tests {
                     expected_store_id: STORE,
                 })
                 .map(|inserted| inserted.graph)
-                .map_err(EventGraphRejection::into_cause)
+                .map_err(EventError::from)
         }
 
         pub(super) fn ts(value: &str) -> IsoTimestamp {
@@ -362,7 +360,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store()?,
                     actor_id: actor(signing_key)?,
-                    actor_signing_public_key: public_key(signing_key),
+                    actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(signing_key),
                     parents,
                     created_at: Self::ts("2026-06-28T00:00:00Z"),
                     key_epoch: epoch()?,
@@ -385,7 +383,7 @@ mod tests {
                     new_secret: EncryptedSecretPayload {
                         id: Self::sid(new_id),
                         secret_type: SecretType::ApiKey,
-                        ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{new_id}")),
+                        ciphertext: OpaqueCiphertext::from(format!("cipher-{new_id}")),
                         identity_fingerprint: SecretFingerprint::from_trusted(format!(
                             "test-identity:{new_id}"
                         )),
@@ -429,7 +427,7 @@ mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(signing_key)?,
-                actor_signing_public_key: public_key(signing_key),
+                actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(signing_key),
                 parents,
                 created_at: Self::ts("2026-06-28T00:00:00Z"),
                 key_epoch: epoch()?,
@@ -437,7 +435,7 @@ mod tests {
                     secret: EncryptedSecretPayload {
                         id: Self::sid(secret_id),
                         secret_type: SecretType::ApiKey,
-                        ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{secret_id}")),
+                        ciphertext: OpaqueCiphertext::from(format!("cipher-{secret_id}")),
                         identity_fingerprint: SecretFingerprint::from_trusted(format!(
                             "test-identity:{secret_id}"
                         )),
@@ -570,7 +568,7 @@ mod tests {
                 &signing_key,
                 vec![genesis.event_id.clone()],
                 VaultOperation::VaultNamed {
-                    name: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
+                    name: OpaqueCiphertext::from(ciphertext.to_owned()),
                 },
             )
         };
@@ -649,7 +647,7 @@ mod tests {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: store()?,
             actor_id: actor(&signing_key)?,
-            actor_signing_public_key: public_key(&signing_key),
+            actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&signing_key),
             parents: graph.heads(),
             created_at: ProjectionFixtures::ts("2026-06-28T00:00:01Z"),
             key_epoch: epoch()?,
@@ -698,7 +696,7 @@ mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(&signing_key)?,
-                actor_signing_public_key: public_key(&signing_key),
+                actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&signing_key),
                 parents,
                 created_at: ProjectionFixtures::ts("2026-06-28T00:00:00Z"),
                 key_epoch: epoch()?,

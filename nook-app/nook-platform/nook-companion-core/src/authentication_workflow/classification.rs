@@ -22,17 +22,15 @@ impl AuthenticationWorkflowAction {
     }
 }
 
-impl AuthenticationWorkflowStage {
-    const fn credentials_or_manual(
-        manual_checkpoint_present: AuthenticationManualCheckpoint,
-    ) -> AuthenticationWorkflowStage {
+impl From<AuthenticationManualCheckpoint> for AuthenticationWorkflowStage {
+    fn from(manual_checkpoint_present: AuthenticationManualCheckpoint) -> Self {
         if matches!(
             manual_checkpoint_present,
             AuthenticationManualCheckpoint::Present
         ) {
-            AuthenticationWorkflowStage::Manual
+            Self::Manual
         } else {
-            AuthenticationWorkflowStage::Credentials
+            Self::Credentials
         }
     }
 }
@@ -55,7 +53,7 @@ impl AuthenticationWorkflowAction {
 impl AuthenticationWorkflowEvidence {
     #[must_use]
     #[allow(clippy::too_many_lines)] // One exhaustive decision table keeps workflow precedence visible.
-    pub(super) const fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
+    pub(super) fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
         let observation = self;
         if !observation.has_authentication_fields() {
             return AuthenticationWorkflowMatch::NoMatch;
@@ -70,11 +68,9 @@ impl AuthenticationWorkflowEvidence {
             && observation.new_password_field_count.is_nonzero()
         {
             return AuthenticationWorkflowMatch::Matched(
-                AuthenticationWorkflowSnapshot::new(super::AuthenticationWorkflowSnapshotDraft {
+                AuthenticationWorkflowSnapshot::from(super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::PasswordChange,
-                    stage: AuthenticationWorkflowStage::credentials_or_manual(
-                        observation.manual_checkpoint_present,
-                    ),
+                    stage: AuthenticationWorkflowStage::from(observation.manual_checkpoint_present),
                     action: AuthenticationWorkflowAction::generate_or_takeover(
                         observation.manual_checkpoint_present,
                     ),
@@ -86,11 +82,9 @@ impl AuthenticationWorkflowEvidence {
 
         if observation.new_password_field_count.is_nonzero() {
             return AuthenticationWorkflowMatch::Matched(
-                AuthenticationWorkflowSnapshot::new(super::AuthenticationWorkflowSnapshotDraft {
+                AuthenticationWorkflowSnapshot::from(super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::Signup,
-                    stage: AuthenticationWorkflowStage::credentials_or_manual(
-                        observation.manual_checkpoint_present,
-                    ),
+                    stage: AuthenticationWorkflowStage::from(observation.manual_checkpoint_present),
                     action: AuthenticationWorkflowAction::generate_or_takeover(
                         observation.manual_checkpoint_present,
                     ),
@@ -120,7 +114,7 @@ impl AuthenticationWorkflowEvidence {
                     AuthenticationWorkflowAction::TakeOver,
                 )
             };
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                 super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::TotpChallenge,
                     stage,
@@ -134,7 +128,7 @@ impl AuthenticationWorkflowEvidence {
             && observation.generic_password_field_count.is_nonzero())
             || observation.generic_password_field_count.is_multiple()
         {
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                 super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::Manual,
                     stage: AuthenticationWorkflowStage::Manual,
@@ -146,11 +140,9 @@ impl AuthenticationWorkflowEvidence {
 
         if observation.password_field_count().is_nonzero() {
             return AuthenticationWorkflowMatch::Matched(
-                AuthenticationWorkflowSnapshot::new(super::AuthenticationWorkflowSnapshotDraft {
+                AuthenticationWorkflowSnapshot::from(super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::Login,
-                    stage: AuthenticationWorkflowStage::credentials_or_manual(
-                        observation.manual_checkpoint_present,
-                    ),
+                    stage: AuthenticationWorkflowStage::from(observation.manual_checkpoint_present),
                     action: AuthenticationWorkflowAction::continue_or_takeover(
                         observation.manual_checkpoint_present,
                     ),
@@ -163,11 +155,9 @@ impl AuthenticationWorkflowEvidence {
 
         if observation.username_field_count.is_nonzero() {
             return AuthenticationWorkflowMatch::Matched(
-                AuthenticationWorkflowSnapshot::new(super::AuthenticationWorkflowSnapshotDraft {
+                AuthenticationWorkflowSnapshot::from(super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::Login,
-                    stage: AuthenticationWorkflowStage::credentials_or_manual(
-                        observation.manual_checkpoint_present,
-                    ),
+                    stage: AuthenticationWorkflowStage::from(observation.manual_checkpoint_present),
                     action: AuthenticationWorkflowAction::continue_or_takeover(
                         observation.manual_checkpoint_present,
                     ),
@@ -184,11 +174,9 @@ impl AuthenticationWorkflowEvidence {
         ) || observation.matching_passkey_account_count.is_nonzero()
         {
             return AuthenticationWorkflowMatch::Matched(
-                AuthenticationWorkflowSnapshot::new(super::AuthenticationWorkflowSnapshotDraft {
+                AuthenticationWorkflowSnapshot::from(super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::Login,
-                    stage: AuthenticationWorkflowStage::credentials_or_manual(
-                        observation.manual_checkpoint_present,
-                    ),
+                    stage: AuthenticationWorkflowStage::from(observation.manual_checkpoint_present),
                     action: if matches!(
                         observation.manual_checkpoint_present,
                         AuthenticationManualCheckpoint::Present
@@ -203,7 +191,7 @@ impl AuthenticationWorkflowEvidence {
             );
         }
 
-        AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+        AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
             super::AuthenticationWorkflowSnapshotDraft {
                 kind: AuthenticationWorkflowKind::Manual,
                 stage: AuthenticationWorkflowStage::Manual,
@@ -214,9 +202,8 @@ impl AuthenticationWorkflowEvidence {
     }
 }
 
-impl AuthenticationPageObservation {
-    #[must_use]
-    pub fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
-        AuthenticationWorkflowEvidence::from(self).classify_authentication_workflow()
+impl From<AuthenticationPageObservation> for AuthenticationWorkflowMatch {
+    fn from(observation: AuthenticationPageObservation) -> Self {
+        AuthenticationWorkflowEvidence::from(observation).classify_authentication_workflow()
     }
 }

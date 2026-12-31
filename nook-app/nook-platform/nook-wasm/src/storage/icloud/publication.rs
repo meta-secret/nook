@@ -20,16 +20,23 @@ pub(crate) struct ICloudPublication<'a> {
     pub(crate) discovery: &'a mut ICloudDiscovery,
 }
 
-impl ICloudLocation<'_> {
-    /// Stable, credential-free scope for the manager's denial-only floor.
-    pub(crate) fn floor_ref(&self) -> Result<String, NookError> {
-        serde_json::to_string(&(
+/// Stable, credential-free scope for the manager's denial-only floor.
+pub(crate) struct ICloudFloorRef {
+    pub(crate) target: String,
+}
+
+impl TryFrom<&ICloudLocation<'_>> for ICloudFloorRef {
+    type Error = NookError;
+
+    fn try_from(location: &ICloudLocation<'_>) -> Result<Self, Self::Error> {
+        let target = serde_json::to_string(&(
             "icloud",
             ICLOUD_CONTAINER_ID,
             ICLOUD_ENVIRONMENT,
-            self.share.as_ref(),
+            location.share.as_ref(),
         ))
-        .map_err(|_| ICloudRequest::ZoneLookup.violation(ICloudViolation::InvalidShareScope))
+        .map_err(|_| ICloudRequest::ZoneLookup.violation(ICloudViolation::InvalidShareScope))?;
+        Ok(Self { target })
     }
 }
 
@@ -108,9 +115,36 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    fn floor_scope_keeps_the_stored_share_order_without_credentials() -> anyhow::Result<()> {
+        let share = super::super::owner_share_fixture()?;
+        let token = ProviderSecretText::try_from("fixture-credential".to_owned())?;
+        let location = ICloudLocation {
+            token: &token,
+            share: Cow::Borrowed(&share),
+        };
+        let scope = ICloudFloorRef::try_from(&location)?;
+        let container = serde_json::to_string(ICLOUD_CONTAINER_ID)?;
+        let environment = serde_json::to_string(ICLOUD_ENVIRONMENT)?;
+        assert_eq!(
+            scope.target,
+            format!(
+                r#"["icloud",{container},{environment},{{"role":"owner","zoneName":"zone","ownerRecordName":"owner","rootRecordName":"root","shortGuid":"guid"}}]"#
+            )
+        );
+        Ok(())
+    }
 
     struct Reply;
 
@@ -134,7 +168,7 @@ mod tests {
         }
 
         fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
-            let namespace = store.namespace();
+            let namespace = store.placed.cloudkit_tag();
             let name = ICloudEventStore::icloud_event_record_name(&namespace, &fixture.event_id);
             let body = ICloudEventStore::icloud_event_create_body(
                 store.target,
@@ -163,7 +197,7 @@ mod tests {
             KeyringId::parse("idn_abcdefghijk")?,
             StoreId::parse("store_testtoken11")?,
         );
-        let token = WasmFixture::secret("web-token")?;
+        let token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &token,
             target: &super::super::owner_share_fixture()?,

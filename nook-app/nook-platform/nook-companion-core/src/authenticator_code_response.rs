@@ -44,12 +44,8 @@ impl fmt::Debug for AuthenticatorCodeSecret {
 
 impl AuthenticatorCodeSecret {
     fn is_valid(&self) -> bool {
-        let code = self.as_str();
+        let Self(code) = self;
         (6..=8).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_digit())
-    }
-
-    fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
@@ -129,26 +125,24 @@ pub enum AuthenticatorCodeResponse {
 #[error("authenticator code response is malformed")]
 pub struct AuthenticatorCodeResponseDecodeError;
 
-impl AuthenticatorCodeResponse {
-    pub fn from_wire(
-        wire: AuthenticatorCodeResponseWire,
-    ) -> Result<AuthenticatorCodeResponse, AuthenticatorCodeResponseDecodeError> {
+impl TryFrom<AuthenticatorCodeResponseWire> for AuthenticatorCodeResponse {
+    type Error = AuthenticatorCodeResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorCodeResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorCodeResponseWire::Ready(AuthenticatorCodeReadyWire {
                 ok: true,
                 code,
                 expires_at,
-            }) if code.is_valid() && expires_at.is_valid() => {
-                Ok(AuthenticatorCodeResponse::Ready {
-                    kind: AuthenticatorCodeResponseKind::Ready,
-                    code,
-                    expires_at,
-                })
-            }
+            }) if code.is_valid() && expires_at.is_valid() => Ok(Self::Ready {
+                kind: AuthenticatorCodeResponseKind::Ready,
+                code,
+                expires_at,
+            }),
             AuthenticatorCodeResponseWire::Rejected(AuthenticatorCodeRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorCodeResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorCodeResponseKind::Rejected,
                 reason,
             }),
@@ -187,7 +181,7 @@ mod tests {
                 expires_at: AuthenticatorCodeExpiryEpochMilliseconds(1_725_000_030_000.0),
             });
             assert!(matches!(
-                AuthenticatorCodeResponse::from_wire(wire),
+                AuthenticatorCodeResponse::try_from(wire),
                 Ok(AuthenticatorCodeResponse::Ready { expires_at, .. })
                     if expires_at == AuthenticatorCodeExpiryEpochMilliseconds(1_725_000_030_000.0)
             ));
@@ -208,7 +202,7 @@ mod tests {
             r#"{"ok":true,"code":"123456","expiresAt":9007199254740992}"#,
         ] {
             let wire = serde_json::from_str::<AuthenticatorCodeResponseWire>(serialized)?;
-            assert!(AuthenticatorCodeResponse::from_wire(wire).is_err());
+            assert!(AuthenticatorCodeResponse::try_from(wire).is_err());
         }
         assert!(
             serde_json::from_str::<AuthenticatorCodeResponseWire>(

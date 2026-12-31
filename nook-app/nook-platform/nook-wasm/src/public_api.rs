@@ -221,7 +221,7 @@ pub fn generate_password(
     if trimmed.len() < 6 || trimmed.len() > 8 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
         return Ok(false);
     }
-    let period = authenticator.period.duration().as_secs();
+    let period = u64::from(authenticator.period);
     for step_offset in [-1_i64, 0, 1] {
         let Some(shifted) =
             unix_seconds.checked_add_signed(step_offset * i64::try_from(period).unwrap_or(30))
@@ -319,8 +319,8 @@ pub fn update_provider_sync_metadata(
         &snapshot.providers,
         provider_id,
         vault_yaml,
-        revision.as_core(),
-        manager_store_scope.as_core(),
+        revision.into(),
+        manager_store_scope.into(),
         synced_at,
     );
     let result = Ok::<_, crate::NookError>(snapshot)?;
@@ -339,9 +339,9 @@ mod browser_tests {
         ReplicationType, SharedGrantProviderOutcome, SharedStorageTargetSelection,
         StorageConnection, StoredGithubRepository, StoredProvider,
     };
-    use serde::{Serialize, de::DeserializeOwned};
+    use serde::Serialize;
     use serde_wasm_bindgen::Serializer;
-    use tsify::{Ts, Tsify};
+    use tsify::Ts;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -373,15 +373,6 @@ mod browser_tests {
 
     struct ProviderFixture;
     impl ProviderFixture {
-        fn wire<T: Tsify + Serialize>(value: &T) -> Result<Ts<T>, NookError> {
-            Ok(value.encode()?)
-        }
-        fn decode<T: Tsify + DeserializeOwned>(value: Ts<T>) -> Result<T, NookError>
-        where
-            T::JsType: Clone,
-        {
-            Ok(value.decode()?)
-        }
         fn row(id: &str, provider: StoredProvider) -> StorageProvider {
             StorageProvider::never_synced(
                 id.to_owned(),
@@ -416,14 +407,13 @@ mod browser_tests {
             ))
         }
         fn shared_icloud_provider() -> Result<StorageProvider, NookError> {
-            let share = ICloudSharedTarget::new(
+            let share = String::try_from(&ICloudSharedTarget::new(
                 ICloudShareRole::Owner,
                 "zone",
                 "owner-record",
                 "root-record",
                 "target-2",
-            )?
-            .to_storage_id()?;
+            )?)?;
             Ok(Self::row(
                 "icloud-provider",
                 StoredProvider::OauthFile(OAuthFileProvider::ICloud(ICloudProvider {
@@ -452,7 +442,7 @@ mod browser_tests {
 
         let provider = ProviderFixture::github_provider()?;
         let detail = super::provider_storage_detail(
-            &ProviderFixture::wire(&provider)?,
+            &provider.encode()?,
             "This device".into(),
             "Google signed in".into(),
             "iCloud signed in".into(),
@@ -460,9 +450,8 @@ mod browser_tests {
         )?;
         assert!(detail.contains("work-vault"));
         assert!(detail.contains("ghp_123456"));
-        let StorageConnection::Github { token, repo } = ProviderFixture::decode(
-            super::provider_wasm_args(&ProviderFixture::wire(&provider)?)?,
-        )?
+        let StorageConnection::Github { token, repo } =
+            super::provider_wasm_args(&provider.encode()?)?.decode()?
         else {
             return Err(NookError::invariant("a GitHub row connects to GitHub").into());
         };
@@ -472,21 +461,19 @@ mod browser_tests {
         let empty = AuthProvidersSnapshot::default();
         let unscoped = NookManagerStoreScope::unscoped();
         assert!(
-            ProviderFixture::decode(super::active_vault_providers(
-                &ProviderFixture::wire(&empty)?,
-                &unscoped
-            )?)?
-            .providers
-            .is_empty()
+            super::active_vault_providers(&empty.encode()?, &unscoped)?
+                .decode()?
+                .providers
+                .is_empty()
         );
         assert_eq!(
-            super::provider_label_by_id(&ProviderFixture::wire(&empty)?, "missing")?,
+            super::provider_label_by_id(&empty.encode()?, "missing")?,
             "missing"
         );
         let revision = NookProviderSyncRevision::untracked();
         assert!(
             super::update_provider_sync_metadata(
-                &ProviderFixture::wire(&empty)?,
+                &empty.encode()?,
                 "provider-1",
                 "not yaml",
                 &revision,
@@ -505,22 +492,16 @@ mod browser_tests {
         let architecture = super::default_vault_architecture();
         assert!(super::validate_vault_architecture(&architecture).is_ok());
         assert!(super::vault_architecture_can_create_secret(&architecture)?);
-        assert!(
-            super::provider_onboarding_type(&ProviderFixture::wire(&provider)?, &architecture)
-                .is_ok()
-        );
-        assert!(super::provider_replication_capability(&ProviderFixture::wire(&provider)?).is_ok());
+        assert!(super::provider_onboarding_type(&provider.encode()?, &architecture).is_ok());
+        assert!(super::provider_replication_capability(&provider.encode()?).is_ok());
         assert_eq!(
-            super::provider_supports_replication(
-                &ProviderFixture::wire(&provider)?,
-                ReplicationType::Shared
-            )?,
+            super::provider_supports_replication(&provider.encode()?, ReplicationType::Shared)?,
             ReplicationSupport::Unsupported
         );
         assert!(
-            super::provider_kind_replication_capability(&ProviderFixture::wire(
-                &ProviderKind::OauthFile(OAuthFilePreset::ICloud)
-            )?)?
+            super::provider_kind_replication_capability(
+                &ProviderKind::OauthFile(OAuthFilePreset::ICloud).encode()?
+            )?
             .supports(ReplicationType::Shared)
                 == ReplicationSupport::Supported
         );
@@ -529,21 +510,20 @@ mod browser_tests {
             ..Default::default()
         };
         assert_eq!(
-            super::first_compatible_provider_id(
-                &ProviderFixture::wire(&snapshot)?,
-                ReplicationType::Personal
-            )?
-            .provider_id()?,
+            super::first_compatible_provider_id(&snapshot.encode()?, ReplicationType::Personal)?
+                .provider_id()?,
             "provider-1"
         );
         assert!(matches!(
-            ProviderFixture::decode(super::select_shared_grant_provider(
-                &ProviderFixture::wire(&nook_core::SharedGrantProviderRequest {
+            super::select_shared_grant_provider(
+                &nook_core::SharedGrantProviderRequest {
                     snapshot,
                     preset: OAuthFilePreset::GoogleDrive,
                     target: SharedStorageTargetSelection::Create,
-                })?
-            )?)?,
+                }
+                .encode()?
+            )?
+            .decode()?,
             SharedGrantProviderOutcome::AuthorizationRequired
         ));
 
@@ -555,37 +535,46 @@ mod browser_tests {
             "short-guid",
         )?;
         assert_eq!(
-            ProviderFixture::decode(super::parse_icloud_shared_storage_target(&target)?)?.zone_name,
+            super::parse_icloud_shared_storage_target(&target)?
+                .decode()?
+                .zone_name,
             "zone"
         );
-        let signed_in = ProviderFixture::decode(super::apply_google_drive_sign_in(
-            &ProviderFixture::wire(&GoogleDriveSignInRequest {
-                draft: ProviderDraft::begin(ProviderKind::Github),
+        let signed_in = super::apply_google_drive_sign_in(
+            &GoogleDriveSignInRequest {
+                draft: ProviderDraft::from(ProviderKind::Github),
                 access: GoogleDriveAccess {
                     authorization: ProviderFixture::authorization()?,
                     account: OAuthAccountIdentity::Unknown,
                 },
-            })?,
-        )?)?;
-        let bound = ProviderFixture::decode(super::bind_google_drive_folder(
-            &ProviderFixture::wire(&GoogleDriveFolderBinding {
+            }
+            .encode()?,
+        )?
+        .decode()?;
+        let bound = super::bind_google_drive_folder(
+            &GoogleDriveFolderBinding {
                 draft: signed_in,
                 folder_id: GoogleDriveFolderId::parse("folder-1")?,
-            })?,
-        )?)?;
-        assert!(bound.complete().is_ok());
+            }
+            .encode()?,
+        )?
+        .decode()?;
+        assert!(StoredProvider::try_from(bound).is_ok());
         assert!(
-            super::bind_google_drive_folder(&ProviderFixture::wire(&GoogleDriveFolderBinding {
-                draft: ProviderDraft::begin(ProviderKind::S3),
-                folder_id: GoogleDriveFolderId::parse("folder-1")?,
-            })?)
+            super::bind_google_drive_folder(
+                &GoogleDriveFolderBinding {
+                    draft: ProviderDraft::from(ProviderKind::S3),
+                    folder_id: GoogleDriveFolderId::parse("folder-1")?,
+                }
+                .encode()?
+            )
             .is_err()
         );
 
         let github_enrollment = super::enrollment_provider_for_architecture(
-            &ProviderFixture::wire(&provider)?,
+            &provider.encode()?,
             &architecture,
-            &ProviderFixture::wire(&nook_core::EnrollmentCredentialChoice::Inviter)?,
+            &nook_core::EnrollmentCredentialChoice::Inviter.encode()?,
         )?;
         assert_eq!(
             github_enrollment.provider_type()?.to_rust()?,
@@ -593,14 +582,14 @@ mod browser_tests {
         );
         assert_eq!(github_enrollment.github_pat()?, "ghp_1234567890ABCDEF");
         let shared = super::enrollment_shared_provider_for_architecture(
-            &ProviderFixture::wire(&ProviderFixture::shared_oauth_provider()?)?,
+            &ProviderFixture::shared_oauth_provider()?.encode()?,
             &architecture,
             "alice@example.test",
         )?;
         assert!(shared.is_shared_provider_grant());
         assert_eq!(shared.shared_storage_target_id()?, "target-1");
         let icloud_shared = super::enrollment_shared_provider_for_architecture(
-            &ProviderFixture::wire(&ProviderFixture::shared_icloud_provider()?)?,
+            &ProviderFixture::shared_icloud_provider()?.encode()?,
             &architecture,
             "bob@example.test",
         )?;

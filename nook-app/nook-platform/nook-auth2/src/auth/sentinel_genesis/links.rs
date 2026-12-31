@@ -90,12 +90,7 @@ impl SentinelGenesisLinkInput<'_> {
     pub fn canonical_response(&self) -> MultiDeviceResult<String> {
         let input = self.input;
         let json = (SentinelGenesisLinkInput { input }).decode(SentinelLinkKind::Response)?;
-        let header = SentinelPayloadHeader::parse(&json)?;
-        if let SentinelPayloadClassification::PublicKeyAnnouncement = header.classification() {
-            return Err(MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected);
-        }
-        let response: SentinelGenesisParticipantResponse = serde_json::from_str(&json)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+        let response = SentinelGenesisParticipantResponse::try_from(String::as_str(&json))?;
         serde_json::to_string(&response)
             .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
     }
@@ -105,8 +100,10 @@ impl SentinelGenesisLinkInput<'_> {
         let input = self.input;
         let trimmed = input.trim();
         if trimmed.starts_with('{') {
-            let header = SentinelPayloadHeader::parse(trimmed)?;
-            if let SentinelPayloadClassification::PublicKeyAnnouncement = header.classification() {
+            let header = SentinelPayloadHeader::try_from(trimmed)?;
+            if let SentinelPayloadClassification::PublicKeyAnnouncement =
+                SentinelPayloadClassification::from(header)
+            {
                 let announcement: SentinelGenesisPublicKeyAnnouncement =
                     serde_json::from_str(trimmed)
                         .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
@@ -254,10 +251,13 @@ mod tests {
             json
         );
         match fixture.session.collect_payload(&json, "") {
-            Err(error) => assert!(matches!(
-                error.into_parts().1,
-                MultiDeviceError::InvalidSentinelGenesisSignature
-            )),
+            Err(rejected) => {
+                let (_, error) = <(_, _)>::from(rejected);
+                assert!(matches!(
+                    error,
+                    MultiDeviceError::InvalidSentinelGenesisSignature
+                ));
+            }
             Ok(_) => anyhow::bail!("normalization must not replace signature admission"),
         }
         Ok(())

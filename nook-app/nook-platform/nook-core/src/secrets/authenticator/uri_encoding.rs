@@ -29,7 +29,7 @@ const PERCENT_ENCODED_BYTES_PER_BYTE: usize = 3;
 
 impl AuthenticatorSecret {
     /// Serialize the issuer, account, shared secret, and TOTP parameters as a
-    /// canonical `otpauth://totp/` URI that [`Self::from_otpauth_uri`] admits.
+    /// canonical `otpauth://totp/` URI that [`Self::try_from`] admits.
     ///
     /// The label is `:{account}`: the authoritative issuer travels in the
     /// `issuer` query parameter, which the parser prefers. Leaving the label's
@@ -47,7 +47,7 @@ impl AuthenticatorSecret {
             account = utf8_percent_encode(&self.account, OTPAUTH_COMPONENT),
             secret = utf8_percent_encode(self.secret.as_str(), OTPAUTH_COMPONENT),
             issuer = utf8_percent_encode(&self.issuer, OTPAUTH_COMPONENT),
-            algorithm = self.algorithm.as_str(),
+            algorithm = <&str>::from(self.algorithm),
             digits = self.digits,
             period = self.period,
         )?;
@@ -62,23 +62,28 @@ impl AuthenticatorSecret {
 
 #[cfg(test)]
 mod tests {
-    use crate::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
+    use crate::{
+        AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret, ValidationError,
+    };
 
     struct LabelFixture<'a> {
         issuer: &'a str,
         account: &'a str,
     }
 
-    impl LabelFixture<'_> {
-        fn authenticator(&self) -> anyhow::Result<AuthenticatorSecret> {
-            Ok(AuthenticatorSecret {
-                issuer: self.issuer.to_owned(),
-                account: self.account.to_owned(),
+    impl TryFrom<&LabelFixture<'_>> for AuthenticatorSecret {
+        type Error = ValidationError;
+
+        fn try_from(fixture: &LabelFixture<'_>) -> Result<Self, Self::Error> {
+            Ok(Self {
+                issuer: fixture.issuer.to_owned(),
+                account: fixture.account.to_owned(),
                 website_url: String::new(),
                 secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
                 algorithm: TotpAlgorithm::Sha256,
                 digits: TotpDigits::Eight,
-                period: TotpPeriod::try_from(45)?,
+                period: TotpPeriod::try_from(45)
+                    .map_err(|_| ValidationError::AuthenticatorPeriodInvalid)?,
                 backup_codes: Vec::new(),
             })
         }
@@ -100,9 +105,9 @@ mod tests {
                 account: "",
             },
         ] {
-            let original = fixture.authenticator()?;
+            let original = AuthenticatorSecret::try_from(&fixture)?;
             let uri = original.otpauth_uri()?;
-            let parsed = AuthenticatorSecret::from_otpauth_uri(&uri)?;
+            let parsed = AuthenticatorSecret::try_from(uri.as_str())?;
 
             assert_eq!(parsed.issuer, fixture.issuer);
             assert_eq!(parsed.account, fixture.account);
@@ -118,27 +123,25 @@ mod tests {
     fn worst_case_encoding_fits_the_presized_buffer_without_reallocation() -> anyhow::Result<()> {
         let issuer = "\u{1f511}&".repeat(32);
         let account = "%\u{e9} ".repeat(64);
-        let original = LabelFixture {
+        let original = AuthenticatorSecret::try_from(&LabelFixture {
             issuer: &issuer,
             account: &account,
-        }
-        .authenticator()?;
+        })?;
         let capacity = original.otpauth_uri_capacity();
         let uri = original.otpauth_uri()?;
 
         assert!(uri.len() <= capacity, "{} > {capacity}", uri.len());
         assert!(uri.capacity() >= capacity);
-        assert_eq!(AuthenticatorSecret::from_otpauth_uri(&uri)?.issuer, issuer);
+        assert_eq!(AuthenticatorSecret::try_from(uri.as_str())?.issuer, issuer);
         Ok(())
     }
 
     #[test]
     fn serialized_uri_escapes_reserved_label_and_query_characters() -> anyhow::Result<()> {
-        let uri = LabelFixture {
+        let uri = AuthenticatorSecret::try_from(&LabelFixture {
             issuer: "A&B",
             account: "c d+e",
-        }
-        .authenticator()?
+        })?
         .otpauth_uri()?;
 
         assert_eq!(

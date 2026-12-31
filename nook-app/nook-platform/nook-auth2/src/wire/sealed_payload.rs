@@ -80,8 +80,8 @@ impl<'a> From<&'a EnrollmentInviteVault> for InviteVault<'a> {
         Self {
             store_id: &vault.store_id,
             key_epoch: &vault.key_epoch,
-            secrets_key: &vault.secrets_key,
-            members_key: &vault.members_key,
+            secrets_key: &vault.keys.secrets_key,
+            members_key: &vault.keys.members_key,
         }
     }
 }
@@ -164,6 +164,7 @@ impl EpochRecoverySeal<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::DecryptedBytes;
     use crate::{
         DecryptedPlaintext, EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
@@ -173,12 +174,12 @@ mod tests {
 
     #[test]
     fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
-        let provider = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let provider = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
         let payload = EnrollmentProviderPayload {
-            providers: &EnrollmentProviders::single(provider),
+            providers: &EnrollmentProviders::from(provider),
             keyring: EnrollmentKeyringTarget::fixture("Shared keyring"),
             invite: &EnrollmentInvite::fixture()?,
         };
@@ -191,7 +192,7 @@ mod tests {
         );
         let decoded: EnrollmentProviderPayload = serde_json::from_slice(&encoded)?;
         assert_eq!(decoded.keyring.label, "Shared keyring");
-        match decoded.providers.first().data() {
+        match EnrollmentProviderDataRef::from(decoded.providers.first()) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,
                 ..
@@ -231,7 +232,9 @@ mod tests {
             r#""newMembersKey":"CdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCd","#,
             r#""triggerEventYaml":"trigger\n","checkpointEventYaml":"checkpoint\n"}"#,
         );
-        let expected = DecryptedPlaintext::from_utf8(Zeroizing::new(expected.as_bytes().to_vec()))?;
+        let expected = DecryptedPlaintext::try_from(DecryptedBytes(Zeroizing::new(
+            expected.as_bytes().to_vec(),
+        )))?;
         assert_eq!(opened, expected);
         Ok(())
     }

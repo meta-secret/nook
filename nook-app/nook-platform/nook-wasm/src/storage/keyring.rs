@@ -153,12 +153,6 @@ pub(super) const KEYRING_DIRECTORY_KEY: &str = KeyringDirectoryV1::STORAGE_KEY;
 const RETIRED_APP_IDS_KEY: &str = "retired_app_ids_v1";
 
 impl NookDatabase {
-    pub(crate) fn map_domain_error(error: MultiDeviceError) -> NookError {
-        NookError::from(error)
-    }
-}
-
-impl NookDatabase {
     pub(crate) async fn load_keyring_directory() -> Result<KeyringDirectory, NookError> {
         match NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await? {
             StoredStringRecord::MissingKey => Ok(KeyringDirectory::empty()),
@@ -172,9 +166,7 @@ impl NookDatabase {
         let directory = KeyringDirectoryV1::decode(raw).map_err(|_| {
             NookError::IndexedDb("Keyring directory decode error: invalid record.".into())
         })?;
-        directory
-            .into_validated()
-            .map_err(NookDatabase::map_domain_error)
+        KeyringDirectory::try_from(directory).map_err(NookError::from)
     }
 }
 
@@ -226,9 +218,7 @@ impl NookDatabase {
         request: KeyringDbWriteKeyringDirectory<'_>,
     ) -> Result<(), NookError> {
         let KeyringDbWriteKeyringDirectory { store, directory } = request;
-        directory
-            .validate()
-            .map_err(NookDatabase::map_domain_error)?;
+        directory.validate()?;
         let current_id = serde_wasm_bindgen::to_value(KEYRING_DIRECTORY_KEY).map_err(|error| {
             NookError::IndexedDb(format!("Keyring update key error: {error:?}"))
         })?;
@@ -278,8 +268,7 @@ impl NookDatabase {
             state: &latest,
             app_key,
         }
-        .project()
-        .map_err(Self::map_domain_error)?;
+        .project()?;
         let directory = Self::load_directory_for_write(vault).await?;
         let removed = membership.locally_owned_removals(&directory, keyring_id);
         let directory = directory
@@ -292,7 +281,7 @@ impl NookDatabase {
                 public_name: &latest.public_name,
                 removed_vaults: membership.removed_vaults,
             })
-            .map_err(|rejected| Self::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         let publication = Self::write_keyring_directory(KeyringDbWriteKeyringDirectory {
             store: vault,
             directory: &directory,
@@ -449,7 +438,8 @@ impl NookDatabase {
                     },
                 })
                 .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
+                .map_err(MultiDeviceError::from)
+                .map_err(NookError::from)
         })
         .await
     }
@@ -488,10 +478,7 @@ impl NookDatabase {
             label,
             allow_peer_only_bootstrap,
         } = request;
-        let keyring_id = match directory
-            .keyring_for_app_key(app_key)
-            .map_err(NookDatabase::map_domain_error)?
-        {
+        let keyring_id = match directory.keyring_for_app_key(app_key)? {
             AppKeyMembership::Enrolled(keyring_id) => keyring_id,
             AppKeyMembership::Unenrolled
                 if directory.keyrings().is_empty() || allow_peer_only_bootstrap =>
@@ -502,7 +489,7 @@ impl NookDatabase {
                         app_key,
                         member_label: MemberLabelState::Unnamed,
                     })
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+                    .map_err(MultiDeviceError::from)?;
                 directory = resolved_keyring.directory;
                 resolved_keyring.keyring_id
             }
@@ -545,7 +532,7 @@ impl NookDatabase {
                     },
                 })
                 .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookError::from(rejected.into_cause()))
+                .map_err(|rejected| NookError::from(nook_core::MultiDeviceError::from(rejected)))
         })
         .await
     }
@@ -602,14 +589,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn existing_app_key_resolution_ignores_another_tabs_selection() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let first_key = AppKey::generate()?;
         let first =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
                 app_key: &first_key,
                 label: "Personal",
             })
             .await?;
-        let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let second_key = AppKey::generate()?;
         let second_id = NookDatabase::update_keyring_directory(move |directory| {
             directory
                 .create_keyring(KeyringCreation {
@@ -618,7 +605,8 @@ mod tests {
                     member_label: MemberLabelState::Unnamed,
                 })
                 .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
+                .map_err(MultiDeviceError::from)
+                .map_err(NookError::from)
         })
         .await?;
 
@@ -640,7 +628,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn valid_directory_ignores_malformed_pending_genesis_marker() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory
             .create_keyring(KeyringCreation {
@@ -648,7 +636,7 @@ mod tests {
                 app_key: &app_key,
                 member_label: MemberLabelState::Unnamed,
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         directory = resolved_keyring.directory;
         let keyring_id = resolved_keyring.keyring_id;
         NookDatabase::idb_put_string(IdbPutStringRequest {
@@ -666,13 +654,7 @@ mod tests {
 
         let loaded = NookDatabase::load_keyring_directory().await?;
 
-        assert_eq!(
-            loaded
-                .selected()
-                .map_err(NookDatabase::map_domain_error)?
-                .keyring_id,
-            keyring_id
-        );
+        assert_eq!(loaded.selected()?.keyring_id, keyring_id);
         assert_eq!(
             NookDatabase::idb_get_string(PENDING_SIMPLE_GENESIS_KEY).await?,
             StoredStringRecord::Stored((malformed_marker).to_owned())

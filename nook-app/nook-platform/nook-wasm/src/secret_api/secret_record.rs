@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookSecretRecord {
     record: nook_core::SecretRecord,
 }
@@ -18,10 +18,6 @@ impl Drop for NookSecretRecord {
 
 #[wasm_bindgen]
 impl NookSecretRecord {
-    pub(crate) fn from_record(record: nook_core::SecretRecord) -> Self {
-        Self { record }
-    }
-
     #[wasm_bindgen(getter)]
     pub fn id(&self) -> String {
         self.record.id.to_string()
@@ -283,7 +279,7 @@ impl NookSecretRecord {
     #[wasm_bindgen(getter)]
     pub fn algorithm(&self) -> String {
         match &self.record.data {
-            SecretValue::Authenticator(value) => value.algorithm.as_str().to_owned(),
+            SecretValue::Authenticator(value) => <&str>::from(value.algorithm).to_owned(),
             _ => String::new(),
         }
     }
@@ -332,7 +328,7 @@ impl NookSecretRecord {
         &self,
     ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookRejection> {
         let view = Zeroizing::new(
-            nook_core::PersonalDataView::from_value(&self.record.data).map_err(NookError::from)?,
+            nook_core::PersonalDataView::try_from(&self.record.data).map_err(NookError::from)?,
         );
         Ok(view.encode()?)
     }
@@ -353,7 +349,9 @@ mod personal_data_wasm_tests {
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
-    use nook_core::{SecretCategory, SecretId, SecretRecord, SecretType, SecretValue};
+    use nook_core::{
+        SecretCategory, SecretId, SecretListItem, SecretRecord, SecretType, SecretValue,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
@@ -389,7 +387,7 @@ mod personal_data_wasm_tests {
             "nameAsPrinted": "ADA LOVELACE",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::IdentityDocument)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.secret_type(), SecretType::IdentityDocument);
         assert_eq!(item.display_title(), "ADA LOVELACE");
         assert_eq!(item.summary(), "•••• 4567");
@@ -402,7 +400,7 @@ mod personal_data_wasm_tests {
             assert!(!exposed.contains("X1234567"));
         }
 
-        let detail = NookSecretRecord::from_record(record);
+        let detail = NookSecretRecord::from(record);
         assert_eq!(
             view_json(&detail)?,
             serde_json::json!({
@@ -434,11 +432,11 @@ mod personal_data_wasm_tests {
             &build_secret_yaml(&fields)?,
             SecretType::InternationalAccount,
         )?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert!(!item.summary().contains("GB82WEST"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "international-account",
                 "accountHolder": "Ada Lovelace",
@@ -465,11 +463,11 @@ mod personal_data_wasm_tests {
             "routingNumber": "021000021",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::DomesticAccount)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert!(!item.summary().contains("000123456789"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "domestic-account",
                 "accountHolder": "Ada Lovelace",
@@ -504,7 +502,7 @@ mod personal_data_wasm_tests {
         }))?)?;
         let record = decoded(&build_secret_yaml(&person)?, SecretType::Person)?;
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "person",
                 "givenName": "Ada",
@@ -532,7 +530,7 @@ mod personal_data_wasm_tests {
 
     #[wasm_bindgen_test]
     fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), NookError> {
-        let card = NookSecretRecord::from_record(decoded(
+        let card = NookSecretRecord::from(decoded(
             "title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n",
             SecretType::CreditCard,
         )?);
@@ -573,7 +571,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     fn record(secret_type: SecretType, data: SecretValue) -> NookSecretRecord {
-        NookSecretRecord::from_record(SecretRecord {
+        NookSecretRecord::from(SecretRecord {
             id: SecretId::from_vault_record("secret_ggggggggggg"),
             secret_type,
             data,
@@ -690,8 +688,8 @@ mod browser_tests {
                 user_name: "alice".into(),
                 user_display_name: "Alice".into(),
                 key: PasskeyCredentialKey::Es256 {
-                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse("AQ").unwrap(),
-                    public_key_cose: PasskeyPublicKeyCose::parse("Ag").unwrap(),
+                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from("AQ".to_owned()).unwrap(),
+                    public_key_cose: PasskeyPublicKeyCose::try_from("Ag".to_owned()).unwrap(),
                 },
                 signature_count: PasskeySignatureCount::ZERO,
                 discoverable: true,

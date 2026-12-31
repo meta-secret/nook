@@ -89,20 +89,18 @@ pub struct SimpleStartupCompatibility {
     pub(super) mount: String,
 }
 
-impl SimpleStartupCompatibility {
-    #[must_use]
-    pub fn report(self) -> SimpleCompatibilityReport {
-        let build = BuildDocument {
-            build_json: &self.build_json,
-            mount: &self.mount,
-        }
-        .identify();
-        SimpleCompatibilityReport::check(SimpleCompatibilityCheck {
-            catalog_text: &self.catalog_text,
-            inventory: self.inventory,
+impl From<SimpleStartupCompatibility> for SimpleCompatibilityReport {
+    fn from(request: SimpleStartupCompatibility) -> Self {
+        let build = SimpleReleaseBuild::from(BuildDocument {
+            build_json: &request.build_json,
+            mount: &request.mount,
+        });
+        Self::check(SimpleCompatibilityCheck {
+            catalog_text: &request.catalog_text,
+            inventory: request.inventory,
             context: SimpleCompatibilityContext::FailedStartup(SimpleFailedStartup {
                 build,
-                mount: self.mount,
+                mount: request.mount,
             }),
         })
     }
@@ -133,14 +131,18 @@ pub(super) enum ArchiveDestination {
     Candidate,
 }
 
-impl SimpleCompatibilityContext {
-    pub(super) fn build(&self) -> &SimpleReleaseBuild {
-        match self {
-            Self::FailedStartup(startup) => &startup.build,
-            Self::Archives | Self::Simple(_) => &SimpleReleaseBuild::Unknown,
+impl<'a> From<&'a SimpleCompatibilityContext> for &'a SimpleReleaseBuild {
+    fn from(context: &'a SimpleCompatibilityContext) -> Self {
+        match context {
+            SimpleCompatibilityContext::FailedStartup(startup) => &startup.build,
+            SimpleCompatibilityContext::Archives | SimpleCompatibilityContext::Simple(_) => {
+                &SimpleReleaseBuild::Unknown
+            }
         }
     }
+}
 
+impl SimpleCompatibilityContext {
     pub(super) fn destination(&self, row: &SimpleReleaseRow) -> ArchiveDestination {
         match self {
             // The active tag may also be served at the root. A pinned mount
@@ -184,10 +186,10 @@ impl CopyCandidates<'_> {
                 return SimpleMigrationChoice::Unavailable;
             }
         };
-        let reader = SimpleReleaseCapabilities::compiled(format);
+        let reader = SimpleReleaseCapabilities::from(format);
         match self.generation.classify(Some(&reader), self.observed) {
             SimpleCompatibilityStatus::Migration => SimpleMigrationChoice::Current {
-                version: format.schema_version(),
+                version: Version::from(format),
             },
             SimpleCompatibilityStatus::Direct
             | SimpleCompatibilityStatus::Incompatible
@@ -279,7 +281,7 @@ mod tests {
             SimpleDirectReader::CatalogUnavailable
         ));
         assert!(matches!(&group.guidance.migration,
-            SimpleMigrationChoice::Current { version } if *version == Isolated.schema_version()));
+            SimpleMigrationChoice::Current { version } if *version == Version::from(Isolated)));
         for context in [
             SimpleCompatibilityContext::Simple(Baseline),
             SimpleCompatibilityContext::Archives,

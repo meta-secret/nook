@@ -9,6 +9,7 @@ use std::{
 };
 
 use nook_format_registry::{ChangeOperation, Registry, TypeChange, TypeKind, TypeRecord};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -222,8 +223,8 @@ fn merge(
             "unsupported manifest version or no registered types",
         ));
     }
-    let trusted = previous.map(Snapshot::index).unwrap_or_default();
-    let staged = existing.map(Snapshot::index).unwrap_or_default();
+    let trusted = previous.map(BTreeMap::from).unwrap_or_default();
+    let staged = existing.map(BTreeMap::from).unwrap_or_default();
     let mut objects = BTreeMap::new();
     for record in registry.types {
         let id = record.id.clone();
@@ -274,7 +275,7 @@ fn merge(
         // An archived writer can outlive its decoder. Compare every live
         // historical payload with its own writer, independent of position.
         for payload in &record.historical {
-            let version = payload.archive_version();
+            let version = Version::from(payload);
             match archive.iter().find(|entry| entry.change.version == version) {
                 Some(stored)
                     if stored.rust_type == payload.archive_path
@@ -352,7 +353,7 @@ fn merge(
             ));
         }
     }
-    Snapshot::from_objects(objects.into_values().collect())
+    Snapshot::try_from(objects.into_values().collect::<Vec<_>>())
 }
 
 fn io_error(action: &'static str, path: &Path, source: io::Error) -> Error {
@@ -391,7 +392,8 @@ pub(super) fn synchronize(
         .as_deref()
         .map(|bytes| Snapshot::parse(bytes, snapshot))
         .transpose()?;
-    let bytes = merge(registry, anchor, old.as_ref(), checked.as_ref())?.canonical_bytes()?;
+    let merged = merge(registry, anchor, old.as_ref(), checked.as_ref())?;
+    let bytes = Vec::try_from(&merged)?;
     if existing.as_ref() == Some(&bytes) {
         return Ok(());
     }
@@ -445,15 +447,8 @@ mod tests {
         .expect("valid fixture")
     }
 
-    fn registry(types: Vec<TypeRecord>) -> Registry {
-        Registry {
-            manifest_version: 1,
-            types,
-        }
-    }
-
     fn initial(types: Vec<TypeRecord>) -> Snapshot {
-        merge(registry(types), Anchor::Source, None, None).expect("valid baseline fixture")
+        merge(Registry::from(types), Anchor::Source, None, None).expect("valid baseline fixture")
     }
 
     fn compare(
@@ -461,7 +456,12 @@ mod tests {
         previous: &Snapshot,
         existing: Option<&Snapshot>,
     ) -> Result<Snapshot, Error> {
-        merge(registry(types), Anchor::Source, Some(previous), existing)
+        merge(
+            Registry::from(types),
+            Anchor::Source,
+            Some(previous),
+            existing,
+        )
     }
 
     #[test]
@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(
             final_state,
             merge(
-                registry(vec![third]),
+                Registry::from(vec![third]),
                 Anchor::Released,
                 Some(&base),
                 Some(&final_state)
@@ -662,7 +662,7 @@ mod tests {
         let current = record("id", &["1.0.0"], &["A"]);
         assert!(
             synchronize(
-                registry(vec![current.clone()]),
+                Registry::from(vec![current.clone()]),
                 Anchor::Source,
                 Some(&absent),
                 &destination,
@@ -674,7 +674,7 @@ mod tests {
         fs::write(&absent, br#"{"schemaVersion":2,"objects":[]}"#)?;
         assert!(
             synchronize(
-                registry(vec![current]),
+                Registry::from(vec![current]),
                 Anchor::Source,
                 Some(&absent),
                 &destination,
@@ -693,7 +693,7 @@ mod tests {
         let destination = temp.path().join("current");
         let current = record("id", &["1.0.0"], &["A"]);
         synchronize(
-            registry(vec![current.clone()]),
+            Registry::from(vec![current.clone()]),
             Anchor::Source,
             None,
             &old_file,
@@ -703,7 +703,7 @@ mod tests {
         fs::write(&destination, &bytes)?;
         let run = |entry, update| {
             synchronize(
-                registry(vec![entry]),
+                Registry::from(vec![entry]),
                 Anchor::Source,
                 Some(&old_file),
                 &destination,
@@ -727,7 +727,7 @@ mod tests {
         let old = &mut corrupt.objects[0].history[0];
         old.wire = json!({"rewritten":"prior"});
         old.descriptor_sha256 = old.digest("id")?;
-        let malformed = corrupt.canonical_bytes()?;
+        let malformed = Vec::try_from(&corrupt)?;
         fs::write(&destination, &malformed)?;
         assert!(run(valid, true).is_err());
         assert_eq!(fs::read(&destination)?, malformed);
@@ -738,7 +738,7 @@ mod tests {
     fn explicitly_registered_unused_types_are_reported_without_inventing_a_format() -> Test {
         let mut standalone = record("unused-state", &["1.0.0"], &["Unreferenced"]);
         standalone.formats.clear();
-        let expected = merge(registry(vec![standalone]), Anchor::Source, None, None)?;
+        let expected = merge(Registry::from(vec![standalone]), Anchor::Source, None, None)?;
         assert!(expected.objects[0].history[0].formats.is_empty());
         Ok(())
     }
@@ -748,7 +748,7 @@ mod tests {
         let mut model = record("id", &["1.0.0"], &["A"]);
         model.wire = json!({"tags": {"a": 1,"z": 2}});
         let snapshot = initial(vec![model]);
-        let bytes = snapshot.canonical_bytes()?;
+        let bytes = Vec::try_from(&snapshot)?;
         let canonical = serde_json::to_string(&snapshot)?;
         let reordered = canonical.replace(r#"{"a":1,"z":2}"#, r#"{"z":2,"a":1}"#);
         assert_ne!(
@@ -756,7 +756,7 @@ mod tests {
             "fixture should reorder nested map keys"
         );
         let checked = Snapshot::parse(reordered.as_bytes(), Path::new("history.json"))?;
-        assert_eq!(checked.canonical_bytes()?, bytes);
+        assert_eq!(Vec::try_from(&checked)?, bytes);
         Ok(())
     }
 
@@ -766,7 +766,13 @@ mod tests {
         let trusted = directory.path().join("trusted.json");
         let destination = directory.path().join("proposed.json");
         let v1 = record("event", &["1.0.0"], &["A"]);
-        synchronize(registry(vec![v1]), Anchor::Source, None, &trusted, true)?;
+        synchronize(
+            Registry::from(vec![v1]),
+            Anchor::Source,
+            None,
+            &trusted,
+            true,
+        )?;
         let original_bytes = fs::read(&trusted)?;
         fs::write(&destination, &original_bytes)?;
         let v2 = record("event", &["1.0.0", "2.0.0"], &["B"]);
@@ -796,7 +802,7 @@ mod tests {
             let mut entry = v2.clone();
             entry.changes[1] = malformed;
             let result = synchronize(
-                registry(vec![entry]),
+                Registry::from(vec![entry]),
                 Anchor::Source,
                 Some(&trusted),
                 &destination,
@@ -828,12 +834,12 @@ mod tests {
         let base = initial(vec![original.clone()]);
         let mut tampered = base.clone();
         tampered.objects[0].history[0].wire = json!({"variants": ["B", "A"]});
-        assert!(Snapshot::parse(&tampered.canonical_bytes()?, Path::new("history.json")).is_err());
+        assert!(Snapshot::parse(&Vec::try_from(&tampered)?, Path::new("history.json")).is_err());
         let mut repeated = base.clone();
         repeated.objects.push(base.objects[0].clone());
-        assert!(Snapshot::parse(&repeated.canonical_bytes()?, Path::new("history.json")).is_err());
+        assert!(Snapshot::parse(&Vec::try_from(&repeated)?, Path::new("history.json")).is_err());
         original.wire = Value::Null;
-        assert!(merge(registry(vec![original]), Anchor::Source, None, None).is_err());
+        assert!(merge(Registry::from(vec![original]), Anchor::Source, None, None).is_err());
         Ok(())
     }
 }

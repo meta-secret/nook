@@ -14,12 +14,13 @@ use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes}
 use crate::{EpochMetadataStateV2, EpochVaultNameV1};
 use crate::{SecretFingerprint, SentinelShareVersion};
 use ed25519_dalek::{SigningKey, VerifyingKey};
+#[cfg(test)]
+use nook_auth2::StoredRecordPayload;
 use nook_auth2::{
     AgeArmoredCiphertext, AppId, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey,
     DeviceSigningPublicKeyV1, IsoTimestamp, MemberLabel, OpaqueCiphertext,
     SENTINEL_SHARE_RECORD_PREFIX, SecretId, SecretType, SecretTypeV1, SentinelParticipantCount,
-    SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId, StoredRecordPayload,
-    StoredSecretRecord,
+    SentinelShareIndex, SentinelThreshold, Sha256Hex, StoreId, StoredSecretRecord,
 };
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -92,18 +93,29 @@ impl EncryptedSecretPayload {
         Self {
             id: id.clone(),
             secret_type,
-            ciphertext: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
+            ciphertext: OpaqueCiphertext::from(ciphertext.to_owned()),
             identity_fingerprint,
             fingerprint,
         }
     }
+}
 
-    #[must_use]
-    pub fn to_stored(&self) -> StoredSecretRecord {
-        StoredSecretRecord {
-            key: self.id.clone(),
-            secret_type: RecordTypeDeclarationV1::Secret(self.secret_type),
-            value: StoredRecordPayload::from_trusted(self.ciphertext.as_str().to_owned()),
+impl From<EncryptedSecretPayload> for StoredSecretRecord {
+    fn from(secret: EncryptedSecretPayload) -> Self {
+        Self {
+            key: secret.id,
+            secret_type: RecordTypeDeclarationV1::Secret(secret.secret_type),
+            value: secret.ciphertext.into(),
+        }
+    }
+}
+
+impl From<&EncryptedSecretPayload> for StoredSecretRecord {
+    fn from(secret: &EncryptedSecretPayload) -> Self {
+        Self {
+            key: secret.id.clone(),
+            secret_type: RecordTypeDeclarationV1::Secret(secret.secret_type),
+            value: secret.ciphertext.clone().into(),
         }
     }
 }
@@ -479,8 +491,7 @@ impl VaultEventV2 {
         let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
         })?;
-        let stored = serde_yaml::from_str::<VaultEventV2>(text)
-            .map_err(|error| EventError::invalid_event_yaml(&error))?;
+        let stored = serde_yaml::from_str::<VaultEventV2>(text)?;
         stored.body.schema_version.require_supported()?;
         Ok(VaultEventVersions::V2(stored).curr())
     }
@@ -544,7 +555,7 @@ impl VaultEventV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{actor, epoch, public_key, signing_key as test_signing_key, store};
+    use crate::test_support::{actor, epoch, signing_key as test_signing_key, store};
     use anyhow::Context;
     use ed25519_dalek::SigningKey;
 
@@ -592,7 +603,7 @@ mod tests {
         let parent = genesis.id()?;
         for name in [
             EpochVaultNameV1::Unnamed,
-            EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted("ciphertext".to_owned())),
+            EpochVaultNameV1::Named(OpaqueCiphertext::from("ciphertext".to_owned())),
         ] {
             let body = VaultEventBody {
                 schema_version: VaultEventSchemaVersion::CURRENT,
@@ -672,7 +683,7 @@ mod tests {
         let malformed_share = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:not-a-device"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted("malformed".to_owned()),
+            value: StoredRecordPayload::from("malformed".to_owned()),
         };
         let operation = VaultOperation::EpochCheckpoint {
             vault_name: crate::EpochVaultName::Unnamed,
@@ -705,7 +716,7 @@ mod tests {
         secrets.push(EncryptedSecretPayload {
             id: SecretId::from_vault_record("secret_abc12345678"),
             secret_type: SecretType::Login,
-            ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+            ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
             identity_fingerprint: SecretFingerprint::from_trusted("identity".to_owned()),
             fingerprint: SecretFingerprint::from_trusted("version".to_owned()),
         });
@@ -794,7 +805,7 @@ mod tests {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: StoreId::parse("store_testtoken11")?,
             actor_id: actor(&signing_key)?,
-            actor_signing_public_key: public_key(&signing_key),
+            actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&signing_key),
             parents: vec![epoch.clone()],
             created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
             key_epoch: epoch.clone(),
@@ -802,7 +813,7 @@ mod tests {
                 secret: EncryptedSecretPayload {
                     id: SecretId::from_vault_record("secret_abc12345678"),
                     secret_type: SecretType::Login,
-                    ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                    ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                     identity_fingerprint: SecretFingerprint::from_trusted(
                         "test-identity".to_owned(),
                     ),
@@ -842,7 +853,7 @@ mod tests {
                 secrets: vec![EncryptedSecretPayload {
                     id: SecretId::from_vault_record("secret_abc12345678"),
                     secret_type: SecretType::Login,
-                    ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                    ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                     identity_fingerprint: SecretFingerprint::from_trusted(format!(
                         "hmac-sha256:v1:{}",
                         "cd".repeat(32)

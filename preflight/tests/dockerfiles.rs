@@ -10,7 +10,8 @@ use std::{collections::BTreeSet, fs, path::PathBuf};
 fn dockerfiles_only_use_the_approved_stateful_policy_cache_mount() -> anyhow::Result<()> {
     let repository_root = RepositoryFixture::repository_root();
 
-    let violations = DockerfileRepository::new(&repository_root).dockerfile_cache_mounts()?;
+    let violations =
+        DockerfileRepository::from(repository_root.as_ref()).dockerfile_cache_mounts()?;
     let policy_path =
         PathBuf::from("nook-app/nook-platform/docker/rust/ecosystem/policy/Dockerfile");
     let (approved, forbidden): (Vec<_>, Vec<_>) = violations

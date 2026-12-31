@@ -30,14 +30,14 @@ const STORE_EVENTS: &str = "events";
 pub(super) const STORE_PROJECTIONS: &str = "projections";
 const STORE_OUTBOX: &str = "outbox";
 
-/// Named values required by `NookDatabase::event_key`.
+/// An event row in one local vault.
 #[derive(Clone, Copy)]
 pub(crate) struct EventDbEventKey<'a> {
     pub(crate) store_id: &'a str,
     pub(crate) event_id: &'a str,
 }
 
-/// Named values required by `NookDatabase::outbox_key`.
+/// An outbox row for one provider and event.
 #[derive(Clone, Copy)]
 pub(crate) struct EventDbOutboxKey<'a> {
     pub(crate) provider_id: &'a str,
@@ -128,8 +128,8 @@ pub(crate) enum StoredKeyEpoch {
     Recorded(String),
 }
 
-impl NookDatabase {
-    fn event_key(request: EventDbEventKey<'_>) -> String {
+impl From<EventDbEventKey<'_>> for String {
+    fn from(request: EventDbEventKey<'_>) -> Self {
         let EventDbEventKey { store_id, event_id } = request;
         format!("event:{store_id}:{event_id}")
     }
@@ -266,7 +266,7 @@ impl NookDatabase {
         let EventDbRemoveEventFixture { store_id, event_id } = request;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_EVENTS,
-            key: &NookDatabase::event_key(EventDbEventKey { store_id, event_id }),
+            key: &String::from(EventDbEventKey { store_id, event_id }),
         })
         .await
     }
@@ -386,7 +386,7 @@ impl NookDatabase {
             let ids: Vec<String> = serde_json::from_str(&list_json)
                 .map_err(|e| NookError::Serialization(e.to_string()))?;
             for raw_id in ids {
-                let key = NookDatabase::event_key(EventDbEventKey {
+                let key = String::from(EventDbEventKey {
                     store_id,
                     event_id: &raw_id,
                 });
@@ -505,7 +505,7 @@ impl NookDatabase {
             )));
         }
         for raw_id in &ids {
-            let key = serde_wasm_bindgen::to_value(&NookDatabase::event_key(EventDbEventKey {
+            let key = serde_wasm_bindgen::to_value(&String::from(EventDbEventKey {
                 store_id,
                 event_id: raw_id,
             }))
@@ -658,11 +658,9 @@ impl NookDatabase {
                         .map_err(|error| NookError::Serialization(error.to_string()))?
                 }
             };
-        let event_key = serde_wasm_bindgen::to_value(&NookDatabase::event_key(EventDbEventKey {
-            store_id,
-            event_id,
-        }))
-        .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
+        let event_key =
+            serde_wasm_bindgen::to_value(&String::from(EventDbEventKey { store_id, event_id }))
+                .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
         let event_value = serde_wasm_bindgen::to_value(value)
             .map_err(|error| NookError::IndexedDb(format!("Event value error: {error:?}")))?;
         store
@@ -757,7 +755,7 @@ mod tests {
         .await?;
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
-            key: &NookDatabase::event_key(EventDbEventKey {
+            key: &String::from(EventDbEventKey {
                 store_id,
                 event_id: "not-an-event-id",
             }),
@@ -781,7 +779,7 @@ mod tests {
     async fn transactional_loader_rejects_unindexed_event_row() -> Result<(), NookError> {
         let store_id = "unindexed-event-test";
         let event_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
-        let row_key = NookDatabase::event_key(EventDbEventKey { store_id, event_id });
+        let row_key = String::from(EventDbEventKey { store_id, event_id });
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &row_key,
@@ -823,7 +821,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn cleanup_removes_orphan_rows_even_with_malformed_index() -> Result<(), NookError> {
         let store_id = "malformed-cleanup-test";
-        let row_key = NookDatabase::event_key(EventDbEventKey {
+        let row_key = String::from(EventDbEventKey {
             store_id,
             event_id: "orphan",
         });
@@ -867,7 +865,7 @@ mod tests {
         let event = EventFixture::new()?;
         let store_id = "malformed-save-test";
         let event_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
-        let row_key = NookDatabase::event_key(EventDbEventKey { store_id, event_id });
+        let row_key = String::from(EventDbEventKey { store_id, event_id });
         let index_key = format!("event_index:{store_id}");
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
@@ -917,7 +915,7 @@ mod tests {
             }],
         })?;
         let index_key = format!("event_index:{store_id}");
-        let row_key = NookDatabase::event_key(EventDbEventKey {
+        let row_key = String::from(EventDbEventKey {
             store_id: store_id.as_str(),
             event_id: indexed_id,
         });

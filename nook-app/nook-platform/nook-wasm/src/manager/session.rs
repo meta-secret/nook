@@ -6,8 +6,8 @@ use crate::ConfiguredVaultApplication;
 use nook_core::{
     EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
     StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
-    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
-    VaultUserRecordBatch,
+    VaultMetaGraphProjection, VaultMetaState, VaultNameRef, VaultProjection,
+    VaultSessionProjection, VaultType, VaultUserRecordBatch,
 };
 
 use secrecy::{ExposeSecret, SecretString};
@@ -22,9 +22,9 @@ pub(in crate::manager) struct StorageSession {
     pub(in crate::manager) provider: PreparedProvider,
 }
 
-impl StorageSession {
-    pub(in crate::manager) fn mode(&self) -> StorageMode {
-        self.provider.mode()
+impl From<&StorageSession> for StorageMode {
+    fn from(storage: &StorageSession) -> Self {
+        Self::from(&storage.provider)
     }
 }
 
@@ -80,6 +80,24 @@ pub(in crate::manager) enum VaultNameState {
 pub enum NookVaultNameState {
     Unnamed,
     Named,
+}
+
+impl From<&VaultNameState> for NookVaultNameState {
+    fn from(state: &VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(_) => Self::Named,
+        }
+    }
+}
+
+impl<'a> From<&'a VaultNameState> for VaultNameRef<'a> {
+    fn from(state: &'a VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(name) => Self::Named(name),
+        }
+    }
 }
 
 pub(in crate::manager) enum SearchCatalogState {
@@ -188,11 +206,11 @@ pub(in crate::manager) enum SessionCatalogAvailability<'a> {
     Reconcile,
     Ready(&'a nook_core::SecretSearchCatalog),
 }
-impl VaultSessionState {
+impl TryFrom<VaultSessionGraphProjection<'_>> for VaultSessionState {
+    type Error = NookError;
+
     /// Materialize an owned session before publishing it to the retained manager.
-    pub(in crate::manager) fn from_event_graph(
-        input: &VaultSessionGraphProjection<'_>,
-    ) -> Result<Self, NookError> {
+    fn try_from(input: VaultSessionGraphProjection<'_>) -> Result<Self, Self::Error> {
         let projection = VaultProjection::from_graph(input.graph, input.store_id.as_str())?;
         let records: Vec<StoredSecretRecord> =
             projection.live_secrets(input.graph).into_values().collect();
@@ -201,8 +219,8 @@ impl VaultSessionState {
             architecture: input.architecture.clone(),
             ..Self::default()
         };
-        VaultUserRecordBatch::new(records).replace(&mut vault.meta);
-        VaultMetaGraphProjection::new(input.graph)
+        VaultUserRecordBatch::from(records).replace(&mut vault.meta);
+        VaultMetaGraphProjection::from(input.graph)
             .materialize_unlocked(&mut vault.meta, input.members_key)?;
         if let SentinelConfiguration::Enabled(policy) =
             SentinelPolicy::from_share_records(&vault.meta)?
@@ -212,20 +230,20 @@ impl VaultSessionState {
         }
         Ok(vault)
     }
+}
 
-    pub(in crate::manager) fn catalog_availability(&self) -> SessionCatalogAvailability<'_> {
-        if self.store_id.is_empty() {
-            return SessionCatalogAvailability::UnavailableStore;
+impl<'a> From<&'a VaultSessionState> for SessionCatalogAvailability<'a> {
+    fn from(vault: &'a VaultSessionState) -> Self {
+        if vault.store_id.is_empty() {
+            return Self::UnavailableStore;
         }
-        if self.search_catalog_store_id != self.store_id {
-            return SessionCatalogAvailability::Restore;
+        if vault.search_catalog_store_id != vault.store_id {
+            return Self::Restore;
         }
-        match &self.search_catalog {
-            SearchCatalogState::Unavailable => SessionCatalogAvailability::Restore,
-            SearchCatalogState::Ready(_) if self.search_catalog_dirty => {
-                SessionCatalogAvailability::Reconcile
-            }
-            SearchCatalogState::Ready(catalog) => SessionCatalogAvailability::Ready(catalog),
+        match &vault.search_catalog {
+            SearchCatalogState::Unavailable => Self::Restore,
+            SearchCatalogState::Ready(_) if vault.search_catalog_dirty => Self::Reconcile,
+            SearchCatalogState::Ready(catalog) => Self::Ready(catalog),
         }
     }
 }
@@ -482,10 +500,8 @@ mod tests {
         let mut manager = NookVaultManager::new();
         let identity = nook_core::AppKey::generate()?;
         let keys = nook_core::VaultKeys::generate()?;
-        manager.use_unlocked_app_key(
-            &identity,
-            nook_core::SigningIdentity::generate()?.0.public_key(),
-        );
+        let (signer, _) = nook_core::SigningIdentity::generate()?;
+        manager.use_unlocked_app_key(&identity, nook_core::DeviceSigningPublicKey::from(&signer));
         manager.apply_vault_keys(keys)?;
         let store = StoreId::generate()?;
         manager.vault.store_id = store.to_string();

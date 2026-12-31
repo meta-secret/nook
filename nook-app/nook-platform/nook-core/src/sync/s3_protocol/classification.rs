@@ -183,6 +183,30 @@ struct S3ListingPage {
     token: PageToken,
 }
 
+impl TryFrom<S3ListingPage> for S3ObjectListing {
+    type Error = S3RequestFailure;
+
+    /// A page must say whether it is truncated, and a truncated page must
+    /// carry a token to continue it.
+    fn try_from(page: S3ListingPage) -> Result<Self, Self::Error> {
+        let continuation = match (page.truncation, page.token) {
+            (PageTruncation::Stated(false), _) => S3ListingContinuation::Complete,
+            (PageTruncation::Stated(true), PageToken::Present(token)) => match token.as_str() {
+                "" => return Err(S3RequestFailure::MalformedResponse),
+                _ => S3ListingContinuation::Continues(token),
+            },
+            (PageTruncation::Stated(true), PageToken::Absent) | (PageTruncation::Unstated, _) => {
+                return Err(S3RequestFailure::MalformedResponse);
+            }
+        };
+        Ok(S3ObjectListing {
+            keys: page.keys,
+            folders: page.folders,
+            continuation,
+        })
+    }
+}
+
 impl S3ListingPage {
     const EMPTY: Self = Self {
         keys: Vec::new(),
@@ -211,26 +235,6 @@ impl S3ListingPage {
         }
         Ok(self)
     }
-
-    /// A page must say whether it is truncated, and a truncated page must
-    /// carry a token to continue it.
-    fn finish(self) -> Result<S3ObjectListing, S3RequestFailure> {
-        let continuation = match (self.truncation, self.token) {
-            (PageTruncation::Stated(false), _) => S3ListingContinuation::Complete,
-            (PageTruncation::Stated(true), PageToken::Present(token)) => match token.as_str() {
-                "" => return Err(S3RequestFailure::MalformedResponse),
-                _ => S3ListingContinuation::Continues(token),
-            },
-            (PageTruncation::Stated(true), PageToken::Absent) | (PageTruncation::Unstated, _) => {
-                return Err(S3RequestFailure::MalformedResponse);
-            }
-        };
-        Ok(S3ObjectListing {
-            keys: self.keys,
-            folders: self.folders,
-            continuation,
-        })
-    }
 }
 
 impl S3ObjectListing {
@@ -244,64 +248,88 @@ impl S3ObjectListing {
         page.elements
             .into_iter()
             .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
-            .finish()
+            .try_into()
     }
 }
 
-impl S3Response {
-    /// Manifest PUTs never settle an existing immutable event.
-    pub fn into_head_publication(self) -> Result<(), S3RequestFailure> {
-        self.successful_body().map(drop)
-    }
+impl TryFrom<S3Response> for Bytes {
+    type Error = S3RequestFailure;
 
-    pub(super) fn successful_body(self) -> Result<Bytes, S3RequestFailure> {
-        match self.status.as_u16() {
-            200..=299 => Ok(self.body),
-            _ => Err(self.failure()),
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        match response.status.as_u16() {
+            200..=299 => Ok(response.body),
+            _ => Err(S3RequestFailure::from(&response)),
         }
     }
+}
 
+impl From<&S3Response> for S3RequestFailure {
     /// Any status a request did not expect keeps only its status and meaning,
     /// never its body.
-    fn failure(&self) -> S3RequestFailure {
-        S3RequestFailure::Answered(ProviderAnswer::from(self.status))
+    fn from(response: &S3Response) -> Self {
+        S3RequestFailure::Answered(ProviderAnswer::from(response.status))
     }
+}
+
+impl TryFrom<S3Response> for S3ObjectRead {
+    type Error = S3RequestFailure;
 
     /// Classify the answer to `GetObject`.
-    pub fn into_object_read(self) -> Result<S3ObjectRead, S3RequestFailure> {
-        match self.status.as_u16() {
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        match response.status.as_u16() {
             200..=299 => Ok(S3ObjectRead::Found(EventStorageBytes::from(Vec::from(
-                self.body,
+                response.body,
             )))),
             404 => Ok(S3ObjectRead::Absent),
-            _ => Err(self.failure()),
+            _ => Err(S3RequestFailure::from(&response)),
         }
     }
+}
+
+impl TryFrom<S3Response> for S3ObjectWrite {
+    type Error = S3RequestFailure;
 
     /// Classify the answer to a create-only `PutObject`.
-    pub fn into_object_write(self) -> Result<S3ObjectWrite, S3RequestFailure> {
-        match self.status.as_u16() {
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        match response.status.as_u16() {
             200..=299 => Ok(S3ObjectWrite::Created),
             412 => Ok(S3ObjectWrite::AlreadyExists),
-            _ => Err(self.failure()),
+            _ => Err(S3RequestFailure::from(&response)),
         }
     }
+}
+
+impl TryFrom<S3Response> for S3ObjectDeletion {
+    type Error = S3RequestFailure;
 
     /// Classify the answer to `DeleteObject`.
-    pub fn into_object_deletion(self) -> Result<S3ObjectDeletion, S3RequestFailure> {
-        match self.status.as_u16() {
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        match response.status.as_u16() {
             200..=299 => Ok(S3ObjectDeletion::Deleted),
             404 => Ok(S3ObjectDeletion::Absent),
-            _ => Err(self.failure()),
+            _ => Err(S3RequestFailure::from(&response)),
         }
     }
+}
+
+impl TryFrom<S3Response> for S3ObjectListing {
+    type Error = S3RequestFailure;
 
     /// Classify the answer to `ListObjectsV2` and read its page.
-    pub fn into_listing(self) -> Result<S3ObjectListing, S3RequestFailure> {
-        match self.status.as_u16() {
-            200..=299 => S3ObjectListing::parse(&self.body),
-            _ => Err(self.failure()),
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        match response.status.as_u16() {
+            200..=299 => S3ObjectListing::parse(&response.body),
+            _ => Err(S3RequestFailure::from(&response)),
         }
+    }
+}
+
+impl TryFrom<S3Response> for () {
+    type Error = S3RequestFailure;
+
+    /// Manifest PUTs never settle an existing immutable event.
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        Bytes::try_from(response).map(drop)
     }
 }
 
@@ -336,8 +364,8 @@ mod tests {
     use nook_i18n::keys;
 
     use super::{
-        S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectRead, S3ObjectWrite,
-        S3RequestFailure, S3Response,
+        S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
+        S3ObjectWrite, S3RequestFailure, S3Response,
     };
     use crate::{
         AnswerDefect, EventId, EventStorageBytes, MessageKey, NookFailure, ProtocolViolation,
@@ -430,14 +458,18 @@ mod tests {
                 Err(denied.clone()),
             ),
         ] {
-            assert_eq!(answer(status, EVENT)?.into_object_read(), read, "{status}");
             assert_eq!(
-                answer(status, EVENT)?.into_object_write(),
+                S3ObjectRead::try_from(answer(status, EVENT)?),
+                read,
+                "{status}"
+            );
+            assert_eq!(
+                S3ObjectWrite::try_from(answer(status, EVENT)?),
                 write,
                 "{status}"
             );
             assert_eq!(
-                answer(status, EVENT)?.into_object_deletion(),
+                S3ObjectDeletion::try_from(answer(status, EVENT)?),
                 deletion,
                 "{status}"
             );
@@ -449,20 +481,24 @@ mod tests {
             (403, denied.clone()),
         ] {
             assert_eq!(
-                answer(status, EVENT)?.into_listing(),
+                S3ObjectListing::try_from(answer(status, EVENT)?),
                 Err(listing),
                 "{status}"
             );
         }
-        // Every other failure keeps its status and meaning, never its body.
+        Ok(())
+    }
+
+    #[test]
+    fn provider_failures_retain_status_and_meaning_without_response_bodies() -> anyhow::Result<()> {
         // A 403 names the key; any other status shows its operation's message.
-        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        let operation = MessageKey::from(keys::ProviderSetupKey::S3ListFailed);
         for (status, meaning, shown) in [
             (401, StatusMeaning::Unauthorized, operation.clone()),
             (
                 403,
                 StatusMeaning::Forbidden,
-                MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied),
+                MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied),
             ),
             (429, StatusMeaning::RateLimited, operation.clone()),
             (500, StatusMeaning::ServerError, operation.clone()),
@@ -472,9 +508,12 @@ mod tests {
         ] {
             let failure = answered(status)?;
             let body = b"<Error><Message>No key team/meta-secret-nook/x</Message></Error>";
-            assert_eq!(answer(status, body)?.into_listing(), Err(failure.clone()));
             assert_eq!(
-                answer(status, body)?.into_object_read(),
+                S3ObjectListing::try_from(answer(status, body)?),
+                Err(failure.clone())
+            );
+            assert_eq!(
+                S3ObjectRead::try_from(answer(status, body)?),
                 Err(failure.clone())
             );
             assert_eq!(
@@ -543,7 +582,7 @@ mod tests {
 
     #[test]
     fn a_listing_page_reads_its_keys_folders_and_continuation() -> anyhow::Result<()> {
-        let page = answer(200, SERVER_KEYRING_FOLDER.as_bytes())?.into_listing()?;
+        let page = S3ObjectListing::try_from(answer(200, SERVER_KEYRING_FOLDER.as_bytes())?)?;
         assert_eq!(
             page.keys,
             vec!["e2e-run-1/meta-secret-nook/idn_abcdefghijk/identity.yaml"]
@@ -561,7 +600,7 @@ mod tests {
         let plain =
             TRUNCATED_PAGE.replace(r#" xmlns="http://s3.amazonaws.com/doc/2006-03-01/""#, "");
         for truncated in [TRUNCATED_PAGE, plain.as_str()] {
-            let page = answer(200, truncated.as_bytes())?.into_listing()?;
+            let page = S3ObjectListing::try_from(answer(200, truncated.as_bytes())?)?;
             assert_eq!(page.keys, vec!["p/a.yaml", "p/b.yaml"]);
             assert!(page.folders.is_empty());
             assert_eq!(
@@ -586,7 +625,7 @@ mod tests {
                 S3ListingContinuation::Complete,
             ),
         ] {
-            let page = answer(200, body.as_bytes())?.into_listing()?;
+            let page = S3ObjectListing::try_from(answer(200, body.as_bytes())?)?;
             assert_eq!(page.continuation, continuation, "{body}");
             assert!(page.keys.is_empty() && page.folders.is_empty());
         }
@@ -610,7 +649,7 @@ mod tests {
             b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a</NextContinuationToken><NextContinuationToken>b</NextContinuationToken></ListBucketResult>",
         ] {
             assert_eq!(
-                answer(200, body)?.into_listing(),
+                S3ObjectListing::try_from(answer(200, body)?),
                 Err(S3RequestFailure::MalformedResponse),
                 "{body:?}"
             );
@@ -620,7 +659,7 @@ mod tests {
             &[0xff, 0xfe, 0x00][..],
             b"<ListBucketResult><IsTruncated>false</IsTruncated>\xff</ListBucketResult>",
         ] {
-            let failure = answer(200, body)?.into_listing();
+            let failure = S3ObjectListing::try_from(answer(200, body)?);
             assert_eq!(failure, Err(S3RequestFailure::NotUtf8Response), "{body:?}");
         }
         Ok(())

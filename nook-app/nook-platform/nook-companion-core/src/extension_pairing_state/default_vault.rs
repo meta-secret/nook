@@ -31,7 +31,7 @@ impl ExtensionPairingState {
             PairingGrantObservation::Stored(grant) => Ok(ExtensionPairingState {
                 entries: vec![ExtensionPairingEntry {
                     key: EXTENSION_SETUP_KEY.to_owned(),
-                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(grant)),
+                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(grant)),
                 }],
             }),
         }
@@ -43,6 +43,7 @@ mod tests {
     use super::super::tests::Fixture;
     use super::*;
     use crate::{SelectedExtensionPairingGrant, StoredExtensionPairingGrant};
+    use std::collections::HashMap;
 
     fn two_vault_state() -> anyhow::Result<(ExtensionPairingState, StoredExtensionPairingGrant)> {
         let selected = Fixture::grant();
@@ -54,9 +55,7 @@ mod tests {
             entries: vec![
                 ExtensionPairingEntry {
                     key: EXTENSION_SETUP_KEY.to_owned(),
-                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(
-                        &selected,
-                    )),
+                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(&selected)),
                 },
                 ExtensionPairingEntry {
                     key: StoredExtensionPairingGrant::storage_key_for(&selected.vault_store_id),
@@ -81,7 +80,7 @@ mod tests {
             written.entries,
             vec![ExtensionPairingEntry {
                 key: EXTENSION_SETUP_KEY.to_owned(),
-                record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(&other)),
+                record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(&other)),
             }]
         );
         Ok(())
@@ -91,9 +90,9 @@ mod tests {
     fn the_chosen_default_vault_leads_the_list_and_is_selected() -> anyhow::Result<()> {
         let (state, other) = two_vault_state()?;
         let written = state.select_default_vault(&Fixture::other_store())?;
-        let mut items = state.to_entries();
-        items.extend(written.to_entries());
-        let updated = ExtensionPairingState::from_entries(items);
+        let mut items = HashMap::<_, _>::from(state);
+        items.extend(HashMap::<_, _>::from(written));
+        let updated = ExtensionPairingState::from(items);
 
         assert_eq!(
             updated.selected_grant(),

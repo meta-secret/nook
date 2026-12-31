@@ -1,4 +1,5 @@
 //! First-message capture metadata; credential values remain in the session ingress.
+use super::submission::LoginFieldMetadata;
 use super::{
     LoginAuthFieldPresence, LoginCapturedFieldIndex, LoginCapturedValueMatches, LoginControlLabel,
     LoginObservationError, LoginPasswordFieldHistory, LoginSaveCaptureBaseline,
@@ -33,25 +34,33 @@ pub struct LoginSubmissionFieldMetadata {
 }
 
 impl LoginSubmissionFieldMetadata {
-    fn into_field(self) -> Result<LoginSubmissionField, LoginObservationError> {
+    fn validate_input_type(&self) -> Result<(), LoginObservationError> {
         match self.input_type.len() {
             length if length > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => {
-                return Err(LoginObservationError::FieldMetadataTooLong);
+                Err(LoginObservationError::FieldMetadataTooLong)
             }
-            _ => {}
+            _ => Ok(()),
         }
-        Ok(LoginSubmissionField::from(PageInputFieldObservation {
-            input_type: PageInputType::parse(&self.input_type),
-            disabled: self.disabled,
-            read_only: self.read_only,
-            autocomplete_tokens: self.autocomplete_tokens,
-            identity_text: self.identity_text,
-            login_context: self.login_context.into(),
+    }
+}
+
+impl TryFrom<LoginSubmissionFieldMetadata> for LoginSubmissionField {
+    type Error = LoginObservationError;
+
+    fn try_from(metadata: LoginSubmissionFieldMetadata) -> Result<Self, Self::Error> {
+        metadata.validate_input_type()?;
+        Ok(Self::from(PageInputFieldObservation {
+            input_type: PageInputType::parse(&metadata.input_type),
+            disabled: metadata.disabled,
+            read_only: metadata.read_only,
+            autocomplete_tokens: metadata.autocomplete_tokens,
+            identity_text: metadata.identity_text,
+            login_context: metadata.login_context.into(),
             // Capture metadata carries no entry signals; login save admits only
             // username/current-password submissions, so word evidence alone decides here.
             one_time_code_entry: OneTimeCodeEntryEvidence::Unobserved,
         })
-        .with_password_history(self.password_history))
+        .with_password_history(metadata.password_history))
     }
 }
 
@@ -145,7 +154,7 @@ pub enum LoginCaptureError {
 }
 
 impl LoginSubmissionCapture {
-    fn observation(&self) -> Result<LoginSubmissionObservation, LoginCaptureError> {
+    fn validate_context(&self) -> Result<(), LoginCaptureError> {
         self.submitted_at
             .validate()
             .map_err(|_| LoginCaptureError::InvalidTimestamp)?;
@@ -165,15 +174,15 @@ impl LoginSubmissionCapture {
         else {
             return Err(LoginCaptureError::InvalidContext);
         };
-        let mut observation = LoginSubmissionObservation::try_from(self.intent.clone())?;
-        for metadata in &self.fields {
-            observation = observation.add_field(metadata.clone().into_field()?)?;
-        }
-        Ok(observation)
+        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), LoginCaptureError> {
-        self.observation()?;
+        self.validate_context()?;
+        for metadata in &self.fields {
+            metadata.validate_input_type()?;
+            LoginFieldMetadata::from(metadata).validate()?;
+        }
         Ok(())
     }
 
@@ -186,7 +195,12 @@ impl LoginSubmissionCapture {
         let true = values.len() == self.fields.len() else {
             return Err(LoginCaptureError::MismatchedValues);
         };
-        let decision = self.observation()?.classify(values);
+        self.validate_context()?;
+        let mut observation = LoginSubmissionObservation::try_from(self.intent)?;
+        for metadata in self.fields {
+            observation = observation.add_field(metadata.try_into()?)?;
+        }
+        let decision = observation.classify(values);
         match decision {
             LoginSubmissionDecision::Captured {
                 username_field_index,

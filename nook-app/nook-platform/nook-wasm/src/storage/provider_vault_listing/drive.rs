@@ -24,7 +24,7 @@ impl DriveVaultListing<'_> {
         let observation = ProviderVaultObservation {
             store_id,
             keyring: folder.placed.keyring().clone(),
-            namespace_created: folder.created.provider_time()?,
+            namespace_created: (&folder.created).try_into()?,
             events: listing.times(self.floor(&folder.placed)).await?,
         };
         Ok(ObservedVault {
@@ -60,6 +60,7 @@ mod tests {
         StoreId, VaultEvent, VaultEventBody, VaultOperation,
     };
     use serde::Serialize;
+    use std::borrow::Cow;
     use std::collections::BTreeSet;
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -83,8 +84,8 @@ mod tests {
         files: [File<'a>; 2],
     }
 
-    impl<'a> File<'a> {
-        fn new(event: &'a EventId) -> Self {
+    impl<'a> From<&'a EventId> for File<'a> {
+        fn from(event: &'a EventId) -> Self {
             Self {
                 id: format!("copy-{}", event.encoded_digest()),
                 name: format!("{}.yaml", event.encoded_digest()),
@@ -92,7 +93,8 @@ mod tests {
                 created_time: "2026-10-12T00:00:00Z",
             }
         }
-
+    }
+    impl File<'_> {
         fn media_url(&self) -> String {
             format!(
                 "https://www.googleapis.com/drive/v3/files/{}?alt=media",
@@ -113,7 +115,10 @@ mod tests {
         let token = ProviderSecretText::try_from("fixture".to_owned())?;
         let listing = DriveVaultListing {
             token: &token,
-            root: DriveEventParent::parse_folder_id(&format!("root-{}", StoreId::generate()?))?,
+            root: Cow::Owned(DriveEventParent::parse_folder_id(&format!(
+                "root-{}",
+                StoreId::generate()?
+            ))?),
         };
         let genesis = EventFixture::new()?;
         let app = AppKey::generate()?;
@@ -121,12 +126,12 @@ mod tests {
         let tip = VaultEvent::sign(
             VaultEventBody {
                 actor_id: joiner.actor_id()?,
-                actor_signing_public_key: joiner.public_key(),
+                actor_signing_public_key: (&joiner).into(),
                 parents: vec![genesis.event_id.clone()],
                 operations: vec![VaultOperation::JoinRequested {
                     device_id: app.app_id().clone(),
                     encryption_public_key: app.public_key().clone(),
-                    signing_public_key: joiner.public_key(),
+                    signing_public_key: (&joiner).into(),
                     label: MemberLabel::from(String::new()),
                 }],
                 ..genesis.event.body.clone()
@@ -134,7 +139,7 @@ mod tests {
             joiner.signing_key(),
         )?;
         let tip_id = tip.id()?;
-        let files = [File::new(&genesis.event_id), File::new(&tip_id)];
+        let files = [File::from(&genesis.event_id), File::from(&tip_id)];
         let [ancestor_url, tip_url] = files.each_ref().map(File::media_url);
         let page = serde_json::to_string(&Page { files })?;
         let stub = FetchStub::install(vec![

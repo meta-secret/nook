@@ -20,7 +20,7 @@ use nook_core::{
     EnrollmentIssuance, EnrollmentLinkInput, EventId, InviteSigningSeed, IsoTimestamp,
     KeyringControlOperation, KeyringControlState, KeyringEventInsertStatus, KeyringEventSigning,
     KeyringId, KeyringInviteId, KeyringInviteIssue, KeyringInviteJoin, KeyringMemberKeys,
-    KeyringVaultEventId, OpenedVaultDek, ReplicatedKeyringStanding, StorageMode, VaultKeys,
+    KeyringVaultEventId, OpenedVaultDek, ReplicatedKeyringStanding, StorageMode,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -89,21 +89,15 @@ impl InviteJoinOperation<'_> {
             .iter()
             .map(|vault| EventId::parse(vault.key_epoch.as_str()))
             .collect::<Result<Vec<_>, _>>()?;
-        let keys = self
-            .invite
-            .vaults
-            .iter()
-            .map(EnrollmentInviteVault::keys)
-            .collect::<Vec<VaultKeys>>();
         let vaults = self
             .invite
             .vaults
             .iter()
-            .zip(epochs.iter().zip(keys.iter()))
-            .map(|(vault, (key_epoch, keys))| OpenedVaultDek {
+            .zip(&epochs)
+            .map(|(vault, key_epoch)| OpenedVaultDek {
                 store_id: &vault.store_id,
                 key_epoch,
-                keys,
+                keys: &vault.keys,
             })
             .collect::<Vec<_>>();
         Ok(KeyringInviteJoin {
@@ -301,7 +295,7 @@ impl NookVaultManager {
         let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
         let drive = DriveStorageClient::new(&credential);
         let account = drive.invite_account().await?;
-        DriveInvite::check_recipient(input.drive_providers(), &account)?;
+        input.check_drive_recipient(&account)?;
         let invite = self.record_keyring_invite().await?;
         let (code, passphrase) = DriveInvite::issue(
             input.to_core(invite)?,
@@ -349,8 +343,7 @@ impl NookVaultManager {
                 Ok(EnrollmentInviteVault {
                     store_id,
                     key_epoch: KeyringVaultEventId::parse(key_epoch.as_str())?,
-                    secrets_key: keys.secrets_key,
-                    members_key: keys.members_key,
+                    keys,
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;
@@ -360,7 +353,7 @@ impl NookVaultManager {
                 invite_key: &invite_key,
                 expires_at: &expires_at,
             }
-            .operation(),
+            .into(),
         ])
         .await?;
         Ok(EnrollmentInvite {
@@ -389,7 +382,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
         grant: &tsify::Ts<InviteGrant>,
     ) -> Result<(), crate::NookRejection> {
-        let passphrase = DriveInvitePassphrase::from_input(passphrase);
+        let passphrase = DriveInvitePassphrase::from(passphrase);
         self.require_drive_invite_passkey().await?;
         if !matches!(
             grant.decode()?,
@@ -438,7 +431,7 @@ impl NookVaultManager {
         let grant = grant.decode()?;
         match grant {
             InviteGrant::ProviderKey { provider } | InviteGrant::SharedSignIn { provider, .. }
-                if provider == connection.mode() => {}
+                if provider == StorageMode::from(&connection) => {}
             _ => return Err(TypedBoundaryError::Input.into()),
         }
         let payload = match phrase {
@@ -473,7 +466,7 @@ impl NookVaultManager {
                 switch_back: SwitchBack::NotRequired,
             })
         })?;
-        let original_mode = self.storage.mode();
+        let original_mode = StorageMode::from(&self.storage);
         let original_outbox = mem::take(&mut self.sync_outbox);
         let vault_name = self.vault.vault_name.clone();
         let original_provider = self.install_storage(crate::manager::StorageInstallation {
@@ -491,10 +484,10 @@ impl NookVaultManager {
         if result.is_err() || original_mode == StorageMode::Local {
             self.storage.provider = original_provider;
         }
-        if result.is_err() || connection.mode() == StorageMode::Local {
+        if result.is_err() || StorageMode::from(&connection) == StorageMode::Local {
             self.sync_outbox = original_outbox;
         }
-        let switch_back = match (original_mode, connection.mode()) {
+        let switch_back = match (original_mode, StorageMode::from(&connection)) {
             (StorageMode::Local, StorageMode::Local) => SwitchBack::NotRequired,
             _ => SwitchBack::Restored,
         };

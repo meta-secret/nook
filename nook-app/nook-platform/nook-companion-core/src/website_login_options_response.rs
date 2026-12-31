@@ -73,6 +73,19 @@ pub struct WebsiteLoginAccountOption {
     pub website_host: String,
 }
 
+impl From<WebsiteLoginAccountWire> for WebsiteLoginAccountOption {
+    fn from(account: WebsiteLoginAccountWire) -> Self {
+        Self {
+            vault_store_id: account.vault_store_id,
+            vault_name: account.vault_name,
+            secret_id: account.secret_id,
+            username: account.username,
+            website_url: account.website_url,
+            website_host: account.website_host,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub enum WebsiteLoginOptions {
@@ -123,18 +136,20 @@ pub enum WebsiteLoginOptionsDecodeError {
     Malformed,
 }
 
-impl WebsiteLoginOptions {
-    pub fn from_json(
-        serialized: &str,
-    ) -> Result<WebsiteLoginOptions, WebsiteLoginOptionsDecodeError> {
+impl TryFrom<&str> for WebsiteLoginOptions {
+    type Error = WebsiteLoginOptionsDecodeError;
+
+    fn try_from(serialized: &str) -> Result<Self, Self::Error> {
         let wire = serde_json::from_str::<WebsiteLoginOptionsWireValue>(serialized)
             .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?;
-        WebsiteLoginOptions::from_wire(wire)
+        Self::try_from(wire)
     }
+}
 
-    pub fn from_wire(
-        wire: WebsiteLoginOptionsWireValue,
-    ) -> Result<WebsiteLoginOptions, WebsiteLoginOptionsDecodeError> {
+impl TryFrom<WebsiteLoginOptionsWireValue> for WebsiteLoginOptions {
+    type Error = WebsiteLoginOptionsDecodeError;
+
+    fn try_from(wire: WebsiteLoginOptionsWireValue) -> Result<Self, Self::Error> {
         let WebsiteLoginOptionsWireValue(wire) = wire;
         match wire {
             WebsiteLoginOptionsWire::Available(WebsiteLoginOptionsAvailableWire::Ready {
@@ -150,36 +165,29 @@ impl WebsiteLoginOptions {
                 {
                     return Err(WebsiteLoginOptionsDecodeError::Malformed);
                 }
-                Ok(WebsiteLoginOptions::Ready {
+                Ok(Self::Ready {
                     kind: WebsiteLoginOptionsKind::Ready,
                     authorization_generation,
                     accounts: accounts
                         .into_iter()
-                        .map(|account| WebsiteLoginAccountOption {
-                            vault_store_id: account.vault_store_id,
-                            vault_name: account.vault_name,
-                            secret_id: account.secret_id,
-                            username: account.username,
-                            website_url: account.website_url,
-                            website_host: account.website_host,
-                        })
+                        .map(WebsiteLoginAccountOption::from)
                         .collect(),
                 })
             }
             WebsiteLoginOptionsWire::Available(WebsiteLoginOptionsAvailableWire::Locked {
                 ok: true,
-            }) => Ok(WebsiteLoginOptions::Locked {
+            }) => Ok(Self::Locked {
                 kind: WebsiteLoginOptionsKind::Locked,
             }),
             WebsiteLoginOptionsWire::Available(WebsiteLoginOptionsAvailableWire::Unavailable {
                 ok: true,
-            }) => Ok(WebsiteLoginOptions::Unavailable {
+            }) => Ok(Self::Unavailable {
                 kind: WebsiteLoginOptionsKind::Unavailable,
             }),
             WebsiteLoginOptionsWire::Rejected(WebsiteLoginOptionsRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(WebsiteLoginOptions::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: WebsiteLoginOptionsKind::Rejected,
                 reason,
             }),
@@ -189,19 +197,21 @@ impl WebsiteLoginOptions {
             }
         }
     }
+}
 
-    pub fn into_match_availability(
-        self,
-    ) -> Result<WebsiteLoginMatchAvailability, WebsiteLoginOptionsDecodeError> {
-        Ok(match self {
-            WebsiteLoginOptions::Ready { accounts, .. } => WebsiteLoginMatchAvailability::Ready {
+impl TryFrom<WebsiteLoginOptions> for WebsiteLoginMatchAvailability {
+    type Error = WebsiteLoginOptionsDecodeError;
+
+    fn try_from(options: WebsiteLoginOptions) -> Result<Self, Self::Error> {
+        Ok(match options {
+            WebsiteLoginOptions::Ready { accounts, .. } => Self::Ready {
                 count: u32::try_from(accounts.len())
                     .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?
                     .into(),
             },
-            WebsiteLoginOptions::Locked { .. } => WebsiteLoginMatchAvailability::Locked,
+            WebsiteLoginOptions::Locked { .. } => Self::Locked,
             WebsiteLoginOptions::Unavailable { .. } | WebsiteLoginOptions::Rejected { .. } => {
-                WebsiteLoginMatchAvailability::Unavailable
+                Self::Unavailable
             }
         })
     }
@@ -214,7 +224,7 @@ mod tests {
     #[test]
     fn decodes_every_login_options_variant_and_invariant() -> anyhow::Result<()> {
         let ready = r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch-1","accounts":[{"vaultStoreId":"vault","vaultName":"Personal","secretId":"secret","username":"alice","websiteUrl":"https://example.com","websiteHost":"example.com"}]}"#;
-        let projected = WebsiteLoginOptions::from_json(ready)?;
+        let projected = WebsiteLoginOptions::try_from(ready)?;
         let diagnostics = format!("{projected:?}");
         assert!(!diagnostics.contains("alice"));
         assert!(!diagnostics.contains("epoch-1"));
@@ -224,9 +234,11 @@ mod tests {
             r#"{"ok":true,"status":"unavailable"}"#,
             r#"{"ok":false,"reason":"vault-locked"}"#,
         ] {
-            assert!(WebsiteLoginOptions::from_json(serialized).is_ok());
+            assert!(WebsiteLoginOptions::try_from(serialized).is_ok());
         }
-        assert!(WebsiteLoginOptions::from_json(&ready.replacen("\"vault\"", "\"\"", 1)).is_err());
+        assert!(
+            WebsiteLoginOptions::try_from(ready.replacen("\"vault\"", "\"\"", 1).as_str()).is_err()
+        );
         for malformed in [
             r#"{"ok":true,"status":"ready"}"#,
             r#"{"ok":false,"status":"ready","accounts":[]}"#,
@@ -240,7 +252,7 @@ mod tests {
             r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch-1","accounts":[{"vaultStoreId":"vault","vaultName":"Personal","secretId":" ","username":"alice","websiteUrl":"https://example.com","websiteHost":"example.com"}]}"#,
             r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch-1","accounts":[{"vaultStoreId":"vault","vaultName":"Personal","secretId":"secret","username":"alice","websiteUrl":"https://example.com","websiteHost":"example.com","password":"foreign"}]}"#,
         ] {
-            assert!(WebsiteLoginOptions::from_json(malformed).is_err());
+            assert!(WebsiteLoginOptions::try_from(malformed).is_err());
         }
         Ok(())
     }
@@ -267,7 +279,7 @@ mod tests {
         ] {
             let wire = serde_json::from_str::<WebsiteLoginOptionsWireValue>(serialized)?;
             assert_eq!(
-                WebsiteLoginOptions::from_wire(wire)?.into_match_availability()?,
+                WebsiteLoginMatchAvailability::try_from(WebsiteLoginOptions::try_from(wire)?)?,
                 expected
             );
         }
@@ -276,7 +288,7 @@ mod tests {
 
     #[test]
     fn preserves_empty_lists_presentation_fields_and_numeric_kinds() -> anyhow::Result<()> {
-        let empty = WebsiteLoginOptions::from_json(
+        let empty = WebsiteLoginOptions::try_from(
             r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch","accounts":[]}"#,
         )?;
         assert_eq!(
@@ -284,13 +296,13 @@ mod tests {
             r#"{"kind":0,"authorizationGeneration":"epoch","accounts":[]}"#
         );
         assert_eq!(
-            empty.into_match_availability()?,
+            WebsiteLoginMatchAvailability::try_from(empty)?,
             WebsiteLoginMatchAvailability::Ready { count: 0.into() }
         );
         let blank_presentation = r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch","accounts":[{"vaultStoreId":"vault","vaultName":"","secretId":"secret","username":"","websiteUrl":"","websiteHost":""}]}"#;
-        let response = WebsiteLoginOptions::from_json(blank_presentation)?;
+        let response = WebsiteLoginOptions::try_from(blank_presentation)?;
         assert_eq!(
-            response.into_match_availability()?,
+            WebsiteLoginMatchAvailability::try_from(response)?,
             WebsiteLoginMatchAvailability::Ready { count: 1.into() }
         );
         for invalid in [
@@ -298,7 +310,7 @@ mod tests {
             blank_presentation.replace("\"secret\"", "\" \""),
         ] {
             assert!(matches!(
-                WebsiteLoginOptions::from_json(&invalid),
+                WebsiteLoginOptions::try_from(invalid.as_str()),
                 Err(WebsiteLoginOptionsDecodeError::Malformed)
             ));
         }
@@ -311,7 +323,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                serde_json::to_string(&WebsiteLoginOptions::from_json(wire)?)?,
+                serde_json::to_string(&WebsiteLoginOptions::try_from(wire)?)?,
                 expected
             );
         }

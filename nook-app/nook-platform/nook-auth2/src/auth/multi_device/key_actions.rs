@@ -11,6 +11,7 @@ use super::{
     VaultMetaRecord, VaultMetaState,
 };
 use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
+use crate::wire::DecryptedBytes;
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
@@ -151,7 +152,7 @@ impl VaultMetaState {
     ) -> MultiDeviceResult<()> {
         let mut joins = HashMap::new();
         for record in fresh_records {
-            if let VaultMetaRecord::Join(device_id, join) = (record).classify()? {
+            if let VaultMetaRecord::Join(device_id, join) = VaultMetaRecord::try_from(record)? {
                 joins.insert(device_id, join);
             }
         }
@@ -161,20 +162,16 @@ impl VaultMetaState {
 }
 
 /// Borrowed record state that keeps classification and key resolution together.
+#[derive(derive_more::From)]
 pub struct VaultRecordView<'a> {
     records: &'a [StoredSecretRecord],
 }
 
-impl<'a> VaultRecordView<'a> {
-    #[must_use]
-    pub const fn new(records: &'a [StoredSecretRecord]) -> Self {
-        Self { records }
-    }
-
+impl VaultRecordView<'_> {
     pub fn list_join_requests(&self) -> MultiDeviceResult<Vec<JoinRequest>> {
         self.records
             .iter()
-            .filter_map(|record| match (record).classify() {
+            .filter_map(|record| match VaultMetaRecord::try_from(record) {
                 Ok(VaultMetaRecord::Join(_, join)) => Some(Ok(join)),
                 Ok(_) => None,
                 Err(error) => Some(Err(error)),
@@ -184,7 +181,10 @@ impl<'a> VaultRecordView<'a> {
 
     pub fn has_multi_device_records(&self) -> MultiDeviceResult<bool> {
         for record in self.records {
-            if !matches!((record).classify()?, VaultMetaRecord::Secret(..)) {
+            if !matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Secret(..)
+            ) {
                 return Ok(true);
             }
         }
@@ -194,7 +194,10 @@ impl<'a> VaultRecordView<'a> {
     pub fn user_records(&self) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
         let mut user_records = Vec::new();
         for record in self.records {
-            if matches!((record).classify()?, VaultMetaRecord::Secret(..)) {
+            if matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Secret(..)
+            ) {
                 user_records.push(record.clone());
             }
         }
@@ -263,7 +266,7 @@ impl<'a> AuthRecordIssuance<'a> {
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.auth_id.as_str()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 serde_json::to_string(&envelopes)
                     .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
             ),
@@ -346,7 +349,7 @@ impl<'a> AgeCiphertextOpen<'a> {
     }
 
     fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
-        crate::DecryptedPlaintext::from_utf8(self.open_bytes()?)
+        crate::DecryptedPlaintext::try_from(DecryptedBytes(self.open_bytes()?))
             .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
     }
 

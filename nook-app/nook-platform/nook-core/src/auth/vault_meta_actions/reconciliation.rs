@@ -5,9 +5,9 @@ mod fixtures_test {
     //! Signed histories shared by issuance and directory-transition tests.
     use super::{VaultReconciliation, VaultReconciliationRequest, VerifiedVaultReconciliation};
     use crate::{
-        AppKey, AppendEventInput, EpochMetadataState, EpochVaultName, EventGraph, EventGraphInsert,
-        EventGraphRejection, EventId, EventInsertStatus, IsoTimestamp, MemberLabel,
-        SigningIdentity, StoreId, VaultEvent, VaultKeys, VaultOperation,
+        AppKey, AppendEventInput, EpochMetadataState, EpochVaultName, EventError, EventGraph,
+        EventGraphInsert, EventId, EventInsertStatus, IsoTimestamp, MemberLabel, SigningIdentity,
+        StoreId, VaultEvent, VaultKeys, VaultOperation,
     };
     use nook_auth2::Sha256Hex;
     use std::mem;
@@ -48,19 +48,23 @@ mod fixtures_test {
             ])?;
             Ok(vault)
         }
+    }
 
-        pub(super) fn request(&self) -> VaultReconciliationRequest<'_> {
-            VaultReconciliationRequest {
-                graph: &self.graph,
-                app_key: &self.app,
-                store_id: &self.store_id,
-                key_epoch: &self.key_epoch,
-                checkpoint: &self.checkpoint,
+    impl<'a> From<&'a SignedVault> for VaultReconciliationRequest<'a> {
+        fn from(vault: &'a SignedVault) -> Self {
+            Self {
+                graph: &vault.graph,
+                app_key: &vault.app,
+                store_id: &vault.store_id,
+                key_epoch: &vault.key_epoch,
+                checkpoint: &vault.checkpoint,
             }
         }
+    }
 
+    impl SignedVault {
         pub(super) fn verified(&self) -> anyhow::Result<VerifiedVaultReconciliation<'_>> {
-            match VerifiedVaultReconciliation::verify(self.request())? {
+            match VerifiedVaultReconciliation::verify(self.into())? {
                 VaultReconciliation::Verified(proof) => Ok(proof),
                 VaultReconciliation::LocalOnly => anyhow::bail!("expected a full-key grant"),
             }
@@ -74,7 +78,7 @@ mod fixtures_test {
             Ok(VaultOperation::JoinApproved {
                 device_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
-                signing_public_key: signing.public_key(),
+                signing_public_key: signing.into(),
                 label: MemberLabel::from("Member".to_owned()),
                 secrets_key_ciphertext: self.keys.secrets_key.seal_for(&app.public_key())?,
                 members_key_ciphertext: self.keys.members_key.seal_for(&app.public_key())?,
@@ -143,7 +147,7 @@ mod fixtures_test {
                     event,
                     expected_store_id: STORE,
                 })
-                .map_err(EventGraphRejection::into_cause)?;
+                .map_err(EventError::from)?;
             self.graph = applied.graph;
             Ok(applied.status)
         }
@@ -199,7 +203,7 @@ mod tests {
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest {
                 app_key: &peer,
-                ..vault.request()
+                ..VaultReconciliationRequest::from(&vault)
             })?,
             VaultReconciliation::LocalOnly
         ));
@@ -209,7 +213,7 @@ mod tests {
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest {
                 app_key: &peer,
-                ..vault.request()
+                ..VaultReconciliationRequest::from(&vault)
             })?,
             VaultReconciliation::LocalOnly
         ));
@@ -232,7 +236,7 @@ mod tests {
         vault.keys.members_key = SymmetricKey::try_from("AB".repeat(32))?;
         vault.append(vec![vault.approval(&vault.app, &vault.signing)?])?;
         assert!(matches!(
-            VerifiedVaultReconciliation::verify(vault.request()),
+            VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&vault)),
             Err(MultiDeviceError::Validation(
                 ValidationError::SymmetricKeyInvalid
             ))
@@ -268,7 +272,7 @@ mod tests {
             assert!(fork.graph.are_concurrent(&grant_id, &fork.checkpoint));
             fork.advance_checkpoint()?;
             assert!(matches!(
-                VerifiedVaultReconciliation::verify(fork.request()),
+                VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&fork)),
                 Err(MultiDeviceError::InvalidDeviceIdentity(_))
             ));
         }
@@ -330,15 +334,15 @@ mod tests {
         for request in [
             VaultReconciliationRequest {
                 store_id: &StoreId::generate()?,
-                ..vault.request()
+                ..VaultReconciliationRequest::from(&vault)
             },
             VaultReconciliationRequest {
                 checkpoint: &root,
-                ..vault.request()
+                ..VaultReconciliationRequest::from(&vault)
             },
             VaultReconciliationRequest {
                 key_epoch: &root,
-                ..vault.request()
+                ..VaultReconciliationRequest::from(&vault)
             },
         ] {
             assert!(VerifiedVaultReconciliation::verify(request).is_err());

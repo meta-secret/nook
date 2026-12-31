@@ -56,7 +56,7 @@ pub enum SecretPayloadError {
     #[error("Invalid domestic account payload")]
     InvalidDomesticAccount,
 
-    #[error("Secret type {} has no personal data view", .secret_type.as_str())]
+    #[error("Secret type {secret_type} has no personal data view")]
     PersonalDataViewUnavailable { secret_type: crate::SecretType },
 
     #[error("Invalid file attachment payload: {reason}")]

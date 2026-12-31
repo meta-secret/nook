@@ -61,7 +61,7 @@ pub fn simple_keyring_schema() -> Result<tsify::Ts<SimpleKeyringSchema>, crate::
 )]
 pub fn simple_release_capabilities()
 -> Result<tsify::Ts<SimpleReleaseCapabilities>, crate::NookRejection> {
-    Ok(SimpleReleaseCapabilities::compiled(SimpleGeneration::native_format()).encode()?)
+    Ok(SimpleReleaseCapabilities::from(SimpleGeneration::native_format()).encode()?)
 }
 
 #[wasm_bindgen]
@@ -90,7 +90,7 @@ pub fn simple_release_compatibility(
 pub fn simple_startup_compatibility(
     request: &tsify::Ts<SimpleStartupCompatibility>,
 ) -> Result<tsify::Ts<SimpleCompatibilityReport>, crate::NookRejection> {
-    Ok(request.decode()?.report().encode()?)
+    Ok(SimpleCompatibilityReport::from(request.decode()?).encode()?)
 }
 
 #[wasm_bindgen]

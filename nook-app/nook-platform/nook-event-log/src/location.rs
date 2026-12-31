@@ -48,12 +48,11 @@ pub enum EventLogNamespaceKind {
     Keyring,
 }
 
-impl EventLogLocation {
-    #[must_use]
-    pub fn kind(&self) -> EventLogNamespaceKind {
-        match self {
-            Self::Vault(_) => EventLogNamespaceKind::Vault,
-            Self::Keyring(_) => EventLogNamespaceKind::Keyring,
+impl From<&EventLogLocation> for EventLogNamespaceKind {
+    fn from(location: &EventLogLocation) -> Self {
+        match location {
+            EventLogLocation::Vault(_) => Self::Vault,
+            EventLogLocation::Keyring(_) => Self::Keyring,
         }
     }
 }
@@ -65,16 +64,17 @@ pub struct PlacedNamespace {
     location: EventLogLocation,
 }
 
-impl PlacedNamespace {
-    /// A keyring's control log, always in its own folder.
-    #[must_use]
-    pub fn keyring_log(keyring: KeyringId) -> Self {
+/// A keyring's control log always lives in its own folder.
+impl From<KeyringId> for PlacedNamespace {
+    fn from(keyring: KeyringId) -> Self {
         Self {
             location: EventLogLocation::Keyring(keyring.clone()),
             keyring,
         }
     }
+}
 
+impl PlacedNamespace {
     /// A vault filed under `keyring`.
     #[must_use]
     pub fn vault(keyring: KeyringId, store_id: StoreId) -> Self {
@@ -160,7 +160,7 @@ impl PlacedNamespace {
     pub fn from_folders(keyring: &str, folder: &str) -> Option<Self> {
         let keyring = Self::exact_keyring(keyring)?;
         if folder == KEYRING_LOG_DIR {
-            return Some(Self::keyring_log(keyring));
+            return Some(Self::from(keyring));
         }
         Self::exact_store(folder).map(|store_id| Self::vault(keyring, store_id))
     }
@@ -196,7 +196,7 @@ impl PlacedNamespace {
     #[must_use]
     pub fn from_cloudkit_tag(tag: &str) -> Option<Self> {
         if let Some(keyring) = tag.strip_prefix(KEYRING_TAG_PREFIX) {
-            return Self::exact_keyring(keyring).map(Self::keyring_log);
+            return Self::exact_keyring(keyring).map(Self::from);
         }
         let (store_id, keyring) = tag.strip_prefix(VAULT_TAG_PREFIX)?.split_once(':')?;
         Some(Self::vault(
@@ -211,10 +211,11 @@ impl PlacedNamespace {
     pub fn cloudkit_vault_prefix(store_id: &StoreId) -> String {
         format!("{VAULT_TAG_PREFIX}{}:", store_id.as_str())
     }
+}
 
-    /// The `CloudKit` tag prefix of every namespace of one kind.
-    #[must_use]
-    pub fn cloudkit_kind_prefix(kind: EventLogNamespaceKind) -> &'static str {
+/// The `CloudKit` tag prefix of every namespace of one kind.
+impl From<EventLogNamespaceKind> for &'static str {
+    fn from(kind: EventLogNamespaceKind) -> Self {
         match kind {
             EventLogNamespaceKind::Vault => VAULT_TAG_PREFIX,
             EventLogNamespaceKind::Keyring => KEYRING_TAG_PREFIX,
@@ -280,7 +281,7 @@ mod tests {
     fn vaults_sit_in_their_keyring_folder_beside_its_log() -> anyhow::Result<()> {
         let (store, keyring, _, event) = ids()?;
         let vault = PlacedNamespace::vault(keyring.clone(), store);
-        let keyring_log = PlacedNamespace::keyring_log(keyring);
+        let keyring_log = PlacedNamespace::from(keyring);
 
         assert_eq!(
             vault.event_path(&event),
@@ -331,7 +332,7 @@ mod tests {
     fn cloudkit_tags_carry_both_ids_and_find_a_vault_by_prefix() -> anyhow::Result<()> {
         let (store, keyring, _, _) = ids()?;
         let vault = PlacedNamespace::vault(keyring.clone(), store.clone());
-        let keyring_log = PlacedNamespace::keyring_log(keyring);
+        let keyring_log = PlacedNamespace::from(keyring);
 
         assert_eq!(
             vault.cloudkit_tag(),
@@ -364,7 +365,7 @@ mod tests {
             filed.clone(),
             filed.clone(),
             PlacedNamespace::vault(writer.clone(), other),
-            PlacedNamespace::keyring_log(writer.clone()),
+            PlacedNamespace::from(writer.clone()),
         ];
 
         // Another keyring writing the vault keeps it in its owner's folder.

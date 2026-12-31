@@ -5,7 +5,10 @@ use super::NookVaultManager;
 use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
 use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
-use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
+use nook_core::{
+    LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretPayloadYaml, SecretType,
+    SecretValue,
+};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
@@ -33,12 +36,23 @@ struct SavedLoginCandidate {
     login: LoginSecret,
 }
 
-impl LoginSaveTarget {
-    fn from_external(raw: &str) -> Result<Self, NookError> {
-        if raw.is_empty() {
-            return Ok(Self::Create);
+impl From<SubmittedLoginSaveTarget> for LoginSaveTarget {
+    fn from(target: SubmittedLoginSaveTarget) -> Self {
+        match target {
+            SubmittedLoginSaveTarget::Create => Self::Create,
+            SubmittedLoginSaveTarget::Replace { secret_id } => Self::Replace(secret_id),
         }
-        Ok(Self::Replace(SecretId::parse(raw)?))
+    }
+}
+
+impl TryFrom<&str> for LoginSaveTarget {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        match raw {
+            "" => Ok(Self::Create),
+            id => Ok(Self::Replace(SecretId::parse(id)?)),
+        }
     }
 }
 
@@ -96,7 +110,7 @@ impl NookVaultManager {
             candidates: &candidates,
         }
         .decide();
-        Ok(NookWebsiteLoginSavePlan::from_decision(decision))
+        Ok(NookWebsiteLoginSavePlan::from(decision))
     }
 
     async fn commit_matching_login_save(
@@ -156,15 +170,14 @@ impl NookVaultManager {
             }
         }
 
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::Login(
-            nook_core::LoginSecretForm {
+        let yaml =
+            SecretPayloadYaml::try_from(&SecretFormFields::Login(nook_core::LoginSecretForm {
                 website_url: request.origin.to_owned(),
                 username: username.as_str().to_owned(),
                 password: password.as_str().to_owned(),
                 notes: String::new(),
-            },
-        ))
-        .map_err(|error| NookError::Database(error.to_string()))?;
+            }))
+            .map_err(|error| NookError::Database(error.to_string()))?;
         username.zeroize();
         password.zeroize();
         let secret_type = SecretType::Login;
@@ -207,7 +220,8 @@ mod tests {
     use crate::manager::VaultCryptoState;
     use crate::types::NookWebsiteLoginSaveDecision;
     use nook_core::{
-        LoginSecret, SecretId, SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload,
+        VaultCrypto, VaultKeys,
     };
 
     struct LoginSaveSiteCase {
@@ -270,13 +284,10 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(login.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             manager.vault.crypto = VaultCryptoState::unlock(keys)?;
             let plan = manager.plan_matching_login_save(&LoginSavePlanRequest {
@@ -322,13 +333,10 @@ mod browser_tests {
             password: password.to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         );
         Ok(())
     }
@@ -423,7 +431,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn save_commit_rejects_invalid_targets_before_storage() -> anyhow::Result<()> {
-        assert!(LoginSaveTarget::from_external("github.com").is_err());
+        assert!(LoginSaveTarget::try_from("github.com").is_err());
         let mut manager = manager_with_login("alice", "old")?;
         assert!(
             manager
@@ -593,7 +601,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let target = LoginSaveTarget::from_external(replace_secret_id)?;
+        let target = LoginSaveTarget::try_from(replace_secret_id)?;
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin,
             username,
@@ -624,16 +632,12 @@ impl NookVaultManager {
                 );
             }
         }
-        let target = match request.target {
-            SubmittedLoginSaveTarget::Create => LoginSaveTarget::Create,
-            SubmittedLoginSaveTarget::Replace { secret_id } => LoginSaveTarget::Replace(secret_id),
-        };
         let origin = String::from(request.origin);
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin: &origin,
             username: request.username.as_str(),
             password: request.password.as_str(),
-            target,
+            target: request.target.into(),
         })
         .await
         .map_err(Into::into)

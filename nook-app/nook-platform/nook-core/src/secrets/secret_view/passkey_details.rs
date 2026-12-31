@@ -19,11 +19,10 @@ pub enum PasskeyKeyAlgorithm {
     Es256,
 }
 
-impl PasskeyKeyAlgorithm {
-    #[must_use]
-    pub const fn translation_key(self) -> keys::VaultKey {
-        match self {
-            Self::Es256 => keys::VaultKey::FieldsPasskeyAlgorithmEs256,
+impl From<PasskeyKeyAlgorithm> for keys::VaultKey {
+    fn from(value: PasskeyKeyAlgorithm) -> Self {
+        match value {
+            PasskeyKeyAlgorithm::Es256 => Self::FieldsPasskeyAlgorithmEs256,
         }
     }
 }
@@ -35,12 +34,11 @@ pub enum PasskeyDiscoverability {
     NonDiscoverable,
 }
 
-impl PasskeyDiscoverability {
-    #[must_use]
-    pub const fn translation_key(self) -> keys::VaultKey {
-        match self {
-            Self::Discoverable => keys::VaultKey::FieldsPasskeyDiscoverableYes,
-            Self::NonDiscoverable => keys::VaultKey::FieldsPasskeyDiscoverableNo,
+impl From<PasskeyDiscoverability> for keys::VaultKey {
+    fn from(value: PasskeyDiscoverability) -> Self {
+        match value {
+            PasskeyDiscoverability::Discoverable => Self::FieldsPasskeyDiscoverableYes,
+            PasskeyDiscoverability::NonDiscoverable => Self::FieldsPasskeyDiscoverableNo,
         }
     }
 }
@@ -53,13 +51,12 @@ pub enum PasskeyBackupStatus {
     BackedUp,
 }
 
-impl PasskeyBackupStatus {
-    #[must_use]
-    pub const fn translation_key(self) -> keys::VaultKey {
-        match self {
-            Self::NotEligible => keys::VaultKey::FieldsPasskeyBackupNotEligible,
-            Self::EligibleNotBackedUp => keys::VaultKey::FieldsPasskeyBackupNotBackedUp,
-            Self::BackedUp => keys::VaultKey::FieldsPasskeyBackupBackedUp,
+impl From<PasskeyBackupStatus> for keys::VaultKey {
+    fn from(value: PasskeyBackupStatus) -> Self {
+        match value {
+            PasskeyBackupStatus::NotEligible => Self::FieldsPasskeyBackupNotEligible,
+            PasskeyBackupStatus::EligibleNotBackedUp => Self::FieldsPasskeyBackupNotBackedUp,
+            PasskeyBackupStatus::BackedUp => Self::FieldsPasskeyBackupBackedUp,
         }
     }
 }
@@ -129,30 +126,32 @@ impl fmt::Debug for PasskeyDetails {
     }
 }
 
-impl PasskeySecretV1 {
+impl TryFrom<&PasskeySecretV1> for PasskeyDetails {
+    type Error = SecretPayloadError;
+
     /// Build the secret-free detail projection for this passkey.
     ///
     /// # Errors
     ///
     /// Returns [`SecretPayloadError::InvalidPasskey`] when the stored public key
     /// is not canonical base64url or the backup flags are contradictory.
-    pub fn details(&self) -> SecretPayloadResult<PasskeyDetails> {
-        Ok(PasskeyDetails {
-            credential_id: self.credential_id.clone(),
-            relying_party_name: (!self.rp_name.is_empty()
-                && !self.rp_name.eq_ignore_ascii_case(&self.rp_id))
-            .then(|| self.rp_name.clone()),
-            distinct_user_name: (self.user_name != self.user_display_name)
-                .then(|| self.user_name.clone()),
-            algorithm: self.key.algorithm(),
-            public_key_fingerprint: self.key.public_key_fingerprint()?,
-            signature_count: self.signature_count,
-            discoverability: if self.discoverable {
+    fn try_from(passkey: &PasskeySecretV1) -> Result<Self, Self::Error> {
+        Ok(Self {
+            credential_id: passkey.credential_id.clone(),
+            relying_party_name: (!passkey.rp_name.is_empty()
+                && !passkey.rp_name.eq_ignore_ascii_case(&passkey.rp_id))
+            .then(|| passkey.rp_name.clone()),
+            distinct_user_name: (passkey.user_name != passkey.user_display_name)
+                .then(|| passkey.user_name.clone()),
+            algorithm: PasskeyKeyAlgorithm::from(&passkey.key),
+            public_key_fingerprint: passkey.key.public_key_fingerprint()?,
+            signature_count: passkey.signature_count,
+            discoverability: if passkey.discoverable {
                 PasskeyDiscoverability::Discoverable
             } else {
                 PasskeyDiscoverability::NonDiscoverable
             },
-            backup_status: match (self.backup_eligible, self.backup_state) {
+            backup_status: match (passkey.backup_eligible, passkey.backup_state) {
                 (false, false) => PasskeyBackupStatus::NotEligible,
                 (true, false) => PasskeyBackupStatus::EligibleNotBackedUp,
                 (true, true) => PasskeyBackupStatus::BackedUp,
@@ -166,14 +165,15 @@ impl PasskeySecretV1 {
     }
 }
 
-impl PasskeyCredentialKey {
-    #[must_use]
-    pub fn algorithm(&self) -> PasskeyKeyAlgorithm {
-        match self {
-            Self::Es256 { .. } => PasskeyKeyAlgorithm::Es256,
+impl From<&PasskeyCredentialKey> for PasskeyKeyAlgorithm {
+    fn from(key: &PasskeyCredentialKey) -> Self {
+        match key {
+            PasskeyCredentialKey::Es256 { .. } => Self::Es256,
         }
     }
+}
 
+impl PasskeyCredentialKey {
     fn public_key_fingerprint(&self) -> SecretPayloadResult<PasskeyPublicKeyFingerprint> {
         let encoded = match self {
             Self::Es256 {
@@ -215,8 +215,10 @@ mod tests {
             user_name: "alice@example.com".to_owned(),
             user_display_name: "Alice".to_owned(),
             key: PasskeyCredentialKey::Es256 {
-                private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse(private_key.to_owned())?,
-                public_key_cose: PasskeyPublicKeyCose::parse(URL_SAFE_NO_PAD.encode([10_u8; 77]))?,
+                private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(private_key.to_owned())?,
+                public_key_cose: PasskeyPublicKeyCose::try_from(
+                    URL_SAFE_NO_PAD.encode([10_u8; 77]),
+                )?,
             },
             signature_count: 42.into(),
             discoverable: true,
@@ -228,7 +230,7 @@ mod tests {
     #[test]
     fn details_carry_public_credential_facts_and_known_fingerprint() -> anyhow::Result<()> {
         let private_key = URL_SAFE_NO_PAD.encode([7_u8; 96]);
-        let details = passkey(&private_key)?.details()?;
+        let details = PasskeyDetails::try_from(&passkey(&private_key)?)?;
 
         assert_eq!(details.credential_id, URL_SAFE_NO_PAD.encode([8_u8; 32]));
         assert_eq!(details.relying_party_name.as_deref(), Some("Example Login"));
@@ -238,7 +240,7 @@ mod tests {
         );
         assert_eq!(details.algorithm, PasskeyKeyAlgorithm::Es256);
         assert_eq!(
-            details.algorithm.translation_key(),
+            keys::VaultKey::from(details.algorithm),
             keys::VaultKey::FieldsPasskeyAlgorithmEs256
         );
         assert_eq!(
@@ -261,7 +263,7 @@ mod tests {
     #[test]
     fn details_and_debug_never_contain_private_key_or_identifying_values() -> anyhow::Result<()> {
         let private_key = URL_SAFE_NO_PAD.encode([7_u8; 96]);
-        let details = passkey(&private_key)?.details()?;
+        let details = PasskeyDetails::try_from(&passkey(&private_key)?)?;
         let debug = format!("{details:?}");
 
         assert!(!debug.contains(&private_key));
@@ -280,7 +282,7 @@ mod tests {
         value.rp_name = "LOGIN.example.com".to_owned();
         value.user_display_name = value.user_name.clone();
 
-        let details = value.details()?;
+        let details = PasskeyDetails::try_from(&value)?;
 
         assert_eq!(details.relying_party_name, None);
         assert_eq!(details.distinct_user_name, None);
@@ -291,34 +293,34 @@ mod tests {
     fn backup_and_discoverability_flags_map_to_labelled_states() -> anyhow::Result<()> {
         let mut value = passkey(&URL_SAFE_NO_PAD.encode([7_u8; 96]))?;
         value.backup_state = false;
-        let eligible = value.details()?;
+        let eligible = PasskeyDetails::try_from(&value)?;
         assert_eq!(
             eligible.backup_status,
             PasskeyBackupStatus::EligibleNotBackedUp
         );
         assert_eq!(
-            eligible.backup_status.translation_key(),
+            keys::VaultKey::from(eligible.backup_status),
             keys::VaultKey::FieldsPasskeyBackupNotBackedUp
         );
 
         value.backup_eligible = false;
         value.discoverable = false;
-        let device_bound = value.details()?;
+        let device_bound = PasskeyDetails::try_from(&value)?;
         assert_eq!(device_bound.backup_status, PasskeyBackupStatus::NotEligible);
         assert_eq!(
-            device_bound.backup_status.translation_key(),
+            keys::VaultKey::from(device_bound.backup_status),
             keys::VaultKey::FieldsPasskeyBackupNotEligible
         );
         assert_eq!(
-            device_bound.discoverability.translation_key(),
+            keys::VaultKey::from(device_bound.discoverability),
             keys::VaultKey::FieldsPasskeyDiscoverableNo
         );
         assert_eq!(
-            PasskeyBackupStatus::BackedUp.translation_key(),
+            keys::VaultKey::from(PasskeyBackupStatus::BackedUp),
             keys::VaultKey::FieldsPasskeyBackupBackedUp
         );
         assert_eq!(
-            PasskeyDiscoverability::Discoverable.translation_key(),
+            keys::VaultKey::from(PasskeyDiscoverability::Discoverable),
             keys::VaultKey::FieldsPasskeyDiscoverableYes
         );
         Ok(())
@@ -331,7 +333,7 @@ mod tests {
         value.backup_state = true;
 
         assert!(matches!(
-            value.details(),
+            PasskeyDetails::try_from(&value),
             Err(SecretPayloadError::InvalidPasskey { .. })
         ));
         Ok(())

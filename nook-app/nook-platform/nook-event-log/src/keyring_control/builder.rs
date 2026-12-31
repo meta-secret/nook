@@ -7,16 +7,16 @@
 
 use ed25519_dalek::SigningKey;
 use nook_auth2::{
-    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, SymmetricKey,
-    VaultKeys,
+    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, KeyringMember,
+    MemberLabelState, MultiDeviceError, StoreId, SymmetricKey, VaultKeys,
 };
 
 use super::graph::KeyringControlLog;
 use super::projection::{KeyringControlState, KeyringMemberKind};
 use super::wire::{
-    KeyringControlOperation, KeyringEvent, KeyringEventBody, KeyringEventSchemaVersion,
-    KeyringEventV2, KeyringInvite, KeyringInviteProof, KeyringMemberKeys, KeyringVaultDekGrant,
-    MemberDevice, MemberSealedName, MemberVaultDek,
+    KeyringControlOperation, KeyringControlOperationV1, KeyringEvent, KeyringEventBody,
+    KeyringEventSchemaVersion, KeyringEventV2, KeyringInvite, KeyringInviteProof,
+    KeyringMemberKeys, KeyringVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
 };
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
@@ -127,6 +127,25 @@ impl KeyringControlLog {
     }
 }
 
+impl TryFrom<&KeyringMemberKeys> for KeyringMember {
+    type Error = MultiDeviceError;
+
+    fn try_from(keys: &KeyringMemberKeys) -> Result<Self, Self::Error> {
+        let auth_id = keys.encryption_public_key.auth_id()?;
+        let label = match MemberLabelState::from(keys.label.clone()) {
+            MemberLabelState::Named(text) if text.trim().is_empty() => MemberLabelState::Unnamed,
+            label => label,
+        };
+        Ok(Self {
+            app_id: keys.app_id.clone(),
+            auth_id,
+            public_key: keys.encryption_public_key.clone(),
+            signing_public_key: keys.signing_public_key.clone(),
+            label,
+        })
+    }
+}
+
 impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
         let seal = |key: &SymmetricKey| {
@@ -167,16 +186,13 @@ pub struct KeyringInviteIssue<'a> {
     pub expires_at: &'a IsoTimestamp,
 }
 
-impl KeyringInviteIssue<'_> {
-    #[must_use]
-    pub fn operation(&self) -> KeyringControlOperation {
-        KeyringControlOperation::MemberInvited {
+impl From<KeyringInviteIssue<'_>> for KeyringControlOperationV1 {
+    fn from(issue: KeyringInviteIssue<'_>) -> Self {
+        Self::MemberInvited {
             invite: KeyringInvite {
-                invite_id: self.invite_id.clone(),
-                signing_public_key: DeviceSigningPublicKey::from_trusted(hex::encode(
-                    self.invite_key.verifying_key().as_bytes(),
-                )),
-                expires_at: self.expires_at.clone(),
+                invite_id: issue.invite_id.clone(),
+                signing_public_key: issue.invite_key.into(),
+                expires_at: issue.expires_at.clone(),
             },
         }
     }
@@ -394,7 +410,19 @@ mod tests {
     #![allow(clippy::too_many_lines)]
 
     use crate::keyring_control::test_fixtures::*;
+    use nook_auth2::{KeyringMember, MemberLabelState};
     use std::cmp::Ordering;
+
+    #[test]
+    fn local_member_preserves_nonblank_labels_and_derives_the_auth_id() -> anyhow::Result<()> {
+        let device = Installation::new()?;
+        let blank = KeyringMember::try_from(&device.keys("  "))?;
+        assert_eq!(blank.label, MemberLabelState::Unnamed);
+        let named = KeyringMember::try_from(&device.keys(" Laptop "))?;
+        assert_eq!(named.label, MemberLabelState::Named(" Laptop ".to_owned()));
+        assert_eq!(named.auth_id, device.app.auth_id());
+        Ok(())
+    }
 
     #[test]
     fn the_keyring_name_is_sealed_to_every_member_including_one_joining() -> anyhow::Result<()> {

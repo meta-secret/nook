@@ -1,6 +1,6 @@
 //! Refusals: the operation stopped for a reason the person can act on.
 
-use nook_i18n::keys;
+use nook_i18n::keys::{self, PasswordImportKey};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -33,26 +33,26 @@ pub enum Refusal {
     Passkey(PasskeyRefusal),
 }
 
-impl Refusal {
+impl From<Refusal> for FailureMessage {
     /// A refusal names what to fix. A passkey or Sentinel ceremony refusal
     /// shows its operation's message: the host runs the ceremony that
     /// resolves it, and the right words depend on that ceremony.
-    pub(super) fn message(self) -> FailureMessage {
-        match self {
-            Self::Invite(refusal) => FailureMessage::Own(refusal.message_key()),
-            Self::VaultFolderHoldsAnotherVault => FailureMessage::Own(MessageKey::of(
+    fn from(failure: Refusal) -> Self {
+        match failure {
+            Refusal::Invite(refusal) => Self::Own(MessageKey::from(refusal)),
+            Refusal::VaultFolderHoldsAnotherVault => Self::Own(MessageKey::from(
                 keys::AuthStorageKey::VaultFolderHoldsAnotherVault,
             )),
-            Self::DeviceProtectionAuthorizationRequired => FailureMessage::Own(MessageKey::of(
+            Refusal::DeviceProtectionAuthorizationRequired => Self::Own(MessageKey::from(
                 keys::ErrorsKey::DeviceProtectionAuthorizationRequired,
             )),
-            Self::PasswordImport(refusal) => {
-                FailureMessage::Own(MessageKey::of(refusal.translation_key()))
+            Refusal::PasswordImport(refusal) => {
+                Self::Own(MessageKey::from(PasswordImportKey::from(refusal)))
             }
-            Self::ProtonPassImport(refusal) => {
-                FailureMessage::Own(MessageKey::of(refusal.translation_key()))
+            Refusal::ProtonPassImport(refusal) => {
+                Self::Own(MessageKey::from(PasswordImportKey::from(refusal)))
             }
-            Self::SentinelCeremonyRequired | Self::Passkey(_) => FailureMessage::Operation,
+            Refusal::SentinelCeremonyRequired | Refusal::Passkey(_) => Self::Operation,
         }
     }
 }
@@ -79,32 +79,31 @@ pub enum InviteRefusal {
     KeyInUse,
 }
 
-impl InviteRefusal {
-    fn message_key(self) -> MessageKey {
-        match self {
-            Self::Expired => MessageKey::of(keys::JoinKey::InviteExpired),
-            Self::AlreadyUsed => MessageKey::of(keys::JoinKey::InviteAlreadyUsed),
-            Self::KeyringNotVisible => MessageKey::of(keys::JoinKey::InviteKeyringNotVisible),
-            Self::NotPublished => MessageKey::of(keys::JoinKey::InviteNotPublished),
-            Self::NotAccepted => MessageKey::of(keys::JoinKey::InviteNotAccepted),
-            Self::InstallationRemoved => MessageKey::of(keys::JoinKey::InstallationRemoved),
-            Self::KeyInUse => MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse),
+impl From<InviteRefusal> for MessageKey {
+    fn from(reason: InviteRefusal) -> Self {
+        match reason {
+            InviteRefusal::Expired => Self::from(keys::JoinKey::InviteExpired),
+            InviteRefusal::AlreadyUsed => Self::from(keys::JoinKey::InviteAlreadyUsed),
+            InviteRefusal::KeyringNotVisible => Self::from(keys::JoinKey::InviteKeyringNotVisible),
+            InviteRefusal::NotPublished => Self::from(keys::JoinKey::InviteNotPublished),
+            InviteRefusal::NotAccepted => Self::from(keys::JoinKey::InviteNotAccepted),
+            InviteRefusal::InstallationRemoved => Self::from(keys::JoinKey::InstallationRemoved),
+            InviteRefusal::KeyInUse => Self::from(keys::ErrorsKey::IdentityJoinPasskeyInUse),
         }
     }
 }
 
-impl PasswordManagerImportError {
+impl From<PasswordManagerImportError> for PasswordImportKey {
     /// Safe, actionable rejection for a CSV or KDBX import.
-    #[must_use]
-    pub const fn translation_key(&self) -> keys::PasswordImportKey {
-        match self {
-            Self::PasswordRequired => keys::PasswordImportKey::PasswordRequired,
-            Self::UnlockFailed => keys::PasswordImportKey::InvalidPassword,
-            Self::TooLarge => keys::PasswordImportKey::KdbxTooLarge,
-            Self::CsvTooLarge => keys::PasswordImportKey::ExportTooLarge,
-            Self::CostTooHigh => keys::PasswordImportKey::CostTooHigh,
-            Self::Unsupported => keys::PasswordImportKey::UnsupportedProtection,
-            Self::Invalid => keys::PasswordImportKey::InvalidExport,
+    fn from(reason: PasswordManagerImportError) -> Self {
+        match reason {
+            PasswordManagerImportError::PasswordRequired => Self::PasswordRequired,
+            PasswordManagerImportError::UnlockFailed => Self::InvalidPassword,
+            PasswordManagerImportError::TooLarge => Self::KdbxTooLarge,
+            PasswordManagerImportError::CsvTooLarge => Self::ExportTooLarge,
+            PasswordManagerImportError::CostTooHigh => Self::CostTooHigh,
+            PasswordManagerImportError::Unsupported => Self::UnsupportedProtection,
+            PasswordManagerImportError::Invalid => Self::InvalidExport,
         }
     }
 }
@@ -129,17 +128,16 @@ pub enum ProtonPassImportRefusal {
     InvalidData,
 }
 
-impl ProtonPassImportRefusal {
-    #[must_use]
-    pub const fn translation_key(self) -> keys::PasswordImportKey {
-        match self {
-            Self::EncryptedExport => keys::PasswordImportKey::PasswordRequired,
-            Self::InvalidPassword => keys::PasswordImportKey::InvalidPassword,
-            Self::ExportTooLarge => keys::PasswordImportKey::ExportTooLarge,
-            Self::UnsupportedEncryption => keys::PasswordImportKey::UnsupportedProtection,
-            Self::MissingDataFile | Self::InvalidExport | Self::InvalidData => {
-                keys::PasswordImportKey::InvalidExport
-            }
+impl From<ProtonPassImportRefusal> for PasswordImportKey {
+    fn from(reason: ProtonPassImportRefusal) -> Self {
+        match reason {
+            ProtonPassImportRefusal::EncryptedExport => Self::PasswordRequired,
+            ProtonPassImportRefusal::InvalidPassword => Self::InvalidPassword,
+            ProtonPassImportRefusal::ExportTooLarge => Self::ExportTooLarge,
+            ProtonPassImportRefusal::UnsupportedEncryption => Self::UnsupportedProtection,
+            ProtonPassImportRefusal::MissingDataFile
+            | ProtonPassImportRefusal::InvalidExport
+            | ProtonPassImportRefusal::InvalidData => Self::InvalidExport,
         }
     }
 }
@@ -158,11 +156,10 @@ impl From<&ProtonPassImportError> for ProtonPassImportRefusal {
     }
 }
 
-impl ProtonPassImportError {
+impl From<&ProtonPassImportError> for PasswordImportKey {
     /// Discard archive paths, JSON fragments and underlying parser errors.
-    #[must_use]
-    pub fn translation_key(&self) -> keys::PasswordImportKey {
-        ProtonPassImportRefusal::from(self).translation_key()
+    fn from(reason: &ProtonPassImportError) -> Self {
+        Self::from(ProtonPassImportRefusal::from(reason))
     }
 }
 
@@ -255,7 +252,7 @@ mod tests {
         use PasswordManagerImportError as Database;
         use ProtonPassImportError as Proton;
 
-        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
         for (failure, expected) in [
             (
                 NookFailure::from(&Database::PasswordRequired),
@@ -315,7 +312,7 @@ mod tests {
             ),
         ] {
             let report = failure.report(operation.clone());
-            assert_eq!(report.message_key.as_str(), expected.as_str());
+            assert_eq!(report.message_key, MessageKey::from(expected));
         }
     }
 
@@ -379,7 +376,7 @@ mod tests {
 
     #[test]
     fn passkey_and_sentinel_ceremonies_keep_their_operation_message() {
-        let operation = MessageKey::of(keys::DeviceProtectionKey::PasskeyUnlockNotAllowed);
+        let operation = MessageKey::from(keys::DeviceProtectionKey::PasskeyUnlockNotAllowed);
         for refusal in PasskeyRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Passkey(refusal));
             assert_eq!(failure.report(operation.clone()).message_key, operation);
@@ -397,7 +394,7 @@ mod tests {
         use nook_i18n::{
             BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationLookup,
         };
-        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
         for refusal in InviteRefusal::iter() {
             let failure = NookFailure::Refusal(Refusal::Invite(refusal));
             let report = failure.report(operation.clone());
@@ -407,7 +404,7 @@ mod tests {
                     matches!(
                         CatalogApplication::Full.lookup(BundledLookupRequest {
                             locale,
-                            key: report.message_key.as_str(),
+                            key: (&report.message_key).into(),
                         }),
                         TranslationLookup::Found(message) if !message.is_empty()
                     ),

@@ -116,7 +116,7 @@ impl GitHubStorageClient<'_> {
 
         let status = response.status();
         let text = Operation::AuthenticatedUser.response_text(response).await?;
-        GitHubApiResponses::github_username_response(GitHubStorageClientGithubUsernameResponse {
+        GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
             status,
             text: &text,
         })
@@ -135,9 +135,7 @@ impl GitHubStorageClient<'_> {
             .await
             .map_err(|error| Operation::RepositoryCheck.transport(error))?;
 
-        if let RepositoryLookup::Exists =
-            GitHubApiResponses::github_repo_check_result(check.status())?
-        {
+        if let RepositoryLookup::Exists = RepositoryLookup::try_from(check.status())? {
             return Ok(());
         }
 
@@ -198,7 +196,7 @@ impl GitHubStorageClient<'_> {
 
         let status = file_response.status();
         let text = Operation::FileRead.response_text(file_response).await?;
-        GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
+        GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
             status,
             text: &text,
         })
@@ -240,14 +238,13 @@ impl GitHubStorageClient<'_> {
         let list_text = Operation::DirectoryList
             .response_text(list_response)
             .await?;
-        let listing = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
+        let listing =
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
                 status: list_status,
                 text: &list_text,
 
                 path,
-            },
-        )?;
+            })?;
         match listing {
             GitHubDirectoryListing::DirectoryUnavailable => {
                 return Ok(GitHubVaultDiscovery::DirectoryUnavailable);
@@ -264,7 +261,6 @@ impl GitHubStorageClient<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::WasmFixture;
     use reqwest::header::AUTHORIZATION;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -296,7 +292,7 @@ mod tests {
             headers.get(USER_AGENT).map(HeaderValue::as_bytes),
             Some(&b"nook-wasm"[..])
         );
-        let token = WasmFixture::secret("TEST-ONLY-pat")?;
+        let token = ProviderSecretText::try_from("TEST-ONLY-pat".to_owned())?;
         let request = GitHubStorageClient::new(&token)?
             .call(GitHubRequest {
                 method: Method::GET,
@@ -322,7 +318,7 @@ mod tests {
         )
     )]
     async fn root_empty_short_circuits_vault_lookup() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("token")?;
+        let token = ProviderSecretText::try_from("token".to_owned())?;
         let result = GitHubStorageClient::new(&token)?
             .fetch_github_vault(GitHubStorageClientFetchGithubVault {
                 repo: "owner/repo",

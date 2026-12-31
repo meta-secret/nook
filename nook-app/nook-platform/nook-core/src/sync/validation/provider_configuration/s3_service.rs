@@ -51,6 +51,50 @@ pub enum S3EndpointService {
     Other,
 }
 
+impl From<S3KnownService> for S3ServiceGuide {
+    fn from(service: S3KnownService) -> Self {
+        let (name_key, endpoint_example, region_example, key_console_url) = match service {
+            S3KnownService::Aws => (
+                keys::ProviderSetupKey::S3ServiceAws,
+                "https://s3.us-east-1.amazonaws.com",
+                "us-east-1",
+                "https://console.aws.amazon.com/iam/home#/users",
+            ),
+            S3KnownService::CloudflareR2 => (
+                keys::ProviderSetupKey::S3ServiceCloudflareR2,
+                "https://<account-id>.r2.cloudflarestorage.com",
+                "auto",
+                "https://dash.cloudflare.com/?to=/:account/r2/overview",
+            ),
+            S3KnownService::BackblazeB2 => (
+                keys::ProviderSetupKey::S3ServiceBackblazeB2,
+                "https://s3.us-west-004.backblazeb2.com",
+                "us-west-004",
+                "https://secure.backblaze.com/app_keys.htm",
+            ),
+            S3KnownService::Wasabi => (
+                keys::ProviderSetupKey::S3ServiceWasabi,
+                "https://s3.us-east-1.wasabisys.com",
+                "us-east-1",
+                "https://console.wasabisys.com/#/access_keys",
+            ),
+            S3KnownService::DigitalOceanSpaces => (
+                keys::ProviderSetupKey::S3ServiceDigitaloceanSpaces,
+                "https://nyc3.digitaloceanspaces.com",
+                "nyc3",
+                "https://cloud.digitalocean.com/spaces/access_keys",
+            ),
+        };
+        S3ServiceGuide {
+            service,
+            name_key: name_key.as_str().to_owned(),
+            endpoint_example: endpoint_example.to_owned(),
+            region_example: region_example.to_owned(),
+            key_console_url: key_console_url.to_owned(),
+        }
+    }
+}
+
 impl S3KnownService {
     /// Every known service, in the order the form offers them.
     pub const ALL: [Self; 5] = [
@@ -72,53 +116,10 @@ impl S3KnownService {
         }
     }
 
-    #[must_use]
-    pub fn guide(self) -> S3ServiceGuide {
-        let (name_key, endpoint_example, region_example, key_console_url) = match self {
-            Self::Aws => (
-                keys::ProviderSetupKey::S3ServiceAws,
-                "https://s3.us-east-1.amazonaws.com",
-                "us-east-1",
-                "https://console.aws.amazon.com/iam/home#/users",
-            ),
-            Self::CloudflareR2 => (
-                keys::ProviderSetupKey::S3ServiceCloudflareR2,
-                "https://<account-id>.r2.cloudflarestorage.com",
-                "auto",
-                "https://dash.cloudflare.com/?to=/:account/r2/overview",
-            ),
-            Self::BackblazeB2 => (
-                keys::ProviderSetupKey::S3ServiceBackblazeB2,
-                "https://s3.us-west-004.backblazeb2.com",
-                "us-west-004",
-                "https://secure.backblaze.com/app_keys.htm",
-            ),
-            Self::Wasabi => (
-                keys::ProviderSetupKey::S3ServiceWasabi,
-                "https://s3.us-east-1.wasabisys.com",
-                "us-east-1",
-                "https://console.wasabisys.com/#/access_keys",
-            ),
-            Self::DigitalOceanSpaces => (
-                keys::ProviderSetupKey::S3ServiceDigitaloceanSpaces,
-                "https://nyc3.digitaloceanspaces.com",
-                "nyc3",
-                "https://cloud.digitalocean.com/spaces/access_keys",
-            ),
-        };
-        S3ServiceGuide {
-            service: self,
-            name_key: name_key.as_str().to_owned(),
-            endpoint_example: endpoint_example.to_owned(),
-            region_example: region_example.to_owned(),
-            key_console_url: key_console_url.to_owned(),
-        }
-    }
-
     /// Every known service's guide, in the order the form offers them.
     #[must_use]
     pub fn guides() -> Vec<S3ServiceGuide> {
-        Self::ALL.into_iter().map(Self::guide).collect()
+        Self::ALL.into_iter().map(S3ServiceGuide::from).collect()
     }
 
     /// Whether `host` is this service's domain or one of its subdomains.
@@ -147,7 +148,7 @@ impl S3EndpointService {
             .into_iter()
             .find(|service| service.serves(&host))
             .map_or(Self::Other, |service| Self::Known {
-                guide: service.guide(),
+                guide: S3ServiceGuide::from(service),
             })
     }
 }

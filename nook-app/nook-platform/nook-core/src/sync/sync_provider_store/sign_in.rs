@@ -56,7 +56,7 @@ impl ProviderSignInUpdate {
     pub fn apply(self) -> AuthProvidersSnapshot {
         let Self { snapshot, draft } = self;
         let fresh = match draft {
-            ProviderDraft::OauthFile(oauth) => match oauth.complete() {
+            ProviderDraft::OauthFile(oauth) => match OAuthFileProvider::try_from(oauth) {
                 Ok(fresh) => fresh,
                 Err(_) => return snapshot,
             },
@@ -176,7 +176,7 @@ mod tests {
         account: OAuthAccountIdentity,
     ) -> anyhow::Result<ProviderDraft> {
         Ok(
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
                 .with_google_drive_folder(GoogleDriveFolderId::parse(folder_id)?)?
                 .with_google_drive_access(fresh_drive(account)?),
         )
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn a_fresh_icloud_sign_in_reaches_the_rows_of_its_share() -> anyhow::Result<()> {
         let drive = drive_row("drive", "folder-1", OAuthAccountIdentity::Unknown)?;
-        let draft = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud))
+        let draft = ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud))
             .with_icloud_share(ICloudShareTargetId::fixture()?)?
             .with_icloud_access(ICloudAccess {
                 web_auth_token: ProviderSecretText::try_from("TEST-ONLY-fresh-icloud".to_owned())?,
@@ -286,15 +286,15 @@ mod tests {
         let drive = ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive);
         for draft in [
             // Bound to the folder, not signed in.
-            ProviderDraft::begin(drive)
+            ProviderDraft::from(drive)
                 .with_google_drive_folder(GoogleDriveFolderId::parse("folder-1")?)?,
             // Signed in, with no folder yet.
-            ProviderDraft::begin(drive).with_google_drive_access(fresh_drive(email("a@b.c"))?),
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),
+            ProviderDraft::from(drive).with_google_drive_access(fresh_drive(email("a@b.c"))?),
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),
             ProviderDraft::from(StoredProvider::github_fixture()?),
-            ProviderDraft::begin(ProviderKind::Local),
+            ProviderDraft::from(ProviderKind::Local),
         ] {
-            let kind = draft.kind();
+            let kind = ProviderKind::from(&draft);
             assert_eq!(
                 ProviderSignInUpdate {
                     snapshot: rows.clone(),

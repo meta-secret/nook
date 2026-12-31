@@ -112,10 +112,10 @@ pub enum AuthenticatorOptionsResponse {
 #[error("authenticator options response is malformed")]
 pub struct AuthenticatorOptionsResponseDecodeError;
 
-impl WebsiteAuthenticatorOption {
-    fn from_wire(
-        account: WebsiteAuthenticatorOptionWire,
-    ) -> Result<WebsiteAuthenticatorOption, AuthenticatorOptionsResponseDecodeError> {
+impl TryFrom<WebsiteAuthenticatorOptionWire> for WebsiteAuthenticatorOption {
+    type Error = AuthenticatorOptionsResponseDecodeError;
+
+    fn try_from(account: WebsiteAuthenticatorOptionWire) -> Result<Self, Self::Error> {
         if account.vault_store_id.trim().is_empty()
             || account.vault_name.trim().is_empty()
             || account.secret_id.trim().is_empty()
@@ -123,7 +123,7 @@ impl WebsiteAuthenticatorOption {
         {
             return Err(AuthenticatorOptionsResponseDecodeError);
         }
-        Ok(WebsiteAuthenticatorOption {
+        Ok(Self {
             vault_store_id: account.vault_store_id,
             vault_name: account.vault_name,
             secret_id: account.secret_id,
@@ -133,34 +133,34 @@ impl WebsiteAuthenticatorOption {
     }
 }
 
-impl AuthenticatorOptionsResponse {
-    pub fn from_wire(
-        wire: AuthenticatorOptionsResponseWire,
-    ) -> Result<AuthenticatorOptionsResponse, AuthenticatorOptionsResponseDecodeError> {
+impl TryFrom<AuthenticatorOptionsResponseWire> for AuthenticatorOptionsResponse {
+    type Error = AuthenticatorOptionsResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorOptionsResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Ready { ok: true, accounts },
-            ) => Ok(AuthenticatorOptionsResponse::Ready {
+            ) => Ok(Self::Ready {
                 kind: AuthenticatorOptionsResponseKind::Ready,
                 accounts: accounts
                     .into_iter()
-                    .map(WebsiteAuthenticatorOption::from_wire)
+                    .map(WebsiteAuthenticatorOption::try_from)
                     .collect::<Result<Vec<_>, _>>()?,
             }),
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Locked { ok: true },
-            ) => Ok(AuthenticatorOptionsResponse::Locked {
+            ) => Ok(Self::Locked {
                 kind: AuthenticatorOptionsResponseKind::Locked,
             }),
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorOptionsResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorOptionsResponseKind::Unavailable,
             }),
             AuthenticatorOptionsResponseWire::Rejected(AuthenticatorOptionsRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorOptionsResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorOptionsResponseKind::Rejected,
                 reason,
             }),
@@ -184,7 +184,7 @@ mod tests {
                 accounts: vec![Fixture::account("vault", "secret", "Nook")],
             });
         assert!(matches!(
-            AuthenticatorOptionsResponse::from_wire(ready),
+            AuthenticatorOptionsResponse::try_from(ready),
             Ok(AuthenticatorOptionsResponse::Ready { accounts, .. }) if accounts.len() == 1
         ));
         for (wire, expected) in [
@@ -197,7 +197,7 @@ mod tests {
                 AuthenticatorOptionsResponseKind::Unavailable,
             ),
         ] {
-            let decoded = AuthenticatorOptionsResponse::from_wire(
+            let decoded = AuthenticatorOptionsResponse::try_from(
                 AuthenticatorOptionsResponseWire::Available(wire),
             );
             assert!(matches!(
@@ -209,7 +209,7 @@ mod tests {
             ));
         }
         assert!(matches!(
-            AuthenticatorOptionsResponse::from_wire(AuthenticatorOptionsResponseWire::Rejected(
+            AuthenticatorOptionsResponse::try_from(AuthenticatorOptionsResponseWire::Rejected(
                 AuthenticatorOptionsRejectedWire {
                     ok: false,
                     reason: "authenticator-locked".to_owned(),
@@ -236,7 +236,7 @@ mod tests {
                 },
             );
             assert_eq!(
-                AuthenticatorOptionsResponse::from_wire(wire),
+                AuthenticatorOptionsResponse::try_from(wire),
                 Err(AuthenticatorOptionsResponseDecodeError)
             );
         }
@@ -265,7 +265,7 @@ mod tests {
             }),
         ] {
             assert_eq!(
-                AuthenticatorOptionsResponse::from_wire(wire),
+                AuthenticatorOptionsResponse::try_from(wire),
                 Err(AuthenticatorOptionsResponseDecodeError)
             );
         }

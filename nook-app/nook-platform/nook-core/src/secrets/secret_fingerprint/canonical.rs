@@ -22,20 +22,27 @@ pub(super) enum FingerprintKind {
     Identity,
     Version,
 }
-impl FingerprintKind {
-    fn domain(&self) -> &'static [u8] {
-        match self {
-            Self::Identity => IDENTITY_DOMAIN,
-            Self::Version => VERSION_DOMAIN,
-        }
-    }
-    fn scheme(&self) -> &'static str {
-        match self {
-            Self::Identity => IDENTITY_FINGERPRINT_SCHEME,
-            Self::Version => SECRET_VERSION_FINGERPRINT_SCHEME,
+
+struct FingerprintProfile {
+    domain: &'static [u8],
+    scheme: &'static str,
+}
+
+impl From<FingerprintKind> for FingerprintProfile {
+    fn from(kind: FingerprintKind) -> Self {
+        match kind {
+            FingerprintKind::Identity => Self {
+                domain: IDENTITY_DOMAIN,
+                scheme: IDENTITY_FINGERPRINT_SCHEME,
+            },
+            FingerprintKind::Version => Self {
+                domain: VERSION_DOMAIN,
+                scheme: SECRET_VERSION_FINGERPRINT_SCHEME,
+            },
         }
     }
 }
+
 pub(super) struct FingerprintRequest<'a> {
     pub(super) value: &'a SecretValue,
     pub(super) secrets_key: &'a SymmetricKey,
@@ -65,9 +72,9 @@ impl CanonicalSecretFingerprint<'_> {
             .hmac_sha256()
             .map_err(|_| ValidationError::SecretFingerprintKeyInvalid)?;
         let CanonicalSecretBytes(bytes) = &self.canonical;
-        mac.update(self.kind.domain());
+        let FingerprintProfile { domain, scheme } = self.kind.into();
+        mac.update(domain);
         mac.update(bytes);
-        let scheme = self.kind.scheme();
         Ok(SecretFingerprint::from_trusted(format!(
             "{scheme}{}",
             hex::encode(mac.finalize().into_bytes())
@@ -92,32 +99,20 @@ impl CanonicalSecretBytes {
         match value {
             SecretValue::Login(login) => {
                 bytes.append("login");
-                bytes.append(
-                    FingerprintText::new(&login.website_url)
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(FingerprintText::new(&login.username).normalized().as_str());
+                bytes.append_normalized(&login.website_url);
+                bytes.append_normalized(&login.username);
             }
             SecretValue::ApiKey(api_key) => {
                 bytes.append("api-key");
-                bytes.append(
-                    FingerprintText::new(&api_key.website_url)
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&api_key.website_url);
             }
             SecretValue::SeedPhrase(seed_phrase) => {
                 bytes.append("seed-phrase");
-                bytes.append(
-                    FingerprintText::new(&seed_phrase.name)
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&seed_phrase.name);
             }
             SecretValue::SecureNote(note) => {
                 bytes.append("secure-note");
-                bytes.append(FingerprintText::new(&note.title).normalized().as_str());
+                bytes.append_normalized(&note.title);
             }
             SecretValue::Passkey(passkey) => {
                 bytes.append("passkey");
@@ -126,32 +121,20 @@ impl CanonicalSecretBytes {
             }
             SecretValue::Authenticator(authenticator) => {
                 bytes.append("authenticator");
-                bytes.append(
-                    FingerprintText::new(&authenticator.issuer)
-                        .normalized()
-                        .as_str(),
-                );
-                bytes.append(
-                    FingerprintText::new(&authenticator.account)
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&authenticator.issuer);
+                bytes.append_normalized(&authenticator.account);
             }
             SecretValue::CreditCard(card) => {
                 bytes.append("credit-card");
-                bytes.append(FingerprintText::new(&card.title).normalized().as_str());
-                bytes.append(
-                    FingerprintText::new(&card.cardholder_name)
-                        .normalized()
-                        .as_str(),
-                );
+                bytes.append_normalized(&card.title);
+                bytes.append_normalized(&card.cardholder_name);
                 bytes.append(card.last4().as_str());
             }
             SecretValue::FileAttachment(file) => {
                 bytes.append("file-attachment");
-                bytes.append(FingerprintText::new(&file.title).normalized().as_str());
-                bytes.append(FingerprintText::new(&file.file_name).normalized().as_str());
-                bytes.append(FingerprintText::new(&file.mime_type).normalized().as_str());
+                bytes.append_normalized(&file.title);
+                bytes.append_normalized(&file.file_name);
+                bytes.append_normalized(&file.mime_type);
                 bytes.append(u64::from(file.size_bytes).to_string().as_str());
             }
             SecretValue::Person(person) => {
@@ -169,7 +152,7 @@ impl CanonicalSecretBytes {
             }
             SecretValue::IdentityDocument(document) => {
                 bytes.append("identity-document");
-                bytes.append(document.kind.as_str());
+                bytes.append(document.kind.into());
                 bytes.append_normalized(&document.name_as_printed);
                 bytes.append_normalized(&document.issuing_country);
                 bytes.append_normalized(&document.issuer);
@@ -196,7 +179,7 @@ impl CanonicalSecretBytes {
         self.append(account.last4().as_str());
     }
     fn append_normalized(&mut self, value: &str) {
-        self.append(FingerprintText::new(value).normalized().as_str());
+        self.append(FingerprintText::from(value).normalized().as_str());
     }
     fn version(value: &SecretValue) -> Self {
         let mut bytes = Self::identity(value);
@@ -236,13 +219,13 @@ impl CanonicalSecretBytes {
             }
             SecretValue::Authenticator(authenticator) => {
                 bytes.append(authenticator.secret.as_str());
-                bytes.append(authenticator.algorithm.as_str());
+                bytes.append(<&str>::from(authenticator.algorithm));
                 bytes.append(authenticator.digits.to_string().as_str());
                 bytes.append(authenticator.period.to_string().as_str());
                 let mut backup_codes = authenticator
                     .backup_codes
                     .iter()
-                    .map(|code| FingerprintText::new(code).normalized())
+                    .map(|code| FingerprintText::from(code.as_str()).normalized())
                     .collect::<Vec<_>>();
                 backup_codes.sort_by(|left, right| left.as_str().cmp(right.as_str()));
                 for code in backup_codes {
@@ -314,7 +297,7 @@ mod tests {
     #[test]
     fn completion_consumes_one_bound_operation_without_a_replacement_key() -> anyhow::Result<()> {
         let fixture = LoginFingerprintFixture::new()?;
-        let prepared = fixture.request().prepare(FingerprintKind::Version);
+        let prepared = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
         let finish: fn(_) -> ValidationResult<SecretFingerprint> =
             CanonicalSecretFingerprint::finish;
         assert_eq!(finish(prepared)?, fixture.value.fingerprint(&fixture.key)?);
@@ -337,10 +320,13 @@ mod tests {
                 key: SymmetricKey::parse(&"a".repeat(64))?,
             })
         }
-        fn request(&self) -> FingerprintRequest<'_> {
-            FingerprintRequest {
-                value: &self.value,
-                secrets_key: &self.key,
+    }
+
+    impl<'a> From<&'a LoginFingerprintFixture> for FingerprintRequest<'a> {
+        fn from(fixture: &'a LoginFingerprintFixture) -> Self {
+            Self {
+                value: &fixture.value,
+                secrets_key: &fixture.key,
             }
         }
     }
@@ -348,7 +334,7 @@ mod tests {
     #[test]
     fn canonical_login_frames_and_digest_schemes_are_fixed() -> anyhow::Result<()> {
         let fixture = LoginFingerprintFixture::new()?;
-        let identity = fixture.request().prepare(FingerprintKind::Identity);
+        let identity = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Identity);
         assert_eq!(
             identity.canonical.0,
             b"5:login\x0019:https://example.com\x005:alice\x00"
@@ -358,7 +344,7 @@ mod tests {
             identity.finish()?.as_str(),
             "hmac-sha256:v1:adcfee05e4060a40a182e52d2c882bf8695038a157c37555573b4f88586a4900"
         );
-        let version = fixture.request().prepare(FingerprintKind::Version);
+        let version = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
         assert_eq!(
             version.canonical.0,
             b"5:login\x0019:https://example.com\x005:alice\x008: secret \x00"
@@ -484,7 +470,7 @@ mod tests {
 
     #[test]
     fn personal_data_framing_separates_identity_from_version_fields() -> anyhow::Result<()> {
-        let person = SecretValue::Person(PersonSecret::from_fields(PersonFields {
+        let person = SecretValue::Person(PersonSecret::try_from(PersonFields {
             given_name: "Ada",
             middle_name: "Augusta",
             family_name: "Lovelace",
@@ -502,7 +488,7 @@ mod tests {
             CanonicalSecretBytes::version(&person).0,
             b"6:person\x003:Ada\x008:Lovelace\x0010:1815-12-10\x007:Augusta\x0015:ada@example.com\x006:+44 20\x000:\x000:\x00"
         );
-        let document = SecretValue::IdentityDocument(IdentityDocumentSecret::from_fields(
+        let document = SecretValue::IdentityDocument(IdentityDocumentSecret::try_from(
             IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
@@ -517,7 +503,7 @@ mod tests {
             CanonicalSecretBytes::identity(&document).0,
             b"17:identity-document\x008:passport\x0012:ADA LOVELACE\x002:GB\x000:\x004:4567\x00"
         );
-        let account = SecretValue::InternationalAccount(InternationalAccountSecret::from_fields(
+        let account = SecretValue::InternationalAccount(InternationalAccountSecret::try_from(
             InternationalAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Analytical Bank",
@@ -529,14 +515,13 @@ mod tests {
             CanonicalSecretBytes::version(&account).0,
             b"21:international-account\x0015:Analytical Bank\x0012:Ada Lovelace\x004:5432\x0022:GB82WEST12345698765432\x008:NWBKGB2L\x00"
         );
-        let domestic = SecretValue::DomesticAccount(DomesticAccountSecret::from_fields(
-            DomesticAccountFields {
+        let domestic =
+            SecretValue::DomesticAccount(DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Federal Bank",
                 account_number: "000123456789",
                 routing_number: "021000021",
-            },
-        )?);
+            })?);
         assert_eq!(
             CanonicalSecretBytes::identity(&domestic).0,
             b"16:domestic-account\x0012:Federal Bank\x0012:Ada Lovelace\x009:021000021\x004:6789\x00"
@@ -551,7 +536,7 @@ mod tests {
     #[test]
     fn personal_data_fingerprints_are_distinct_per_type_and_version() -> anyhow::Result<()> {
         let key = SymmetricKey::parse(&"a".repeat(64))?;
-        let address = AddressSecret::from_fields(AddressFields {
+        let address = AddressSecret::try_from(AddressFields {
             label: "Home",
             address_line1: "12 Analytical Row",
             address_line2: "",
@@ -570,7 +555,7 @@ mod tests {
         );
         assert_ne!(original.fingerprint(&key)?, moved.fingerprint(&key)?);
 
-        let person = SecretValue::Person(PersonSecret::from_fields(PersonFields {
+        let person = SecretValue::Person(PersonSecret::try_from(PersonFields {
             given_name: "Home",
             middle_name: "",
             family_name: "12 Analytical Row",
@@ -592,7 +577,7 @@ mod tests {
         let fixture = LoginFingerprintFixture::new()?;
         let original = fixture.value.clone();
         {
-            let prepared = fixture.request().prepare(FingerprintKind::Version);
+            let prepared = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
             assert!(ptr::eq(prepared.secrets_key, &raw const fixture.key));
         }
         assert_eq!(fixture.value, original);

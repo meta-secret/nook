@@ -200,8 +200,8 @@ pub(super) mod tests {
     use super::*;
     use crate::event::{VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation};
     use crate::keyring_control::test_fixtures::Installation;
-    use crate::test_support::{ChildSecret, actor, epoch, public_key, signing_key, store};
-    use crate::{EventGraphRejection, EventId, EventInsertStatus, EventResult};
+    use crate::test_support::{ChildSecret, actor, epoch, signing_key, store};
+    use crate::{EventId, EventInsertStatus, EventResult};
     use ed25519_dalek::SigningKey;
     use nook_auth2::IsoTimestamp;
 
@@ -214,7 +214,7 @@ pub(super) mod tests {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: store()?,
             actor_id: actor(signing_key)?,
-            actor_signing_public_key: public_key(signing_key),
+            actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(signing_key),
             parents,
             created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
             key_epoch: epoch()?,
@@ -464,7 +464,7 @@ pub(super) mod tests {
                 event: incoming,
                 expected_store_id: EventGraph::FIXTURE_STORE_ID,
             })
-            .map_err(EventGraphRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert!(matches!(
             inserted.status,
             EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
@@ -482,7 +482,7 @@ pub(super) mod tests {
             .ok_or_else(|| anyhow::anyhow!("wrong-store event must be rejected"))?;
         assert!(rejected.graph.is_empty());
         assert!(matches!(
-            rejected.into_cause(),
+            EventError::from(rejected),
             EventError::EventStoreIdMismatch { .. }
         ));
 

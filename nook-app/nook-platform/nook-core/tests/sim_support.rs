@@ -25,7 +25,7 @@ pub mod harness;
 use nook_core::{LocalEventStore, VaultError, VaultMetaState};
 
 use harness::{EventLogDevice, ProviderBuckets, push_device_outbox, union_device_from_providers};
-use nook_core::{AppKey, JoinRequest, MultiDeviceError, VaultMetaGraphProjection, VaultResult};
+use nook_core::{AppKey, JoinRequest, VaultMetaGraphProjection, VaultResult};
 use std::marker::PhantomData;
 
 const SIM_TS: &str = "2026-06-28T00:00:00Z";
@@ -49,7 +49,7 @@ impl RosterView {
 pub fn roster_view(device: &EventLogDevice) -> VaultResult<RosterView> {
     let graph = device.session.store.load_graph(device.store_id())?;
     let mut state = VaultMetaState::default();
-    VaultMetaGraphProjection::new(&graph)
+    VaultMetaGraphProjection::from(&graph)
         .materialize(&mut state)
         .map_err(VaultError::from)?;
     let mut pending_joins: Vec<String> = state
@@ -72,9 +72,9 @@ pub struct SimRejection {
     pub world: SimWorld,
     pub cause: VaultError,
 }
-impl SimRejection {
-    pub fn into_cause(self) -> VaultError {
-        self.cause
+impl From<SimRejection> for VaultError {
+    fn from(rejection: SimRejection) -> Self {
+        rejection.cause
     }
 }
 pub struct JoinTransition<S> {
@@ -86,9 +86,17 @@ pub struct JoinRejection<S> {
     pub approval: JoinApproval<S>,
     pub cause: VaultError,
 }
-impl<S> JoinRejection<S> {
-    pub fn into_cause(self) -> VaultError {
-        self.cause
+impl<S> From<JoinRejection<S>> for SimRejection {
+    fn from(rejection: JoinRejection<S>) -> Self {
+        Self {
+            world: rejection.world,
+            cause: rejection.cause,
+        }
+    }
+}
+impl<S> From<JoinRejection<S>> for VaultError {
+    fn from(rejection: JoinRejection<S>) -> Self {
+        rejection.cause
     }
 }
 
@@ -214,13 +222,13 @@ impl JoinApproval<Pending> {
         let join = JoinRequest {
             device_id: joiner.app_id().clone(),
             public_key: joiner.public_key(),
-            signing_public_key: world
+            signing_public_key: (&world
                 .devices
                 .get(requester_index)
                 .unwrap_or_else(|| panic!("requester index must exist"))
                 .session
-                .signing
-                .public_key(),
+                .signing)
+                .into(),
             requested_at: SIM_TS.to_owned(),
         };
         let world = world.append(
@@ -229,7 +237,7 @@ impl JoinApproval<Pending> {
                 device_id: joiner.app_id().clone(),
                 encryption_public_key: joiner.public_key(),
                 signing_public_key: join.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }],
         )?;
         Ok(JoinTransition {
@@ -277,7 +285,7 @@ impl JoinApproval<Pending> {
                 device_id: self.join.device_id.clone(),
                 encryption_public_key: self.join.public_key.clone(),
                 signing_public_key: self.join.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
                 secrets_key_ciphertext,
                 members_key_ciphertext,
             }],
@@ -402,9 +410,7 @@ impl Timeline {
     {
         let indices: Vec<usize> = (0..self.steps.len()).collect();
         for order in permutations(&indices) {
-            let world = self
-                .run(make_world()?, &order)
-                .map_err(SimRejection::into_cause)?;
+            let world = self.run(make_world()?, &order)?;
             if let Err(reason) = invariant(&world) {
                 let names: Vec<&str> = order
                     .iter()
@@ -449,9 +455,4 @@ fn permutations(items: &[usize]) -> Vec<Vec<usize>> {
         }
     }
     out
-}
-
-/// Convenience: surface a `MultiDeviceError` as a `VaultError` in scenarios.
-pub fn into_vault_error(err: MultiDeviceError) -> nook_core::VaultError {
-    VaultError::from(err)
 }

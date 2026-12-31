@@ -67,8 +67,8 @@ impl Member {
         KeyringMemberKeys {
             app_id: self.app.app_id().clone(),
             encryption_public_key: self.app.public_key(),
-            signing_public_key: self.signer.public_key(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            signing_public_key: (&self.signer).into(),
+            label: MemberLabel::from(label.to_owned()),
         }
     }
 }
@@ -94,7 +94,7 @@ impl WebKeyring {
                 created_at: &created_at,
             },
         })?;
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .insert(genesis)?
             .log;
         Ok(Self {

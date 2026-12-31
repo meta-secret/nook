@@ -240,11 +240,6 @@ impl MemberLabel {
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
     }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
-    }
 }
 
 impl fmt::Display for MemberLabel {
@@ -276,16 +271,17 @@ impl OpaqueCiphertext {
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
     }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
-    }
 }
 
 impl fmt::Display for OpaqueCiphertext {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
+    }
+}
+
+impl From<AgeArmoredCiphertext> for OpaqueCiphertext {
+    fn from(AgeArmoredCiphertext(ciphertext): AgeArmoredCiphertext) -> Self {
+        Self(ciphertext)
     }
 }
 
@@ -295,6 +291,13 @@ impl AsRef<str> for OpaqueCiphertext {
     }
 }
 
+/// Only a decryptor may turn bytes into decrypted plaintext.
+///
+/// ```compile_fail,E0277
+/// use nook_auth2::DecryptedPlaintext;
+/// use zeroize::Zeroizing;
+/// let _ = DecryptedPlaintext::try_from(Zeroizing::new(Vec::<u8>::new()));
+/// ```
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Zeroize, ZeroizeOnDrop)]
 pub struct DecryptedPlaintext(String);
 
@@ -308,16 +311,18 @@ impl DecryptedPlaintext {
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
     }
+}
 
-    #[must_use]
-    pub(crate) fn from_trusted(value: String) -> Self {
-        Self(value)
-    }
+/// Only the crate's decryptors can hand off plaintext for UTF-8 validation.
+pub(crate) struct DecryptedBytes(pub(crate) Zeroizing<Vec<u8>>);
 
-    /// Transfer the plaintext allocation on success and wipe malformed bytes on failure.
-    pub(crate) fn from_utf8(mut bytes: Zeroizing<Vec<u8>>) -> Result<Self, Utf8Error> {
+/// Move valid plaintext without copying it. Wipe malformed bytes before returning the error.
+impl TryFrom<DecryptedBytes> for DecryptedPlaintext {
+    type Error = Utf8Error;
+
+    fn try_from(DecryptedBytes(mut bytes): DecryptedBytes) -> Result<Self, Self::Error> {
         String::from_utf8(mem::take(&mut *bytes))
-            .map(Self::from_trusted)
+            .map(Self)
             .map_err(|error| {
                 let reason = error.utf8_error();
                 error.into_bytes().zeroize();
@@ -431,6 +436,13 @@ impl TryFrom<String> for AgeArmoredCiphertext {
 }
 
 impl DeviceIdentitySecret {
+    pub(crate) fn parse_identity(&self) -> MultiDeviceResult<Identity> {
+        let Self(encoded) = self;
+        encoded
+            .parse::<Identity>()
+            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         Self::validate(raw.trim()).map(|secret| Self(secret.to_owned()))
     }
@@ -522,6 +534,15 @@ impl SigningSeedHex {
     }
 }
 
+impl TryFrom<&SigningSeedHex> for DeviceSigningPublicKeyV1 {
+    type Error = ValidationError;
+
+    fn try_from(seed: &SigningSeedHex) -> ValidationResult<Self> {
+        let signing = seed.signing_key()?;
+        Ok(Self::from(&signing))
+    }
+}
+
 impl TryFrom<String> for SigningSeedHex {
     type Error = ValidationError;
 
@@ -536,9 +557,30 @@ impl TryFrom<String> for SigningSeedHex {
     }
 }
 
+impl From<MemberLabel> for crate::MemberLabelState {
+    fn from(MemberLabel(label): MemberLabel) -> Self {
+        match label.as_str() {
+            "" => Self::Unnamed,
+            _ => Self::Named(label),
+        }
+    }
+}
+
 impl From<String> for MemberLabel {
     fn from(value: String) -> Self {
         Self(value)
+    }
+}
+
+impl From<AgeArmoredCiphertext> for crate::StoredRecordPayload {
+    fn from(AgeArmoredCiphertext(ciphertext): AgeArmoredCiphertext) -> Self {
+        Self::from(ciphertext)
+    }
+}
+
+impl From<OpaqueCiphertext> for crate::StoredRecordPayload {
+    fn from(OpaqueCiphertext(ciphertext): OpaqueCiphertext) -> Self {
+        Self::from(ciphertext)
     }
 }
 
@@ -612,8 +654,12 @@ mod tests {
         WipedOnDrop::check::<SigningSeedHex>();
         WipedOnDrop::check::<DeviceIdentitySecret>();
         WipedOnDrop::check::<DecryptedPlaintext>();
+        let valid = Zeroizing::new(b"private-test-marker".to_vec());
+        let allocation = valid.as_ptr();
+        let DecryptedPlaintext(text) = &DecryptedPlaintext::try_from(DecryptedBytes(valid))?;
+        assert_eq!(text.as_ptr(), allocation);
         let invalid = Zeroizing::new(b"private-test-marker\xff".to_vec());
-        let Err(error) = DecryptedPlaintext::from_utf8(invalid) else {
+        let Err(error) = DecryptedPlaintext::try_from(DecryptedBytes(invalid)) else {
             anyhow::bail!("invalid UTF-8 was admitted");
         };
         assert!(!format!("{error:?} {error}").contains("private-test-marker"));
@@ -695,10 +741,16 @@ mod tests {
         assert_eq!(serde_json::to_string(&seed)?, format!("\"{seed_hex}\""));
         assert_eq!(seed.clone().into_inner(), seed_hex);
 
+        let signer = SigningKey::from_bytes(&[0xab; 32]);
+        let typed_seed = SigningSeedHex::try_from("aB".repeat(32))?;
+        assert_eq!(
+            DeviceSigningPublicKey::try_from(&typed_seed)?,
+            DeviceSigningPublicKey::from(&signer)
+        );
         let trusted_seed = SigningSeedHex::try_from(seed_hex.clone())?;
         assert_eq!(trusted_seed, seed);
 
-        let label = MemberLabel::from_trusted("Laptop".to_owned());
+        let label = MemberLabel::from("Laptop".to_owned());
         assert_eq!(label.as_str(), "Laptop");
         assert_eq!(label.as_ref(), "Laptop");
         assert_eq!(label.to_string(), "Laptop");
@@ -706,7 +758,7 @@ mod tests {
         let decoded_label: MemberLabel = serde_json::from_str("\"Laptop\"")?;
         assert_eq!(decoded_label, label);
 
-        let opaque = OpaqueCiphertext::from_trusted("sealed".to_owned());
+        let opaque = OpaqueCiphertext::from("sealed".to_owned());
         assert_eq!(opaque.as_str(), "sealed");
         assert_eq!(opaque.as_ref(), "sealed");
         assert_eq!(opaque.to_string(), "sealed");
@@ -714,7 +766,8 @@ mod tests {
         let decoded_opaque: OpaqueCiphertext = serde_json::from_str("\"sealed\"")?;
         assert_eq!(decoded_opaque, opaque);
 
-        let plaintext = DecryptedPlaintext::from_trusted("secret".to_owned());
+        let plaintext =
+            DecryptedPlaintext::try_from(DecryptedBytes(Zeroizing::new(b"secret".to_vec())))?;
         assert_eq!(plaintext.as_str(), "secret");
         assert_eq!(plaintext.as_ref(), "secret");
         assert_eq!(format!("{plaintext:?}"), "DecryptedPlaintext([REDACTED])");

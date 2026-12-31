@@ -9,12 +9,10 @@ use nook_core::{
 use reqwest::{Error, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 
-pub(crate) trait ProviderRequestExt: Copy {
-    fn request(self) -> ProviderRequest;
-
+pub(crate) trait ProviderRequestExt: Copy + Into<ProviderRequest> {
     fn failure(self, cause: ProviderFailureCause) -> NookError {
-        NookError::provider(ProviderFailure {
-            request: self.request(),
+        NookError::from(ProviderFailure {
+            request: self.into(),
             cause,
         })
     }
@@ -94,29 +92,13 @@ pub(crate) trait ProviderRequestExt: Copy {
     }
 }
 
-impl ProviderRequestExt for DriveRequest {
-    fn request(self) -> ProviderRequest {
-        ProviderRequest::GoogleDrive(self)
-    }
-}
+impl ProviderRequestExt for DriveRequest {}
 
-impl ProviderRequestExt for GitHubRequest {
-    fn request(self) -> ProviderRequest {
-        ProviderRequest::GitHub(self)
-    }
-}
+impl ProviderRequestExt for GitHubRequest {}
 
-impl ProviderRequestExt for ICloudRequest {
-    fn request(self) -> ProviderRequest {
-        ProviderRequest::ICloud(self)
-    }
-}
+impl ProviderRequestExt for ICloudRequest {}
 
-impl ProviderRequestExt for S3Request {
-    fn request(self) -> ProviderRequest {
-        ProviderRequest::S3(self)
-    }
-}
+impl ProviderRequestExt for S3Request {}
 
 #[cfg(test)]
 mod tests {

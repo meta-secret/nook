@@ -153,7 +153,7 @@ impl RemovalSnapshot {
         let mut missing: BTreeSet<_> = self.0.difference(current).cloned().collect();
         if !missing.is_empty() {
             for segment in lineage {
-                missing.remove(&Sha256Hex::from_trusted(segment.cache_key()));
+                missing.remove(&Sha256Hex::try_from(segment.cache_key())?);
                 if missing.is_empty() {
                     break;
                 }
@@ -172,8 +172,11 @@ impl RemovalSnapshot {
     fn key(scope: &str) -> JsString {
         format!("s3_floor_v1:{scope}").into()
     }
+}
+impl TryFrom<&Array> for RemovalSnapshot {
+    type Error = NookError;
 
-    fn decode(array: &Array) -> Result<Self, NookError> {
+    fn try_from(array: &Array) -> Result<Self, Self::Error> {
         if array.length() == 0 || array.length() > MAX_PUBLISHERS {
             return Err(NookError::S3Request {
                 request: S3Request::HeadRead,
@@ -194,10 +197,11 @@ impl RemovalSnapshot {
                     failure: S3RequestFailure::ManifestRollback,
                 });
             }
-            let key = Sha256Hex::parse(&String::from(text)).map_err(|_| NookError::S3Request {
-                request: S3Request::HeadRead,
-                failure: S3RequestFailure::ManifestRollback,
-            })?;
+            let key =
+                Sha256Hex::try_from(String::from(text)).map_err(|_| NookError::S3Request {
+                    request: S3Request::HeadRead,
+                    failure: S3RequestFailure::ManifestRollback,
+                })?;
             if !pins.insert(key) {
                 return Err(NookError::S3Request {
                     request: S3Request::HeadRead,
@@ -207,7 +211,8 @@ impl RemovalSnapshot {
         }
         Ok(Self(pins))
     }
-
+}
+impl RemovalSnapshot {
     async fn read(db: &Receipts, scope: &str) -> Result<Self, NookError> {
         match db
             .rows
@@ -217,7 +222,7 @@ impl RemovalSnapshot {
         {
             None => Ok(Self::default()),
             Some(value) => {
-                Self::decode(
+                Self::try_from(
                     value
                         .dyn_ref::<Array>()
                         .ok_or_else(|| NookError::S3Request {
@@ -238,14 +243,6 @@ impl RemovalSnapshot {
 }
 
 impl SegmentCache {
-    fn scope(store: &S3EventStore<'_>) -> String {
-        S3HeadNamespace {
-            connection: store.storage.connection,
-            placed: store.placed,
-        }
-        .cache_key()
-    }
-
     /// Called even when the provider no longer lists the vault's folder.
     pub(crate) async fn require_unfiled(
         connection: &S3Connection,
@@ -269,10 +266,11 @@ impl SegmentCache {
         tips: impl Iterator<Item = &'a S3Segment>,
         lineage: impl Iterator<Item = &'a S3Segment>,
     ) -> Result<(), NookError> {
-        let prior = RemovalSnapshot::snapshot(&Self::scope(store)).await?;
+        let prior = RemovalSnapshot::snapshot(&S3HeadNamespace::from(store).cache_key()).await?;
         let current = tips
-            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
-            .collect();
+            .map(S3Segment::cache_key)
+            .map(Sha256Hex::try_from)
+            .collect::<Result<BTreeSet<_>, _>>()?;
         prior.validate(&current, lineage)
     }
 
@@ -284,10 +282,11 @@ impl SegmentCache {
         tips: impl Iterator<Item = &'a S3Segment>,
         lineage: impl Iterator<Item = &'a S3Segment>,
     ) -> Result<(), NookError> {
-        let scope = Self::scope(store);
-        let current: BTreeSet<_> = tips
-            .map(|tip| Sha256Hex::from_trusted(tip.cache_key()))
-            .collect();
+        let scope = S3HeadNamespace::from(store).cache_key();
+        let current = tips
+            .map(S3Segment::cache_key)
+            .map(Sha256Hex::try_from)
+            .collect::<Result<BTreeSet<_>, _>>()?;
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if current.len() > MAX_PUBLISHERS as usize {
             return Err(NookError::S3Request {
@@ -302,7 +301,7 @@ impl SegmentCache {
         prior.validate(&current, lineage)?;
         let pins: Array = current
             .iter()
-            .map(|digest| JsString::from(digest.as_str()))
+            .map(|digest| JsString::from(digest.to_string()))
             .collect();
         db.rows
             .put(&pins, Some(&RemovalSnapshot::key(&scope)))
@@ -314,7 +313,7 @@ impl SegmentCache {
     pub(super) async fn before_removal(
         store: &S3EventStore<'_>,
     ) -> Result<RemovalSnapshot, NookError> {
-        RemovalSnapshot::snapshot(&Self::scope(store)).await
+        RemovalSnapshot::snapshot(&S3HeadNamespace::from(store).cache_key()).await
     }
 
     /// Only a completed administrative deletion can remove a floor. Keep
@@ -323,7 +322,7 @@ impl SegmentCache {
         store: &S3EventStore<'_>,
         snapshot: RemovalSnapshot,
     ) -> Result<(), NookError> {
-        let scope = Self::scope(store);
+        let scope = S3HeadNamespace::from(store).cache_key();
         let db = Receipts::open(TransactionMode::ReadWrite).await?;
         if RemovalSnapshot::read(&db, &scope).await? != snapshot {
             return Err(NookError::S3Request {
@@ -346,7 +345,8 @@ mod tests {
     use crate::storage::s3::S3Storage;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
-        AppId, EventId, KeyringId, PlacedNamespace, S3ManifestPage, S3Response, S3SegmentWrite,
+        AppId, EventId, KeyringId, PlacedNamespace, S3ManifestPage, S3ManifestPages, S3Response,
+        S3SegmentWrite,
     };
     use reqwest::StatusCode;
     use std::{iter, str};
@@ -372,27 +372,29 @@ mod tests {
                 event: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
             })
         }
+    }
 
-        fn store(&self) -> S3EventStore<'_> {
-            S3EventStore {
+    impl<'a> From<&'a Fixture> for S3EventStore<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
                 storage: S3Storage {
-                    connection: &self.connection,
+                    connection: &fixture.connection,
                 },
-                placed: &self.placed,
+                placed: &fixture.placed,
             }
         }
-
+    }
+    impl Fixture {
         fn first(&self, device: &str) -> anyhow::Result<S3SegmentWrite> {
-            let namespace = S3HeadNamespace {
-                connection: &self.connection,
-                placed: &self.placed,
-            };
+            let namespace = S3HeadNamespace::from(&S3EventStore::from(self));
             let answer = S3Response {
                 status: StatusCode::OK,
                 body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
                     .into(),
             };
-            let S3ManifestPage::Complete(inventory) = namespace.pages().accept(answer)? else {
+            let S3ManifestPage::Complete(inventory) =
+                S3ManifestPages::from(namespace).accept(answer)?
+            else {
                 anyhow::bail!("empty manifest page was not complete")
             };
             let publisher = namespace.publisher(&inventory, &AppId::parse(device)?)?;
@@ -421,19 +423,19 @@ mod tests {
     -> anyhow::Result<()> {
         let f = Fixture::new()?;
         let write = f.first("0123456789abcdef")?;
-        let segment = write.segment();
-        let request = write.create(f.store().storage.signer())?;
+        let request = write.create(S3EventStore::from(&f).storage.signer())?;
+        let segment = S3Segment::from(write);
         let remote = FetchRoute::ok("GET", "/segments/", str::from_utf8(request.body())?);
         let stub = FetchStub::install(vec![remote])?;
         for _ in 0..2 {
-            let entry = SegmentCache::read(&f.store(), &segment).await?;
+            let entry = SegmentCache::read(&S3EventStore::from(&f), &segment).await?;
             assert_eq!(entry.event, f.event);
         }
         assert_eq!(stub.calls().len(), 1);
-        SegmentCache::pin(&f.store(), iter::once(&segment), iter::empty()).await?;
+        SegmentCache::pin(&S3EventStore::from(&f), iter::once(&segment), iter::empty()).await?;
         let another = f
             .first("123456789abcdef0")?
-            .create(f.store().storage.signer())?
+            .create(S3EventStore::from(&f).storage.signer())?
             .into_body();
         for value in [
             Uint8Array::new_with_length(65_536),
@@ -441,7 +443,7 @@ mod tests {
         ] {
             Fixture::tamper(&SegmentCache::key(&segment), &value).await?;
             assert!(matches!(
-                SegmentCache::read(&f.store(), &segment).await,
+                SegmentCache::read(&S3EventStore::from(&f), &segment).await,
                 Err(NookError::IndexedDb(_))
             ));
             assert!(matches!(
@@ -479,26 +481,30 @@ mod tests {
     )]
     async fn another_tab_cannot_erase_newer_floors_or_hide_a_publisher() -> anyhow::Result<()> {
         let mut f = Fixture::new()?;
-        let a = f.first("0123456789abcdef")?.segment();
-        let b = f.first("123456789abcdef0")?.segment();
-        SegmentCache::pin(&f.store(), iter::once(&a), iter::empty()).await?;
-        let stale = SegmentCache::before_removal(&f.store()).await?;
-        SegmentCache::check(&f.store(), [&a, &b].into_iter(), iter::empty()).await?;
-        SegmentCache::check(&f.store(), iter::once(&a), iter::empty()).await?;
+        let a = S3Segment::from(f.first("0123456789abcdef")?);
+        let b = S3Segment::from(f.first("123456789abcdef0")?);
+        SegmentCache::pin(&S3EventStore::from(&f), iter::once(&a), iter::empty()).await?;
+        let stale = SegmentCache::before_removal(&S3EventStore::from(&f)).await?;
+        SegmentCache::check(&S3EventStore::from(&f), [&a, &b].into_iter(), iter::empty()).await?;
+        SegmentCache::check(&S3EventStore::from(&f), iter::once(&a), iter::empty()).await?;
         assert!(
-            SegmentCache::check(&f.store(), iter::once(&b), iter::empty())
+            SegmentCache::check(&S3EventStore::from(&f), iter::once(&b), iter::empty())
                 .await
                 .is_err()
         );
-        SegmentCache::pin(&f.store(), [&a, &b].into_iter(), iter::empty()).await?;
-        assert!(SegmentCache::retire(&f.store(), stale).await.is_err());
+        SegmentCache::pin(&S3EventStore::from(&f), [&a, &b].into_iter(), iter::empty()).await?;
         assert!(
-            SegmentCache::pin(&f.store(), iter::once(&a), iter::once(&a))
+            SegmentCache::retire(&S3EventStore::from(&f), stale)
                 .await
                 .is_err()
         );
         assert!(
-            SegmentCache::pin(&f.store(), iter::empty(), iter::empty())
+            SegmentCache::pin(&S3EventStore::from(&f), iter::once(&a), iter::once(&a))
+                .await
+                .is_err()
+        );
+        assert!(
+            SegmentCache::pin(&S3EventStore::from(&f), iter::empty(), iter::empty())
                 .await
                 .is_err()
         );
@@ -508,15 +514,19 @@ mod tests {
         SegmentCache::require_unfiled(&other, &f.store_id).await?;
         let orig = f.placed.clone();
         f.placed = PlacedNamespace::vault(KeyringId::parse("idn_zyxwvutsrqp")?, f.store_id.clone());
-        let moved = f.first("0123456789abcdef")?.segment();
+        let moved = S3Segment::from(f.first("0123456789abcdef")?);
         assert!(
-            SegmentCache::pin(&f.store(), iter::once(&moved), iter::once(&moved))
-                .await
-                .is_err()
+            SegmentCache::pin(
+                &S3EventStore::from(&f),
+                iter::once(&moved),
+                iter::once(&moved)
+            )
+            .await
+            .is_err()
         );
         f.placed = orig;
-        let current = SegmentCache::before_removal(&f.store()).await?;
-        SegmentCache::retire(&f.store(), current).await?;
+        let current = SegmentCache::before_removal(&S3EventStore::from(&f)).await?;
+        SegmentCache::retire(&S3EventStore::from(&f), current).await?;
         SegmentCache::require_unfiled(&f.connection, &f.store_id).await?;
         Ok(())
     }

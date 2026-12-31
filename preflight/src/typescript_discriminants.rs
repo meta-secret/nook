@@ -27,20 +27,6 @@ impl Discriminant {
         Self::Variant,
     ];
 
-    fn spelling(self) -> &'static str {
-        match self {
-            Self::Action => "action",
-            Self::Kind => "kind",
-            Self::Mode => "mode",
-            Self::Operation => "operation",
-            Self::Phase => "phase",
-            Self::Stage => "stage",
-            Self::Status => "status",
-            Self::Type => "type",
-            Self::Variant => "variant",
-        }
-    }
-
     pub(crate) fn matches_value(
         self,
         values: &HashMap<String, HashSet<String>>,
@@ -49,8 +35,24 @@ impl Discriminant {
         values.get(value).is_some_and(|names| {
             names
                 .iter()
-                .any(|name| name.to_ascii_lowercase().ends_with(self.spelling()))
+                .any(|name| name.to_ascii_lowercase().ends_with(<&str>::from(self)))
         })
+    }
+}
+
+impl From<Discriminant> for &'static str {
+    fn from(kind: Discriminant) -> Self {
+        match kind {
+            Discriminant::Action => "action",
+            Discriminant::Kind => "kind",
+            Discriminant::Mode => "mode",
+            Discriminant::Operation => "operation",
+            Discriminant::Phase => "phase",
+            Discriminant::Stage => "stage",
+            Discriminant::Status => "status",
+            Discriminant::Type => "type",
+            Discriminant::Variant => "variant",
+        }
     }
 }
 
@@ -106,7 +108,7 @@ impl From<&str> for DiscriminantName {
     fn from(name: &str) -> Self {
         match Discriminant::ALL
             .into_iter()
-            .find(|kind| kind.spelling() == name)
+            .find(|&kind| <&str>::from(kind) == name)
         {
             Some(kind) => Self::Recognized(kind),
             None => Self::Unrecognized,

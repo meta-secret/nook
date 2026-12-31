@@ -43,36 +43,37 @@ pub(super) enum GenerationDatabase {
     IsolatedV2,
 }
 
-impl GenerationDatabase {
-    pub(super) fn for_format(format: VaultGenerationFormat) -> Self {
+impl From<nook_core::VaultGenerationFormatV1> for GenerationDatabase {
+    fn from(format: VaultGenerationFormat) -> Self {
         match format {
             VaultGenerationFormat::Baseline => Self::BaselineInspection,
             VaultGenerationFormat::Isolated => Self::IsolatedV2,
         }
     }
+}
 
+impl GenerationDatabase {
     fn locator_key(self) -> Result<&'static str, NookError> {
         match self {
             Self::Baseline | Self::BaselineInspection => Err(SimpleGeneration::failure()),
             Self::IsolatedV2 => Ok(COMMITTED_LOCATOR),
         }
     }
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Baseline | Self::BaselineInspection => "nook_db",
-            Self::IsolatedV2 => "nook_simple_generation_2",
+}
+impl From<GenerationDatabase> for &'static str {
+    fn from(database: GenerationDatabase) -> Self {
+        match database {
+            GenerationDatabase::Baseline | GenerationDatabase::BaselineInspection => "nook_db",
+            GenerationDatabase::IsolatedV2 => "nook_simple_generation_2",
         }
     }
 }
 
-#[derive(PartialEq, Eq, strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
+#[derive(PartialEq, Eq)]
 pub(crate) enum GenerationStateV2 {
     Empty,
     Staged,
     Active,
-    #[strum(disabled)]
     Retained(nook_core::Sha256Hex),
     Retired,
 }
@@ -82,19 +83,6 @@ pub(crate) type GenerationState = Current<GenerationStateVersions>;
 impl Versioned for GenerationStateV2 {
     type Family = GenerationStateVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
-}
-
-impl GenerationStateV2 {
-    /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
-    fn stored(&self) -> Option<String> {
-        match self {
-            Self::Empty => None,
-            Self::Staged => Some("staged".to_owned()),
-            Self::Active => Some("active".to_owned()),
-            Self::Retained(seal) => Some(format!("retained:{seal}")),
-            Self::Retired => Some("retired".to_owned()),
-        }
-    }
 }
 
 enum MigrationChoice {
@@ -142,7 +130,9 @@ impl SimpleGeneration {
             .map_err(Self::database_error)?;
         match value {
             None => Ok(GenerationState::Empty),
-            Some(value) => GenerationState::decode(&value.as_string().ok_or_else(Self::failure)?),
+            Some(value) => {
+                GenerationState::try_from(value.as_string().ok_or_else(Self::failure)?.as_str())
+            }
         }
     }
 
@@ -169,10 +159,9 @@ impl SimpleGeneration {
     }
 
     pub(super) async fn open_active() -> Result<NookDatabase, NookError> {
-        let database = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let database =
+            NookDatabase::open_named_database(GenerationDatabase::from(Self::native_format()))
+                .await?;
         if !matches!(
             Self::durable_state(&database).await?,
             GenerationState::Active | GenerationState::Retained(_)
@@ -188,7 +177,7 @@ impl SimpleGeneration {
         let db = NookDatabase::open_named_database(GenerationDatabase::BaselineInspection).await?;
         let mut names = db.store_names();
         names.sort_unstable();
-        let mut expected = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let mut expected = VaultGenerationStore::ALL.map(<&str>::from);
         expected.sort_unstable();
         if names != expected || db.version().map_err(Self::database_error)? > 2 {
             return Err(Self::failure());
@@ -218,10 +207,9 @@ impl SimpleGeneration {
     async fn open_or_migrate(
         choice: MigrationChoice,
     ) -> Result<SimpleVaultMigrationStatus, NookError> {
-        let target = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let target =
+            NookDatabase::open_named_database(GenerationDatabase::from(Self::native_format()))
+                .await?;
         let state = Self::durable_state(&target).await?;
         match state {
             GenerationState::Active | GenerationState::Retained(_) => {
@@ -260,7 +248,7 @@ impl SimpleGeneration {
     async fn snapshot(database: &NookDatabase) -> Result<VaultGenerationImage, NookError> {
         let transaction = database
             .transaction(
-                &VaultGenerationStore::ALL.map(VaultGenerationStore::as_str),
+                &VaultGenerationStore::ALL.map(<&str>::from),
                 TransactionMode::ReadOnly,
             )
             .map_err(Self::database_error)?;
@@ -273,7 +261,7 @@ impl SimpleGeneration {
         let mut stores = BTreeMap::new();
         for store in VaultGenerationStore::ALL {
             let records = transaction
-                .store(store.as_str())
+                .store(<&str>::from(store))
                 .map_err(Self::database_error)?;
             let keys = records
                 .get_all_keys(None, None)
@@ -287,7 +275,7 @@ impl SimpleGeneration {
             let rows = Self::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(store, rows);
         }
-        VaultGenerationImage::from_stores(stores).map_err(|_| Self::failure())
+        VaultGenerationImage::try_from(stores).map_err(|_| Self::failure())
     }
 
     fn decode_rows(
@@ -357,7 +345,7 @@ impl SimpleGeneration {
             GenerationState::Empty => Self::require_empty(tx).await?,
         }
         for name in VaultGenerationStore::ALL {
-            let store = tx.store(name.as_str()).map_err(Self::database_error)?;
+            let store = tx.store(<&str>::from(name)).map_err(Self::database_error)?;
             store.clear().await.map_err(Self::database_error)?;
             for (key, row) in image.rows(name) {
                 let value = match row {
@@ -412,7 +400,7 @@ impl SimpleGeneration {
         transaction: &Transaction,
         state: &GenerationState,
     ) -> Result<(), NookError> {
-        let stored = state.stored().ok_or_else(Self::failure)?;
+        let stored = String::try_from(state)?;
         transaction
             .store(CONTROL)
             .map_err(Self::database_error)?
@@ -463,8 +451,7 @@ impl SimpleGeneration {
         for &format in history.formats() {
             if format != VaultGenerationFormat::Baseline && format != Self::native_format() {
                 older.push(
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(format))
-                        .await?,
+                    NookDatabase::open_named_database(GenerationDatabase::from(format)).await?,
                 );
             }
         }
@@ -518,7 +505,9 @@ impl SimpleGeneration {
         let names = history
             .formats()
             .iter()
-            .map(|format| GenerationDatabase::for_format(*format).name());
+            .copied()
+            .map(GenerationDatabase::from)
+            .map(<&str>::from);
         Self::delete_all(names).await
     }
 
@@ -879,15 +868,15 @@ pub(super) mod browser_tests {
                 ),
             ],
         );
-        let image = VaultGenerationImage::from_stores(stores)?;
+        let image = VaultGenerationImage::try_from(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
         SimpleGeneration::stage(&db, &image, "fixture").await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
         let tx = db.transaction(
-            &[VaultGenerationStore::ProviderReceipts.as_str()],
+            &[<&str>::from(VaultGenerationStore::ProviderReceipts)],
             TransactionMode::ReadOnly,
         )?;
-        let store = tx.store(VaultGenerationStore::ProviderReceipts.as_str())?;
+        let store = tx.store(<&str>::from(VaultGenerationStore::ProviderReceipts))?;
         for (key, kind) in [
             ("text", "string"),
             ("bytes", "Uint8Array"),

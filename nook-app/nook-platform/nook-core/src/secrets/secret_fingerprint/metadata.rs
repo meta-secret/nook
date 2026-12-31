@@ -90,21 +90,11 @@ pub(super) enum ImportMetadataPolicy {
     General,
     Login,
 }
-impl ImportMetadataPolicy {
-    fn markers(self) -> &'static [&'static ImportMetadataMarker] {
-        match self {
-            Self::General => &IMPORT_METADATA_MARKERS,
-            Self::Login => &LOGIN_IMPORT_METADATA_MARKERS,
-        }
-    }
-}
+#[derive(derive_more::From)]
 pub(super) struct FingerprintText<'a> {
     value: &'a str,
 }
-impl<'a> FingerprintText<'a> {
-    pub(super) fn new(value: &'a str) -> Self {
-        Self { value }
-    }
+impl FingerprintText<'_> {
     pub(super) fn normalized(&self) -> Zeroizing<String> {
         let replaced = Zeroizing::new(self.value.replace("\r\n", "\n"));
         Zeroizing::new(replaced.trim().to_owned())
@@ -149,10 +139,12 @@ pub(super) struct ProviderNotes<'a> {
 }
 impl ProviderNotes<'_> {
     pub(super) fn neutral(&self) -> Zeroizing<String> {
-        let normalized = FingerprintText::new(self.text).normalized();
-        let marker_index = self
-            .policy
-            .markers()
+        let normalized = FingerprintText::from(self.text).normalized();
+        let markers: &[&ImportMetadataMarker] = match self.policy {
+            ImportMetadataPolicy::General => &IMPORT_METADATA_MARKERS,
+            ImportMetadataPolicy::Login => &LOGIN_IMPORT_METADATA_MARKERS,
+        };
+        let marker_index = markers
             .iter()
             .flat_map(|marker| marker.section_indices(&normalized))
             .min();
@@ -170,8 +162,8 @@ impl ProviderNotes<'_> {
         }
     }
     pub(super) fn merge(&self, incoming: &str) -> String {
-        let existing = FingerprintText::new(self.text).normalized();
-        let incoming = FingerprintText::new(incoming).normalized();
+        let existing = FingerprintText::from(self.text).normalized();
+        let incoming = FingerprintText::from(incoming).normalized();
         if incoming.is_empty() || existing == incoming || existing.contains(incoming.as_str()) {
             existing.as_str().to_owned()
         } else if existing.is_empty() || incoming.contains(existing.as_str()) {
@@ -212,13 +204,13 @@ mod tests {
     #[test]
     fn normalization_changes_crlf_and_edge_whitespace_only() {
         assert_eq!(
-            FingerprintText::new(" \r\nA\r\nB\rC \t")
+            FingerprintText::from(" \r\nA\r\nB\rC \t")
                 .normalized()
                 .as_str(),
             "A\nB\rC"
         );
         assert_eq!(
-            FingerprintText::new("Mixed CASE\t inside")
+            FingerprintText::from("Mixed CASE\t inside")
                 .normalized()
                 .as_str(),
             "Mixed CASE\t inside"

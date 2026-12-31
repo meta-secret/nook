@@ -97,31 +97,24 @@ pub enum ExtensionSessionStatusAvailability {
     Unlocked,
 }
 
-impl ExtensionSessionStatusAvailability {
-    #[must_use]
-    pub fn decode_extension_session_status_response(
-        response: &ExtensionSessionStatusResponseWire,
-    ) -> ExtensionSessionStatusAvailability {
+impl From<&ExtensionSessionStatusResponseWire> for ExtensionSessionStatusAvailability {
+    fn from(response: &ExtensionSessionStatusResponseWire) -> Self {
         if !response.ok {
-            return ExtensionSessionStatusAvailability::Unavailable;
+            return Self::Unavailable;
         }
         match response.status {
             ExtensionSessionDeviceProtectionStatusWire::Missing
             | ExtensionSessionDeviceProtectionStatusWire::Passkey
-            | ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase => {
-                ExtensionSessionStatusAvailability::Locked
-            }
+            | ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase => Self::Locked,
             ExtensionSessionDeviceProtectionStatusWire::Unlocked
                 if response.device.is_complete() =>
             {
-                ExtensionSessionStatusAvailability::Unlocked
+                Self::Unlocked
             }
             ExtensionSessionDeviceProtectionStatusWire::Loading
             | ExtensionSessionDeviceProtectionStatusWire::Error
             | ExtensionSessionDeviceProtectionStatusWire::Unlocked
-            | ExtensionSessionDeviceProtectionStatusWire::Unknown => {
-                ExtensionSessionStatusAvailability::Unavailable
-            }
+            | ExtensionSessionDeviceProtectionStatusWire::Unknown => Self::Unavailable,
         }
     }
 }
@@ -199,9 +192,11 @@ pub enum ExtensionSessionOperationError {
     MissingStatus,
 }
 
-impl SessionDeviceReport {
-    fn into_device(self) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
-        let SessionDeviceReport::Identity(device) = self else {
+impl TryFrom<SessionDeviceReport> for ExtensionSessionDeviceResponse {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(report: SessionDeviceReport) -> Result<Self, Self::Error> {
+        let SessionDeviceReport::Identity(device) = report else {
             return Err(ExtensionSessionOperationError::MissingDevice);
         };
         if device.id.is_empty()
@@ -210,7 +205,7 @@ impl SessionDeviceReport {
         {
             return Err(ExtensionSessionOperationError::InvalidDevice);
         }
-        Ok(ExtensionSessionDeviceResponse { device })
+        Ok(Self { device })
     }
 }
 
@@ -221,27 +216,33 @@ impl ExtensionSessionOperationResponseWire {
         }
         Ok(())
     }
+}
 
-    pub fn into_device(
-        self,
-    ) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
-        self.require_success()?;
-        self.device.into_device()
+impl TryFrom<ExtensionSessionOperationResponseWire> for ExtensionSessionDeviceResponse {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(response: ExtensionSessionOperationResponseWire) -> Result<Self, Self::Error> {
+        response.require_success()?;
+        ExtensionSessionDeviceResponse::try_from(response.device)
     }
+}
 
-    pub fn into_status(self) -> Result<ExtensionSessionStatus, ExtensionSessionOperationError> {
-        self.require_success()?;
-        let SessionProtectionReport::Reported(status) = self.status else {
+impl TryFrom<ExtensionSessionOperationResponseWire> for ExtensionSessionStatus {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(response: ExtensionSessionOperationResponseWire) -> Result<Self, Self::Error> {
+        response.require_success()?;
+        let SessionProtectionReport::Reported(status) = response.status else {
             return Err(ExtensionSessionOperationError::MissingStatus);
         };
         if status == ExtensionSessionDeviceProtectionStatusWire::Unlocked {
-            let response = self.device.into_device()?;
-            Ok(ExtensionSessionStatus::Active {
+            let response = ExtensionSessionDeviceResponse::try_from(response.device)?;
+            Ok(Self::Active {
                 status,
                 device: response.device,
             })
         } else {
-            Ok(ExtensionSessionStatus::Inactive { status })
+            Ok(Self::Inactive { status })
         }
     }
 }
@@ -259,14 +260,14 @@ mod tests {
             r#"{"ok":false}"#,
         ] {
             let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
-            let Err(failure) = response.into_device() else {
+            let Err(failure) = ExtensionSessionDeviceResponse::try_from(response) else {
                 anyhow::bail!("rejected browser response yielded a device")
             };
             assert_eq!(failure, ExtensionSessionOperationError::Rejected);
             assert_eq!(failure.to_string(), "Extension session operation failed.");
             let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
             assert!(matches!(
-                response.into_status(),
+                ExtensionSessionStatus::try_from(response),
                 Err(ExtensionSessionOperationError::Rejected)
             ));
         }
@@ -290,21 +291,21 @@ mod tests {
         let response =
             serde_json::from_str::<ExtensionSessionOperationResponseWire>(r#"{"ok":true}"#)?;
         assert!(matches!(
-            response.into_status(),
+            ExtensionSessionStatus::try_from(response),
             Err(ExtensionSessionOperationError::MissingStatus)
         ));
         let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
             r#"{"ok":true,"status":6}"#,
         )?;
         assert!(matches!(
-            response.into_status(),
+            ExtensionSessionStatus::try_from(response),
             Err(ExtensionSessionOperationError::MissingDevice)
         ));
         let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
             r#"{"ok":true,"device":{"deviceId":"","devicePublicKey":"public","deviceSigningPublicKey":"signing"}}"#,
         )?;
         assert!(matches!(
-            response.into_device(),
+            ExtensionSessionDeviceResponse::try_from(response),
             Err(ExtensionSessionOperationError::InvalidDevice)
         ));
         Ok(())
@@ -312,7 +313,7 @@ mod tests {
 
     fn decode(json: &str) -> anyhow::Result<ExtensionSessionStatusAvailability> {
         let wire = serde_json::from_str::<ExtensionSessionStatusResponseWire>(json)?;
-        Ok(ExtensionSessionStatusAvailability::decode_extension_session_status_response(&wire))
+        Ok(ExtensionSessionStatusAvailability::from(&wire))
     }
 
     #[test]

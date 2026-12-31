@@ -86,6 +86,7 @@ impl AuthProvidersSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::errors::MultiDeviceError;
     use crate::{
         AppKey, EventId, GithubProvider, KeyringControlMember, KeyringId, KeyringMemberApprover,
         KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, SigningIdentity,
@@ -138,12 +139,13 @@ mod tests {
         let members = apps
             .iter()
             .map(|app| {
+                let (signer, _) = SigningIdentity::generate()?;
                 Ok(KeyringControlMember {
                     keys: KeyringMemberKeys {
                         app_id: app.app_id().clone(),
                         encryption_public_key: app.public_key(),
-                        signing_public_key: SigningIdentity::generate()?.0.public_key(),
-                        label: MemberLabel::from_trusted("app".to_owned()),
+                        signing_public_key: (&signer).into(),
+                        label: MemberLabel::from("app".to_owned()),
                     },
                     approved_in: EventId::parse(&format!("sha256u:{}A", "a".repeat(42)))?,
                     kind: KeyringMemberKind::App {
@@ -181,7 +183,7 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         let recipients: Vec<&AppId> = shares.iter().map(|share| &share.app_id).collect();
         assert_eq!(recipients, vec![extension.app_id(), phone.app_id()]);
@@ -190,7 +192,7 @@ mod tests {
             assert_ne!(secrets(&share.providers), vec!["github_pat_11KEYRING"]);
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
-                .map_err(ProviderCredentialRejection::into_cause)?;
+                .map_err(MultiDeviceError::from)?;
             assert_eq!(secrets(&opened.providers), vec!["github_pat_11KEYRING"]);
         }
         // Another app's copy does not open with this key.
@@ -215,7 +217,7 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         let [share] = shares.as_slice() else {
             anyhow::bail!("the extension gets exactly one share");
@@ -224,7 +226,7 @@ mod tests {
         assert_ne!(share.providers, vec![s3.clone()]);
         let opened = snapshot(share.providers.clone())
             .open_credentials(&extension)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert_eq!(opened.providers, vec![s3]);
         Ok(())
     }
@@ -237,7 +239,7 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         assert!(shares.is_empty());
         Ok(())

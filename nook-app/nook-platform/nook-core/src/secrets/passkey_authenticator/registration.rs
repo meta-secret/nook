@@ -122,10 +122,11 @@ impl CheckedPasskeyRegistration<'_> {
         let encoded_point = secret_key.public_key().to_sec1_point(false);
         let cose_key = CoseEncodedPoint(&encoded_point).encode()?;
         let private_key =
-            PasskeyPrivateKeyPkcs8::parse(Engine::encode(&URL_SAFE_NO_PAD, pkcs8.as_bytes()))
+            PasskeyPrivateKeyPkcs8::try_from(Engine::encode(&URL_SAFE_NO_PAD, pkcs8.as_bytes()))
                 .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
-        let public_key = PasskeyPublicKeyCose::parse(Engine::encode(&URL_SAFE_NO_PAD, &cose_key))
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        let public_key =
+            PasskeyPublicKeyCose::try_from(Engine::encode(&URL_SAFE_NO_PAD, &cose_key))
+                .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
         let credential = PasskeySecret {
             version: PASSKEY_SECRET_VERSION,
             rp_id: request.relying_party.id.to_ascii_lowercase(),

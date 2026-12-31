@@ -148,20 +148,20 @@ pub enum EngineFailure {
     Precondition(EnginePrecondition),
 }
 
-impl EngineFailure {
-    pub(super) fn message(self) -> FailureMessage {
-        match self {
-            Self::Trapped => {
-                FailureMessage::Own(MessageKey::of(keys::ErrorsKey::EngineUnavailable))
+impl From<EngineFailure> for FailureMessage {
+    fn from(failure: EngineFailure) -> Self {
+        match failure {
+            EngineFailure::Trapped => {
+                Self::Own(MessageKey::from(keys::ErrorsKey::EngineUnavailable))
             }
-            Self::Precondition(EnginePrecondition::ManagerUninitialized) => {
-                FailureMessage::Own(MessageKey::of(keys::ErrorsKey::ManagerUninitialized))
+            EngineFailure::Precondition(EnginePrecondition::ManagerUninitialized) => {
+                Self::Own(MessageKey::from(keys::ErrorsKey::ManagerUninitialized))
             }
-            Self::Busy
-            | Self::Input
-            | Self::Output
-            | Self::FailureUndecodable
-            | Self::Precondition(
+            EngineFailure::Busy
+            | EngineFailure::Input
+            | EngineFailure::Output
+            | EngineFailure::FailureUndecodable
+            | EngineFailure::Precondition(
                 EnginePrecondition::VaultStoreUninitialized
                 | EnginePrecondition::VaultEventLogRequired
                 | EnginePrecondition::VaultNotAtProvider
@@ -200,7 +200,7 @@ impl EngineFailure {
                 | EnginePrecondition::EnrollmentPending
                 | EnginePrecondition::EnrollmentRequired
                 | EnginePrecondition::StateInvariant,
-            ) => FailureMessage::Operation,
+            ) => Self::Operation,
         }
     }
 }

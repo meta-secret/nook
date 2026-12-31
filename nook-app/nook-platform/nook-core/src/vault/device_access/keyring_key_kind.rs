@@ -24,12 +24,14 @@ impl KeyringKeyKind {
     ) -> Self {
         protections
             .into_iter()
-            .find_map(|protection| match protection.credential_kind() {
-                DeviceAccessCredentialKind::Passkey => Some(Self::Passkey),
-                DeviceAccessCredentialKind::DevicePassphrase => Some(Self::DevicePassphrase),
-                DeviceAccessCredentialKind::Unavailable
-                | DeviceAccessCredentialKind::CompanionSession => None,
-            })
+            .find_map(
+                |protection| match DeviceAccessCredentialKind::from(protection) {
+                    DeviceAccessCredentialKind::Passkey => Some(Self::Passkey),
+                    DeviceAccessCredentialKind::DevicePassphrase => Some(Self::DevicePassphrase),
+                    DeviceAccessCredentialKind::Unavailable
+                    | DeviceAccessCredentialKind::CompanionSession => None,
+                },
+            )
             .unwrap_or(Self::NotOnThisBrowser)
     }
 }

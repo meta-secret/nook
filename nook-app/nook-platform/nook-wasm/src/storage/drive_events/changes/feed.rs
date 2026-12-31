@@ -151,8 +151,7 @@ impl DriveIndex {
                 }
                 if !file.trashed
                     && file.parents.contains(&self.parent.folder_id)
-                    && let ListedEvent::Event(event_id) =
-                        DriveEventStore::drive_listed_event_id(&file.metadata)
+                    && let ListedEvent::Event(event_id) = ListedEvent::from(&file.metadata)
                 {
                     self.files.insert(
                         file_id,

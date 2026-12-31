@@ -6,6 +6,7 @@
 //! Nonempty decoded batches consume completeness checks before item conversion.
 use super::parameters::OtpParameters;
 use super::{GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan};
+use crate::SecretValue;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use prost::Message;
 use zeroize::Zeroizing;
@@ -161,7 +162,7 @@ impl CompleteMigrationBatch {
         let mut skipped_unsupported = 0;
         for part in self.parts {
             for parameter in part.payload.otp_parameters {
-                match parameter.convert() {
+                match SecretValue::try_from(parameter) {
                     Ok(item) => items.push(item),
                     Err(super::parameters::OtpParameterError::Unsupported) => {
                         skipped_unsupported += 1;
@@ -184,7 +185,10 @@ impl CompleteMigrationBatch {
 mod tests {
     use super::super::parameters::OtpParameters;
     use super::super::tests::MigrationPayloadFixture;
-    use super::{GoogleAuthenticatorImportError, MAX_URI_BYTES, ParsedMigrationBatch, ParsedPart};
+    use super::{
+        GoogleAuthenticatorImportError, MAX_URI_BYTES, MigrationPayload, ParsedMigrationBatch,
+        ParsedPart,
+    };
 
     #[test]
     fn count_and_raw_uri_length_errors_precede_decoding() {
@@ -208,13 +212,12 @@ mod tests {
 
     #[test]
     fn first_data_parameter_wins_and_surrounding_whitespace_is_accepted() -> anyhow::Result<()> {
-        let uri = MigrationPayloadFixture {
+        let uri = MigrationPayload::from(MigrationPayloadFixture {
             otp_parameters: Vec::new(),
             batch_size: 0,
             batch_index: 0,
             batch_id: 7,
-        }
-        .build()
+        })
         .uri();
         let parsed = ParsedPart::parse(&format!("  {uri}&data=invalid  "))?;
         assert_eq!(parsed.batch_size, 1);
@@ -232,13 +235,12 @@ mod tests {
     #[test]
     fn batch_coordinates_are_admitted_before_completeness() {
         for (batch_size, batch_index) in [(-1, 0), (101, 0), (1, -1), (1, 1)] {
-            let uri = MigrationPayloadFixture {
+            let uri = MigrationPayload::from(MigrationPayloadFixture {
                 otp_parameters: Vec::new(),
                 batch_size,
                 batch_index,
                 batch_id: 7,
-            }
-            .build()
+            })
             .uri();
             assert!(matches!(
                 ParsedPart::parse(&uri),
@@ -249,13 +251,12 @@ mod tests {
 
     #[test]
     fn version_mismatch_precedes_duplicates_and_empty_accounts() -> anyhow::Result<()> {
-        let first = MigrationPayloadFixture {
+        let first = MigrationPayload::from(MigrationPayloadFixture {
             otp_parameters: Vec::new(),
             batch_size: 2,
             batch_index: 0,
             batch_id: 7,
-        }
-        .build();
+        });
         let mut second = first.clone();
         second.version = 2;
         assert!(matches!(
@@ -281,13 +282,12 @@ mod tests {
             let mut uris = Vec::new();
             for batch_index in 0..100 {
                 let item_count = 100 + usize::from(count == 10_001 && batch_index == 99);
-                let mut payload = MigrationPayloadFixture {
+                let mut payload = MigrationPayload::from(MigrationPayloadFixture {
                     otp_parameters: vec![OtpParameters::default(); item_count],
                     batch_size: 100,
                     batch_index,
                     batch_id: 7,
-                }
-                .build();
+                });
                 payload.version = 42;
                 uris.push(payload.uri());
             }

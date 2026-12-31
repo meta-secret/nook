@@ -41,7 +41,7 @@ impl BitwardenArgonParameter {
     fn required(&self, name: &str) -> Result<u32, BitwardenImportError> {
         match self {
             Self::Declared(value) => Ok(*value),
-            Self::NotExported(()) => Err(BitwardenImportError::encrypted(format!(
+            Self::NotExported(()) => Err(BitwardenImportError::InvalidEncryptedExport(format!(
                 "{name} is missing."
             ))),
         }
@@ -97,11 +97,17 @@ struct EncStringParts {
     mac: [u8; 32],
 }
 
-impl EncryptedBitwardenExport {
-    pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
-        serde_json::from_str(json)
-            .map_err(|_| BitwardenImportError::encrypted("missing or invalid metadata."))
+impl TryFrom<&str> for EncryptedBitwardenExport {
+    type Error = BitwardenImportError;
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
+        serde_json::from_str(json).map_err(|_| {
+            BitwardenImportError::InvalidEncryptedExport("missing or invalid metadata.".to_owned())
+        })
     }
+}
+
+impl EncryptedBitwardenExport {
     pub(super) fn check(
         self,
         password: BitwardenExportAccess<'_>,
@@ -150,17 +156,21 @@ impl EncryptedBitwardenExport {
                 }
                 .validate(self.kdf_parallelism.required("Argon2 parallelism")?)?;
                 let memory_cost_kib = memory_mib.checked_mul(1_024).ok_or_else(|| {
-                    BitwardenImportError::encrypted("Argon2 memory is too large.")
+                    BitwardenImportError::InvalidEncryptedExport(
+                        "Argon2 memory is too large.".to_owned(),
+                    )
                 })?;
                 let params = Params::new(memory_cost_kib, iterations, parallelism, Some(32))
                     .map_err(|error| {
-                        BitwardenImportError::encrypted(format!("invalid Argon2 settings: {error}"))
+                        BitwardenImportError::InvalidEncryptedExport(format!(
+                            "invalid Argon2 settings: {error}"
+                        ))
                     })?;
                 Ok(CheckedBitwardenKdf::Argon2(params))
             }
-            BitwardenKdf::Unsupported(other) => Err(BitwardenImportError::encrypted(format!(
-                "unsupported KDF type {other}."
-            ))),
+            BitwardenKdf::Unsupported(other) => Err(BitwardenImportError::InvalidEncryptedExport(
+                format!("unsupported KDF type {other}."),
+            )),
         }
     }
     fn derive_key(&self, password: &str) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
@@ -179,19 +189,29 @@ impl EncryptedBitwardenExport {
                 Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
                     .hash_password_into(password.as_bytes(), &salt_hash, derived.as_mut())
                     .map_err(|error| {
-                        BitwardenImportError::encrypted(format!("Argon2 failed: {error}"))
+                        BitwardenImportError::InvalidEncryptedExport(format!(
+                            "Argon2 failed: {error}"
+                        ))
                     })?;
             }
         }
 
-        let hkdf = Hkdf::<Sha256>::from_prk(derived.as_ref())
-            .map_err(|_| BitwardenImportError::encrypted("derived key has the wrong length."))?;
+        let hkdf = Hkdf::<Sha256>::from_prk(derived.as_ref()).map_err(|_| {
+            BitwardenImportError::InvalidEncryptedExport(
+                "derived key has the wrong length.".to_owned(),
+            )
+        })?;
         let mut encryption = Zeroizing::new([0_u8; 32]);
         let mut authentication = Zeroizing::new([0_u8; 32]);
-        hkdf.expand(b"enc", encryption.as_mut())
-            .map_err(|_| BitwardenImportError::encrypted("could not derive the encryption key."))?;
+        hkdf.expand(b"enc", encryption.as_mut()).map_err(|_| {
+            BitwardenImportError::InvalidEncryptedExport(
+                "could not derive the encryption key.".to_owned(),
+            )
+        })?;
         hkdf.expand(b"mac", authentication.as_mut()).map_err(|_| {
-            BitwardenImportError::encrypted("could not derive the authentication key.")
+            BitwardenImportError::InvalidEncryptedExport(
+                "could not derive the authentication key.".to_owned(),
+            )
         })?;
         Ok(BitwardenEncryptionKey {
             encryption,
@@ -211,7 +231,7 @@ pub(super) struct CheckedBitwardenDecryption {
 impl CheckedBitwardenDecryption {
     pub(super) fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
         let decrypted = self.key.decrypt(&self.export.data)?;
-        let items = BitwardenItems::parse(decrypted.as_str())
+        let items = BitwardenItems::try_from(decrypted.as_str())
             .map_err(|_| BitwardenImportError::InvalidPassword)?;
         Ok(items.plan())
     }
@@ -226,7 +246,7 @@ impl BitwardenKdfRange {
         if (self.minimum..=self.maximum).contains(&value) {
             Ok(value)
         } else {
-            Err(BitwardenImportError::encrypted(format!(
+            Err(BitwardenImportError::InvalidEncryptedExport(format!(
                 "{} must be between {} and {}.",
                 self.name, self.minimum, self.maximum
             )))
@@ -236,30 +256,42 @@ impl BitwardenKdfRange {
 impl EncStringParts {
     fn decode(encoded: &str) -> Result<EncStringParts, BitwardenImportError> {
         let payload = encoded.strip_prefix("2.").ok_or_else(|| {
-            BitwardenImportError::encrypted("encrypted data must use Bitwarden type 2.")
+            BitwardenImportError::InvalidEncryptedExport(
+                "encrypted data must use Bitwarden type 2.".to_owned(),
+            )
         })?;
         let mut parts = payload.split('|');
         let iv = parts
             .next()
             .and_then(|value| Engine::decode(&BASE64, value).ok())
             .and_then(|value| value.try_into().ok())
-            .ok_or_else(|| BitwardenImportError::encrypted("encrypted data has an invalid IV."))?;
+            .ok_or_else(|| {
+                BitwardenImportError::InvalidEncryptedExport(
+                    "encrypted data has an invalid IV.".to_owned(),
+                )
+            })?;
         let ciphertext = parts
             .next()
             .and_then(|value| Engine::decode(&BASE64, value).ok())
             .filter(|value| !value.is_empty() && value.len() % 16 == 0)
             .map(Zeroizing::new)
             .ok_or_else(|| {
-                BitwardenImportError::encrypted("encrypted data has invalid ciphertext.")
+                BitwardenImportError::InvalidEncryptedExport(
+                    "encrypted data has invalid ciphertext.".to_owned(),
+                )
             })?;
         let mac = parts
             .next()
             .and_then(|value| Engine::decode(&BASE64, value).ok())
             .and_then(|value| value.try_into().ok())
-            .ok_or_else(|| BitwardenImportError::encrypted("encrypted data has an invalid MAC."))?;
+            .ok_or_else(|| {
+                BitwardenImportError::InvalidEncryptedExport(
+                    "encrypted data has an invalid MAC.".to_owned(),
+                )
+            })?;
         if parts.next().is_some() {
-            return Err(BitwardenImportError::encrypted(
-                "encrypted data has too many fields.",
+            return Err(BitwardenImportError::InvalidEncryptedExport(
+                "encrypted data has too many fields.".to_owned(),
             ));
         }
         Ok(EncStringParts {
@@ -278,7 +310,9 @@ impl BitwardenEncryptionKey {
         } = EncStringParts::decode(encoded)?;
         let mut verifier =
             Hmac::<Sha256>::new_from_slice(self.authentication.as_ref()).map_err(|_| {
-                BitwardenImportError::encrypted("authentication key has the wrong length.")
+                BitwardenImportError::InvalidEncryptedExport(
+                    "authentication key has the wrong length.".to_owned(),
+                )
             })?;
         verifier.update(&iv);
         verifier.update(ciphertext.as_ref());

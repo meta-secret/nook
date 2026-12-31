@@ -117,61 +117,56 @@ impl FirstPresent<'_> {
     }
 }
 
-impl PersonSecret {
-    #[must_use]
-    pub fn list_item(&self) -> PersonListItem {
-        PersonListItem {
-            full_name: self.full_name(),
-            email: self.email.clone(),
+impl From<&PersonSecret> for PersonListItem {
+    fn from(person: &PersonSecret) -> Self {
+        Self {
+            full_name: person.full_name(),
+            email: person.email.clone(),
         }
     }
 }
 
-impl AddressSecret {
-    #[must_use]
-    pub fn list_item(&self) -> AddressListItem {
-        AddressListItem {
-            label: self.label.clone(),
-            line1: self.address_line1.clone(),
-            city: self.city.clone(),
-            country: self.country.clone(),
+impl From<&AddressSecret> for AddressListItem {
+    fn from(address: &AddressSecret) -> Self {
+        Self {
+            label: address.label.clone(),
+            line1: address.address_line1.clone(),
+            city: address.city.clone(),
+            country: address.country.clone(),
         }
     }
 }
 
-impl IdentityDocumentSecret {
-    #[must_use]
-    pub fn list_item(&self) -> IdentityDocumentListItem {
-        IdentityDocumentListItem {
-            kind: self.kind,
-            name_as_printed: self.name_as_printed.clone(),
-            issuer: self.issuer.clone(),
-            last4: self.last4(),
-            expiry_date: self.expiry_date.clone(),
+impl From<&IdentityDocumentSecret> for IdentityDocumentListItem {
+    fn from(document: &IdentityDocumentSecret) -> Self {
+        Self {
+            kind: document.kind,
+            name_as_printed: document.name_as_printed.clone(),
+            issuer: document.issuer.clone(),
+            last4: document.last4(),
+            expiry_date: document.expiry_date.clone(),
         }
     }
 }
 
-impl InternationalAccountSecret {
-    #[must_use]
-    pub fn list_item(&self) -> InternationalAccountListItem {
-        InternationalAccountListItem {
-            bank_name: self.bank_name.clone(),
-            account_holder: self.account_holder.clone(),
-            last4: self.last4(),
-            swift_bic: self.swift_bic.clone(),
+impl From<&InternationalAccountSecret> for InternationalAccountListItem {
+    fn from(account: &InternationalAccountSecret) -> Self {
+        Self {
+            bank_name: account.bank_name.clone(),
+            account_holder: account.account_holder.clone(),
+            last4: account.last4(),
+            swift_bic: account.swift_bic.clone(),
         }
     }
 }
 
-impl DomesticAccountSecret {
-    #[must_use]
-    pub fn list_item(&self) -> DomesticAccountListItem {
-        DomesticAccountListItem {
-            bank_name: self.bank_name.clone(),
-            account_holder: self.account_holder.clone(),
-            last4: self.last4(),
-            routing_number: self.routing_number.clone(),
+impl From<&DomesticAccountSecret> for DomesticAccountListItem {
+    fn from(account: &DomesticAccountSecret) -> Self {
+        Self {
+            bank_name: account.bank_name.clone(),
+            account_holder: account.account_holder.clone(),
+            last4: account.last4(),
+            routing_number: account.routing_number.clone(),
         }
     }
 }
@@ -279,7 +274,7 @@ impl IdentityDocumentListItem {
 
     pub(crate) fn search_fields(&self) -> [String; 5] {
         [
-            self.kind.as_str().to_owned(),
+            <&str>::from(self.kind).to_owned(),
             self.name_as_printed.clone(),
             self.issuer.clone(),
             self.last4.clone(),
@@ -323,30 +318,32 @@ impl BankAccountRow<'_> {
     }
 }
 
-impl InternationalAccountListItem {
-    fn row(&self) -> BankAccountRow<'_> {
-        BankAccountRow {
-            bank_name: &self.bank_name,
-            account_holder: &self.account_holder,
-            last4: &self.last4,
-            bank_code: &self.swift_bic,
+impl<'a> From<&'a InternationalAccountListItem> for BankAccountRow<'a> {
+    fn from(account: &'a InternationalAccountListItem) -> Self {
+        Self {
+            bank_name: &account.bank_name,
+            account_holder: &account.account_holder,
+            last4: &account.last4,
+            bank_code: &account.swift_bic,
         }
     }
+}
 
+impl InternationalAccountListItem {
     #[must_use]
     pub fn display_title(&self) -> String {
-        self.row().display_title()
+        BankAccountRow::from(self).display_title()
     }
 
     /// Masked IBAN plus the SWIFT/BIC when stored (`•••• 5432 · NWBKGB2L`).
     #[must_use]
     pub fn summary(&self) -> String {
-        self.row().summary()
+        BankAccountRow::from(self).summary()
     }
 
     #[must_use]
     pub(crate) fn group_key(&self) -> String {
-        self.row().group_key()
+        BankAccountRow::from(self).group_key()
     }
 
     pub(crate) fn search_fields(&self) -> [String; 4] {
@@ -359,30 +356,32 @@ impl InternationalAccountListItem {
     }
 }
 
-impl DomesticAccountListItem {
-    fn row(&self) -> BankAccountRow<'_> {
-        BankAccountRow {
-            bank_name: &self.bank_name,
-            account_holder: &self.account_holder,
-            last4: &self.last4,
-            bank_code: &self.routing_number,
+impl<'a> From<&'a DomesticAccountListItem> for BankAccountRow<'a> {
+    fn from(account: &'a DomesticAccountListItem) -> Self {
+        Self {
+            bank_name: &account.bank_name,
+            account_holder: &account.account_holder,
+            last4: &account.last4,
+            bank_code: &account.routing_number,
         }
     }
+}
 
+impl DomesticAccountListItem {
     #[must_use]
     pub fn display_title(&self) -> String {
-        self.row().display_title()
+        BankAccountRow::from(self).display_title()
     }
 
     /// Masked account number plus the routing number (`•••• 6789 · 021000021`).
     #[must_use]
     pub fn summary(&self) -> String {
-        self.row().summary()
+        BankAccountRow::from(self).summary()
     }
 
     #[must_use]
     pub(crate) fn group_key(&self) -> String {
-        self.row().group_key()
+        BankAccountRow::from(self).group_key()
     }
 
     pub(crate) fn search_fields(&self) -> [String; 4] {
@@ -405,20 +404,12 @@ mod tests {
         AddressFields, AddressSecret, DomesticAccountFields, DomesticAccountSecret,
         IdentityDocumentFields, IdentityDocumentKind, IdentityDocumentSecret,
         InternationalAccountFields, InternationalAccountSecret, PersonFields, PersonSecret,
-        SecretCategory, SecretId, SecretListItemData, SecretRecord, SecretValue,
+        SecretCategory, SecretListItem, SecretListItemData, SecretRecord, SecretValue,
     };
 
-    fn record(data: SecretValue) -> SecretRecord {
-        SecretRecord {
-            id: SecretId::from_vault_record("secret_personal"),
-            secret_type: data.secret_type(),
-            data,
-        }
-    }
-
     fn document() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::IdentityDocument(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        Ok(SecretRecord::from(SecretValue::IdentityDocument(
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
                 number: "X1234567",
@@ -431,8 +422,8 @@ mod tests {
     }
 
     fn international_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::InternationalAccount(
-            InternationalAccountSecret::from_fields(InternationalAccountFields {
+        Ok(SecretRecord::from(SecretValue::InternationalAccount(
+            InternationalAccountSecret::try_from(InternationalAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Analytical Bank",
                 iban: "GB82WEST12345698765432",
@@ -442,8 +433,8 @@ mod tests {
     }
 
     fn domestic_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::DomesticAccount(
-            DomesticAccountSecret::from_fields(DomesticAccountFields {
+        Ok(SecretRecord::from(SecretValue::DomesticAccount(
+            DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Federal Bank",
                 account_number: "000123456789",
@@ -454,8 +445,8 @@ mod tests {
 
     #[test]
     fn person_list_item_keeps_name_and_email_only() -> anyhow::Result<()> {
-        let record = record(SecretValue::Person(PersonSecret::from_fields(
-            PersonFields {
+        let record =
+            SecretRecord::from(SecretValue::Person(PersonSecret::try_from(PersonFields {
                 given_name: "Ada",
                 middle_name: "Augusta",
                 family_name: "Lovelace",
@@ -464,9 +455,8 @@ mod tests {
                 mobile_phone: "+44 20 7946 0958",
                 home_phone: "",
                 work_phone: "",
-            },
-        )?));
-        let item = record.list_item();
+            })?));
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::Person(PersonListItem {
@@ -489,7 +479,7 @@ mod tests {
 
     #[test]
     fn address_list_item_summarizes_locality_without_postal_details() -> anyhow::Result<()> {
-        let record = record(SecretValue::Address(AddressSecret::from_fields(
+        let record = SecretRecord::from(SecretValue::Address(AddressSecret::try_from(
             AddressFields {
                 label: "",
                 address_line1: "12 Analytical Row",
@@ -500,7 +490,7 @@ mod tests {
                 country: "GB",
             },
         )?));
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::Address(AddressListItem {
@@ -521,7 +511,7 @@ mod tests {
     #[test]
     fn document_list_item_masks_number_and_omits_dates_of_issue() -> anyhow::Result<()> {
         let record = document()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::IdentityDocument(IdentityDocumentListItem {
@@ -547,7 +537,7 @@ mod tests {
     #[test]
     fn international_list_item_masks_iban_and_shows_public_bic() -> anyhow::Result<()> {
         let record = international_account()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::InternationalAccount(InternationalAccountListItem {
@@ -562,7 +552,10 @@ mod tests {
         assert_eq!(record.summary(), "•••• 5432 · NWBKGB2L");
         assert_eq!(record.primary_credential(), "GB82WEST12345698765432");
         assert_eq!(item.website_host(), "");
-        assert_eq!(record.secret_type.category(), SecretCategory::PersonalData);
+        assert_eq!(
+            SecretCategory::from(record.secret_type),
+            SecretCategory::PersonalData
+        );
         let search = item.normalized_search_text();
         assert!(!search.contains("gb82west"));
         assert!(record.matches_search("analytical"));
@@ -574,7 +567,7 @@ mod tests {
     #[test]
     fn domestic_list_item_masks_account_number_and_shows_routing_number() -> anyhow::Result<()> {
         let record = domestic_account()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::DomesticAccount(DomesticAccountListItem {
@@ -587,7 +580,10 @@ mod tests {
         assert_eq!(item.display_title(), "Federal Bank");
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert_eq!(record.primary_credential(), "000123456789");
-        assert_eq!(record.secret_type.category(), SecretCategory::PersonalData);
+        assert_eq!(
+            SecretCategory::from(record.secret_type),
+            SecretCategory::PersonalData
+        );
         let search = item.normalized_search_text();
         assert!(!search.contains("000123456789"));
         assert!(record.matches_search("021000021"));

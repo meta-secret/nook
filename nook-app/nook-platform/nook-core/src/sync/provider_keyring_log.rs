@@ -140,13 +140,12 @@ pub enum ListingKeyring {
     InUse(ListingAppKey),
 }
 
-impl ListingKeyring {
+impl From<&ListingKeyring> for KeyringSession {
     /// Whether a keyring is in use on this browser.
-    #[must_use]
-    pub fn session(&self) -> KeyringSession {
-        match self {
-            Self::NoKeyringInUse => KeyringSession::NoKeyring,
-            Self::InUse(_) => KeyringSession::KeyringInUse,
+    fn from(keyring: &ListingKeyring) -> Self {
+        match keyring {
+            ListingKeyring::NoKeyringInUse => KeyringSession::NoKeyring,
+            ListingKeyring::InUse(_) => KeyringSession::KeyringInUse,
         }
     }
 }
@@ -204,7 +203,7 @@ impl ProviderKeyringLogEvents {
                 details: ProviderKeyringDetails::default(),
             });
         }
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         let verified = VerifiedKeyring::read(&log)?;
@@ -300,8 +299,8 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                signing_public_key: (&self.signer).into(),
+                label: MemberLabel::from(String::new()),
             }
         }
     }
@@ -325,7 +324,7 @@ mod tests {
             signing_key: founder.signer.signing_key(),
             created_at: &founding_time,
         };
-        let mut log = KeyringControlLog::new(keyring_id.clone())
+        let mut log = KeyringControlLog::from(keyring_id.clone())
             .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                 keyring_id: &keyring_id,
                 founder: founder.keys(),
@@ -460,7 +459,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-28T08:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys(),
@@ -639,7 +638,7 @@ mod tests {
         ];
         for (keys, device, label) in member_rows {
             let member = KeyringMemberKeys {
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
                 ..keys
             };
             let addition = fixture
@@ -663,7 +662,6 @@ mod tests {
         )?;
 
         let backup = RecoverySecret::generate()?;
-        let backup_signer = SigningIdentity::from_seed_hex_stored(backup.signing_seed().as_str())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops =
             fixture
@@ -672,8 +670,8 @@ mod tests {
                     member: &KeyringMemberKeys {
                         app_id: backup.app_key().app_id().clone(),
                         encryption_public_key: backup.app_key().public_key(),
-                        signing_public_key: backup_signer.public_key(),
-                        label: MemberLabel::from_trusted("Paper backup".to_owned()),
+                        signing_public_key: backup.signing_seed().try_into()?,
+                        label: MemberLabel::from("Paper backup".to_owned()),
                     },
                     sealed_secret: &backup.seal(&RecoveryPhrase::generate(strength)?)?,
                     strength,
@@ -708,11 +706,11 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert!(devices.contains(&ProviderKeyringDevice {
             app_id: fixture.founder.app.app_id().clone(),
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         }));
         assert!(devices.contains(&ProviderKeyringDevice {
             app_id: laptop.app.app_id().clone(),
-            label: MemberLabel::from_trusted("Laptop".to_owned()),
+            label: MemberLabel::from("Laptop".to_owned()),
         }));
         Ok(())
     }
@@ -785,7 +783,7 @@ mod tests {
         };
         assert_eq!(
             entry.keyring.name,
-            ProviderVaultName::named(current.as_str())
+            ProviderVaultName::from(current.as_str())
         );
         assert_eq!(vault.keyring, entry.keyring);
         assert_eq!(vault.name, ProviderVaultName::Unknown);
@@ -813,7 +811,7 @@ mod tests {
                 signer: &self.signer,
             }
             .record(genesis)?;
-            Ok(KeyringControlLog::new(keyring_id).insert(recorded)?.log)
+            Ok(KeyringControlLog::from(keyring_id).insert(recorded)?.log)
         }
     }
 

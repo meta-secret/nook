@@ -94,7 +94,7 @@ pub fn decode_extension_session_device_response(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_device()?;
+    let result = nook_companion_core::ExtensionSessionDeviceResponse::try_from(value)?;
     Ok(result.encode()?)
 }
 #[wasm_bindgen]
@@ -108,7 +108,7 @@ pub fn decode_extension_session_status_details(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_status()?;
+    let result = nook_companion_core::ExtensionSessionStatus::try_from(value)?;
     Ok(result.encode()?)
 }
 
@@ -147,14 +147,12 @@ pub fn decode_device_passphrase_setup_response(
     value: &tsify::Ts<DevicePassphraseSetupAdmission>,
 ) -> Result<String, crate::NookRejection> {
     let DevicePassphraseSetupAdmission(response) = value.decode()?;
-    let words = response.into_words().ok_or_else(|| {
-        NookError::invariant("Extension session rejected device passphrase setup.")
-    })?;
-    Ok(
-        nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?
-            .expose_secret()
-            .to_owned(),
-    )
+    let words = nook_companion_core::SessionSecretText::try_from(response)
+        .map_err(|_| NookError::invariant("Extension session rejected device passphrase setup."))?;
+    Ok(words
+        .validate_device_passphrase_display()?
+        .expose_secret()
+        .to_owned())
 }
 
 #[cfg(test)]
@@ -199,11 +197,11 @@ mod tests {
         assert_eq!(unlock.credential_id.as_bytes(), &[3]);
         assert_eq!(unlock.prf_input.as_bytes(), &[4]);
 
-        let status = serde_json::from_str::<ExtensionSessionOperationAdmission>(
-            r#"{"ok":true,"status":1}"#,
-        )?;
+        let ExtensionSessionOperationAdmission(status) = serde_json::from_str::<
+            ExtensionSessionOperationAdmission,
+        >(r#"{"ok":true,"status":1}"#)?;
         assert!(matches!(
-            status.0.into_status()?,
+            ExtensionSessionStatus::try_from(status)?,
             ExtensionSessionStatus::Inactive { .. }
         ));
         Ok(())

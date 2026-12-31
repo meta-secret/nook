@@ -37,7 +37,7 @@ impl TotpSecret {
     pub fn replacement_differs(&self, candidate: &str) -> Result<bool, ValidationError> {
         let stored = Self::parse(self.as_str())?;
         if candidate.trim().starts_with("otpauth://") {
-            AuthenticatorSecret::from_otpauth_uri(candidate)?;
+            AuthenticatorSecret::try_from(candidate)?;
             return Ok(true);
         }
         Ok(stored != Self::parse(candidate)?)
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(item.issuer, "Override");
         assert_eq!(item.account, "manual-account");
         assert_eq!(item.website_url, "https://manual.example");
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(item.period), 45);
         assert_eq!(item.backup_codes, ["first", "second"]);
         Ok(())
     }

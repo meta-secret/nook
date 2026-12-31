@@ -49,20 +49,24 @@ impl OpenedKeyringVaults {
             .map(Self)
     }
 
-    /// The opened vaults, as the operation builders take them.
-    pub(crate) fn deks(&self) -> Vec<OpenedVaultDek<'_>> {
-        self.vaults()
-            .iter()
-            .map(|vault| OpenedVaultDek {
-                store_id: &vault.store_id,
-                key_epoch: &vault.key_epoch,
-                keys: &vault.keys,
-            })
-            .collect()
-    }
-
     pub(crate) fn vaults(&self) -> &[OpenedKeyringVault] {
         let Self(vaults) = self;
         vaults
+    }
+}
+
+impl<'a> From<&'a OpenedKeyringVault> for OpenedVaultDek<'a> {
+    fn from(vault: &'a OpenedKeyringVault) -> Self {
+        Self {
+            store_id: &vault.store_id,
+            key_epoch: &vault.key_epoch,
+            keys: &vault.keys,
+        }
+    }
+}
+
+impl<'a> From<&'a OpenedKeyringVaults> for Vec<OpenedVaultDek<'a>> {
+    fn from(opened: &'a OpenedKeyringVaults) -> Self {
+        opened.vaults().iter().map(OpenedVaultDek::from).collect()
     }
 }

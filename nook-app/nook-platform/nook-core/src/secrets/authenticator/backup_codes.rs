@@ -15,16 +15,12 @@ pub const MAX_AUTHENTICATOR_BACKUP_CODES: usize = 64;
 pub const MAX_AUTHENTICATOR_BACKUP_CODE_LEN: usize = 64;
 
 /// Borrowed recovery codes awaiting normalization; no enrollment bounds are implied.
+#[derive(derive_more::From)]
 pub struct BackupCodeInput<'a> {
     codes: &'a [String],
 }
 
-impl<'a> BackupCodeInput<'a> {
-    #[must_use]
-    pub fn new(codes: &'a [String]) -> Self {
-        Self { codes }
-    }
-
+impl BackupCodeInput<'_> {
     /// Trim, deduplicate and enforce the recovery-code bounds in input order.
     pub fn normalize(&self) -> Result<Vec<String>, ValidationError> {
         self.normalize_with(&[])
@@ -68,9 +64,9 @@ pub struct BackupCodeApplication<'a> {
 impl BackupCodeApplication<'_> {
     pub fn apply(self) -> Result<Vec<String>, ValidationError> {
         match self.mode {
-            BackupCodeAttachMode::Replace => BackupCodeInput::new(self.incoming).normalize(),
+            BackupCodeAttachMode::Replace => BackupCodeInput::from(self.incoming).normalize(),
             BackupCodeAttachMode::Merge => {
-                BackupCodeInput::new(self.existing).normalize_with(self.incoming)
+                BackupCodeInput::from(self.existing).normalize_with(self.incoming)
             }
         }
     }
@@ -142,11 +138,19 @@ mod tests {
         );
 
         let too_long = vec!["a".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
-        assert!(BackupCodeInput::new(&too_long).normalize().is_err());
+        assert!(
+            BackupCodeInput::from(too_long.as_slice())
+                .normalize()
+                .is_err()
+        );
         let too_many = (0..=MAX_AUTHENTICATOR_BACKUP_CODES)
             .map(|index| format!("code-{index}"))
             .collect::<Vec<_>>();
-        assert!(BackupCodeInput::new(&too_many).normalize().is_err());
+        assert!(
+            BackupCodeInput::from(too_many.as_slice())
+                .normalize()
+                .is_err()
+        );
         assert!(BackupCodeAttachMode::parse("append").is_err());
 
         let persisted = vec!["old-code".to_owned(), "new-code".to_owned()];
@@ -183,7 +187,7 @@ mod tests {
             " 密碼 ".to_owned(),
         ];
         assert_eq!(
-            BackupCodeInput::new(&codes).normalize()?,
+            BackupCodeInput::from(codes.as_slice()).normalize()?,
             ["A", "a", "密碼"]
         );
         assert_eq!(codes.first().map(String::as_str), Some(" A "));
@@ -194,16 +198,22 @@ mod tests {
     fn bounds_apply_after_deduplication_and_count_unicode_scalars() -> anyhow::Result<()> {
         let code = "密".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN);
         let duplicates = vec![code.clone(); MAX_AUTHENTICATOR_BACKUP_CODES + 1];
-        assert_eq!(BackupCodeInput::new(&duplicates).normalize()?, [code]);
+        assert_eq!(
+            BackupCodeInput::from(duplicates.as_slice()).normalize()?,
+            [code]
+        );
         let too_long = vec!["密".repeat(MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
         assert!(matches!(
-            BackupCodeInput::new(&too_long).normalize(),
+            BackupCodeInput::from(too_long.as_slice()).normalize(),
             Err(ValidationError::AuthenticatorBackupCodesInvalid)
         ));
         let at_limit = (0..MAX_AUTHENTICATOR_BACKUP_CODES)
             .map(|index| format!("code-{index}"))
             .collect::<Vec<_>>();
-        assert_eq!(BackupCodeInput::new(&at_limit).normalize()?, at_limit);
+        assert_eq!(
+            BackupCodeInput::from(at_limit.as_slice()).normalize()?,
+            at_limit
+        );
         Ok(())
     }
 

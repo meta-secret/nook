@@ -2,6 +2,7 @@ use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// On-disk vault serialization format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,10 +114,8 @@ pub enum VaultVersionWrite {
     Version(crate::VaultVersion),
 }
 
-impl VaultFormat {
-    #[must_use]
-    pub fn from_path(path: &str) -> Self {
-        let _ = path;
+impl From<&Path> for VaultFormat {
+    fn from(_path: &Path) -> Self {
         Self::Yaml
     }
 }
@@ -155,16 +154,19 @@ mod tests {
     #[test]
     fn format_from_path() {
         assert_eq!(
-            VaultFormat::from_path("nook-events.yaml"),
+            VaultFormat::from(Path::new("nook-events.yaml")),
             VaultFormat::Yaml
         );
         assert_eq!(
-            VaultFormat::from_path("nook-events.backup"),
+            VaultFormat::from(Path::new("nook-events.backup")),
             VaultFormat::Yaml
         );
-        assert_eq!(VaultFormat::from_path("nook-events.yml"), VaultFormat::Yaml);
         assert_eq!(
-            VaultFormat::from_path("/data/user/nook-events.yaml"),
+            VaultFormat::from(Path::new("nook-events.yml")),
+            VaultFormat::Yaml
+        );
+        assert_eq!(
+            VaultFormat::from(Path::new("/data/user/nook-events.yaml")),
             VaultFormat::Yaml
         );
     }

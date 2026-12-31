@@ -17,6 +17,14 @@ use std::fmt;
 #[serde(try_from = "String")]
 pub struct Sha256Hex(String);
 
+/// Compare the exact encoded digest without normalizing the supplied text.
+impl PartialEq<str> for Sha256Hex {
+    fn eq(&self, encoded: &str) -> bool {
+        let Self(value) = self;
+        value == encoded
+    }
+}
+
 impl Sha256Hex {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();

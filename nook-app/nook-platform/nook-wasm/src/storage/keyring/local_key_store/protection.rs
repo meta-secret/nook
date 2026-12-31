@@ -26,7 +26,7 @@ use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
 use nook_core::{
     AppKey, KeyringDirectory, KeyringId, KeyringSelection, LocalKeyStore, LocalKeyStoreEntry,
-    SigningSeedHex, WrappedDeviceIdentity,
+    MultiDeviceError, SigningSeedHex, WrappedDeviceIdentity,
 };
 use nook_core::{DirectoryMemberSigningUpdate, KeyringCreation, KeyringMemberSigningUpdate};
 use rexie::Store;
@@ -110,10 +110,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
         // Recheck under the same write transaction as publication: a second
         // tab may have finished setup while the authenticator was open.
         if let NewKeyringScope::BesideApplicant(applicant) = scope {
-            let selected = self
-                .directory
-                .selected()
-                .map_err(NookDatabase::map_domain_error)?;
+            let selected = self.directory.selected()?;
             if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
                 return Err(NookError::Database(
                     "The pending applicant changed during setup.".to_owned(),
@@ -134,7 +131,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
                 app_key: self.app_key,
                 member_label: MemberLabelState::Unnamed,
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         self.directory = created.directory;
         self.prepare(ProtectedKeyringSelection {
             key_store,
@@ -217,7 +214,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
                     signing_public_key: signing.public_key(),
                 },
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         NookDatabase::validate_key_store_directory_binding(
             LocalKeyStoreDbValidateDirectoryBinding {
                 key_store: &key_store,
@@ -297,7 +294,7 @@ mod tests {
             ),
             NookError,
         > {
-            let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+            let app_key = AppKey::generate()?;
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             let saved = NookDatabase::save_new_protected_local_keyring(
                 KeyringDbSaveNewProtectedLocalKeyring {

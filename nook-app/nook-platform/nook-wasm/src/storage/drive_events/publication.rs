@@ -49,7 +49,7 @@ impl DriveEventUpload<'_> {
             .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
         let metadata = DriveEventMetadata {
             name: format!("{}.yaml", event_id.encoded_digest()),
-            parents: [DriveEventStore::parent_id_for_create(self.parent)],
+            parents: [&self.parent.folder_id],
             app_properties: DriveEventProperties { event_id },
         };
         let boundary = Self::BOUNDARY;
@@ -96,8 +96,7 @@ impl CreatedDriveEvent {
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
             || self.metadata.id == *parent
-            || DriveEventStore::drive_listed_event_id(&self.metadata)
-                != ListedEvent::Event(event_id.to_string())
+            || ListedEvent::from(&self.metadata) != ListedEvent::Event(event_id.to_string())
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
         {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::UnexpectedEvent));
@@ -181,7 +180,7 @@ mod tests {
         let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
         let checked = event.checked(&location)?;
         let upload = DriveEventUpload {
-            parent: &DriveEventParent::shared_folder_id("shared-folder"),
+            parent: &DriveEventParent::shared_folder_id("owner's-folder"),
             checked: &checked,
         };
         let body = upload.event_upload_body()?;
@@ -194,7 +193,7 @@ mod tests {
             r#""name":"{}.yaml""#,
             event.event_id.encoded_digest()
         )));
-        assert!(body.contains(r#""parents":["shared-folder"]"#));
+        assert!(body.contains(r#""parents":["owner's-folder"]"#));
         assert!(body.contains(&format!(r#""event_id":"{}""#, event.event_id)));
         assert!(body.contains("Content-Type: application/x-yaml"));
         assert!(body.ends_with(&format!(

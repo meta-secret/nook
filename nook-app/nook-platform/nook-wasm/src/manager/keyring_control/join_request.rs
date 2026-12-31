@@ -90,7 +90,7 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::ProviderRequired),
             ),
             (NookProviderSource::CurrentProvider, PreparedProvider::Remote(remote)) => {
-                Ok(remote.location())
+                Ok(OpenedLocation::from(remote))
             }
             (NookProviderSource::Remote(source), _) => source.open().await,
         }
@@ -109,7 +109,7 @@ impl NookVaultManager {
             events,
             label,
         } = join;
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -206,7 +206,7 @@ impl NookVaultManager {
                 invited: &keyring_id,
                 local_log,
             })
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         if binding == KeyringInvitationBinding::AlreadyBound {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
@@ -368,8 +368,9 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::PasskeyRequired).into(),
             );
         };
-        let credential_id = entry.wrapped_app_key().credential_id()?;
-        let user_handle = entry.wrapped_app_key().user_handle()?;
+        let record = entry.wrapped_app_key();
+        let credential_id = nook_core::WebAuthnCredentialId::try_from(&record)?;
+        let user_handle = nook_core::WebAuthnUserHandle::try_from(&record)?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let request_options =
             BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
@@ -379,19 +380,19 @@ impl NookVaultManager {
             })?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
             mode: PasskeyDeviceProtectionMode::AntiHacker,
         })
         .complete(&prf_output)?;
-        let new_key = AppKey::from_secret_str(material.identity_secret())?;
+        let new_key = AppKey::try_from(material.identity_secret())?;
         let (new_signing, new_signer) = SigningIdentity::generate()?;
         let new_member = KeyringMemberKeys {
             app_id: new_key.app_id().clone(),
             encryption_public_key: new_key.public_key(),
-            signing_public_key: new_signing.public_key(),
+            signing_public_key: (&new_signing).into(),
             label: in_use_member.label,
         };
         let write = membership.addition(&KeyInUseAddition {
@@ -517,8 +518,8 @@ mod browser_tests {
         let member = KeyringMemberKeys {
             app_id: app.app_id().clone(),
             encryption_public_key: app.public_key(),
-            signing_public_key: signer.public_key(),
-            label: MemberLabel::from_trusted("Phone".to_owned()),
+            signing_public_key: (&signer).into(),
+            label: MemberLabel::from("Phone".to_owned()),
         };
         let events: Vec<EventStorageBytes> = NookDatabase::load_keyring_log(keyring_id)
             .await?
@@ -586,7 +587,7 @@ mod browser_tests {
             founder,
             signing: sign(),
         })?;
-        let valid = KeyringControlLog::new(keyring_id.clone())
+        let valid = KeyringControlLog::from(keyring_id.clone())
             .insert(genesis)
             .map_err(|rejection| rejection.cause)?
             .log;
@@ -730,7 +731,7 @@ mod browser_tests {
             .await?
             .keyring_events(&family)
             .await?;
-        let log = KeyringControlLog::new(family.clone())
+        let log = KeyringControlLog::from(family.clone())
             .union_storage_bytes(&events)
             .map_err(|r| r.cause)?;
         let requests = nook_core::ListedKeyringLog::applicant_events(&log, applicant.app_id())?;

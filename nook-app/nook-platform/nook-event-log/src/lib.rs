@@ -130,8 +130,8 @@ mod test_support {
         VaultEventSchemaVersion, VaultEventV2, VaultOperation,
     };
     use crate::{
-        EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, EventId,
-        EventResult, GenesisImportRequest, SigningIdentity,
+        EventError, EventGraph, EventGraphInsert, EventGraphInsertion, EventId, EventResult,
+        GenesisImportRequest, SigningIdentity,
     };
     use ed25519_dalek::SigningKey;
     use nook_auth2::{AuthKeyId, DeviceSigningPublicKey, StoreId};
@@ -150,10 +150,6 @@ mod test_support {
 
     pub(crate) fn actor(signing_key: &SigningKey) -> EventResult<AuthKeyId> {
         SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())
-    }
-
-    pub(crate) fn public_key(signing_key: &SigningKey) -> DeviceSigningPublicKey {
-        DeviceSigningPublicKey::from_trusted(hex::encode(signing_key.verifying_key().as_bytes()))
     }
 
     pub(crate) fn epoch() -> EventResult<EventId> {
@@ -176,7 +172,7 @@ mod test_support {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(signing_key)?,
-                actor_signing_public_key: public_key(signing_key),
+                actor_signing_public_key: DeviceSigningPublicKey::from(signing_key),
                 parents,
                 created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
                 key_epoch: epoch()?,
@@ -184,7 +180,7 @@ mod test_support {
                     secret: EncryptedSecretPayload {
                         id: SecretId::from_vault_record(secret_id),
                         secret_type: crate::SecretType::ApiKey,
-                        ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{secret_id}")),
+                        ciphertext: OpaqueCiphertext::from(format!("cipher-{secret_id}")),
                         identity_fingerprint: crate::SecretFingerprint::from_trusted(format!(
                             "test-identity:{secret_id}"
                         )),
@@ -224,7 +220,7 @@ mod test_support {
                 event,
                 expected_store_id: Self::FIXTURE_STORE_ID,
             })
-            .map_err(EventGraphRejection::into_cause)
+            .map_err(EventError::from)
         }
     }
 }

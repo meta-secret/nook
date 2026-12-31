@@ -5,6 +5,7 @@ use super::{
     BTreeSet, EventId, EventStorageBytes, NookDatabase, NookError, NookVaultManager,
     PreparedProvider, PullPurpose,
 };
+use crate::manager::ProviderCacheRef;
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
 use crate::storage::event_store::RemoteEventStore;
@@ -22,7 +23,7 @@ pub(in crate::manager) struct ManifestWrite<'a> {
 
 impl NookVaultManager {
     pub(super) async fn flush_manifest(&mut self) -> Result<(), NookError> {
-        let location = self.current_vault_location()?;
+        let location = EventLogLocation::try_from(&self.vault)?;
         let result = match self.publish_vault_manifest(&location).await {
             Err(error) if error.is_publication_conflict() => {
                 // A competing publisher advanced beyond the admitted set.
@@ -40,10 +41,10 @@ impl NookVaultManager {
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         let remote = self.discover_provider_event_ids_at(location).await?;
-        let inventory = super::VaultEventPersistence::new(&self.vault.store_id)
+        let inventory = super::VaultEventPersistence::from(self.vault.store_id.as_str())
             .inventory()
             .await?;
-        if !remote.is_subset(&inventory.available()) {
+        if !remote.iter().all(|id| inventory.bodies.contains_key(id)) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
             self.merge_provider_inventory(&remote, PullPurpose::Sync)
@@ -60,7 +61,7 @@ impl NookVaultManager {
             }
             NativeHistory::RepairEpochPair { visible } => {
                 if !matches!(
-                    self.storage.mode(),
+                    StorageMode::from(&self.storage),
                     StorageMode::GoogleDrive | StorageMode::ICloud
                 ) {
                     return Err(NookError::Event(
@@ -87,8 +88,8 @@ impl NookVaultManager {
                 }
             }
         }
-        let provider_id = self.local_cache_ref();
-        let pending = NookDatabase::load_outbox(&provider_id)
+        let provider_id = ProviderCacheRef::from(&self.storage.provider);
+        let pending = NookDatabase::load_outbox((&provider_id).into())
             .await?
             .into_iter()
             .map(|(id, _)| EventId::parse(&id))
@@ -110,7 +111,8 @@ impl NookVaultManager {
 
     async fn authorize_manifest_writer(&mut self, graph: &EventGraph) -> Result<(), NookError> {
         let publisher = self.unlocked_app_key()?;
-        let signing_key = self.ensure_signing_identity().await?.public_key();
+        let signing_key =
+            nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?);
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
         if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(epoch)) if epoch.as_str() == self.event_log.key_epoch)
             || graph
@@ -122,7 +124,7 @@ impl NookVaultManager {
         }
         let authorized = match self.vault.architecture.vault_type {
             VaultType::Simple => {
-                EventGraphDeviceAccess::new(graph).has_access(&EventGraphDeviceAccessRequest {
+                EventGraphDeviceAccess::from(graph).has_access(&EventGraphDeviceAccessRequest {
                     expected_device_id: publisher.app_id(),
                     expected_public_key: &publisher.public_key(),
                     expected_signing_public_key: &signing_key,
@@ -130,7 +132,7 @@ impl NookVaultManager {
             }
             VaultType::Sentinel => {
                 let mut state = VaultMetaState::default();
-                VaultMetaGraphProjection::new(graph).materialize(&mut state)?;
+                VaultMetaGraphProjection::from(graph).materialize(&mut state)?;
                 state
                     .sentinel_participants
                     .get(publisher.app_id())
@@ -159,7 +161,7 @@ impl NookVaultManager {
         let VaultPlacement::Filed(placed) = remote.placement(location).await? else {
             return Err(NookError::Database("Missing cloud namespace.".to_owned()));
         };
-        if remote.mode() != StorageMode::S3 {
+        if StorageMode::from(remote) != StorageMode::S3 {
             let device = self.checkpoint_device()?;
             return self
                 .event_log
@@ -179,7 +181,7 @@ impl NookVaultManager {
             .event_log
             .inventories
             .s3
-            .snapshot(&remote.cache_ref(), location)?;
+            .snapshot(&ProviderCacheRef::from(remote), location)?;
         snapshot.admit(&store).await
     }
 
@@ -204,13 +206,13 @@ impl NookVaultManager {
                     bytes: bytes.as_ref(),
                     event_id,
                     location,
-                    provider: remote.label(),
+                    provider: remote.into(),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let publisher = self.unlocked_app_key()?;
         let placed = self.placed_for_write(remote, location).await?;
-        if remote.mode() != StorageMode::S3 {
+        if StorageMode::from(remote) != StorageMode::S3 {
             return self
                 .event_log
                 .inventories
@@ -232,7 +234,7 @@ impl NookVaultManager {
             .event_log
             .inventories
             .s3
-            .inventory(remote.cache_ref(), location);
+            .inventory(ProviderCacheRef::from(remote), location);
         store
             .publish_events(S3Publication {
                 publisher: publisher.app_id(),
@@ -322,9 +324,9 @@ mod tests {
             .set_vault_name("Durable edit")
             .await
             .map_err(|_| anyhow::anyhow!("rename fixture"))?;
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         assert!(
-            NookDatabase::load_outbox(&manager.local_cache_ref())
+            NookDatabase::load_outbox((&ProviderCacheRef::from(&manager.storage.provider)).into())
                 .await?
                 .is_empty()
         );

@@ -80,17 +80,20 @@ pub struct SimpleVaultSchema {
     changes: Vec<FormatChange>,
 }
 
-impl VaultGenerationFormatV1 {
-    pub(crate) fn schema_version(self) -> Version {
-        match self {
-            Self::Baseline => Version::new(1, 0, 0),
-            Self::Isolated => Version::new(2, 0, 0),
+impl From<VaultGenerationFormatV1> for Version {
+    fn from(format: VaultGenerationFormatV1) -> Self {
+        match format {
+            VaultGenerationFormatV1::Baseline => Self::new(1, 0, 0),
+            VaultGenerationFormatV1::Isolated => Self::new(2, 0, 0),
         }
     }
+}
 
+impl VaultGenerationFormatV1 {
     pub fn schema(self) -> Result<SimpleVaultSchema, FormatHistoryError> {
-        let version = self.schema_version();
-        let history = FormatHistory::read(include_str!("../../format-history/browser-vault.json"))?;
+        let version = Version::from(self);
+        let history =
+            FormatHistory::try_from(include_str!("../../format-history/browser-vault.json"))?;
         let changes = match self {
             Self::Baseline => history.through(&version)?,
             Self::Isolated => history.for_current(&version)?,
@@ -172,7 +175,8 @@ impl VaultGenerationLineage {
 }
 
 /// Object stores in the v3.0.1 baseline browser vault layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum VaultGenerationStoreV1 {
     Vault,
     Events,
@@ -216,17 +220,6 @@ impl VaultGenerationStoreV1 {
         Self::ProviderReceipts,
         Self::Outbox,
     ];
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Vault => "vault",
-            Self::Events => "events",
-            Self::Projections => "projections",
-            Self::ProviderReceipts => "provider_receipts",
-            Self::Outbox => "outbox",
-        }
-    }
 }
 
 /// Keep the structured-clone type. In particular an array of strings can be
@@ -340,10 +333,12 @@ pub struct VaultGenerationImage {
     stores: BTreeMap<VaultGenerationStore, RecordMap>,
 }
 
-impl VaultGenerationImage {
-    pub fn from_stores(
-        scanned: BTreeMap<VaultGenerationStoreV1, Vec<(String, VaultGenerationValueV1)>>,
-    ) -> Result<Self, VaultGenerationMigrationError> {
+type ScannedStores = BTreeMap<VaultGenerationStoreV1, Vec<(String, VaultGenerationValueV1)>>;
+
+impl TryFrom<ScannedStores> for VaultGenerationImage {
+    type Error = VaultGenerationMigrationError;
+
+    fn try_from(scanned: ScannedStores) -> Result<Self, Self::Error> {
         if !VaultGenerationStore::ALL
             .iter()
             .all(|store| scanned.contains_key(store))
@@ -364,7 +359,9 @@ impl VaultGenerationImage {
         }
         Ok(Self { stores })
     }
+}
 
+impl VaultGenerationImage {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.stores.values().all(RecordMap::is_empty)
@@ -424,7 +421,7 @@ impl VaultGenerationImage {
                 }
             }
             if let Some(id) = key.strip_prefix("vault:") {
-                let document = VaultFormatDocument::new(value.text()?);
+                let document = VaultFormatDocument::from(value.text()?);
                 if document.store_id().ok() != Some(VaultStoreIdentity::Assigned(id.to_owned())) {
                     return Err(VaultGenerationMigrationError::InvalidRecord);
                 }
@@ -442,10 +439,10 @@ impl VaultGenerationImage {
     fn validate_keyring(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
         let directory = match vault.get(KeyringDirectoryV1::STORAGE_KEY) {
-            Some(value) => KeyringDirectoryV1::decode(value.text()?)
-                .map_err(|_| invalid)?
-                .into_validated()
-                .map_err(|_| invalid)?,
+            Some(value) => KeyringDirectory::try_from(
+                KeyringDirectoryV1::decode(value.text()?).map_err(|_| invalid)?,
+            )
+            .map_err(|_| invalid)?,
             None => KeyringDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
@@ -550,11 +547,7 @@ mod tests {
                     .or_default()
                     .push((key.to_owned(), value));
             }
-            VaultGenerationImage::from_stores(stores)
-        }
-
-        fn text(value: &str) -> VaultGenerationValue {
-            VaultGenerationValue::Text(value.to_owned())
+            VaultGenerationImage::try_from(stores)
         }
     }
 
@@ -568,7 +561,7 @@ mod tests {
                 SourceFixture::image(vec![(
                     VaultGenerationStore::Vault,
                     key,
-                    SourceFixture::text(text),
+                    VaultGenerationValue::Text(text.to_owned()),
                 )])
             };
             profile(&serde_json::to_string(
@@ -599,7 +592,7 @@ mod tests {
         let source = SourceFixture::image(vec![(
             VaultGenerationStore::Vault,
             "vault:store_SMypl8K0w9Y",
-            SourceFixture::text(ORIGINAL),
+            VaultGenerationValue::Text(ORIGINAL.to_owned()),
         )])?;
         let candidate = SourceFixture::isolate(&source)?;
         let (key, value) = candidate
@@ -639,7 +632,7 @@ mod tests {
         let source = SourceFixture::image(vec![(
             VaultGenerationStore::Events,
             &key,
-            SourceFixture::text(&text),
+            VaultGenerationValue::Text(text.clone()),
         )])?;
         let migrated = SourceFixture::isolate(&source)?;
         let (_, stored) = migrated
@@ -653,7 +646,7 @@ mod tests {
         let wrong = SourceFixture::image(vec![(
             VaultGenerationStore::Events,
             "event:store_requestvlt1:wrong",
-            SourceFixture::text(&text),
+            VaultGenerationValue::Text(text),
         )])?;
         assert_eq!(
             wrong.validate_migration(),
@@ -708,7 +701,7 @@ mod tests {
             }) if declared == wrong_source.from
         ));
         let current = VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr();
-        assert_eq!(current.as_str(), "projections");
+        assert_eq!(<&str>::from(current), "projections");
         Ok(())
     }
 
@@ -721,10 +714,18 @@ mod tests {
             (
                 Vault,
                 "secret_search_v2:store_requestvlt1:02",
-                SourceFixture::text(encrypted.as_str()),
+                VaultGenerationValue::Text(encrypted.as_str().to_owned()),
             ),
-            (Projections, "projection:a", SourceFixture::text("state")),
-            (Events, "identity_event_index:a", SourceFixture::text("[]")),
+            (
+                Projections,
+                "projection:a",
+                VaultGenerationValue::Text("state".to_owned()),
+            ),
+            (
+                Events,
+                "identity_event_index:a",
+                VaultGenerationValue::Text("[]".to_owned()),
+            ),
             (
                 ProviderReceipts,
                 "s3_floor_v1:provider",
@@ -735,10 +736,14 @@ mod tests {
                 "s3_segment_v1:cache",
                 VaultGenerationValue::Bytes(vec![0, 255]),
             ),
-            (Outbox, "outbox_index:provider", SourceFixture::text("[]")),
+            (
+                Outbox,
+                "outbox_index:provider",
+                VaultGenerationValue::Text("[]".to_owned()),
+            ),
         ])?;
         let candidate = SourceFixture::isolate(&source)?;
-        let written = VaultGenerationStore::ALL
+        let written: ScannedStores = VaultGenerationStore::ALL
             .into_iter()
             .map(|store| {
                 let rows = candidate
@@ -748,7 +753,7 @@ mod tests {
                 (store, rows)
             })
             .collect();
-        let reopened = VaultGenerationImage::from_stores(written)?;
+        let reopened = VaultGenerationImage::try_from(written)?;
         source.verify(&reopened)?;
         Ok(())
     }
@@ -757,15 +762,30 @@ mod tests {
     fn verification_detects_extra_missing_modified_retyped_or_relocated_rows() -> anyhow::Result<()>
     {
         use VaultGenerationStoreV1::{Projections, ProviderReceipts};
-        let source =
-            SourceFixture::image(vec![(ProviderReceipts, "floor", SourceFixture::text("1"))])?;
+        let source = SourceFixture::image(vec![(
+            ProviderReceipts,
+            "floor",
+            VaultGenerationValue::Text("1".to_owned()),
+        )])?;
         for rows in [
             vec![],
             vec![
-                (ProviderReceipts, "floor", SourceFixture::text("1")),
-                (Projections, "extra", SourceFixture::text("")),
+                (
+                    ProviderReceipts,
+                    "floor",
+                    VaultGenerationValue::Text("1".to_owned()),
+                ),
+                (
+                    Projections,
+                    "extra",
+                    VaultGenerationValue::Text(String::new()),
+                ),
             ],
-            vec![(ProviderReceipts, "floor", SourceFixture::text("2"))],
+            vec![(
+                ProviderReceipts,
+                "floor",
+                VaultGenerationValue::Text("2".to_owned()),
+            )],
             vec![(
                 ProviderReceipts,
                 "floor",
@@ -776,7 +796,11 @@ mod tests {
                 "floor",
                 VaultGenerationValue::TextList(vec!["1".into()]),
             )],
-            vec![(Projections, "floor", SourceFixture::text("1"))],
+            vec![(
+                Projections,
+                "floor",
+                VaultGenerationValue::Text("1".to_owned()),
+            )],
         ] {
             assert_eq!(
                 source.verify(&SourceFixture::image(rows)?),
@@ -830,7 +854,11 @@ mod tests {
                 InvalidRecord,
             ),
         ] {
-            let source = SourceFixture::image(vec![(store, key, SourceFixture::text(value))])?;
+            let source = SourceFixture::image(vec![(
+                store,
+                key,
+                VaultGenerationValue::Text(value.to_owned()),
+            )])?;
             assert_eq!(source.validate_migration(), Err(error));
             assert!(matches!(SourceFixture::isolate(&source), Err(actual) if actual == error));
             assert_eq!(source.rows(store).count(), 1);
@@ -845,7 +873,7 @@ mod tests {
         let source = SourceFixture::image(vec![(
             VaultGenerationStore::Vault,
             KEY,
-            SourceFixture::text(RAW),
+            VaultGenerationValue::Text(RAW.to_owned()),
         )])?;
         let candidate = SourceFixture::isolate(&source)?;
         let (_, value) = candidate
@@ -863,12 +891,12 @@ mod tests {
             (
                 VaultGenerationStore::Vault,
                 KeyringDirectoryV1::STORAGE_KEY,
-                SourceFixture::text(&fixture.directory.encode()?),
+                VaultGenerationValue::Text(fixture.directory.encode()?),
             ),
             (
                 VaultGenerationStore::Vault,
                 "local_identity_keyring_v1",
-                SourceFixture::text(&fixture.encoded()?),
+                VaultGenerationValue::Text(fixture.encoded()?),
             ),
         ])?;
         let candidate = SourceFixture::isolate(&source)?;
@@ -886,7 +914,7 @@ mod tests {
                 stored_device_id: entry.app_id().as_str(),
                 prf_output: &fixture.output,
             })?;
-        let app = crate::AppKey::from_secret_str(&material)?;
+        let app = crate::AppKey::try_from(&material)?;
         assert_eq!(app.app_id(), entry.app_id());
         let matches_fixture = entry.open_signing_seed(&app)?.as_str() == "11".repeat(32);
         assert!(matches_fixture);
@@ -924,19 +952,19 @@ mod tests {
         let mut missing = SourceFixture::stores();
         missing.remove(&VaultGenerationStore::Events);
         assert!(matches!(
-            VaultGenerationImage::from_stores(missing),
+            VaultGenerationImage::try_from(missing),
             Err(VaultGenerationMigrationError::MissingStore)
         ));
         let duplicates = SourceFixture::image(vec![
             (
                 VaultGenerationStore::Vault,
                 "id",
-                SourceFixture::text("first"),
+                VaultGenerationValue::Text("first".to_owned()),
             ),
             (
                 VaultGenerationStore::Vault,
                 "id",
-                SourceFixture::text("second"),
+                VaultGenerationValue::Text("second".to_owned()),
             ),
         ]);
         assert!(matches!(

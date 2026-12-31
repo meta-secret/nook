@@ -1,13 +1,16 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use super::{ValidationError, ValidationResult, wasm_bindgen};
+use super::{ValidationError, wasm_bindgen};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "kebab-case")]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceModeV2 {
@@ -53,16 +56,10 @@ impl VersionFamily for DeviceModeVersions {
     }
 }
 
-impl DeviceModeV2 {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Standard => "standard",
-            Self::AntiHacker => "anti-hacker",
-        }
-    }
+impl TryFrom<&str> for DeviceModeV2 {
+    type Error = ValidationError;
 
-    pub fn parse(value: &str) -> ValidationResult<Self> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
             "standard" => Ok(Self::Standard),
             "anti-hacker" => Ok(Self::AntiHacker),
@@ -76,6 +73,6 @@ impl DeviceModeV2 {
 impl TryFrom<String> for DeviceModeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
+        Self::try_from(value.as_str())
     }
 }

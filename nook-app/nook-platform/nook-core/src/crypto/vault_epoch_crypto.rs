@@ -65,7 +65,7 @@ impl<'a> SecretEpochReencryption<'a> {
             out.push(EncryptedSecretPayload {
                 id: record.key.clone(),
                 secret_type,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
+                ciphertext: OpaqueCiphertext::from(ciphertext),
                 identity_fingerprint,
                 fingerprint,
             });
@@ -104,9 +104,9 @@ impl<'a> VaultNameEpochReencryption<'a> {
         let mut plaintext = VaultCrypto::new(self.old_secrets_key)?.decrypt_value(&armored)?;
         let ciphertext = VaultCrypto::new(self.new_secrets_key)?.encrypt_value(&plaintext)?;
         plaintext.zeroize_plaintext();
-        Ok(crate::EpochVaultName::Named(
-            OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
-        ))
+        Ok(crate::EpochVaultName::Named(OpaqueCiphertext::from(
+            ciphertext,
+        )))
     }
 }
 
@@ -287,8 +287,8 @@ mod tests {
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
         JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
-        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation,
-        VaultRecordView, VaultResult,
+        SecretPayloadYaml, SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
+        VaultOperation, VaultRecordView, VaultResult,
     };
 
     #[test]
@@ -299,7 +299,7 @@ mod tests {
         let new_key = SymmetricKey::parse(
             "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe",
         )?;
-        let named = crate::ProjectedVaultName::Named(OpaqueCiphertext::from_trusted(
+        let named = crate::ProjectedVaultName::Named(OpaqueCiphertext::from(
             VaultCrypto::new(&old_key)?
                 .encrypt_value("Family")?
                 .as_str()
@@ -335,16 +335,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_testtoken10"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_age_armored(
-                VaultCrypto::new(&old_key)?.encrypt_value(
-                    SecretValue::ApiKey(ApiKeySecret {
-                        website_url: "https://example.com".to_owned(),
-                        key: "hunter2".to_owned(),
-                        expires_at: String::new(),
-                    })
-                    .to_yaml()?,
-                )?,
-            ),
+            value: StoredRecordPayload::from(VaultCrypto::new(&old_key)?.encrypt_value(
+                SecretPayloadYaml::try_from(&SecretValue::ApiKey(ApiKeySecret {
+                    website_url: "https://example.com".to_owned(),
+                    key: "hunter2".to_owned(),
+                    expires_at: String::new(),
+                }))?,
+            )?),
         };
         let new_key = SymmetricKey::parse(
             "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe",
@@ -396,7 +393,7 @@ mod tests {
                 enrolled_at: "2026-06-28T00:00:00Z",
             },
         )?);
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         let old_auth_envelopes = state.auth.get(&identity.auth_id()).cloned();
 
         VaultMetaRewrap::new(&mut state, &records, &old_keys.members_key, &new_keys).apply()?;
@@ -457,9 +454,9 @@ mod tests {
 
         let rotated_meta_records =
             VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys).rewrap()?;
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         let requested_at = IsoTimestamp::parse("2026-06-28T00:02:00Z")?;
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &VaultOperation::EpochCheckpoint {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
@@ -471,11 +468,11 @@ mod tests {
         let replayed = state.to_stored_records();
         for identity in [&owner, &joiner] {
             assert_eq!(
-                VaultRecordView::new(&replayed).secrets_key(identity)?,
+                VaultRecordView::from(replayed.as_slice()).secrets_key(identity)?,
                 new_keys.secrets_key
             );
             assert_eq!(
-                VaultRecordView::new(&replayed).members_key(identity)?,
+                VaultRecordView::from(replayed.as_slice()).members_key(identity)?,
                 new_keys.members_key
             );
         }

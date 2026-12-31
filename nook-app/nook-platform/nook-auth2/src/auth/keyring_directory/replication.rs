@@ -492,7 +492,7 @@ mod tests {
             removed_vaults: Vec::new(),
         });
         assert!(matches!(
-            revoked.map_err(KeyringDirectoryRejection::into_cause),
+            revoked.map_err(MultiDeviceError::from),
             Err(MultiDeviceError::AppKeyRevokedFromKeyring { .. })
         ));
         Ok(())
@@ -621,7 +621,7 @@ mod tests {
             label: AdoptedKeyringLabel::Kept,
         });
         assert!(matches!(
-            duplicate.map_err(KeyringDirectoryRejection::into_cause),
+            duplicate.map_err(MultiDeviceError::from),
             Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. })
         ));
         Ok(())
@@ -657,7 +657,7 @@ mod tests {
                 label: AdoptedKeyringLabel::Invited("  "),
             });
         assert!(matches!(
-            unnamed.map_err(KeyringDirectoryRejection::into_cause),
+            unnamed.map_err(MultiDeviceError::from),
             Err(MultiDeviceError::KeyringLabelEmpty)
         ));
         Ok(())
@@ -840,7 +840,7 @@ mod tests {
             (&StoreId::generate()?, &keys),
         )?);
         assert!(matches!(
-            held.map_err(KeyringDirectoryRejection::into_cause),
+            held.map_err(MultiDeviceError::from),
             Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. })
         ));
         Ok(())

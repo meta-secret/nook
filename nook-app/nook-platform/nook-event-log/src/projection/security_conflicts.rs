@@ -39,10 +39,10 @@ mod tests {
     use super::*;
     use crate::event::{VaultEvent, VaultEventBody, VaultEventSchemaVersion};
     use crate::keyring_control::test_fixtures::Installation;
-    use crate::test_support::{actor, public_key, signing_key as key, store};
+    use crate::test_support::{actor, signing_key as key, store};
     use crate::{
-        EpochCheckpoint, EpochMetadataState, EventError, EventGraphRejection, EventResult,
-        ProjectionIntegrity, VaultOperation,
+        EpochCheckpoint, EpochMetadataState, EventError, EventResult, ProjectionIntegrity,
+        VaultOperation,
     };
     use nook_auth2::{AppId, Sha256Hex};
     use std::collections::BTreeSet;
@@ -153,7 +153,7 @@ mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(&owner_key)?,
-                actor_signing_public_key: public_key(&owner_key),
+                actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&owner_key),
                 parents: vec![rotation_id.clone()],
                 created_at: ProjectionFixtures::ts("2026-06-28T00:00:01Z"),
                 key_epoch: rotation_id,
@@ -216,7 +216,7 @@ mod tests {
                 event: grant,
                 expected_store_id: STORE,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
 
         let revoke = ProjectionFixtures::signed_operation(
@@ -231,7 +231,7 @@ mod tests {
                 event: revoke,
                 expected_store_id: STORE,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
 
         let projection = VaultProjection::from_graph(&graph, STORE)?;
@@ -292,7 +292,7 @@ mod tests {
                 event: rotation,
                 expected_store_id: STORE,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
 
         let first = VaultEvent::sign(
@@ -300,7 +300,7 @@ mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(&signing_key)?,
-                actor_signing_public_key: public_key(&signing_key),
+                actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&signing_key),
                 parents: vec![rotation_id.clone()],
                 created_at: ProjectionFixtures::ts("2026-06-28T00:00:01Z"),
                 key_epoch: rotation_id.clone(),
@@ -331,14 +331,14 @@ mod tests {
                 event: first,
                 expected_store_id: STORE,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         graph = graph
             .insert(crate::EventGraphInsert {
                 event: second,
                 expected_store_id: STORE,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
 
         assert!(matches!(

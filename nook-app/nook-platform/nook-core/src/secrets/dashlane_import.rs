@@ -9,8 +9,9 @@ mod rows;
 use crate::SecretValue;
 use archive::DashlaneArchive;
 use rows::{DashlaneCsvInput, DashlaneCsvSelection};
-use std::{fmt, str};
+use std::str;
 use thiserror::Error;
+use zip::result::ZipError;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
@@ -44,7 +45,7 @@ pub struct DashlaneImportPlan {
 /// ```
 /// use nook_core::DashlaneExport;
 /// let bytes = b"username,password\nalice,secret\n";
-/// let plan = DashlaneExport::from_bytes(bytes).plan()?;
+/// let plan = DashlaneExport::from(bytes.as_slice()).plan()?;
 /// assert_eq!(usize::from(plan.source_count), 1);
 /// # Ok::<(), nook_core::DashlaneImportError>(())
 /// ```
@@ -52,31 +53,22 @@ pub struct DashlaneImportPlan {
 /// ```compile_fail,E0502
 /// use nook_core::DashlaneExport;
 /// let mut bytes = b"username,password\nalice,secret\n".to_vec();
-/// let export = DashlaneExport::from_bytes(&bytes);
+/// let export = DashlaneExport::from(bytes.as_slice());
 /// bytes.clear();
 /// let _ = export.plan();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::DashlaneExport;
-/// let export = DashlaneExport::from_bytes(b"username,password\nalice,secret\n");
+/// let export = DashlaneExport::from(b"username,password\nalice,secret\n".as_slice());
 /// let _ = export.plan();
 /// let _ = export.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct DashlaneExport<'a> {
     bytes: &'a [u8],
 }
-impl<'a> DashlaneExport<'a> {
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Dashlane ZIP archive bytes"
-        )
-    )]
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
+
+impl DashlaneExport<'_> {
     pub fn plan(self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         if self.bytes.len() > MAX_ARCHIVE_BYTES {
             return Err(DashlaneImportError::ExportTooLarge);
@@ -102,11 +94,13 @@ impl<'a> DashlaneExport<'a> {
             || self.bytes.starts_with(b"PK\x07\x08")
     }
 }
-impl DashlaneImportError {
-    fn archive(_: impl fmt::Display) -> Self {
+
+impl From<ZipError> for DashlaneImportError {
+    fn from(_: ZipError) -> Self {
         Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::archive::tests::{DashlaneZipFixture, ZipFixtureEntry};
@@ -120,7 +114,7 @@ mod tests {
             "alice,,,Example,secret,\"Recovery info\",https://example.com,Work,JBSWY3DPEHPK3PXP\n"
         );
 
-        let plan = DashlaneExport::from_bytes(csv.as_bytes()).plan()?;
+        let plan = DashlaneExport::from(csv.as_bytes()).plan()?;
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert_eq!(plan.items.len(), 2);
@@ -168,7 +162,7 @@ mod tests {
         }
         .build()?;
 
-        let plan = DashlaneExport::from_bytes(&zip).plan()?;
+        let plan = DashlaneExport::from(zip.as_slice()).plan()?;
         assert_eq!(usize::from(plan.source_count), 4);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         assert!(
@@ -192,7 +186,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_csv_and_oversized_exports() -> anyhow::Result<()> {
         assert!(matches!(
-            DashlaneExport::from_bytes(b"name,login,secret\nExample,alice,password\n").plan(),
+            DashlaneExport::from(b"name,login,secret\nExample,alice,password\n".as_slice()).plan(),
             Err(DashlaneImportError::MissingColumn("username"))
         ));
         let missing = DashlaneZipFixture {
@@ -203,7 +197,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&missing).plan(),
+            DashlaneExport::from(missing.as_slice()).plan(),
             Err(DashlaneImportError::MissingSupportedCsv)
         ));
         let ids = DashlaneZipFixture {
@@ -213,14 +207,14 @@ mod tests {
             }],
         }
         .build()?;
-        let plan = DashlaneExport::from_bytes(&ids).plan()?;
+        let plan = DashlaneExport::from(ids.as_slice()).plan()?;
         assert!(matches!(
             plan.items.as_slice(),
             [SecretValue::IdentityDocument(_)]
         ));
         let oversized = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
-            DashlaneExport::from_bytes(&oversized).plan(),
+            DashlaneExport::from(oversized.as_slice()).plan(),
             Err(DashlaneImportError::ExportTooLarge)
         ));
         Ok(())
@@ -228,7 +222,7 @@ mod tests {
 
     #[test]
     fn invalid_utf8_and_zip_signatures_keep_distinct_error_paths() {
-        match DashlaneExport::from_bytes(&[0xff]).plan() {
+        match DashlaneExport::from([0xff].as_slice()).plan() {
             Err(DashlaneImportError::InvalidArchive(message)) => {
                 assert_eq!(message, "expected UTF-8 CSV or a Dashlane CSV ZIP archive");
             }
@@ -236,8 +230,9 @@ mod tests {
         }
         for magic in [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"] {
             assert!(matches!(
-                DashlaneExport::from_bytes(magic).plan(),
-                Err(DashlaneImportError::InvalidArchive(_))
+                DashlaneExport::from(magic.as_slice()).plan(),
+                Err(DashlaneImportError::InvalidArchive(message))
+                    if message == "invalid export contents"
             ));
         }
     }

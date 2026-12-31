@@ -87,7 +87,7 @@ impl NookDatabase {
     {
         Ok(match NookDatabase::load_selected_entry().await? {
             StoredKeyringProtection::Protected(entry) => {
-                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
+                ProtectedKeyringLookup::from(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key(),
                 })
@@ -105,7 +105,7 @@ impl NookDatabase {
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
         Ok(match NookDatabase::load_entry_for_app_id(&app_id).await? {
             StoredKeyringProtection::Protected(entry) => {
-                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
+                ProtectedKeyringLookup::from(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key(),
                 })
@@ -123,7 +123,7 @@ impl NookDatabase {
         let credential_id = WebAuthnCredentialId::try_from(setup.user_handle().as_ref().to_vec())?;
         let output = WebAuthnPrfOutput::try_from(vec![41; 32])?;
         Ok(
-            DeviceIdentityProtection::new(&app_key.secret_string()).with_passkey(
+            DeviceIdentityProtection::from(&app_key.secret_string()).with_passkey(
                 &PasskeyProtectionInput {
                     credential_id: &credential_id,
                     user_handle: setup.user_handle(),
@@ -180,13 +180,13 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
-        let identity = AppKey::from_secret_str(&secret)?;
+        let identity = AppKey::try_from(&secret)?;
         let credential = nook_core::WebAuthnCredentialId::try_from(vec![7u8; 32])?;
-        let wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let wrapped = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &wrapped,
@@ -207,14 +207,17 @@ mod tests {
             DeviceProtectionStatus::Passkey
         );
         assert_eq!(
-            reloaded.device_mode(),
+            Option::<nook_core::PasskeyDeviceProtectionMode>::from(&reloaded),
             Some(nook_core::PasskeyDeviceProtectionMode::Standard)
         );
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,
             DeviceProtectionDeviceModeState::Standard
         );
-        assert_eq!(reloaded.user_handle()?, *setup.user_handle());
+        assert_eq!(
+            nook_core::WebAuthnUserHandle::try_from(&reloaded)?,
+            *setup.user_handle()
+        );
         Ok(())
     }
 
