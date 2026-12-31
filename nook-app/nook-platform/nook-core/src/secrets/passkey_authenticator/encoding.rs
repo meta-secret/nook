@@ -4,12 +4,15 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Encoded ceremony data and ES256 credential material.
-use super::{AssertionReport, CreationReport, PasskeyRequestField};
 use super::{
     DecodePrivateKey, Digest, ES256_ALGORITHM, MAX_CHALLENGE_BYTES, MIN_CHALLENGE_BYTES,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyPrivateKeyPkcs8,
     PasskeyPublicKeyCose, Sec1Point, SecretKey, Serialize, Sha256, ToSec1Point, URL_SAFE_NO_PAD,
     Value, Zeroizing, de, ser,
+};
+use super::{
+    PasskeyAssertionResult, PasskeyRegistrationResult, PasskeyRequestField, PasskeySecret,
+    Signature,
 };
 use base64::Engine;
 use coset::{CborSerializable, CoseKeyBuilder, iana};
@@ -66,6 +69,55 @@ struct ClientData<'a> {
     challenge: &'a str,
     origin: &'a str,
     cross_origin: bool,
+}
+
+/// Only the ceremony encoders can construct or read the original client data.
+pub(super) struct CreationReport(Zeroizing<Vec<u8>>);
+pub(super) struct AssertionReport(Zeroizing<Vec<u8>>);
+
+pub(super) struct AttestedCredential {
+    pub(super) credential: PasskeySecret,
+    pub(super) attestation: AttestationObject,
+}
+
+impl CreationReport {
+    pub(super) fn publish(
+        self,
+        created: AttestedCredential,
+    ) -> PasskeyAuthenticatorResult<PasskeyRegistrationResult> {
+        let Self(json) = self;
+        Ok(PasskeyRegistrationResult {
+            credential: created.credential,
+            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, json.as_slice()),
+            attestation_object: Engine::encode(&URL_SAFE_NO_PAD, created.attestation.encode()?),
+            transports: vec![crate::PasskeyTransport::Internal],
+        })
+    }
+}
+
+pub(super) struct SignedAssertion {
+    pub(super) updated_credential: PasskeySecret,
+    pub(super) authenticator_data: Vec<u8>,
+    pub(super) signature: Signature,
+}
+
+impl AssertionReport {
+    pub(super) fn append_digest(&self, signed_bytes: &mut Zeroizing<Vec<u8>>) {
+        let Self(json) = self;
+        signed_bytes.extend_from_slice(&Sha256::digest(json.as_slice()));
+    }
+
+    pub(super) fn publish(self, signed: SignedAssertion) -> PasskeyAssertionResult {
+        let Self(json) = self;
+        PasskeyAssertionResult {
+            credential_id: signed.updated_credential.credential_id.clone(),
+            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, json.as_slice()),
+            authenticator_data: Engine::encode(&URL_SAFE_NO_PAD, signed.authenticator_data),
+            signature: Engine::encode(&URL_SAFE_NO_PAD, signed.signature.to_der().as_bytes()),
+            user_handle: signed.updated_credential.user_handle.clone(),
+            updated_credential: signed.updated_credential,
+        }
+    }
 }
 
 impl TryFrom<&super::PasskeyRegistrationRequest> for CreationReport {
