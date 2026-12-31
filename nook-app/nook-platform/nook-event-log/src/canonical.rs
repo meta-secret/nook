@@ -66,6 +66,15 @@ impl EventId {
         Ok(Self(format!("{EVENT_ID_PREFIX}{encoded}")))
     }
 
+    /// Automerge indexes the exact key. A padded spelling would create a
+    /// second entry even though regular event-ID ingress trims whitespace.
+    pub(crate) fn verify_manifest_key(&self, key: &str) -> EventResult<()> {
+        if self.0 != key {
+            return Err(EventError::InvalidManifestChange);
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
