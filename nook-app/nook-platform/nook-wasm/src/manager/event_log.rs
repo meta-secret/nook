@@ -323,7 +323,7 @@ impl NookVaultManager {
         &mut self,
         expected_epoch: &EventId,
     ) -> Result<EventId, NookError> {
-        let heads = VaultEventPersistence::new(&self.vault.store_id)
+        let heads = VaultEventPersistence::from(self.vault.store_id.as_str())
             .strict_epoch_heads(expected_epoch)
             .await?;
         match heads.as_slice() {
@@ -371,7 +371,7 @@ impl NookVaultManager {
         // Keep validation, the event write, the index update, and derived heads
         // in the same transaction as security-epoch commits. Otherwise another
         // tab can commit a new epoch between validation and this write.
-        self.event_log.heads = VaultEventPersistence::new(&self.vault.store_id)
+        self.event_log.heads = VaultEventPersistence::from(self.vault.store_id.as_str())
             .append(EventAppend {
                 event: &event,
                 bytes: &bytes,

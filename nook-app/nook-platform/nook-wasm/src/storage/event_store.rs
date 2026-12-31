@@ -36,10 +36,7 @@ pub(crate) trait EventStore {
             .buffered(Self::READ_CONCURRENCY)
             .try_collect()
             .await?;
-        Ok(reads
-            .into_iter()
-            .flat_map(StoredEventRead::into_events)
-            .collect())
+        Ok(reads.into_iter().flat_map(Vec::from).collect())
     }
 }
 
@@ -49,12 +46,12 @@ pub(crate) struct StoredEventRead {
     pub(crate) read: RemoteEventRead,
 }
 
-impl StoredEventRead {
+impl From<StoredEventRead> for Vec<LocalEventWrite> {
     /// The retrieved event, or none for one that vanished since the listing.
-    pub(crate) fn into_events(self) -> Vec<LocalEventWrite> {
-        match self.read {
+    fn from(stored: StoredEventRead) -> Self {
+        match stored.read {
             RemoteEventRead::Retrieved(bytes) => vec![LocalEventWrite {
-                event_id: self.event_id,
+                event_id: stored.event_id,
                 bytes,
             }],
             RemoteEventRead::Unavailable => Vec::new(),

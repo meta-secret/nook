@@ -69,12 +69,14 @@ impl NookLocalFolderConfig {
     }
 }
 
-impl NookLocalFolderConfig {
-    /// The chosen folder as the local-folder provider its setup holds.
-    pub(crate) fn provider(&self) -> Result<LocalFolderProvider, ValidationError> {
-        Ok(LocalFolderProvider {
-            directory_name: LocalFolderName::from(self.directory_name.clone()),
-            handle_id: LocalFolderHandleId::try_from(self.handle_id.clone())?,
+impl TryFrom<&NookLocalFolderConfig> for LocalFolderProvider {
+    type Error = ValidationError;
+
+    // The chooser stays owned by JavaScript, while the draft owns its metadata.
+    fn try_from(folder: &NookLocalFolderConfig) -> Result<Self, Self::Error> {
+        Ok(Self {
+            directory_name: LocalFolderName::from(folder.directory_name.clone()),
+            handle_id: LocalFolderHandleId::try_from(folder.handle_id.clone())?,
         })
     }
 }
@@ -107,12 +109,15 @@ enum FolderEntryKind {
     Directory,
 }
 
-struct LocalFolderEventName<'a> {
-    name: &'a str,
+struct LocalFolderEventName {
+    name: String,
 }
-impl<'a> LocalFolderEventName<'a> {
-    fn new(name: &'a str) -> Self {
-        Self { name }
+
+impl From<&EventId> for LocalFolderEventName {
+    fn from(event_id: &EventId) -> Self {
+        Self {
+            name: format!("{}.yaml", event_id.encoded_digest()),
+        }
     }
 }
 
@@ -137,9 +142,9 @@ impl FolderObject<'_> {
         let parent = self.object;
         let ChildLookupRequest { name, lookup } = request;
         let create = matches!(lookup, ChildLookup::Create);
-        let options = lookup.options()?;
+        let options = Object::try_from(lookup)?;
         let FolderMethod::Callable(function) =
-            FolderObject::new(parent).method("getDirectoryHandle")?
+            FolderObject::from(parent).method("getDirectoryHandle")?
         else {
             return Err(NookError::Database(
                 "Local folder handle cannot open subdirectories.".to_owned(),
@@ -162,7 +167,7 @@ impl FolderObject<'_> {
             }),
             Err(err) => {
                 if create {
-                    Err(FolderFailure::new(&err.unchecked_into())
+                    Err(FolderFailure::from(err.unchecked_ref::<Object>())
                         .into_error("getDirectoryHandle call failed"))
                 } else {
                     Ok(FolderDirectory::Unavailable)
@@ -185,7 +190,7 @@ impl FolderObject<'_> {
             let FolderDirectory::Opened(parent) = current else {
                 return Ok(FolderDirectory::Unavailable);
             };
-            current = FolderObject::new(&parent)
+            current = FolderObject::from(&parent)
                 .child_directory(ChildLookupRequest { name: part, lookup })
                 .await?;
         }
@@ -196,34 +201,35 @@ impl FolderObject<'_> {
 impl FolderObject<'_> {
     async fn iterator_values(&self, method_name: &str) -> Result<Vec<Object>, NookError> {
         let target = self.object;
-        let FolderMethod::Callable(function) = FolderObject::new(target).method(method_name)?
+        let FolderMethod::Callable(function) = FolderObject::from(target).method(method_name)?
         else {
             return Ok(Vec::new());
         };
         let iterator_value = function.call0(target).map_err(|e| {
-            FolderFailure::new(&e.unchecked_into())
+            FolderFailure::from(e.unchecked_ref::<Object>())
                 .into_error(&format!("{method_name} call failed"))
         })?;
         let iterator: AsyncIterator<Object> = iterator_value.unchecked_into();
         let mut values = Vec::new();
         loop {
             let next = JsFuture::from(iterator.next().map_err(|e| {
-                FolderFailure::new(&e.unchecked_into()).into_error("Directory iterator next failed")
+                FolderFailure::from(e.unchecked_ref::<Object>())
+                    .into_error("Directory iterator next failed")
             })?)
             .await
             .map_err(|e| {
-                FolderFailure::new(&e.unchecked_into())
+                FolderFailure::from(e.unchecked_ref::<Object>())
                     .into_error("Directory iterator next rejected")
             })?;
             let next: Object = next.unchecked_into();
-            let done = FolderObject::new(&next)
+            let done = FolderObject::from(&next)
                 .property("done")?
                 .as_bool()
                 .unwrap_or(false);
             if done {
                 break;
             }
-            values.push(FolderObject::new(&next).property("value")?);
+            values.push(FolderObject::from(&next).property("value")?);
         }
         Ok(values)
     }
@@ -236,18 +242,18 @@ impl FolderObject<'_> {
         let dir = self.object;
         let mut children = Vec::new();
         if matches!(
-            FolderObject::new(dir).method("entries")?,
+            FolderObject::from(dir).method("entries")?,
             FolderMethod::Callable(_)
         ) {
-            for value in FolderObject::new(dir).iterator_values("entries").await? {
+            for value in FolderObject::from(dir).iterator_values("entries").await? {
                 let array = Array::from(&value);
                 let name = array.get(0).as_string().unwrap_or_default();
                 children.push((name, array.get(1).unchecked_into()));
             }
             return Ok(children);
         }
-        for handle in FolderObject::new(dir).iterator_values("values").await? {
-            let name = FolderObject::new(&handle)
+        for handle in FolderObject::from(dir).iterator_values("values").await? {
+            let name = FolderObject::from(&handle)
                 .property("name")?
                 .as_string()
                 .unwrap_or_default();
@@ -257,7 +263,7 @@ impl FolderObject<'_> {
     }
 
     fn is_kind(handle: &Object, kind: FolderEntryKind) -> Result<bool, NookError> {
-        Ok(FolderObject::new(handle)
+        Ok(FolderObject::from(handle)
             .property("kind")?
             .as_string()
             .is_some_and(|value| value.parse::<FolderEntryKind>() == Ok(kind)))
@@ -268,7 +274,7 @@ impl FolderObject<'_> {
         for (name, handle) in self.named_children().await? {
             if Self::is_kind(&handle, FolderEntryKind::File)?
                 && matches!(
-                    LocalFolderEventName::new(&name).event_id(),
+                    FolderEventName::from(name.as_str()),
                     FolderEventName::Event(_)
                 )
             {
@@ -293,7 +299,7 @@ impl FolderObject<'_> {
 impl FolderObject<'_> {
     async fn read_text(&self) -> Result<String, NookError> {
         let file_handle = self.object;
-        let file = FolderObject::new(file_handle).call("getFile").await?;
+        let file = FolderObject::from(file_handle).call("getFile").await?;
         let web_file: web_sys::File = file.dyn_into().map_err(|_| {
             NookError::Database("Local folder handle did not return a File.".to_owned())
         })?;
@@ -309,8 +315,9 @@ impl FolderObject<'_> {
         let parent = self.object;
         let ChildLookupRequest { name, lookup } = request;
         let create = matches!(lookup, ChildLookup::Create);
-        let options = lookup.options()?;
-        let FolderMethod::Callable(function) = FolderObject::new(parent).method("getFileHandle")?
+        let options = Object::try_from(lookup)?;
+        let FolderMethod::Callable(function) =
+            FolderObject::from(parent).method("getFileHandle")?
         else {
             return Err(NookError::Database(
                 "Local folder handle cannot open files.".to_owned(),
@@ -333,7 +340,7 @@ impl FolderObject<'_> {
             }),
             Err(err) => {
                 if create {
-                    Err(FolderFailure::new(&err.unchecked_into())
+                    Err(FolderFailure::from(err.unchecked_ref::<Object>())
                         .into_error("getFileHandle call failed"))
                 } else {
                     Ok(FolderFile::Unavailable)
@@ -343,9 +350,8 @@ impl FolderObject<'_> {
     }
 }
 
-impl LocalFolderEventName<'_> {
-    fn event_id(&self) -> FolderEventName {
-        let name = self.name;
+impl From<&str> for FolderEventName {
+    fn from(name: &str) -> Self {
         let Some(digest) = name.strip_suffix(".yaml") else {
             return FolderEventName::Unrelated;
         };
@@ -356,36 +362,26 @@ impl LocalFolderEventName<'_> {
     }
 }
 
-impl LocalFolderEventName<'_> {
-    fn from_event_id(event_id: &str) -> Result<String, NookError> {
-        Ok(format!(
-            "{}.yaml",
-            EventId::parse(event_id)?.encoded_digest()
-        ))
-    }
-}
-
 impl OpenedLocalFolder {
     pub(crate) async fn read_events(
         &self,
         placed: &nook_core::PlacedNamespace,
     ) -> Result<Vec<LocalFolderEventFile>, NookError> {
         let root = &self.root;
-        let FolderDirectory::Opened(dir) = FolderObject::new(root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(root)
             .event_directory(placed, ChildLookup::Existing)
             .await?
         else {
             return Ok(Vec::new());
         };
         let mut records = Vec::new();
-        for (name, file_handle) in FolderObject::new(&dir).event_entries().await? {
-            let FolderEventName::Event(event_id) = LocalFolderEventName::new(&name).event_id()
-            else {
+        for (name, file_handle) in FolderObject::from(&dir).event_entries().await? {
+            let FolderEventName::Event(event_id) = FolderEventName::from(name.as_str()) else {
                 continue;
             };
             records.push(LocalFolderEventFile {
                 event_id: event_id.as_str().to_owned(),
-                content: FolderObject::new(&file_handle).read_text().await?,
+                content: FolderObject::from(&file_handle).read_text().await?,
             });
         }
         records.sort_by(|left, right| left.event_id.cmp(&right.event_id));
@@ -396,13 +392,13 @@ impl OpenedLocalFolder {
         &self,
         placed: &nook_core::PlacedNamespace,
     ) -> Result<usize, NookError> {
-        let FolderDirectory::Opened(dir) = FolderObject::new(&self.root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(&self.root)
             .event_directory(placed, ChildLookup::Existing)
             .await?
         else {
             return Ok(0);
         };
-        Ok(FolderObject::new(&dir).event_entries().await?.len())
+        Ok(FolderObject::from(&dir).event_entries().await?.len())
     }
 
     /// Where this folder already holds one log: a keyring log in its own
@@ -429,7 +425,7 @@ impl OpenedLocalFolder {
         &self,
         kind: nook_core::EventLogNamespaceKind,
     ) -> Result<Vec<nook_core::PlacedNamespace>, NookError> {
-        let FolderDirectory::Opened(provider_root) = FolderObject::new(&self.root)
+        let FolderDirectory::Opened(provider_root) = FolderObject::from(&self.root)
             .child_directory(ChildLookupRequest {
                 name: nook_core::PROVIDER_ROOT_DIR,
                 lookup: ChildLookup::Existing,
@@ -439,8 +435,8 @@ impl OpenedLocalFolder {
             return Ok(Vec::new());
         };
         let mut placed = Vec::new();
-        for keyring in FolderObject::new(&provider_root).directory_names().await? {
-            let FolderDirectory::Opened(keyring_dir) = FolderObject::new(&provider_root)
+        for keyring in FolderObject::from(&provider_root).directory_names().await? {
+            let FolderDirectory::Opened(keyring_dir) = FolderObject::from(&provider_root)
                 .child_directory(ChildLookupRequest {
                     name: &keyring,
                     lookup: ChildLookup::Existing,
@@ -449,7 +445,7 @@ impl OpenedLocalFolder {
             else {
                 continue;
             };
-            for folder in FolderObject::new(&keyring_dir).directory_names().await? {
+            for folder in FolderObject::from(&keyring_dir).directory_names().await? {
                 if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
                     && namespace.location().kind() == kind
                 {
@@ -480,7 +476,7 @@ impl OpenedLocalFolder {
             let FolderDirectory::Opened(parent) = current else {
                 return Ok(());
             };
-            current = FolderObject::new(&parent)
+            current = FolderObject::from(&parent)
                 .child_directory(ChildLookupRequest {
                     name: part,
                     lookup: ChildLookup::Existing,
@@ -490,7 +486,7 @@ impl OpenedLocalFolder {
         let FolderDirectory::Opened(parent) = current else {
             return Ok(());
         };
-        if let FolderDirectory::Unavailable = FolderObject::new(&parent)
+        if let FolderDirectory::Unavailable = FolderObject::from(&parent)
             .child_directory(ChildLookupRequest {
                 name,
                 lookup: ChildLookup::Existing,
@@ -499,7 +495,7 @@ impl OpenedLocalFolder {
         {
             return Ok(());
         }
-        let FolderMethod::Callable(function) = FolderObject::new(&parent).method("removeEntry")?
+        let FolderMethod::Callable(function) = FolderObject::from(&parent).method("removeEntry")?
         else {
             return Err(NookError::Database(
                 "Local folder handle cannot remove entries.".to_owned(),
@@ -512,12 +508,14 @@ impl OpenedLocalFolder {
             &js_sys::Boolean::from(true),
         )
         .map_err(|e| {
-            FolderFailure::new(&e.unchecked_into()).into_error("removeEntry options failed")
+            FolderFailure::from(e.unchecked_ref::<Object>())
+                .into_error("removeEntry options failed")
         })?;
         let promise = function
             .call2(&parent, &JsString::from(*name), &options)
             .map_err(|e| {
-                FolderFailure::new(&e.unchecked_into()).into_error("removeEntry call failed")
+                FolderFailure::from(e.unchecked_ref::<Object>())
+                    .into_error("removeEntry call failed")
             })?;
         FolderPromise {
             value: promise.unchecked_into(),
@@ -557,7 +555,7 @@ mod tests {
             reject.as_ref(),
         )
         .map_err(|error| {
-            FolderFailure::new(&error.unchecked_into()).into_error("fixture directory")
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture directory")
         })?;
         let folder = OpenedLocalFolder { root: directory };
         assert!(folder.read_events(&fixture_location()?).await?.is_empty());
@@ -596,10 +594,10 @@ mod tests {
     )]
     fn filenames_preserve_digest_and_reject_non_event_entries() -> anyhow::Result<()> {
         let id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let filename = LocalFolderEventName::from_event_id(id.as_str())?;
+        let filename = LocalFolderEventName::from(&id).name;
         assert_eq!(filename, format!("{}.yaml", id.encoded_digest()));
         assert_eq!(
-            LocalFolderEventName::new(&filename).event_id(),
+            FolderEventName::from(filename.as_str()),
             FolderEventName::Event(id)
         );
         for name in [
@@ -610,7 +608,7 @@ mod tests {
             ".yaml",
         ] {
             assert!(matches!(
-                LocalFolderEventName::new(name).event_id(),
+                FolderEventName::from(name),
                 FolderEventName::Unrelated
             ));
         }
@@ -632,22 +630,17 @@ mod tests {
             let fixture = EventFixture::new(StreamOutcome::Success)?;
             let items = Array::new();
             for (name, kind) in [
-                (
-                    LocalFolderEventName::from_event_id(second.as_str())?,
-                    "file",
-                ),
+                (LocalFolderEventName::from(&second).name, "file"),
                 ("notes.txt".to_owned(), "file"),
-                (LocalFolderEventName::from_event_id(first.as_str())?, "file"),
-                (
-                    LocalFolderEventName::from_event_id(second.as_str())?,
-                    "directory",
-                ),
+                (LocalFolderEventName::from(&first).name, "file"),
+                (LocalFolderEventName::from(&second).name, "directory"),
             ] {
                 let file = Object::assign(&Object::new(), &fixture.file);
                 for (key, value) in [("name", name.as_str()), ("kind", kind)] {
                     Reflect::set(&file, &JsString::from(key), &JsString::from(value)).map_err(
                         |error| {
-                            FolderFailure::new(&error.unchecked_into()).into_error("fixture file")
+                            FolderFailure::from(error.unchecked_ref::<Object>())
+                                .into_error("fixture file")
                         },
                     )?;
                 }
@@ -678,7 +671,7 @@ mod tests {
             });
             let iterator = Object::new();
             Reflect::set(&iterator, &JsString::from("next"), next.as_ref()).map_err(|error| {
-                FolderFailure::new(&error.unchecked_into()).into_error("fixture iterator")
+                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture iterator")
             })?;
             let enumerate = Closure::<dyn FnMut() -> Object>::new(move || iterator.clone());
             Reflect::set(
@@ -687,7 +680,8 @@ mod tests {
                 enumerate.as_ref(),
             )
             .map_err(|error| {
-                FolderFailure::new(&error.unchecked_into()).into_error("fixture enumeration")
+                FolderFailure::from(error.unchecked_ref::<Object>())
+                    .into_error("fixture enumeration")
             })?;
             let records = (OpenedLocalFolder {
                 root: fixture.directory.clone(),
@@ -720,7 +714,10 @@ mod tests {
         ] {
             let handle = Object::new();
             Reflect::set(&handle, &JsString::from("kind"), &JsString::from(kind)).map_err(
-                |error| FolderFailure::new(&error.unchecked_into()).into_error("fixture handle"),
+                |error| {
+                    FolderFailure::from(error.unchecked_ref::<Object>())
+                        .into_error("fixture handle")
+                },
             )?;
             items.push(&Array::of2(&JsString::from(name), &handle));
         }
@@ -744,15 +741,17 @@ mod tests {
         });
         let iterator = Object::new();
         Reflect::set(&iterator, &JsString::from("next"), next.as_ref()).map_err(|error| {
-            FolderFailure::new(&error.unchecked_into()).into_error("fixture iterator")
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture iterator")
         })?;
         let enumerate = Closure::<dyn FnMut() -> Object>::new(move || iterator.clone());
         let directory = Object::new();
         Reflect::set(&directory, &JsString::from("entries"), enumerate.as_ref()).map_err(
-            |error| FolderFailure::new(&error.unchecked_into()).into_error("fixture entries"),
+            |error| {
+                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture entries")
+            },
         )?;
         assert_eq!(
-            FolderObject::new(&directory).directory_names().await?,
+            FolderObject::from(&directory).directory_names().await?,
             ["store_b", "store_a"]
         );
         Ok(())

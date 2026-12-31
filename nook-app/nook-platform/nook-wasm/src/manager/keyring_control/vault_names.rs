@@ -45,7 +45,7 @@ impl NookVaultManager {
                 app_key: &app_key,
                 store_id: store_id.clone(),
             })
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         let events = match row.keyring_vault_reach() {
             KeyringVaultReach::Connection(connection) => {
                 Self::vault_events_through(&connection, &store_id).await?

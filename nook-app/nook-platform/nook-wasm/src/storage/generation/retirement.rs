@@ -138,9 +138,7 @@ impl GenerationRetirement {
         for name in VaultGenerationStore::ALL {
             db.delete_object_store(name.as_str()).map_err(Self::error)?;
         }
-        let retired = GenerationState::Retired
-            .stored()
-            .ok_or_else(SimpleGeneration::failure)?;
+        let retired = String::try_from(&GenerationState::Retired)?;
         control
             .put(
                 &JsString::from(retired.as_str()),

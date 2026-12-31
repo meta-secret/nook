@@ -24,7 +24,7 @@ impl DriveVaultListing<'_> {
         let observation = ProviderVaultObservation {
             store_id,
             keyring: folder.placed.keyring().clone(),
-            namespace_created: folder.created.provider_time()?,
+            namespace_created: (&folder.created).try_into()?,
             events: listing.times(self.floor(&folder.placed)).await?,
         };
         Ok(ObservedVault {
@@ -83,8 +83,8 @@ mod tests {
         files: [File<'a>; 2],
     }
 
-    impl<'a> File<'a> {
-        fn new(event: &'a EventId) -> Self {
+    impl<'a> From<&'a EventId> for File<'a> {
+        fn from(event: &'a EventId) -> Self {
             Self {
                 id: format!("copy-{}", event.encoded_digest()),
                 name: format!("{}.yaml", event.encoded_digest()),
@@ -92,7 +92,8 @@ mod tests {
                 created_time: "2026-10-12T00:00:00Z",
             }
         }
-
+    }
+    impl File<'_> {
         fn media_url(&self) -> String {
             format!(
                 "https://www.googleapis.com/drive/v3/files/{}?alt=media",
@@ -134,7 +135,7 @@ mod tests {
             joiner.signing_key(),
         )?;
         let tip_id = tip.id()?;
-        let files = [File::new(&genesis.event_id), File::new(&tip_id)];
+        let files = [File::from(&genesis.event_id), File::from(&tip_id)];
         let [ancestor_url, tip_url] = files.each_ref().map(File::media_url);
         let page = serde_json::to_string(&Page { files })?;
         let stub = FetchStub::install(vec![

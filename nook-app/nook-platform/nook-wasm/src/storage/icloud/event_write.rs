@@ -29,7 +29,7 @@ impl ICloudEventStore<'_> {
         record: &ICloudRecord,
         checked: &CheckedEventWrite<'_>,
     ) -> Result<(), ProtocolViolation> {
-        if record.location() == FieldText::Text(self.namespace())
+        if record.location() == FieldText::Text(self.placed.cloudkit_tag())
             && record.event_id() == EventIdentity::Declared(checked.event_id().to_string())
             && matches!(record.content(), FieldText::Text(content) if checked.matches(content.as_bytes()))
         {
@@ -45,7 +45,10 @@ impl ICloudEventStore<'_> {
         Self::lookup_record(CloudKitRecordQuery {
             web_auth_token: self.web_auth_token.expose(),
             target: self.target,
-            record_name: &Self::icloud_event_record_name(&self.namespace(), checked.event_id()),
+            record_name: &Self::icloud_event_record_name(
+                &self.placed.cloudkit_tag(),
+                checked.event_id(),
+            ),
         })
         .await
     }
@@ -62,13 +65,13 @@ impl ICloudEventStore<'_> {
         }
     }
 
-    pub(super) fn icloud_event_create_body(
-        target: &ICloudSharedTarget,
+    pub(super) fn icloud_event_create_body<'a>(
+        target: &'a ICloudSharedTarget,
         namespace: &str,
         event_id: &EventId,
         record_name: &str,
         content: &str,
-    ) -> ZoneRequest<ICloudCreate> {
+    ) -> ZoneRequest<'a, ICloudCreate> {
         let parent = ICloudRecordReference {
             record_name: target.root_record_name.clone(),
         };
@@ -106,7 +109,7 @@ impl ICloudEventStore<'_> {
     ) -> Result<(), NookError> {
         let content = str::from_utf8(checked.bytes())
             .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
-        let namespace = self.namespace();
+        let namespace = self.placed.cloudkit_tag();
         let name = Self::icloud_event_record_name(&namespace, checked.event_id());
         let body = Self::icloud_event_create_body(
             self.target,
@@ -147,17 +150,17 @@ impl ICloudEventStore<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::wire::{ICloudFieldValue, ICloudRecordReference, ICloudZone};
-    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD};
+    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD, SharedTargetFixture};
     use super::*;
-    use nook_core::{ICloudShareRole, ICloudSharedTarget};
+    use nook_core::ICloudShareRole;
     use serde::Deserialize;
     use std::collections;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[derive(Deserialize)]
-    struct CreateBody {
-        #[serde(rename = "zoneID")]
-        zone: ICloudZone,
+    struct CreateBody<'a> {
+        #[serde(rename = "zoneID", borrow)]
+        zone: ICloudZone<'a>,
         operations: Vec<CreateOperation>,
     }
 
@@ -172,20 +175,6 @@ mod tests {
         fields: collections::HashMap<String, ICloudFieldValue>,
     }
 
-    struct SharedTargetFixture(ICloudSharedTarget);
-
-    impl SharedTargetFixture {
-        fn new(role: ICloudShareRole) -> anyhow::Result<Self> {
-            Ok(Self(ICloudSharedTarget::new(
-                role,
-                "shared-zone",
-                "owner-record",
-                "shared-root",
-                "share-guid",
-            )?))
-        }
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -195,7 +184,8 @@ mod tests {
         )
     )]
     fn shared_event_create_is_scoped_to_the_shared_root_hierarchy() -> anyhow::Result<()> {
-        let target = SharedTargetFixture::new(ICloudShareRole::Participant)?.0;
+        let SharedTargetFixture(target) =
+            SharedTargetFixture::try_from(ICloudShareRole::Participant)?;
         let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let body = ICloudEventStore::icloud_event_create_body(
             &target,
@@ -205,7 +195,8 @@ mod tests {
             "encrypted-event",
         );
 
-        let body: CreateBody = serde_json::from_str(&serde_json::to_string(&body)?)?;
+        let encoded = serde_json::to_string(&body)?;
+        let body: CreateBody<'_> = serde_json::from_str(&encoded)?;
         let zone = body.zone;
         assert_eq!(zone.zone_name, "shared-zone");
         assert_eq!(zone.owner_record_name, "owner-record");

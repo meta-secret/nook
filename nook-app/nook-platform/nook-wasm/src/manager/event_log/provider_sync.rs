@@ -384,7 +384,7 @@ impl NookVaultManager {
         remote_ids: &BTreeSet<EventId>,
         purpose: PullPurpose,
     ) -> Result<VaultPull, NookError> {
-        let inventory = VaultEventPersistence::new(&self.vault.store_id)
+        let inventory = VaultEventPersistence::from(self.vault.store_id.as_str())
             .inventory()
             .await?;
         let local_ids = inventory.available();
@@ -447,7 +447,7 @@ impl NookVaultManager {
             .iter()
             .map(|(event_id, bytes)| (event_id.clone(), bytes.clone().into()))
             .collect::<Vec<_>>();
-        let persistence = VaultEventPersistence::new(&self.vault.store_id);
+        let persistence = VaultEventPersistence::from(self.vault.store_id.as_str());
         let request = RemoteEventUnion {
             events: &storage_records,
         };

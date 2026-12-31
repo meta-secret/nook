@@ -23,8 +23,8 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
             plan: source
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
-            locator_key: GenerationDatabase::for_format(target).locator_key()?,
-            source_database: GenerationDatabase::for_format(source).name(),
+            locator_key: GenerationDatabase::from(target).locator_key()?,
+            source_database: GenerationDatabase::from(source).name(),
             managed_source: source != VaultGenerationFormat::Baseline,
         })
     }
@@ -47,8 +47,7 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
             if format == VaultGenerationFormat::Baseline {
                 return Ok((format, SimpleGeneration::baseline_reader().await?));
             }
-            let db =
-                NookDatabase::open_named_database(GenerationDatabase::for_format(format)).await?;
+            let db = NookDatabase::open_named_database(GenerationDatabase::from(format)).await?;
             match SimpleGeneration::durable_state(&db).await? {
                 GenerationState::Active | GenerationState::Retained(_) => return Ok((format, db)),
                 GenerationState::Staged if Self::recover_staged(format, &db).await? => {
@@ -74,14 +73,13 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
                 .iter()
                 .copied()
                 .find(|format| {
-                    *format != target && GenerationDatabase::for_format(*format).name() == name
+                    *format != target && GenerationDatabase::from(*format).name() == name
                 })
                 .ok_or_else(SimpleGeneration::failure)?;
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
                 VaultGenerationFormat::Isolated => {
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(origin))
-                        .await?
+                    NookDatabase::open_named_database(GenerationDatabase::from(origin)).await?
                 }
             };
             Ok((Self::between(origin, target)?, source))

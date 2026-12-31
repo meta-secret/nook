@@ -281,7 +281,7 @@ impl NookVaultManager {
                 invited: &keyring_id,
                 local_log,
             })
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         if binding == KeyringInvitationBinding::AlreadyBound {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),

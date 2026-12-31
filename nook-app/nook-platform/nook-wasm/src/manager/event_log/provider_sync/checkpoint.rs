@@ -156,7 +156,7 @@ mod tests {
         manager
             .persist_merged_remote_events(&[], Admission::Ordinary, super::super::PullPurpose::Sync)
             .await?;
-        let mut inventory = VaultEventPersistence::new(&manager.vault.store_id)
+        let mut inventory = VaultEventPersistence::from(manager.vault.store_id.as_str())
             .inventory()
             .await?;
         assert!(manager.can_retain_projection(&inventory).await?);

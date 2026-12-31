@@ -134,7 +134,7 @@ mod tests {
         }
 
         fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
-            let namespace = store.namespace();
+            let namespace = store.placed.cloudkit_tag();
             let name = ICloudEventStore::icloud_event_record_name(&namespace, &fixture.event_id);
             let body = ICloudEventStore::icloud_event_create_body(
                 store.target,

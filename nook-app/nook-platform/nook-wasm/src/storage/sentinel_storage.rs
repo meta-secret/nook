@@ -72,7 +72,7 @@ impl NookDatabase {
     }
 }
 
-/// Named values required by `NookDatabase::sentinel_genesis_share_key`.
+/// A Sentinel genesis share delivery for one device and vault.
 #[derive(Clone, Copy)]
 pub(crate) struct SentinelDbSentinelGenesisShareKey<'a> {
     pub(crate) store_id: &'a str,
@@ -92,8 +92,8 @@ pub(crate) struct SentinelDbLoadSentinelGenesisShareDelivery<'a> {
     pub(crate) device_id: &'a str,
 }
 
-impl NookDatabase {
-    fn sentinel_genesis_share_key(request: SentinelDbSentinelGenesisShareKey<'_>) -> String {
+impl From<SentinelDbSentinelGenesisShareKey<'_>> for String {
+    fn from(request: SentinelDbSentinelGenesisShareKey<'_>) -> Self {
         let SentinelDbSentinelGenesisShareKey {
             store_id,
             device_id,
@@ -153,13 +153,12 @@ impl NookDatabase {
             device_id: device_id.to_owned(),
             delivery_json: delivery_json.to_owned(),
         });
-        let delivery_key = serde_wasm_bindgen::to_value(&NookDatabase::sentinel_genesis_share_key(
-            SentinelDbSentinelGenesisShareKey {
+        let delivery_key =
+            serde_wasm_bindgen::to_value(&String::from(SentinelDbSentinelGenesisShareKey {
                 store_id,
                 device_id,
-            },
-        ))
-        .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            }))
+            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
         let delivery_value = serde_wasm_bindgen::to_value(delivery_json)
             .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
         store
@@ -196,12 +195,10 @@ impl NookDatabase {
             return Ok(StoredSentinelShareDelivery::NotDelivered);
         }
         Ok(
-            match NookDatabase::idb_get_string(&NookDatabase::sentinel_genesis_share_key(
-                SentinelDbSentinelGenesisShareKey {
-                    store_id,
-                    device_id,
-                },
-            ))
+            match NookDatabase::idb_get_string(&String::from(SentinelDbSentinelGenesisShareKey {
+                store_id,
+                device_id,
+            }))
             .await?
             {
                 StoredStringRecord::MissingKey => StoredSentinelShareDelivery::NotDelivered,

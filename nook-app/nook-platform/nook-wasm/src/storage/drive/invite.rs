@@ -88,17 +88,19 @@ impl Candidate {
     }
 }
 
-impl Listing {
-    fn slot(mut self) -> Result<InviteSlot, NookError> {
-        if self.incomplete_search
-            || (self.files.is_empty() && self.next_page_token != PageCompletion::Complete)
+impl TryFrom<Listing> for InviteSlot {
+    type Error = NookError;
+
+    fn try_from(mut listing: Listing) -> Result<Self, Self::Error> {
+        if listing.incomplete_search
+            || (listing.files.is_empty() && listing.next_page_token != PageCompletion::Complete)
         {
             return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
         }
-        if self.files.len() > 1 {
+        if listing.files.len() > 1 {
             return Err(DriveRequest::EventList.protocol(ProtocolViolation::AmbiguousNamespace));
         }
-        match self.files.pop() {
+        match listing.files.pop() {
             None => Ok(InviteSlot::Vacant),
             Some(file) if file.trashed => Ok(InviteSlot::Vacant),
             Some(file) => Ok(InviteSlot::Occupied(file.private(DriveRequest::EventList)?)),
@@ -158,7 +160,7 @@ impl DriveStorageClient<'_> {
                     .bearer_auth(self.as_str()),
             ))
             .await?;
-        listing.slot()
+        listing.try_into()
     }
 
     pub(crate) async fn publish_invite(
@@ -295,31 +297,28 @@ mod tests {
             },
         ] {
             assert!(
-                Listing {
+                InviteSlot::try_from(Listing {
                     files: vec![invalid],
                     next_page_token: PageCompletion::Complete,
                     incomplete_search: false
-                }
-                .slot()
+                })
                 .is_err()
             );
         }
         assert!(
-            Listing {
+            InviteSlot::try_from(Listing {
                 files: vec![],
                 next_page_token: PageCompletion::Complete,
                 incomplete_search: true
-            }
-            .slot()
+            })
             .is_err()
         );
         assert!(
-            Listing {
+            InviteSlot::try_from(Listing {
                 files: vec![Candidate::owner_file(), Candidate::owner_file()],
                 next_page_token: PageCompletion::Complete,
                 incomplete_search: false
-            }
-            .slot()
+            })
             .is_err()
         );
     }
@@ -327,12 +326,11 @@ mod tests {
     #[test]
     fn an_empty_intermediate_page_cannot_prove_absence() {
         assert!(
-            Listing {
+            InviteSlot::try_from(Listing {
                 files: vec![],
                 next_page_token: PageCompletion::Continue("next".to_owned()),
                 incomplete_search: false,
-            }
-            .slot()
+            })
             .is_err()
         );
     }
@@ -347,12 +345,11 @@ mod tests {
             }],
         ] {
             assert!(matches!(
-                Listing {
+                InviteSlot::try_from(Listing {
                     files,
                     next_page_token: PageCompletion::Complete,
                     incomplete_search: false
-                }
-                .slot(),
+                }),
                 Ok(InviteSlot::Vacant)
             ));
         }

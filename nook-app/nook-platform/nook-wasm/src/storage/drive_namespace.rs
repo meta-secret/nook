@@ -92,10 +92,6 @@ impl DriveNamespace<'_> {
         parent.folder_id.as_str()
     }
 
-    fn child_parent(folder_id: String) -> DriveEventParent {
-        DriveEventParent { folder_id }
-    }
-
     fn escape(value: &str) -> String {
         value.replace('\\', "\\\\").replace('\'', "\\'")
     }
@@ -114,9 +110,11 @@ impl DriveNamespace<'_> {
     fn select(folders: &[NamespaceFolder]) -> Result<DriveFolderLookup, NookError> {
         match folders {
             [] => Ok(DriveFolderLookup::Absent),
-            [folder] if !folder.id.trim().is_empty() => Ok(DriveFolderLookup::Found(
-                Self::child_parent(folder.id.trim().to_owned()),
-            )),
+            [folder] if !folder.id.trim().is_empty() => {
+                Ok(DriveFolderLookup::Found(DriveEventParent {
+                    folder_id: folder.id.trim().to_owned(),
+                }))
+            }
             [_] => Err(DriveRequest::NamespaceLookup.malformed(AnswerDefect::UnexpectedShape)),
             _ => Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)),
         }
@@ -162,7 +160,7 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
                 );
             }
-            for folder in files.into_rows() {
+            for folder in Vec::from(files) {
                 if folder.mime_type == nook_core::DriveMimeType::Folder
                     && match query {
                         FolderQuery::Children => true,
@@ -172,7 +170,7 @@ impl DriveNamespace<'_> {
                     folders.push(folder);
                 }
             }
-            page_token = match DrivePageRequest::after(next_page_token) {
+            page_token = match PageAfter::from(next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => return Ok(folders),
             };
@@ -228,7 +226,7 @@ impl DriveNamespace<'_> {
         // one of two ambiguous parents.
         Ok(match self.existing(parent, name).await? {
             DriveFolderLookup::Found(folder) => folder,
-            DriveFolderLookup::Absent => Self::child_parent(created),
+            DriveFolderLookup::Absent => DriveEventParent { folder_id: created },
         })
     }
 
@@ -258,7 +256,9 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
                 );
             }
-            let keyring_folder = Self::child_parent(keyring.id.trim().to_owned());
+            let keyring_folder = DriveEventParent {
+                folder_id: keyring.id.trim().to_owned(),
+            };
             let mut namespace_names = BTreeSet::new();
             for folder in Self::folders(FolderLookup {
                 token,
@@ -279,7 +279,9 @@ impl DriveNamespace<'_> {
                     }
                     listed.push(ListedNamespaceFolder {
                         placed,
-                        folder: Self::child_parent(folder_id.to_owned()),
+                        folder: DriveEventParent {
+                            folder_id: folder_id.to_owned(),
+                        },
                         created: folder.created_time,
                     });
                 }
@@ -329,7 +331,9 @@ mod tests {
     fn namespace_folders_stay_inside_their_parent_scope() -> anyhow::Result<()> {
         let shared = DriveEventParent::shared_folder_id("shared-root");
         assert_eq!(
-            DriveNamespace::child_parent("child".to_owned()),
+            DriveEventParent {
+                folder_id: "child".to_owned()
+            },
             DriveEventParent::shared_folder_id("child")
         );
         assert_eq!(

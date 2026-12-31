@@ -86,7 +86,7 @@ impl OutboxTransaction {
         let ids = self.index(&format!("outbox_index:{provider_id}")).await?;
         let mut rows = Vec::with_capacity(ids.len());
         for event_id in ids {
-            let key = NookDatabase::outbox_key(EventDbOutboxKey {
+            let key = String::from(EventDbOutboxKey {
                 provider_id,
                 event_id: &event_id,
             });
@@ -103,7 +103,7 @@ impl OutboxTransaction {
         change: OutboxMutation<'_>,
     ) -> Result<(), NookError> {
         let index_key = format!("outbox_index:{}", key.provider_id);
-        let row_key = NookDatabase::outbox_key(key);
+        let row_key = String::from(key);
         let mut ids = self.index(&index_key).await?;
         let indexed = ids.iter().any(|id| id == key.event_id);
         match change {
@@ -163,11 +163,13 @@ impl OutboxTransaction {
     }
 }
 
-impl NookDatabase {
-    fn outbox_key(request: EventDbOutboxKey<'_>) -> String {
+impl From<EventDbOutboxKey<'_>> for String {
+    fn from(request: EventDbOutboxKey<'_>) -> Self {
         format!("outbox:{}:{}", request.provider_id, request.event_id)
     }
+}
 
+impl NookDatabase {
     pub(crate) async fn queue_outbox_entry(
         request: EventDbQueueOutboxEntry<'_>,
     ) -> Result<(), NookError> {
@@ -329,7 +331,7 @@ mod tests {
         NookDatabase::clear_local_event_store(store_id).await?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_OUTBOX,
-            key: &NookDatabase::outbox_key(EventDbOutboxKey {
+            key: &String::from(EventDbOutboxKey {
                 provider_id: "drive",
                 event_id: "event-1",
             }),
@@ -383,7 +385,7 @@ mod tests {
             .index(&format!("outbox_index:{provider_id}"))
             .await?;
         assert!(index.is_empty());
-        let key = NookDatabase::outbox_key(EventDbOutboxKey {
+        let key = String::from(EventDbOutboxKey {
             provider_id,
             event_id,
         });
@@ -413,7 +415,7 @@ mod tests {
         assert!(pending.finish(interrupted()).await.is_err());
         let check = OutboxTransaction::begin(&db, TransactionMode::ReadOnly)?;
         assert_eq!(
-            check.read(&NookDatabase::outbox_key(key)).await?,
+            check.read(&String::from(key)).await?,
             StoredStringRecord::MissingKey
         );
         assert!(

@@ -271,14 +271,17 @@ mod tests {
             browser: PasskeyObservedBrowser::Safari,
             platform: PasskeyObservedPlatform::MacOs,
         };
-        fn observe(self) -> PasskeyBrowserObservation {
-            PasskeyBrowserObservation {
+    }
+
+    impl From<BrowserObservationFixture> for PasskeyBrowserObservation {
+        fn from(fixture: BrowserObservationFixture) -> Self {
+            Self {
                 attachment: PasskeyAuthenticatorAttachment::Platform,
                 transports: vec![PasskeyTransport::Internal],
                 backup_state: PasskeyBackupState::Eligible,
                 aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
-                browser: self.browser,
-                platform: self.platform,
+                browser: fixture.browser,
+                platform: fixture.platform,
             }
         }
     }
@@ -316,7 +319,7 @@ mod tests {
         profile = profile.record_passkey_created(
             "passkey:first",
             "First credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
@@ -326,7 +329,8 @@ mod tests {
         );
         profile.require_passkey_mut()?.provider_label = "Bitwarden".to_owned();
 
-        let mut replacement = BrowserObservationFixture::SAFARI_MACOS.observe();
+        let mut replacement =
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS);
         replacement.aaguid = AuthenticatorGuidEvidence::Reported("aaguid-two".to_owned());
         replacement.transports = vec![PasskeyTransport::Hybrid];
         profile = profile.record_passkey_created(
@@ -392,7 +396,7 @@ mod tests {
         profile = profile.record_passkey_created(
             "passkey:old",
             "Old credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
@@ -434,7 +438,7 @@ mod tests {
         profile = profile.record_passkey_created(
             "passkey:current",
             "Current credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
@@ -559,7 +563,7 @@ mod tests {
         profile = profile.record_passkey_created(
             "passkey:persisted",
             "Persisted credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-04-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
@@ -666,7 +670,7 @@ mod tests {
         SelectedPasskeyCreation {
             credential_fingerprint: &current_fingerprint,
             nook_name: "Current credential",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()
@@ -676,7 +680,7 @@ mod tests {
                 &[7u8; 32],
             ),
             nook_name: "Stale credential",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()
@@ -761,7 +765,7 @@ mod tests {
             app_id: first_key.app_id().as_str(),
             credential_fingerprint: &first_fingerprint,
             nook_name: "Personal passkey",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()

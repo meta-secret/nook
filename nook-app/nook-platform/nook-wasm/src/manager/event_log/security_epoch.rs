@@ -182,7 +182,7 @@ impl NookVaultManager {
         prepared: PreparedEpochRotation,
         trigger: VaultOperation,
     ) -> Result<PersistedSecurityEpochRecoveryPlan, NookError> {
-        let parents = VaultEventPersistence::new(&self.vault.store_id)
+        let parents = VaultEventPersistence::from(self.vault.store_id.as_str())
             .strict_epoch_heads(&prepared.previous_key_epoch)
             .await?;
         prepared.require_frontier(&parents)?;
@@ -217,7 +217,7 @@ impl NookVaultManager {
         };
         let plan_envelope = plan.seal_for(&self.device_identity()?)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        KeyringReconciliationStore::new(&store_id)
+        KeyringReconciliationStore::from(&store_id)
             .mark(ReconciliationIntent {
                 previous_key_epoch: &previous_key_epoch,
                 previous_checkpoint: &previous_checkpoint,
@@ -253,7 +253,7 @@ impl PreparedSecurityEpochExecution {
         manager: &mut NookVaultManager,
         plan_envelope: &nook_core::AgeArmoredCiphertext,
     ) -> Result<CommittedSecurityEpochExecution, SecurityEpochRotationFailure> {
-        let saved_heads = VaultEventPersistence::new(&manager.vault.store_id)
+        let saved_heads = VaultEventPersistence::from(manager.vault.store_id.as_str())
             .append_epoch_pair(EpochPairAppend {
                 trigger: EventAppend {
                     event: &self.trigger_event.event,
@@ -268,7 +268,7 @@ impl PreparedSecurityEpochExecution {
         manager.event_log.heads = match saved_heads {
             Ok(heads) => heads,
             Err(error) => {
-                KeyringReconciliationStore::new(&self.store_id)
+                KeyringReconciliationStore::from(&self.store_id)
                     .abort(plan_envelope)
                     .await
                     .map_err(SecurityEpochRotationFailure::before)?;
@@ -332,7 +332,7 @@ impl CommittedSecurityEpochExecution {
             checkpoint,
         } = self.execution;
         if advanced {
-            let epoch_commit = KeyringReconciliationStore::new(&store_id)
+            let epoch_commit = KeyringReconciliationStore::from(&store_id)
                 .commit_epoch(&key_epoch)
                 .await?;
             epoch_commit.commit_checkpoint(&checkpoint).await?;
@@ -344,7 +344,7 @@ impl CommittedSecurityEpochExecution {
             manager.ensure_keyring_after_connect(&identity).await?;
             return Ok(());
         }
-        let epoch_commit = KeyringReconciliationStore::new(&store_id)
+        let epoch_commit = KeyringReconciliationStore::from(&store_id)
             .commit_epoch(&key_epoch)
             .await?;
         manager.event_log.key_epoch = trigger_event_id.as_str().to_owned();
@@ -383,7 +383,7 @@ impl NookVaultManager {
             return Ok(false);
         }
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        let pending = KeyringReconciliationStore::new(&store_id).load().await?;
+        let pending = KeyringReconciliationStore::from(&store_id).load().await?;
         let (plan_envelope, persisted_key_epoch) = match pending {
             PendingKeyringRotation::Complete => return Ok(false),
             PendingKeyringRotation::Prepared { plan_envelope } => {

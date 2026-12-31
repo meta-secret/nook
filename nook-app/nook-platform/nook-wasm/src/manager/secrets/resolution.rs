@@ -139,7 +139,7 @@ mod tests {
                 )
                 .await
                 .map_err(|_| anyhow::anyhow!("local branch"))?;
-            let (heads, _) = VaultEventPersistence::new(&manager.vault.store_id)
+            let (heads, _) = VaultEventPersistence::from(manager.vault.store_id.as_str())
                 .union_remote(RemoteEventUnion {
                     events: &[(remote.event.id()?, remote.bytes)],
                 })

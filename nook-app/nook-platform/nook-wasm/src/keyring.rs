@@ -711,7 +711,7 @@ pub async fn load_keyring_snapshot() -> Result<NookKeyringSnapshotLoad, crate::N
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, Keyring};
+    use nook_core::{AppKey, Keyring, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -725,7 +725,8 @@ mod tests {
         let store_id = nook_core::StoreId::generate()?;
         let opened_keyring = record
             .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         record = opened_keyring.keyring;
         let local_protections = [LocalAppProtection {
             app_id: app_key.app_id().clone(),
@@ -838,7 +839,8 @@ mod tests {
             Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
         let opened_keyring = personal
             .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         personal = opened_keyring.keyring;
         let linked = [&personal];
         let current_app_granted = NookKeyringDirectorySnapshot::selected_vault_current_app_granted(
@@ -950,7 +952,8 @@ mod tests {
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let opened_keyring = keyring
             .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         keyring = opened_keyring.keyring;
         let vault = keyring
             .vault_deks

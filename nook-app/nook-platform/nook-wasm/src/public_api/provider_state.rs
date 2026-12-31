@@ -5,8 +5,9 @@ use crate::NookError;
 use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft, ProviderDraft,
-    ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection,
+    DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft,
+    LocalFolderProvider, ProviderDraft, ProviderSelection, S3Draft, StagedStorageConnection,
+    StorageConnection,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -181,7 +182,7 @@ pub fn provider_row_draft(
 pub fn local_folder_provider_draft(
     folder: &NookLocalFolderConfig,
 ) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
-    let folder = folder.provider()?;
+    let folder = LocalFolderProvider::try_from(folder)?;
     Ok(ProviderDraft::LocalFolder(LocalFolderDraft::Selected(folder)).encode()?)
 }
 

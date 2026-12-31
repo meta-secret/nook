@@ -331,7 +331,7 @@ mod browser_tests {
             listed("idn_abcdefghijk%2F", page(&[], slice::from_ref(&vault))),
             FetchRoute::ok("GET", "/placements/", str::from_utf8(body.body())?),
         ];
-        routes.extend(published.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&published));
         let _stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         let listing = S3VaultListing {
             storage: S3Storage {
@@ -424,7 +424,7 @@ mod browser_tests {
             };
             let marker = Published::publisher(&store, &page(&[], &[]), founder.app_id().as_str())?;
             let committed = Published::new(&store, &marker.first(&event.id()?)?)?;
-            let mut routes = Vec::from(committed.routes());
+            let mut routes = Vec::from(<[FetchRoute; 3]>::from(&committed));
             routes.push(FetchRoute::ok(
                 "GET",
                 "/events/",

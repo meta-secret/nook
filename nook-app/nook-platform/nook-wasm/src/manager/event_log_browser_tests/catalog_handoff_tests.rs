@@ -160,7 +160,7 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     );
     let receipt_id = receipt.id()?;
     let receipt_bytes = VaultEvent::serialize_event_storage_yaml(&receipt)?;
-    VaultEventPersistence::new(store_id.as_str())
+    VaultEventPersistence::from(&store_id)
         .union_remote(RemoteEventUnion {
             events: &[(receipt_id, receipt_bytes.into())],
         })

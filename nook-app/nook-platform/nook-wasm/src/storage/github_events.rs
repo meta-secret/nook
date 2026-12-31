@@ -70,10 +70,12 @@ impl GitHubEventStore<'_> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     }
+}
 
-    fn github_repo_response(
-        request: RepositoryResponse<'_>,
-    ) -> Result<RepositoryDiscovery, NookError> {
+impl TryFrom<RepositoryResponse<'_>> for RepositoryDiscovery {
+    type Error = NookError;
+
+    fn try_from(request: RepositoryResponse<'_>) -> Result<Self, Self::Error> {
         let RepositoryResponse { status, text } = request;
         match status {
             StatusCode::NOT_FOUND => return Ok(RepositoryDiscovery::Missing),
@@ -85,7 +87,9 @@ impl GitHubEventStore<'_> {
             .map(RepositoryDiscovery::Loaded)
             .map_err(|_| Operation::RepositoryCheck.malformed(AnswerDefect::UnexpectedShape))
     }
+}
 
+impl GitHubEventStore<'_> {
     fn github_tree_response(status: StatusCode, text: &str) -> Result<TreeDiscovery, NookError> {
         if status == StatusCode::NOT_FOUND {
             return Ok(TreeDiscovery::Missing);
@@ -348,7 +352,7 @@ impl GitHubRepository<'_> {
             .response_text(repo_response)
             .await?;
         let RepositoryDiscovery::Loaded(repo_info) =
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: repo_status,
                 text: &repo_text,
             })?
@@ -543,14 +547,14 @@ mod tests {
     )]
     fn github_repo_response_projects_missing_errors_and_json() -> anyhow::Result<()> {
         assert!(matches!(
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: StatusCode::NOT_FOUND,
                 text: "",
             })?,
             RepositoryDiscovery::Missing
         ));
 
-        let unavailable = GitHubEventStore::github_repo_response(RepositoryResponse {
+        let unavailable = RepositoryDiscovery::try_from(RepositoryResponse {
             status: StatusCode::FORBIDDEN,
             text: "",
         });
@@ -565,7 +569,7 @@ mod tests {
             })
         );
 
-        let malformed = GitHubEventStore::github_repo_response(RepositoryResponse {
+        let malformed = RepositoryDiscovery::try_from(RepositoryResponse {
             status: StatusCode::OK,
             text: "not-json",
         });
@@ -578,7 +582,7 @@ mod tests {
         ));
 
         let RepositoryDiscovery::Loaded(repo) =
-            GitHubEventStore::github_repo_response(RepositoryResponse {
+            RepositoryDiscovery::try_from(RepositoryResponse {
                 status: StatusCode::OK,
                 text: r#"{"default_branch":"release"}"#,
             })?

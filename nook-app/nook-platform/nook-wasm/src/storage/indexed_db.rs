@@ -87,7 +87,7 @@ pub struct VaultRegistry {
     pub vaults: Vec<VaultRegistryEntry>,
 }
 
-/// Named values required by `NookDatabase::secret_search_bucket_key`.
+/// A vault search bucket in the v2 cache.
 #[derive(Clone, Copy)]
 pub(crate) struct SecretSearchBucketKeyRequest<'a> {
     pub(crate) store_id: &'a str,
@@ -135,8 +135,8 @@ impl NookDatabase {
     }
 }
 
-impl NookDatabase {
-    fn secret_search_bucket_key(request: SecretSearchBucketKeyRequest<'_>) -> String {
+impl From<SecretSearchBucketKeyRequest<'_>> for String {
+    fn from(request: SecretSearchBucketKeyRequest<'_>) -> Self {
         let SecretSearchBucketKeyRequest { store_id, bucket } = request;
         format!("secret_search_v2:{store_id}:{bucket:02}")
     }
@@ -355,7 +355,7 @@ mod unit_tests {
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
         assert_eq!(
-            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
+            String::from(SecretSearchBucketKeyRequest {
                 store_id: "store-a",
                 bucket: 3
             }),
@@ -447,12 +447,14 @@ mod unit_tests {
         registry
     }
 
-    fn store_ids(registry: &VaultRegistry) -> Vec<&str> {
-        registry
-            .vaults
-            .iter()
-            .map(|entry| entry.store_id.as_str())
-            .collect()
+    impl<'a> From<&'a VaultRegistry> for Vec<&'a str> {
+        fn from(registry: &'a VaultRegistry) -> Self {
+            registry
+                .vaults
+                .iter()
+                .map(|entry| entry.store_id.as_str())
+                .collect()
+        }
     }
 
     #[wasm_bindgen_test]
@@ -464,7 +466,7 @@ mod unit_tests {
             active: &ActiveVaultScope::StoreId("store_keep01".to_owned()),
         });
         assert_eq!(outcome, LocalVaultRemoval::Removed);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
+        assert_eq!(Vec::<&str>::from(&registry), vec!["store_keep01"]);
     }
 
     #[wasm_bindgen_test]
@@ -476,7 +478,10 @@ mod unit_tests {
             active: &ActiveVaultScope::StoreId("store_open01".to_owned()),
         });
         assert_eq!(outcome, LocalVaultRemoval::Active);
-        assert_eq!(store_ids(&registry), vec!["store_open01", "store_other1"]);
+        assert_eq!(
+            Vec::<&str>::from(&registry),
+            vec!["store_open01", "store_other1"]
+        );
     }
 
     #[wasm_bindgen_test]
@@ -488,7 +493,7 @@ mod unit_tests {
             active: &ActiveVaultScope::Unselected,
         });
         assert_eq!(outcome, LocalVaultRemoval::NotRegistered);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
+        assert_eq!(Vec::<&str>::from(&registry), vec!["store_keep01"]);
     }
 
     #[wasm_bindgen_test]

@@ -87,7 +87,7 @@ impl NookDatabase {
     {
         Ok(match NookDatabase::load_selected_entry().await? {
             StoredKeyringProtection::Protected(entry) => {
-                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
+                ProtectedKeyringLookup::from(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key(),
                 })
@@ -105,7 +105,7 @@ impl NookDatabase {
             AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
         Ok(match NookDatabase::load_entry_for_app_id(&app_id).await? {
             StoredKeyringProtection::Protected(entry) => {
-                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
+                ProtectedKeyringLookup::from(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key(),
                 })

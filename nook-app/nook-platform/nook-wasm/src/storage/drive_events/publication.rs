@@ -96,8 +96,7 @@ impl CreatedDriveEvent {
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
             || self.metadata.id == *parent
-            || DriveEventStore::drive_listed_event_id(&self.metadata)
-                != ListedEvent::Event(event_id.to_string())
+            || ListedEvent::from(&self.metadata) != ListedEvent::Event(event_id.to_string())
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
         {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::UnexpectedEvent));
