@@ -69,7 +69,7 @@ impl SecretImportSource {
 }
 
 impl StartedImport<'_> {
-    pub(super) fn finish(self, records: ImportedRecords) -> NookImportResult {
+    pub(super) fn finish(self, records: &ImportedRecords) -> NookImportResult {
         drop(self.manager.status.tx.send("READY".to_owned()));
         tracing::info!(
             scope = "wasm-secrets",

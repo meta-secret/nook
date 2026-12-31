@@ -145,7 +145,7 @@ impl PreviousExtensionSession {
         manager.sync_outbox = self.outbox;
         match self.active_store {
             ActiveVaultScope::StoreId(store_id) => {
-                NookDatabase::switch_active_vault(&store_id).await?
+                NookDatabase::switch_active_vault(&store_id).await?;
             }
             ActiveVaultScope::Unselected => NookDatabase::clear_active_vault_id().await?,
         }

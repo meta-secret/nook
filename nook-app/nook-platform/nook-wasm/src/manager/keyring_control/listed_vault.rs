@@ -164,7 +164,7 @@ impl<'a> UnenrolledDevice<'a> {
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
-        self.signed_keyring_grant(KeyringGrantLookup {
+        self.signed_keyring_grant(&KeyringGrantLookup {
             state: &state,
             store_id,
         })
@@ -173,9 +173,9 @@ impl<'a> UnenrolledDevice<'a> {
 
     pub(super) fn signed_keyring_grant(
         self,
-        lookup: KeyringGrantLookup<'_>,
+        lookup: &KeyringGrantLookup<'_>,
     ) -> Result<SignedKeyringGrant<'a>, NookError> {
-        let KeyringGrantLookup { state, store_id } = lookup;
+        let KeyringGrantLookup { state, store_id } = *lookup;
         let device = self.0;
         let (member, _) = state
             .app_members()

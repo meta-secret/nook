@@ -66,7 +66,7 @@ impl NookVaultManager {
                 let log = NookDatabase::load_keyring_log(&id).await?;
                 let state = KeyringControlState::project(&log)?;
                 unenrolled
-                    .signed_keyring_grant(KeyringGrantLookup {
+                    .signed_keyring_grant(&KeyringGrantLookup {
                         state: &state,
                         store_id,
                     })?

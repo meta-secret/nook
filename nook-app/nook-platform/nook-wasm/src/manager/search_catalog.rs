@@ -100,15 +100,15 @@ struct PreparedSearchCatalogWrite<'a> {
 }
 
 impl PendingCatalogBuckets {
-    fn prepare(
+    fn prepare<'a>(
         self,
-        source: CatalogWriteSource<'_>,
-    ) -> Result<PreparedSearchCatalogWrite<'_>, NookError> {
+        source: &CatalogWriteSource<'a>,
+    ) -> Result<PreparedSearchCatalogWrite<'a>, NookError> {
         let CatalogWriteSource {
             store_id,
             catalog,
             crypto,
-        } = source;
+        } = *source;
         let mut writes = Vec::new();
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             if self.0.get() & (1_u64 << bucket) == 0 {
@@ -194,7 +194,7 @@ impl NookVaultManager {
 
         if let CatalogChanges::Pending(pending) = self.vault.catalog_changes {
             let store_id = nook_core::StoreId::parse(&store_id)?;
-            let prepared = pending.prepare(CatalogWriteSource {
+            let prepared = pending.prepare(&CatalogWriteSource {
                 store_id: &store_id,
                 crypto: self.vault.crypto.get()?,
                 catalog: self.vault.search_catalog.get()?,
@@ -298,7 +298,7 @@ mod tests {
         let CatalogChanges::Pending(captured) = changes else {
             anyhow::bail!("dirty buckets are missing");
         };
-        let prepared = captured.prepare(CatalogWriteSource {
+        let prepared = captured.prepare(&CatalogWriteSource {
             store_id: &store_id,
             catalog: &fixture.catalog,
             crypto: &fixture.crypto,
@@ -308,7 +308,7 @@ mod tests {
         let CatalogChanges::Pending(remaining) = changes else {
             anyhow::bail!("an unrelated bucket was acknowledged");
         };
-        let pending = remaining.prepare(CatalogWriteSource {
+        let pending = remaining.prepare(&CatalogWriteSource {
             store_id: &store_id,
             catalog: &fixture.catalog,
             crypto: &fixture.crypto,

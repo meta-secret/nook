@@ -15,6 +15,7 @@ use nook_core::{
 pub(super) use source::SecretImportSource;
 use source::{ImportedRecords, StartedImport};
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::time::Duration;
 
 struct BrowserImportBatchOffset(usize);
@@ -420,7 +421,7 @@ impl PreparedSecretImport<'_> {
         let imported = match self.reconciled.writes {
             ImportWrites::Unchanged => 0,
             ImportWrites::Changes(batch) => {
-                let operations: Vec<_> = std::iter::once(batch.first)
+                let operations: Vec<_> = iter::once(batch.first)
                     .chain(batch.remaining)
                     .map(|change| match change {
                         ImportedSecretChange::Create { secret } => {
@@ -451,7 +452,7 @@ impl PreparedSecretImport<'_> {
                 count
             }
         };
-        Ok(self.started.finish(ImportedRecords {
+        Ok(self.started.finish(&ImportedRecords {
             imported,
             skipped_unsupported: self.skipped_unsupported,
             skipped_duplicates: self.reconciled.skipped_duplicates,

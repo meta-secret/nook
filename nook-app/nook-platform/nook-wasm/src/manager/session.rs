@@ -14,6 +14,7 @@ use nook_core::{
 
 use crate::storage::event_db::StoredKeyEpoch;
 use secrecy::{ExposeSecret, SecretString};
+use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::NookError;
@@ -344,7 +345,7 @@ impl EventLogSessionState {
         self.clear_discovery();
         self.enabled = false;
         self.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
-        if let StoredKeyEpoch::Recorded(epoch) = std::mem::take(&mut self.key_epoch) {
+        if let StoredKeyEpoch::Recorded(epoch) = mem::take(&mut self.key_epoch) {
             epoch.zeroize();
         }
         self.heads.clear();
