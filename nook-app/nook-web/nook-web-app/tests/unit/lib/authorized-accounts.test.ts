@@ -1,10 +1,15 @@
 import { NookFailureFixture } from '../nook-failure-fixture'
-import type { NookFailure } from '$app-wasm'
+import {
+  authorized_invite_account,
+  type AuthorizedAccountList,
+  type NookFailure,
+  type OAuthFileProvider,
+  type StorageProvider,
+} from '$app-wasm'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { err, ok } from 'neverthrow'
 import { OAuthFailure, OAuthFailureKind } from '$lib/auth/oauth-failure'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
-import type { OAuthFileProvider, StorageProvider } from '$app-wasm'
 import { GoogleOAuthPrompt, googleOAuthSession } from '$lib/auth/google/oauth'
 import { iCloudOAuthSession } from '$lib/auth/icloud/oauth'
 import {
@@ -62,6 +67,38 @@ const DRIVE_ACCESS = {
   folderId: 'vault-folder',
   accountHint: 'owner@example.com',
 } as const
+
+test('the invite binding returns the listed writer email and distinguishes denied accounts', () => {
+  const list: AuthorizedAccountList = {
+    accounts: [
+      {
+        email: 'Writer@example.com',
+        role: 'writer',
+        status: 'active',
+        accessId: 'w',
+      },
+      {
+        email: 'reader@example.com',
+        role: 'reader',
+        status: 'active',
+        accessId: 'r',
+      },
+    ],
+  }
+  expect(authorized_invite_account(list, ' WRITER@example.com ')).toBe(
+    'Writer@example.com',
+  )
+  expect(() => authorized_invite_account(list, 'reader@example.com')).toThrow(
+    expect.objectContaining(
+      NookFailureFixture.validation('authorizedAccountReadOnly'),
+    ),
+  )
+  expect(() => authorized_invite_account(list, 'missing@example.com')).toThrow(
+    expect.objectContaining(
+      NookFailureFixture.validation('authorizedAccountMissing'),
+    ),
+  )
+})
 
 describe('authorized accounts client', () => {
   afterEach(() => {
