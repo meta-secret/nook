@@ -2,8 +2,8 @@
 use crate::NookError;
 use nook_core::PlacedNamespace;
 use nook_core::{
-    EventError, EventGraph, EventGraphInsert, EventGraphRejection, EventId, EventLogLocation,
-    KeyringControlLog, KeyringEvent, LocalEventWrite, VaultEvent,
+    EventError, EventGraph, EventGraphInsert, EventId, EventLogLocation, KeyringControlLog,
+    KeyringEvent, LocalEventWrite, VaultEvent,
 };
 use std::collections::BTreeSet;
 
@@ -36,7 +36,7 @@ impl DirectLog<'_> {
             .collect::<BTreeSet<_>>();
         match self.placed.location() {
             EventLogLocation::Keyring(keyring_id) => {
-                let mut log = KeyringControlLog::new(keyring_id.clone());
+                let mut log = KeyringControlLog::from(keyring_id.clone());
                 for entry in events {
                     let event = KeyringEvent::parse_storage_bytes(&entry.bytes)?;
                     if event.id()? != entry.event_id {
@@ -64,7 +64,7 @@ impl DirectLog<'_> {
                             event,
                             expected_store_id: store_id.as_str(),
                         })
-                        .map_err(EventGraphRejection::into_cause)?
+                        .map_err(EventError::from)?
                         .graph;
                 }
                 graph.validate_manifest(&ids)?;
@@ -103,7 +103,7 @@ mod tests {
     fn direct_provider_log_requires_correct_addresses_and_signed_keyring_ancestors()
     -> anyhow::Result<()> {
         let id = KeyringId::generate()?;
-        let namespace = PlacedNamespace::keyring_log(id.clone());
+        let namespace = PlacedNamespace::from(id.clone());
         let app = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
         let at = IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned());
@@ -117,11 +117,11 @@ mod tests {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
+                label: MemberLabel::from("Laptop".to_owned()),
             },
             signing: signing(),
         })?;
-        let log = KeyringControlLog::new(id.clone())
+        let log = KeyringControlLog::from(id.clone())
             .insert(root.clone())
             .map_err(|rejection| rejection.cause)?
             .log;
@@ -169,7 +169,7 @@ mod tests {
             .validate()?,
             expected
         );
-        let other = PlacedNamespace::keyring_log(KeyringId::generate()?);
+        let other = PlacedNamespace::from(KeyringId::generate()?);
         assert!(
             DirectLog {
                 placed: &other,

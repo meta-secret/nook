@@ -55,7 +55,7 @@ impl NookVaultManager {
             app_id,
             encryption_public_key,
             signing_public_key: DeviceSigningPublicKey::parse(&signing_public_key)?,
-            label: MemberLabel::from_trusted(label),
+            label: MemberLabel::from(label),
         };
         let state = self.current_keyring_state().await?;
         if state.member(&member.app_id).is_some() {

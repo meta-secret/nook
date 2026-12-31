@@ -412,7 +412,7 @@ impl NookVaultManager {
         self.event_log.checkpoint = PullCheckpoint::default();
         let missing_ids = remote_ids.difference(&local_ids).cloned();
         let fetched = self.fetch_current_provider_events(missing_ids).await?;
-        let classification = RemoteEventBatch::new(&fetched).classify(
+        let classification = RemoteEventBatch::from(fetched.as_slice()).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
         )?;
         Self::guard_remote_event_log_classification(&classification)?;
@@ -553,8 +553,7 @@ impl NookVaultManager {
             let mut discovered_store_ids = BTreeSet::new();
             let mut fetched = Vec::new();
             for (event_id, bytes) in parsed_records {
-                let store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
-                    .map(CheckedRemoteEvent::into_store_id)?;
+                let store_id = CheckedRemoteEvent::parse(&event_id, &bytes).map(StoreId::from)?;
                 let store_id = store_id.as_str().to_owned();
                 discovered_store_ids.insert(store_id.clone());
                 fetched.push((event_id, bytes, store_id));
@@ -575,7 +574,7 @@ impl NookVaultManager {
                 .map(|(event_id, bytes, _)| (event_id, bytes))
                 .collect();
         } else {
-            let classification = RemoteEventBatch::new(&parsed_records).classify(
+            let classification = RemoteEventBatch::from(parsed_records.as_slice()).classify(
                 RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
             )?;
             Self::guard_remote_event_log_classification(&classification)?;
@@ -649,7 +648,7 @@ impl NookVaultManager {
                 ))
             })
             .collect::<Result<Vec<_>, NookError>>()?;
-        RemoteEventWrites::new(&mut writes).order()?;
+        RemoteEventWrites::from(writes.as_mut_slice()).order()?;
         let writes = writes
             .into_iter()
             .map(|(event_id, content)| {
@@ -670,7 +669,7 @@ impl NookVaultManager {
                 )
             }
             (nook_core::VaultPlacement::Unfiled, nook_core::EventLogLocation::Keyring(keyring)) => {
-                nook_core::PlacedNamespace::keyring_log(keyring.clone())
+                nook_core::PlacedNamespace::from(keyring.clone())
             }
         };
         folder.write_events(&placed, &writes).await?;

@@ -137,7 +137,7 @@ impl S3Connection {
         format!(
             "{}/",
             self.key_prefix
-                .key_of(&PlacedNamespace::keyring_log(keyring.clone()).keyring_dir())
+                .key_of(&PlacedNamespace::from(keyring.clone()).keyring_dir())
         )
     }
 
@@ -196,7 +196,7 @@ mod tests {
         }
 
         fn log(&self) -> PlacedNamespace {
-            PlacedNamespace::keyring_log(self.keyring.clone())
+            PlacedNamespace::from(self.keyring.clone())
         }
     }
 

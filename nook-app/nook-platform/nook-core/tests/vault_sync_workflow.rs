@@ -22,7 +22,7 @@ impl VaultSyncFixture {
         Ok(VaultRecordSet::serialize_yaml_with_store(&[StoredSecretRecord {
             key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
             secret_type: RecordTypeDeclarationV1::Secret(nook_core::SecretType::Login),
-            value: StoredRecordPayload::from_trusted(format!(
+            value: StoredRecordPayload::from(format!(
                 "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
             )),
         }], VaultStoreIdentityRef::Assigned(STORE_ID), VaultVersionWrite::Version(version.into()))?

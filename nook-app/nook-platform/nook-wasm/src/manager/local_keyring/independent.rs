@@ -80,7 +80,7 @@ impl NookVaultManager {
                 stored_device_id: key.app_id().as_str(),
                 prf_output: &prf,
             })?;
-            PasskeyRegistration::new(PasskeyRegistrationInput {
+            PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &record.credential_id()?,
                 user_handle: &record.user_handle()?,
                 prf_input: &record.prf_input()?,
@@ -88,7 +88,7 @@ impl NookVaultManager {
             })
             .complete(&prf)?
         };
-        let app_key = AppKey::from_secret_str(material.identity_secret())?;
+        let app_key = AppKey::try_from(material.identity_secret())?;
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
         self.persist_and_adopt_local_keyring(
             app_key,

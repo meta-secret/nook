@@ -132,7 +132,7 @@ impl SentinelGenesisOutput {
                 device_id: participant.device_id.clone(),
                 encryption_public_key: participant.encryption_public_key.clone(),
                 signing_public_key: participant.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(participant.label.clone()),
+                label: MemberLabel::from(participant.label.clone()),
             })
             .collect::<Vec<_>>();
         operations.push(VaultOperation::SentinelSharesIssued {
@@ -278,7 +278,10 @@ mod tests {
         assert_eq!(materialized.sentinel_participants.len(), 2);
         assert_eq!(materialized.sentinel_shares.len(), 2);
         for record in &output.stored_records {
-            assert!(!matches!((record).classify()?, VaultMetaRecord::Auth(..)));
+            assert!(!matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Auth(..)
+            ));
         }
         output
             .architecture

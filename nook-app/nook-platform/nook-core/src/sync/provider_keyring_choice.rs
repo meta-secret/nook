@@ -525,7 +525,7 @@ mod tests {
                     devices: ProviderKeyringDevices::Listed {
                         creator: crate::ProviderKeyringDevice {
                             app_id: crate::AppKey::generate()?.app_id().clone(),
-                            label: crate::MemberLabel::from_trusted("Creator".to_owned()),
+                            label: crate::MemberLabel::from("Creator".to_owned()),
                         },
                         creator_device: crate::CreatorDevice::Unavailable,
                         registrations: Vec::new(),

@@ -168,7 +168,7 @@ impl SentinelGenesisSession {
         };
         policy.validate()?;
         let session_id = crate::CompactToken::generate()?;
-        let signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
+        let signing_public_key = DeviceSigningPublicKey::from(signing_key);
         let mut request = SentinelGenesisRequest {
             version: GENESIS_VERSION,
             session_id: session_id.clone(),
@@ -302,7 +302,7 @@ impl SentinelGenesisSession {
             SentinelGenesisReadiness::Collecting => {
                 Err(MultiDeviceError::SentinelGenesisIncomplete {
                     required: self.request.policy.participant_count,
-                    available: SentinelParticipantCount::try_from_len(self.participants.len())
+                    available: SentinelParticipantCount::try_from(self.participants.len())
                         .map_err(|_| MultiDeviceError::SentinelParticipantCountOverflow)?,
                 })
             }
@@ -313,8 +313,7 @@ impl SentinelGenesisSession {
         }
     }
     fn validate_issuer(&self, signing_key: &SigningKey) -> MultiDeviceResult<()> {
-        if DeviceSigningPublicKey::from_signing_key(signing_key)
-            != self.request.initiator_signing_public_key
+        if DeviceSigningPublicKey::from(signing_key) != self.request.initiator_signing_public_key
             || !self.participants.iter().any(|participant| {
                 participant.device_id == self.request.initiator_device_id
                     && participant.signing_public_key == self.request.initiator_signing_public_key
@@ -365,7 +364,9 @@ impl ReadySentinelGenesis<'_> {
         // record has parsed and every delivery has been signed.
         let mut deliveries = Vec::with_capacity(share_records.len());
         for (participant, record) in session.participants.iter().zip(&share_records) {
-            let VaultMetaRecord::SentinelShare(device_id, share) = (record).classify()? else {
+            let VaultMetaRecord::SentinelShare(device_id, share) =
+                VaultMetaRecord::try_from(record)?
+            else {
                 return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
             };
             if device_id != participant.device_id {

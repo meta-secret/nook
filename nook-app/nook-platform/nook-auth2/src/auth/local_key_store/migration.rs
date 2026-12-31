@@ -98,11 +98,11 @@ impl LocalKeyStoreV2 {
         }) = serde_json::from_str(raw).map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity("invalid v1 local key store".to_owned())
         })?;
-        Self::from_entries(
+        Self::try_from(
             entries
                 .into_iter()
                 .map(|Named(entry)| LocalKeyStoreEntryV2::try_from(entry))
-                .collect::<MultiDeviceResult<_>>()?,
+                .collect::<MultiDeviceResult<Vec<_>>>()?,
         )
     }
 }
@@ -142,7 +142,7 @@ mod tests {
         let secret = DeviceIdentitySecret::parse(
             "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR",
         )?;
-        let app = AppKey::from_secret_str(&secret)?;
+        let app = AppKey::try_from(&secret)?;
         let wrapped = WrappedDeviceIdentityV2::PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity {
             version: DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL,
             device_mode: WrappedDeviceMode::AntiHacker,
@@ -184,7 +184,7 @@ mod tests {
         };
         assert!(unlock(&WebAuthnPrfOutput::try_from(vec![9; 32])?).is_err());
         let unlocked = unlock(&WebAuthnPrfOutput::try_from(vec![10; 32])?)?;
-        let key = AppKey::from_secret_str(&unlocked)?;
+        let key = AppKey::try_from(&unlocked)?;
         let seed_matches = entry.open_signing_seed(&key)?.as_str() == seed;
         assert!(seed_matches);
         Ok(())
@@ -199,12 +199,12 @@ mod tests {
         let handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
         let output = WebAuthnPrfOutput::try_from(vec![10; 32])?;
         let secret = handle.derive_identity(&output)?;
-        let app = AppKey::from_secret_str(&secret)?;
-        let original = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let app = AppKey::try_from(&secret)?;
+        let original = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
             user_handle: &handle,
             prf_input: &WebAuthnPrfInput::deterministic(),
-        })?;
+        });
         let migrated = WrappedDeviceIdentity::migrate_v3_6_0(&serde_json::to_string(&original)?)?;
         assert_eq!(original, migrated);
         let opened = migrated.unlock_passkey(&PasskeyIdentityUnlock {

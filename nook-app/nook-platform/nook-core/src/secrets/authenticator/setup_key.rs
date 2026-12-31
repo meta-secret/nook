@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(item.issuer, "Override");
         assert_eq!(item.account, "manual-account");
         assert_eq!(item.website_url, "https://manual.example");
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(item.period), 45);
         assert_eq!(item.backup_codes, ["first", "second"]);
         Ok(())
     }

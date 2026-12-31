@@ -87,7 +87,7 @@ impl NookVaultManager {
         }
         self.append_keyring_operations(vec![KeyringControlOperation::MemberRenamed {
             app_id,
-            label: MemberLabel::from_trusted(label.trim().to_owned()),
+            label: MemberLabel::from(label.trim().to_owned()),
         }])
         .await?;
         Ok(())

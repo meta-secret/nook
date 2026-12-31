@@ -33,9 +33,7 @@ impl AppendEventInput<'_> {
                 signing_key_actor_id: signing_actor_id.as_str().to_owned(),
             });
         }
-        let mut parents = self.parents;
-        parents.sort();
-        parents.dedup();
+        let parents = ObservedHeads::from(self.parents).into();
 
         let body = VaultEventBody {
             schema_version: VaultEventSchemaVersion::CURRENT,
@@ -59,6 +57,20 @@ impl AppendEventInput<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservedHeads(Vec<EventId>);
 
+impl From<ObservedHeads> for Vec<EventId> {
+    fn from(ObservedHeads(ids): ObservedHeads) -> Self {
+        ids
+    }
+}
+
+impl From<Vec<EventId>> for ObservedHeads {
+    fn from(mut ids: Vec<EventId>) -> Self {
+        ids.sort();
+        ids.dedup();
+        Self(ids)
+    }
+}
+
 impl ObservedHeads {
     /// Parse and deduplicate raw head strings from session state.
     pub fn parse(raw: &[String]) -> EventResult<Self> {
@@ -66,26 +78,12 @@ impl ObservedHeads {
             .iter()
             .map(|s| EventId::parse(s))
             .collect::<Result<_, _>>()?;
-        Ok(Self::from_event_ids(&ids))
+        Ok(Self::from(ids))
     }
 
     #[must_use]
     pub fn as_event_ids(&self) -> &[EventId] {
         &self.0
-    }
-
-    #[must_use]
-    pub fn as_parents(&self) -> Vec<EventId> {
-        self.0.clone()
-    }
-
-    /// Build validated heads from already parsed event ids.
-    #[must_use]
-    pub fn from_event_ids(heads: &[EventId]) -> Self {
-        let mut ids = heads.to_vec();
-        ids.sort();
-        ids.dedup();
-        Self(ids)
     }
 
     #[must_use]
@@ -107,7 +105,7 @@ mod tests {
     fn parents_from_heads_is_sorted_deduped() -> EventResult<()> {
         let a = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
         let b = EventId::parse("sha256u:u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7s")?;
-        let parents = ObservedHeads::from_event_ids(&[b.clone(), a.clone(), a]).as_parents();
+        let parents = Vec::from(ObservedHeads::from(vec![b, a.clone(), a]));
         assert_eq!(parents.len(), 2);
         assert!(parents.is_sorted());
         Ok(())
@@ -163,10 +161,7 @@ mod tests {
             a.as_str().to_owned(),
         ])?;
         assert_eq!(heads.as_event_ids().len(), 2);
-        assert_eq!(
-            heads.as_parents(),
-            ObservedHeads::from_event_ids(heads.as_event_ids()).as_parents()
-        );
+        assert_eq!(heads, ObservedHeads::from(vec![b, a]));
         Ok(())
     }
 

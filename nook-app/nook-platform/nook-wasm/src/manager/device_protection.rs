@@ -308,7 +308,7 @@ impl NookVaultManager {
                         PasskeyRegistrationPrfOutput::Available(output)
                     }
                 };
-            let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -426,7 +426,7 @@ impl NookVaultManager {
             let user_handle = WebAuthnUserHandle::try_from(user_handle)?;
             let prf_input = WebAuthnPrfInput::try_from(prf_input)?;
             let typed_prf_output = prf_output?;
-            let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let material = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -604,7 +604,7 @@ impl NookVaultManager {
             stored_device_id: stored_device_id.as_str(),
             prf_output: &typed_prf_output,
         })?;
-        let app_key = AppKey::from_secret_str(&secret)?;
+        let app_key = AppKey::try_from(&secret)?;
         self.adopt_unlocked_local_keyring(app_key, &record).await
     }
 

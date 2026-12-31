@@ -74,7 +74,7 @@ impl SourceContents {
         let local_keys = assertion.input().local_access_keys(&store)?;
         // The same credential may also own a legacy, deterministic membership.
         // Neither proof needs an event signer or an unlocked session.
-        let legacy_key = AppKey::from_secret_str(
+        let legacy_key = AppKey::try_from(
             &assertion
                 .user_handle
                 .derive_identity(&assertion.prf_output)?,
@@ -252,7 +252,7 @@ impl CheckedPasskey<'_> {
         Ok(DerivedPasskey {
             ceremony_rp: BrowserPasskeyClient::ceremony_rp(self.rp_id),
             fingerprint: assertion.fingerprint,
-            app_key: AppKey::from_secret_str(material.identity_secret())?,
+            app_key: AppKey::try_from(material.identity_secret())?,
             signer: signer.clone(),
             record: material.record().clone(),
         })

@@ -562,7 +562,10 @@ mod tests {
         assert_eq!(record.summary(), "•••• 5432 · NWBKGB2L");
         assert_eq!(record.primary_credential(), "GB82WEST12345698765432");
         assert_eq!(item.website_host(), "");
-        assert_eq!(record.secret_type.category(), SecretCategory::PersonalData);
+        assert_eq!(
+            SecretCategory::from(record.secret_type),
+            SecretCategory::PersonalData
+        );
         let search = item.normalized_search_text();
         assert!(!search.contains("gb82west"));
         assert!(record.matches_search("analytical"));
@@ -587,7 +590,10 @@ mod tests {
         assert_eq!(item.display_title(), "Federal Bank");
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert_eq!(record.primary_credential(), "000123456789");
-        assert_eq!(record.secret_type.category(), SecretCategory::PersonalData);
+        assert_eq!(
+            SecretCategory::from(record.secret_type),
+            SecretCategory::PersonalData
+        );
         let search = item.normalized_search_text();
         assert!(!search.contains("000123456789"));
         assert!(record.matches_search("021000021"));

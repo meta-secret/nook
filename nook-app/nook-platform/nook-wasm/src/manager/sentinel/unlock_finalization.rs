@@ -88,7 +88,7 @@ impl<'a> PendingUnlockCompletion<'a> {
         )?;
         let keys = ready.finalize()?;
         let records = self.manager.stored_records_snapshot();
-        let meta = VaultMetaState::from_stored_records(&records)?;
+        let meta = VaultMetaState::try_from(records.as_slice())?;
         self.manager.apply_vault_keys(keys)?;
         self.manager.vault.meta = meta;
         #[cfg(test)]
@@ -267,7 +267,7 @@ mod tests {
             let mut manager = NookVaultManager::new();
             manager.vault.store_id = self.output.store_id.to_string();
             manager.vault.architecture = self.output.architecture.clone();
-            manager.vault.meta = VaultMetaState::from_stored_records(&self.output.stored_records)?;
+            manager.vault.meta = VaultMetaState::try_from(self.output.stored_records.as_slice())?;
             manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager.storage.provider =
                 PreparedProvider::github_fixture("configured-test-provider", "owner/repository")?;

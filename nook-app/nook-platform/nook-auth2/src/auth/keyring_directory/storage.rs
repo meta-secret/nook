@@ -8,7 +8,7 @@ use nook_app_common::{
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, ser};
 
-use super::{KeyringDirectory, KeyringDirectoryV1, KeyringDirectoryVersions};
+use super::{KeyringDirectoryV1, KeyringDirectoryVersions};
 use crate::{DeviceSigningPublicKeyVersions, MultiDeviceResult};
 
 impl Versioned for KeyringDirectoryV1 {
@@ -89,9 +89,11 @@ impl KeyringDirectoryV1 {
     }
 }
 
-impl KeyringDirectoryVersions {
-    pub fn into_validated(self) -> MultiDeviceResult<KeyringDirectory> {
-        let directory = self.curr();
+impl TryFrom<KeyringDirectoryVersions> for KeyringDirectoryV1 {
+    type Error = crate::MultiDeviceError;
+
+    fn try_from(versions: KeyringDirectoryVersions) -> MultiDeviceResult<Self> {
+        let directory = versions.curr();
         directory.validate()?;
         directory.validate_envelopes()?;
         Ok(directory)
@@ -101,6 +103,7 @@ impl KeyringDirectoryVersions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::KeyringDirectory;
 
     #[test]
     fn directory_storage_requires_sealed_member_and_secret_keys() -> anyhow::Result<()> {
@@ -122,7 +125,7 @@ mod tests {
         assert!(wire.starts_with(r#"{"identities":[{"identity_id":"idn_"#));
         assert!(wire.contains(r#""selection":{"kind":"selected","identityId":"idn_"#));
         assert!(KeyringDirectory::decode(&wire.replace("identity_id", "keyring_id")).is_err());
-        KeyringDirectory::decode(&wire)?.into_validated()?;
+        KeyringDirectory::try_from(KeyringDirectory::decode(&wire)?)?;
         let pending = r#""key_epoch":{"kind":"pending-checkpoint"},"#;
         assert!(wire.contains(pending));
         assert!(KeyringDirectory::decode(&wire.replace(pending, "")).is_err());
@@ -141,9 +144,10 @@ mod tests {
             crate::AgeArmoredCiphertext::from_trusted(format!("prefix{}", key.envelope.as_str()));
         assert!(directory.encode().is_err());
         assert!(
-            KeyringDirectory::decode(&serde_json::to_string(&directory)?)?
-                .into_validated()
-                .is_err()
+            KeyringDirectory::try_from(KeyringDirectory::decode(&serde_json::to_string(
+                &directory
+            )?)?)
+            .is_err()
         );
         Ok(())
     }
@@ -167,7 +171,7 @@ mod tests {
         assert_eq!(stored, r#"{"identities":[],"selection":{"kind":"empty"}}"#);
         let read = KeyringDirectoryV1::decode(&stored)?;
         assert_eq!(read.version(), KeyringDirectoryV1::VERSION);
-        assert_eq!(read.into_validated()?, directory);
+        assert_eq!(KeyringDirectory::try_from(read)?, directory);
         assert!(
             KeyringDirectoryV1::decode(
                 r#"{"version":2,"identities":[],"selection":{"kind":"empty"}}"#

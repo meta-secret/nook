@@ -135,7 +135,8 @@ impl NookVaultManager {
     ) -> Result<PreparedEpochRotation, NookError> {
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
-        let user_records = nook_core::VaultRecordView::new(&records_snapshot).user_records()?;
+        let user_records =
+            nook_core::VaultRecordView::from(records_snapshot.as_slice()).user_records()?;
         let (new_keys, secrets) =
             VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
         let members_checkpoint_hash = MembersCheckpointHash::new(

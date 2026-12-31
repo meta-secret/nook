@@ -127,7 +127,7 @@ impl VaultAccessDiagnosticRequest<'_> {
         if let Some(row) = records
             .iter()
             .find(|row| row.key.as_str() == identity.app_id().as_str())
-            && matches!(row.classify()?, VaultMetaRecord::Join(..))
+            && matches!(VaultMetaRecord::try_from(row)?, VaultMetaRecord::Join(..))
         {
             return Ok(VaultKeyAccessDiagnosticStatus::JoinPending);
         }
@@ -149,8 +149,12 @@ impl VaultAccessDiagnosticRequest<'_> {
         if AuthEnvelopes::parse(auth_record.value.as_str()).is_err() {
             return Ok(VaultKeyAccessDiagnosticStatus::CorruptCiphertext);
         }
-        if VaultRecordView::new(records).secrets_key(identity).is_err()
-            || VaultRecordView::new(records).members_key(identity).is_err()
+        if VaultRecordView::from(records)
+            .secrets_key(identity)
+            .is_err()
+            || VaultRecordView::from(records)
+                .members_key(identity)
+                .is_err()
         {
             return Ok(VaultKeyAccessDiagnosticStatus::EnvelopeDecryptFailed);
         }
@@ -222,7 +226,7 @@ impl EvaluatedVaultAccess<'_> {
         };
         let mut secrets = Vec::new();
         for record in records {
-            let (secret_id, secret_type, payload) = match record.classify() {
+            let (secret_id, secret_type, payload) = match VaultMetaRecord::try_from(record) {
                 Ok(VaultMetaRecord::Secret(id, kind, payload)) => (id, kind, payload),
                 Ok(_) => continue,
                 // Only a local envelope already diagnosed as corrupt, or
@@ -379,7 +383,7 @@ impl<'a> VaultAccessDiagnosticRequest<'a> {
             explanation: key_status.explanation().to_owned(),
         };
         let secrets_key = if key_status == VaultKeyAccessDiagnosticStatus::EnrolledDecryptable {
-            match VaultRecordView::new(records).secrets_key(identity) {
+            match VaultRecordView::from(records).secrets_key(identity) {
                 Ok(key) => ResolvedSecretsKey::Available(key),
                 Err(_) => ResolvedSecretsKey::Unavailable,
             }
@@ -457,7 +461,7 @@ mod tests {
             Ok(StoredSecretRecord {
                 key: SecretId::from_vault_record(id),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-                value: StoredRecordPayload::from_age_armored(
+                value: StoredRecordPayload::from(
                     crypto.encrypt_value(
                         SecretValue::ApiKey(ApiKeySecret {
                             website_url: "https://example.com".to_owned(),
@@ -640,7 +644,7 @@ mod tests {
         let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let mut auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        auth.value = StoredRecordPayload::from_trusted("malformed auth".to_owned());
+        auth.value = StoredRecordPayload::from("malformed auth".to_owned());
         let records = [auth];
         let projection = VaultProjection {
             unresolved_schema: true,
@@ -692,7 +696,7 @@ mod tests {
         records.push(StoredSecretRecord {
             key: SecretId::from_vault_record("secret_corrupt0100"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_trusted("not age".to_owned()),
+            value: StoredRecordPayload::from("not age".to_owned()),
         });
 
         let report = VaultAccessDiagnosticRequest {
@@ -749,7 +753,7 @@ mod tests {
                 secrets: vec![EncryptedSecretPayload {
                     id: SecretId::from_vault_record("secret_eventdiag00"),
                     secret_type: SecretType::ApiKey,
-                    ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                    ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                     identity_fingerprint: SecretFingerprint::from_trusted(
                         "test:diagnostic-identity".to_owned(),
                     ),
@@ -795,7 +799,7 @@ mod tests {
         let secret = EncryptedSecretPayload {
             id: SecretId::from_vault_record("secret_payload0100"),
             secret_type: SecretType::ApiKey,
-            ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+            ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
             identity_fingerprint: SecretFingerprint::from_trusted(
                 "test:payload-identity".to_owned(),
             ),

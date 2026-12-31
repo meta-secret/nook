@@ -442,10 +442,10 @@ impl VaultGenerationImage {
     fn validate_keyring(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
         let invalid = VaultGenerationMigrationError::InvalidRecord;
         let directory = match vault.get(KeyringDirectoryV1::STORAGE_KEY) {
-            Some(value) => KeyringDirectoryV1::decode(value.text()?)
-                .map_err(|_| invalid)?
-                .into_validated()
-                .map_err(|_| invalid)?,
+            Some(value) => KeyringDirectory::try_from(
+                KeyringDirectoryV1::decode(value.text()?).map_err(|_| invalid)?,
+            )
+            .map_err(|_| invalid)?,
             None => KeyringDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
@@ -886,7 +886,7 @@ mod tests {
                 stored_device_id: entry.app_id().as_str(),
                 prf_output: &fixture.output,
             })?;
-        let app = crate::AppKey::from_secret_str(&material)?;
+        let app = crate::AppKey::try_from(&material)?;
         assert_eq!(app.app_id(), entry.app_id());
         let matches_fixture = entry.open_signing_seed(&app)?.as_str() == "11".repeat(32);
         assert!(matches_fixture);

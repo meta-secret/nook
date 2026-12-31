@@ -329,7 +329,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -356,7 +356,7 @@ mod tests {
                 signing_key: founder.signer.signing_key(),
                 created_at: &at,
             };
-            let mut log = KeyringControlLog::new(keyring_id.clone())
+            let mut log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys("Laptop"),
@@ -567,7 +567,7 @@ mod tests {
             device_id: member.app.app_id().clone(),
             encryption_public_key: member.app.public_key(),
             signing_public_key: member.signer.public_key(),
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         };
         let roster = VaultAuthorizedRoster {
             members: vec![

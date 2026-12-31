@@ -48,7 +48,7 @@ impl<'a> JoinRequestIssuance<'a> {
         Ok(StoredSecretRecord {
             key: SecretId::from_vault_record(self.identity.app_id().as_str()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 serde_json::to_string(&request).map_err(MultiDeviceError::JoinRequestSerialize)?,
             ),
         })
@@ -162,7 +162,7 @@ mod tests {
             JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
                 .issue()?,
         );
-        let join = VaultRecordView::new(&records)
+        let join = VaultRecordView::from(records.as_slice())
             .list_join_requests()?
             .pop()
             .ok_or_else(|| anyhow::anyhow!("expected one request"))?;
@@ -184,7 +184,7 @@ mod tests {
             .iter_mut()
             .find(|row| row.key.as_str().starts_with(MEMBER_RECORD_PREFIX))
             .ok_or_else(|| anyhow::anyhow!("expected a roster row"))?;
-        member.value = StoredRecordPayload::from_trusted("damaged".to_owned());
+        member.value = StoredRecordPayload::from("damaged".to_owned());
         assert!(approve(&owner, &records).is_err());
         records.retain(|row| !row.key.as_str().starts_with(MEMBER_RECORD_PREFIX));
         assert!(matches!(

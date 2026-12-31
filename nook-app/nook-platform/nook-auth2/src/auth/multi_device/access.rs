@@ -39,7 +39,7 @@ impl VaultMetaState {
         request: AssessConnectAccessRequest<'_>,
     ) -> MultiDeviceResult<ConnectAccessStatus> {
         let AssessConnectAccessRequest { records, identity } = request;
-        let state = VaultMetaState::from_stored_records(records)?;
+        let state = VaultMetaState::try_from(records)?;
         if state.auth.contains_key(&identity.auth_id())
             || state.members.contains_key(&identity.auth_id())
             || state.sentinel_shares.contains_key(identity.app_id())
@@ -70,7 +70,7 @@ impl VaultMetaState {
         request: PendingJoinForDeviceRequest<'_>,
     ) -> MultiDeviceResult<DeviceJoinStatus> {
         let PendingJoinForDeviceRequest { records, device_id } = request;
-        VaultRecordView::new(records)
+        VaultRecordView::from(records)
             .list_join_requests()
             .map(
                 |joins| match joins.into_iter().find(|join| join.device_id == *device_id) {
@@ -112,7 +112,7 @@ mod tests {
             ConnectAccessStatus::Ready
         );
         assert!(
-            VaultRecordView::new(&members)
+            VaultRecordView::from(members.as_slice())
                 .secrets_key(&participant)
                 .is_err()
         );

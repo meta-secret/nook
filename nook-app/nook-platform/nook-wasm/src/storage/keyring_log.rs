@@ -152,7 +152,7 @@ impl NookDatabase {
             })?;
             stored.push(EventStorageBytes::from(text.into_bytes()));
         }
-        KeyringControlLog::new(keyring_id.clone())
+        KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&stored)
             .map_err(|rejection| NookError::from(rejection.cause))
     }
@@ -325,7 +325,7 @@ mod browser_tests {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
+                label: MemberLabel::from("Laptop".to_owned()),
             },
             signing: KeyringEventSigning {
                 signing_key: signer.signing_key(),

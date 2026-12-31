@@ -193,9 +193,8 @@ impl KeyringDirectoryV1 {
 mod tests {
     use super::*;
     use crate::{
-        DeviceSigningPublicKey, KeyringCreation, KeyringDirectoryRejection, KeyringMember,
-        KeyringPublicName, MemberLabelState, ReplicatedKeyringMembership, ReplicatedVaultGrant,
-        StoreId, VaultKeys,
+        DeviceSigningPublicKey, KeyringCreation, KeyringMember, KeyringPublicName,
+        MemberLabelState, ReplicatedKeyringMembership, ReplicatedVaultGrant, StoreId, VaultKeys,
     };
 
     /// A browser with one local keyring per app key it protects.
@@ -501,7 +500,7 @@ mod tests {
         let directory = installation
             .directory
             .replace_selected(record.clone())
-            .map_err(KeyringDirectoryRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert!(named(directory.clone(), &key, "Mine", LocalKeyringLog::Empty).is_err());
         assert_eq!(
             directory.invitation_binding(&KeyringInvitationBindingRequest {

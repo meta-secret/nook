@@ -147,9 +147,9 @@ pub(super) mod tests {
         };
         assert_eq!(authenticator.issuer, "Example");
         assert_eq!(authenticator.account, "alice@example.com");
-        assert_eq!(authenticator.algorithm.as_str(), "SHA256");
+        assert_eq!(<&str>::from(authenticator.algorithm), "SHA256");
         assert_eq!(authenticator.digits, TotpDigits::Eight);
-        assert_eq!(authenticator.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(authenticator.period), 45);
         Ok(())
     }
 

@@ -53,7 +53,7 @@ impl SimpleGenesisOperationsInput<'_> {
                 device_id: self.identity.app_id().clone(),
                 encryption_public_key: self.identity.public_key(),
                 signing_public_key: self.signing_public_key.clone(),
-                label: MemberLabel::from_trusted("genesis".to_owned()),
+                label: MemberLabel::from("genesis".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             }]);
@@ -110,7 +110,7 @@ impl NookVaultManager {
                 Ok(placed)
             }
             (VaultPlacement::Unfiled, EventLogLocation::Keyring(keyring)) => {
-                Ok(PlacedNamespace::keyring_log(keyring.clone()))
+                Ok(PlacedNamespace::from(keyring.clone()))
             }
         }
     }
@@ -265,7 +265,7 @@ impl NookVaultManager {
                         device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: signing_public_key.clone(),
-                        label: MemberLabel::from_trusted("genesis".to_owned()),
+                        label: MemberLabel::from("genesis".to_owned()),
                     });
                 }
             }
@@ -356,7 +356,7 @@ impl NookVaultManager {
                 device_id: participant.device_id.clone(),
                 encryption_public_key: participant.encryption_public_key.clone(),
                 signing_public_key: participant.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(participant.label.clone()),
+                label: MemberLabel::from(participant.label.clone()),
             }
         }));
         operations.push(VaultOperation::SentinelSharesIssued {

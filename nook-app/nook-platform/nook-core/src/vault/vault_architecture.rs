@@ -422,8 +422,7 @@ impl VaultArchitecture {
         let mut has_auth = false;
 
         for record in records {
-            let classified = (record)
-                .classify()
+            let classified = VaultMetaRecord::try_from(record)
                 .map_err(|_| ValidationError::InvalidSentinelShareSet)?;
             match classified {
                 VaultMetaRecord::Auth(..) => has_auth = true,
@@ -762,8 +761,7 @@ mod tests {
         let Some(second_share) = duplicate_index.get_mut(1) else {
             anyhow::bail!("sentinel fixture must contain two shares");
         };
-        second_share.value =
-            StoredRecordPayload::from_trusted(serde_json::to_string(&second_envelope)?);
+        second_share.value = StoredRecordPayload::from(serde_json::to_string(&second_envelope)?);
         assert_eq!(
             architecture.validate_records(&duplicate_index),
             Err(ValidationError::InvalidSentinelShareSet)
@@ -793,7 +791,7 @@ mod tests {
         let malformed = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted("not-a-share-envelope".to_owned()),
+            value: StoredRecordPayload::from("not-a-share-envelope".to_owned()),
         };
         let sentinel = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,

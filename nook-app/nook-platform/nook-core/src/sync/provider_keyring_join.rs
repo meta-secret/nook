@@ -64,7 +64,7 @@ impl ProviderKeyringJoinRequest<'_> {
         if self.events.is_empty() {
             return Err(Self::refused("the provider holds no control log for this keyring").into());
         }
-        let log = KeyringControlLog::new(self.keyring_id.clone())
+        let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -138,7 +138,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted("Phone".to_owned()),
+                label: MemberLabel::from("Phone".to_owned()),
             }
         }
     }
@@ -154,7 +154,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-27T09:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys(),

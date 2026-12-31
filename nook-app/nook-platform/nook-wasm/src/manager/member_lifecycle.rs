@@ -39,7 +39,7 @@ impl NookVaultManager {
             })?;
         self.persist_vault_change(vec![VaultOperation::MemberRenamed {
             device_id,
-            label: MemberLabel::from_trusted(label),
+            label: MemberLabel::from(label),
         }])
         .await?;
         Ok(())
@@ -72,7 +72,7 @@ impl NookVaultManager {
             members_key,
             auth_id: &parsed_auth_id,
         })?;
-        let staged_meta = VaultMetaState::from_stored_records(&updated)?;
+        let staged_meta = VaultMetaState::try_from(updated.as_slice())?;
 
         if is_self {
             let live_meta = mem::replace(&mut self.vault.meta, staged_meta);

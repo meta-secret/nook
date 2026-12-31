@@ -68,7 +68,7 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
             )
             .into());
         }
-        let log = KeyringControlLog::new(self.keyring_id.clone())
+        let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -159,7 +159,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
+                label: MemberLabel::from("Laptop".to_owned()),
             }
         }
     }
@@ -176,7 +176,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-30T09:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys(),
@@ -266,7 +266,7 @@ mod tests {
                 app_id: new_key.app_id().clone(),
                 encryption_public_key: new_key.public_key(),
                 signing_public_key: new_signing.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
+                label: MemberLabel::from("Laptop".to_owned()),
             },
             signing: &provider.founder.signer,
             created_at: &provider.at,

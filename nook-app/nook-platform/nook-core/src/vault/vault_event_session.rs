@@ -10,7 +10,6 @@ use crate::LocalEventBytes;
 use crate::ResolveMemberRosterRequest;
 use crate::{EpochMetadataState, EventError, EventInsertStatus, VaultEpochError};
 use nook_auth2::{BuildMembersRecordsRequest, VaultMember};
-use nook_event_log::EventGraphRejection;
 
 use crate::errors::{VaultError, VaultResult};
 use crate::vault_ids::{AuthKeyId, StoreId};
@@ -151,7 +150,7 @@ impl VaultEventSession {
                 store_id: &store_id,
                 actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::parse(&self.heads)?.into(),
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: input.operations,
@@ -196,7 +195,7 @@ impl VaultEventSession {
                         event,
                         expected_store_id: &self.store_id,
                     })
-                    .map_err(EventGraphRejection::into_cause)?;
+                    .map_err(EventError::from)?;
                 if let EventInsertStatus::Quarantined(reason) = inserted.status {
                     return Err(EventError::LocalAppendQuarantined { event_id, reason }.into());
                 }
@@ -374,7 +373,7 @@ impl VaultEventSession {
                 store_id: &store_id,
                 actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::parse(&self.heads)?.into(),
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: vec![trigger],

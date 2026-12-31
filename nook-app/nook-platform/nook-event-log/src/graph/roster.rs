@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     use crate::VaultEvent;
     use crate::keyring_control::test_fixtures::Installation;
-    use crate::test_support::{public_key, signing_key};
+    use crate::test_support::signing_key;
 
     #[test]
     fn roster_keeps_approved_devices_and_drops_revoked_ones() -> anyhow::Result<()> {
@@ -120,7 +120,7 @@ mod tests {
             vec![approve_tablet_id],
             VaultOperation::MemberRenamed {
                 device_id: phone.app.app_id().clone(),
-                label: MemberLabel::from_trusted("Phone".to_owned()),
+                label: MemberLabel::from("Phone".to_owned()),
             },
             &owner,
         )?;
@@ -147,7 +147,10 @@ mod tests {
         assert_eq!(&member.device_id, phone.app.app_id());
         assert_eq!(member.encryption_public_key, phone.app.public_key());
         assert_eq!(member.label.as_str(), "Phone");
-        assert_eq!(member.signing_public_key, public_key(&phone.signer));
+        assert_eq!(
+            member.signing_public_key,
+            nook_auth2::DeviceSigningPublicKey::from(&phone.signer)
+        );
         assert_eq!(roster.revoked, vec![tablet.app.app_id().clone()]);
         Ok(())
     }

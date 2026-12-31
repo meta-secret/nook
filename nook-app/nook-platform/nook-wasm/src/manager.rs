@@ -201,7 +201,7 @@ impl NookVaultManager {
         self.ensure_vault_crypto_from_cache().await?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(trimmed)?;
         self.persist_vault_change(vec![VaultOperation::VaultNamed {
-            name: nook_core::OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
+            name: nook_core::OpaqueCiphertext::from(ciphertext.as_str().to_owned()),
         }])
         .await?;
         Ok(())
@@ -228,7 +228,7 @@ impl NookVaultManager {
         }
         DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
             .ok()
-            .and_then(|secret| AppKey::from_secret_str(&secret).ok())
+            .and_then(|secret| AppKey::try_from(&secret).ok())
             .map(|identity| String::from(identity.public_key()))
             .unwrap_or_default()
     }
@@ -374,7 +374,7 @@ impl NookVaultManager {
     }
 
     pub(crate) fn device_identity(&self) -> Result<nook_core::AppKey, NookError> {
-        Ok(AppKey::from_secret_str(&DeviceIdentitySecret::parse(
+        Ok(AppKey::try_from(&DeviceIdentitySecret::parse(
             self.device.identity_private_key.expose_secret(),
         )?)?)
     }
@@ -538,7 +538,7 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn needs_genesis_persist(&self) -> Result<bool, NookError> {
         Ok(
-            !nook_core::VaultRecordView::new(&self.stored_records_snapshot())
+            !nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
                 .has_multi_device_records()?,
         )
     }

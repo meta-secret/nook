@@ -53,7 +53,7 @@ impl NookVaultManager {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key().clone(),
             signing_public_key: signing_pk,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         }])
         .await?;
         Ok(())
@@ -72,7 +72,7 @@ impl NookVaultManager {
         }
         let identity = self.device_identity()?;
         let records = self.stored_records_snapshot();
-        let pending = nook_core::VaultRecordView::new(&records).list_join_requests()?;
+        let pending = nook_core::VaultRecordView::from(records.as_slice()).list_join_requests()?;
         let join_device = AppId::parse(&join_device_id)?;
         let join = pending
             .into_iter()
@@ -100,7 +100,7 @@ impl NookVaultManager {
             device_id: event_device_id,
             encryption_public_key: event_public_key,
             signing_public_key: event_signing_public_key,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         }])
@@ -150,7 +150,7 @@ impl NookVaultManager {
             device_id: event_device_id,
             encryption_public_key: event_public_key,
             signing_public_key: event_signing_public_key,
-            label: MemberLabel::from_trusted(label),
+            label: MemberLabel::from(label),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         }];
@@ -180,7 +180,7 @@ impl NookVaultManager {
             return Err(NookError::Database("Join request not found.".to_owned()).into());
         }
         let updated = nook_core::JoinRequestDenial::new(&records, &join_device).apply();
-        self.vault.meta = VaultMetaState::from_stored_records(&updated)?;
+        self.vault.meta = VaultMetaState::try_from(updated.as_slice())?;
         self.persist_vault_change(vec![VaultOperation::JoinDenied {
             device_id: join_device,
         }])

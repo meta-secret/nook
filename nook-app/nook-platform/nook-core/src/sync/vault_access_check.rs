@@ -217,7 +217,7 @@ impl PasskeyAccessCheck<'_> {
             if listed.events.is_empty() {
                 continue;
             }
-            let log = KeyringControlLog::new(listed.keyring_id.clone())
+            let log = KeyringControlLog::from(listed.keyring_id.clone())
                 .union_storage_bytes(&listed.events)
                 .map_err(|rejection| rejection.cause)?;
             let verified = VerifiedKeyring::read(&log)?;
@@ -411,7 +411,9 @@ impl CheckedVaultSource {
             return Ok(None);
         };
         let records = meta.to_stored_records();
-        Ok(Some(VaultRecordView::new(&records).secrets_key(app_key)?))
+        Ok(Some(
+            VaultRecordView::from(records.as_slice()).secrets_key(app_key)?,
+        ))
     }
 
     /// The vault's name, decrypted with its secrets key.
@@ -470,14 +472,14 @@ mod tests {
                 signing_key: signer.signing_key(),
                 created_at: &at,
             };
-            let mut log = KeyringControlLog::new(keyring_id.clone())
+            let mut log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: KeyringMemberKeys {
                         app_id: app_key.app_id().clone(),
                         encryption_public_key: app_key.public_key(),
                         signing_public_key: signer.public_key(),
-                        label: MemberLabel::from_trusted(String::new()),
+                        label: MemberLabel::from(String::new()),
                     },
                     signing: KeyringEventSigning {
                         signing_key: signer.signing_key(),
@@ -526,7 +528,7 @@ mod tests {
                     created_at: at.clone(),
                     key_epoch: epoch.clone(),
                     operations: vec![VaultOperation::VaultNamed {
-                        name: OpaqueCiphertext::from_trusted(sealed_name.as_str().to_owned()),
+                        name: OpaqueCiphertext::from(sealed_name.as_str().to_owned()),
                     }],
                 },
                 signer.signing_key(),
@@ -565,7 +567,7 @@ mod tests {
             &self,
             input: &PasskeyRecoveryInput<'_>,
         ) -> anyhow::Result<LocalKeyStoreEntry> {
-            let wrapped = DeviceIdentityProtection::new(&self.app_key.secret_string())
+            let wrapped = DeviceIdentityProtection::from(&self.app_key.secret_string())
                 .with_passkey(&PasskeyProtectionInput {
                     credential_id: input.credential_id,
                     user_handle: input.user_handle,
@@ -614,10 +616,10 @@ mod tests {
         };
         let first = NamedKeyring::new()?;
         let second = NamedKeyring::new()?;
-        let legacy = NamedKeyring::with_key(AppKey::from_secret_str(
+        let legacy = NamedKeyring::with_key(AppKey::try_from(
             &input.user_handle.derive_identity(input.prf_output)?,
         )?)?;
-        let store = LocalKeyStore::from_entries(vec![
+        let store = LocalKeyStore::try_from(vec![
             first.local_entry(&input)?,
             second.local_entry(&input)?,
         ])?;
@@ -674,7 +676,7 @@ mod tests {
             prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
         };
         let named = NamedKeyring::new()?;
-        let store = LocalKeyStore::from_entries(vec![named.local_entry(&input)?])?;
+        let store = LocalKeyStore::try_from(vec![named.local_entry(&input)?])?;
         let other_credential = PasskeyRecoveryInput {
             credential_id: &WebAuthnCredentialId::try_from(vec![9; 48])?,
             ..input
@@ -714,7 +716,7 @@ mod tests {
         assert_eq!(report.opened_keyring(), Some(&keyring_id));
         let founder = crate::ProviderKeyringDevice {
             app_id: named.app_key.app_id().clone(),
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         };
         assert_eq!(
             report.credential,

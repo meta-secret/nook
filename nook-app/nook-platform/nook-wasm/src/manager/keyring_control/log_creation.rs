@@ -134,7 +134,7 @@ impl NookVaultManager {
             super::CreationSite::Website(evidence) => evidence.record(genesis)?,
             super::CreationSite::Unavailable => genesis,
         };
-        let mut log = KeyringControlLog::new(keyring_id.clone())
+        let mut log = KeyringControlLog::from(keyring_id.clone())
             .insert(genesis)
             .map_err(|rejection| rejection.cause)?
             .log;

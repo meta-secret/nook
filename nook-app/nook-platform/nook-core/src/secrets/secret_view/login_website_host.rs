@@ -177,10 +177,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(record.data.to_yaml()?.as_str())?;
             let records = HashMap::from([(
                 id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             )]);
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&records, &crypto, &keys.secrets_key)?;

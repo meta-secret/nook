@@ -82,14 +82,14 @@ impl NookSecretTypeFilter {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_name(secret_type: nook_core::SecretType) -> String {
-    secret_type.as_str().to_owned()
+    <&str>::from(secret_type).to_owned()
 }
 
 /// Vault section (secrets or personal data) that lists and creates a type.
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_category(secret_type: nook_core::SecretType) -> nook_core::SecretCategory {
-    secret_type.category()
+    secret_type.into()
 }
 
 /// Vault list filter for the records that can fill one personal field group.
@@ -157,7 +157,7 @@ impl NookSecretListItem {
 
     #[wasm_bindgen(getter, js_name = typeName)]
     pub fn secret_type_name(&self) -> String {
-        self.item.secret_type().as_str().to_owned()
+        <&str>::from(self.item.secret_type()).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = displayTitle)]

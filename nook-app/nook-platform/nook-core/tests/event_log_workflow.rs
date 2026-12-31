@@ -80,7 +80,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         store_id: &store_id,
         actor_id: &device.actor_id()?,
         signing_identity: &device.session.signing,
-        parents: ObservedHeads::parse(&device.session.heads)?.as_parents(),
+        parents: ObservedHeads::parse(&device.session.heads)?.into(),
         key_epoch: &EventId::parse(&device.session.key_epoch)?,
         created_at: &IsoTimestamp::parse(TS)?,
         operations: vec![trigger.clone()],
@@ -306,7 +306,7 @@ fn child_event_with_genesis(
             secret: EncryptedSecretPayload {
                 id: SecretId::from_vault_record(secret_id),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
+                ciphertext: OpaqueCiphertext::from(ciphertext.to_owned()),
                 identity_fingerprint: test_fingerprint("child-identity"),
                 fingerprint: test_fingerprint("child-version"),
             },

@@ -32,7 +32,7 @@ impl SecretTypeFilter {
     pub fn matches(self, candidate: SecretType) -> bool {
         match self {
             Self::All => true,
-            Self::Category(category) => candidate.category() == category,
+            Self::Category(category) => SecretCategory::from(candidate) == category,
             Self::Only(expected) => expected == candidate,
         }
     }
@@ -258,12 +258,12 @@ mod tests {
         )?;
 
         let old_id = SecretId::from_vault_record("secret_old00000010");
-        let mut state = VaultMetaState::from_stored_records(slice::from_ref(&auth))?;
+        let mut state = VaultMetaState::try_from(slice::from_ref(&auth))?;
         state.secrets.insert(
             old_id.clone(),
             (
                 SecretType::ApiKey,
-                StoredRecordPayload::from_trusted("stale".to_owned()),
+                StoredRecordPayload::from("stale".to_owned()),
             ),
         );
 
@@ -271,7 +271,7 @@ mod tests {
         let user_records = vec![StoredSecretRecord {
             key: new_id.clone(),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         }];
 
         let db = VaultUserRecordBatch::new(user_records).hydrate(&crypto, &mut state)?;
@@ -303,10 +303,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             Ok((
                 id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             ))
         }
 
@@ -325,7 +322,7 @@ mod tests {
                 id,
                 (
                     SecretType::SecureNote,
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             ))
         }
@@ -510,7 +507,7 @@ mod tests {
                 invalid_id,
                 (
                     SecretType::Login,
-                    StoredRecordPayload::from_trusted("not-age-ciphertext".to_owned()),
+                    StoredRecordPayload::from("not-age-ciphertext".to_owned()),
                 ),
             ),
         ]);

@@ -5,9 +5,9 @@ mod fixtures_test {
     //! Signed histories shared by issuance and directory-transition tests.
     use super::{VaultReconciliation, VaultReconciliationRequest, VerifiedVaultReconciliation};
     use crate::{
-        AppKey, AppendEventInput, EpochMetadataState, EpochVaultName, EventGraph, EventGraphInsert,
-        EventGraphRejection, EventId, EventInsertStatus, IsoTimestamp, MemberLabel,
-        SigningIdentity, StoreId, VaultEvent, VaultKeys, VaultOperation,
+        AppKey, AppendEventInput, EpochMetadataState, EpochVaultName, EventError, EventGraph,
+        EventGraphInsert, EventId, EventInsertStatus, IsoTimestamp, MemberLabel, SigningIdentity,
+        StoreId, VaultEvent, VaultKeys, VaultOperation,
     };
     use nook_auth2::Sha256Hex;
     use std::mem;
@@ -143,7 +143,7 @@ mod fixtures_test {
                     event,
                     expected_store_id: STORE,
                 })
-                .map_err(EventGraphRejection::into_cause)?;
+                .map_err(EventError::from)?;
             self.graph = applied.graph;
             Ok(applied.status)
         }

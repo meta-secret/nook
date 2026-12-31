@@ -717,14 +717,11 @@ pub mod mock_passkey {
                 WebAuthnUserHandle::try_from(assertion.user_handle().to_vec())?.derive_identity(
                     &WebAuthnPrfOutput::try_from(assertion.prf_output().to_vec())?,
                 )?;
-            let recovered_record =
-                WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
-                    credential_id: &WebAuthnCredentialId::try_from(
-                        assertion.credential_id().to_vec(),
-                    )?,
-                    user_handle: &WebAuthnUserHandle::try_from(assertion.user_handle().to_vec())?,
-                    prf_input: &WebAuthnPrfInput::deterministic(),
-                })?;
+            let recovered_record = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
+                credential_id: &WebAuthnCredentialId::try_from(assertion.credential_id().to_vec())?,
+                user_handle: &WebAuthnUserHandle::try_from(assertion.user_handle().to_vec())?,
+                prf_input: &WebAuthnPrfInput::deterministic(),
+            });
 
             assert_eq!(recovered_identity, original_identity);
             assert_eq!(

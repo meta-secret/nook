@@ -141,7 +141,7 @@ impl Database {
         stored_records: &[StoredSecretRecord],
         crypto: &VaultCrypto,
     ) -> DatabaseResult<Self> {
-        let user_records = multi_device::VaultRecordView::new(stored_records)
+        let user_records = multi_device::VaultRecordView::from(stored_records)
             .user_records()
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         // Each value owns its cleanup, including replacement and partial loads.
@@ -177,7 +177,7 @@ impl Database {
             stored_records.push(StoredSecretRecord {
                 key: record.id.clone(),
                 secret_type: RecordTypeDeclarationV1::Secret(record.secret_type),
-                value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(&yaml)?),
+                value: StoredRecordPayload::from(crypto.encrypt_value(&yaml)?),
             });
         }
         Ok(stored_records)
@@ -198,9 +198,7 @@ impl Database {
                     RecordTypeDeclarationV1::Undeclared,
                     RecordTypeDeclarationV1::Secret,
                 ),
-                value: StoredRecordPayload::from_trusted(
-                    armored.get(key).cloned().unwrap_or_default(),
-                ),
+                value: StoredRecordPayload::from(armored.get(key).cloned().unwrap_or_default()),
             })
             .collect()
     }
@@ -606,14 +604,14 @@ mod tests {
         let missing = StoredSecretRecord {
             key: sid("secret_missing0000"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
+            value: StoredRecordPayload::from(ciphertext.clone()),
         };
         assert!(Database::from_stored_records_with_crypto(&[missing], &crypto).is_err());
 
         let mismatched = StoredSecretRecord {
             key: sid("secret_mismatched0"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::SeedPhrase),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         };
         assert!(Database::from_stored_records_with_crypto(&[mismatched], &crypto).is_err());
         Ok(())

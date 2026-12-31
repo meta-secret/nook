@@ -146,7 +146,7 @@ impl AuthenticatorSecret {
     pub fn current_code(&self, unix_seconds: TotpUnixSeconds) -> Result<TotpCode, ValidationError> {
         self.validate()?;
         let unix_seconds = u64::from(unix_seconds);
-        let period = self.period.duration().as_secs();
+        let period = u64::from(self.period);
         let counter = unix_seconds / period;
         let key = self.secret.decoded()?;
         let counter_bytes = counter.to_be_bytes();
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(item.account, "alice@example.com");
         assert_eq!(item.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(item.digits, TotpDigits::Eight);
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(item.period), 45);
         assert_eq!(item.backup_codes, ["first-code", "second-code"]);
         item.zeroize();
         assert!(item.secret.as_str().is_empty());
@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(preview.account, "alice@example.com");
         assert_eq!(preview.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(preview.digits, TotpDigits::Eight);
-        assert_eq!(preview.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(preview.period), 45);
         assert!(
             AuthenticatorSecret::preview_otpauth_uri("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP")
                 .is_err()

@@ -172,9 +172,7 @@ impl NookDatabase {
         let directory = KeyringDirectoryV1::decode(raw).map_err(|_| {
             NookError::IndexedDb("Keyring directory decode error: invalid record.".into())
         })?;
-        directory
-            .into_validated()
-            .map_err(NookDatabase::map_domain_error)
+        KeyringDirectory::try_from(directory).map_err(NookDatabase::map_domain_error)
     }
 }
 
@@ -545,7 +543,7 @@ impl NookDatabase {
                     },
                 })
                 .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookError::from(rejected.into_cause()))
+                .map_err(|rejected| NookError::from(nook_core::MultiDeviceError::from(rejected)))
         })
         .await
     }

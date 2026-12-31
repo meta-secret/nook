@@ -68,10 +68,7 @@ impl PlaintextSecretSession<'_> {
         let encrypted = crypto.encrypt_value(input.data_yaml)?;
         state.secrets.insert(
             new_id,
-            (
-                input.secret_type,
-                StoredRecordPayload::from_age_armored(encrypted),
-            ),
+            (input.secret_type, StoredRecordPayload::from(encrypted)),
         );
         Ok(())
     }
@@ -167,10 +164,7 @@ impl<'a> EncryptedSecretSession<'a> {
             session: self,
             old_id,
             new_id,
-            replacement: (
-                input.secret_type,
-                StoredRecordPayload::from_age_armored(encrypted),
-            ),
+            replacement: (input.secret_type, StoredRecordPayload::from(encrypted)),
         })
     }
 
@@ -258,7 +252,7 @@ mod tests {
             old_id,
             (
                 SecretType::Login,
-                StoredRecordPayload::from_age_armored(crypto.encrypt_value(
+                StoredRecordPayload::from(crypto.encrypt_value(
                     "websiteUrl: https://old.example\nusername: old\npassword: old-password\nnotes: ''",
                 )?),
             ),
@@ -315,7 +309,7 @@ mod tests {
             old_id.clone(),
             (
                 SecretType::Authenticator,
-                StoredRecordPayload::from_age_armored(crypto.encrypt_value(old_yaml.as_str())?),
+                StoredRecordPayload::from(crypto.encrypt_value(old_yaml.as_str())?),
             ),
         );
 
@@ -393,7 +387,7 @@ mod tests {
                     SecretId::parse(id)?,
                     (
                         SecretType::Login,
-                        StoredRecordPayload::from_age_armored(crypto.encrypt_value(yaml.as_str())?),
+                        StoredRecordPayload::from(crypto.encrypt_value(yaml.as_str())?),
                     ),
                 );
             }

@@ -145,9 +145,9 @@ impl RecoveryPlanning<'_> {
             target_entry
         {
             let prior_selection = directory.selection().clone();
-            let removed = key_store
-                .remove(&keyring_id)
-                .map_err(|rejected| NookError::Database(rejected.into_cause().to_string()))?;
+            let removed = key_store.remove(&keyring_id).map_err(|rejected| {
+                NookError::Database(nook_core::MultiDeviceError::from(rejected).to_string())
+            })?;
             key_store = removed.key_store;
             let entry = removed.entry;
             let retired_keyring_id = keyring_id;

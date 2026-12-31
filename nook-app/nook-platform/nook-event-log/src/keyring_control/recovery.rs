@@ -136,8 +136,8 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.secret.app_key().app_id().clone(),
                 encryption_public_key: self.secret.app_key().public_key(),
-                signing_public_key: public_key(&self.signer),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                signing_public_key: nook_auth2::DeviceSigningPublicKey::from(&self.signer),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
 
@@ -346,7 +346,7 @@ mod tests {
             member.approved_by,
             KeyringMemberApprover::RecoveryPassphrase {
                 app_id: recovery.app_id().clone(),
-                label: MemberLabel::from_trusted("Paper in the safe".to_owned()),
+                label: MemberLabel::from("Paper in the safe".to_owned()),
             }
         );
         assert_eq!(
@@ -390,7 +390,7 @@ mod tests {
                     invite_key: &signing_key(),
                     expires_at: &fixture.at,
                 }
-                .operation(),
+                .into(),
             ],
             vec![KeyringControlOperation::MemberApproved {
                 member: other.keys("Beside"),
@@ -595,7 +595,7 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::from(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         assert!(
             KeyringControlState::project(&reversed)?
                 .member(device.app.app_id())

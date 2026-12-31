@@ -128,7 +128,9 @@ impl S3Storage<'_> {
                             S3ListedNamespace::Unrelated => None,
                         })
                         .filter(|namespace| {
-                            namespace.keyring() == &keyring && namespace.location().kind() == kind
+                            namespace.keyring() == &keyring
+                                && nook_core::EventLogNamespaceKind::from(namespace.location())
+                                    == kind
                         }),
                 );
             })

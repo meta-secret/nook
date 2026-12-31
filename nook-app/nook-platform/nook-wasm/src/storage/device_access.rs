@@ -591,14 +591,14 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
-        let identity = AppKey::from_secret_str(&secret)?;
+        let identity = AppKey::try_from(&secret)?;
         let credential_id = [7u8; 32];
         let typed_credential = nook_core::WebAuthnCredentialId::try_from(credential_id.to_vec())?;
-        let wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let wrapped = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &wrapped,
@@ -652,11 +652,11 @@ mod tests {
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
         let current_fingerprint =
             nook_core::PasskeyAccessProfile::credential_identifier(&current_credential);
-        let current_wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let current_wrapped = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &current_wrapped,
@@ -713,7 +713,7 @@ mod tests {
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(first_credential.to_vec())?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![41u8; 32])?;
-        let first_wrapped = DeviceIdentityProtection::new(&first_key.secret_string())
+        let first_wrapped = DeviceIdentityProtection::from(&first_key.secret_string())
             .with_passkey(&PasskeyProtectionInput {
                 credential_id: &typed_credential,
                 user_handle: first_setup.user_handle(),

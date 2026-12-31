@@ -642,10 +642,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(record.data.to_yaml()?)?;
             secrets.insert(
                 record.id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
         }
 
@@ -670,7 +667,7 @@ mod tests {
             changed_id.clone(),
             (
                 SecretType::Login,
-                StoredRecordPayload::from_age_armored(crypto.encrypt_value(changed.to_yaml()?)?),
+                StoredRecordPayload::from(crypto.encrypt_value(changed.to_yaml()?)?),
             ),
         );
         let changed = catalog.reconcile(&secrets, &crypto, &keys.secrets_key)?;
@@ -725,10 +722,7 @@ mod tests {
         let ciphertext = crypto.encrypt_value(record.data.to_yaml()?)?;
         let secrets = HashMap::from([(
             record.id.clone(),
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         )]);
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&secrets, &crypto, &keys.secrets_key)?;
@@ -780,7 +774,7 @@ mod tests {
             id.clone(),
             (
                 SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext.clone()),
+                StoredRecordPayload::from(ciphertext.clone()),
             ),
         )]);
         let rows = [&id, &removed_id]
@@ -827,7 +821,7 @@ mod tests {
         restored.restore_bucket_json(bucket, json)?;
         let other_id = SecretId::from_vault_record("secret_missing0000");
         let new_ciphertext = crypto.encrypt_value(imported.to_yaml()?)?;
-        let payload = StoredRecordPayload::from_age_armored(new_ciphertext);
+        let payload = StoredRecordPayload::from(new_ciphertext);
         live.insert(id.clone(), (SecretType::Login, payload.clone()));
         live.insert(other_id, (SecretType::Login, payload));
         let reconciled = restored.reconcile(&live, &crypto, &keys.secrets_key)?;

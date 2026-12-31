@@ -442,7 +442,9 @@ impl ApprovedProjection<'_> {
         let records = state
             .members
             .iter()
-            .map(|(id, value)| VaultMetaRecord::Member(id.clone(), value.clone()).to_stored())
+            .map(|(id, value)| {
+                StoredSecretRecord::try_from(VaultMetaRecord::Member(id.clone(), value.clone()))
+            })
             .collect::<MultiDeviceResult<Vec<_>>>()?;
         let existing = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
@@ -632,7 +634,7 @@ mod tests {
                 threshold: 2.into(),
             },
         )?;
-        let mut state = VaultMetaState::from_stored_records(&shares)?;
+        let mut state = VaultMetaState::try_from(shares.as_slice())?;
         let (signing, _) = SigningIdentity::generate()?;
         let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
         let device_id = member.app_id();
@@ -641,7 +643,7 @@ mod tests {
                 device_id: device_id.clone(),
                 encryption_public_key: member.public_key(),
                 signing_public_key: signing.public_key(),
-                label: MemberLabel::from_trusted("Member".to_owned()),
+                label: MemberLabel::from("Member".to_owned()),
             },
             requested_at: &requested_at,
         })?;
@@ -698,7 +700,7 @@ mod tests {
             &signing.public_key(),
         )
         .issue()?;
-        let mut state = VaultMetaState::from_stored_records(&[pending])?;
+        let mut state = VaultMetaState::try_from([pending].as_slice())?;
         let before = state.clone();
         let keys = VaultKeys::generate()?;
         let auth = other.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -707,7 +709,7 @@ mod tests {
             device_id: applicant.app_id().clone(),
             encryption_public_key: other.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Applicant".to_owned()),
+            label: MemberLabel::from("Applicant".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };

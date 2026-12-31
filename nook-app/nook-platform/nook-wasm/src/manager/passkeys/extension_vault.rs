@@ -205,7 +205,7 @@ mod tests {
     use crate::manager::{SearchCatalogState, VaultCryptoState};
     use nook_core::{
         AppKey, CanonicalEventBodyBytes, DeviceMode, EncryptedSecretPayload, EpochMetadataState,
-        EventGraph, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp, MemberLabel,
+        EventError, EventGraph, EventGraphInsert, EventId, IsoTimestamp, MemberLabel,
         SecretFingerprint, SecretId, SecretSearchCatalog, SecretType, Sha256Hex, SigningIdentity,
         StoreId, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
@@ -284,7 +284,7 @@ mod tests {
                         device_id: fixture.identity.app_id().clone(),
                         encryption_public_key: fixture.identity.public_key(),
                         signing_public_key: fixture.signing.public_key(),
-                        label: MemberLabel::from_trusted("Extension".to_owned()),
+                        label: MemberLabel::from("Extension".to_owned()),
                         secrets_key_ciphertext,
                         members_key_ciphertext: keys
                             .members_key
@@ -298,7 +298,7 @@ mod tests {
                     event: root,
                     expected_store_id: fixture.grant.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
             Ok(fixture)
         }
@@ -360,7 +360,7 @@ mod tests {
                         event,
                         expected_store_id: self.grant.store_id.as_str(),
                     })
-                    .map_err(EventGraphRejection::into_cause)?
+                    .map_err(EventError::from)?
                     .graph;
             }
             Ok(self)

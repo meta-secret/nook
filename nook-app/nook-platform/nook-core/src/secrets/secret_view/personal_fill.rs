@@ -92,7 +92,7 @@ impl Zeroize for PersonalFillValues {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PersonalFillError {
-    #[error("selected secret type {} cannot fill {group:?} fields", .secret_type.as_str())]
+    #[error("selected secret type {secret_type} cannot fill {group:?} fields")]
     GroupMismatch {
         secret_type: SecretType,
         group: PersonalFieldGroup,

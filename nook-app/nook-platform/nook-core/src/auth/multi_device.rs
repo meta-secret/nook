@@ -75,7 +75,7 @@ impl SimpleKeyringGenesisOperationsInput<'_> {
                     } else {
                         member.signing_public_key.clone()
                     },
-                    label: MemberLabel::from_trusted(match member.label.clone() {
+                    label: MemberLabel::from(match member.label.clone() {
                         MemberLabelState::Named(label) => label,
                         // This default label is part of the signed genesis operation.
                         MemberLabelState::Unnamed => "Identity app key".to_owned(),
@@ -161,7 +161,7 @@ mod tests {
                         device_id: owner.app_id().clone(),
                         encryption_public_key: owner.public_key(),
                         signing_public_key: signing.public_key(),
-                        label: MemberLabel::from_trusted("Owner".to_owned()),
+                        label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: envelopes.secrets_key,
                         members_key_ciphertext: envelopes.members_key,
                     },
@@ -429,7 +429,7 @@ mod tests {
                     device_id: joiner.app_id().clone(),
                     encryption_public_key: joiner.public_key(),
                     signing_public_key: joiner_signing.public_key(),
-                    label: MemberLabel::from_trusted("Joiner".to_owned()),
+                    label: MemberLabel::from("Joiner".to_owned()),
                     secrets_key_ciphertext: joiner_envelopes.secrets_key,
                     members_key_ciphertext: joiner_envelopes.members_key,
                 }],
@@ -446,7 +446,7 @@ mod tests {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Owner".to_owned()),
+            label: MemberLabel::from("Owner".to_owned()),
         };
         let mut state = VaultMetaState::default();
         VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
@@ -482,7 +482,7 @@ mod tests {
 
         let operation = VaultOperation::MemberRenamed {
             device_id: identity.app_id().clone(),
-            label: MemberLabel::from_trusted("Renamed".to_owned()),
+            label: MemberLabel::from("Renamed".to_owned()),
         };
         VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
             operation: &operation,
@@ -586,7 +586,7 @@ mod tests {
                     device_id: extension.app_id().clone(),
                     encryption_public_key: extension.public_key(),
                     signing_public_key: signing.public_key(),
-                    label: MemberLabel::from_trusted("Browser extension".to_owned()),
+                    label: MemberLabel::from("Browser extension".to_owned()),
                     secrets_key_ciphertext: envelopes.secrets_key,
                     members_key_ciphertext: envelopes.members_key,
                 },
@@ -610,7 +610,7 @@ mod tests {
                 device_id: owner.app_id().clone(),
                 encryption_public_key: owner.public_key(),
                 signing_public_key: other_signing.public_key(),
-                label: MemberLabel::from_trusted("Unapproved".to_owned()),
+                label: MemberLabel::from("Unapproved".to_owned()),
             }],
             "2026-07-14T00:00:30Z",
         )?;
@@ -639,7 +639,7 @@ mod tests {
         assert_eq!(meta.enrolled_devices.len(), 1);
         assert!(meta.enrolled_devices.contains_key(extension.app_id()));
         let projection = VaultMetaGraphProjection::new(&graph);
-        let mut flat = VaultMetaState::from_stored_records(&meta.to_stored_records())?;
+        let mut flat = VaultMetaState::try_from(meta.to_stored_records().as_slice())?;
         assert!(flat.enrolled_devices.is_empty());
         let crate::MemberRecordProjection::Updated(records) =
             projection.project_member_records(&flat, &keys.members_key)?
@@ -713,13 +713,13 @@ mod tests {
         let identity = AppKey::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let mut meta = VaultMetaState::from_stored_records(&[auth])?;
+        let mut meta = VaultMetaState::try_from([auth].as_slice())?;
         let secret_id = crate::SecretId::generate()?;
         meta.secrets.insert(
             secret_id.clone(),
             (
                 SecretType::Login,
-                StoredRecordPayload::from_trusted("ciphertext".to_owned()),
+                StoredRecordPayload::from("ciphertext".to_owned()),
             ),
         );
         assert!(!meta.auth.is_empty());
@@ -739,12 +739,12 @@ mod tests {
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let envelopes = crate::AuthEnvelopes::parse(auth.value.as_str())?;
-        let mut meta = VaultMetaState::from_stored_records(&[auth])?;
+        let mut meta = VaultMetaState::try_from([auth].as_slice())?;
         let operation = VaultOperation::JoinApproved {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted("Owner".to_owned()),
+            label: MemberLabel::from("Owner".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
@@ -776,12 +776,12 @@ mod tests {
         let identity = AppKey::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let mut meta = VaultMetaState::from_stored_records(&[auth])?;
+        let mut meta = VaultMetaState::try_from([auth].as_slice())?;
         let before = meta.clone();
         let invalid = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
+            value: StoredRecordPayload::from(r#"{"version":3}"#.to_owned()),
         };
         let operation = VaultOperation::EpochCheckpoint {
             vault_name: crate::EpochVaultName::Unnamed,
@@ -875,7 +875,7 @@ mod tests {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
                 signing_public_key: extension_signing.public_key(),
-                label: MemberLabel::from_trusted("Extension".to_owned()),
+                label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: old_auth.secrets_key,
                 members_key_ciphertext: old_auth.members_key,
             }],
@@ -968,7 +968,7 @@ mod tests {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
                 signing_public_key: extension_signing.public_key(),
-                label: MemberLabel::from_trusted("Extension".to_owned()),
+                label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: replacement_auth.secrets_key,
                 members_key_ciphertext: replacement_auth.members_key,
             }],

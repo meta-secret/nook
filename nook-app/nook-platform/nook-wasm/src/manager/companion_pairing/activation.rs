@@ -339,7 +339,7 @@ mod tests {
                         device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: manager.event_log.signing_public_key.clone(),
-                        label: MemberLabel::from_trusted("Extension".to_owned()),
+                        label: MemberLabel::from("Extension".to_owned()),
                         secrets_key_ciphertext: vault_keys
                             .secrets_key
                             .seal_for(&identity.public_key())?,
@@ -376,7 +376,7 @@ mod tests {
                     device_id: participant.app_id().clone(),
                     encryption_public_key: participant.public_key(),
                     signing_public_key: participant_signing.public_key(),
-                    label: MemberLabel::from_trusted("Sentinel".to_owned()),
+                    label: MemberLabel::from("Sentinel".to_owned()),
                 },
             })?);
             Ok(())
@@ -604,7 +604,7 @@ mod tests {
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:03Z")?,
                 operation: VaultOperation::MemberRenamed {
                     device_id: fixture.identity.app_id().clone(),
-                    label: MemberLabel::from_trusted("Pending".to_owned()),
+                    label: MemberLabel::from("Pending".to_owned()),
                 },
             })?);
         assert!(matches!(
@@ -636,7 +636,7 @@ mod tests {
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:04Z")?,
                 operation: VaultOperation::MemberRenamed {
                     device_id: fixture.identity.app_id().clone(),
-                    label: MemberLabel::from_trusted("Unauthorized".to_owned()),
+                    label: MemberLabel::from("Unauthorized".to_owned()),
                 },
             })?);
         assert!(matches!(

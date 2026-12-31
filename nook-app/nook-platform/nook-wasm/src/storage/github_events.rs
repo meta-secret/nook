@@ -253,7 +253,9 @@ impl GitHubEventStore<'_> {
             .iter()
             .filter(|entry| entry.entry_type == EntryKind::Blob)
             .filter_map(|entry| nook_core::PlacedNamespace::from_event_path(&entry.path))
-            .filter(|namespace| namespace.location().kind() == kind)
+            .filter(|namespace| {
+                nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
+            })
             .collect::<Vec<_>>();
         placed.sort();
         placed.dedup();
@@ -698,7 +700,7 @@ mod namespace_tests {
         let store = nook_core::StoreId::parse("store_abcdefghijk")?;
         let keyring = nook_core::KeyringId::parse("idn_abcdefghijk")?;
         let vault_root = nook_core::PlacedNamespace::vault(keyring.clone(), store).root();
-        let keyring_root = nook_core::PlacedNamespace::keyring_log(keyring.clone()).root();
+        let keyring_root = nook_core::PlacedNamespace::from(keyring.clone()).root();
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
                 {{"path":"{vault_root}/{digest}.yaml","type":"blob"}},
@@ -751,8 +753,8 @@ mod namespace_tests {
                 nook_core::EventLogNamespaceKind::Keyring
             ),
             vec![
-                nook_core::PlacedNamespace::keyring_log(first.clone()),
-                nook_core::PlacedNamespace::keyring_log(second),
+                nook_core::PlacedNamespace::from(first.clone()),
+                nook_core::PlacedNamespace::from(second),
             ]
         );
         // A vault is listed in the keyring folder that files it; the old

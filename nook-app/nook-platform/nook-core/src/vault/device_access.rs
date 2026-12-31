@@ -517,15 +517,15 @@ mod tests {
     fn classifies_every_persisted_protection_shape() -> anyhow::Result<()> {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let standard_credential = crate::WebAuthnCredentialId::try_from(vec![7; 32])?;
-        let standard = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let standard = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &standard_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         let identity = AppKey::generate()?;
         let wrapped_credential = crate::WebAuthnCredentialId::try_from(vec![8; 32])?;
         let wrapped_output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-        let anti_hacker = DeviceIdentityProtection::new(&identity.secret_string()).with_passkey(
+        let anti_hacker = DeviceIdentityProtection::from(&identity.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &wrapped_credential,
                 user_handle: setup.user_handle(),

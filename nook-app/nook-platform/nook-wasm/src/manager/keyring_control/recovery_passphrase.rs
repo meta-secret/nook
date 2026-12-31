@@ -138,7 +138,7 @@ impl NookVaultManager {
                 nook_core::EnginePrecondition::KeyringLogMissing,
             ));
         }
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         Ok((log, events))

@@ -5,7 +5,6 @@ use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
 use crate::storage::indexed_db::StoredSentinelShareDelivery;
-use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::{
     SentinelOnboardingIssuance, SentinelOnboardingPackage, SentinelOnboardingRecipient,
 };
@@ -50,7 +49,7 @@ impl NookSentinelStoredDeliveriesRequest {
                     expected_request: &stored.request,
                     identity: &self.identity,
                 })
-                .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+                .and_then(nook_core::StoredSecretRecord::try_from)?;
             summaries.push(NookSentinelStoredDeliverySummary::from_delivery(
                 entry.store_id,
                 &stored.delivery,
@@ -164,7 +163,7 @@ impl NookVaultManager {
                 expected_request: &stored.request,
                 identity: &identity,
             })
-            .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         self.install_accepted_sentinel_delivery(&stored.delivery, &record)?;
         Ok(serde_json::to_string(&record)
             .map_err(|error| NookError::Serialization(error.to_string()))?)
@@ -275,8 +274,8 @@ mod tests {
             .check(&SentinelGenesisDeliveryRecipient {
                 expected_request: &request,
                 identity: &member,
-            })?
-            .into_record()?;
+            })
+            .and_then(StoredSecretRecord::try_from)?;
         Ok((request, delivery, record))
     }
 

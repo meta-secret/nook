@@ -175,7 +175,7 @@ mod tests {
         );
 
         let mut invalid = secret;
-        invalid.ciphertext = OpaqueCiphertext::from_trusted("private-input-marker".to_owned());
+        invalid.ciphertext = OpaqueCiphertext::from("private-input-marker".to_owned());
         body.operations
             .push(VaultOperationV2::SecretCreated { secret: invalid });
         let event = VaultEvent::sign(body, &signer)?;
@@ -195,7 +195,7 @@ mod tests {
             secrets: vec![],
             members_checkpoint_hash: Sha256Hex::from_trusted("00".repeat(32)),
             rotated_meta_records: crate::EpochMetadataState::from(Vec::new()),
-            vault_name: EpochVaultNameV1::Named(OpaqueCiphertext::from_trusted(
+            vault_name: EpochVaultNameV1::Named(OpaqueCiphertext::from(
                 "private-input-marker".to_owned(),
             )),
         };

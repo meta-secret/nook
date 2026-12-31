@@ -612,7 +612,7 @@ mod tests {
             })
             .map_err(|rejection| rejection.cause)?;
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let wrapped = DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+        let wrapped = DeviceIdentityProtection::from(&app.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 32])?,
                 user_handle: setup.user_handle(),

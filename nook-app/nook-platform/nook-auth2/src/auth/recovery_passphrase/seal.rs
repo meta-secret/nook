@@ -168,7 +168,7 @@ impl RecoverySealedSecret {
             RecoveryPassphraseError::Unreadable("invalid recovery key payload".to_owned())
         })?;
         let app_key =
-            AppKey::from_secret_str(&keys.encryption_secret).map_err(|error| unreadable(&error))?;
+            AppKey::try_from(&keys.encryption_secret).map_err(|error| unreadable(&error))?;
         Ok(RecoverySecret {
             app_key,
             signing_seed: keys.signing_seed,

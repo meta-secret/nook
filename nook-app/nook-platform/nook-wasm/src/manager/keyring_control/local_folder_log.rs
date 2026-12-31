@@ -27,7 +27,7 @@ impl NookVaultManager {
         let folder = LocalFolderHandles::current()
             .open_folder(&handle_id)
             .await?;
-        let placed = PlacedNamespace::keyring_log(keyring_id.clone());
+        let placed = PlacedNamespace::from(keyring_id.clone());
         let mut log = NookDatabase::load_keyring_log(&keyring_id).await?;
         let mut in_folder = Vec::new();
         let mut pulled = Vec::new();
@@ -116,7 +116,7 @@ mod browser_tests {
         let in_folder = LocalFolderHandles::current()
             .open_folder(&handle_id)
             .await?
-            .read_events(&PlacedNamespace::keyring_log(keyring_id.clone()))
+            .read_events(&PlacedNamespace::from(keyring_id.clone()))
             .await?;
         assert_eq!(
             in_folder.len(),
