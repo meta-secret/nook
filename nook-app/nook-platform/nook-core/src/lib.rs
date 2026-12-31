@@ -471,9 +471,10 @@ pub use session::{
     EncryptedSecretSession, PlaintextSecretSession, PreparedEncryptedSecretReplacement,
     ReplaceSecretInput, VerifiedAuthenticatorReplacementInput,
 };
+pub(crate) use sync_provider_credentials::ProviderCredentialEncoding;
 pub use sync_provider_credentials::{
-    AGE_ARMOR_MARKER, ProviderCredentialEncoding, ProviderCredentialRejection,
-    ProviderCredentialStorageAdmission,
+    AGE_ARMOR_MARKER, AdmittedProviderRow, AuthenticatedRecipient, OpenedCredentials,
+    ProviderCredentialRejection, ProviderCredentials, RecipientEnvelopes,
 };
 pub use sync_provider_store::{
     ActiveProviderCredentialsRequest, ActiveProviderLoginSetup, ActiveVaultProviderRows,

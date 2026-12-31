@@ -112,15 +112,15 @@ impl NookVaultManager {
                 providers: mem::take(&mut share.providers),
                 active_vault_store_id: ActiveVaultScope::Unselected,
             };
-            let saved = PresealedProviderSnapshotPublication {
+            let provider_count = snapshot.providers.len();
+            PresealedProviderSnapshotPublication {
                 app_id: &app_id,
-                snapshot: &snapshot,
+                snapshot,
                 merge: PresealedProviderMerge::KeyringProviders,
             }
-            .save()
-            .await;
-            saved?;
-            taken += snapshot.providers.len();
+            .save_import()
+            .await?;
+            taken += provider_count;
         }
         Ok(u32::try_from(taken).map_err(|_| crate::TypedBoundaryError::Output)?)
     }
@@ -162,7 +162,7 @@ impl NookVaultManager {
             .map_err(ProviderCredentialRejection::into_cause)?;
         PresealedProviderSnapshotPublication {
             app_id: entry.app_id(),
-            snapshot: &sealed,
+            snapshot: sealed,
             merge: PresealedProviderMerge::KeyringProviders,
         }
         .save()
@@ -269,7 +269,10 @@ mod browser_tests {
         }
         .open_credentials(&extension)
         .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(token(&opened.providers, 0)?, "github_pat_11SHARE");
+        assert_eq!(
+            token(&opened.snapshot().providers, 0)?,
+            "github_pat_11SHARE"
+        );
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -291,7 +294,7 @@ mod browser_tests {
                 active_vault_store_id: ActiveVaultScope::Unselected,
             }
             .seal_credentials_for(&key.public_key())
-            .map(|sealed| sealed.providers)
+            .map(|sealed| sealed.into_handoff().providers)
             .map_err(ProviderCredentialRejection::into_cause)
         };
         let handed = NookKeyringProviderShares {

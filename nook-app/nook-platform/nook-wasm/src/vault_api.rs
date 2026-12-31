@@ -330,10 +330,10 @@ impl NookVaultManager {
         }
         PresealedProviderSnapshotPublication {
             app_id: &app_id,
-            snapshot: &snapshot,
+            snapshot,
             merge: PresealedProviderMerge::VaultGrants,
         }
-        .save()
+        .save_import()
         .await?;
         Ok(())
     }
@@ -343,16 +343,21 @@ impl NookVaultManager {
 /// persisting. Used by extension pairing before handing granted provider rows
 /// to the extension's own storage.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn seal_auth_providers_for_device_public_key(device_public_key: &str,
-snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
-let mut snapshot = snapshot.decode()?;
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn seal_auth_providers_for_device_public_key(
+    device_public_key: &str,
+    snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
+    let snapshot = snapshot.decode()?;
 
     let public_key = DevicePublicKey::try_from(device_public_key.to_owned())?;
-    snapshot = snapshot
+    let sealed = snapshot
         .seal_credentials_for(&public_key)
         .map_err(ProviderCredentialRejection::into_cause)?;
-let result = Ok::<_, crate::NookError>(snapshot)?;
-Ok(result.encode()?)
+    Ok(sealed.snapshot().encode()?)
 }
 
 /// Delete the `nook_auth` `IndexedDB` database (used on full sign-out / reset).

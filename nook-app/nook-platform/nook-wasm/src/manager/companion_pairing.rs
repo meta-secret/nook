@@ -7,7 +7,9 @@ use nook_companion_core::{
     ConsumedCompanionPairingAuthority, ExtensionConnectScope,
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
-use nook_core::{AuthProvidersSnapshot, VaultApplication, VaultType};
+use nook_core::{
+    AuthProvidersSnapshot, AuthenticatedRecipient, ProviderCredentials, VaultApplication, VaultType,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod activation;
@@ -128,8 +130,9 @@ impl NookCompanionPairingApprovalAuthority {
         if digest.as_str() != approval.provider_manifest_digest.as_str() {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
-        providers
-            .authenticate_credentials_for(&identity)
+        let providers = ProviderCredentials::try_from(providers)
+            .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?
+            .authenticate_for(&identity)
             .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?;
         Ok(NookPrevalidatedCompanionPairingApproval {
             binding: approval.clone(),
@@ -161,7 +164,7 @@ impl From<CompanionPairingFailure> for NookError {
 pub struct NookPrevalidatedCompanionPairingApproval {
     binding: CompanionPairingApproval,
     _approval: AdmittedCompanionPairingApproval,
-    providers: AuthProvidersSnapshot,
+    providers: ProviderCredentials<AuthenticatedRecipient>,
 }
 
 #[cfg(test)]
@@ -217,7 +220,8 @@ mod tests {
                 providers.providers.push(provider);
                 providers = providers
                     .seal_credentials_for(&identity.public_key())
-                    .map_err(ProviderCredentialRejection::into_cause)?;
+                    .map_err(ProviderCredentialRejection::into_cause)?
+                    .into_handoff();
                 scopes.push(ExtensionConnectScope::SyncProviderCredentials);
             }
             let request = CompanionPairingRequest {
@@ -340,11 +344,11 @@ mod tests {
                 )
                 .map_err(|error| anyhow::anyhow!("unexpected rejection: {error:?}"))?;
             assert_eq!(
-                admitted.providers.active_vault_store_id,
+                admitted.providers.snapshot().active_vault_store_id,
                 ActiveVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner())
             );
             assert_eq!(
-                admitted.providers.providers.len(),
+                admitted.providers.snapshot().providers.len(),
                 usize::from(with_provider)
             );
         }
@@ -499,7 +503,8 @@ mod tests {
             ProviderVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner());
         replacement = replacement
             .seal_credentials_for(&other.public_key())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(ProviderCredentialRejection::into_cause)?
+            .into_handoff();
         fixture.providers = replacement;
         fixture.refresh_manifest()?;
         assert!(matches!(

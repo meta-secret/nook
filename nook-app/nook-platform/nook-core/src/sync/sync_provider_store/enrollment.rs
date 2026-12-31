@@ -256,8 +256,10 @@ impl CheckedProviderEnrollment<'_> {
         // names its location.
         if choice.reads_row_secret()
             && provider.provider.secrets().into_iter().any(|secret| {
-                ProviderCredentialEncoding::observe(secret)
-                    == ProviderCredentialEncoding::ArmorMarked
+                matches!(
+                    ProviderCredentialEncoding::from(secret),
+                    ProviderCredentialEncoding::RecipientEnvelope(_)
+                )
             })
         {
             return Err(ValidationError::ProviderCredentialSealed);

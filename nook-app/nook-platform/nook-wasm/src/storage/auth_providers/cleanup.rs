@@ -108,11 +108,11 @@ pub mod tests {
         .save()
         .await?;
         let sealed = github_snapshot("github_pat_kept")?
-            .seal_credentials(&kept)
+            .seal_credentials_for(&kept.public_key())
             .map_err(|rejection| rejection.into_cause())?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(kept.app_id()),
-            snapshot: &sealed,
+            snapshot: sealed.snapshot(),
         })
         .await?;
 

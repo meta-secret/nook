@@ -467,11 +467,46 @@ impl TryFrom<String> for DeviceIdentitySecret {
 pub struct ProviderSecretText(String);
 
 impl ProviderSecretText {
+    /// Validate the complete recipient framing before copying any text into
+    /// a ciphertext buffer. This does not authenticate the recipient.
+    pub fn recipient_envelope(&self) -> ValidationResult<AgeArmoredCiphertext> {
+        match self {
+            Self(text) if AgeArmoredCiphertext::is_recipient_envelope(text) => {
+                Ok(AgeArmoredCiphertext(text.clone()))
+            }
+            Self(_) => Err(ValidationError::AgeArmoredInvalid),
+        }
+    }
+
+    /// Seal the exact credential bytes without copying the plaintext.
+    pub fn seal_for(&self, recipient: &DevicePublicKey) -> MultiDeviceResult<AgeArmoredCiphertext> {
+        let Self(text) = self;
+        recipient.seal_bytes(text.as_bytes())
+    }
+
     /// The text, for sealing, request signing, and the provider adapters.
     #[must_use]
     pub fn expose(&self) -> &str {
         let Self(text) = self;
         text
+    }
+}
+
+impl TryFrom<AgeArmoredCiphertext> for ProviderSecretText {
+    type Error = ValidationError;
+
+    fn try_from(armored: AgeArmoredCiphertext) -> ValidationResult<Self> {
+        let AgeArmoredCiphertext(text) = armored;
+        Self::try_from(text)
+    }
+}
+
+impl TryFrom<DecryptedPlaintext> for ProviderSecretText {
+    type Error = ValidationError;
+
+    fn try_from(mut plaintext: DecryptedPlaintext) -> ValidationResult<Self> {
+        let DecryptedPlaintext(text) = &mut plaintext;
+        Self::try_from(mem::take(text))
     }
 }
 

@@ -10,8 +10,6 @@ mod publication;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::NookDatabase;
 use crate::NookError;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use publication::ProviderSnapshotStore;
 pub(crate) use publication::{
     PresealedProviderMerge, PresealedProviderSnapshotPublication, ProviderSnapshotPublication,
 };
@@ -123,6 +121,9 @@ impl AuthProviderDatabase {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 impl AuthProviderDatabase {
     async fn write_snapshot_at(request: ProviderDbWriteSnapshotAt<'_>) -> Result<(), NookError> {
+        use serde::Serialize;
+        use serde_wasm_bindgen::Serializer;
+
         let ProviderDbWriteSnapshotAt {
             state_key,
             snapshot,
@@ -136,12 +137,13 @@ impl AuthProviderDatabase {
         let store = transaction
             .store(STORE)
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth store error", e)))?;
-        ProviderSnapshotStore {
-            store: &store,
-            state_key,
-        }
-        .write(snapshot)
-        .await?;
+        // Test-only corruption fixture. The production writer cannot take a raw snapshot.
+        let key = serde_wasm_bindgen::to_value(state_key)?;
+        let value = snapshot.serialize(&Serializer::json_compatible())?;
+        store
+            .put(&value, Some(&key))
+            .await
+            .map_err(|_| NookError::IndexedDb("nook_auth fixture write failed".to_owned()))?;
         transaction
             .done()
             .await
@@ -162,7 +164,8 @@ impl AuthProviderDatabase {
         let raw = AuthProviderDatabase::read_raw_snapshot_at(&state_key).await?;
         Ok(AuthProviderDatabase::decode_stored_snapshot(raw)?
             .open_credentials(identity)
-            .map_err(ProviderCredentialRejection::into_cause)?)
+            .map_err(ProviderCredentialRejection::into_cause)?
+            .into_session())
     }
 }
 
@@ -170,8 +173,8 @@ impl AuthProviderDatabase {
 mod wasm_idb_tests {
     use nook_core::{
         ActiveVaultScope, GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
-        IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider, ProviderCredentialEncoding,
-        ProviderVaultScope, StorageProvider, StoredProvider,
+        IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider, ProviderVaultScope, StorageProvider,
+        StoredProvider,
     };
 
     use super::*;
@@ -230,10 +233,7 @@ mod wasm_idb_tests {
         .await?;
         let stored = AuthProviderDatabase::decode_stored_snapshot(raw)?;
         let stored_pat = WasmFixture::first_github_token(&stored)?;
-        assert_eq!(
-            ProviderCredentialEncoding::observe(stored_pat),
-            ProviderCredentialEncoding::ArmorMarked
-        );
+        stored_pat.recipient_envelope()?;
         assert!(!stored_pat.expose().contains("WASMtestSECRET"));
         Ok(())
     }
@@ -341,10 +341,7 @@ mod wasm_idb_tests {
                 .pointer(pointer)
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("{pointer} should be a string"))?;
-            assert_eq!(
-                ProviderCredentialEncoding::observe(&WasmFixture::secret(sealed)?),
-                ProviderCredentialEncoding::ArmorMarked
-            );
+            WasmFixture::secret(sealed)?.recipient_envelope()?;
             assert!(!sealed.contains(plaintext));
         }
 

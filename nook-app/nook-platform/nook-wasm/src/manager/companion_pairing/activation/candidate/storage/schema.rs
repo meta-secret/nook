@@ -81,7 +81,7 @@ impl EncodedCandidate {
                 ))
             })
             .collect::<SchemaResult<Vec<_>>>()?;
-        let providers = CandidateSchema::encode(&candidate.providers)?;
+        let providers = CandidateSchema::encode(candidate.providers.snapshot())?;
         Ok(Self {
             gate_key: CandidateSchema::gate_key(candidate.vault_store_id.as_str()),
             gate: ActivationGate {
@@ -97,7 +97,7 @@ impl EncodedCandidate {
                     .iter()
                     .map(|head| head.as_str().to_owned())
                     .collect(),
-                provider_count: u32::try_from(candidate.providers.providers.len())
+                provider_count: u32::try_from(candidate.providers.snapshot().providers.len())
                     .map_err(|_| CandidateSchema::integrity())?,
                 event_payload_keys: events.iter().map(|(key, _)| key.clone()).collect(),
                 provider_payload_key: format!("{prefix}:providers"),

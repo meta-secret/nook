@@ -12,8 +12,8 @@ use nook_companion_core::{
 use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AppKey, AuthEnvelopes, AuthProvidersSnapshot, EventId, EventStorageBytes, StoreId,
-    VaultApplication, VaultType,
+    AppKey, AuthEnvelopes, AuthenticatedRecipient, EventId, EventStorageBytes, ProviderCredentials,
+    StoreId, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -38,7 +38,7 @@ struct PairingActivationCandidate {
     application: VaultApplication,
     events: Vec<PairingActivationEvent>,
     event_heads: Vec<EventId>,
-    providers: AuthProvidersSnapshot,
+    providers: ProviderCredentials<AuthenticatedRecipient>,
     stored_at: CompanionPairingEpochMilliseconds,
 }
 
@@ -218,7 +218,7 @@ impl ActivationClock for BrowserActivationClock {
 struct CurrentActivationBinding<'a> {
     approval: &'a CompanionPairingApproval,
     store_id: &'a StoreId,
-    providers: &'a AuthProvidersSnapshot,
+    providers: &'a ProviderCredentials<AuthenticatedRecipient>,
     manager: &'a NookVaultManager,
     observed_at: CompanionPairingEpochMilliseconds,
 }
@@ -270,8 +270,9 @@ impl CurrentActivationBinding<'_> {
         {
             return Err(CompanionPairingCandidateFailure::ManagerBinding);
         }
-        if !matches!(&self.providers.active_vault_store_id, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
-            || self.providers.providers.iter().any(|provider| {
+        let snapshot = self.providers.snapshot();
+        if !matches!(&snapshot.active_vault_store_id, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
+            || snapshot.providers.iter().any(|provider| {
                 !matches!(&provider.store_id, ProviderVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
             })
             || (!self
@@ -279,15 +280,14 @@ impl CurrentActivationBinding<'_> {
                 .request
                 .scopes
                 .contains(&ExtensionConnectScope::SyncProviderCredentials)
-                && !self.providers.providers.is_empty())
+                && !snapshot.providers.is_empty())
         {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
-        self.providers
-            .authenticate_credentials_for(&identity)
-            .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
         let digest = self
             .providers
+            .reauthenticate_for(&identity)
+            .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
         if digest.as_str() != self.approval.provider_manifest_digest.as_str() {
@@ -501,7 +501,7 @@ mod tests {
             assert_eq!(candidate.events.len(), 1);
             assert_eq!(candidate.event_heads.len(), 1);
             assert_eq!(candidate.vault_store_id.as_str(), "store_testtoken11");
-            assert!(candidate.providers.providers.is_empty());
+            assert!(candidate.providers.snapshot().providers.is_empty());
             Ok(())
         }
     }
@@ -597,8 +597,11 @@ mod tests {
     #[test]
     fn effect_time_provider_scope_is_revalidated() -> anyhow::Result<()> {
         let mut fixture = CandidateFixture::new()?;
-        fixture.prepared.approval.providers.active_vault_store_id =
-            ActiveVaultScope::StoreId("store_testtoken12".to_owned());
+        let mut changed = fixture.prepared.approval.providers.snapshot().clone();
+        changed.active_vault_store_id = ActiveVaultScope::StoreId("store_testtoken12".to_owned());
+        fixture.prepared.approval.providers = ProviderCredentials::try_from(changed)
+            .map_err(|_| anyhow::anyhow!("expected checked provider snapshot"))?
+            .authenticate_for(&fixture.manager.device_identity()?)?;
         assert!(matches!(
             fixture.prepare_at(ActivationFixture::epoch("160")?),
             Err(CompanionPairingCandidateFailure::ProviderBinding)

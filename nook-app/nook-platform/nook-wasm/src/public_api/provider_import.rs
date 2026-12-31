@@ -1,6 +1,6 @@
 use crate::NookError;
 use crate::{TypedInput, TypedOutput};
-use nook_core::{ProviderCredentialStorageAdmission, StorageProvider};
+use nook_core::{AdmittedProviderRow, EnginePrecondition, StorageProvider};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -11,29 +11,20 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[tsify(type = "unknown")]
 pub struct ExtensionPairingStorageProviderAdmission(StorageProvider);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExtensionPairingStorageProviderFailure {
-    PlaintextCredential,
-}
-
 impl ExtensionPairingStorageProviderAdmission {
-    fn decode(
-        self,
-    ) -> Result<ExtensionPairingStorageProviderPayload, ExtensionPairingStorageProviderFailure>
-    {
-        if self.0.credential_storage_admission()
-            != ProviderCredentialStorageAdmission::MarkerCompatible
-        {
-            return Err(ExtensionPairingStorageProviderFailure::PlaintextCredential);
-        }
-        Ok(ExtensionPairingStorageProviderPayload(self.0))
+    fn decode(self) -> Result<ExtensionPairingStorageProviderPayload, EnginePrecondition> {
+        let Self(row) = self;
+        let admitted = AdmittedProviderRow::try_from(row)?;
+        Ok(ExtensionPairingStorageProviderPayload(admitted))
     }
 }
 
 /// Generated provider payload returned to Web after Rust admission.
 #[derive(Serialize, Tsify)]
 #[serde(transparent)]
-pub struct ExtensionPairingStorageProviderPayload(StorageProvider);
+pub struct ExtensionPairingStorageProviderPayload(
+    #[tsify(type = "StorageProvider")] AdmittedProviderRow,
+);
 
 /// Decode one extension-pairing provider and reject plaintext credentials.
 #[wasm_bindgen]
@@ -47,11 +38,7 @@ pub fn decode_extension_pairing_storage_provider(
 ) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookRejection> {
     let admission = admission.decode()?;
 
-    let result = admission.decode().map_err(|failure| match failure {
-        ExtensionPairingStorageProviderFailure::PlaintextCredential => {
-            NookError::Precondition(nook_core::EnginePrecondition::ProviderCredentialUnencrypted)
-        }
-    })?;
+    let result = admission.decode().map_err(NookError::Precondition)?;
     Ok(result.encode()?)
 }
 
@@ -175,16 +162,18 @@ mod extension_pairing_provider_tests {
     #[test]
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
-        assert!(ExtensionPairingStorageProviderPayload::DECL.contains("StorageProvider"));
+        assert!(ExtensionPairingStorageProviderPayload::DECL.ends_with(" = StorageProvider;"));
         let identity = nook_core::AppKey::generate()?;
         let sealed = identity.seal_utf8("fixture")?;
-        let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
-            &ProviderFixture::json(sealed.as_str()),
-        )?;
+        let wire = ProviderFixture::json(sealed.as_ref());
+        let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(&wire)?;
         let payload = admission
             .decode()
             .map_err(|_| anyhow::anyhow!("armored provider must be admitted"))?;
-        assert_eq!(payload.0.provider.secrets().len(), 1);
+        assert_eq!(
+            serde_json::to_value(payload)?,
+            serde_json::from_str::<Value>(&wire)?
+        );
         Ok(())
     }
 
@@ -210,7 +199,7 @@ mod extension_pairing_provider_tests {
             )?;
             assert!(matches!(
                 admission.decode(),
-                Err(ExtensionPairingStorageProviderFailure::PlaintextCredential)
+                Err(EnginePrecondition::ProviderCredentialUnencrypted)
             ));
         }
         Ok(())

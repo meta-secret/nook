@@ -13,6 +13,7 @@
 use nook_auth2::AppId;
 use nook_event_log::KeyringControlState;
 
+use crate::errors::MultiDeviceResult;
 use crate::{
     ActiveVaultScope, AuthProvidersSnapshot, ProviderCredentialRejection, StorageProvider,
     StoredProvider,
@@ -47,15 +48,18 @@ impl AuthProvidersSnapshot {
             .iter()
             .filter(|member| &member.keys.app_id != own)
             .map(|member| {
-                let sealed = remote
-                    .clone()
-                    .seal_credentials_for(&member.keys.encryption_public_key)?;
+                let sealed =
+                    remote.sealed_credentials_projection(&member.keys.encryption_public_key)?;
                 Ok(AppProviderShare {
                     app_id: member.keys.app_id.clone(),
-                    providers: sealed.providers,
+                    providers: sealed.into_handoff().providers,
                 })
             })
-            .collect()
+            .collect::<MultiDeviceResult<_>>()
+            .map_err(|cause| ProviderCredentialRejection {
+                snapshot: remote,
+                cause,
+            })
     }
 
     /// Take the keyring's remote providers another of its apps handed over.
@@ -191,7 +195,10 @@ mod tests {
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
                 .map_err(ProviderCredentialRejection::into_cause)?;
-            assert_eq!(secrets(&opened.providers), vec!["github_pat_11KEYRING"]);
+            assert_eq!(
+                secrets(&opened.snapshot().providers),
+                vec!["github_pat_11KEYRING"]
+            );
         }
         // Another app's copy does not open with this key.
         let phone_copy = shares
@@ -225,7 +232,7 @@ mod tests {
         let opened = snapshot(share.providers.clone())
             .open_credentials(&extension)
             .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(opened.providers, vec![s3]);
+        assert_eq!(opened.snapshot().providers, vec![s3]);
         Ok(())
     }
 
