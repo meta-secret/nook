@@ -572,11 +572,11 @@ mod tests {
                     prf_input: &WebAuthnPrfInput::deterministic(),
                     prf_output: input.prf_output,
                 })?;
-            Ok(LocalKeyStoreEntry::protected(
-                self.keyring_id(),
-                &self.app_key,
-                wrapped,
-                &"11".repeat(32),
+            Ok(self.app_key.prepare_local_protection(wrapped)?.seal(
+                nook_auth2::KeyringSigningSeed {
+                    keyring_id: self.keyring_id(),
+                    seed: &nook_auth2::SigningSeedHex::try_from("11".repeat(32))?,
+                },
             )?)
         }
 

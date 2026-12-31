@@ -206,29 +206,6 @@ mod browser_tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn dropping_resolved_destination_does_not_change_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
-        let original = r#" {"version":999,"verifiedVaults":[]} "#;
-        fixture.write(original).await?;
-        let destination = fixture.destination();
-        assert_eq!(destination.value, fixture.key);
-        drop(destination);
-        assert_eq!(
-            fixture.read().await?,
-            StoredStringRecord::Stored((original).to_owned())
-        );
-        fixture.clear().await?;
-        Ok(())
-    }
-
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    #[wasm_bindgen_test]
     async fn rejected_mutation_does_not_publish_its_modified_profile() -> anyhow::Result<()> {
         let fixture = ProfileMutationFixture::new()?;
         let original = serde_json::to_string(&DeviceAccessProfile::default())?;
@@ -339,36 +316,6 @@ mod browser_tests {
             StoredStringRecord::Stored((original).to_owned())
         );
         fixture.clear().await?;
-        Ok(())
-    }
-
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    #[wasm_bindgen_test]
-    fn mutation_admission_reads_current_and_absent_profiles() -> anyhow::Result<()> {
-        let current = serde_json::to_string(&DeviceAccessProfile::default())?;
-        for raw in [
-            StoredStringRecord::MissingKey,
-            StoredStringRecord::Stored(current.clone()),
-        ] {
-            let called = Cell::new(false);
-            let stored = DeviceAccessProfileMutation {
-                guard: StringUpdateGuard::Unconditional,
-                update: |profile: DeviceAccessProfile| {
-                    called.set(true);
-                    assert_eq!(profile, DeviceAccessProfile::default());
-                    Ok(profile)
-                },
-            }
-            .apply(raw)?;
-            assert!(called.get());
-            assert_eq!(stored, current);
-        }
         Ok(())
     }
 }

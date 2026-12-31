@@ -500,12 +500,10 @@ impl SigningSeedHex {
         Ok(Self(hex::encode(bytes.as_slice())))
     }
 
-    pub(crate) fn signing_key(&self) -> ValidationResult<SigningKey> {
-        let Self(encoded) = self;
-        let mut seed = Zeroizing::new([0u8; 32]);
-        hex::decode_to_slice(encoded, seed.as_mut_slice())
-            .map_err(|_| ValidationError::SigningSeedInvalid)?;
-        Ok(SigningKey::from_bytes(&seed))
+    /// Seal directly to the app, without exposing the seed text to storage.
+    pub fn seal_for(&self, app_key: &crate::AppKey) -> MultiDeviceResult<AgeArmoredCiphertext> {
+        let Self(seed) = self;
+        app_key.seal_utf8(seed)
     }
 
     pub fn parse(raw: &str) -> ValidationResult<Self> {
@@ -519,6 +517,35 @@ impl SigningSeedHex {
             HEX_32_BYTE_LEN if seed.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
             _ => Err(ValidationError::SigningSeedInvalid),
         }
+    }
+}
+
+impl TryFrom<DecryptedPlaintext> for SigningSeedHex {
+    type Error = ValidationError;
+
+    fn try_from(mut plaintext: DecryptedPlaintext) -> ValidationResult<Self> {
+        let DecryptedPlaintext(text) = &mut plaintext;
+        Self::try_from(mem::take(text))
+    }
+}
+
+impl TryFrom<&SigningSeedHex> for SigningKey {
+    type Error = ValidationError;
+
+    fn try_from(SigningSeedHex(encoded): &SigningSeedHex) -> ValidationResult<Self> {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        hex::decode_to_slice(encoded, seed.as_mut_slice())
+            .map_err(|_| ValidationError::SigningSeedInvalid)?;
+        Ok(Self::from_bytes(&seed))
+    }
+}
+
+impl TryFrom<&SigningSeedHex> for DeviceSigningPublicKeyV1 {
+    type Error = ValidationError;
+
+    fn try_from(seed: &SigningSeedHex) -> ValidationResult<Self> {
+        let signer = SigningKey::try_from(seed)?;
+        Self::try_from(hex::encode(signer.verifying_key().as_bytes()))
     }
 }
 

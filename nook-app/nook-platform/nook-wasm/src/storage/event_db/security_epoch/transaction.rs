@@ -77,6 +77,15 @@ impl EventTransaction {
             kind,
         })
     }
+    pub(super) async fn finish(self, publication: Result<(), NookError>) -> Result<(), NookError> {
+        if let Err(error) = publication {
+            // Returning a Rust error does not cancel writes already queued in IndexedDB.
+            drop(self.transaction.abort().await);
+            return Err(error);
+        }
+        self.complete().await
+    }
+
     pub(super) async fn complete(self) -> Result<(), NookError> {
         self.transaction
             .done()

@@ -96,7 +96,7 @@ impl DriveEventStore<'_> {
 mod tests {
     use super::super::tests::{FIRST, Fixture};
     use super::*;
-    use crate::storage::ResumeEvidence;
+    use crate::storage::ResumeRevision;
     use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use serde::Serialize;
@@ -239,7 +239,7 @@ mod tests {
                 )
                 .await;
             assert!(matches!(result, Err(NookError::Provider(_))));
-            assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+            assert!(matches!(discovery.revision(), ResumeRevision::Cold));
             let calls = stub.calls();
             assert_eq!(calls.len(), 4);
             assert!(calls.iter().all(|call| call.starts_with("GET ")));
@@ -279,7 +279,7 @@ mod tests {
                 )
                 .await;
             assert!(matches!(result, Err(NookError::Provider(_))));
-            assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+            assert!(matches!(discovery.revision(), ResumeRevision::Cold));
             assert_eq!(stub.calls().len(), 6);
         }
         Ok(())

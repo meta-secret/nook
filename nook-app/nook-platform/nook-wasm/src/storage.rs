@@ -12,10 +12,31 @@ use std::{cell::RefCell, ops::Deref, rc::Rc};
 /// A cold provider must establish its inventory under fresh authorization.
 /// Available evidence is only a cursor for a follow-up authenticated probe.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(crate) enum ResumeEvidence<T> {
+pub(crate) enum ResumeRevision {
     #[default]
     Cold,
-    Available(T),
+    Available(nook_core::Sha256Hex),
+}
+
+/// Each native cursor has distinct account and scope checks.
+pub(crate) enum GitHubResume {
+    Cold,
+    Available(github_events::GitHubCheckpointVersions),
+}
+
+pub(crate) enum DriveResume {
+    Cold,
+    Available(drive_events::DriveCheckpoint),
+}
+
+pub(crate) enum ICloudResume {
+    Cold,
+    Available(icloud::ICloudCheckpoint),
+}
+
+pub(crate) enum CheckpointDevice {
+    Unavailable,
+    Unlocked(nook_core::AppKey),
 }
 
 pub(crate) mod auth_providers;

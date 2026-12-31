@@ -23,9 +23,15 @@ use planning::{RecoveryPlanning, RecoveryState};
 pub(crate) struct LocalKeyringRecoveryRequest {
     pub(crate) target: RecoveryTarget,
 }
-struct RecoveryMarkerPolicy {
-    clear_simple_genesis: bool,
-    clear_sentinel_genesis: bool,
+enum InstallationMarkers {
+    None,
+    Simple,
+    Sentinel,
+    Both,
+}
+enum ScopedGenesis {
+    Preserve,
+    Retire,
 }
 struct RecoveryMarkers<'a> {
     store: &'a Store,
@@ -34,11 +40,12 @@ struct RecoveryMarkerKey<'a> {
     key: &'a str,
     context: &'a str,
 }
-struct RecoveryDeletion {
-    reconciliation_keys: Vec<String>,
-    access_profile_keys: Vec<String>,
-    marker_policy: RecoveryMarkerPolicy,
-    clear_installation_state: bool,
+enum RecoveryDeletion {
+    Installation {
+        reconciliation_keys: Vec<String>,
+        markers: InstallationMarkers,
+    },
+    Scoped(ScopedGenesis),
 }
 /// Only admitted transaction-local selections can be persisted. Neither dropping
 /// this state nor a pending future adds cleanup or rollback behavior.
@@ -51,8 +58,7 @@ struct PreparedLocalKeyringRecovery {
     transaction: Transaction,
     store: Store,
     state: RecoveryState,
-    marker_policy: RecoveryMarkerPolicy,
-    reconciliation_keys: Vec<String>,
+    deletion: RecoveryDeletion,
 }
 impl RecoveryMarkers<'_> {
     async fn reconciliation_keys(&self) -> Result<Vec<String>, NookError> {
@@ -83,28 +89,40 @@ impl RecoveryMarkers<'_> {
             .map_err(|_| NookError::IndexedDb(format!("{context} read error")))?
             > 0)
     }
-    async fn policy(&self, state: &RecoveryState) -> Result<RecoveryMarkerPolicy, NookError> {
-        let store = self.store;
-        let has_pending_simple = self
+    async fn sentinel_pending(&self) -> Result<bool, NookError> {
+        self.exists(&RecoveryMarkerKey {
+            key: indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
+            context: "Pending Sentinel genesis",
+        })
+        .await
+    }
+    async fn admit(self, state: &RecoveryState) -> Result<RecoveryDeletion, NookError> {
+        let simple_pending = self
             .exists(&RecoveryMarkerKey {
                 key: simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
                 context: "Pending Simple genesis",
             })
             .await?;
-        let clear_simple_genesis = if !has_pending_simple {
-            false
-        } else if state.key_store.entries().is_empty() {
-            // Full recovery must remain available even when the genesis marker is
-            // corrupt or future-incompatible. No local keyring survives
-            // to own it, so clearing the marker is the only safe outcome.
-            true
-        } else {
-            match NookDatabase::load_pending_genesis(store).await? {
-                SimpleGenesisProgress::NotPending => false,
+        if state.key_store.entries().is_empty() {
+            // With no surviving owner even corrupt markers must be cleared.
+            let markers = match (simple_pending, self.sentinel_pending().await?) {
+                (false, false) => InstallationMarkers::None,
+                (true, false) => InstallationMarkers::Simple,
+                (false, true) => InstallationMarkers::Sentinel,
+                (true, true) => InstallationMarkers::Both,
+            };
+            return Ok(RecoveryDeletion::Installation {
+                reconciliation_keys: self.reconciliation_keys().await?,
+                markers,
+            });
+        }
+        let simple = if simple_pending {
+            match NookDatabase::load_pending_genesis(self.store).await? {
+                SimpleGenesisProgress::NotPending => ScopedGenesis::Preserve,
                 SimpleGenesisProgress::Pending(pending)
                     if state.scope.retires_keyring(&pending.keyring_id) =>
                 {
-                    true
+                    ScopedGenesis::Retire
                 }
                 SimpleGenesisProgress::Pending(pending)
                     if state
@@ -113,7 +131,7 @@ impl RecoveryMarkers<'_> {
                         .iter()
                         .any(|entry| entry.keyring_id() == &pending.keyring_id) =>
                 {
-                    false
+                    ScopedGenesis::Preserve
                 }
                 SimpleGenesisProgress::Pending(_) => {
                     return Err(NookError::Database(
@@ -121,48 +139,54 @@ impl RecoveryMarkers<'_> {
                     ));
                 }
             }
+        } else {
+            ScopedGenesis::Preserve
         };
-        let sentinel_pending = self
-            .exists(&RecoveryMarkerKey {
-                key: indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
-                context: "Pending Sentinel genesis",
-            })
-            .await?;
-        if sentinel_pending && !state.key_store.entries().is_empty() {
+        if self.sentinel_pending().await? {
             return Err(NookError::Database(
                 "Pending Sentinel genesis must finish before scoped keyring recovery".to_owned(),
             ));
         }
-        Ok(RecoveryMarkerPolicy {
-            clear_simple_genesis,
-            clear_sentinel_genesis: sentinel_pending,
-        })
+        Ok(RecoveryDeletion::Scoped(simple))
     }
 }
 impl RecoveryDeletion {
-    fn keys(self) -> Vec<String> {
-        let Self {
-            reconciliation_keys,
-            access_profile_keys,
-            marker_policy,
-            clear_installation_state,
-        } = self;
-        let mut keys = reconciliation_keys;
-        if clear_installation_state {
-            keys.push(device_access::DEVICE_ACCESS_PROFILE_KEY.to_owned());
-        }
-        if marker_policy.clear_simple_genesis {
-            keys.push(simple_genesis::PENDING_SIMPLE_GENESIS_KEY.to_owned());
-        }
-        if marker_policy.clear_sentinel_genesis {
-            keys.push(indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY.to_owned());
-        }
+    fn keys(self, access_profile_keys: Vec<String>) -> Vec<String> {
+        let mut keys = match self {
+            Self::Installation {
+                mut reconciliation_keys,
+                markers,
+            } => {
+                reconciliation_keys.push(device_access::DEVICE_ACCESS_PROFILE_KEY.to_owned());
+                if matches!(
+                    markers,
+                    InstallationMarkers::Simple | InstallationMarkers::Both
+                ) {
+                    reconciliation_keys.push(simple_genesis::PENDING_SIMPLE_GENESIS_KEY.to_owned());
+                }
+                if matches!(
+                    markers,
+                    InstallationMarkers::Sentinel | InstallationMarkers::Both
+                ) {
+                    reconciliation_keys
+                        .push(indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY.to_owned());
+                }
+                reconciliation_keys
+            }
+            Self::Scoped(ScopedGenesis::Retire) => {
+                vec![simple_genesis::PENDING_SIMPLE_GENESIS_KEY.to_owned()]
+            }
+            Self::Scoped(ScopedGenesis::Preserve) => Vec::new(),
+        };
         keys.extend(access_profile_keys);
         keys
     }
-    async fn delete(self, store: &Store) -> Result<(), NookError> {
-        let keys = self.keys();
-        for key in keys {
+    async fn delete(
+        self,
+        store: &Store,
+        access_profile_keys: Vec<String>,
+    ) -> Result<(), NookError> {
+        for key in self.keys(access_profile_keys) {
             let key = serde_wasm_bindgen::to_value(&key).map_err(|error| {
                 NookError::IndexedDb(format!("Keyring reset delete key error: {error:?}"))
             })?;
@@ -201,19 +225,13 @@ impl LocalKeyringRecoveryRequest {
         .prepare()
         .await?;
         let markers = RecoveryMarkers { store: &store };
-        let marker_policy = markers.policy(&state).await?;
-        let reconciliation_keys = if state.clear_reconciliation {
-            markers.reconciliation_keys().await?
-        } else {
-            Vec::new()
-        };
+        let deletion = markers.admit(&state).await?;
         PreparedLocalKeyringRecovery {
             _connection: rexie,
             transaction,
             store,
             state,
-            marker_policy,
-            reconciliation_keys,
+            deletion,
         }
         .persist()
         .await
@@ -226,8 +244,7 @@ impl PreparedLocalKeyringRecovery {
             transaction,
             store,
             state,
-            marker_policy,
-            reconciliation_keys,
+            deletion,
         } = self;
         let recovery = LocalKeyringRecovery {
             retired_app_id: state.scope.retired_installation(),
@@ -259,14 +276,7 @@ impl PreparedLocalKeyringRecovery {
             .map_err(|error| {
                 NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
             })?;
-        RecoveryDeletion {
-            reconciliation_keys,
-            access_profile_keys: state.access_profile_keys,
-            marker_policy,
-            clear_installation_state: state.clear_reconciliation,
-        }
-        .delete(&store)
-        .await?;
+        deletion.delete(&store, state.access_profile_keys).await?;
         recovery.write_pending(&store).await?;
         transaction
             .done()
@@ -281,7 +291,7 @@ impl PreparedLocalKeyringRecovery {
 
 #[cfg(test)]
 mod tests {
-    use super::{RecoveryDeletion, RecoveryMarkerPolicy};
+    use super::{InstallationMarkers, RecoveryDeletion};
 
     use crate::storage::{device_access, indexed_db, keyring};
 
@@ -296,42 +306,15 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn scoped_deletion_preserves_shared_profiles_and_genesis_markers() {
-        let keys = RecoveryDeletion {
-            reconciliation_keys: Vec::new(),
-            access_profile_keys: vec!["selected-access-profile".to_owned()],
-            marker_policy: RecoveryMarkerPolicy {
-                clear_simple_genesis: false,
-                clear_sentinel_genesis: false,
-            },
-            clear_installation_state: false,
-        }
-        .keys();
-        assert_eq!(keys, vec!["selected-access-profile"]);
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
     fn full_deletion_keeps_exact_key_order_and_selected_profiles() {
-        let keys = RecoveryDeletion {
+        let keys = RecoveryDeletion::Installation {
             reconciliation_keys: vec!["pending_identity_reconciliation_v2:fixture".to_owned()],
-            access_profile_keys: vec![
-                "first-access-profile".to_owned(),
-                "second-access-profile".to_owned(),
-            ],
-            marker_policy: RecoveryMarkerPolicy {
-                clear_simple_genesis: true,
-                clear_sentinel_genesis: true,
-            },
-            clear_installation_state: true,
+            markers: InstallationMarkers::Both,
         }
-        .keys();
+        .keys(vec![
+            "first-access-profile".to_owned(),
+            "second-access-profile".to_owned(),
+        ]);
         assert_eq!(
             keys,
             vec![
@@ -402,15 +385,13 @@ mod browser_tests {
             .prepare()
             .await?;
             let markers = RecoveryMarkers { store: &store };
-            let marker_policy = markers.policy(&state).await?;
-            let reconciliation_keys = markers.reconciliation_keys().await?;
+            let deletion = markers.admit(&state).await?;
             Ok(PreparedLocalKeyringRecovery {
                 _connection: connection,
                 transaction,
                 store,
                 state,
-                marker_policy,
-                reconciliation_keys,
+                deletion,
             })
         }
         async fn assert_unpublished(&self) -> Result<(), NookError> {

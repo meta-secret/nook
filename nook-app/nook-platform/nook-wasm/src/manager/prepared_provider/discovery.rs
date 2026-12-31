@@ -6,7 +6,7 @@ use super::checkpoint::CheckpointAction;
 use super::cloud::{NativeInventories, NativeScope};
 use super::{PreparedGoogleDrive, PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
+use crate::storage::CheckpointDevice;
 use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DriveProbe, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
@@ -78,7 +78,7 @@ impl<'a, T: Default> InventoryRequest<'a, T> {
 }
 
 pub(in crate::manager) struct PullDiscovery<'a> {
-    pub(in crate::manager) device: ResumeEvidence<AppKey>,
+    pub(in crate::manager) device: CheckpointDevice,
     pub(in crate::manager) location: &'a EventLogLocation,
     pub(in crate::manager) inventories: &'a mut ProviderInventories,
 }
@@ -210,7 +210,7 @@ impl PreparedRemote {
                     .discover_s3(
                         &s3.connection,
                         PullDiscovery {
-                            device: ResumeEvidence::Cold,
+                            device: CheckpointDevice::Unavailable,
                             location,
                             inventories,
                         },
@@ -298,8 +298,8 @@ impl ProviderInventories {
         } = request;
         let target = remote.floor_ref()?;
         let action = match &device {
-            ResumeEvidence::Cold => CheckpointAction::FloorOnly,
-            ResumeEvidence::Available(device) => {
+            CheckpointDevice::Unavailable => CheckpointAction::FloorOnly,
+            CheckpointDevice::Unlocked(device) => {
                 let log = self
                     .logs
                     .get(placed.location())
@@ -420,7 +420,7 @@ impl ProviderInventories {
 }
 pub(in crate::manager) struct NativeAdmission<'a> {
     pub(in crate::manager) remote: &'a PreparedRemote,
-    pub(in crate::manager) device: ResumeEvidence<AppKey>,
+    pub(in crate::manager) device: CheckpointDevice,
     pub(in crate::manager) placed: &'a PlacedNamespace,
     pub(in crate::manager) ids: &'a BTreeSet<EventId>,
 }

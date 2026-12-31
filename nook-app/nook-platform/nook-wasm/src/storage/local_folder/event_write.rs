@@ -10,6 +10,7 @@ use super::handles::{ChildLookup, ChildLookupRequest, FolderCallArgument, Folder
 use super::{FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
 use js_sys::{JsString, Object};
+use nook_core::EventId;
 use wasm_bindgen::JsCast;
 
 pub(crate) struct LocalFolderEventWrite {
@@ -51,8 +52,7 @@ impl OpenedLocalFolder {
         placed: &nook_core::PlacedNamespace,
         records: &[LocalFolderEventWrite],
     ) -> Result<(), NookError> {
-        let root = &self.root;
-        let FolderDirectory::Opened(dir) = FolderObject::new(root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(placed, ChildLookup::Create)
             .await?
         else {
@@ -67,7 +67,8 @@ impl OpenedLocalFolder {
 impl LocalFolderEventWrite {
     async fn write_into(&self, dir: &Object) -> Result<(), NookError> {
         let record = self;
-        let name = LocalFolderEventName::from_event_id(&record.event_id)?;
+        let id = EventId::parse(&record.event_id)?;
+        let LocalFolderEventName(name) = LocalFolderEventName::from(&id);
         let existing = FolderObject::new(dir)
             .child_file(ChildLookupRequest {
                 name: &name,
@@ -364,9 +365,7 @@ pub(super) mod tests {
     )]
     async fn later_invalid_id_preserves_already_completed_record() -> anyhow::Result<()> {
         let fixture = EventFixture::new(StreamOutcome::Success)?;
-        let folder = OpenedLocalFolder {
-            root: fixture.directory.clone(),
-        };
+        let folder = OpenedLocalFolder::observe(fixture.directory.clone()).await?;
         let invalid = LocalFolderEventWrite {
             event_id: "invalid".to_owned(),
             content: "second".to_owned(),

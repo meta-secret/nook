@@ -20,9 +20,9 @@ mod protection;
 mod signing;
 
 use protection::KeyringTransitionAdmission;
-pub(crate) use protection::ProtectedKeyringPublication;
+pub(super) use protection::{ProtectedKeyringPublication, ProtectionTarget};
 
-pub(crate) use signing::{LocalKeyringSigner, MemberSigner};
+pub(crate) use signing::{CheckedKeyringSigningMaterial, LocalKeyringSigner, MemberSigner};
 
 pub(crate) const LOCAL_KEY_STORE_KEY: &str = "local_identity_keyring_v1";
 
@@ -476,30 +476,33 @@ impl NookDatabase {
             directory: &directory,
         }
         .add()?;
-        let label = added
-            .directory
-            .keyrings()
-            .iter()
-            .find(|keyring| &keyring.keyring_id == keyring_id)
-            .map(|keyring| keyring.label.clone())
-            .ok_or_else(|| NookError::Database("Added keyring disappeared".to_owned()))?;
-        NookDatabase::put_keyring_events(
-            &events_store,
-            KeyringLogWrite {
-                keyring_id,
-                events: &added.log.storage_bytes()?,
-            },
-        )
-        .await?;
-        ProtectedKeyringPublication {
+        let prepared = ProtectedKeyringPublication {
             store: &store,
             directory: added.directory,
             app_key,
             wrapped_app_key: record,
-            label: &label,
         }
-        .save_added(keyring_id.clone(), signer)
+        .prepare(ProtectionTarget::Added {
+            keyring_id: keyring_id.clone(),
+            signer,
+        })
         .await?;
+        let result = async {
+            NookDatabase::put_keyring_events(
+                &events_store,
+                KeyringLogWrite {
+                    keyring_id,
+                    events: &added.log.storage_bytes()?,
+                },
+            )
+            .await?;
+            prepared.persist().await
+        }
+        .await;
+        if let Err(error) = result {
+            drop(transaction.abort().await);
+            return Err(error);
+        }
         transaction
             .done()
             .await

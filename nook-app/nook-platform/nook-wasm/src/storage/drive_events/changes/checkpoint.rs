@@ -7,7 +7,10 @@ use super::{
 };
 use crate::storage::drive_events::files::CheckpointCopy;
 use crate::storage::provider_request::ProviderRequestExt;
-use crate::{NookError, storage::ResumeEvidence};
+use crate::{
+    NookError,
+    storage::{DriveResume, ResumeRevision},
+};
 use nook_core::{
     DriveEventParent, EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex, StoreId,
 };
@@ -55,21 +58,21 @@ impl DriveCheckpoint {
 }
 
 impl DriveDiscovery {
-    pub(crate) fn revision(&self) -> ResumeEvidence<Sha256Hex> {
+    pub(crate) fn revision(&self) -> ResumeRevision {
         match &self.0 {
-            DiscoveryState::Restored(_) | DiscoveryState::Cold => ResumeEvidence::Cold,
+            DiscoveryState::Restored(_) | DiscoveryState::Cold => ResumeRevision::Cold,
             DiscoveryState::Current(index) => {
                 // The cursor is account-wide. A replacement folder must refresh
                 // the durable mapping even when the terminal token is unchanged.
                 let scope = format!("{}:{}", index.cursor.revision(), index.parent.folder_id);
-                ResumeEvidence::Available(Sha256Hex::from_bytes(scope.as_bytes()))
+                ResumeRevision::Available(Sha256Hex::from_bytes(scope.as_bytes()))
             }
         }
     }
 
-    pub(crate) fn checkpoint(&self) -> Result<ResumeEvidence<DriveCheckpoint>, NookError> {
+    pub(crate) fn checkpoint(&self) -> Result<DriveResume, NookError> {
         let DiscoveryState::Current(index) = &self.0 else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(DriveResume::Cold);
         };
         let mut grouped = BTreeMap::<&EventId, Vec<CheckpointCopy>>::new();
         for (file, event) in &index.files {
@@ -89,7 +92,7 @@ impl DriveDiscovery {
         if !grouped.is_empty() {
             return Err(DriveCheckpoint::invalid());
         }
-        Ok(ResumeEvidence::Available(DriveCheckpoint {
+        Ok(DriveResume::Available(DriveCheckpoint {
             parent: index.parent.folder_id.clone(),
             log: CheckpointLog::from(&index.location),
             cursor: index.cursor.clone(),
@@ -177,7 +180,7 @@ mod tests {
                 .await?;
             assert_eq!(ids, Self::ids(&[FIRST])?);
             assert_eq!(stub.calls().len(), 3);
-            let ResumeEvidence::Available(saved) = discovery.checkpoint()? else {
+            let DriveResume::Available(saved) = discovery.checkpoint()? else {
                 anyhow::bail!("Expected Drive checkpoint")
             };
             let encoded = serde_json::to_string(&saved)?;
@@ -213,17 +216,17 @@ mod tests {
         };
         let digest = Sha256Hex::from_bytes(FIRST.as_bytes());
         assert!(!discovery.confirms(id, &digest));
-        assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
-        assert!(matches!(discovery.checkpoint()?, ResumeEvidence::Cold));
+        assert!(matches!(discovery.revision(), ResumeRevision::Cold));
+        assert!(matches!(discovery.checkpoint()?, DriveResume::Cold));
         let stub = FetchStub::install(vec![
             Fixture::idle("warm")?,
             Fixture::remove("warm", "a", "deleted")?,
         ])?;
         assert_eq!(store.discover_event_ids(&mut discovery).await?, ids);
         assert!(discovery.confirms(id, &digest));
-        assert!(matches!(discovery.revision(), ResumeEvidence::Available(_)));
+        assert!(matches!(discovery.revision(), ResumeRevision::Available(_)));
         assert!(store.discover_event_ids(&mut discovery).await.is_err());
-        assert!(matches!(discovery.checkpoint()?, ResumeEvidence::Cold));
+        assert!(matches!(discovery.checkpoint()?, DriveResume::Cold));
         assert_eq!(stub.calls().len(), 2);
         assert!(
             stub.calls()
@@ -308,7 +311,7 @@ mod tests {
                 assert_eq!(result?, Fixture::ids(&[FIRST])?);
             } else {
                 assert!(result.is_err());
-                assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+                assert!(matches!(discovery.revision(), ResumeRevision::Cold));
             }
             assert_eq!(stub.calls().len(), 5);
         }

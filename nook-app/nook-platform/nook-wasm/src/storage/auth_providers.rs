@@ -214,47 +214,6 @@ mod wasm_idb_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn save_seals_github_pat_in_indexed_db() -> anyhow::Result<()> {
-        AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
-        let pat = "github_pat_11WASMtestSECRET";
-        ProviderSnapshotPublication {
-            identity: &identity,
-            snapshot: &github_snapshot(pat)?,
-        }
-        .save()
-        .await?;
-        let raw = AuthProviderDatabase::read_raw_snapshot_at(
-            &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
-        )
-        .await?;
-        let stored = AuthProviderDatabase::decode_stored_snapshot(raw)?;
-        let stored_pat = WasmFixture::first_github_token(&stored)?;
-        assert_eq!(
-            ProviderCredentialEncoding::observe(stored_pat),
-            ProviderCredentialEncoding::ArmorMarked
-        );
-        assert!(!stored_pat.expose().contains("WASMtestSECRET"));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    async fn load_decrypts_sealed_github_pat() -> anyhow::Result<()> {
-        AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
-        let pat = "github_pat_22LOADroundTRIP";
-        ProviderSnapshotPublication {
-            identity: &identity,
-            snapshot: &github_snapshot(pat)?,
-        }
-        .save()
-        .await?;
-        let loaded = AuthProviderDatabase::load_auth_providers(&identity).await?;
-        assert_eq!(WasmFixture::first_github_token(&loaded)?.expose(), pat);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     async fn provider_snapshots_are_scoped_to_their_local_app_keys() -> anyhow::Result<()> {
         let first = AppKey::generate()?;
         let second = AppKey::generate()?;

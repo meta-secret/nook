@@ -489,7 +489,7 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     mod browser {
         use super::*;
-        use crate::storage::ResumeEvidence;
+        use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
         use nook_core::{KeyringId, StoreId};
@@ -600,7 +600,7 @@ mod tests {
                     VaultPlacement::Filed(revision.placed.clone())
                 );
                 assert_eq!(listing.ids, BTreeSet::from([revision.id.clone()]));
-                let ResumeEvidence::Available(base) = discovery.checkpoint()? else {
+                let GitHubResume::Available(base) = discovery.checkpoint()? else {
                     anyhow::bail!("missing restart base")
                 };
                 discovery =

@@ -3,7 +3,6 @@
 //! can still refer to different provider cursors.
 use super::{CloudFloor, Keys, Receipt, ReceiptRow, Snapshot};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
     AppKey, CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize, EventId,
@@ -26,9 +25,14 @@ pub(crate) struct Restored<T> {
     pub(crate) checkpoint: T,
 }
 
+pub(crate) enum Restoration<T> {
+    Cold,
+    Available(Restored<T>),
+}
+
 pub(crate) struct CloudResume<T> {
     pub(crate) guard: CloudGuard,
-    pub(crate) restored: ResumeEvidence<Restored<T>>,
+    pub(crate) restored: Restoration<T>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -132,13 +136,13 @@ impl CloudFloor {
             };
             let floor = Self::new(provider, &placed);
             let prior = floor.read(&db).await?;
-            ResumeEvidence::Available(Restored {
+            Restoration::Available(Restored {
                 placed,
                 ids: prior.ids.clone(),
                 checkpoint,
             })
         } else {
-            ResumeEvidence::Cold
+            Restoration::Cold
         };
         db.finish().await?;
         Ok(CloudResume { guard, restored })
@@ -316,7 +320,7 @@ mod tests {
 
         async fn saved(&self, cursor: &str) -> anyhow::Result<CloudFloor> {
             let resumed = self.restart().await?;
-            let ResumeEvidence::Available(saved) = resumed.restored else {
+            let Restoration::Available(saved) = resumed.restored else {
                 anyhow::bail!("Checkpoint unexpectedly unavailable");
             };
             assert_eq!(saved.ids, self.ids);
@@ -371,7 +375,7 @@ mod tests {
     -> anyhow::Result<()> {
         let data = Fixture::new()?;
         let cold = data.restart().await?;
-        assert!(matches!(cold.restored, ResumeEvidence::Cold));
+        assert!(matches!(cold.restored, Restoration::Cold));
         let writer = data.floor(cold.guard);
         writer.admit_checkpoint(data.proposal("initial")).await?;
         let other = data.saved("initial").await?;
@@ -389,10 +393,7 @@ mod tests {
         let latest = data.saved("advanced").await?;
         latest.before_removal().await?.retire().await?;
         CloudFloor::require_unfiled(&data.target, data.placed.location()).await?;
-        assert!(matches!(
-            data.restart().await?.restored,
-            ResumeEvidence::Cold
-        ));
+        assert!(matches!(data.restart().await?.restored, Restoration::Cold));
         Ok(())
     }
 
@@ -415,7 +416,7 @@ mod tests {
             &AppKey::generate()?,
         )
         .await?;
-        assert!(matches!(wrong.restored, ResumeEvidence::Cold));
+        assert!(matches!(wrong.restored, Restoration::Cold));
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
             .put(&Uint8Array::new_with_length(60), Some(&writer.keys.resume))
@@ -423,7 +424,7 @@ mod tests {
             .map_err(Receipt::failed)?;
         db.finish().await?;
         let corrupt = data.restart().await?;
-        assert!(matches!(corrupt.restored, ResumeEvidence::Cold));
+        assert!(matches!(corrupt.restored, Restoration::Cold));
         let floor = data.floor(corrupt.guard);
         assert!(floor.check(&BTreeSet::new()).await.is_err());
         floor.admit_checkpoint(data.proposal("refreshed")).await?;
@@ -462,10 +463,7 @@ mod tests {
         writer.admit_checkpoint(data.proposal("cursor")).await?;
         let stale = data.saved("cursor").await?;
         writer.omit_checkpoint(&data.ids).await?;
-        assert!(matches!(
-            data.restart().await?.restored,
-            ResumeEvidence::Cold
-        ));
+        assert!(matches!(data.restart().await?.restored, Restoration::Cold));
         assert!(stale.omit_checkpoint(&data.ids).await.is_err());
         writer.admit_unchanged(&data.ids).await?;
         assert!(writer.check(&BTreeSet::new()).await.is_err());
@@ -476,7 +474,7 @@ mod tests {
         let direct = CloudFloor::new(&data.target, &data.placed);
         direct.published(&data.ids).await?;
         let fresh = data.restart().await?;
-        assert!(matches!(fresh.restored, ResumeEvidence::Cold));
+        assert!(matches!(fresh.restored, Restoration::Cold));
         assert!(data.floor(fresh.guard).check(&old).await.is_err());
         assert!(matches!(
             writer.admit_unchanged(&old).await,

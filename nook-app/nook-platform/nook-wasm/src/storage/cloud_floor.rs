@@ -3,7 +3,7 @@
 //! fresh authorized response and signed graph admission can advance history.
 mod checkpoint;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-pub(crate) use checkpoint::{CloudCheckpoint, CloudGuard, CloudResume, Restored};
+pub(crate) use checkpoint::{CloudCheckpoint, CloudGuard, CloudResume, Restoration, Restored};
 use js_sys::{JsString, Uint8Array};
 use nook_core::{EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex};
 use rexie::{Store, Transaction, TransactionMode};

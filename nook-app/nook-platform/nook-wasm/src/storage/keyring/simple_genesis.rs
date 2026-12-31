@@ -18,7 +18,6 @@ mod event;
 pub(crate) use event::SimpleGenesisEventInput;
 
 use std::{cell::RefCell, rc::Rc};
-use zeroize::Zeroizing;
 
 use serde::{Deserialize, Serialize};
 
@@ -79,8 +78,8 @@ pub(crate) enum PendingSimpleGenesisEvent {
 }
 
 pub(crate) struct PinnedSimpleGenesisEvent {
-    pub(crate) event_yaml: String,
-    pub(crate) signing_seed: Zeroizing<String>,
+    pub(crate) event: nook_core::EventStorageBytes,
+    pub(crate) signing_public_key: nook_core::DeviceSigningPublicKey,
 }
 
 #[derive(Debug)]
@@ -205,7 +204,6 @@ impl OrdinarySimpleGenesisRequest<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use crate::storage::keyring::KeyringDirectoryWrite;
     use crate::{NookDatabase, StoredStringRecord};
 
     use nook_core::KeyringCreation;
@@ -280,7 +278,7 @@ mod tests {
                 })
                 .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
             directory = resolved_keyring.directory;
-            Ok(KeyringDirectoryWrite::from(directory))
+            Ok(directory)
         })
         .await?;
         let resumed = OrdinarySimpleGenesisRequest {

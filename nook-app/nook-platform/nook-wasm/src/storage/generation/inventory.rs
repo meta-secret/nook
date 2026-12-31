@@ -761,7 +761,10 @@ mod tests {
     async fn interrupted_real_upgrade_preserves_archived_origin_and_staged_destination()
     -> anyhow::Result<()> {
         use crate::storage::NookDatabase;
-        use crate::storage::generation::{SimpleGeneration, route::GenerationRoute};
+        use crate::storage::generation::{
+            SimpleGeneration,
+            route::{GenerationCopy, GenerationRoute},
+        };
         use std::rc::Rc;
         const YAML: &str =
             include_str!("../../../../nook-core/fixtures/nook-projection.example.yaml");
@@ -779,14 +782,15 @@ mod tests {
             VaultGenerationFormat::Baseline,
             VaultGenerationFormat::Isolated,
         )?;
-        let sealed = route.seal(&target, &image).await?;
+        let sealed = route
+            .seal(GenerationCopy {
+                source: &source,
+                target: &target,
+                original: &image,
+            })
+            .await?;
         Fixture::put(&source, "vault", "active_vault_id", "concurrent edit").await?;
-        assert!(
-            route
-                .publish_source(&source, &image, &sealed)
-                .await
-                .is_err()
-        );
+        assert!(sealed.publish().await.is_err());
         let before = SimpleGeneration::snapshot(&source).await?;
         let stage = SimpleGeneration::snapshot(&target).await?;
         let observed = Fixture::observe(&base, &later).await?;

@@ -26,6 +26,17 @@ enum ListedVaultGrant {
     },
 }
 
+enum ListedVaultEnrollment<'a> {
+    Direct,
+    Enroll(&'a AppKey),
+}
+
+struct OpenedListedVault<'a> {
+    projection: VaultProjection,
+    enrollment: ListedVaultEnrollment<'a>,
+    page: NookSecretPage,
+}
+
 pub(super) struct VaultOpeningDevice<'a> {
     pub(super) app_key: &'a AppKey,
     pub(super) signing_key: DeviceSigningPublicKey,
@@ -145,11 +156,11 @@ impl NookVaultManager {
         let events = location.listed_vault_events(&store_id).await?;
         let mut candidate = Self::new();
         candidate.application = self.application;
-        let seed = LocalKeyringSigner { app_key: &app_key }
+        let signing_key = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
-            .await?;
-        let signing_key = nook_core::SigningIdentity::from_seed_hex_stored(&seed)?.public_key();
-        drop(seed);
+            .await?
+            .identity()
+            .public_key();
         candidate.use_unlocked_app_key(&app_key, signing_key.clone());
         let device = VaultOpeningDevice {
             app_key: &app_key,
@@ -216,16 +227,16 @@ impl NookVaultManager {
         page_limit: u32,
     ) -> Result<NookSecretPage, NookError> {
         let store_id = self.vault.store_id.clone();
-        let (heads, (projection, self_enroll, page)) = VaultEventPersistence::new(&store_id)
+        let (heads, OpenedListedVault { projection, enrollment, page }) = VaultEventPersistence::new(&store_id)
             .union_for_vault_open(RemoteEventUnion { events }, |graph| {
                 let projection = VaultProjection::from_graph(graph, &store_id)?;
                 let direct = device.device_grant(graph)?;
-                let (keys, self_enroll) = match (direct, grant) {
-                    (Some(keys), _) => (keys, false),
+                let (keys, enrollment) = match (direct, grant) {
+                    (Some(keys), _) => (keys, ListedVaultEnrollment::Direct),
                     (None, ListedVaultGrant::Keyring { epoch, keys })
                         if matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == epoch) =>
                     {
-                        (keys, true)
+                        (keys, ListedVaultEnrollment::Enroll(device.app_key))
                     }
                     _ => return Err(MultiDeviceError::KeyringEnrollmentRequired.into()),
                 };
@@ -236,7 +247,7 @@ impl NookVaultManager {
                 if self.vault.architecture.vault_type == VaultType::Sentinel {
                     return Err(MultiDeviceError::SentinelCeremonyRequired.into());
                 }
-                if self_enroll && self.vault.meta.joins.contains_key(device.app_key.app_id()) {
+                if let ListedVaultEnrollment::Enroll(app) = &enrollment && self.vault.meta.joins.contains_key(app.app_id()) {
                     return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
                 }
                 let page = NookSecretPage::from_core(self.query_secret_page(
@@ -245,16 +256,15 @@ impl NookVaultManager {
                     0,
                     page_limit,
                 )?)?;
-                Ok((projection, self_enroll, page))
+                Ok(OpenedListedVault {projection, enrollment, page})
             })
             .await?;
         self.event_log.heads = heads;
         self.activate_event_log_mode().await?;
         self.persist_projected_key_epoch(&projection).await?;
-        if self_enroll {
+        if let ListedVaultEnrollment::Enroll(app) = enrollment {
             let records = self.vault.meta.to_stored_records();
-            self.persist_self_enrolled_membership(&records, device.app_key)
-                .await?;
+            self.persist_self_enrolled_membership(&records, app).await?;
         }
         self.persist_projection_cache().await?;
         VerifiedVaultAccessFlow::Connect

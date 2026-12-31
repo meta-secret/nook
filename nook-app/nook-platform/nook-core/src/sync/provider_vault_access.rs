@@ -379,9 +379,12 @@ mod tests {
                     prf_input: setup.prf_input(),
                     prf_output: &output,
                 })?;
-            Ok(crate::LocalKeyStoreEntry::protected(
-                keyring_id, app_key, wrapped, seed,
-            )?)
+            Ok(app_key
+                .prepare_local_protection(wrapped)?
+                .seal(nook_auth2::KeyringSigningSeed {
+                    keyring_id,
+                    seed: &nook_auth2::SigningSeedHex::parse(seed)?,
+                })?)
         }
 
         fn new() -> anyhow::Result<Self> {

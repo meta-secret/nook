@@ -323,14 +323,10 @@ impl NookDatabase {
 }
 
 pub(crate) use local_vault::SaveVaultBlobRequest;
-#[cfg(test)]
-pub(crate) use local_vault::UpsertRegistryEntryRequest;
 pub(crate) use local_vault::{
     ImportVaultBlobRequest, SaveSecretSearchCatalogBucketsRequest, SecretSearchBucketMutation,
     SeedSecretSearchCatalogRequest, SetLocalVaultLabelRequest,
 };
-#[cfg(test)]
-pub(crate) use local_vault::{LocalVaultRemoval, RemoveRegistryEntryRequest};
 
 #[cfg(test)]
 pub(crate) use device_identity::SaveWrappedDeviceIdentityRequest;
@@ -341,6 +337,7 @@ pub(crate) use sentinel_storage::{
 
 #[cfg(test)]
 mod unit_tests {
+    use super::local_vault::{LocalRemovalRefusal, LocalRemovalRequest, RegistryUpdate};
     use super::*;
     use nook_core::ActiveVaultScope;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -384,12 +381,9 @@ mod unit_tests {
 
     #[wasm_bindgen_test]
     fn registry_upsert_creates_defaults_updates_labels_and_touches_unlocks() -> anyhow::Result<()> {
-        let mut registry = VaultRegistry::default();
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let registry = VaultRegistry::default().upsert(RegistryUpdate::Description {
             store_id: "store_registry01",
             label: RegistryLabelUpdate::PreserveOrDefault,
-            touch_unlock: false,
         });
         assert_eq!(registry.vaults.len(), 1);
         let created = registry
@@ -402,11 +396,9 @@ mod unit_tests {
             VaultUnlockHistory::NeverUnlocked
         ));
 
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let registry = registry.upsert(RegistryUpdate::Description {
             store_id: "store_registry01",
             label: RegistryLabelUpdate::Set(" Work "),
-            touch_unlock: false,
         });
         let updated = registry
             .vaults
@@ -417,13 +409,17 @@ mod unit_tests {
             updated.last_unlocked_at,
             VaultUnlockHistory::NeverUnlocked
         ));
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let timestamp = IsoTimestamp::parse("2026-01-13T12:00:00Z")?;
+        let registry = registry.upsert(RegistryUpdate::Unlocked {
             store_id: "store_registry02",
             label: RegistryLabelUpdate::Set("Personal"),
-            touch_unlock: false,
+            timestamp: timestamp.clone(),
         });
         assert_eq!(registry.vaults.len(), 2);
+        assert_eq!(
+            registry.vaults[1].last_unlocked_at,
+            VaultUnlockHistory::Unlocked(timestamp)
+        );
         Ok(())
     }
 
@@ -435,72 +431,60 @@ mod unit_tests {
     }
 
     fn registry_of(store_ids: &[&str]) -> VaultRegistry {
-        let mut registry = VaultRegistry::default();
-        for store_id in store_ids {
-            NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-                registry: &mut registry,
-                store_id,
-                label: RegistryLabelUpdate::PreserveOrDefault,
-                touch_unlock: false,
-            });
-        }
-        registry
-    }
-
-    fn store_ids(registry: &VaultRegistry) -> Vec<&str> {
-        registry
-            .vaults
+        store_ids
             .iter()
-            .map(|entry| entry.store_id.as_str())
-            .collect()
+            .fold(VaultRegistry::default(), |registry, store_id| {
+                registry.upsert(RegistryUpdate::Description {
+                    store_id,
+                    label: RegistryLabelUpdate::PreserveOrDefault,
+                })
+            })
     }
 
     #[wasm_bindgen_test]
-    fn removing_a_vault_drops_only_that_entry() {
-        let mut registry = registry_of(&["store_keep01", "store_drop01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_drop01",
-            active: &ActiveVaultScope::StoreId("store_keep01".to_owned()),
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Removed);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
+    fn removing_the_active_vault_is_refused_and_keeps_the_registry() -> anyhow::Result<()> {
+        let registry = registry_of(&["store_open01", "store_other1"]);
+        let active = ActiveVaultScope::StoreId("store_open01".to_owned());
+        let Err(LocalRemovalRefusal::Active(unchanged)) =
+            registry.clone().remove_local(LocalRemovalRequest {
+                store_id: "store_open01",
+                active: &active,
+            })
+        else {
+            anyhow::bail!("Active vault was not refused")
+        };
+        assert_eq!(unchanged, registry);
+        let Ok(removed) = unchanged.remove_local(LocalRemovalRequest {
+            store_id: "store_other1",
+            active: &active,
+        }) else {
+            anyhow::bail!("Inactive vault was not removable")
+        };
+        assert_eq!(removed.remaining, registry_of(&["store_open01"]));
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn removing_the_active_vault_is_refused_and_keeps_the_registry() {
-        let mut registry = registry_of(&["store_open01", "store_other1"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_open01",
-            active: &ActiveVaultScope::StoreId("store_open01".to_owned()),
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Active);
-        assert_eq!(store_ids(&registry), vec!["store_open01", "store_other1"]);
-    }
-
-    #[wasm_bindgen_test]
-    fn removing_an_unknown_vault_is_refused() {
-        let mut registry = registry_of(&["store_keep01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_missing",
-            active: &ActiveVaultScope::Unselected,
-        });
-        assert_eq!(outcome, LocalVaultRemoval::NotRegistered);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
-    }
-
-    #[wasm_bindgen_test]
-    fn a_vault_can_be_removed_while_none_is_active() {
-        let mut registry = registry_of(&["store_drop01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_drop01",
-            active: &ActiveVaultScope::Unselected,
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Removed);
-        assert!(registry.vaults.is_empty());
+    fn removing_an_unknown_vault_is_refused() -> anyhow::Result<()> {
+        let registry = registry_of(&["store_keep01"]);
+        let active = ActiveVaultScope::Unselected;
+        let Err(LocalRemovalRefusal::NotRegistered(unchanged)) =
+            registry.clone().remove_local(LocalRemovalRequest {
+                store_id: "store_missing",
+                active: &active,
+            })
+        else {
+            anyhow::bail!("Unknown vault was not refused")
+        };
+        assert_eq!(unchanged, registry);
+        let Ok(removed) = unchanged.remove_local(LocalRemovalRequest {
+            store_id: "store_keep01",
+            active: &active,
+        }) else {
+            anyhow::bail!("Unselected vault was not removable")
+        };
+        assert!(removed.remaining.vaults.is_empty());
+        Ok(())
     }
 }
 

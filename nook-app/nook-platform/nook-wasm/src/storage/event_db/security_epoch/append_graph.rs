@@ -6,11 +6,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::EpochPairAppend;
+use super::{AdmittedEventRows, CheckedEpochPair, CheckedEventAppend, EpochEventIds};
 use crate::NookError;
-use nook_core::{
-    EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultEvent, VaultOperation,
-};
+use nook_core::{EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultOperation};
 
 impl super::VaultEventPersistence<'_> {
     pub(crate) async fn strict_epoch_heads(
@@ -40,9 +38,12 @@ impl<'a> VaultAppendGraph<'a> {
     }
 }
 impl VaultAppendGraph<'_> {
-    pub(super) fn insert(mut self, event: &VaultEvent) -> Result<(EventGraph, EventId), NookError> {
-        let store_id = self.store_id;
-        let graph = &mut self.graph;
+    pub(super) fn insert<'a>(
+        self,
+        request: CheckedEventAppend<'a>,
+    ) -> Result<(EventGraph, AdmittedEventRows<'a>), NookError> {
+        let event = request.event();
+        let Self { graph, store_id } = self;
         let event_id = event.id()?;
         if !graph.contains(&event_id) {
             let mut current = graph.heads();
@@ -55,19 +56,14 @@ impl VaultAppendGraph<'_> {
                 ));
             }
         }
-        match match graph.clone().insert(nook_core::EventGraphInsert {
-            event: event.clone(),
-            expected_store_id: store_id,
-        }) {
-            Ok(inserted) => {
-                *graph = inserted.graph;
-                Ok(inserted.status)
-            }
-            Err(rejected) => {
-                *graph = rejected.graph;
-                Err(rejected.cause)
-            }
-        }? {
+        let inserted = graph
+            .insert(nook_core::EventGraphInsert {
+                event: event.clone(),
+                expected_store_id: store_id,
+            })
+            .map_err(|rejected| rejected.cause)?;
+        let graph = inserted.graph;
+        match inserted.status {
             EventInsertStatus::Applied | EventInsertStatus::Duplicate => {}
             EventInsertStatus::Quarantined(reason) => {
                 return Err(NookError::Database(format!(
@@ -88,20 +84,22 @@ impl VaultAppendGraph<'_> {
                 VaultOperation::SecretCreated { .. } | VaultOperation::SecretReplaced { .. }
             )
         }) {
-            nook_core::VaultProjection::from_graph(graph, store_id)?;
+            nook_core::VaultProjection::from_graph(&graph, store_id)?;
         }
-        Ok((self.graph, event_id))
+        Ok((graph, AdmittedEventRows::Single(request.bind(event_id))))
     }
 }
 impl VaultAppendGraph<'_> {
-    pub(super) fn insert_pair(
-        mut self,
-        request: EpochPairAppend<'_>,
-    ) -> Result<(EventGraph, EventId, EventId), NookError> {
-        let store_id = self.store_id;
-        let graph = &mut self.graph;
-        let trigger = request.trigger.event;
-        let checkpoint = request.checkpoint.event;
+    pub(super) fn insert_pair<'a>(
+        self,
+        request: CheckedEpochPair<'a>,
+    ) -> Result<(EventGraph, AdmittedEventRows<'a>), NookError> {
+        let Self {
+            mut graph,
+            store_id,
+        } = self;
+        let trigger = request.trigger();
+        let checkpoint = request.checkpoint();
         let trigger_id = trigger.id()?;
         let checkpoint_id = checkpoint.id()?;
         if checkpoint.body.parents.as_slice() != [trigger_id.clone()]
@@ -127,19 +125,14 @@ impl VaultAppendGraph<'_> {
             ));
         }
         for event in [trigger, checkpoint] {
-            match match graph.clone().insert(nook_core::EventGraphInsert {
-                event: event.clone(),
-                expected_store_id: store_id,
-            }) {
-                Ok(inserted) => {
-                    *graph = inserted.graph;
-                    Ok(inserted.status)
-                }
-                Err(rejected) => {
-                    *graph = rejected.graph;
-                    Err(rejected.cause)
-                }
-            }? {
+            let inserted = graph
+                .insert(nook_core::EventGraphInsert {
+                    event: event.clone(),
+                    expected_store_id: store_id,
+                })
+                .map_err(|rejected| rejected.cause)?;
+            graph = inserted.graph;
+            match inserted.status {
                 EventInsertStatus::Applied | EventInsertStatus::Duplicate => {}
                 EventInsertStatus::Quarantined(reason) => {
                     return Err(NookError::Database(format!(
@@ -153,7 +146,7 @@ impl VaultAppendGraph<'_> {
                 }
             }
         }
-        let projection = nook_core::VaultProjection::from_graph(graph, store_id)?;
+        let projection = nook_core::VaultProjection::from_graph(&graph, store_id)?;
         if projection.security_conflicts.iter().any(|conflict| {
             conflict.events.contains(&trigger_id) || conflict.events.contains(&checkpoint_id)
         }) {
@@ -161,6 +154,12 @@ impl VaultAppendGraph<'_> {
                 "Concurrent security epoch transition detected; recovery is required.".to_owned(),
             ));
         }
-        Ok((self.graph, trigger_id, checkpoint_id))
+        Ok((
+            graph,
+            request.bind(EpochEventIds {
+                trigger: trigger_id,
+                checkpoint: checkpoint_id,
+            }),
+        ))
     }
 }

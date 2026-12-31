@@ -166,7 +166,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
                         directory: current,
                         app_key: self.app_key,
                         label: self.label,
-                        allow_peer_only_bootstrap: false,
+                        bootstrap: crate::storage::keyring::LocalKeyringBootstrap::Ordinary,
                     },
                 )?
                 .directory

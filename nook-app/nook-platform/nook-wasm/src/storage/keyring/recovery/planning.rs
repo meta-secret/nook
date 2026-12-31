@@ -30,7 +30,6 @@ pub(super) struct RecoveryState {
     pub(super) key_store: nook_core::LocalKeyStore,
     pub(super) scope: RecoveryScope,
     pub(super) access_profile_keys: Vec<String>,
-    pub(super) clear_reconciliation: bool,
 }
 
 mod directory;
@@ -95,7 +94,6 @@ impl RecoveryPlanning<'_> {
                 RecoveryTarget::Unspecified => RetiredInstallation::Unattributed,
             }),
             access_profile_keys,
-            clear_reconciliation: true,
         })
     }
     #[expect(
@@ -105,15 +103,16 @@ impl RecoveryPlanning<'_> {
     pub(super) async fn prepare(self) -> Result<RecoveryState, NookError> {
         let store = self.store;
         let target = self.target;
-        let recovered_directory = self.directory().await?;
-        if !recovered_directory.readable {
-            let key_store = NookDatabase::read_persisted_key_store(store).await?;
-            return self.full(FullRecovery {
-                directory: recovered_directory.value,
-                key_store,
-            });
-        }
-        let mut directory = recovered_directory.value;
+        let mut directory = match self.directory().await? {
+            directory::RecoveryDirectory::Readable(directory) => directory,
+            directory::RecoveryDirectory::FullReset(directory) => {
+                let key_store = NookDatabase::read_persisted_key_store(store).await?;
+                return self.full(FullRecovery {
+                    directory,
+                    key_store,
+                });
+            }
+        };
         let mut key_store =
             NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
                 store,
@@ -209,7 +208,6 @@ impl RecoveryPlanning<'_> {
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))?;
         Ok(RecoveryState {
-            clear_reconciliation: key_store.entries().is_empty(),
             directory,
             key_store,
             scope,
@@ -219,7 +217,6 @@ impl RecoveryPlanning<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use crate::storage::keyring::KeyringDirectoryWrite;
     use crate::storage::keyring::SimpleGenesisProgress;
 
     use super::*;
@@ -747,7 +744,6 @@ mod tests {
                     signing_public_key: DeviceSigningPublicKey::Unavailable,
                     label: MemberLabelState::Unnamed,
                 })
-                .map(KeyringDirectoryWrite::from)
                 .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
         })
         .await?;

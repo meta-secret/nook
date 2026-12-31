@@ -8,8 +8,7 @@
 use super as local_key_store;
 use super::ProtectedLocalKeyringSave;
 use super::signing::{
-    CheckedKeyringSigningMaterial, KeyringSigningEvidence, KeyringSigningSource, MemberSigner,
-    SigningSeedOrigin,
+    KeyringMemberSigner, KeyringSigningEvidence, MemberSigner, ProtectedMemberSigner,
 };
 #[cfg(test)]
 use crate::IdbPutStringRequest;
@@ -21,139 +20,78 @@ use crate::LocalKeyStoreDbLoadForStore;
 use crate::LocalKeyStoreDbValidateDirectoryBinding;
 use crate::LocalKeyStoreDbWrite;
 use crate::storage::indexed_db;
-use crate::storage::keyring::{NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY, recovery};
+use crate::storage::keyring::{
+    LocalKeyringBootstrap, NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY, recovery,
+};
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
 use nook_core::{
-    AppKey, KeyringDirectory, KeyringId, KeyringSelection, LocalKeyStore, LocalKeyStoreEntry,
-    SigningSeedHex, WrappedDeviceIdentity,
+    AppKey, KeyringDirectory, KeyringId, LocalKeyProtection, LocalKeyStore, SigningSeedHex,
+    WrappedDeviceIdentity,
 };
 use nook_core::{DirectoryMemberSigningUpdate, KeyringCreation, KeyringMemberSigningUpdate};
 use rexie::Store;
 
 mod admission;
 pub(super) use admission::KeyringTransitionAdmission;
-pub(crate) struct ProtectedKeyringPublication<'a> {
-    pub(crate) store: &'a Store,
-    pub(crate) directory: KeyringDirectory,
-    pub(crate) app_key: &'a AppKey,
-    pub(crate) wrapped_app_key: &'a WrappedDeviceIdentity,
-    pub(crate) label: &'a str,
+pub(in crate::storage::keyring) struct ProtectedKeyringPublication<'a> {
+    pub(in crate::storage::keyring) store: &'a Store,
+    pub(in crate::storage::keyring) directory: KeyringDirectory,
+    pub(in crate::storage::keyring) app_key: &'a AppKey,
+    pub(in crate::storage::keyring) wrapped_app_key: &'a WrappedDeviceIdentity,
 }
-struct ProtectedKeyringSelection<'s> {
+
+/// Provider imports cannot supply an installation signer or a replacement label.
+pub(in crate::storage::keyring) enum ProtectionTarget<'a> {
+    Existing {
+        label: &'a str,
+        signer: MemberSigner<'a>,
+    },
+    New {
+        label: &'a str,
+        signer: MemberSigner<'a>,
+        scope: NewKeyringScope<'a>,
+    },
+    Added {
+        keyring_id: KeyringId,
+        signer: &'a SigningSeedHex,
+    },
+}
+
+struct AdmittedProtection<'a> {
+    publication: ProtectedKeyringPublication<'a>,
+    key_store: LocalKeyStore,
+}
+
+struct SelectedProtection<'a> {
+    publication: ProtectedKeyringPublication<'a>,
     key_store: LocalKeyStore,
     keyring_id: KeyringId,
-    seed_origin: SigningSeedOrigin<'s>,
+    signer: MemberSigner<'a>,
 }
+
 /// In-memory preparation, not transaction completion. Dropping performs no cleanup.
 /// Callers cannot manufacture or reuse this private, non-Clone publication state.
 ///
 /// ```compile_fail,E0603
 /// use nook_wasm::storage::keyring::local_key_store::protection::PreparedProtectedKeyring;
 /// ```
-struct PreparedProtectedKeyring<'a> {
+pub(in crate::storage::keyring) struct PreparedProtectedKeyring<'a> {
     store: &'a Store,
     directory: KeyringDirectory,
     key_store: LocalKeyStore,
-    keyring_id: KeyringId,
-    signing: CheckedKeyringSigningMaterial,
+    saved: ProtectedLocalKeyringSave,
 }
+
 impl<'a> ProtectedKeyringPublication<'a> {
-    pub(crate) async fn save_existing(
-        mut self,
-        signer: MemberSigner<'_>,
-    ) -> Result<ProtectedLocalKeyringSave, NookError> {
-        KeyringTransitionAdmission { store: self.store }
-            .check()
-            .await?;
-        let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
-            store: self.store,
-            directory: &self.directory,
-        })
-        .await?;
-        // Peer-only recovery can bootstrap an independent local keyring.
-        let allow_peer_only_bootstrap = key_store.entries().is_empty()
-            && matches!(self.directory.selection(), KeyringSelection::Empty);
-        let ensured = NookDatabase::ensure_local_keyring_in_directory(
-            KeyringDbEnsureLocalKeyringInDirectory {
-                directory: self.directory,
-                app_key: self.app_key,
-                label: self.label,
-                allow_peer_only_bootstrap,
-            },
-        )?;
-        self.directory = ensured.directory;
-        self.prepare(ProtectedKeyringSelection {
-            key_store,
-            keyring_id: ensured.value.keyring_id,
-            seed_origin: match signer {
-                MemberSigner::Installation => SigningSeedOrigin::ExistingInstallation,
-                MemberSigner::Passkey(seed) => SigningSeedOrigin::Passkey(seed),
-            },
-        })?
-        .persist()
-        .await
-    }
-    pub(crate) async fn save_new(
-        mut self,
-        signer: MemberSigner<'_>,
-        scope: NewKeyringScope<'_>,
-    ) -> Result<ProtectedLocalKeyringSave, NookError> {
-        KeyringTransitionAdmission { store: self.store }
-            .check()
-            .await?;
-        let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
-            store: self.store,
-            directory: &self.directory,
-        })
-        .await?;
-        // Recheck under the same write transaction as publication: a second
-        // tab may have finished setup while the authenticator was open.
-        if let NewKeyringScope::BesideApplicant(applicant) = scope {
-            let selected = self
-                .directory
-                .selected()
-                .map_err(NookDatabase::map_domain_error)?;
-            if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
-                return Err(NookError::Database(
-                    "The pending applicant changed during setup.".to_owned(),
-                ));
-            }
-        }
-        if matches!(scope, NewKeyringScope::FirstDevice)
-            && (!self.directory.keyrings().is_empty() || !key_store.entries().is_empty())
-        {
-            return Err(NookError::Refusal(
-                nook_core::Refusal::DeviceProtectionAuthorizationRequired,
-            ));
-        }
-        let created = self
-            .directory
-            .create_keyring(KeyringCreation {
-                label: self.label,
-                app_key: self.app_key,
-                member_label: MemberLabelState::Unnamed,
-            })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        self.directory = created.directory;
-        self.prepare(ProtectedKeyringSelection {
-            key_store,
-            keyring_id: created.keyring_id,
-            seed_origin: match signer {
-                MemberSigner::Installation => SigningSeedOrigin::NewKeyring,
-                MemberSigner::Passkey(seed) => SigningSeedOrigin::Passkey(seed),
-            },
-        })?
-        .persist()
-        .await
-    }
-    /// Protect the passkey's app key under a keyring this directory just
-    /// gained from a provider, with the signer the keyring's log lists.
-    pub(crate) async fn save_added(
+    pub(in crate::storage::keyring) async fn prepare(
         self,
-        keyring_id: KeyringId,
-        signer: &SigningSeedHex,
-    ) -> Result<ProtectedLocalKeyringSave, NookError> {
+        target: ProtectionTarget<'a>,
+    ) -> Result<PreparedProtectedKeyring<'a>, NookError> {
+        self.admit().await?.select(target)?.protect()
+    }
+
+    async fn admit(self) -> Result<AdmittedProtection<'a>, NookError> {
         KeyringTransitionAdmission { store: self.store }
             .check()
             .await?;
@@ -162,77 +100,159 @@ impl<'a> ProtectedKeyringPublication<'a> {
             directory: &self.directory,
         })
         .await?;
-        self.prepare(ProtectedKeyringSelection {
+        Ok(AdmittedProtection {
+            publication: self,
             key_store,
-            keyring_id,
-            seed_origin: SigningSeedOrigin::Passkey(signer),
-        })?
-        .persist()
-        .await
+        })
     }
-    fn prepare(
-        mut self,
-        selection: ProtectedKeyringSelection<'_>,
-    ) -> Result<PreparedProtectedKeyring<'a>, NookError> {
-        let ProtectedKeyringSelection {
+}
+
+impl<'a> AdmittedProtection<'a> {
+    fn select(self, target: ProtectionTarget<'a>) -> Result<SelectedProtection<'a>, NookError> {
+        let Self {
+            mut publication,
+            key_store,
+        } = self;
+        let (keyring_id, signer) = match target {
+            ProtectionTarget::Existing { label, signer } => {
+                let ensured = NookDatabase::ensure_local_keyring_in_directory(
+                    KeyringDbEnsureLocalKeyringInDirectory {
+                        directory: publication.directory,
+                        app_key: publication.app_key,
+                        label,
+                        bootstrap: LocalKeyringBootstrap::Protecting(&key_store),
+                    },
+                )?;
+                publication.directory = ensured.directory;
+                (ensured.keyring.keyring_id, signer)
+            }
+            ProtectionTarget::New {
+                label,
+                signer,
+                scope,
+            } => {
+                // A second tab may finish setup while the authenticator is open.
+                match scope {
+                    NewKeyringScope::BesideApplicant(applicant) => {
+                        let selected = publication
+                            .directory
+                            .selected()
+                            .map_err(NookDatabase::map_domain_error)?;
+                        if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
+                            return Err(NookError::Database(
+                                "The pending applicant changed during setup.".to_owned(),
+                            ));
+                        }
+                    }
+                    NewKeyringScope::FirstDevice
+                        if !publication.directory.keyrings().is_empty()
+                            || !key_store.entries().is_empty() =>
+                    {
+                        return Err(NookError::Refusal(
+                            nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+                        ));
+                    }
+                    NewKeyringScope::Additional | NewKeyringScope::FirstDevice => {}
+                }
+                let created = publication
+                    .directory
+                    .create_keyring(KeyringCreation {
+                        label,
+                        app_key: publication.app_key,
+                        member_label: MemberLabelState::Unnamed,
+                    })
+                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+                publication.directory = created.directory;
+                (created.keyring_id, signer)
+            }
+            ProtectionTarget::Added { keyring_id, signer } => {
+                if !publication
+                    .directory
+                    .keyrings()
+                    .iter()
+                    .any(|keyring| keyring.keyring_id == keyring_id)
+                {
+                    return Err(NookError::Database("Added keyring disappeared".to_owned()));
+                }
+                (keyring_id, MemberSigner::Passkey(signer))
+            }
+        };
+        Ok(SelectedProtection {
+            publication,
             key_store,
             keyring_id,
-            seed_origin,
-        } = selection;
-        let existing = key_store.entry(&keyring_id);
-        let replaces_existing = matches!(&existing, nook_core::LocalKeyProtection::Protected(_));
-        let evidence = KeyringSigningEvidence {
-            directory: &self.directory,
+            signer,
+        })
+    }
+}
+
+impl<'a> SelectedProtection<'a> {
+    fn protect(self) -> Result<PreparedProtectedKeyring<'a>, NookError> {
+        let Self {
+            publication,
+            key_store,
+            keyring_id,
+            signer,
+        } = self;
+        let ProtectedKeyringPublication {
+            store,
+            directory,
+            app_key,
+            wrapped_app_key,
+        } = publication;
+        let member = KeyringMemberSigner::try_from(KeyringSigningEvidence {
+            directory: &directory,
             keyring_id: &keyring_id,
-            app_id: self.app_key.app_id(),
+            app_id: app_key.app_id(),
+        })?;
+        let (updated, signing_public_key) = match key_store.entry(&keyring_id) {
+            LocalKeyProtection::Protected(entry) => {
+                let signing = member.open(ProtectedMemberSigner { entry, app_key })?;
+                let (entry, public_key) =
+                    signing.protect(app_key.prepare_local_protection(wrapped_app_key.clone())?)?;
+                (key_store.replace(entry), public_key)
+            }
+            LocalKeyProtection::Unprotected => {
+                let signing = member.provision(signer)?;
+                let (entry, public_key) =
+                    signing.protect(app_key.prepare_local_protection(wrapped_app_key.clone())?)?;
+                (key_store.insert(entry), public_key)
+            }
         };
-        let established = evidence.public_key()?;
-        let vaults = evidence.vaults()?;
-        let signing = KeyringSigningSource {
-            existing,
-            app_key: self.app_key,
-            origin: seed_origin,
-            established: &established,
-            vaults,
-        }
-        .check()?;
-        let entry = LocalKeyStoreEntry::protected(
-            keyring_id.clone(),
-            self.app_key,
-            self.wrapped_app_key.clone(),
-            signing.seed(),
-        )?;
-        let key_store = if replaces_existing {
-            key_store.replace(entry)
-        } else {
-            key_store.insert(entry)
-        }
-        .map_err(|error| NookError::Database(error.to_string()))?;
-        self.directory = self
-            .directory
+        let key_store = updated.map_err(|error| NookError::Database(error.to_string()))?;
+        let directory = directory
             .set_member_signing_public_key(DirectoryMemberSigningUpdate {
                 keyring_id: &keyring_id,
                 member: KeyringMemberSigningUpdate {
-                    app_id: self.app_key.app_id(),
-                    signing_public_key: signing.public_key(),
+                    app_id: app_key.app_id(),
+                    signing_public_key: &signing_public_key,
                 },
             })
             .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
         NookDatabase::validate_key_store_directory_binding(
             LocalKeyStoreDbValidateDirectoryBinding {
                 key_store: &key_store,
-                directory: &self.directory,
+                directory: &directory,
             },
         )?;
+        let keyring = directory
+            .keyrings()
+            .iter()
+            .find(|keyring| keyring.keyring_id == keyring_id)
+            .cloned()
+            .ok_or_else(|| NookError::Database("Protected keyring disappeared".to_owned()))?;
         Ok(PreparedProtectedKeyring {
-            store: self.store,
-            directory: self.directory,
+            store,
+            directory,
             key_store,
-            keyring_id,
-            signing,
+            saved: ProtectedLocalKeyringSave {
+                keyring,
+                signing_public_key,
+            },
         })
     }
 }
+
 mod publication;
 #[cfg(test)]
 mod tests {
@@ -245,10 +265,7 @@ mod tests {
 
     use rexie::TransactionMode;
 
-    use super::{
-        ProtectedKeyringPublication, ProtectedKeyringSelection, ProtectedLocalKeyringSave,
-        SigningSeedOrigin, local_key_store,
-    };
+    use super::local_key_store;
     use crate::NookError;
 
     use local_key_store::LOCAL_KEY_STORE_KEY;
@@ -338,24 +355,19 @@ mod tests {
             NookError::IndexedDb(format!("Prepared test store error: {error:?}"))
         })?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
-        let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
-            store: &store,
-            directory: &directory,
-        })
-        .await?;
         {
-            let _prepared = ProtectedKeyringPublication {
+            let prepared = ProtectedKeyringPublication {
                 store: &store,
                 directory,
                 app_key: &app_key,
                 wrapped_app_key: &wrapped,
-                label: "Personal",
             }
-            .prepare(ProtectedKeyringSelection {
-                key_store,
-                keyring_id: saved.keyring.keyring_id,
-                seed_origin: SigningSeedOrigin::ExistingInstallation,
-            })?;
+            .prepare(ProtectionTarget::Existing {
+                label: "Personal",
+                signer: MemberSigner::Installation,
+            })
+            .await?;
+            assert_eq!(prepared.saved.keyring.keyring_id, saved.keyring.keyring_id);
         }
         assert_eq!(
             NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {

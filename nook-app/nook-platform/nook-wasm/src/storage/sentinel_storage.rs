@@ -107,6 +107,18 @@ impl NookDatabase {
     pub(crate) async fn save_sentinel_genesis_share_delivery(
         request: SentinelDbSaveSentinelGenesisShareDelivery<'_>,
     ) -> Result<(), NookError> {
+        AdmittedSentinelDelivery::try_from(request)?.persist().await
+    }
+}
+
+struct AdmittedSentinelDelivery<'a>(SentinelDbSaveSentinelGenesisShareDelivery<'a>);
+
+impl<'a> TryFrom<SentinelDbSaveSentinelGenesisShareDelivery<'a>> for AdmittedSentinelDelivery<'a> {
+    type Error = NookError;
+
+    fn try_from(
+        request: SentinelDbSaveSentinelGenesisShareDelivery<'a>,
+    ) -> Result<Self, Self::Error> {
         let SentinelDbSaveSentinelGenesisShareDelivery {
             store_id,
             device_id,
@@ -121,6 +133,17 @@ impl NookDatabase {
             ));
         }
         StoredSentinelGenesisDelivery::validate_for_storage(store_id, device_id, delivery_json)?;
+        Ok(Self(request))
+    }
+}
+
+impl AdmittedSentinelDelivery<'_> {
+    async fn persist(self) -> Result<(), NookError> {
+        let SentinelDbSaveSentinelGenesisShareDelivery {
+            store_id,
+            device_id,
+            delivery_json,
+        } = self.0;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
@@ -279,41 +302,6 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn verified_sentinel_genesis_share_delivery_round_trips() -> anyhow::Result<()> {
-        let _ = Rexie::delete("nook_db").await;
-        let (store, device, delivery) = StoredSentinelGenesisDelivery::fixture()?;
-        let (store_id, device_id, payload) = (store.as_str(), device.as_str(), delivery.as_str());
-        NookDatabase::save_sentinel_genesis_share_delivery(
-            SentinelDbSaveSentinelGenesisShareDelivery {
-                store_id,
-                device_id,
-                delivery_json: payload,
-            },
-        )
-        .await?;
-
-        assert_eq!(
-            NookDatabase::load_sentinel_genesis_share_delivery(
-                SentinelDbLoadSentinelGenesisShareDelivery {
-                    store_id,
-                    device_id: device_id
-                }
-            )
-            .await?,
-            StoredSentinelShareDelivery::Delivered((payload).to_owned())
-        );
-        assert_eq!(
-            NookDatabase::list_sentinel_genesis_share_deliveries(device_id).await?,
-            vec![SentinelGenesisShareCatalogEntry {
-                store_id: store_id.to_owned(),
-                device_id: device_id.to_owned(),
-                delivery_json: payload.to_owned(),
-            }]
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     async fn sentinel_storage_rejects_empty_inputs_without_writes() -> Result<(), crate::NookError>
     {
         let _ = Rexie::delete("nook_db").await;
@@ -380,6 +368,16 @@ mod browser_tests {
             )
             .await
             .is_err()
+        );
+        assert_eq!(
+            NookDatabase::load_sentinel_genesis_share_delivery(
+                SentinelDbLoadSentinelGenesisShareDelivery {
+                    store_id: &first.0,
+                    device_id: &first.1,
+                }
+            )
+            .await?,
+            StoredSentinelShareDelivery::Delivered(first.2.clone())
         );
         assert_eq!(
             NookDatabase::list_sentinel_genesis_share_deliveries(&first.1).await?,

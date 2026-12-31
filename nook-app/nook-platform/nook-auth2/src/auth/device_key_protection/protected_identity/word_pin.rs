@@ -249,10 +249,7 @@ impl WrappedDeviceIdentityV3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        KeyringId, LocalKeyStore, LocalKeyStoreEntry, LocalKeyStoreVersions,
-        WrappedDeviceIdentityVersions,
-    };
+    use crate::{KeyringId, LocalKeyStore, LocalKeyStoreVersions, WrappedDeviceIdentityVersions};
     use nook_app_common::VersionFamily;
     use secrecy::ExposeSecret;
 
@@ -333,13 +330,18 @@ mod tests {
         assert!(wrapped.device_mode().is_none());
         assert!(wrapped.assertion_request().is_err());
         let id = KeyringId::generate()?;
-        let seed = Zeroizing::new("11".repeat(32));
-        let entry = LocalKeyStoreEntry::protected(id.clone(), &app, wrapped, &seed)?;
+        let seed = crate::SigningSeedHex::try_from("11".repeat(32))?;
+        let entry = app
+            .prepare_local_protection(wrapped)?
+            .seal(crate::KeyringSigningSeed {
+                keyring_id: id.clone(),
+                seed: &seed,
+            })?;
         let store = LocalKeyStore::from_entries(vec![entry])?;
         let wire = serde_json::to_string(&LocalKeyStoreVersions::from(store))?;
         assert!(!wire.contains(words.as_str()));
         assert!(!wire.contains(display.expose_secret()));
-        assert!(!wire.contains(seed.as_str()));
+        assert!(!wire.contains(&"11".repeat(32)));
         assert!(!wire.contains(app.secret_string().as_str()));
         let loaded = serde_json::from_str::<LocalKeyStoreVersions>(&wire)?.curr();
         loaded.validate()?;
@@ -357,7 +359,7 @@ mod tests {
         let same_identity = opened == displayed;
         assert!(same_identity);
         let unlocked = AppKey::from_secret_str(&opened)?;
-        let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
+        let seed_matches = entry.open_signing_seed(&unlocked)? == seed;
         assert!(seed_matches);
         let wrong = GeneratedDevicePassphrase::generate()?;
         assert!(

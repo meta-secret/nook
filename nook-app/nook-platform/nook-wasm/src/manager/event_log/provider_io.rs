@@ -236,7 +236,8 @@ impl NookVaultManager {
             pending,
         } = input;
         self.activate_event_log_mode().await?;
-        let (signing, seed) = self.authenticated_signer().await?;
+        let material = self.authenticated_signer().await?;
+        let signing = material.identity();
         let actor_id = signing.actor_id()?;
         let signing_public_key = signing.public_key();
         let key_epoch = self.ensure_key_epoch().await?;
@@ -274,44 +275,38 @@ impl NookVaultManager {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: StoreId::parse(&self.vault.store_id)?,
             actor_id,
-            actor_signing_public_key: signing_public_key,
+            actor_signing_public_key: signing_public_key.clone(),
             parents: Vec::new(),
             created_at: created_at.clone(),
             key_epoch: EventId::parse(&key_epoch)?,
             operations,
         };
-        let proposed = VaultEvent::sign(body, signing.signing_key())?;
-        let proposed_bytes: Vec<u8> = VaultEvent::serialize_event_storage_yaml(&proposed)?.into();
         let bytes = if let GenesisContext::Pending(pending) = pending {
-            let app_key = self.device_identity()?;
-            let proposed_yaml = String::from_utf8(proposed_bytes)
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
-            let pinned = (pending)
+            let pinned = pending
                 .pin_event(keyring::SimpleGenesisEventInput {
-                    app_key: &app_key,
-                    proposed_yaml,
-                    proposed_signing_seed: seed,
+                    app_key: &identity,
+                    body,
+                    signer: &material,
                 })
                 .await?;
             // A resumed genesis must belong to the signer still protected by
             // this app's key store, even if the entry changed while pinning.
             let protected = self.ensure_signing_identity().await?;
-            let pinned_key =
-                nook_core::SigningIdentity::from_seed_hex_stored(&pinned.signing_seed)?;
-            if protected.public_key() != pinned_key.public_key()
-                || protected.public_key() != signing.public_key()
+            if protected.public_key() != pinned.signing_public_key
+                || protected.public_key() != signing_public_key
             {
                 return Err(NookError::Database(
                     "Genesis signer does not match this identity.".to_owned(),
                 ));
             }
-            pinned.event_yaml.into_bytes()
+            pinned.event
         } else {
-            drop(seed);
-            proposed_bytes
+            let proposed = VaultEvent::sign(body, signing.signing_key())?;
+            VaultEvent::serialize_event_storage_yaml(&proposed)?
         };
-        let import = VaultEvent::parse_event_storage_bytes(&bytes.clone().into())?;
-        if import.body.actor_signing_public_key != signing.public_key() {
+        drop(material);
+        let import = VaultEvent::parse_event_storage_bytes(&bytes)?;
+        if import.body.actor_signing_public_key != signing_public_key {
             return Err(NookError::Database(
                 "Genesis event belongs to another signer.".to_owned(),
             ));
