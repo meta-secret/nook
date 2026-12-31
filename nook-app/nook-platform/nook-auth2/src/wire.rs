@@ -471,10 +471,10 @@ impl TryFrom<&ProviderSecretText> for AgeArmoredCiphertext {
 
     /// Validate the complete recipient framing before copying any text into
     /// a ciphertext buffer. This does not authenticate the recipient.
-    fn try_from(ProviderSecretText(text): &ProviderSecretText) -> ValidationResult<Self> {
-        match Self::is_recipient_envelope(text) {
-            true => Ok(Self(text.clone())),
-            false => Err(ValidationError::AgeArmoredInvalid),
+    fn try_from(secret: &ProviderSecretText) -> ValidationResult<Self> {
+        match secret {
+            ProviderSecretText(text) if Self::is_recipient_envelope(text) => Ok(Self(text.clone())),
+            ProviderSecretText(_) => Err(ValidationError::AgeArmoredInvalid),
         }
     }
 }
