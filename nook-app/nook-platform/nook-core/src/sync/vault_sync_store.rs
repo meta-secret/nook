@@ -6,7 +6,7 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use std::{collections::BTreeMap, marker::PhantomData};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 use crate::{
@@ -177,57 +177,81 @@ pub struct RejectedVaultSync {
     pub cause: VaultSyncError,
 }
 
-/// Equality returns the original pair. A conflict needs an explicit choice.
-/// Neither branch exposes a commit operation.
+/// Each step owns the pair inspected by [`VaultSyncPair::prepare`].
+/// Only a push or adoption can commit. Any step can be cancelled.
 ///
-/// ```compile_fail,E0599
-/// use nook_core::PreparedVaultSync;
-/// let invalid = |result: PreparedVaultSync| {
-///     if let PreparedVaultSync::Unchanged(pair) = result { pair.commit(); }
-/// };
-/// ```
-/// ```compile_fail,E0599
-/// use nook_core::PreparedVaultSync;
-/// let invalid = |result: PreparedVaultSync| {
-///     if let PreparedVaultSync::Conflict(conflict) = result { conflict.commit(); }
-/// };
+/// ```compile_fail,E0308
+/// use nook_core::{AdoptRemote, PushLocal};
+/// let reverse = |push: PushLocal| -> AdoptRemote { push };
 /// ```
 #[derive(Debug)]
 pub enum PreparedVaultSync {
-    Unchanged(VaultSync<Unchanged>),
-    Conflict(VaultSync<SyncConflict>),
-    PushLocal(VaultSync<PushLocal>),
-    AdoptRemote(VaultSync<AdoptRemote>),
+    Unchanged(Unchanged),
+    Conflict(SyncConflict),
+    PushLocal(PushLocal),
+    AdoptRemote(AdoptRemote),
 }
 
-#[derive(Debug)]
-pub struct Unchanged;
-#[derive(Debug)]
-pub struct SyncConflict;
-#[derive(Debug)]
-pub struct PushLocal;
-#[derive(Debug)]
-pub struct AdoptRemote;
-
-/// A single-use transition bound to the inspected stores. Callers cannot
-/// manufacture it, change its target, or apply the same transition twice.
+/// Both copies already match.
 ///
+/// ```compile_fail,E0599
+/// use nook_core::Unchanged;
+/// let invalid = |unchanged: Unchanged| unchanged.commit();
+/// ```
+#[derive(Debug)]
+pub struct Unchanged {
+    pair: VaultSyncPair,
+}
+
+/// Choosing either copy consumes the conflict and prepares a single write.
+///
+/// ```compile_fail,E0599
+/// use nook_core::SyncConflict;
+/// let invalid = |conflict: SyncConflict| conflict.commit();
+/// ```
 /// ```compile_fail,E0451
-/// use nook_core::{PushLocal, VaultSync, VaultSyncPair};
-/// use std::marker::PhantomData;
-/// let forge = |pair: VaultSyncPair| VaultSync::<PushLocal> { pair, step: PhantomData };
+/// use nook_core::{SyncConflict, VaultSyncPair};
+/// let forge = |pair: VaultSyncPair| SyncConflict { pair };
 /// ```
 /// ```compile_fail,E0382
-/// use nook_core::{AdoptRemote, VaultSync};
-/// let twice = |adopt: VaultSync<AdoptRemote>| {
+/// use nook_core::SyncConflict;
+/// let choose_both = |conflict: SyncConflict| {
+///     let push = conflict.keep_local();
+///     let adopt = conflict.keep_remote();
+/// };
+/// ```
+#[derive(Debug)]
+pub struct SyncConflict {
+    pair: VaultSyncPair,
+}
+
+/// Permission to push the inspected local copy to its paired remote.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{PushLocal, VaultSyncPair};
+/// let forge = |pair: VaultSyncPair| PushLocal { pair };
+/// ```
+#[derive(Debug)]
+pub struct PushLocal {
+    pair: VaultSyncPair,
+}
+
+/// Permission to adopt the inspected remote copy once.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{AdoptRemote, VaultSyncPair};
+/// let forge = |pair: VaultSyncPair| AdoptRemote { pair };
+/// ```
+/// ```compile_fail,E0382
+/// use nook_core::AdoptRemote;
+/// let twice = |adopt: AdoptRemote| {
 ///     let first = adopt.commit();
 ///     let second = adopt.commit();
 /// };
 /// ```
 #[derive(Debug)]
-pub struct VaultSync<Step> {
+pub struct AdoptRemote {
     pair: VaultSyncPair,
-    step: PhantomData<Step>,
 }
 
 impl<'a> From<&'a VaultSyncPair> for VaultSyncComparison<'a> {
@@ -246,22 +270,18 @@ impl VaultSyncPair {
         common: CommonContentHash,
     ) -> Result<PreparedVaultSync, Box<RejectedVaultSync>> {
         match VaultSyncComparison::from(&self).decide(common) {
-            Ok(VaultSyncAction::Unchanged) => Ok(PreparedVaultSync::Unchanged(VaultSync {
-                pair: self,
-                step: PhantomData,
-            })),
-            Ok(VaultSyncAction::Conflict) => Ok(PreparedVaultSync::Conflict(VaultSync {
-                pair: self,
-                step: PhantomData,
-            })),
-            Ok(VaultSyncAction::PushLocal) => Ok(PreparedVaultSync::PushLocal(VaultSync {
-                pair: self,
-                step: PhantomData,
-            })),
-            Ok(VaultSyncAction::AdoptRemote) => Ok(PreparedVaultSync::AdoptRemote(VaultSync {
-                pair: self,
-                step: PhantomData,
-            })),
+            Ok(VaultSyncAction::Unchanged) => {
+                Ok(PreparedVaultSync::Unchanged(Unchanged { pair: self }))
+            }
+            Ok(VaultSyncAction::Conflict) => {
+                Ok(PreparedVaultSync::Conflict(SyncConflict { pair: self }))
+            }
+            Ok(VaultSyncAction::PushLocal) => {
+                Ok(PreparedVaultSync::PushLocal(PushLocal { pair: self }))
+            }
+            Ok(VaultSyncAction::AdoptRemote) => {
+                Ok(PreparedVaultSync::AdoptRemote(AdoptRemote { pair: self }))
+            }
             Err(cause) => Err(Box::new(RejectedVaultSync {
                 stores: self,
                 cause,
@@ -270,7 +290,7 @@ impl VaultSyncPair {
     }
 }
 
-impl<Step> VaultSync<Step> {
+impl Unchanged {
     /// Release both stores without changing either.
     #[must_use]
     pub fn cancel(self) -> VaultSyncPair {
@@ -278,25 +298,31 @@ impl<Step> VaultSync<Step> {
     }
 }
 
-impl VaultSync<SyncConflict> {
+impl SyncConflict {
+    /// Leave the conflict unresolved and release both stores.
     #[must_use]
-    pub fn keep_local(self) -> VaultSync<PushLocal> {
-        VaultSync {
-            pair: self.pair,
-            step: PhantomData,
-        }
+    pub fn cancel(self) -> VaultSyncPair {
+        self.pair
     }
 
     #[must_use]
-    pub fn keep_remote(self) -> VaultSync<AdoptRemote> {
-        VaultSync {
-            pair: self.pair,
-            step: PhantomData,
-        }
+    pub fn keep_local(self) -> PushLocal {
+        PushLocal { pair: self.pair }
+    }
+
+    #[must_use]
+    pub fn keep_remote(self) -> AdoptRemote {
+        AdoptRemote { pair: self.pair }
     }
 }
 
-impl VaultSync<PushLocal> {
+impl PushLocal {
+    /// Release both stores without writing to the remote.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        self.pair
+    }
+
     /// Copy the local bytes and advance only the remote provider revision.
     #[must_use]
     pub fn commit(self) -> VaultSyncPair {
@@ -309,7 +335,13 @@ impl VaultSync<PushLocal> {
     }
 }
 
-impl VaultSync<AdoptRemote> {
+impl AdoptRemote {
+    /// Release both stores without replacing the local copy.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        self.pair
+    }
+
     /// Adopt the remote bytes and their exact provider revision together.
     #[must_use]
     pub fn commit(self) -> VaultSyncPair {

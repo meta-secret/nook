@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 
 use nook_core::{
-    AgeArmoredCiphertext, CommonContentHash, GuardedVaultWrite, MemoryVaultStore,
-    PreparedVaultSync, ProviderId, ProviderSyncAction, RecordTypeDeclarationV1, RemoteVaultStore,
-    RevisionGuardedWrite, RevisionTag, SecretId, SecretType, StoreRevision, StoredRecordPayload,
-    StoredSecretRecord, VaultFormatDocument, VaultFormatError, VaultRecordSet, VaultStoreIdentity,
-    VaultStoreIdentityRef, VaultSyncAction, VaultSyncError, VaultSyncFanOut, VaultSyncPair,
-    VaultVersion, VaultVersionWrite,
+    AdoptRemote, AgeArmoredCiphertext, CommonContentHash, GuardedVaultWrite, MemoryVaultStore,
+    PreparedVaultSync, ProviderId, ProviderSyncAction, PushLocal, RecordTypeDeclarationV1,
+    RemoteVaultStore, RevisionGuardedWrite, RevisionTag, SecretId, SecretType, StoreRevision,
+    StoredRecordPayload, StoredSecretRecord, VaultFormatDocument, VaultFormatError, VaultRecordSet,
+    VaultStoreIdentity, VaultStoreIdentityRef, VaultSyncAction, VaultSyncError, VaultSyncFanOut,
+    VaultSyncPair, VaultVersion, VaultVersionWrite,
 };
 
 /// Independent edits to the same record with distinct provider revisions.
@@ -141,6 +141,26 @@ fn same_version_divergence_surfaces_conflict_without_mutating_stores() -> anyhow
         anyhow::bail!("a tie between distinct edits must conflict");
     };
     assert_eq!(conflict.cancel(), Device::divergent_pair()?);
+    Ok(())
+}
+
+#[test]
+fn either_conflict_choice_can_be_cancelled_before_writing() -> anyhow::Result<()> {
+    let original = Device::divergent_pair()?;
+    let PreparedVaultSync::Conflict(conflict) =
+        Device::divergent_pair()?.prepare(CommonContentHash::Unknown)?
+    else {
+        anyhow::bail!("expected conflict");
+    };
+    let push: PushLocal = conflict.keep_local();
+    let pair = push.cancel();
+    assert_eq!(pair, original);
+
+    let PreparedVaultSync::Conflict(conflict) = pair.prepare(CommonContentHash::Unknown)? else {
+        anyhow::bail!("cancelling the push should leave the conflict unresolved");
+    };
+    let adopt: AdoptRemote = conflict.keep_remote();
+    assert_eq!(adopt.cancel(), original);
     Ok(())
 }
 

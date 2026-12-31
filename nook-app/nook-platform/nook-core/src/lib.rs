@@ -592,8 +592,7 @@ pub use vault_sync_store::{
     AdoptRemote, CompletedVaultFanOut, ExistingVaultStore, GuardedVaultWrite, LocalVaultStore,
     MemoryVaultStore, PreparedVaultSync, ProviderSyncAction, PushLocal, RejectedVaultFanOut,
     RejectedVaultSync, RejectedVaultWrite, RemoteVaultStore, RevisionGuardedWrite, RevisionTag,
-    StoreRevision, SyncConflict, Unchanged, VaultSync, VaultSyncFanOut, VaultSyncPair,
-    WrittenVaultStore,
+    StoreRevision, SyncConflict, Unchanged, VaultSyncFanOut, VaultSyncPair, WrittenVaultStore,
 };
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
