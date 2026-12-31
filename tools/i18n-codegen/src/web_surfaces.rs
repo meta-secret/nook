@@ -37,7 +37,13 @@ pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, WebSurfaceError> {
         serde_json::to_string_pretty(&routes).map_err(WebSurfaceError::EncodeRoutes)? + "\n";
     let routes_output =
         root.join("nook-app/nook-web/nook-web-shared/config/generated-release-routes.json");
-    Ok(vec![(routes_output, serialized), research_labels(root)?])
+    Ok(vec![
+        Output {
+            path: routes_output,
+            content: serialized,
+        },
+        research_labels(root)?,
+    ])
 }
 
 /// The research workflow is an English-only experiment. Render its step labels at build time.
@@ -57,7 +63,10 @@ fn research_labels(root: &Path) -> Result<Output, WebSurfaceError> {
         )?;
     }
     source.push_str("} as const\n");
-    Ok((feature.join("_shared/generated-step-labels.ts"), source))
+    Ok(Output {
+        path: feature.join("_shared/generated-step-labels.ts"),
+        content: source,
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
-mod catalogs;
+pub mod catalogs;
 
-use catalogs::{Application, CatalogError, Catalogs, Locale};
+use catalogs::{Application, CatalogError, Catalogs, Locale, Selection};
 use flate2::{Compression, write::ZlibEncoder};
 use std::env;
 use std::fs::File;
@@ -33,19 +33,25 @@ fn main() -> Result<(), BuildError> {
     }
 
     let catalogs = Catalogs::load(&app_root)?;
-    let mut same_vault_composition = true;
+    let mut sharing = VaultBundles::Shared;
     for locale in [Locale::En, Locale::Ru] {
-        let simple = catalogs.compose(Application::Simple, locale);
-        let sentinel = catalogs.compose(Application::Sentinel, locale);
-        same_vault_composition &= simple == sentinel;
+        let compose = |application| {
+            catalogs.compose(Selection {
+                application,
+                locale,
+            })
+        };
+        let simple = compose(Application::Simple);
+        let sentinel = compose(Application::Sentinel);
+        sharing = match sharing {
+            VaultBundles::Shared if simple != sentinel => VaultBundles::Separate,
+            current => current,
+        };
         for (stem, document) in [
             ("simple", simple),
             ("sentinel", sentinel),
-            (
-                "extension",
-                catalogs.compose(Application::Extension, locale),
-            ),
-            ("complete", catalogs.compose(Application::Complete, locale)),
+            ("extension", compose(Application::Extension)),
+            ("complete", compose(Application::Complete)),
         ] {
             let path = out.join(format!("{stem}-{}.json.zlib", locale.code()));
             let mut encoder = ZlibEncoder::new(File::create(path)?, Compression::best());
@@ -55,8 +61,13 @@ fn main() -> Result<(), BuildError> {
     }
 
     println!("cargo:rustc-check-cfg=cfg(nook_shared_vault_catalogs)");
-    if same_vault_composition {
+    if let VaultBundles::Shared = sharing {
         println!("cargo:rustc-cfg=nook_shared_vault_catalogs");
     }
     Ok(())
+}
+
+enum VaultBundles {
+    Shared,
+    Separate,
 }

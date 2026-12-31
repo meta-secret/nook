@@ -1,5 +1,7 @@
 //! Chrome loads named messages from _locales before a content script needs WASM.
-use serde_json::{Value, json};
+use crate::catalogs::{Bundle, Entry, Lookup, Message};
+use crate::render::{HEADER, pascal_case};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Debug, thiserror::Error)]
@@ -28,92 +30,105 @@ const SECTIONS: [(&str, &str); 3] = [
     ("personal_picker", "personalPicker"),
 ];
 
-fn chrome_entries(catalog: &Value) -> Result<BTreeMap<String, &str>, ExtensionError> {
-    let mut messages = BTreeMap::new();
-    for (section, prefix) in SECTIONS {
-        let branch = catalog["extension"][section]
-            .as_object()
-            .ok_or(ExtensionError::MissingGroup(section))?;
-        for (key, value) in branch {
-            let text = value
-                .as_str()
-                .ok_or_else(|| ExtensionError::InvalidMessage {
-                    section,
-                    key: key.clone(),
-                })?;
-            let mut name = prefix.to_owned();
-            for word in key.split('_') {
-                let mut chars = word.chars();
-                let first = chars
-                    .next()
-                    .ok_or_else(|| ExtensionError::InvalidKey(key.clone()))?;
-                name.push(first.to_ascii_uppercase());
-                name.push_str(chars.as_str());
-            }
-            if !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
-                return Err(ExtensionError::InvalidIdentifier(name));
-            }
-            if messages.insert(name.clone(), text).is_some() {
-                return Err(ExtensionError::DuplicateIdentifier(name));
+#[derive(Serialize)]
+struct ChromeMessage<'a> {
+    message: &'a Message,
+}
+
+/// Chrome and the browser API must be emitted from the same validated names.
+pub(crate) struct ChromeMessages<'a> {
+    entries: BTreeMap<String, ChromeMessage<'a>>,
+}
+
+impl<'a> TryFrom<&'a Bundle<'_>> for ChromeMessages<'a> {
+    type Error = ExtensionError;
+
+    fn try_from(catalog: &'a Bundle<'_>) -> Result<Self, Self::Error> {
+        let mut messages = BTreeMap::new();
+        for (section, prefix) in SECTIONS {
+            let Lookup::Group(branch) = catalog.lookup(&format!("extension.{section}")) else {
+                return Err(ExtensionError::MissingGroup(section));
+            };
+            for (&key, value) in branch {
+                let Entry::Message(message) = value else {
+                    return Err(ExtensionError::InvalidMessage {
+                        section,
+                        key: key.to_owned(),
+                    });
+                };
+                let mut name = prefix.to_owned();
+                for word in key.split('_') {
+                    let mut chars = word.chars();
+                    let first = chars
+                        .next()
+                        .ok_or_else(|| ExtensionError::InvalidKey(key.to_owned()))?;
+                    name.push(first.to_ascii_uppercase());
+                    name.push_str(chars.as_str());
+                }
+                if !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                    return Err(ExtensionError::InvalidIdentifier(name));
+                }
+                if messages
+                    .insert(name.clone(), ChromeMessage { message })
+                    .is_some()
+                {
+                    return Err(ExtensionError::DuplicateIdentifier(name));
+                }
             }
         }
+        // The widget's public Chrome identifier predates the shared setup message.
+        let Lookup::Message(message) = catalog.lookup("extension.setup.status_locked") else {
+            return Err(ExtensionError::MissingLockedMessage);
+        };
+        if messages
+            .insert("widgetVaultLocked".into(), ChromeMessage { message })
+            .is_some()
+        {
+            return Err(ExtensionError::DuplicateIdentifier(
+                "widgetVaultLocked".to_owned(),
+            ));
+        }
+        Ok(Self { entries: messages })
     }
-    // The widget's public Chrome identifier predates the shared setup message.
-    let locked = catalog["extension"]["setup"]["status_locked"]
-        .as_str()
-        .ok_or(ExtensionError::MissingLockedMessage)?;
-    if messages
-        .insert("widgetVaultLocked".into(), locked)
-        .is_some()
-    {
-        return Err(ExtensionError::DuplicateIdentifier(
-            "widgetVaultLocked".to_owned(),
-        ));
-    }
-    Ok(messages)
 }
 
-pub(crate) fn chrome_messages(catalog: &Value) -> Result<String, ExtensionError> {
-    let messages: BTreeMap<_, _> = chrome_entries(catalog)?
-        .into_iter()
-        .map(|(name, text)| (name, json!({ "message": text })))
-        .collect();
-    Ok(serde_json::to_string_pretty(&messages)? + "\n")
-}
-
-pub(crate) fn browser_message_keys(catalog: &Value) -> Result<String, ExtensionError> {
-    use std::fmt::Write;
-    let mut source = String::from(
-        "// @generated by nook-i18n-codegen; do not edit.\nexport const BROWSER_MESSAGE_KEYS = {\n",
-    );
-    for name in chrome_entries(catalog)?.keys() {
-        let mut chars = name.chars();
-        let first = chars
-            .next()
-            .ok_or_else(|| ExtensionError::InvalidIdentifier(name.clone()))?;
-        writeln!(
-            &mut source,
-            "  {}{}: '{name}',",
-            first.to_ascii_uppercase(),
-            chars.as_str()
-        )?;
+impl ChromeMessages<'_> {
+    pub(crate) fn chrome_messages(&self) -> Result<String, ExtensionError> {
+        Ok(serde_json::to_string_pretty(&self.entries)? + "\n")
     }
-    source.push_str("} as const\n\nexport type BrowserMessageKey =\n  (typeof BROWSER_MESSAGE_KEYS)[keyof typeof BROWSER_MESSAGE_KEYS]\n");
-    Ok(source)
+
+    pub(crate) fn browser_message_keys(&self) -> Result<String, ExtensionError> {
+        use std::fmt::Write;
+        let mut source = format!("{HEADER}\nexport const BROWSER_MESSAGE_KEYS = {{\n");
+        for name in self.entries.keys() {
+            writeln!(&mut source, "  {}: '{name}',", pascal_case(name))?;
+        }
+        source.push_str("} as const\n\nexport type BrowserMessageKey =\n  (typeof BROWSER_MESSAGE_KEYS)[keyof typeof BROWSER_MESSAGE_KEYS]\n");
+        Ok(source)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalogs::{Application, Catalogs, Locale, Selection};
+    use serde_json::{Value, json};
+
+    const EXTENSION: Selection = Selection {
+        application: Application::Extension,
+        locale: Locale::En,
+    };
 
     #[test]
-    fn chrome_and_typescript_share_native_names_and_preserve_substitutions()
-    -> Result<(), ExtensionError> {
+    fn chrome_and_typescript_share_native_names_and_preserve_substitutions() -> anyhow::Result<()> {
         let catalog = json!({"extension": {
             "widget": {"saved_login": "Сохранён логин $1"}, "personal_picker":{"no_results":"Пусто"},
             "passkey":{"save_title": "Save for $1?"}, "setup":{"status_locked":"Locked"}
         }});
-        let actual: Value = serde_json::from_str(&chrome_messages(&catalog)?)?;
+        let catalogs = Catalogs::extension_fixture(&catalog.to_string())?;
+        let bundle = catalogs.compose(EXTENSION);
+        let messages = ChromeMessages::try_from(&bundle)?;
+        let actual: Value = serde_json::from_str(&messages.chrome_messages()?)?;
         assert_eq!(
             actual,
             json!({
@@ -123,20 +138,24 @@ mod tests {
                 "widgetVaultLocked": {"message":"Locked"}
             })
         );
-        let bindings = browser_message_keys(&catalog)?;
+        let bindings = messages.browser_message_keys()?;
         assert!(bindings.contains("PasskeySaveTitle: 'passkeySaveTitle'"));
         Ok(())
     }
 
     #[test]
-    fn conflicting_names_are_rejected_instead_of_replacing_shipped_messages() {
+    fn conflicting_names_are_rejected_instead_of_replacing_shipped_messages() -> anyhow::Result<()>
+    {
         let catalog = json!({"extension": {
-            "widget":{"vault_locked":"conflict"}, "personal_picker":{}, "passkey":{},
+            "widget":{"vault_locked":"conflict"}, "personal_picker":{"empty":"Empty"}, "passkey":{"save":"Save"},
             "setup":{"status_locked":"locked"}
         }});
+        let catalogs = Catalogs::extension_fixture(&catalog.to_string())?;
+        let bundle = catalogs.compose(EXTENSION);
         assert!(matches!(
-            chrome_messages(&catalog),
+            ChromeMessages::try_from(&bundle),
             Err(ExtensionError::DuplicateIdentifier(name)) if name == "widgetVaultLocked"
         ));
+        Ok(())
     }
 }

@@ -1,12 +1,13 @@
 #[path = "../../../nook-app/nook-platform/nook-i18n/catalogs.rs"]
-mod catalogs;
+pub mod catalogs;
 mod check;
 mod extension;
 mod landing;
 mod render;
 mod web_surfaces;
 
-use catalogs::{Application, Catalogs, Locale};
+use catalogs::{Application, Catalogs, Locale, Selection};
+use extension::ChromeMessages;
 use render::{CATEGORY_DIR, CatalogOutputs, Output};
 use serde::{
     Deserialize,
@@ -82,14 +83,12 @@ enum Command {
     CheckSelector,
 }
 
-impl Command {
-    fn parse(raw: &str) -> Result<Self, CodegenError> {
-        Self::deserialize(StrDeserializer::<DecodeError>::new(raw)).map_err(|source| {
-            CodegenError::UnknownCommand {
-                raw: raw.to_owned(),
-                source,
-            }
-        })
+impl TryFrom<String> for Command {
+    type Error = CodegenError;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        Self::deserialize(StrDeserializer::<DecodeError>::new(&raw))
+            .map_err(|source| CodegenError::UnknownCommand { raw, source })
     }
 }
 
@@ -99,52 +98,69 @@ enum Action {
     Check,
 }
 
-impl Action {
-    fn sync(self, path: &Path, expected: &str) -> Result<(), OutputError> {
-        match self {
-            Self::Generate => {
-                let parent = path
-                    .parent()
-                    .ok_or_else(|| OutputError::MissingParent(path.to_owned()))?;
-                fs::create_dir_all(parent).map_err(|source| OutputError::CreateDirectory {
-                    path: parent.to_owned(),
-                    source,
-                })?;
-                fs::write(path, expected).map_err(|source| OutputError::Write {
-                    path: path.to_owned(),
-                    source,
-                })?;
+/// No filesystem changes are permitted until all output paths are unique.
+struct CheckedOutputs {
+    files: Vec<Output>,
+    paths: BTreeSet<PathBuf>,
+}
+
+impl TryFrom<Vec<Output>> for CheckedOutputs {
+    type Error = OutputError;
+
+    fn try_from(files: Vec<Output>) -> Result<Self, Self::Error> {
+        let mut paths = BTreeSet::new();
+        for output in &files {
+            if !paths.insert(output.path.clone()) {
+                return Err(OutputError::Duplicate(output.path.clone()));
             }
-            Self::Check => match fs::read_to_string(path) {
-                Ok(text) if text == expected => {}
-                Ok(_) => return Err(OutputError::Stale(path.to_owned())),
-                Err(source) => {
-                    return Err(OutputError::Read {
+        }
+        Ok(Self { files, paths })
+    }
+}
+
+struct Synchronized {
+    action: Action,
+    paths: BTreeSet<PathBuf>,
+}
+
+impl CheckedOutputs {
+    fn sync(self, action: Action) -> Result<Synchronized, OutputError> {
+        for Output { path, content } in self.files {
+            match action {
+                Action::Generate => {
+                    let parent = path
+                        .parent()
+                        .ok_or_else(|| OutputError::MissingParent(path.to_owned()))?;
+                    fs::create_dir_all(parent).map_err(|source| OutputError::CreateDirectory {
+                        path: parent.to_owned(),
+                        source,
+                    })?;
+                    fs::write(&path, content).map_err(|source| OutputError::Write {
                         path: path.to_owned(),
                         source,
-                    });
+                    })?;
                 }
-            },
-        }
-        Ok(())
-    }
-
-    fn files(self, outputs: &[Output]) -> Result<BTreeSet<PathBuf>, OutputError> {
-        let mut paths = BTreeSet::new();
-        for (path, expected) in outputs {
-            if !paths.insert(path.clone()) {
-                return Err(OutputError::Duplicate(path.clone()));
+                Action::Check => match fs::read_to_string(&path) {
+                    Ok(text) if text == content => {}
+                    Ok(_) => return Err(OutputError::Stale(path.to_owned())),
+                    Err(source) => {
+                        return Err(OutputError::Read {
+                            path: path.to_owned(),
+                            source,
+                        });
+                    }
+                },
             }
-            self.sync(path, expected)?;
         }
-        Ok(paths)
+        Ok(Synchronized {
+            action,
+            paths: self.paths,
+        })
     }
+}
 
-    fn obsolete_categories(
-        self,
-        root: &Path,
-        expected: &BTreeSet<PathBuf>,
-    ) -> Result<(), OutputError> {
+impl Synchronized {
+    fn obsolete_categories(&self, root: &Path) -> Result<(), OutputError> {
         let directory = root.join(CATEGORY_DIR);
         let list = |source| OutputError::ListCategories {
             path: directory.clone(),
@@ -152,11 +168,11 @@ impl Action {
         };
         for entry in fs::read_dir(&directory).map_err(list)? {
             let path = entry.map_err(list)?.path();
-            if path.extension().is_some_and(|ext| ext == "rs") && !expected.contains(&path) {
-                match self {
-                    Self::Generate => fs::remove_file(&path)
+            if path.extension().is_some_and(|ext| ext == "rs") && !self.paths.contains(&path) {
+                match self.action {
+                    Action::Generate => fs::remove_file(&path)
                         .map_err(|source| OutputError::RemoveCategory { path, source })?,
-                    Self::Check => {
+                    Action::Check => {
                         return Err(OutputError::ObsoleteCategory(path));
                     }
                 }
@@ -166,17 +182,19 @@ impl Action {
     }
 }
 
-fn repo_root() -> Result<PathBuf, CodegenError> {
-    env::current_dir()
-        .map_err(CodegenError::CurrentDirectory)?
-        .ancestors()
-        .find(|path| path.join("nook-app/nook-web").is_dir())
-        .map(Path::to_path_buf)
-        .ok_or(CodegenError::MissingCheckout)
+impl Command {
+    fn repo_root() -> Result<PathBuf, CodegenError> {
+        env::current_dir()
+            .map_err(CodegenError::CurrentDirectory)?
+            .ancestors()
+            .find(|path| path.join("nook-app/nook-web").is_dir())
+            .map(Path::to_path_buf)
+            .ok_or(CodegenError::MissingCheckout)
+    }
 }
 
 fn main() -> ExitCode {
-    match execute(env::args().skip(1)) {
+    match Command::execute(env::args().skip(1)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Error: {error}");
@@ -185,55 +203,63 @@ fn main() -> ExitCode {
     }
 }
 
-fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
-    let command = args.next().ok_or(CodegenError::MissingCommand)?;
-    let root = match args.next() {
-        Some(path) => {
-            let path = PathBuf::from(path);
-            path.canonicalize()
-                .map_err(|source| CodegenError::ResolveCheckout { path, source })?
+impl Command {
+    fn execute(mut args: impl Iterator<Item = String>) -> Result<(), CodegenError> {
+        let command = args.next().ok_or(CodegenError::MissingCommand)?;
+        let root = match args.next() {
+            Some(path) => {
+                let path = PathBuf::from(path);
+                path.canonicalize()
+                    .map_err(|source| CodegenError::ResolveCheckout { path, source })?
+            }
+            None => Self::repo_root()?,
+        };
+        if args.next().is_some() {
+            return Err(CodegenError::ExtraArguments);
         }
-        None => repo_root()?,
-    };
-    if args.next().is_some() {
-        return Err(CodegenError::ExtraArguments);
-    }
-    let action = match Command::parse(&command)? {
-        Command::Generate => Action::Generate,
-        Command::Check => Action::Check,
-        Command::GenerateSelector => {
-            Action::Generate.files(&landing::selector_outputs(&root)?)?;
-            return Ok(());
+        let action = match Self::try_from(command)? {
+            Command::Generate => Action::Generate,
+            Command::Check => Action::Check,
+            Command::GenerateSelector => {
+                CheckedOutputs::try_from(landing::selector_outputs(&root)?)?
+                    .sync(Action::Generate)?;
+                return Ok(());
+            }
+            Command::CheckSelector => {
+                CheckedOutputs::try_from(landing::selector_outputs(&root)?)?.sync(Action::Check)?;
+                return Ok(());
+            }
+        };
+        let catalogs = Catalogs::load(&root.join("nook-app"))?;
+        let mut outputs = CatalogOutputs::render(&root, &catalogs)?;
+        outputs.files.extend(landing::outputs(&root)?);
+        outputs.files.extend(web_surfaces::outputs(&root)?);
+        let extension_dir = root.join("nook-app/nook-web/nook-web-extension/src");
+        for locale in [Locale::En, Locale::Ru] {
+            let bundle = catalogs.compose(Selection {
+                application: Application::Extension,
+                locale,
+            });
+            let messages = ChromeMessages::try_from(&bundle)?;
+            let code = locale.code();
+            outputs.files.push(Output {
+                path: extension_dir.join(format!("generated/_locales/{code}/messages.json")),
+                content: messages.chrome_messages()?,
+            });
+            if let Locale::En = locale {
+                outputs.files.push(Output {
+                    path: extension_dir.join("lib/browser-message-keys.ts"),
+                    content: messages.browser_message_keys()?,
+                });
+            }
         }
-        Command::CheckSelector => {
-            Action::Check.files(&landing::selector_outputs(&root)?)?;
-            return Ok(());
+        let synced = CheckedOutputs::try_from(outputs.files)?.sync(action)?;
+        synced.obsolete_categories(&root)?;
+        if let Action::Check = synced.action {
+            check::source_policy(&root, &outputs.keys, &synced.paths)?;
         }
-    };
-    let catalogs = Catalogs::load(&root.join("nook-app"))?;
-    let mut outputs = CatalogOutputs::render(&root, &catalogs)?;
-    outputs.files.extend(landing::outputs(&root)?);
-    outputs.files.extend(web_surfaces::outputs(&root)?);
-    let extension_dir = root.join("nook-app/nook-web/nook-web-extension/src");
-    let chrome_en = catalogs.compose(Application::Extension, Locale::En);
-    let chrome_ru = catalogs.compose(Application::Extension, Locale::Ru);
-    for (locale, bundle) in [(Locale::En, &chrome_en), (Locale::Ru, &chrome_ru)] {
-        let code = locale.code();
-        outputs.files.push((
-            extension_dir.join(format!("generated/_locales/{code}/messages.json")),
-            extension::chrome_messages(bundle)?,
-        ));
+        Ok(())
     }
-    outputs.files.push((
-        extension_dir.join("lib/browser-message-keys.ts"),
-        extension::browser_message_keys(&chrome_en)?,
-    ));
-    let expected = action.files(&outputs.files)?;
-    action.obsolete_categories(&root, &expected)?;
-    if matches!(action, Action::Check) {
-        check::source_policy(&root, &outputs.keys, &expected)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -242,32 +268,35 @@ mod tests {
 
     #[test]
     fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), CodegenError> {
-        assert_eq!(Command::parse("generate")?, Command::Generate);
-        assert_eq!(Command::parse("check")?, Command::Check);
+        assert_eq!(Command::try_from("generate".to_owned())?, Command::Generate);
+        assert_eq!(Command::try_from("check".to_owned())?, Command::Check);
         assert_eq!(
-            Command::parse("generate-selector")?,
+            Command::try_from("generate-selector".to_owned())?,
             Command::GenerateSelector
         );
-        assert_eq!(Command::parse("check-selector")?, Command::CheckSelector);
+        assert_eq!(
+            Command::try_from("check-selector".to_owned())?,
+            Command::CheckSelector
+        );
         for invalid in ["generate_selector", "anything-selector", "check "] {
-            assert!(Command::parse(invalid).is_err());
+            assert!(Command::try_from(invalid.to_owned()).is_err());
         }
         Ok(())
     }
 
     #[test]
     fn rejects_unknown_operations_and_extraneous_arguments() -> Result<(), CodegenError> {
-        let root = repo_root()?.display().to_string();
+        let root = Command::repo_root()?.display().to_string();
         assert!(matches!(
-            execute(Vec::new().into_iter()),
+            Command::execute(Vec::new().into_iter()),
             Err(CodegenError::MissingCommand)
         ));
         assert!(matches!(
-            execute(["typo".to_owned(), root.clone()].into_iter()),
+            Command::execute(["typo".to_owned(), root.clone()].into_iter()),
             Err(CodegenError::UnknownCommand { raw, .. }) if raw == "typo"
         ));
         assert!(matches!(
-            execute(["check".to_owned(), root, "excess".to_owned()].into_iter()),
+            Command::execute(["check".to_owned(), root, "excess".to_owned()].into_iter()),
             Err(CodegenError::ExtraArguments)
         ));
         Ok(())
@@ -276,7 +305,7 @@ mod tests {
     #[test]
     fn check_validates_the_real_checkout() -> Result<(), CodegenError> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        execute(["check".to_owned(), root.display().to_string()].into_iter())
+        Command::execute(["check".to_owned(), root.display().to_string()].into_iter())
     }
 
     #[test]
@@ -284,31 +313,36 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let root = directory.path();
         let path = root.join(CATEGORY_DIR).join("sample.rs");
-        let outputs = [(path.clone(), "first".to_owned())];
+        let output = || Output {
+            path: path.clone(),
+            content: "first".to_owned(),
+        };
+        let run = |action| CheckedOutputs::try_from(vec![output()])?.sync(action);
         assert!(matches!(
-            Action::Check.files(&outputs),
+            CheckedOutputs::try_from(vec![output(),output()]),
+            Err(OutputError::Duplicate(file)) if file == path
+        ));
+        assert!(!path.try_exists()?);
+        assert!(matches!(
+            run(Action::Check),
             Err(OutputError::Read { path: missing, source }) if missing == path && source.kind() == io::ErrorKind::NotFound
         ));
-        let current = Action::Generate.files(&outputs)?;
-        Action::Check.files(&outputs)?;
+        run(Action::Generate)?;
+        let verified = run(Action::Check)?;
         fs::write(&path, "stale")?;
         assert!(matches!(
-            Action::Check.files(&outputs),
+            run(Action::Check),
             Err(OutputError::Stale(file)) if file == path
         ));
         let stale = path.with_file_name("old.rs");
         fs::write(&stale, "")?;
         assert!(matches!(
-            Action::Check.obsolete_categories(root, &current),
+            verified.obsolete_categories(root),
             Err(OutputError::ObsoleteCategory(file)) if file == stale
         ));
-        Action::Generate.obsolete_categories(root, &current)?;
+        run(Action::Generate)?.obsolete_categories(root)?;
         assert!(!stale.try_exists()?);
         assert!(path.try_exists()?);
-        assert!(matches!(
-            Action::Generate.files(&[outputs[0].clone(), outputs[0].clone()]),
-            Err(OutputError::Duplicate(file)) if file == path
-        ));
         Ok(())
     }
 }

@@ -17,6 +17,7 @@ use std::path::Path;
 
 use crate::{DiscoveredType, HistoricalPayload, TypeKind};
 use document::{Graph, ShapeKind};
+use released::ReleasedGraph;
 use serde_json::{Value, json};
 
 pub use error::DiscoveryError;
@@ -113,23 +114,12 @@ const ROOTS: &[(RootFormat, &str)] = &[
     ),
 ];
 
-impl Graph {
-    fn current_inventory(&self, root: &Path) -> Result<Vec<DiscoveredType>> {
-        self.check_object_version_wire()?;
-        let current = self.check_families()?;
-        let mut roots = Vec::with_capacity(ROOTS.len());
-        for &(format, family) in ROOTS {
-            let payload =
-                current
-                    .get(family)
-                    .ok_or_else(|| DiscoveryError::MissingCurrentPayload {
-                        family: family.to_string(),
-                    })?;
-            roots.push((format.into(), *payload));
-        }
-        inventory(root, self, &roots)
-    }
+enum Traversal {
+    DurableRoot,
+    SinglePayload,
+}
 
+impl Graph {
     fn shape(&self, path: &str) -> Result<&document::Shape> {
         self.shapes
             .get(path)
@@ -142,18 +132,21 @@ impl Graph {
                 source: source.clone(),
             })
     }
-    fn closure(&self, start: &str, stop_at_versioned: bool) -> Result<BTreeSet<String>> {
+    fn closure(&self, start: &str, scope: Traversal) -> Result<BTreeSet<String>> {
         let mut seen = BTreeSet::new();
         let mut queue = vec![start.to_owned()];
         while let Some(path) = queue.pop() {
             if !seen.insert(path.to_string()) {
                 continue;
             }
-            if stop_at_versioned && path != start && self.versions.contains_key(&path) {
+            if matches!(scope, Traversal::SinglePayload)
+                && path != start
+                && self.versions.contains_key(&path)
+            {
                 continue;
             }
             let shape = self.shape(&path)?;
-            if stop_at_versioned
+            if matches!(scope, Traversal::SinglePayload)
                 && shape.kind == ShapeKind::Enum
                 && !self.versions.contains_key(&path)
                 && !self.frozen_component((start, &path))
@@ -168,7 +161,7 @@ impl Graph {
                 // Resolve family membership only after every compiler document is loaded.
                 if self.families.contains_key(dependency) {
                     let family = self.tagged_family(dependency)?;
-                    if !stop_at_versioned {
+                    if matches!(scope, Traversal::DurableRoot) {
                         queue.push(family.current.clone());
                     }
                     continue;
@@ -179,7 +172,9 @@ impl Graph {
                         path: path.to_string(),
                     });
                 }
-                if stop_at_versioned && self.versions.contains_key(dependency) {
+                if matches!(scope, Traversal::SinglePayload)
+                    && self.versions.contains_key(dependency)
+                {
                     self.fixed_child((start, &path, dependency))?;
                 }
                 // Rustdoc reports generic arguments separately. These wrappers have no local
@@ -203,7 +198,7 @@ impl Graph {
 fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<DiscoveredType>> {
     let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for &(family, start) in roots {
-        for path in graph.closure(start, false)? {
+        for path in graph.closure(start, Traversal::DurableRoot)? {
             if graph.shape(&path)?.kind == ShapeKind::Enum
                 && !graph.versions.contains_key(&path)
                 && !graph.frozen_component((start, &path))
@@ -233,7 +228,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             }
         };
         let mut definitions = BTreeMap::new();
-        for dependency in graph.closure(path, true)? {
+        for dependency in graph.closure(path, Traversal::SinglePayload)? {
             let archived = graph.archive_path(&dependency);
             if definitions.contains_key(archived) {
                 return Err(DiscoveryError::AmbiguousPath {
@@ -371,7 +366,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
             None,
         )?,
     )?;
-    let web = web_graph.released_shapes()?.current_inventory(root)?;
+    let web = ReleasedGraph::try_from(web_graph)?.current_inventory(root)?;
     // Include native participants linked by the registry and ordinary library targets of
     // every platform workspace member, even a new crate omitted from the aggregate.
     let host = compiler::host_target()?;
@@ -391,7 +386,7 @@ pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
         &mut native_graph,
         compiler::documents(&platform, None, &host, &mut documented, None)?,
     )?;
-    let native = native_graph.released_shapes()?.current_inventory(root)?;
+    let native = ReleasedGraph::try_from(native_graph)?.current_inventory(root)?;
     reconcile_targets(web, native)
 }
 
@@ -832,12 +827,12 @@ impl VersionFamily for RootVersions {
         );
         assert!(
             !graph
-                .closure("models::Skipped", false)?
+                .closure("models::Skipped", Traversal::DurableRoot)?
                 .contains("models::OnlyOnWire")
         );
         assert!(
             graph
-                .closure("models::ReadOnly", false)?
+                .closure("models::ReadOnly", Traversal::DurableRoot)?
                 .contains("models::OnlyOnWire")
         );
         let converted = inventory(root, &graph, &[("fixture", "models::Converted")]);

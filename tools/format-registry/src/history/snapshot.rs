@@ -1,28 +1,57 @@
 //! Read and validate the complete archive, including lineage across object IDs.
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     path::Path,
 };
 
 use serde::{Deserialize, Serialize};
 
-use super::{Error, Object, Revision, check_changes, invalid, strict_json};
+use super::{CheckedChanges, Declarations, HistoryError, Object, Revision, strict_json};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// Only this transport record may be deserialized. Snapshot is created after
+// schema, digest, declaration and rename-lineage validation.
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Snapshot {
+struct SnapshotFile {
     schema_version: u32,
-    pub(super) objects: Vec<Object>,
+    objects: Vec<Object>,
 }
 
-impl Snapshot {
-    pub(super) fn from_objects(objects: Vec<Object>) -> Result<Self, Error> {
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Snapshot {
+    schema_version: u32,
+    objects: Vec<Object>,
+}
+
+impl TryFrom<Vec<Object>> for Snapshot {
+    type Error = HistoryError;
+
+    fn try_from(objects: Vec<Object>) -> Result<Self, HistoryError> {
         let snapshot = Self {
-            schema_version: 1,
+            schema_version: Self::VERSION,
             objects,
         };
         snapshot.validate()?;
         Ok(snapshot)
+    }
+}
+
+impl Snapshot {
+    const VERSION: u32 = 1;
+
+    pub(super) fn read_previous(path: &Path) -> Result<Self, HistoryError> {
+        let bytes = fs::read(path).map_err(|source| HistoryError::ReadPrevious {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::parse(&bytes, path)
+    }
+
+    #[cfg(test)]
+    pub(super) fn objects(&self) -> &[Object] {
+        &self.objects
     }
 
     pub(super) fn index(&self) -> BTreeMap<&str, &[Revision]> {
@@ -32,24 +61,24 @@ impl Snapshot {
             .collect()
     }
 
-    fn validate(&self) -> Result<(), Error> {
-        if self.schema_version != 1 || self.objects.is_empty() {
-            return Err(invalid(
-                "history",
-                "unsupported schema or empty object list",
-            ));
+    fn validate(&self) -> Result<(), HistoryError> {
+        if self.objects.is_empty() {
+            return Err(HistoryError::UnsupportedSchema("history".to_owned()));
         }
         let mut ids = BTreeSet::new();
         for obj in &self.objects {
             if !ids.insert(&obj.id) {
-                return Err(invalid(&obj.id, "duplicate object ID"));
+                return Err(HistoryError::DuplicateObject(obj.id.to_owned()));
             }
             let changes = obj
                 .history
                 .iter()
                 .map(|r| r.change.clone())
                 .collect::<Vec<_>>();
-            check_changes(&obj.id, &changes)?;
+            CheckedChanges::try_from(Declarations {
+                id: &obj.id,
+                changes: &changes,
+            })?;
             for revision in &obj.history {
                 revision.validate(&obj.id)?;
             }
@@ -57,7 +86,7 @@ impl Snapshot {
         let all = self.index();
         for obj in &self.objects {
             let Some((first, remaining)) = obj.history.split_first() else {
-                return Err(invalid(&obj.id, "empty history"));
+                return Err(HistoryError::EmptyHistory(obj.id.to_owned()));
             };
             let last = &remaining.last().unwrap_or(first).change;
             let first = &first.change;
@@ -68,10 +97,7 @@ impl Snapshot {
                     .and_then(|r| r.change.renamed_to.as_ref())
                     != Some(&obj.id)
             {
-                return Err(invalid(
-                    &obj.id,
-                    "rename needs a matching retirement on its source",
-                ));
+                return Err(HistoryError::UnmatchedRenameSource(obj.id.to_owned()));
             }
             if let Some(target) = &last.renamed_to
                 && all
@@ -80,10 +106,7 @@ impl Snapshot {
                     .and_then(|r| r.change.renamed_from.as_ref())
                     != Some(&obj.id)
             {
-                return Err(invalid(
-                    &obj.id,
-                    "retirement needs a matching added rename target",
-                ));
+                return Err(HistoryError::UnmatchedRenameTarget(obj.id.to_owned()));
             }
         }
         // A rename is a directed chain of permanent IDs, never a cycle.
@@ -93,7 +116,7 @@ impl Snapshot {
             let mut id = object.id.as_str();
             while !complete.contains(id) {
                 if !chain.insert(id) {
-                    return Err(invalid(id, "cyclic rename lineage"));
+                    return Err(HistoryError::RenameCycle(id.to_owned()));
                 }
                 let Some(next) = all
                     .get(id)
@@ -109,19 +132,17 @@ impl Snapshot {
         Ok(())
     }
 
-    pub(super) fn parse(bytes: &[u8], path: &Path) -> Result<Self, Error> {
-        let parse_error = |source| Error::Parse {
+    pub(super) fn parse(bytes: &[u8], path: &Path) -> Result<Self, HistoryError> {
+        let parse_error = |source| HistoryError::Parse {
             path: path.to_owned(),
             source,
         };
         let value = strict_json::parse(bytes).map_err(parse_error)?;
-        let mut history: Self = serde_json::from_value(value.clone()).map_err(parse_error)?;
+        let mut history: SnapshotFile =
+            serde_json::from_value(value.clone()).map_err(parse_error)?;
         // Flattened authored change records must not discard unknown fields.
         if serde_json::to_value(&history)? != value {
-            return Err(invalid(
-                &path.display().to_string(),
-                "unknown or noncanonical fields in history",
-            ));
+            return Err(HistoryError::NoncanonicalFields(path.display().to_string()));
         }
         // Product dependencies enable serde_json's preserve_order. Canonicalize
         // every archived wire map as well as the newly compiled descriptor.
@@ -130,14 +151,10 @@ impl Snapshot {
                 revision.wire.sort_all_objects();
             }
         }
-        history.validate()?;
-        Ok(history)
-    }
-
-    pub(super) fn canonical_bytes(&self) -> Result<Vec<u8>, Error> {
-        let mut result = serde_json::to_vec_pretty(self)?;
-        result.push(b'\n');
-        Ok(result)
+        match history.schema_version {
+            Self::VERSION => Self::try_from(history.objects),
+            _ => Err(HistoryError::UnsupportedSchema("history".to_owned())),
+        }
     }
 }
 

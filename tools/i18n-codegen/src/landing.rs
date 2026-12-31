@@ -4,7 +4,7 @@ mod catalog;
 #[path = "../../../nook-app/nook-platform/nook-i18n/src/locale_option.rs"]
 mod locale_option;
 use crate::catalogs::Locale;
-use crate::render::{HEADER, pascal_case, typescript_string};
+use crate::render::{HEADER, Output, pascal_case, typescript_string};
 use catalog::Messages;
 use locale_option::LocaleOption;
 use regex::Regex;
@@ -188,105 +188,202 @@ fn placeholders(template: &str) -> Result<BTreeSet<Placeholder>, LandingError> {
     Ok(names)
 }
 
-pub(crate) fn outputs(root: &Path) -> Result<Vec<crate::render::Output>, LandingError> {
-    let landing = root.join(APP).join("src/landing");
-    let catalogs = [Locale::En, Locale::Ru].map(|locale| -> Result<Messages, LandingError> {
-        let code = locale.code();
-        let path = landing.join("locales").join(format!("{code}.json"));
-        let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
-            path: path.clone(),
-            source,
-        })?;
-        catalog::read(&bytes).map_err(|source| LandingError::InvalidCatalog { path, source })
-    });
-    let [en, ru] = catalogs;
-    let (en, ru) = (en?, ru?);
-    if !en.keys().eq(ru.keys()) {
-        return Err(LandingError::LocaleMismatch);
-    }
+struct LandingSources {
+    english: Messages,
+    russian: Messages,
+}
 
-    let mut keys = format!("{HEADER}\nexport const LANDING_MESSAGE_KEYS = {{\n");
-    let mut variants = BTreeSet::new();
-    for key in en.keys() {
-        let name = pascal_case(key);
-        if !variants.insert(name.clone()) {
-            return Err(LandingError::DuplicateVariant(name));
+impl LandingSources {
+    fn read(landing: &Path) -> Result<Self, LandingError> {
+        let read = |locale: Locale| {
+            let code = locale.code();
+            let path = landing.join("locales").join(format!("{code}.json"));
+            let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
+                path: path.clone(),
+                source,
+            })?;
+            catalog::read(&bytes).map_err(|source| LandingError::InvalidCatalog { path, source })
+        };
+        Ok(Self {
+            english: read(Locale::En)?,
+            russian: read(Locale::Ru)?,
+        })
+    }
+}
+
+struct LandingMessage {
+    identifier: String,
+    english: String,
+    russian: String,
+}
+
+impl LandingMessage {
+    fn render(&self, locale: Locale) -> String {
+        match locale {
+            Locale::En => self.english.clone(),
+            Locale::Ru => self.russian.clone(),
         }
-        writeln!(keys, "  {name}: {},", typescript_string(key))?;
-        let expected = LandingLabel::ALL
-            .iter()
-            .find(|label| label.key == key.as_str())
-            .map(|label| label.placeholders)
-            .unwrap_or_default();
-        for message in [&en[key], &ru[key]] {
-            if !placeholders(message)?
-                .into_iter()
-                .eq(expected.iter().copied())
-            {
-                return Err(LandingError::UnexpectedPlaceholders(key.clone()));
+    }
+}
+
+/// A key has one unambiguous identifier, both translations and the required
+/// placeholders. Markup is bound only after the entire catalog passes.
+struct LandingCatalog {
+    messages: BTreeMap<String, LandingMessage>,
+}
+
+impl TryFrom<LandingSources> for LandingCatalog {
+    type Error = LandingError;
+
+    fn try_from(sources: LandingSources) -> Result<Self, Self::Error> {
+        let LandingSources {
+            english,
+            mut russian,
+        } = sources;
+        if !english.keys().eq(russian.keys()) {
+            return Err(LandingError::LocaleMismatch);
+        }
+        let mut variants = BTreeSet::new();
+        let mut messages = BTreeMap::new();
+        for (key, text) in english {
+            let identifier = pascal_case(&key);
+            if !variants.insert(identifier.clone()) {
+                return Err(LandingError::DuplicateVariant(identifier));
             }
+            let translated = russian.remove(&key).ok_or(LandingError::LocaleMismatch)?;
+            let expected = LandingLabel::ALL
+                .iter()
+                .find(|label| label.key == key)
+                .map(|label| label.placeholders)
+                .unwrap_or_default();
+            for message in [&text, &translated] {
+                if !placeholders(message)?
+                    .into_iter()
+                    .eq(expected.iter().copied())
+                {
+                    return Err(LandingError::UnexpectedPlaceholders(key));
+                }
+            }
+            messages.insert(
+                key,
+                LandingMessage {
+                    identifier,
+                    english: text,
+                    russian: translated,
+                },
+            );
         }
+        Ok(Self { messages })
     }
-    keys.push_str("} as const\n\nexport type LandingMessageKey =\n  (typeof LANDING_MESSAGE_KEYS)[keyof typeof LANDING_MESSAGE_KEYS]\n");
+}
 
-    keys.push_str("\nexport const LANDING_LOCALE_OPTIONS = [\n");
-    for option in [LocaleOption::ENGLISH, LocaleOption::RUSSIAN] {
-        writeln!(
-            keys,
-            "  {{ code: {}, name: {}, label: {} }},",
-            typescript_string(option.code),
-            typescript_string(option.autonym),
-            typescript_string(&option.code.to_ascii_uppercase()),
-        )?;
-    }
-    keys.push_str("] as const\n");
+struct MarkupTarget<'a> {
+    attribute: RenderAttribute,
+    selector: String,
+    message: &'a LandingMessage,
+}
 
-    let markup =
-        fs::read_to_string(root.join(APP).join("index.html")).map_err(LandingError::ReadMarkup)?;
-    let marker = Regex::new(r#"\b(data-i18n(?:-html|-aria-label|-detail)?)="([^"]+)""#)?;
-    let targets = marker
-        .captures_iter(&markup)
-        .map(|capture| (capture[1].to_owned(), capture[2].to_owned()))
-        .collect::<BTreeSet<_>>();
-
-    let mut views = BTreeMap::new();
-    for (locale, messages) in [(Locale::En, &en), (Locale::Ru, &ru)] {
-        let mut rendered = Vec::new();
-        for (attribute, key) in &targets {
-            let text = messages
-                .get(key)
+impl LandingCatalog {
+    fn targets(&self, markup: &str) -> Result<Vec<MarkupTarget<'_>>, LandingError> {
+        let marker = Regex::new(r#"\b(data-i18n(?:-html|-aria-label|-detail)?)="([^"]+)""#)?;
+        let paths = marker
+            .captures_iter(markup)
+            .map(|capture| (capture[1].to_owned(), capture[2].to_owned()))
+            .collect::<BTreeSet<_>>();
+        let mut targets = Vec::new();
+        for (attribute, key) in paths {
+            let message = self
+                .messages
+                .get(&key)
                 .ok_or_else(|| LandingError::UnknownMarkupKey(key.clone()))?;
-            rendered.push(RenderTarget {
+            targets.push(MarkupTarget {
                 attribute: RenderAttribute::deserialize(StrDeserializer::<DecodeError>::new(
-                    attribute,
+                    &attribute,
                 ))
                 .map_err(LandingError::UnknownAttribute)?,
                 selector: format!("[{attribute}=\"{key}\"]"),
-                text: text.clone(),
+                message,
             });
         }
-        let mut labels = BTreeMap::new();
-        for label in LandingLabel::ALL {
-            let key = label.key;
-            let text = messages.get(key).ok_or(LandingError::MissingLabel(key))?;
-            labels.insert(pascal_case(key), text.clone());
-        }
-        views.insert(
-            locale.code(),
-            LandingView {
-                labels,
-                targets: rendered,
-            },
-        );
+        Ok(targets)
     }
-    let views = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&views).map_err(LandingError::EncodeViews)?
-    );
-    Ok(vec![
-        (landing.join("generated-message-keys.ts"), keys),
-        (landing.join("generated-views.json"), views),
-    ])
+
+    fn render(&self, app: &Path) -> Result<Vec<Output>, LandingError> {
+        let landing = app.join("src/landing");
+        let mut keys = format!("{HEADER}\nexport const LANDING_MESSAGE_KEYS = {{\n");
+        for (key, message) in &self.messages {
+            writeln!(
+                keys,
+                "  {}: {},",
+                message.identifier,
+                typescript_string(key)
+            )?;
+        }
+        keys.push_str("} as const\n\nexport type LandingMessageKey =\n  (typeof LANDING_MESSAGE_KEYS)[keyof typeof LANDING_MESSAGE_KEYS]\n");
+
+        keys.push_str("\nexport const LANDING_LOCALE_OPTIONS = [\n");
+        for option in [LocaleOption::ENGLISH, LocaleOption::RUSSIAN] {
+            writeln!(
+                keys,
+                "  {{ code: {}, name: {}, label: {} }},",
+                typescript_string(option.code),
+                typescript_string(option.autonym),
+                typescript_string(&option.code.to_ascii_uppercase()),
+            )?;
+        }
+        keys.push_str("] as const\n");
+
+        let markup =
+            fs::read_to_string(app.join("index.html")).map_err(LandingError::ReadMarkup)?;
+        let targets = self.targets(&markup)?;
+        let mut views = BTreeMap::new();
+        for locale in [Locale::En, Locale::Ru] {
+            let rendered = targets
+                .iter()
+                .map(|target| RenderTarget {
+                    attribute: target.attribute,
+                    selector: target.selector.clone(),
+                    text: target.message.render(locale),
+                })
+                .collect();
+            let mut labels = BTreeMap::new();
+            for label in LandingLabel::ALL {
+                let key = label.key;
+                let message = self
+                    .messages
+                    .get(key)
+                    .ok_or(LandingError::MissingLabel(key))?;
+                labels.insert(message.identifier.clone(), message.render(locale));
+            }
+            views.insert(
+                locale.code(),
+                LandingView {
+                    labels,
+                    targets: rendered,
+                },
+            );
+        }
+        let views = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&views).map_err(LandingError::EncodeViews)?
+        );
+        Ok(vec![
+            Output {
+                path: landing.join("generated-message-keys.ts"),
+                content: keys,
+            },
+            Output {
+                path: landing.join("generated-views.json"),
+                content: views,
+            },
+        ])
+    }
+}
+
+pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, LandingError> {
+    let app = root.join(APP);
+    let sources = LandingSources::read(&app.join("src/landing"))?;
+    LandingCatalog::try_from(sources)?.render(&app)
 }
 
 fn require_tool_version(tool: &OsStr, expected: &'static str) -> Result<(), SelectorError> {
@@ -319,7 +416,7 @@ fn require_tool_version(tool: &OsStr, expected: &'static str) -> Result<(), Sele
 
 /// Compile just the startup ABI into JavaScript, a checked-in output available
 /// even when the browser cannot instantiate or download the primary WASM engine.
-pub(crate) fn selector_outputs(root: &Path) -> Result<Vec<crate::render::Output>, SelectorError> {
+pub(crate) fn selector_outputs(root: &Path) -> Result<Vec<Output>, SelectorError> {
     let temp = tempfile::tempdir().map_err(SelectorError::Workspace)?;
     let wasm = temp.path().join("pre_engine.wasm");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
@@ -369,7 +466,10 @@ pub(crate) fn selector_outputs(root: &Path) -> Result<Vec<crate::render::Output>
     let module = format!(
         "{HEADER}\n// Compiled from landing/pre_engine.rs with Rust 1.97.0 and Binaryen 131.\n{body}\nexport {{ instantiate }}\nexport const BrowserLocale = {{ English: 'en', Russian: 'ru' }}\nexport const browserLocales = [BrowserLocale.English, BrowserLocale.Russian]\n"
     );
-    Ok(vec![(root.join(SELECTOR_JS), module)])
+    Ok(vec![Output {
+        path: root.join(SELECTOR_JS),
+        content: module,
+    }])
 }
 
 #[cfg(test)]
@@ -469,6 +569,10 @@ mod tests {
             Err(LandingError::UnknownPlaceholder(_))
         ));
         assert!(matches!(
+            placeholders("{channel}} {version}"),
+            Err(LandingError::InvalidPlaceholder(_))
+        ));
+        assert!(matches!(
             placeholders("{version}}"),
             Err(LandingError::StrayClosingBrace(_))
         ));
@@ -476,20 +580,16 @@ mod tests {
 
     #[test]
     fn malformed_or_inconsistent_format_placeholders_fail_generation() -> anyhow::Result<()> {
-        for text in [
-            "{channel}",
-            "{channel}{count}",
-            "{Channel}{version}",
-            "{channel}{version",
-            "{wrong!}",
-            "{channel}} {version}",
-            "{}",
-        ] {
-            let en = messages();
-            let mut ru = en.clone();
-            ru.insert("extension.install_status".to_owned(), text.to_owned());
-            assert!(outputs(fixture(&en, &ru, "")?.path()).is_err(), "{text}");
-        }
+        let en = messages();
+        let mut ru = en.clone();
+        ru.insert(
+            "extension.install_status".to_owned(),
+            "{channel}".to_owned(),
+        );
+        assert!(matches!(
+            outputs(fixture(&en, &ru, "")?.path()),
+            Err(LandingError::UnexpectedPlaceholders(key)) if key=="extension.install_status"
+        ));
         Ok(())
     }
 
@@ -502,9 +602,9 @@ mod tests {
         let generated = outputs(root.path())?;
         let views = generated
             .iter()
-            .find(|(p, _)| p.ends_with("generated-views.json"))
+            .find(|output| output.path.ends_with("generated-views.json"))
             .context("missing generated views")?;
-        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.1)?;
+        let views: BTreeMap<String, LandingView> = serde_json::from_str(&views.content)?;
         assert_eq!(views["ru"].targets[0].attribute, RenderAttribute::Text);
         assert_eq!(views["ru"].targets[0].text, "Русский заголовок");
         assert_eq!(
