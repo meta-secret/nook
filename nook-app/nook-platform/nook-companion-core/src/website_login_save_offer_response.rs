@@ -191,7 +191,7 @@ mod tests {
     use crate::LoginCapturedFieldIndex;
     use crate::LoginSaveCaptureSelection;
     use crate::LoginSaveCaptureSource;
-    use crate::credential_fill::field::Index;
+    use crate::credential_fill::field::{CredentialFieldPosition, Index};
     use crate::{
         AuthenticationWorkflowKind, LoginAuthFieldPresence, LoginSaveCaptureBaseline,
         LoginSubmissionPageUrl,
@@ -351,7 +351,7 @@ mod tests {
             LoginSaveCaptureSelection::SubmittedLogin {
                 username_field_index: LoginCapturedFieldIndex::from(Index::ZERO),
                 password_field_index: LoginCapturedFieldIndex::from(Index::from(
-                    crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+                    CredentialFieldPosition::SCOPE_LIMIT,
                 )),
             },
         ] {

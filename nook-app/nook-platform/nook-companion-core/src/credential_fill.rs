@@ -68,6 +68,7 @@ pub mod field {
         Hash,
         Serialize,
         Deserialize,
+        derive_more::From,
         tsify::Tsify,
     )]
     #[serde(transparent)]
@@ -79,7 +80,19 @@ pub mod field {
     }
 
     /// Host-assigned identity for one field inside the observed scope.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+    #[derive(
+        Debug,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        PartialOrd,
+        Ord,
+        Hash,
+        Serialize,
+        Deserialize,
+        derive_more::From,
+    )]
     pub struct Index {
         value: CredentialFieldPosition,
     }
@@ -99,14 +112,6 @@ pub mod field {
         };
     }
 
-    impl From<u32> for Index {
-        fn from(value: u32) -> Self {
-            Self {
-                value: CredentialFieldPosition(value),
-            }
-        }
-    }
-
     impl From<Index> for CredentialFieldPosition {
         fn from(index: Index) -> Self {
             index.value
@@ -114,13 +119,15 @@ pub mod field {
     }
 
     /// Scalar browser representation of the observation count.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
+    #[derive(
+        Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, derive_more::From, tsify::Tsify,
+    )]
     #[serde(transparent)]
     #[tsify(type = "number")]
     pub struct CredentialFieldCount(u32);
 
     /// Number of fields in an observed authentication scope.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, derive_more::From)]
     pub struct Count {
         value: CredentialFieldCount,
     }
@@ -130,14 +137,6 @@ pub mod field {
         pub const MAXIMUM: Self = Self {
             value: CredentialFieldCount(crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT),
         };
-    }
-
-    impl From<u32> for Count {
-        fn from(value: u32) -> Self {
-            Self {
-                value: CredentialFieldCount(value),
-            }
-        }
     }
 
     impl From<Count> for CredentialFieldCount {
@@ -244,7 +243,8 @@ pub mod field {
 
         #[test]
         fn serialization_preserves_source_names_and_payload_boundaries() -> anyhow::Result<()> {
-            assert_eq!(serde_json::to_string(&Count::from(64))?, r#"{"value":64}"#);
+            let count = Count::from(CredentialFieldCount::from(64));
+            assert_eq!(serde_json::to_string(&count)?, r#"{"value":64}"#);
             let credential = Observation::from(Credential {
                 field_index: Index::ZERO,
                 role: CredentialRole::Username,
@@ -562,6 +562,7 @@ impl PasswordTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use field::CredentialFieldPosition;
 
     #[derive(Deserialize)]
     struct SerializedPlan {
@@ -738,7 +739,7 @@ mod tests {
 
     #[test]
     fn fails_closed_on_duplicate_field_indices() {
-        let index = field::Index::from(4);
+        let index = field::Index::from(CredentialFieldPosition::from(4));
         let username = Fixture::field(index, field::CredentialRole::Username);
         for duplicate in [
             Fixture::field(
@@ -764,9 +765,11 @@ mod tests {
             field::CredentialRole::Username,
         ));
         fields.extend(
-            (1..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT).map(|value| {
-                Fixture::readonly_field(field::Index::from(value), field::CredentialRole::Username)
-            }),
+            (1..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT)
+                .map(CredentialFieldPosition::from)
+                .map(|position| {
+                    Fixture::readonly_field(position.into(), field::CredentialRole::Username)
+                }),
         );
 
         let plan = Fixture::plan(&fields)?;
@@ -783,8 +786,9 @@ mod tests {
     #[test]
     fn rejects_overflow_before_scanning_duplicate_indices() {
         let unique = (0..=crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT)
-            .map(|value| {
-                Fixture::readonly_field(field::Index::from(value), field::CredentialRole::Username)
+            .map(CredentialFieldPosition::from)
+            .map(|position| {
+                Fixture::readonly_field(position.into(), field::CredentialRole::Username)
             })
             .collect::<Vec<_>>();
         assert!(matches!(
