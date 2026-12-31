@@ -15,7 +15,7 @@ use crate::{
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
     NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookKeyringHealth,
 };
-use nook_core::AuthenticationWorkflowMatch;
+use nook_core::{AuthenticationOutcomeObservation, AuthenticationWorkflowMatch};
 use nook_core::{KeyringHealth, KeyringHealthAssessment};
 use nook_i18n::TranslationLookup;
 use nook_i18n::{AppLocale, SupportedAppLocale};
@@ -75,13 +75,13 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
     extension_installation: NookBrowserExtensionInstallation,
     extension_membership: NookBrowserExtensionMembership,
 ) -> NookKeyringHealth {
-    NookKeyringHealth::from_core(KeyringHealth::assess(KeyringHealthAssessment {
+    NookKeyringHealth::from(KeyringHealth::assess(KeyringHealthAssessment {
         copy_provider_count: (copy_provider_count as usize).into(),
         device_join_provider_count: (device_join_provider_count as usize).into(),
         device_count: (device_count as usize).into(),
         stored_item_count: (stored_item_count as usize).into(),
-        extension_installation: extension_installation.to_core(),
-        extension_membership: extension_membership.to_core(),
+        extension_installation: extension_installation.into(),
+        extension_membership: extension_membership.into(),
     }))
 }
 
@@ -90,9 +90,9 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_workflow_snapshot(
     observations: &NookAuthenticationPageObservations,
 ) -> NookAuthenticationWorkflowMatch {
-    NookAuthenticationWorkflowMatch::from_core(
+    NookAuthenticationWorkflowMatch::from(
         AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-            observations.as_core(),
+            observations.into(),
         ),
     )
 }
@@ -110,8 +110,8 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
     observation: &NookAuthenticationOutcomeObservation,
     timeout_ms: u32,
 ) -> NookAuthenticationOutcomeVerdict {
-    NookAuthenticationOutcomeVerdict::from_core(
-        (observation.to_core()).classify_authentication_outcome(timeout_ms.into()),
+    NookAuthenticationOutcomeVerdict::from(
+        AuthenticationOutcomeObservation::from(observation).classify_authentication_outcome(timeout_ms.into()),
     )
 }
 
@@ -120,8 +120,8 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn classify_authentication_outcome_with_default_timeout(
     observation: &NookAuthenticationOutcomeObservation,
 ) -> NookAuthenticationOutcomeVerdict {
-    NookAuthenticationOutcomeVerdict::from_core(
-        (observation.to_core())
+    NookAuthenticationOutcomeVerdict::from(
+        AuthenticationOutcomeObservation::from(observation)
             .classify_authentication_outcome(nook_core::DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
     )
 }

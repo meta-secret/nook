@@ -1,10 +1,9 @@
-use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
+use super::{NookError, NookSecretListItem};
 use crate::TypedInput;
 use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields,
     SecretImportUnsupportedRecordCount, TranslationLookup,
 };
-use serde::de::DeserializeOwned;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -16,8 +15,10 @@ pub struct NookSecretPage {
     limit: u32,
 }
 
-impl NookSecretPage {
-    pub(crate) fn from_core(page: nook_core::SecretPage) -> Result<Self, NookError> {
+impl TryFrom<nook_core::SecretPage> for NookSecretPage {
+    type Error = NookError;
+
+    fn try_from(page: nook_core::SecretPage) -> Result<Self, Self::Error> {
         let group_keys = page
             .entity_group_keys()
             .map_err(|error| NookError::Database(error.to_string()))?;
@@ -97,7 +98,7 @@ pub struct NookImportResult {
 
 /// One skipped-passkey reason: its catalog key, protocol detail and count.
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookPasskeySkip {
     skip: ProtonPassPasskeySkip,
 }
@@ -153,10 +154,7 @@ impl NookImportResult {
     /// Proton Pass skips: the subset total plus one entry per reason.
     #[must_use]
     pub(crate) fn with_proton_passkey_skips(self, skips: &ProtonPassPasskeySkips) -> Self {
-        let passkey_skips = skips
-            .counts()
-            .map(|skip| NookPasskeySkip { skip })
-            .collect();
+        let passkey_skips = skips.counts().map(NookPasskeySkip::from).collect();
         Self {
             passkey_skips,
             ..self.with_skipped_passkeys(skips.total())
@@ -368,7 +366,7 @@ impl NookSecretFormFields {
         form: &tsify::Ts<nook_core::PersonSecretForm>,
     ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
-            inner: SecretFormFields::Person(NookSecretFormFields::decode_form(form)?),
+            inner: SecretFormFields::Person(form.decode()?),
         })
     }
 
@@ -378,7 +376,7 @@ impl NookSecretFormFields {
         form: &tsify::Ts<nook_core::AddressSecretForm>,
     ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
-            inner: SecretFormFields::Address(NookSecretFormFields::decode_form(form)?),
+            inner: SecretFormFields::Address(form.decode()?),
         })
     }
 
@@ -388,7 +386,7 @@ impl NookSecretFormFields {
         form: &tsify::Ts<nook_core::IdentityDocumentSecretForm>,
     ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
-            inner: SecretFormFields::IdentityDocument(NookSecretFormFields::decode_form(form)?),
+            inner: SecretFormFields::IdentityDocument(form.decode()?),
         })
     }
 
@@ -398,7 +396,7 @@ impl NookSecretFormFields {
         form: &tsify::Ts<nook_core::InternationalAccountSecretForm>,
     ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
-            inner: SecretFormFields::InternationalAccount(NookSecretFormFields::decode_form(form)?),
+            inner: SecretFormFields::InternationalAccount(form.decode()?),
         })
     }
 
@@ -408,18 +406,8 @@ impl NookSecretFormFields {
         form: &tsify::Ts<nook_core::DomesticAccountSecretForm>,
     ) -> Result<NookSecretFormFields, crate::NookRejection> {
         Ok(Self {
-            inner: SecretFormFields::DomesticAccount(NookSecretFormFields::decode_form(form)?),
+            inner: SecretFormFields::DomesticAccount(form.decode()?),
         })
-    }
-}
-
-impl NookSecretFormFields {
-    fn decode_form<T>(form: &tsify::Ts<T>) -> Result<T, crate::NookError>
-    where
-        T: tsify::Tsify + DeserializeOwned,
-        <T as tsify::Tsify>::JsType: Clone,
-    {
-        Ok(form.decode()?)
     }
 }
 
@@ -495,32 +483,6 @@ impl Drop for NookTotpCode {
     fn drop(&mut self) {
         use zeroize::Zeroize;
         self.code.zeroize();
-    }
-}
-
-impl NookSecretRecord {
-    pub(crate) fn records_to_vec(
-        records: Vec<nook_core::SecretRecord>,
-    ) -> Result<Vec<NookSecretRecord>, NookError> {
-        Ok(records
-            .into_iter()
-            .map(NookSecretRecord::from_record)
-            .collect())
-    }
-}
-
-impl NookJoinRequest {
-    pub(crate) fn joins_to_vec(joins: Vec<nook_core::JoinRequest>) -> Vec<NookJoinRequest> {
-        joins.into_iter().map(NookJoinRequest::from_core).collect()
-    }
-}
-
-impl NookVaultMember {
-    pub(crate) fn members_to_vec(members: Vec<nook_core::VaultMember>) -> Vec<NookVaultMember> {
-        members
-            .into_iter()
-            .map(NookVaultMember::from_core)
-            .collect()
     }
 }
 
@@ -606,7 +568,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn secret_page_import_and_totp_wrappers_project_values() -> anyhow::Result<()> {
-        let mut page = NookSecretPage::from_core(nook_core::SecretPage {
+        let mut page = NookSecretPage::try_from(nook_core::SecretPage {
             records: Vec::new(),
             total: 3.into(),
             offset: 1.into(),

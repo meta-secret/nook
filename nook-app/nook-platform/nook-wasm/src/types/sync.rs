@@ -12,7 +12,7 @@ use nook_core::{
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookEnrollmentProvider(nook_core::EnrollmentProvider);
 
 #[wasm_bindgen]
@@ -52,10 +52,6 @@ impl NookEnrollmentProvider {
         Self(EnrollmentProvider::shared(
             SharedEnrollmentProvider::icloud(joiner_identity, storage_target_id),
         ))
-    }
-
-    pub(crate) fn from_core(provider: nook_core::EnrollmentProvider) -> Self {
-        Self(provider)
     }
 
     #[wasm_bindgen(getter, js_name = "type")]
@@ -280,8 +276,11 @@ impl NookEnrollmentIssueInput {
         })
     }
 
-    pub(crate) fn drive_providers(&self) -> &EnrollmentProviders {
-        &self.providers
+    pub(crate) fn check_drive_recipient(
+        &self,
+        account: &nook_core::AuthorizedAccountEmail,
+    ) -> Result<(), nook_core::EnrollmentError> {
+        nook_core::DriveInvite::check_recipient(&self.providers, account)
     }
 
     /// The issue input with the invite a member just recorded.
@@ -310,7 +309,7 @@ impl NookEnrollmentIssueInput {
         self.providers
             .iter()
             .cloned()
-            .map(NookEnrollmentProvider::from_core)
+            .map(NookEnrollmentProvider::from)
             .collect()
     }
 
@@ -334,9 +333,8 @@ pub struct NookDecryptedEnrollmentPayload {
     issued_at: String,
 }
 
-#[wasm_bindgen]
-impl NookDecryptedEnrollmentPayload {
-    pub(crate) fn from_core(payload: nook_core::DecryptedEnrollmentPayload) -> Self {
+impl From<nook_core::DecryptedEnrollmentPayload> for NookDecryptedEnrollmentPayload {
+    fn from(payload: nook_core::DecryptedEnrollmentPayload) -> Self {
         Self {
             providers: payload.providers,
             keyring_id: payload.keyring.keyring_id.to_string(),
@@ -345,14 +343,17 @@ impl NookDecryptedEnrollmentPayload {
             issued_at: payload.issued_at,
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookDecryptedEnrollmentPayload {
     /// Every provider the invite carries, in the inviter's order.
     #[wasm_bindgen(getter)]
     pub fn providers(&self) -> Vec<NookEnrollmentProvider> {
         self.providers
             .iter()
             .cloned()
-            .map(NookEnrollmentProvider::from_core)
+            .map(NookEnrollmentProvider::from)
             .collect()
     }
 
@@ -398,6 +399,18 @@ pub struct NookVaultSyncResult {
 pub enum NookVaultSyncAccessState {
     NotAssessed,
     Assessed,
+}
+
+impl From<nook_core::VaultAccessStatus> for NookVaultSyncResult {
+    fn from(status: nook_core::VaultAccessStatus) -> Self {
+        Self {
+            changed: true,
+            access_status: VaultSyncAccessAssessment::Assessed(status),
+            secrets: Vec::new(),
+            pending_joins: Vec::new(),
+            vault_members: Vec::new(),
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -450,16 +463,6 @@ impl NookVaultSyncResult {
         }
     }
 
-    pub(crate) fn with_access_status(status: nook_core::VaultAccessStatus) -> Self {
-        Self {
-            changed: true,
-            access_status: VaultSyncAccessAssessment::Assessed(status),
-            secrets: Vec::new(),
-            pending_joins: Vec::new(),
-            vault_members: Vec::new(),
-        }
-    }
-
     pub(crate) fn session(manager: &NookVaultManager, changed: bool) -> Result<Self, NookError> {
         Ok(Self {
             changed,
@@ -501,7 +504,7 @@ mod tests {
             github.credential_readiness()?.to_rust()?,
             nook_core::ProviderCredentialReadiness::Ready
         );
-        let requires_token = NookEnrollmentProvider::from_core(EnrollmentProvider::personal(
+        let requires_token = NookEnrollmentProvider::from(EnrollmentProvider::personal(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::JoinerProvides,
                 "owner-repo".into(),
@@ -516,7 +519,7 @@ mod tests {
         assert!(NookEnrollmentProvider::github("repo".into(), " ".into()).is_err());
 
         // A companion code carries the shared Drive folder it connects through.
-        let oauth = NookEnrollmentProvider::from_core(EnrollmentProvider::personal(
+        let oauth = NookEnrollmentProvider::from(EnrollmentProvider::personal(
             PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::GoogleDrive {
                 access_token: ProviderSecretText::try_from("access-token".to_owned())?,
                 expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
@@ -597,17 +600,16 @@ mod tests {
         assert_eq!(named.to_core(invite()?)?.keyring.keyring_id, keyring_id);
         assert_eq!(named.to_core(invite()?)?.keyring.label, "Personal");
 
-        let payload =
-            NookDecryptedEnrollmentPayload::from_core(nook_core::DecryptedEnrollmentPayload {
-                providers: EnrollmentProviders::single(NookEnrollmentProvider::local().0),
-                keyring: nook_core::EnrollmentKeyringTarget {
-                    keyring_id: keyring_id.clone(),
-                    label: "Family".into(),
-                },
-                entry_id: "entry-3".into(),
-                issued_at: "2026-01-03".into(),
-                invite: invite()?,
-            });
+        let payload = NookDecryptedEnrollmentPayload::from(nook_core::DecryptedEnrollmentPayload {
+            providers: EnrollmentProviders::single(NookEnrollmentProvider::local().0),
+            keyring: nook_core::EnrollmentKeyringTarget {
+                keyring_id: keyring_id.clone(),
+                label: "Family".into(),
+            },
+            entry_id: "entry-3".into(),
+            issued_at: "2026-01-03".into(),
+            invite: invite()?,
+        });
         assert_eq!(payload.keyring_label(), "Family");
         assert_eq!(payload.keyring_id(), keyring_id.to_string());
         assert_eq!(payload.entry_id(), "entry-3");

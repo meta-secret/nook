@@ -100,7 +100,7 @@ impl NookVaultManager {
     }
 
     pub(in crate::manager) fn keyring_event_time() -> Result<IsoTimestamp, NookError> {
-        IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string()).map_err(Into::into)
+        IsoTimestamp::try_from(crate::BrowserTimestamp::now()).map_err(Into::into)
     }
 
     /// Cache an active member's replicated membership and own DEK grants in
@@ -201,6 +201,7 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use crate::{NookEnrollmentIssueInput, NookEnrollmentProvider};
     use nook_core::KeyringEventSigning;
+    use nook_core::ProviderSecretText;
     use nook_core::{
         ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
         StorageProvider, StoredProvider,
@@ -942,7 +943,7 @@ mod browser_tests {
         let code = founder.issue_code(&id).await?;
         let mut joining = Joiner::fresh_manager_at(&id).await?;
         let connection = StorageConnection::GoogleDrive {
-            token: WasmFixture::secret("test-only-expired-token")?,
+            token: ProviderSecretText::try_from("test-only-expired-token".to_owned())?,
             folder_id: nook_core::GoogleDriveFolderId::parse("folder-1")?,
         }
         .encode()?;

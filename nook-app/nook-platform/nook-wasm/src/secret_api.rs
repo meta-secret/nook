@@ -37,9 +37,9 @@ pub enum NookSecretTypeFilter {
     DomesticAccount,
 }
 
-impl NookSecretTypeFilter {
+impl From<SecretType> for NookSecretTypeFilter {
     /// The per-type filter entry for one secret type.
-    const fn only(secret_type: SecretType) -> Self {
+    fn from(secret_type: SecretType) -> Self {
         match secret_type {
             SecretType::Login => Self::Login,
             SecretType::ApiKey => Self::ApiKey,
@@ -56,25 +56,29 @@ impl NookSecretTypeFilter {
             SecretType::DomesticAccount => Self::DomesticAccount,
         }
     }
+}
 
-    pub(crate) const fn to_core(self) -> nook_core::SecretTypeFilter {
-        match self {
-            Self::All => SecretTypeFilter::All,
-            Self::Login => SecretTypeFilter::Only(SecretType::Login),
-            Self::ApiKey => SecretTypeFilter::Only(SecretType::ApiKey),
-            Self::SeedPhrase => SecretTypeFilter::Only(SecretType::SeedPhrase),
-            Self::SecureNote => SecretTypeFilter::Only(SecretType::SecureNote),
-            Self::Passkey => SecretTypeFilter::Only(SecretType::Passkey),
-            Self::Authenticator => SecretTypeFilter::Only(SecretType::Authenticator),
-            Self::CreditCard => SecretTypeFilter::Only(SecretType::CreditCard),
-            Self::FileAttachment => SecretTypeFilter::Only(SecretType::FileAttachment),
-            Self::Secrets => SecretTypeFilter::Category(SecretCategory::Secrets),
-            Self::PersonalData => SecretTypeFilter::Category(SecretCategory::PersonalData),
-            Self::Person => SecretTypeFilter::Only(SecretType::Person),
-            Self::Address => SecretTypeFilter::Only(SecretType::Address),
-            Self::IdentityDocument => SecretTypeFilter::Only(SecretType::IdentityDocument),
-            Self::InternationalAccount => SecretTypeFilter::Only(SecretType::InternationalAccount),
-            Self::DomesticAccount => SecretTypeFilter::Only(SecretType::DomesticAccount),
+impl From<NookSecretTypeFilter> for SecretTypeFilter {
+    fn from(filter: NookSecretTypeFilter) -> Self {
+        match filter {
+            NookSecretTypeFilter::All => Self::All,
+            NookSecretTypeFilter::Login => Self::Only(SecretType::Login),
+            NookSecretTypeFilter::ApiKey => Self::Only(SecretType::ApiKey),
+            NookSecretTypeFilter::SeedPhrase => Self::Only(SecretType::SeedPhrase),
+            NookSecretTypeFilter::SecureNote => Self::Only(SecretType::SecureNote),
+            NookSecretTypeFilter::Passkey => Self::Only(SecretType::Passkey),
+            NookSecretTypeFilter::Authenticator => Self::Only(SecretType::Authenticator),
+            NookSecretTypeFilter::CreditCard => Self::Only(SecretType::CreditCard),
+            NookSecretTypeFilter::FileAttachment => Self::Only(SecretType::FileAttachment),
+            NookSecretTypeFilter::Secrets => Self::Category(SecretCategory::Secrets),
+            NookSecretTypeFilter::PersonalData => Self::Category(SecretCategory::PersonalData),
+            NookSecretTypeFilter::Person => Self::Only(SecretType::Person),
+            NookSecretTypeFilter::Address => Self::Only(SecretType::Address),
+            NookSecretTypeFilter::IdentityDocument => Self::Only(SecretType::IdentityDocument),
+            NookSecretTypeFilter::InternationalAccount => {
+                Self::Only(SecretType::InternationalAccount)
+            }
+            NookSecretTypeFilter::DomesticAccount => Self::Only(SecretType::DomesticAccount),
         }
     }
 }
@@ -99,13 +103,13 @@ impl NookSecretTypeFilter {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn personal_fill_record_filter(group: nook_core::PersonalFieldGroup) -> NookSecretTypeFilter {
-    NookSecretTypeFilter::only(group.record_type())
+    NookSecretTypeFilter::from(group.record_type())
 }
 
 #[cfg(test)]
 mod personal_fill_filter_tests {
     use super::personal_fill_record_filter;
-    use nook_core::{PersonalFieldGroup, SecretType};
+    use nook_core::{PersonalFieldGroup, SecretType, SecretTypeFilter};
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -115,7 +119,7 @@ mod personal_fill_filter_tests {
             (PersonalFieldGroup::Address, SecretType::Address),
             (PersonalFieldGroup::Card, SecretType::CreditCard),
         ] {
-            let filter = personal_fill_record_filter(group).to_core();
+            let filter = SecretTypeFilter::from(personal_fill_record_filter(group));
             for candidate in [
                 SecretType::Person,
                 SecretType::Address,
@@ -398,7 +402,7 @@ impl NookSecretFormFields {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn preview_otpauth_uri(uri: &str) -> Result<types::NookOtpauthPreview, crate::NookRejection> {
     AuthenticatorSecret::preview_otpauth_uri(uri)
-        .map(NookOtpauthPreview::from_core)
+        .map(NookOtpauthPreview::from)
         .map_err(NookError::from)
         .map_err(Into::into)
 }
@@ -684,7 +688,7 @@ mod wasm_tests {
         assert_eq!(item.expiration_month(), "12");
         assert_eq!(item.expiration_year(), "2030");
 
-        let detail = NookSecretRecord::from_record(record);
+        let detail = NookSecretRecord::from(record);
         assert_eq!(detail.card_number(), "4111111111111111");
         assert_eq!(detail.cvv(), "123");
         assert_eq!(detail.notes(), "private billing note");
@@ -726,7 +730,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn page_resolves_brand_authenticator_onto_site_host() -> anyhow::Result<()> {
-        let mut page = NookSecretPage::from_core(nook_core::SecretPage {
+        let mut page = NookSecretPage::try_from(nook_core::SecretPage {
             records: vec![
                 nook_core::SecretListItem {
                     id: SecretId::from_vault_record("secret_aaaaaaaaaaa"),
@@ -759,7 +763,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn page_transfers_metadata_items_only_once() -> anyhow::Result<()> {
-        let mut page = NookSecretPage::from_core(nook_core::SecretPage {
+        let mut page = NookSecretPage::try_from(nook_core::SecretPage {
             records: vec![nook_core::SecretListItem {
                 id: SecretId::from_vault_record("secret_ddddddddddd"),
                 data: SecretListItemData::SecureNote {
@@ -806,7 +810,7 @@ mod browser_projection_tests {
             NookSecretTypeFilter::InternationalAccount,
             NookSecretTypeFilter::DomesticAccount,
         ] {
-            let _ = filter.to_core();
+            let _ = SecretTypeFilter::from(filter);
         }
         for secret_type in [
             SecretType::Login,

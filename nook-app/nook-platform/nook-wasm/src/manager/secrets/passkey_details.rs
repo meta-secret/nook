@@ -30,7 +30,7 @@ impl NookVaultManager {
             crypto,
         }
         .read()?;
-        Ok(NookPasskeyDetails::from_core(details))
+        Ok(NookPasskeyDetails::from(details))
     }
 }
 

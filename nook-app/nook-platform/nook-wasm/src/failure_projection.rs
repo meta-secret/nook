@@ -7,7 +7,7 @@
 //! message, then asks Rust for the message and log record through
 //! [`failure_report`].
 
-use crate::passkey_browser::BrowserPasskeyClient;
+use crate::passkey_browser::CeremonyException;
 use js_sys::WebAssembly::RuntimeError;
 use nook_core::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FailureReport,
@@ -202,17 +202,17 @@ impl<E: Into<NookError>> From<E> for NookRejection {
 }
 
 #[cfg(test)]
-impl NookRejection {
-    #[must_use]
-    pub(crate) fn failure(&self) -> NookFailure {
-        ThrownValue::read(self).into()
+impl From<&NookRejection> for NookFailure {
+    fn from(rejection: &NookRejection) -> Self {
+        let error: &js_sys::Error = rejection;
+        ThrownValue::from(error).into()
     }
 }
 
-impl ThrownValue {
+impl From<&js_sys::Error> for ThrownValue {
     /// Read a caught value. Only an `Error`'s class, `name`, and `cause`
     /// decide, except for wasm-bindgen's fixed engine-busy message.
-    fn read(error: &js_sys::Error) -> Self {
+    fn from(error: &js_sys::Error) -> Self {
         if error.name() == NOOK_FAILURE_NAME {
             return Ts::<NookFailure>::new_unchecked(error.cause())
                 .decode()
@@ -224,11 +224,7 @@ impl ThrownValue {
         if error.message() == ENGINE_BUSY_MESSAGE {
             return Self::EngineBusy;
         }
-        Self::Foreign(Self::class(error))
-    }
-
-    fn class(error: &js_sys::Error) -> ForeignErrorClass {
-        if error.is_instance_of::<js_sys::TypeError>() {
+        let class = if error.is_instance_of::<js_sys::TypeError>() {
             ForeignErrorClass::TypeError
         } else if error.is_instance_of::<js_sys::RangeError>() {
             ForeignErrorClass::RangeError
@@ -246,7 +242,8 @@ impl ThrownValue {
             ForeignErrorClass::DomException
         } else {
             ForeignErrorClass::Error
-        }
+        };
+        Self::Foreign(class)
     }
 }
 
@@ -258,7 +255,7 @@ impl ThrownValue {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn read_nook_failure(thrown: &js_sys::Error) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    Ok(NookFailure::from(ThrownValue::read(thrown)).encode()?)
+    Ok(NookFailure::from(ThrownValue::from(thrown)).encode()?)
 }
 
 /// The message a failure shows, given the message of the operation it
@@ -377,7 +374,9 @@ pub fn connection_storage_mode(
 pub fn passkey_ceremony_failure(
     error: &js_sys::Error,
 ) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    Ok(NookFailure::from(&BrowserPasskeyClient::credential_ceremony_error(error)).encode()?)
+    let exception: &js_sys::Object = error;
+    let rejection = NookError::from(CeremonyException::from(exception));
+    Ok(NookFailure::from(&rejection).encode()?)
 }
 
 #[cfg(test)]

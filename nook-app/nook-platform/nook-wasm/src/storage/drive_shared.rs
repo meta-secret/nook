@@ -340,14 +340,14 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
     async fn shared_drive_input_guards_fail_before_network_access() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("ya29.test")?;
+        let token = ProviderSecretText::try_from("ya29.test".to_owned())?;
         assert!(
             DriveStorageClient::new(&token)
                 .share_folder_with_email(DriveStorageClientShareFolderWithEmail {

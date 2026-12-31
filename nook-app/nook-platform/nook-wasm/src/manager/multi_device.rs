@@ -127,7 +127,7 @@ impl NookVaultManager {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
-            requested_at: BrowserTimestamp::now().into_iso_string(),
+            requested_at: String::from(BrowserTimestamp::now()),
         };
         // The signed event and encrypted roster each retain this public identity tuple.
         let event_device_id = join.device_id.clone();

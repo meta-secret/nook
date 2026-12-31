@@ -40,6 +40,7 @@ mod tests {
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
     use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use nook_core::{EventId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -95,7 +96,7 @@ mod tests {
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
             provider: manager.storage.provider.cache_ref(),
             connection: StorageConnection::GoogleDrive {
-                token: WasmFixture::secret("rejected-token")?,
+                token: ProviderSecretText::try_from("rejected-token".to_owned())?,
                 folder_id: nook_core::GoogleDriveFolderId::parse("rejected-folder")?,
             },
         });

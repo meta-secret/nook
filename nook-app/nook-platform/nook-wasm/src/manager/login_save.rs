@@ -96,7 +96,7 @@ impl NookVaultManager {
             candidates: &candidates,
         }
         .decide();
-        Ok(NookWebsiteLoginSavePlan::from_decision(decision))
+        Ok(NookWebsiteLoginSavePlan::from(decision))
     }
 
     async fn commit_matching_login_save(

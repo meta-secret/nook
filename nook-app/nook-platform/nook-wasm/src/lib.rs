@@ -89,18 +89,13 @@ mod test_fixtures {
         /// The secret access key of the S3 test connection.
         pub(crate) const S3_SECRET: &'static str = "TEST-ONLY-device-a-secret-not-real";
 
-        /// A test-only credential text.
-        pub(crate) fn secret(text: &str) -> Result<ProviderSecretText, ValidationError> {
-            ProviderSecretText::try_from(text.to_owned())
-        }
-
         /// A GitHub connection with a test-only token.
         pub(crate) fn github_connection(
             token: &str,
             repo: &str,
         ) -> Result<StorageConnection, ValidationError> {
             Ok(StorageConnection::Github {
-                token: Self::secret(token)?,
+                token: ProviderSecretText::try_from(token.to_owned())?,
                 repo: repo.to_owned(),
             })
         }
@@ -117,7 +112,7 @@ mod test_fixtures {
                 "2026-01-01T00:00:00Z".to_owned(),
                 StoredProvider::Github(GithubProvider {
                     repository: StoredGithubRepository::Repository(repository.to_owned()),
-                    token: Self::secret(token)?,
+                    token: ProviderSecretText::try_from(token.to_owned())?,
                 }),
             ))
         }
@@ -303,7 +298,7 @@ mod browser_tests {
         let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
         assert_eq!(store_id.value(), "store_abcdefghijk");
         assert_eq!(
-            NookStoreIdPresence::from_raw("")
+            NookStoreIdPresence::try_from("")
                 .map_err(NookError::from)?
                 .state(),
             NookStoreIdPresenceState::Absent,
@@ -376,9 +371,7 @@ pub(crate) use conversion::BrowserTimestamp;
 pub use types::TypedBoundaryError;
 pub(crate) use types::{TypedInput, TypedOutput};
 
-pub(crate) use conversion::{
-    LoadedVaultUnlockRequest, SyncResultSessionRequest, VaultMemberProjectionRequest,
-};
+pub(crate) use conversion::LoadedVaultUnlockRequest;
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use storage::event_db::EventDbRemoveEventFixture;

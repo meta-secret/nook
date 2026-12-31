@@ -35,10 +35,12 @@ mod tests {
         vault_store_id: StoreId,
     }
 
-    impl ResponseFixture {
-        fn into_ts(self) -> Result<Ts<ExtensionVaultEventLogResponseDecodeRequest>, NookError> {
+    impl TryFrom<ResponseFixture> for Ts<ExtensionVaultEventLogResponseDecodeRequest> {
+        type Error = NookError;
+
+        fn try_from(fixture: ResponseFixture) -> Result<Self, Self::Error> {
             Ok(Ts::new_unchecked(
-                self.serialize(&Serializer::json_compatible())?,
+                fixture.serialize(&Serializer::json_compatible())?,
             ))
         }
     }
@@ -54,7 +56,7 @@ mod tests {
             vault_store_id: StoreId::before_genesis_placeholder(),
         };
         assert_eq!(
-            decode_extension_vault_event_log_response(&fixture.into_ts()?)?.to_rust()?,
+            decode_extension_vault_event_log_response(&Ts::try_from(fixture)?)?.to_rust()?,
             response
         );
         let fixture = ResponseFixture {
@@ -64,7 +66,7 @@ mod tests {
             },
             vault_store_id: StoreId::before_genesis_placeholder(),
         };
-        assert!(decode_extension_vault_event_log_response(&fixture.into_ts()?).is_err());
+        assert!(decode_extension_vault_event_log_response(&Ts::try_from(fixture)?).is_err());
         assert!(
             decode_extension_vault_event_log_response(&Ts::new_unchecked(
                 serde_wasm_bindgen::to_value(&())?

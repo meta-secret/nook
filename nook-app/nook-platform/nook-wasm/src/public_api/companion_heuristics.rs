@@ -2,7 +2,8 @@
 
 use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations};
 use nook_companion_core::{
-    AuthenticationAdvanceControlObservation, BrowserOAuthLocation, BrowserOAuthLocationEvidence,
+    AuthenticationAdvanceControlObservation, AuthenticationFormObservationPriority,
+    BrowserOAuthLocation, BrowserOAuthLocationEvidence,
 };
 use nook_companion_core::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageSecondFactorRoute,
@@ -167,8 +168,7 @@ impl NookLoginContextObservation {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_form_observation_priority(
     observation: &NookAuthenticationPageObservation,
 ) -> u8 {
-    (observation.to_core())
-        .authentication_form_observation_priority()
+    AuthenticationFormObservationPriority::from(AuthenticationPageObservation::from(observation))
         .into()
 }
 
@@ -178,7 +178,7 @@ impl NookLoginContextObservation {
     observations: &NookAuthenticationPageObservations,
 ) -> bool {
     AuthenticationPageObservation::authentication_page_observations_are_valid(
-        observations.as_core(),
+        observations.into(),
     )
 }
 

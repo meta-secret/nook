@@ -363,6 +363,7 @@ mod tests {
         use super::*;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
+        use nook_core::ProviderSecretText;
         use wasm_bindgen_test::wasm_bindgen_test;
 
         #[wasm_bindgen_test]
@@ -448,7 +449,7 @@ mod tests {
                 ),
                 FetchRoute::ok("PATCH", "/files/private_1", ""),
             ])?;
-            let token = WasmFixture::secret("fixture")?;
+            let token = ProviderSecretText::try_from("fixture".to_owned())?;
             let drive = DriveStorageClient::new(&token);
             assert!(drive.invite_account().await?.matches("owner@example.test"));
             drive
@@ -484,7 +485,7 @@ mod tests {
                 ),
                 FetchRoute::failing("PATCH", "/files/private_1", 403),
             ])?;
-            let token = WasmFixture::secret("fixture")?;
+            let token = ProviderSecretText::try_from("fixture".to_owned())?;
             let drive = DriveStorageClient::new(&token);
             let previous = Candidate::owner_file().private(DriveRequest::EventList)?;
             let cleanup = drive
@@ -502,7 +503,7 @@ mod tests {
                 "/upload/drive/v3/files",
                 403,
             )])?;
-            let token = WasmFixture::secret("fixture")?;
+            let token = ProviderSecretText::try_from("fixture".to_owned())?;
             let drive = DriveStorageClient::new(&token);
             let previous = Candidate::owner_file().private(DriveRequest::EventList)?;
             assert!(
@@ -525,7 +526,7 @@ mod tests {
                     &"a".repeat(MAX_BYTES + 1),
                 ),
             ])?;
-            let token = WasmFixture::secret("fixture")?;
+            let token = ProviderSecretText::try_from("fixture".to_owned())?;
             let drive = DriveStorageClient::new(&token);
             assert!(drive.invite_slot().await.is_err());
             let file = Candidate::owner_file().private(DriveRequest::EventList)?;
@@ -541,7 +542,7 @@ mod tests {
                 FetchRoute::ok("GET", "/files/private_1?alt=media", "newer"),
                 FetchRoute::ok("PATCH", "/files/private_1", ""),
             ])?;
-            let token = WasmFixture::secret("fixture")?;
+            let token = ProviderSecretText::try_from("fixture".to_owned())?;
             let drive = DriveStorageClient::new(&token);
             Candidate::owner_file()
                 .private(DriveRequest::EventList)?

@@ -243,7 +243,7 @@ mod fetch_tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LOOKUP: &str = "records/lookup";
@@ -281,7 +281,7 @@ mod fetch_tests {
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::super::owner_share_fixture()?,
@@ -338,7 +338,7 @@ mod fetch_tests {
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::super::owner_share_fixture()?,

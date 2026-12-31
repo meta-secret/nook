@@ -491,7 +491,7 @@ mod tests {
     use crate::storage::ResumeEvidence;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use std::collections::BTreeMap;
@@ -541,7 +541,7 @@ mod tests {
     async fn an_existing_event_is_compared_at_the_pinned_blob_and_never_replaced()
     -> anyhow::Result<()> {
         let work = Workspace::new()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let sha = GitSha(
             GitBlobChecksum::of(&work.event.bytes.clone().into())
@@ -597,7 +597,7 @@ mod tests {
     async fn stale_branch_and_wrong_authorization_cannot_fall_back_to_a_contents_write()
     -> anyhow::Result<()> {
         let work = Workspace::new()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let mut discovery = work.observed(&repo, BTreeMap::new())?;
         let refused = Answer {
@@ -617,7 +617,7 @@ mod tests {
             FetchRoute::ok("POST", "/graphql", &serde_json::to_string(&refused)?),
         ])?;
         let events = [work.event.checked(work.placed.location())?];
-        let replacement = WasmFixture::secret("different")?;
+        let replacement = ProviderSecretText::try_from("different".to_owned())?;
         let other = GitHubRepository::prepared(&replacement, "owner/repo");
         for candidate in [&other, &repo] {
             assert!(matches!(
@@ -682,7 +682,7 @@ mod tests {
     async fn immediate_restart_after_a_guarded_save_requires_only_a_tip_probe() -> anyhow::Result<()>
     {
         let work = Workspace::new()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let store = repo.store(&work.placed);
         let mut discovery = work.observed(&repo, BTreeMap::new())?;

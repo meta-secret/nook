@@ -142,7 +142,7 @@ impl GitHubRepository<'_> {
 mod tests {
     use super::*;
     use crate::storage::github_events::discovery::Scope;
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{EventId, KeyringId, PlacedNamespace};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -179,7 +179,7 @@ mod tests {
     )]
     fn only_complete_forward_comparisons_can_extend_an_inventory() -> anyhow::Result<()> {
         let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let prior = ObservedListing {
             scope: Scope::new(&repo, placed.location())?,
@@ -242,7 +242,7 @@ mod tests {
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let original = EventId::from_sha256_hex(&"ca".repeat(32))?;
         let peer = EventId::from_sha256_hex(&"db".repeat(32))?;

@@ -9,7 +9,7 @@ use nook_core::{Keyring, KeyringAppInventory, KeyringVaultAppInventoryRequest};
 pub(super) struct BrowserKeyringVaultAppInventory<'a> {
     pub(super) keyring: &'a Keyring,
     pub(super) current_app: &'a CurrentAppId,
-    pub(super) local_protections: &'a [LocalAppProtection],
+    pub(super) local_protections: &'a [LocalAppProtection<'a>],
 }
 
 impl NookKeyringSnapshot {

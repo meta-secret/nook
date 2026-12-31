@@ -776,7 +776,6 @@ mod fetch_tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -805,7 +804,7 @@ mod fetch_tests {
     async fn event_ids_come_from_the_namespace_tree() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = location()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let path = location.event_path(&fixture.event_id);
         let tree = serde_json::json!({
             "truncated": false,
@@ -843,7 +842,7 @@ mod fetch_tests {
     async fn contents_reads_distinguish_present_and_missing_events() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let location = location()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let store = GitHubEventStore {
             token: &token,
             repo: "owner/repo",

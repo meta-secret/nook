@@ -13,8 +13,8 @@ pub enum NookPasskeyNameState {
     Distinct,
 }
 
-impl NookPasskeyNameState {
-    fn of(name: Option<&String>) -> Self {
+impl From<Option<&str>> for NookPasskeyNameState {
+    fn from(name: Option<&str>) -> Self {
         name.map_or(Self::Repeated, |_| Self::Distinct)
     }
 }
@@ -29,8 +29,8 @@ pub struct NookPasskeyDetails {
     current_record_id: SecretId,
 }
 
-impl NookPasskeyDetails {
-    pub(crate) fn from_core(resolved: ResolvedPasskeyDetails) -> Self {
+impl From<ResolvedPasskeyDetails> for NookPasskeyDetails {
+    fn from(resolved: ResolvedPasskeyDetails) -> Self {
         Self {
             inner: resolved.details,
             current_record_id: resolved.current_record_id,
@@ -56,7 +56,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = relyingPartyNameState)]
     #[must_use]
     pub fn relying_party_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::of(self.inner.relying_party_name.as_ref())
+        NookPasskeyNameState::from(self.inner.relying_party_name.as_deref())
     }
 
     /// Website display name; empty when its state is `Repeated`.
@@ -69,7 +69,7 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = userNameState)]
     #[must_use]
     pub fn user_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::of(self.inner.distinct_user_name.as_ref())
+        NookPasskeyNameState::from(self.inner.distinct_user_name.as_deref())
     }
 
     /// Account user name; empty when its state is `Repeated`.
@@ -159,7 +159,7 @@ mod tests {
         };
 
         let record_id = SecretId::generate()?;
-        let details = NookPasskeyDetails::from_core(ResolvedPasskeyDetails {
+        let details = NookPasskeyDetails::from(ResolvedPasskeyDetails {
             current_record_id: record_id.clone(),
             details: passkey.details()?,
         });

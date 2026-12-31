@@ -71,7 +71,7 @@ impl SourceContents {
     ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
         let assertion = CheckedPasskey { rp_id }.assertion().await?;
         let store = NookDatabase::load_local_key_store().await?;
-        let local_keys = assertion.input().local_access_keys(&store)?;
+        let local_keys = PasskeyRecoveryInput::from(&assertion).local_access_keys(&store)?;
         // The same credential may also own a legacy, deterministic membership.
         // Neither proof needs an event signer or an unlocked session.
         let legacy_key = AppKey::from_secret_str(
@@ -202,12 +202,12 @@ struct AccessAssertion {
     prf_output: WebAuthnPrfOutput,
 }
 
-impl AccessAssertion {
-    fn input(&self) -> PasskeyRecoveryInput<'_> {
-        PasskeyRecoveryInput {
-            credential_id: &self.credential_id,
-            user_handle: &self.user_handle,
-            prf_output: &self.prf_output,
+impl<'a> From<&'a AccessAssertion> for PasskeyRecoveryInput<'a> {
+    fn from(assertion: &'a AccessAssertion) -> Self {
+        Self {
+            credential_id: &assertion.credential_id,
+            user_handle: &assertion.user_handle,
+            prf_output: &assertion.prf_output,
         }
     }
 }
@@ -243,7 +243,8 @@ impl CheckedPasskey<'_> {
     /// Only a recoverable membership can supply a signer for the keyring picker.
     pub(crate) async fn derive(&self) -> Result<DerivedPasskey, NookError> {
         let assertion = self.assertion().await?;
-        let material = PasskeyRecoveryRequest::deterministic().recover(&assertion.input())?;
+        let material = PasskeyRecoveryRequest::deterministic()
+            .recover(&PasskeyRecoveryInput::from(&assertion))?;
         let PasskeyMemberSigner::Derived(signer) = material.signer() else {
             return Err(NookError::invariant(
                 "A passkey-derived app key must derive its member signer.",
@@ -329,7 +330,7 @@ mod browser_tests {
         let user = || FetchRoute::ok("GET", USER, r#"{"login":"owner","node_id":"MDQ6VXNlcjE="}"#);
         let repo = || FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#);
         let source = NookRemoteSource::Github {
-            token: WasmFixture::secret("test-token")?,
+            token: ProviderSecretText::try_from("test-token".to_owned())?,
             repo: "chosen".to_owned(),
         }
         .encode()?;
@@ -424,7 +425,7 @@ mod browser_tests {
             "guid",
         )?;
         let source = NookRemoteSource::ICloud {
-            token: WasmFixture::secret("test-token")?,
+            token: ProviderSecretText::try_from("test-token".to_owned())?,
             share_target: target.to_storage_id()?.try_into()?,
         }
         .encode()?;

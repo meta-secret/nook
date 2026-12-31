@@ -58,15 +58,19 @@ impl NookReplacementConflict {
     }
 }
 
+impl<'a> From<&'a NookReplacementConflict> for &'a [EventId] {
+    fn from(conflict: &'a NookReplacementConflict) -> Self {
+        &conflict.heads
+    }
+}
+
+impl From<NookReplacementConflict> for Vec<EventId> {
+    fn from(conflict: NookReplacementConflict) -> Self {
+        conflict.heads
+    }
+}
+
 impl NookReplacementConflict {
-    pub(crate) fn heads(&self) -> &[EventId] {
-        &self.heads
-    }
-
-    pub(crate) fn into_heads(self) -> Vec<EventId> {
-        self.heads
-    }
-
     pub(crate) fn replacement_conflicts_to_vec(
         heads: &[EventId],
         conflicts: BTreeMap<nook_core::SecretId, nook_core::SecretReplacementConflict>,
@@ -116,27 +120,20 @@ impl NookSecurityConflict {
     }
 }
 
-impl NookSecurityConflict {
-    pub(crate) fn security_conflicts_to_vec(
-        conflicts: Vec<nook_core::SecurityConflict>,
-    ) -> Result<Vec<NookSecurityConflict>, NookError> {
-        conflicts
-            .into_iter()
-            .map(|conflict| {
-                Ok(NookSecurityConflict {
-                    events: conflict
-                        .events
-                        .into_iter()
-                        .map(|event| event.as_str().to_owned())
-                        .collect(),
-                    reasons: conflict
-                        .reasons
-                        .into_iter()
-                        .map(|reason| reason.as_str().to_owned())
-                        .collect(),
-                })
-            })
-            .collect()
+impl From<nook_core::SecurityConflict> for NookSecurityConflict {
+    fn from(conflict: nook_core::SecurityConflict) -> Self {
+        Self {
+            events: conflict
+                .events
+                .into_iter()
+                .map(|event| event.to_string())
+                .collect(),
+            reasons: conflict
+                .reasons
+                .into_iter()
+                .map(|reason| <&str>::from(reason).to_owned())
+                .collect(),
+        }
     }
 }
 
@@ -166,6 +163,24 @@ mod projection_conflict_tests {
             conflict.candidate_secret_ids(),
             vec!["secret-a".to_owned(), "secret-b".to_owned()]
         );
+    }
+
+    #[test]
+    fn security_conflict_preserves_event_and_rotation_order() -> anyhow::Result<()> {
+        use nook_core::EpochRotationReason;
+        let first = format!("sha256u:{}", "A".repeat(43));
+        let second = format!("sha256u:B{}", "A".repeat(42));
+        let conflict = NookSecurityConflict::from(nook_core::SecurityConflict {
+            events: vec![EventId::parse(&first)?, EventId::parse(&second)?],
+            reasons: vec![
+                EpochRotationReason::DeviceRevoked,
+                EpochRotationReason::AccessGrant,
+            ],
+        });
+
+        assert_eq!(conflict.events(), vec![first, second]);
+        assert_eq!(conflict.reasons(), vec!["device-revoked", "access-grant"]);
+        Ok(())
     }
 
     #[wasm_bindgen_test]

@@ -260,12 +260,16 @@ impl FieldVisitor {
             Err(_) => self.fields.push((name.to_owned(), value)),
         }
     }
+}
 
-    fn data_json(&self) -> Result<LogMetadata, serde_json::Error> {
-        if self.fields.is_empty() {
+impl TryFrom<&FieldVisitor> for LogMetadata {
+    type Error = serde_json::Error;
+
+    fn try_from(visitor: &FieldVisitor) -> Result<Self, Self::Error> {
+        if visitor.fields.is_empty() {
             return Ok(LogMetadata::NoFields);
         }
-        let map: BTreeMap<&str, &str> = self
+        let map: BTreeMap<&str, &str> = visitor
             .fields
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -302,7 +306,7 @@ impl<S: tracing::Subscriber> Layer<S> for IndexedDbLayer {
         };
         // String-map serialization failure has historically omitted metadata only.
         // Classify that boundary failure explicitly without exposing event data.
-        let data = match visitor.data_json() {
+        let data = match LogMetadata::try_from(&visitor) {
             Ok(data) => data,
             Err(_) => LogMetadata::NoFields,
         };

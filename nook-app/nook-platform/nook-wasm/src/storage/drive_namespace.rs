@@ -372,7 +372,6 @@ mod fetch_tests {
     use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::remote_event::RemoteEventRead;
-    use crate::test_fixtures::WasmFixture;
     use nook_core::StoreId;
     use nook_core::{EventId, EventLogLocation};
     use std::str;
@@ -410,7 +409,7 @@ mod fetch_tests {
         )
     )]
     async fn resolve_reuses_the_keyring_and_vault_folders_across_pages() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let stub = FetchStub::install(vec![
             FetchRoute::ok("GET", LIST, &listing(&[folder("keyring", KEYRING)])),
@@ -444,7 +443,7 @@ mod fetch_tests {
         )
     )]
     async fn resolve_creates_missing_folders_and_rechecks_them() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let root = DriveEventParent::shared_folder_id("root-folder");
         let stub = FetchStub::install(vec![
@@ -493,7 +492,7 @@ mod fetch_tests {
         )
     )]
     async fn duplicate_or_failed_lookups_fail_closed() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let namespace = DriveNamespace {
             token: &token,
@@ -545,7 +544,7 @@ mod fetch_tests {
         )
     )]
     async fn listing_walks_each_keyring_folder() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let routes = || {
             vec![
                 FetchRoute::ok(
@@ -615,7 +614,7 @@ mod fetch_tests {
         )
     )]
     async fn deleting_a_namespace_removes_its_folder() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         // The store's parent is the namespace folder itself.
         let store = DriveEventStore {
@@ -646,7 +645,7 @@ mod fetch_tests {
         )
     )]
     async fn an_event_with_no_file_reads_as_unavailable() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let placed = placed()?;
         let store = DriveEventStore {
             token: &token,
@@ -668,7 +667,7 @@ mod fetch_tests {
         )
     )]
     async fn an_attested_event_reads_its_signed_bytes_by_file_id() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("drive-token")?;
+        let token = ProviderSecretText::try_from("drive-token".to_owned())?;
         let fixture = EventFixture::new()?;
         let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
         let store = DriveEventStore {

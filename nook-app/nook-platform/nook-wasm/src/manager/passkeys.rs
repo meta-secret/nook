@@ -98,7 +98,7 @@ mod tests {
         let rejection =
             crate::NookRejection::from(PasskeyAuthenticatorError::RandomnessUnavailable);
         assert_eq!(
-            rejection.failure(),
+            nook_core::NookFailure::from(&rejection),
             nook_core::NookFailure::Refusal(nook_core::Refusal::Passkey(
                 nook_core::PasskeyRefusal::RandomnessUnavailable
             ))

@@ -176,6 +176,7 @@ mod wasm_idb_tests {
 
     use super::*;
     use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -197,7 +198,7 @@ mod wasm_idb_tests {
             "2026-06-24T00:00:00.000Z".to_owned(),
             StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
                 authorization: GoogleDriveAuthorization {
-                    access_token: WasmFixture::secret(access_token)?,
+                    access_token: ProviderSecretText::try_from(access_token.to_owned())?,
                     expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
                 },
                 account: OAuthAccountIdentity::Unknown,
@@ -342,7 +343,9 @@ mod wasm_idb_tests {
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("{pointer} should be a string"))?;
             assert_eq!(
-                ProviderCredentialEncoding::observe(&WasmFixture::secret(sealed)?),
+                ProviderCredentialEncoding::observe(&ProviderSecretText::try_from(
+                    sealed.to_owned()
+                )?),
                 ProviderCredentialEncoding::ArmorMarked
             );
             assert!(!sealed.contains(plaintext));

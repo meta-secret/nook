@@ -13,8 +13,8 @@ pub(crate) trait ProviderRequestExt: Copy {
     fn request(self) -> ProviderRequest;
 
     fn failure(self, cause: ProviderFailureCause) -> NookError {
-        NookError::provider(ProviderFailure {
-            request: self.request(),
+        NookError::from(ProviderFailure {
+            request: self.into(),
             cause,
         })
     }

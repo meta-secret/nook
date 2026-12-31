@@ -5,7 +5,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookSecretRecord {
     record: nook_core::SecretRecord,
 }
@@ -18,10 +18,6 @@ impl Drop for NookSecretRecord {
 
 #[wasm_bindgen]
 impl NookSecretRecord {
-    pub(crate) fn from_record(record: nook_core::SecretRecord) -> Self {
-        Self { record }
-    }
-
     #[wasm_bindgen(getter)]
     pub fn id(&self) -> String {
         self.record.id.to_string()
@@ -402,7 +398,7 @@ mod personal_data_wasm_tests {
             assert!(!exposed.contains("X1234567"));
         }
 
-        let detail = NookSecretRecord::from_record(record);
+        let detail = NookSecretRecord::from(record);
         assert_eq!(
             view_json(&detail)?,
             serde_json::json!({
@@ -438,7 +434,7 @@ mod personal_data_wasm_tests {
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert!(!item.summary().contains("GB82WEST"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "international-account",
                 "accountHolder": "Ada Lovelace",
@@ -469,7 +465,7 @@ mod personal_data_wasm_tests {
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert!(!item.summary().contains("000123456789"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "domestic-account",
                 "accountHolder": "Ada Lovelace",
@@ -504,7 +500,7 @@ mod personal_data_wasm_tests {
         }))?)?;
         let record = decoded(&build_secret_yaml(&person)?, SecretType::Person)?;
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "person",
                 "givenName": "Ada",
@@ -532,7 +528,7 @@ mod personal_data_wasm_tests {
 
     #[wasm_bindgen_test]
     fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), NookError> {
-        let card = NookSecretRecord::from_record(decoded(
+        let card = NookSecretRecord::from(decoded(
             "title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n",
             SecretType::CreditCard,
         )?);
@@ -573,7 +569,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     fn record(secret_type: SecretType, data: SecretValue) -> NookSecretRecord {
-        NookSecretRecord::from_record(SecretRecord {
+        NookSecretRecord::from(SecretRecord {
             id: SecretId::from_vault_record("secret_ggggggggggg"),
             secret_type,
             data,

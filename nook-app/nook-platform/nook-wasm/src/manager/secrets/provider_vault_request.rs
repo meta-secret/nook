@@ -39,8 +39,7 @@ impl NookVaultManager {
         let app_key = self.unlocked_app_key()?;
         let approved = events.iter().map(|event| event.event_id.clone()).collect();
         let signing = self.ensure_signing_identity().await?;
-        let created_at =
-            nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+        let created_at = nook_core::IsoTimestamp::try_from(crate::BrowserTimestamp::now())?;
         let (request, bytes) = nook_core::ProviderVaultAccessRequest {
             store_id: &store_id,
             events,

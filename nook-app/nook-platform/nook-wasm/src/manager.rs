@@ -27,7 +27,6 @@ struct StorageInstallation<'a> {
 use crate::AuthProviderDatabase;
 use crate::LoggerState;
 use crate::NookDatabase;
-use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
@@ -124,7 +123,7 @@ impl NookVaultManager {
     pub fn vault_store_id_presence(
         &self,
     ) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
-        crate::NookStoreIdPresence::from_raw(&self.vault.store_id).map_err(Into::into)
+        crate::NookStoreIdPresence::try_from(self.vault.store_id.as_str()).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = vaultVersion)]
@@ -141,7 +140,7 @@ impl NookVaultManager {
 
     #[wasm_bindgen(getter, js_name = vaultArchitecture)]
     pub fn vault_architecture(&self) -> NookVaultArchitecture {
-        NookVaultArchitecture::from_core(self.vault.architecture.clone())
+        NookVaultArchitecture::from(self.vault.architecture.clone())
     }
 
     #[wasm_bindgen]
@@ -149,12 +148,12 @@ impl NookVaultManager {
         &mut self,
         architecture: &NookVaultArchitecture,
     ) -> Result<(), crate::NookRejection> {
-        let architecture = architecture.to_core();
+        let architecture: &nook_core::VaultArchitecture = architecture.into();
         architecture.validate().map_err(NookError::from)?;
         self.application
             .validate_session_access(architecture.vault_type)
             .map_err(NookError::from)?;
-        if !self.vault.store_id.is_empty() && architecture != self.vault.architecture {
+        if !self.vault.store_id.is_empty() && architecture != &self.vault.architecture {
             return Err(NookError::invariant(
                 "Vault architecture is immutable after vault creation.",
             )
@@ -163,7 +162,7 @@ impl NookVaultManager {
         architecture
             .validate_records(&self.stored_records_snapshot())
             .map_err(NookError::from)?;
-        self.vault.architecture = architecture;
+        self.vault.architecture.clone_from(architecture);
         Ok(())
     }
 
@@ -320,29 +319,39 @@ impl NookVaultManager {
     /// Typed secret list for the active decrypted session.
     pub(crate) fn get_records(&self) -> Result<Vec<NookSecretRecord>, NookError> {
         let crypto = self.vault.crypto.get()?;
-        NookSecretRecord::records_to_vec(
-            self.vault
-                .meta
-                .secrets
-                .keys()
-                .map(|id| {
-                    nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
-                        .decrypt(id)
-                        .map_err(NookError::from)
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        )
+        self.vault
+            .meta
+            .secrets
+            .keys()
+            .map(|id| {
+                nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
+                    .decrypt(id)
+                    .map(NookSecretRecord::from)
+                    .map_err(NookError::from)
+            })
+            .collect()
     }
 
     pub(crate) fn pending_joins(&self) -> Result<Vec<NookJoinRequest>, NookError> {
-        NookJoinRequest::pending_joins_to_vec(&self.stored_records_snapshot())
+        Ok(
+            nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
+                .list_join_requests()?
+                .into_iter()
+                .map(NookJoinRequest::from)
+                .collect(),
+        )
     }
 
     pub(crate) fn vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
-        NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
-            records: &self.stored_records_snapshot(),
-            members_key: &self.vault.crypto.keys()?.members_key,
-        })
+        Ok(
+            nook_core::VaultMember::resolve_member_roster(nook_core::ResolveMemberRosterRequest {
+                records: &self.stored_records_snapshot(),
+                members_key: &self.vault.crypto.keys()?.members_key,
+            })?
+            .into_iter()
+            .map(NookVaultMember::from)
+            .collect(),
+        )
     }
 
     pub(in crate::manager) fn serialize_current_projection_yaml(
@@ -538,7 +547,7 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn needs_genesis_persist(&self) -> Result<bool, NookError> {
         Ok(
-            !nook_core::VaultRecordView::new(&self.stored_records_snapshot())
+            !nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
                 .has_multi_device_records()?,
         )
     }

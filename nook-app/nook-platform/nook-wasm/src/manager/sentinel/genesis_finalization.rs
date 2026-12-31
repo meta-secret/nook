@@ -350,7 +350,7 @@ mod tests {
                 Ok(_) => return Err(anyhow::anyhow!("expected finalization failure")),
             };
             assert_eq!(
-                error.failure(),
+                nook_core::NookFailure::from(&error),
                 nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
                     nook_core::EnginePrecondition::SentinelGenesisInactive
                 ))

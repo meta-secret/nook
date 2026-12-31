@@ -17,7 +17,7 @@ impl NookVaultManager {
         // The opaque snapshot binds the exact event-to-secret map and the heads
         // observed by the user. Never infer rejection of a newly arrived branch.
         self.vault.crypto.get()?;
-        if !self.event_log.observes(observed.heads())
+        if !self.event_log.observes((&observed).into())
             || !self.list_projection_conflicts().await?.contains(&observed)
         {
             return Err(NookError::Database(
@@ -47,7 +47,7 @@ impl NookVaultManager {
             rejected_secret_ids,
         };
         self.activate_event_log_mode().await?;
-        self.append_observed_operations(vec![resolution], observed.into_heads())
+        self.append_observed_operations(vec![resolution], observed.into())
             .await?;
         Ok(())
     }
@@ -228,7 +228,7 @@ mod tests {
         );
         let survivor = fork.conflict().await?;
         assert_eq!(survivor.candidate_secret_ids(), vec![successor.to_string()]);
-        let parents = survivor.snapshot().into_heads();
+        let parents = Vec::<EventId>::from(survivor.snapshot());
         fork.manager
             .resolve_projection_conflict(survivor, successor.to_string())
             .await
@@ -280,7 +280,7 @@ mod tests {
                     chosen_secret_id: fork.left.clone(),
                     rejected_secret_ids: vec![fork.right.clone()],
                 }],
-                displayed.heads().to_vec(),
+                <&[EventId]>::from(&displayed).to_vec(),
                 epoch,
             )
             .await?;
@@ -356,7 +356,7 @@ mod tests {
     -> anyhow::Result<()> {
         let mut fork = Fork::new().await?;
         let displayed = fork.conflict().await?;
-        let parents = displayed.heads().to_vec();
+        let parents = <&[EventId]>::from(&displayed).to_vec();
         assert_eq!(parents.len(), 2);
         fork.manager
             .resolve_projection_conflict(displayed, fork.left.to_string())
