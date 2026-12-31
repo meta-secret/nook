@@ -15,6 +15,7 @@ use keyring::{KeyringReconciliationStore, RETIRED_APP_IDS_KEY};
 use rexie::{KeyRange, Store, Transaction, TransactionMode};
 mod cleanup;
 mod target;
+use target::RecoveryScope;
 pub(crate) use target::{RecoveryTarget, RetiredInstallation};
 mod planning;
 use cleanup::RecoveryCleanupState;
@@ -151,7 +152,7 @@ impl RecoveryMarkers<'_> {
     }
 }
 impl RecoveryDeletion {
-    fn keys(self, access_profile_keys: Vec<String>) -> Vec<String> {
+    fn keys(self, scope: &RecoveryScope) -> Vec<String> {
         let mut keys = match self {
             Self::Installation {
                 mut reconciliation_keys,
@@ -178,15 +179,16 @@ impl RecoveryDeletion {
             }
             Self::Scoped(ScopedGenesis::Preserve) => Vec::new(),
         };
-        keys.extend(access_profile_keys);
+        keys.extend(
+            scope
+                .retired_profiles()
+                .iter()
+                .map(|app_id| format!("{}:{app_id}", device_access::DEVICE_ACCESS_PROFILE_KEY)),
+        );
         keys
     }
-    async fn delete(
-        self,
-        store: &Store,
-        access_profile_keys: Vec<String>,
-    ) -> Result<(), NookError> {
-        for key in self.keys(access_profile_keys) {
+    async fn delete(self, store: &Store, scope: &RecoveryScope) -> Result<(), NookError> {
+        for key in self.keys(scope) {
             let key = serde_wasm_bindgen::to_value(&key).map_err(|error| {
                 NookError::IndexedDb(format!("Keyring reset delete key error: {error:?}"))
             })?;
@@ -250,34 +252,42 @@ impl PreparedLocalKeyringRecovery {
             retired_app_id: state.scope.retired_installation(),
             has_remaining_local_keyrings: !state.key_store.entries().is_empty(),
         };
-        NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
-            store: &store,
-            directory: &state.directory,
-        })
-        .await?;
-        NookDatabase::write_local_key_store(LocalKeyStoreDbWrite {
-            store: &store,
-            key_store: state.key_store,
-        })
-        .await?;
-        let retired =
-            serde_json::to_string(state.directory.retired_app_ids()).map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs encode error: {error}"))
+        let publication = async {
+            NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
+                store: &store,
+                directory: &state.directory,
+            })
+            .await?;
+            NookDatabase::write_local_key_store(LocalKeyStoreDbWrite {
+                store: &store,
+                key_store: state.key_store,
+            })
+            .await?;
+            let retired =
+                serde_json::to_string(state.directory.retired_app_ids()).map_err(|error| {
+                    NookError::IndexedDb(format!("Retired app IDs encode error: {error}"))
+                })?;
+            let retired = serde_wasm_bindgen::to_value(&retired).map_err(|error| {
+                NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
             })?;
-        let retired = serde_wasm_bindgen::to_value(&retired).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
-        })?;
-        let retired_key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
-        })?;
-        store
-            .put(&retired, Some(&retired_key))
-            .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
-            })?;
-        deletion.delete(&store, state.access_profile_keys).await?;
-        recovery.write_pending(&store).await?;
+            let retired_key =
+                serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
+                    NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
+                })?;
+            store
+                .put(&retired, Some(&retired_key))
+                .await
+                .map_err(|error| {
+                    NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
+                })?;
+            deletion.delete(&store, &state.scope).await?;
+            recovery.write_pending(&store).await
+        }
+        .await;
+        if let Err(error) = publication {
+            drop(transaction.abort().await);
+            return Err(error);
+        }
         transaction
             .done()
             .await
@@ -291,7 +301,8 @@ impl PreparedLocalKeyringRecovery {
 
 #[cfg(test)]
 mod tests {
-    use super::{InstallationMarkers, RecoveryDeletion};
+    use super::{InstallationMarkers, RecoveryDeletion, RecoveryScope, RetiredInstallation};
+    use nook_core::AppId;
 
     use crate::storage::{device_access, indexed_db, keyring};
 
@@ -306,15 +317,18 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn full_deletion_keeps_exact_key_order_and_selected_profiles() {
+    fn full_deletion_keeps_exact_key_order_and_selected_profiles() -> anyhow::Result<()> {
         let keys = RecoveryDeletion::Installation {
             reconciliation_keys: vec!["pending_identity_reconciliation_v2:fixture".to_owned()],
             markers: InstallationMarkers::Both,
         }
-        .keys(vec![
-            "first-access-profile".to_owned(),
-            "second-access-profile".to_owned(),
-        ]);
+        .keys(&RecoveryScope::Installation {
+            retired: RetiredInstallation::Unattributed,
+            profiles: vec![
+                AppId::parse("0123456789abcdef")?,
+                AppId::parse("fedcba9876543210")?,
+            ],
+        });
         assert_eq!(
             keys,
             vec![
@@ -322,10 +336,11 @@ mod tests {
                 device_access::DEVICE_ACCESS_PROFILE_KEY,
                 simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
                 indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
-                "first-access-profile",
-                "second-access-profile",
+                "device_access_profile:0123456789abcdef",
+                "device_access_profile:fedcba9876543210",
             ]
         );
+        Ok(())
     }
 }
 

@@ -31,6 +31,7 @@ enum StringAdmission<'a> {
 }
 
 struct AuthorizedStringUpdate<'a> {
+    _connection: NookDatabase,
     key: &'a str,
     transaction: rexie::Transaction,
     store: rexie::Store,
@@ -54,6 +55,7 @@ impl StringUpdateGuard<'_> {
         let (wrapped, expected) = match self {
             StringUpdateGuard::Unconditional => {
                 return Ok(StringAdmission::Authorized(AuthorizedStringUpdate {
+                    _connection: rexie,
                     key,
                     transaction,
                     store,
@@ -94,6 +96,7 @@ impl StringUpdateGuard<'_> {
         });
         Ok(if authorized {
             StringAdmission::Authorized(AuthorizedStringUpdate {
+                _connection: rexie,
                 key,
                 transaction,
                 store,
@@ -130,6 +133,7 @@ impl AuthorizedStringUpdate<'_> {
         update: impl FnOnce(StoredStringRecord) -> Result<String, NookError>,
     ) -> Result<StringUpdateResult, NookError> {
         let Self {
+            _connection,
             key,
             transaction,
             store,

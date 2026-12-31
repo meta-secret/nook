@@ -14,6 +14,7 @@ pub(super) struct DirectoryEdit {
 }
 
 pub(super) struct DirectoryPublication {
+    _connection: NookDatabase,
     transaction: Transaction,
     store: Store,
 }
@@ -30,7 +31,11 @@ impl DirectoryEdit {
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         Ok(Self {
             directory,
-            publication: DirectoryPublication { transaction, store },
+            publication: DirectoryPublication {
+                _connection: rexie,
+                transaction,
+                store,
+            },
         })
     }
 }

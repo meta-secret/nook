@@ -5,6 +5,7 @@ use super::{
 };
 use crate::NookError;
 use nook_core::{EventId, LocalEventBytes, LocalEventStore};
+use std::slice;
 
 impl PreparedEventAppend<'_, '_> {
     pub(super) async fn commit(self) -> Result<Vec<String>, NookError> {
@@ -25,7 +26,7 @@ impl PreparedEventAppend<'_, '_> {
             .collect::<Vec<_>>();
         let publication = async {
             let rows = match &entries {
-                AdmittedEventRows::Single(row) => std::slice::from_ref(row),
+                AdmittedEventRows::Single(row) => slice::from_ref(row),
                 AdmittedEventRows::EpochPair(pair) => pair.as_slice(),
             };
             for AdmittedEventRow { event_id, document } in rows {
