@@ -467,14 +467,6 @@ enum OnePasswordCredential {
     Username,
     Password,
 }
-impl OnePasswordCredential {
-    fn fallback_names(self) -> &'static [&'static str] {
-        match self {
-            Self::Username => &["username", "email"],
-            Self::Password => &["password"],
-        }
-    }
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OnePasswordCredentialSource {
     LoginField(usize),
@@ -483,7 +475,10 @@ enum OnePasswordCredentialSource {
 }
 impl OnePasswordItem {
     fn credential_source(&self, kind: OnePasswordCredential) -> OnePasswordCredentialSource {
-        let fallback_names = kind.fallback_names();
+        let fallback_names: &[&str] = match kind {
+            OnePasswordCredential::Username => &["username", "email"],
+            OnePasswordCredential::Password => &["password"],
+        };
         let index = self
             .details
             .login_fields
@@ -559,13 +554,11 @@ impl OnePasswordVaultItem<'_> {
             primary_url: website_url.as_str(),
             policy: OnePasswordMetadataPolicy::OmitCredentials,
         });
-        if let Ok(title) = (SourceLabelMetadata {
+        if let Ok(title) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: &item.overview.title,
             website_url: website_url.as_str(),
-        })
-        .entry()
-        {
+        }) {
             metadata.insert(0, title);
         }
         let mut notes = mem::take(&mut self.item.details.notes_plain);
@@ -636,7 +629,8 @@ impl OnePasswordVaultItem<'_> {
                 "valid thru",
             ]),
         );
-        let (expiration_month, expiration_year) = OnePasswordExpiry { raw: &expiry }.month_year();
+        let (expiration_month, expiration_year) =
+            <(String, String)>::from(OnePasswordExpiry { raw: &expiry });
         let cvv = Zeroizing::new(
             OnePasswordSections {
                 sections: &item.details.sections,
@@ -687,25 +681,30 @@ impl From<OnePasswordVaultItem<'_>> for ImportItemDisposition {
 struct OnePasswordExpiry<'a> {
     raw: &'a str,
 }
-impl OnePasswordExpiry<'_> {
-    fn month_year(&self) -> (String, String) {
-        let digits: String = self.raw.chars().filter(char::is_ascii_digit).collect();
+impl From<OnePasswordExpiry<'_>> for (String, String) {
+    fn from(expiry: OnePasswordExpiry<'_>) -> Self {
+        let digits: String = expiry.raw.chars().filter(char::is_ascii_digit).collect();
         if digits.len() == 6 {
             return (
                 digits.chars().skip(4).collect(),
                 digits.chars().take(4).collect(),
             );
         }
-        if let Some((month, year)) = self.raw.split_once(['/', '-']) {
+        if let Some((month, year)) = expiry.raw.split_once(['/', '-']) {
             return (month.trim().to_owned(), year.trim().to_owned());
         }
         (String::new(), String::new())
     }
 }
-impl ExportData {
-    pub(super) fn parse(json: &str) -> Result<Self, OnePasswordImportError> {
+impl TryFrom<&str> for ExportData {
+    type Error = OnePasswordImportError;
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(json).map_err(|_| OnePasswordImportError::InvalidData)
     }
+}
+
+impl ExportData {
     #[must_use]
     pub(super) fn plan(self) -> OnePasswordImportPlan {
         let mut source_count = 0;
@@ -785,7 +784,7 @@ mod tests {
     #[test]
     fn explicit_password_and_designation_preserve_exact_bytes() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"attrs":{"name":"Vault"},"items":[{"categoryUuid":"001","overview":{"title":"Title","url":" https://example.com "},"details":{"password":"  sécret 🔑  ","loginFields":[{"name":"username","value":"fallback"},{"designation":"USERNAME","value":"  alice  "},{"designation":"password","value":"ignored"}],"sections":[{"fields":[{"title":"Password","value":"section"},{"title":"PIN","value":"1234"}]}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
@@ -802,7 +801,7 @@ mod tests {
     #[test]
     fn empty_designated_value_uses_section_instead_of_later_login_field() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","value":""},{"name":"username","value":"later"}],"sections":[{"fields":[{"id":"username","value":"section"}]}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
@@ -813,7 +812,7 @@ mod tests {
     #[test]
     fn one_login_field_can_supply_both_selected_credentials() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","name":"password","value":"  shared  "}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
@@ -831,7 +830,7 @@ mod tests {
             ("invalid", "", ""),
         ] {
             assert_eq!(
-                OnePasswordExpiry { raw }.month_year(),
+                <(String, String)>::from(OnePasswordExpiry { raw }),
                 (month.to_owned(), year.to_owned())
             );
         }

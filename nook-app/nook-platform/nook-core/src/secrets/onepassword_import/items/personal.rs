@@ -249,7 +249,7 @@ impl OnePasswordVaultItem<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ExportData;
+    use super::super::{ExportData, OnePasswordImportError};
     use crate::{IdentityDocumentKind, SecretValue};
 
     struct OnePasswordFixture<'a> {
@@ -258,18 +258,21 @@ mod tests {
         fields: &'a str,
     }
 
-    impl OnePasswordFixture<'_> {
-        fn json(&self) -> String {
-            format!(
+    impl TryFrom<OnePasswordFixture<'_>> for ExportData {
+        type Error = OnePasswordImportError;
+
+        fn try_from(fixture: OnePasswordFixture<'_>) -> Result<Self, Self::Error> {
+            let json = format!(
                 r#"{{"accounts":[{{"vaults":[{{"attrs":{{"name":"Personal"}},"items":[{{"categoryUuid":"{}","overview":{{"title":"{}"}},"details":{{"sections":[{{"title":"Details","fields":[{}]}}]}}}}]}}]}}]}}"#,
-                self.category, self.title, self.fields
-            )
+                fixture.category, fixture.title, fixture.fields
+            );
+            Self::try_from(json.as_str())
         }
     }
 
     #[test]
     fn identity_produces_person_and_structured_address() -> anyhow::Result<()> {
-        let json = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "004",
             title: "Home identity",
             fields: r#"{"id":"firstname","value":{"string":"Ada"}},
@@ -282,9 +285,7 @@ mod tests {
               {"id":"homephone","value":{"phone":"+44 20 7946 0000"}},
               {"id":"busphone","value":{"phone":"+44 20 7946 0001"}},
               {"id":"email","value":{"email":{"email_address":"ada@example.com","provider":null}}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&json)?.plan();
+        })?.plan();
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [SecretValue::Person(person), SecretValue::Address(address)] = plan.items.as_slice()
         else {
@@ -305,7 +306,7 @@ mod tests {
 
     #[test]
     fn passport_and_driver_license_produce_documents() -> anyhow::Result<()> {
-        let passport = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "106",
             title: "Passport",
             fields: r#"{"id":"type","value":{"string":"P"}},
@@ -314,9 +315,8 @@ mod tests {
               {"id":"fullname","value":{"string":"ADA LOVELACE"}},
               {"id":"issue_date","value":{"date":1577836800}},
               {"id":"expiry_date","value":{"date":1893456000}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&passport)?.plan();
+        })?
+        .plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected passport");
         };
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(document.expiry_date, "2030-01-01");
         assert_eq!(document.issuing_country, "GB");
 
-        let license = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "103",
             title: "License",
             fields: r#"{"id":"fullname","value":{"string":"Ada Lovelace"}},
@@ -333,9 +333,8 @@ mod tests {
               {"id":"class","value":{"string":"C"}},
               {"id":"state","value":{"string":"CA"}},
               {"id":"expiry_date","value":{"monthYear":203012}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&license)?.plan();
+        })?
+        .plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected driver license");
         };
@@ -364,13 +363,12 @@ mod tests {
                 false,
             ),
         ] {
-            let json = OnePasswordFixture {
+            let plan = ExportData::try_from(OnePasswordFixture {
                 category: "101",
                 title: "Bank",
                 fields,
-            }
-            .json();
-            let plan = ExportData::parse(&json)?.plan();
+            })?
+            .plan();
             match (plan.items.as_slice(), expected_international) {
                 ([SecretValue::InternationalAccount(account)], true) => {
                     assert_eq!(account.iban, "GB82WEST12345698765432");
@@ -386,13 +384,12 @@ mod tests {
             r#"{"id":"accountNo","value":{"string":"000123456789"}}"#,
             r#"{"id":"iban","value":{"string":"GB82WEST12345698765433"}}"#,
         ] {
-            let json = OnePasswordFixture {
+            let plan = ExportData::try_from(OnePasswordFixture {
                 category: "101",
                 title: "Bank",
                 fields,
-            }
-            .json();
-            let plan = ExportData::parse(&json)?.plan();
+            })?
+            .plan();
             assert!(plan.items.is_empty());
             assert_eq!(usize::from(plan.skipped_unsupported), 1);
         }
@@ -401,14 +398,13 @@ mod tests {
 
     #[test]
     fn social_security_and_membership_items_produce_documents() -> anyhow::Result<()> {
-        let ssn = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "108",
             title: "SSN",
             fields: r#"{"id":"name","value":{"string":"Ada Lovelace"}},
               {"id":"number","value":{"concealed":"123-45-6789"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&ssn)?.plan();
+        })?
+        .plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected a Social Security document");
         };
@@ -416,7 +412,7 @@ mod tests {
         assert_eq!(document.number, "123456789");
         assert_eq!(document.name_as_printed, "Ada Lovelace");
 
-        let membership = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "105",
             title: "Society",
             fields: r#"{"id":"org_name","value":{"string":"Analytical Society"}},
@@ -427,9 +423,8 @@ mod tests {
               {"id":"expiry_date","value":{"monthYear":203105}},
               {"id":"membership_no","value":{"string":"M-0042"}},
               {"id":"pin","value":{"concealed":"0000"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&membership)?.plan();
+        })?
+        .plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected a membership document");
         };
@@ -438,13 +433,12 @@ mod tests {
         assert_eq!(document.issue_date, "2019-05");
         assert_eq!(document.expiry_date, "2031-05");
 
-        let unissued = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "108",
             title: "SSN",
             fields: r#"{"id":"number","value":{"concealed":"000-12-3456"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&unissued)?.plan();
+        })?
+        .plan();
         assert!(plan.items.is_empty());
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         Ok(())
@@ -452,7 +446,7 @@ mod tests {
 
     #[test]
     fn bank_account_with_iban_and_us_routing_produces_both_records() -> anyhow::Result<()> {
-        let json = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "101",
             title: "Bank",
             fields: r#"{"id":"bankName","value":{"string":"Transatlantic Bank"}},
@@ -461,9 +455,8 @@ mod tests {
               {"id":"swift","value":{"string":"NWBKGB2L"}},
               {"id":"routingNo","value":{"string":"021000021"}},
               {"id":"accountNo","value":{"string":"000123456789"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&json)?.plan();
+        })?
+        .plan();
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert!(matches!(
             plan.items.as_slice(),
@@ -477,15 +470,14 @@ mod tests {
 
     #[test]
     fn default_phone_is_mobile_only_without_a_cell_phone() -> anyhow::Result<()> {
-        let json = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "004",
             title: "Identity",
             fields: r#"{"id":"firstname","value":{"string":"Ada"}},
               {"id":"defphone","value":{"phone":"+1 555 0100"}},
               {"id":"cellphone","value":{"phone":"+1 555 0199"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&json)?.plan();
+        })?
+        .plan();
         let [SecretValue::Person(person)] = plan.items.as_slice() else {
             anyhow::bail!("expected a person");
         };
@@ -495,14 +487,13 @@ mod tests {
 
     #[test]
     fn invalid_identity_dates_skip_the_item() -> anyhow::Result<()> {
-        let json = OnePasswordFixture {
+        let plan = ExportData::try_from(OnePasswordFixture {
             category: "004",
             title: "Identity",
             fields: r#"{"id":"firstname","value":{"string":"Ada"}},
               {"id":"birthdate","value":{"date":"tomorrow"}}"#,
-        }
-        .json();
-        let plan = ExportData::parse(&json)?.plan();
+        })?
+        .plan();
         assert!(plan.items.is_empty());
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         Ok(())

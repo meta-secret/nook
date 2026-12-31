@@ -68,10 +68,10 @@ impl TryFrom<ImportedEs256Key<'_>> for PasskeyCredentialKey {
             .to_pkcs8_der()
             .map_err(|_| ImportedEs256Key::invalid())?;
         Ok(Self::Es256 {
-            private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse(
+            private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(
                 URL_SAFE_NO_PAD.encode(pkcs8.as_bytes()),
             )?,
-            public_key_cose: PasskeyPublicKeyCose::parse(URL_SAFE_NO_PAD.encode(cose))?,
+            public_key_cose: PasskeyPublicKeyCose::try_from(URL_SAFE_NO_PAD.encode(cose))?,
         })
     }
 }

@@ -89,13 +89,11 @@ struct KeePassXcMetadata<'a> {
 impl KeePassXcMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         if !self.group.trim().is_empty() {

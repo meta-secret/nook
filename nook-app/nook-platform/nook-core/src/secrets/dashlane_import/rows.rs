@@ -248,13 +248,11 @@ impl CredentialColumns {
         let website_url = if url.is_empty() { title.clone() } else { url };
 
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: &title,
             website_url: &website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         if !category.trim().is_empty() {

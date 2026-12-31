@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn identity_produces_person_address_passport_license_and_ssn() -> anyhow::Result<()> {
-        let plan = BitwardenItems::parse(IDENTITY)?.plan();
+        let plan = BitwardenItems::try_from(IDENTITY)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
@@ -166,7 +166,7 @@ mod tests {
         let json = r#"{"items":[{"type":4,"name":"Taxpayer","identity":{"firstName":"Ada",
           "lastName":"Lovelace","address1":"1 Main St","city":"Springfield","country":"US",
           "ssn":"912-70-1234"}}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
+        let plan = BitwardenItems::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert!(matches!(
@@ -180,7 +180,7 @@ mod tests {
     fn sparse_identity_produces_only_present_records() -> anyhow::Result<()> {
         let json = r#"{"items":[{"type":4,"name":"Mail","identity":{"firstName":null,
           "lastName":null,"address1":"1 Main St","city":"Springfield","country":"US"}}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
+        let plan = BitwardenItems::try_from(json)?.plan();
         let [SecretValue::Address(address)] = plan.items.as_slice() else {
             anyhow::bail!("expected one address");
         };
@@ -196,7 +196,7 @@ mod tests {
           {"type":4,"name":"No payload","identity":null},
           {"id":"bitwarden-identity-1","type":4,"name":"Skipped identity"},
           {"type":2,"name":"Note","notes":"kept"}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
+        let plan = BitwardenItems::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 5);
         assert_eq!(usize::from(plan.skipped_unsupported), 4);
         assert!(matches!(

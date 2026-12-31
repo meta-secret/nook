@@ -187,13 +187,6 @@ pub enum ProtonPassPasskeySkipDetail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProtonPassProtocolIdentifier(&'static str);
 
-impl ProtonPassProtocolIdentifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.0
-    }
-}
-
 impl From<ProtonPassPasskeySkipReason> for ProtonPassPasskeySkipLabel {
     fn from(reason: ProtonPassPasskeySkipReason) -> Self {
         use ImportFeedbackKey as Key;

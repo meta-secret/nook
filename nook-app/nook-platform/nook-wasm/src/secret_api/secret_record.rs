@@ -688,8 +688,8 @@ mod browser_tests {
                 user_name: "alice".into(),
                 user_display_name: "Alice".into(),
                 key: PasskeyCredentialKey::Es256 {
-                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse("AQ").unwrap(),
-                    public_key_cose: PasskeyPublicKeyCose::parse("Ag").unwrap(),
+                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from("AQ".to_owned()).unwrap(),
+                    public_key_cose: PasskeyPublicKeyCose::try_from("Ag".to_owned()).unwrap(),
                 },
                 signature_count: PasskeySignatureCount::ZERO,
                 discoverable: true,

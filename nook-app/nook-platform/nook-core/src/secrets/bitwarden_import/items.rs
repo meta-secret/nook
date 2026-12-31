@@ -174,8 +174,10 @@ struct BitwardenItemsWire {
 pub(super) struct BitwardenItems {
     items: Vec<BitwardenItem>,
 }
-impl BitwardenItems {
-    pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
+impl TryFrom<&str> for BitwardenItems {
+    type Error = BitwardenImportError;
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         let wire: BitwardenItemsWire =
             serde_json::from_str(json).map_err(|_| BitwardenImportError::InvalidJson)?;
         Ok(Self {
@@ -187,6 +189,9 @@ impl BitwardenItems {
             },
         })
     }
+}
+
+impl BitwardenItems {
     #[must_use]
     pub(super) fn plan(self) -> BitwardenImportPlan {
         let source_count = self.items.len();
@@ -247,13 +252,11 @@ impl BitwardenItem {
             .cloned()
             .unwrap_or_else(|| self.name.trim().to_owned());
         let mut metadata = Vec::new();
-        if let Ok(name) = (SourceLabelMetadata {
+        if let Ok(name) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "name",
             label: &self.name,
             website_url: &website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(name);
         }
         metadata.push(("totp".to_owned(), String::from(login.totp)));
@@ -263,12 +266,9 @@ impl BitwardenItem {
                 .enumerate()
                 .map(|(index, uri)| (format!("uri[{}]", index + 2), uri)),
         );
-        metadata.extend(
-            BitwardenFields {
-                fields: self.fields,
-            }
-            .metadata(),
-        );
+        metadata.extend(Vec::from(BitwardenFields {
+            fields: self.fields,
+        }));
         let mut notes = String::from(self.notes);
         BitwardenNotes { notes: &mut notes }.append(metadata);
 
@@ -286,10 +286,9 @@ impl BitwardenItem {
             return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
         };
         let mut notes = zeroize::Zeroizing::new(String::from(self.notes));
-        let mut metadata = BitwardenFields {
+        let mut metadata = Vec::from(BitwardenFields {
             fields: self.fields,
-        }
-        .metadata();
+        });
         if !card.brand.trim().is_empty() {
             metadata.insert(0, ("brand".to_owned(), String::from(card.brand)));
         }
@@ -315,12 +314,9 @@ impl From<BitwardenItem> for ImportItemDisposition {
             BitwardenItemKind::Login => item.login(),
             BitwardenItemKind::Note => {
                 let mut notes = String::from(item.notes);
-                BitwardenNotes { notes: &mut notes }.append(
-                    BitwardenFields {
-                        fields: item.fields,
-                    }
-                    .metadata(),
-                );
+                BitwardenNotes { notes: &mut notes }.append(Vec::from(BitwardenFields {
+                    fields: item.fields,
+                }));
                 Self::Imported(SecretValue::SecureNote(SecureNoteSecret {
                     title: item.name.trim().to_owned(),
                     note: notes,
@@ -335,9 +331,10 @@ impl From<BitwardenItem> for ImportItemDisposition {
 struct BitwardenFields {
     fields: Vec<BitwardenField>,
 }
-impl BitwardenFields {
-    fn metadata(self) -> Vec<(String, String)> {
-        self.fields
+impl From<BitwardenFields> for Vec<(String, String)> {
+    fn from(input: BitwardenFields) -> Self {
+        input
+            .fields
             .into_iter()
             .enumerate()
             .map(|(index, field)| {
@@ -389,7 +386,7 @@ mod tests {
     #[test]
     fn login_conversion_keeps_credential_bytes_and_trimmed_url() -> anyhow::Result<()> {
         let json = r#"{"items":[{"type":1,"name":"Title","login":{"username":"  alice  ","password":"  sécret 🔑  ","uris":[{"uri":"  https://example.com  "}]}}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
+        let plan = BitwardenItems::try_from(json)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };

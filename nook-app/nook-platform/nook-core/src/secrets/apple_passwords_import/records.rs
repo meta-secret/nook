@@ -126,13 +126,11 @@ struct ApplePasswordTitle<'a> {
 }
 impl ApplePasswordTitle<'_> {
     fn append_to(&self, notes: &mut String) {
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             ImportMetadata {
                 heading: "Apple Passwords",
                 entries: [entry],

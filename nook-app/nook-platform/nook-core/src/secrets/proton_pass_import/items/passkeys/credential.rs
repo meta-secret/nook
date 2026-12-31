@@ -367,14 +367,16 @@ impl ParameterValue {
     }
 }
 
-impl IntegerBytes {
-    fn value(&self) -> Result<i128, Reason> {
+impl TryFrom<&IntegerBytes> for i128 {
+    type Error = Reason;
+
+    fn try_from(integer: &IntegerBytes) -> Result<Self, Self::Error> {
         let mut bytes = [0_u8; 16];
         bytes
-            .get_mut(..self.inner.len())
+            .get_mut(..integer.inner.len())
             .ok_or(Reason::InvalidKeyParameter(Parameter::Crv))?
-            .copy_from_slice(&self.inner);
-        Ok(i128::from_le_bytes(bytes))
+            .copy_from_slice(&integer.inner);
+        Ok(Self::from_le_bytes(bytes))
     }
 }
 
@@ -462,7 +464,7 @@ impl<'a> TryFrom<&'a Key> for ImportedEs256Key<'a> {
             None => return Err(Reason::Algorithm(Algorithm::Absent)),
         }
         let Ec2Parameters { crv, x, y, d } = Ec2Parameters::try_from(key)?;
-        let curve = crv.integer(Parameter::Crv)?.value()?;
+        let curve = i128::try_from(crv.integer(Parameter::Crv)?)?;
         if curve != P256 {
             return Err(Reason::Curve(match curve {
                 2 => Curve::P384,
@@ -581,9 +583,9 @@ mod tests {
     fn integer_parameters_longer_than_i128_are_rejected() {
         let integer = IntegerBytes { inner: vec![1; 17] };
         assert_eq!(
-            integer.value(),
+            i128::try_from(&integer),
             Err(Reason::InvalidKeyParameter(Parameter::Crv))
         );
-        assert_eq!(IntegerBytes { inner: vec![1] }.value(), Ok(1));
+        assert_eq!(i128::try_from(&IntegerBytes { inner: vec![1] }), Ok(1));
     }
 }

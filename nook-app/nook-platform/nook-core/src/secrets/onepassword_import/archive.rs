@@ -91,7 +91,7 @@ pub(super) struct CheckedOnePasswordArchive<'a> {
 impl CheckedOnePasswordArchive<'_> {
     pub(super) fn plan(self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
         let data = self.archive.read(OnePasswordEntry::Data)?;
-        ExportData::parse(&data.text).map(ExportData::plan)
+        ExportData::try_from(data.text.as_str()).map(ExportData::plan)
     }
 }
 #[derive(Clone, Copy)]

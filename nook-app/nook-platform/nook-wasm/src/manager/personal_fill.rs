@@ -100,7 +100,7 @@ mod tests {
             notes: "never projected",
         })?);
         for (id, value) in [(ADDRESS_ID, address), (CARD_ID, card)] {
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse(id)?,
                 (

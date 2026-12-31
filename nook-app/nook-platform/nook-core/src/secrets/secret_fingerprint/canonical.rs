@@ -22,20 +22,27 @@ pub(super) enum FingerprintKind {
     Identity,
     Version,
 }
-impl FingerprintKind {
-    fn domain(&self) -> &'static [u8] {
-        match self {
-            Self::Identity => IDENTITY_DOMAIN,
-            Self::Version => VERSION_DOMAIN,
-        }
-    }
-    fn scheme(&self) -> &'static str {
-        match self {
-            Self::Identity => IDENTITY_FINGERPRINT_SCHEME,
-            Self::Version => SECRET_VERSION_FINGERPRINT_SCHEME,
+
+struct FingerprintProfile {
+    domain: &'static [u8],
+    scheme: &'static str,
+}
+
+impl From<FingerprintKind> for FingerprintProfile {
+    fn from(kind: FingerprintKind) -> Self {
+        match kind {
+            FingerprintKind::Identity => Self {
+                domain: IDENTITY_DOMAIN,
+                scheme: IDENTITY_FINGERPRINT_SCHEME,
+            },
+            FingerprintKind::Version => Self {
+                domain: VERSION_DOMAIN,
+                scheme: SECRET_VERSION_FINGERPRINT_SCHEME,
+            },
         }
     }
 }
+
 pub(super) struct FingerprintRequest<'a> {
     pub(super) value: &'a SecretValue,
     pub(super) secrets_key: &'a SymmetricKey,
@@ -65,9 +72,9 @@ impl CanonicalSecretFingerprint<'_> {
             .hmac_sha256()
             .map_err(|_| ValidationError::SecretFingerprintKeyInvalid)?;
         let CanonicalSecretBytes(bytes) = &self.canonical;
-        mac.update(self.kind.domain());
+        let FingerprintProfile { domain, scheme } = self.kind.into();
+        mac.update(domain);
         mac.update(bytes);
-        let scheme = self.kind.scheme();
         Ok(SecretFingerprint::from_trusted(format!(
             "{scheme}{}",
             hex::encode(mac.finalize().into_bytes())

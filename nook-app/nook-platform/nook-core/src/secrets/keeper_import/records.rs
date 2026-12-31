@@ -74,13 +74,11 @@ impl KeeperMetadata<'_> {
             custom_fields,
         } = self;
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: title,
             website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         if !folder.trim().is_empty() {

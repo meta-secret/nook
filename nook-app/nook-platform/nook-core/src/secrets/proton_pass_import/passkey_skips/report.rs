@@ -6,7 +6,10 @@
 //! One line of the passkey import report. The browser supplies only the
 //! active catalog. A missing template or phrase stays a failed lookup.
 
-use super::{ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason};
+use super::{
+    ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason,
+    ProtonPassProtocolIdentifier,
+};
 use crate::SecretImportUnsupportedRecordCount;
 use nook_i18n::{
     LookupTranslationRequest, TranslationCatalog, TranslationLookup, keys::ImportFeedbackKey,
@@ -46,7 +49,9 @@ impl ProtonPassPasskeySkip {
             return TranslationLookup::Found(counted);
         };
         let detail = match detail {
-            ProtonPassPasskeySkipDetail::Identifier(id) => id.as_str().to_owned(),
+            ProtonPassPasskeySkipDetail::Identifier(ProtonPassProtocolIdentifier(name)) => {
+                name.to_owned()
+            }
             ProtonPassPasskeySkipDetail::Version(version) => u8::from(version).to_string(),
             ProtonPassPasskeySkipDetail::Phrase(key) => match lookup(key) {
                 TranslationLookup::Found(phrase) => phrase,

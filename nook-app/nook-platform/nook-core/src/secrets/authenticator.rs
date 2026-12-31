@@ -350,27 +350,25 @@ mod tests {
         secret: &'a [u8],
     }
 
-    impl RfcTotpFixture<'_> {
-        fn secret(&self) -> anyhow::Result<TotpSecret> {
-            let encoded = match self.secret.len() {
+    impl TryFrom<RfcTotpFixture<'_>> for AuthenticatorSecret {
+        type Error = ValidationError;
+
+        fn try_from(fixture: RfcTotpFixture<'_>) -> Result<Self, Self::Error> {
+            let encoded = match fixture.secret.len() {
                 20 => "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
                 32 => "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
                 64 => {
                     "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA"
                 }
-                _ => panic!("unsupported fixture"),
+                _ => return Err(ValidationError::AuthenticatorSecretInvalid),
             };
-            Ok(TotpSecret::parse(encoded)?)
-        }
-
-        fn authenticator(&self) -> anyhow::Result<AuthenticatorSecret> {
-            Ok(AuthenticatorSecret {
+            Ok(Self {
                 issuer: "RFC".to_owned(),
                 account: "test".to_owned(),
                 website_url: String::new(),
-                secret: self.secret()?,
-                algorithm: self.algorithm,
-                digits: TotpDigits::try_from(8)?,
+                secret: TotpSecret::parse(encoded)?,
+                algorithm: fixture.algorithm,
+                digits: TotpDigits::Eight,
                 period: TotpPeriod::default(),
                 backup_codes: Vec::new(),
             })
@@ -392,11 +390,10 @@ mod tests {
             obsolete: &'a str,
         }
 
-        let mut item = RfcTotpFixture {
+        let mut item = AuthenticatorSecret::try_from(RfcTotpFixture {
             algorithm: TotpAlgorithm::Sha1,
             secret: b"12345678901234567890",
-        }
-        .authenticator()?;
+        })?;
         item.account.clear();
         let incomplete = Zeroizing::new(serde_yaml::to_string(&Incomplete {
             issuer: &item.issuer,
@@ -427,11 +424,10 @@ mod tests {
 
     #[test]
     fn stored_authenticator_rejects_oversized_recovery_codes() -> anyhow::Result<()> {
-        let mut item = RfcTotpFixture {
+        let mut item = AuthenticatorSecret::try_from(RfcTotpFixture {
             algorithm: TotpAlgorithm::Sha1,
             secret: b"12345678901234567890",
-        }
-        .authenticator()?;
+        })?;
         item.backup_codes
             .push("x".repeat(super::MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1));
         let invalid = Zeroizing::new(serde_yaml::to_string(&item)?);
@@ -480,31 +476,28 @@ mod tests {
         ];
         for (timestamp, expected_sha1, expected_sha256, expected_sha512) in cases {
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha1,
                     secret: sha1
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha1
             );
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha256,
                     secret: sha256
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha256
             );
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha512,
                     secret: sha512
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha512

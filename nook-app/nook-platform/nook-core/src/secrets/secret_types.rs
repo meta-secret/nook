@@ -162,9 +162,11 @@ impl fmt::Debug for PasskeyPrivateKeyPkcs8 {
     }
 }
 
-impl PasskeyPrivateKeyPkcs8 {
-    pub fn parse(encoded: impl Into<String>) -> SecretPayloadResult<Self> {
-        let key = Self(encoded.into());
+impl TryFrom<String> for PasskeyPrivateKeyPkcs8 {
+    type Error = SecretPayloadError;
+
+    fn try_from(encoded: String) -> Result<Self, Self::Error> {
+        let key = Self(encoded);
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: PasskeyFieldName::PrivateKey,
             encoded: key.encoded(),
@@ -173,7 +175,9 @@ impl PasskeyPrivateKeyPkcs8 {
         })?;
         Ok(key)
     }
+}
 
+impl PasskeyPrivateKeyPkcs8 {
     fn validate(&self) -> SecretPayloadResult<()> {
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: PasskeyFieldName::PrivateKey,
@@ -212,18 +216,17 @@ impl fmt::Debug for PasskeyPublicKeyCose {
     }
 }
 
-impl PasskeyPublicKeyCose {
-    pub fn parse(encoded: impl Into<String>) -> SecretPayloadResult<Self> {
-        let encoded = encoded.into();
-        PasskeySecret::validate_base64url_field(PasskeyEncodedField {
-            name: PasskeyFieldName::PublicKey,
-            encoded: &encoded,
-            minimum: 1,
-            maximum: PASSKEY_PUBLIC_KEY_MAX_LEN,
-        })?;
-        Ok(Self(encoded))
-    }
+impl TryFrom<String> for PasskeyPublicKeyCose {
+    type Error = SecretPayloadError;
 
+    fn try_from(encoded: String) -> Result<Self, Self::Error> {
+        let key = Self(encoded);
+        key.validate()?;
+        Ok(key)
+    }
+}
+
+impl PasskeyPublicKeyCose {
     fn validate(&self) -> SecretPayloadResult<()> {
         PasskeySecret::validate_base64url_field(PasskeyEncodedField {
             name: PasskeyFieldName::PublicKey,
@@ -915,6 +918,21 @@ mod tests {
         non_discoverable.discoverable = false;
         assert!(non_discoverable.validate().is_err());
         Ok(())
+    }
+
+    #[test]
+    fn passkey_key_conversions_reject_malformed_text_without_echoing_it() {
+        let invalid = "invalid+key-material";
+        assert!(matches!(
+            PasskeyPrivateKeyPkcs8::try_from(invalid.to_owned()),
+            Err(SecretPayloadError::InvalidPasskey { reason })
+                if reason == "ES256 private key is not canonical base64url"
+        ));
+        assert!(matches!(
+            PasskeyPublicKeyCose::try_from(invalid.to_owned()),
+            Err(SecretPayloadError::InvalidPasskey { reason })
+                if reason == "ES256 public key is not canonical base64url"
+        ));
     }
 
     #[test]

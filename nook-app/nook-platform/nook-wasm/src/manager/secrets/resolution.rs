@@ -109,7 +109,7 @@ mod tests {
                 .vault
                 .crypto
                 .get()?
-                .encrypt_value(SecretPayloadYaml::try_from(&offline)?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&offline)?)?;
             let operation = VaultOperation::SecretReplaced {
                 old_id: original.clone(),
                 new_secret: EncryptedSecretPayload::from_armored(

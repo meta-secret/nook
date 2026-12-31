@@ -495,7 +495,7 @@ mod wasm_tests {
             });
             let identity = value.identity_fingerprint(secrets_key)?;
             let version = value.fingerprint(secrets_key)?;
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             match session.append_operations(nook_core::VaultEventAppend {
                 operations: vec![VaultOperation::SecretCreated {
                     secret: EncryptedSecretPayload::from_armored(

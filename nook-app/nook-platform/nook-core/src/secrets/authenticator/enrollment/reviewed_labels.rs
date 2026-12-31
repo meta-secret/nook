@@ -124,12 +124,14 @@ mod tests {
         expected: &'a AuthenticatorEnrollmentError,
     }
 
-    impl LabelFixture<'_> {
-        fn save(&self) -> Result<crate::AuthenticatorSecret, AuthenticatorEnrollmentError> {
-            AuthenticatorSecret::try_from(AuthenticatorEnrollmentSave {
+    impl TryFrom<&LabelFixture<'_>> for AuthenticatorSecret {
+        type Error = AuthenticatorEnrollmentError;
+
+        fn try_from(fixture: &LabelFixture<'_>) -> Result<Self, Self::Error> {
+            Self::try_from(AuthenticatorEnrollmentSave {
                 otpauth_uri: "otpauth://totp/Decoded:decoded?secret=JBSWY3DPEHPK3PXP&issuer=Decoded&algorithm=SHA256&digits=8",
                 page_origin: "https://www.example.com",
-                labels: self.into(),
+                labels: fixture.into(),
             })
         }
     }
@@ -166,7 +168,7 @@ mod tests {
                 ),
                 NookReviewedAuthenticatorLabelsVerdict::Valid
             );
-            let item = fixture.save()?;
+            let item = AuthenticatorSecret::try_from(&fixture)?;
             assert_eq!(item.issuer, fixture.issuer.trim());
             assert_eq!(item.account, fixture.account.trim());
             assert_eq!(item.website_url, "https://www.example.com");
@@ -232,7 +234,9 @@ mod tests {
                 ),
                 NookReviewedAuthenticatorLabelsVerdict::Invalid
             );
-            assert!(matches!(fixture.save(), Err(error) if &error == expected));
+            assert!(
+                matches!(AuthenticatorSecret::try_from(&fixture), Err(error) if &error == expected)
+            );
         }
     }
 }
