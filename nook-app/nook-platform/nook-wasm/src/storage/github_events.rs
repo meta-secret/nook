@@ -121,10 +121,15 @@ impl TryFrom<GitTreeResponse> for TreeDiscovery {
     type Error = NookError;
 
     fn try_from(response: GitTreeResponse) -> Result<Self, Self::Error> {
-        if response.truncated {
-            return Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing));
+        match response {
+            GitTreeResponse {
+                truncated: true, ..
+            } => Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing)),
+            GitTreeResponse {
+                truncated: false,
+                tree,
+            } => Ok(Self::Loaded(tree)),
         }
-        Ok(Self::Loaded(response.tree))
     }
 }
 
