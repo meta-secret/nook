@@ -14,7 +14,6 @@
 mod keyring_completion;
 
 use super::event_log::LocalEventSnapshot;
-use super::verified_access::VerifiedVaultAccessFlow;
 use super::{NookVaultManager, SyncOutbox, VaultNameState};
 use crate::KeyringDbEnsureLocalKeyringForAppKey;
 use crate::NookDatabase;
@@ -542,13 +541,10 @@ impl NookVaultManager {
             drop(self.status.tx.send("GITHUB_INIT_SUCCESS".to_owned()));
         }
 
-        if let Err(error) = self.resume_pending_security_epoch_rotation(&identity).await {
+        if let Err(error) = self.resume_connected_access(&identity).await {
             self.reset_vault_session();
             return Err(error);
         }
-        VerifiedVaultAccessFlow::Connect
-            .complete(Ok(()), identity.app_id(), &self.vault.store_id)
-            .await?;
         let pending_cleanup = match match completed_genesis {
             SimpleGenesisProgress::Pending(completed) => {
                 Ok(SimpleGenesisProgress::Pending(completed))

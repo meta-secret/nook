@@ -8,20 +8,20 @@
 
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    AuthProvidersSnapshot, EventId, EventLogLocation, KeyEpoch, KeyringControlState,
-    KeyringNameStatus, KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach,
-    KeyringVaultRegistration, MultiDeviceError, OpenedVaultDek, ProjectionEpoch, ProviderRows,
-    SecretTypeFilter, StorageConnection, StorageProvider, StoreId, VaultHolderRotation,
-    VaultOperation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
+    AuthProvidersSnapshot, EventId, EventLogLocation, KeyringControlState, KeyringNameStatus,
+    KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach, KeyringVaultRegistration,
+    MultiDeviceError, OpenedVaultDek, ProviderRows, StorageConnection, StorageProvider, StoreId,
+    VaultHolderRotation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use super::listed_vault::VaultOpeningDevice;
+use super::listed_vault::{
+    DeviceGrant, KeyringGrantLookup, ListedVaultEnrollment, VaultOpeningDevice,
+};
 use crate::manager::NookExternalEventLogRecords;
 use crate::manager::NookVaultManager;
 use crate::manager::event_log::ExternalEventLogRecord;
-use crate::manager::event_log::SecurityEpochRotationFailure;
-use crate::manager::verified_access::VerifiedVaultAccessFlow;
+use crate::manager::verified_access::OpenKeyringPage;
 use crate::{NookDatabase, NookError, NookSecretPage};
 
 impl NookVaultManager {
@@ -59,22 +59,23 @@ impl NookVaultManager {
             .await?
             .load_graph(store_id.as_str())?;
         let projection = VaultProjection::from_graph(&graph, store_id.as_str())?;
-        let (keys, self_enroll) = if let Some(keys) = device.device_grant(&graph)? {
-            (keys, false)
-        } else {
-            let id = Self::current_keyring_id(&app_key).await?;
-            let log = NookDatabase::load_keyring_log(&id).await?;
-            let state = KeyringControlState::project(&log)?;
-            let (epoch, keys) = device.signed_keyring_grant(&state, store_id)?;
-            if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(current)) if *current == epoch)
-            {
-                return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
+        let opening = match device.device_grant(&graph)? {
+            DeviceGrant::Direct(opening) => opening,
+            DeviceGrant::NeedsKeyring(unenrolled) => {
+                let id = Self::current_keyring_id(&app_key).await?;
+                let log = NookDatabase::load_keyring_log(&id).await?;
+                let state = KeyringControlState::project(&log)?;
+                unenrolled
+                    .signed_keyring_grant(KeyringGrantLookup {
+                        state: &state,
+                        store_id,
+                    })?
+                    .admit(&projection)?
             }
-            (keys, true)
         };
         self.application
             .validate_session_access(VaultType::Simple)?;
-        self.apply_vault_keys(keys)?;
+        let enrollment = opening.install(self)?;
         if let Err(error) = self.apply_loaded_event_projection(&graph) {
             self.reset_vault_session();
             return Err(error.into());
@@ -83,7 +84,9 @@ impl NookVaultManager {
             self.reset_vault_session();
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        if self_enroll && self.vault.meta.joins.contains_key(app_key.app_id()) {
+        if let ListedVaultEnrollment::Enroll(app) = &enrollment
+            && self.vault.meta.joins.contains_key(app.app_id())
+        {
             self.reset_vault_session();
             return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
@@ -91,12 +94,9 @@ impl NookVaultManager {
             self.reset_vault_session();
             return Err(error.into());
         }
-        if self_enroll {
+        if let ListedVaultEnrollment::Enroll(app) = enrollment {
             let records = self.vault.meta.to_stored_records();
-            if let Err(error) = self
-                .persist_self_enrolled_membership(&records, &app_key)
-                .await
-            {
+            if let Err(error) = self.persist_self_enrolled_membership(&records, app).await {
                 self.reset_vault_session();
                 return Err(error.into());
             }
@@ -109,12 +109,11 @@ impl NookVaultManager {
         NookDatabase::save_to_indexed_db(yaml.as_str()).await?;
         self.label_local_vault_with_projected_name().await?;
         self.reconcile_open_vault_with_keyring_log().await?;
-        let page = VerifiedVaultAccessFlow::Connect
-            .complete(
-                self.query_secret_page("", SecretTypeFilter::All, 0, page_limit),
-                app_key.app_id(),
-                &self.vault.store_id,
-            )
+        let page = self
+            .open_keyring_page(OpenKeyringPage {
+                identity: &app_key,
+                limit: page_limit,
+            })
             .await?;
         drop(self.status.tx.send("READY".to_owned()));
         NookSecretPage::from_core(page).map_err(Into::into)
@@ -308,14 +307,9 @@ impl NookVaultManager {
         {
             VaultHolderRotation::NotDue => key_epoch,
             VaultHolderRotation::Due { app_id } => {
-                self.rotate_security_epoch_classified(VaultOperation::DeviceRevoked {
-                    device_id: app_id,
-                })
-                .await
-                .map_err(|failure| match failure {
-                    SecurityEpochRotationFailure::BeforeCommit(error)
-                    | SecurityEpochRotationFailure::AfterCommit(error) => error,
-                })?;
+                self.rotate_security_epoch_classified(app_id)
+                    .await
+                    .map_err(NookError::from)?;
                 EventId::parse(&self.ensure_key_epoch().await?)?
             }
         };

@@ -6,8 +6,6 @@ use nook_companion_core::{CompanionPairingApproval, CompanionPairingEpochMillise
 use nook_core::{Sha256Hex, VaultApplication};
 use serde::Serialize;
 
-type SchemaResult<T> = Result<T, CompanionPairingCandidateFailure>;
-
 #[derive(Serialize)]
 #[serde(deny_unknown_fields)]
 struct ActivationEventRow {
@@ -47,17 +45,15 @@ impl CandidateSchema {
         format!("companion-pairing-activation:gate:{vault_store_id}")
     }
 
-    pub(super) fn encode(value: &impl Serialize) -> SchemaResult<String> {
-        serde_json::to_string(value).map_err(|_| Self::integrity())
-    }
-
     pub(super) fn integrity() -> CompanionPairingCandidateFailure {
         CompanionPairingCandidateFailure::Integrity
     }
 }
 
-impl EncodedCandidate {
-    pub(super) fn new(candidate: &PairingActivationCandidate) -> SchemaResult<Self> {
+impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
+    type Error = CompanionPairingCandidateFailure;
+
+    fn try_from(candidate: &PairingActivationCandidate) -> Result<Self, Self::Error> {
         let activation_id = Sha256Hex::from_bytes(
             format!(
                 "{}:{}",
@@ -77,11 +73,12 @@ impl EncodedCandidate {
                 };
                 Ok((
                     format!("{prefix}:event:{}", row.event_id),
-                    CandidateSchema::encode(&row)?,
+                    serde_json::to_string(&row).map_err(|_| CandidateSchema::integrity())?,
                 ))
             })
-            .collect::<SchemaResult<Vec<_>>>()?;
-        let providers = CandidateSchema::encode(&candidate.providers)?;
+            .collect::<Result<Vec<_>, Self::Error>>()?;
+        let providers = serde_json::to_string(&candidate.providers)
+            .map_err(|_| CandidateSchema::integrity())?;
         Ok(Self {
             gate_key: CandidateSchema::gate_key(candidate.vault_store_id.as_str()),
             gate: ActivationGate {
@@ -118,10 +115,13 @@ impl EncodedCandidate {
 mod tests {
     use super::super::super::tests::CandidateFixture;
     use super::*;
+    use nook_core::StoreId;
     use serde::Deserialize;
 
     #[derive(Deserialize)]
     struct GateEvidence {
+        vault_store_id: StoreId,
+        event_heads: Vec<nook_core::EventId>,
         event_count: usize,
         provider_count: usize,
         event_payload_keys: Vec<String>,
@@ -132,15 +132,30 @@ mod tests {
 
     impl GateEvidence {
         fn assert_real_v1_payload_relationships() -> anyhow::Result<()> {
-            let encoded = EncodedCandidate::new(&CandidateFixture::candidate()?)?;
-            let gate: Self = serde_json::from_str(&CandidateSchema::encode(&encoded.gate)?)?;
+            let candidate = CandidateFixture::candidate()?;
+            let encoded = EncodedCandidate::try_from(&candidate)?;
+            let gate: Self = serde_json::from_str(&serde_json::to_string(&encoded.gate)?)?;
+            assert_eq!(gate.vault_store_id, StoreId::parse("store_testtoken11")?);
+            assert_eq!(gate.event_heads, candidate.event_heads);
+            assert_eq!(gate.event_heads.len(), 1);
+            assert_eq!(gate.event_count, 1);
             assert_eq!(gate.event_count, encoded.events.len());
+            assert!(
+                encoded
+                    .gate_key
+                    .starts_with("companion-pairing-activation:gate:")
+            );
+            assert!(
+                gate.provider_payload_key
+                    .starts_with("companion-pairing-activation:")
+            );
             assert_eq!(gate.provider_count, 0);
             for ((key, payload), (expected_key, digest)) in encoded
                 .events
                 .iter()
                 .zip(gate.event_payload_keys.iter().zip(&gate.event_digests))
             {
+                assert!(key.starts_with("companion-pairing-activation:"));
                 assert_eq!(key, expected_key);
                 assert_eq!(*digest, Sha256Hex::from_bytes(payload.as_bytes()));
             }

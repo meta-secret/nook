@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use super::{CeremonyState, NookVaultManager, PreparedProvider};
+use super::{NookVaultManager, PreparedProvider};
 use crate::NookError;
 use crate::public_api::{CheckedPasskey, DerivedPasskey, NookRemoteSource};
 use crate::storage::provider_vault_listing::SourceContents;
@@ -32,6 +32,13 @@ pub enum NookProviderSource {
     CurrentProvider,
     /// One provider location the page names.
     Remote(NookRemoteSource),
+}
+
+#[derive(Default)]
+pub(in crate::manager) enum KeyringCheck {
+    #[default]
+    Unchecked,
+    Opened(Box<CheckedKeyring>),
 }
 
 /// The latest user-selected passkey that proved keyring membership on the
@@ -48,13 +55,13 @@ impl NookVaultManager {
         source: &NookProviderSource,
         keyring_id: &KeyringId,
     ) -> Result<DerivedPasskey, NookError> {
-        match mem::replace(&mut self.checked_keyring, CeremonyState::Inactive) {
-            CeremonyState::Active(checked)
+        match mem::take(&mut self.checked_keyring) {
+            KeyringCheck::Opened(checked)
                 if &checked.source == source && &checked.keyring_id == keyring_id =>
             {
                 Ok(checked.passkey)
             }
-            _ => Err(NookError::invariant(
+            KeyringCheck::Unchecked | KeyringCheck::Opened(_) => Err(NookError::invariant(
                 keys::ProviderIdentitiesKey::AddFailed.as_str(),
             )),
         }
@@ -69,11 +76,11 @@ impl NookVaultManager {
         let report = contents.access_check(&passkey).keyring_report()?;
         let encoded = report.encode()?;
         if let Some(keyring_id) = report.opened_keyring() {
-            self.checked_keyring = CeremonyState::Active(CheckedKeyring {
+            self.checked_keyring = KeyringCheck::Opened(Box::new(CheckedKeyring {
                 source,
                 keyring_id: keyring_id.clone(),
                 passkey,
-            });
+            }));
         }
         Ok(encoded)
     }
@@ -115,7 +122,7 @@ impl NookVaultManager {
 
     /// Closing or refreshing the recovery list discards its checked key.
     pub fn clear_keyring_passkey_check(&mut self) {
-        self.checked_keyring = CeremonyState::Inactive;
+        self.checked_keyring = KeyringCheck::Unchecked;
     }
 
     /// Ask for one passkey and report which of the source's keyrings and

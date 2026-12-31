@@ -2,20 +2,28 @@
 
 use super::NookVaultManager;
 use crate::NookError;
-use nook_core::{SecretId, VaultOperation};
+use nook_auth2::UserSecretId;
+use nook_core::VaultOperation;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[wasm_bindgen]
+struct CurrentConflict<'a> {
+    manager: &'a mut NookVaultManager,
+    observed: crate::NookReplacementConflict,
+}
+
+struct SelectedReplacement<'a> {
+    manager: &'a mut NookVaultManager,
+    parents: Vec<nook_core::EventId>,
+    old_id: UserSecretId,
+    chosen_secret_id: UserSecretId,
+    rejected_secret_ids: Vec<UserSecretId>,
+}
+
 impl NookVaultManager {
-    #[wasm_bindgen]
-    pub async fn resolve_projection_conflict(
+    async fn check_displayed_conflict(
         &mut self,
         observed: crate::NookReplacementConflict,
-        chosen_secret_id: String,
-    ) -> Result<(), crate::NookRejection> {
-        let chosen_id = SecretId::parse(&chosen_secret_id)?;
-        // The opaque snapshot binds the exact event-to-secret map and the heads
-        // observed by the user. Never infer rejection of a newly arrived branch.
+    ) -> Result<CurrentConflict<'_>, crate::NookRejection> {
         self.vault.crypto.get()?;
         if !self.event_log.observes(observed.heads())
             || !self.list_projection_conflicts().await?.contains(&observed)
@@ -25,31 +33,78 @@ impl NookVaultManager {
             )
             .into());
         }
-        let old_id = SecretId::parse(&observed.old_secret_id())?;
-        let candidates = observed.candidate_secret_ids();
-        if !candidates
+        Ok(CurrentConflict {
+            manager: self,
+            observed,
+        })
+    }
+}
+
+impl<'a> CurrentConflict<'a> {
+    fn select(self, chosen_secret_id: UserSecretId) -> Result<SelectedReplacement<'a>, NookError> {
+        let displayed = self.observed.displayed_choices();
+        // Stored SecretId can also name a metadata row. Resolution is restricted
+        // to strict user-secret IDs even on historical signed graphs.
+        let old_id = UserSecretId::try_from(&displayed.old_secret_id)?;
+        if !displayed
+            .candidates
             .iter()
-            .any(|candidate| candidate == chosen_id.as_str())
+            .any(|(_, candidate)| chosen_secret_id == *candidate)
         {
             return Err(NookError::Database(
                 "Chosen secret is not part of this replacement conflict.".to_owned(),
-            )
-            .into());
+            ));
         }
-        let rejected_secret_ids = candidates
-            .into_iter()
-            .filter(|candidate| candidate != chosen_id.as_str())
-            .map(|id| SecretId::parse(&id))
+        let rejected_secret_ids = displayed
+            .candidates
+            .iter()
+            .filter(|(_, candidate)| chosen_secret_id != *candidate)
+            .map(|(_, id)| UserSecretId::try_from(id))
             .collect::<Result<Vec<_>, _>>()?;
-        let resolution = VaultOperation::SecretConflictResolved {
+        Ok(SelectedReplacement {
+            manager: self.manager,
+            parents: self.observed.into_heads(),
             old_id,
-            chosen_secret_id: chosen_id,
+            chosen_secret_id,
             rejected_secret_ids,
+        })
+    }
+}
+
+impl SelectedReplacement<'_> {
+    async fn append(self) -> Result<(), NookError> {
+        let resolution = VaultOperation::SecretConflictResolved {
+            old_id: self.old_id.into(),
+            chosen_secret_id: self.chosen_secret_id.into(),
+            rejected_secret_ids: self
+                .rejected_secret_ids
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         };
-        self.activate_event_log_mode().await?;
-        self.append_observed_operations(vec![resolution], observed.into_heads())
+        self.manager.activate_event_log_mode().await?;
+        self.manager
+            .append_observed_operations(vec![resolution], self.parents)
             .await?;
         Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl NookVaultManager {
+    #[wasm_bindgen]
+    pub async fn resolve_projection_conflict(
+        &mut self,
+        observed: crate::NookReplacementConflict,
+        chosen_secret_id: String,
+    ) -> Result<(), crate::NookRejection> {
+        let chosen_id = UserSecretId::try_from(chosen_secret_id.as_str())?;
+        self.check_displayed_conflict(observed)
+            .await?
+            .select(chosen_id)?
+            .append()
+            .await
+            .map_err(Into::into)
     }
 }
 

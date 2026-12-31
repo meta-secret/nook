@@ -11,11 +11,11 @@ use nook_core::{
 };
 
 use super::super::NookVaultManager;
-use super::StoredSentinelGenesisDelivery;
+use super::{GenesisCeremony, ShareInvitation, StoredSentinelGenesisDelivery};
 use crate::storage::auth_providers::ProviderSnapshotPublication;
 
 use crate::{NookError, NookSentinelStoredDeliverySummary};
-use nook_core::{DeviceMode, SentinelGenesisPhase, VaultArchitecture, VaultMetaState};
+use nook_core::{DeviceMode, VaultArchitecture, VaultMetaState};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Owns the protected identity needed to resolve stored Sentinel deliveries
@@ -121,8 +121,8 @@ impl NookVaultManager {
         .save()
         .await?;
         self.install_accepted_sentinel_delivery(&package.delivery, &accepted.share_record)?;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::Complete;
-        self.pending_sentinel_genesis_request = super::super::CeremonyState::Inactive;
+        self.sentinel_genesis = GenesisCeremony::Complete;
+        self.pending_sentinel_genesis_request = ShareInvitation::Absent;
         Ok(package.delivery.store_id.to_string())
     }
 

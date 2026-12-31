@@ -1,25 +1,25 @@
 use super::NookError;
-use nook_core::EventId;
+use nook_core::{EventId, SecretId, SecretReplacementConflict};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[derive(Clone, PartialEq, Eq)]
 pub struct NookReplacementCandidate {
-    event_id: String,
-    secret_id: String,
+    event_id: EventId,
+    secret_id: SecretId,
 }
 
 #[wasm_bindgen]
 impl NookReplacementCandidate {
     #[wasm_bindgen(getter, js_name = eventId)]
     pub fn event_id(&self) -> String {
-        self.event_id.clone()
+        self.event_id.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = secretId)]
     pub fn secret_id(&self) -> String {
-        self.secret_id.clone()
+        self.secret_id.as_str().to_owned()
     }
 }
 
@@ -27,8 +27,7 @@ impl NookReplacementCandidate {
 #[derive(Clone, PartialEq, Eq)]
 pub struct NookReplacementConflict {
     heads: Vec<EventId>,
-    old_secret_id: String,
-    candidates: Vec<NookReplacementCandidate>,
+    conflict: SecretReplacementConflict,
 }
 
 #[wasm_bindgen]
@@ -41,19 +40,28 @@ impl NookReplacementConflict {
 
     #[wasm_bindgen(getter, js_name = oldSecretId)]
     pub fn old_secret_id(&self) -> String {
-        self.old_secret_id.clone()
+        self.conflict.old_secret_id.as_str().to_owned()
     }
 
     #[wasm_bindgen(getter)]
     pub fn candidates(&self) -> Vec<NookReplacementCandidate> {
-        self.candidates.clone()
+        self.conflict
+            .candidates
+            .iter()
+            .cloned()
+            .map(|(event_id, secret_id)| NookReplacementCandidate {
+                event_id,
+                secret_id,
+            })
+            .collect()
     }
 
     #[wasm_bindgen(getter, js_name = candidateSecretIds)]
     pub fn candidate_secret_ids(&self) -> Vec<String> {
-        self.candidates
+        self.conflict
+            .candidates
             .iter()
-            .map(|candidate| candidate.secret_id.clone())
+            .map(|(_, secret_id)| secret_id.as_str().to_owned())
             .collect()
     }
 }
@@ -67,25 +75,19 @@ impl NookReplacementConflict {
         self.heads
     }
 
+    pub(crate) fn displayed_choices(&self) -> &SecretReplacementConflict {
+        &self.conflict
+    }
+
     pub(crate) fn replacement_conflicts_to_vec(
         heads: &[EventId],
-        conflicts: BTreeMap<nook_core::SecretId, nook_core::SecretReplacementConflict>,
-    ) -> Result<Vec<NookReplacementConflict>, NookError> {
+        conflicts: BTreeMap<SecretId, SecretReplacementConflict>,
+    ) -> Vec<Self> {
         conflicts
             .into_values()
-            .map(|conflict| {
-                Ok(NookReplacementConflict {
-                    heads: heads.to_vec(),
-                    old_secret_id: conflict.old_secret_id.as_str().to_owned(),
-                    candidates: conflict
-                        .candidates
-                        .into_iter()
-                        .map(|(event_id, secret_id)| NookReplacementCandidate {
-                            event_id: event_id.as_str().to_owned(),
-                            secret_id: secret_id.as_str().to_owned(),
-                        })
-                        .collect(),
-                })
+            .map(|conflict| Self {
+                heads: heads.to_vec(),
+                conflict,
             })
             .collect()
     }
@@ -146,26 +148,31 @@ mod projection_conflict_tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn replacement_conflict_exposes_candidate_ids_without_web_mapping() {
+    fn replacement_conflict_exposes_candidate_ids_without_web_mapping() -> anyhow::Result<()> {
         let conflict = NookReplacementConflict {
             heads: Vec::new(),
-            old_secret_id: "secret-old".to_owned(),
-            candidates: vec![
-                NookReplacementCandidate {
-                    event_id: "event-a".to_owned(),
-                    secret_id: "secret-a".to_owned(),
-                },
-                NookReplacementCandidate {
-                    event_id: "event-b".to_owned(),
-                    secret_id: "secret-b".to_owned(),
-                },
-            ],
+            conflict: SecretReplacementConflict {
+                old_secret_id: SecretId::parse("secret_abcdefghijk")?,
+                candidates: [
+                    (
+                        EventId::from_sha256_hex(&"00".repeat(32))?,
+                        SecretId::parse("secret_aaaaaaaaaaa")?,
+                    ),
+                    (
+                        EventId::from_sha256_hex(&"01".repeat(32))?,
+                        SecretId::parse("secret_bbbbbbbbbbb")?,
+                    ),
+                ]
+                .into(),
+            },
         };
 
-        assert_eq!(
-            conflict.candidate_secret_ids(),
-            vec!["secret-a".to_owned(), "secret-b".to_owned()]
-        );
+        let projected = conflict.candidate_secret_ids();
+        assert_eq!(projected, ["secret_aaaaaaaaaaa", "secret_bbbbbbbbbbb"]);
+        let candidates = conflict.candidates();
+        assert_eq!(candidates[0].secret_id(), projected[0]);
+        assert_eq!(candidates[1].secret_id(), projected[1]);
+        Ok(())
     }
 
     #[wasm_bindgen_test]

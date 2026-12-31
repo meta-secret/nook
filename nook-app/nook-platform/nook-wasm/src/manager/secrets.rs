@@ -1,10 +1,10 @@
 //! Secret CRUD + small utility methods (search, password / id generation).
 
-use super::NookVaultManager;
+use super::{NookVaultManager, PreparedProvider};
 use crate::NookError;
 use crate::TypedInput;
 use crate::{NookSecretPage, NookSecretRecord, NookSecretTypeFilter, NookTotpCode};
-use nook_core::{SecretId, SecretValue, StorageConnection, StorageMode, VaultOperation};
+use nook_core::{SecretId, SecretValue, StorageConnection, VaultOperation};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod event_log;
@@ -253,14 +253,13 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<Vec<crate::NookJoinRequest>, crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
-        self.prepare_storage_preserving_vault_metadata(&connection)
+        let visit = ProviderVisit::from(&mut *self);
+        visit
+            .manager
+            .prepare_storage_preserving_vault_metadata(&connection)
             .await?;
-        self.sync_events_from_current_provider().await?;
-        if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await?;
-        }
+        visit.manager.sync_events_from_current_provider().await?;
+        visit.restore().await?;
         Ok(self.pending_joins()?)
     }
 
@@ -270,16 +269,16 @@ impl NookVaultManager {
         connection: &tsify::Ts<crate::NookStorageConnection>,
     ) -> Result<(), crate::NookRejection> {
         let connection = connection.decode()?;
-        let restore_local = self.storage.mode() == StorageMode::Local;
-        let flush_result = async {
-            self.prepare_storage_preserving_vault_metadata(&connection)
+        let visit = ProviderVisit::from(self);
+        let result = async {
+            visit
+                .manager
+                .prepare_storage_preserving_vault_metadata(&connection)
                 .await?;
-            self.flush_event_outbox().await
+            visit.manager.flush_event_outbox().await
         }
         .await;
-        self.finish_event_outbox_provider_flush(flush_result, restore_local)
-            .await
-            .map_err(Into::into)
+        visit.finish_flush(result).await.map_err(Into::into)
     }
 
     #[wasm_bindgen]
@@ -341,217 +340,42 @@ impl NookVaultManager {
     }
 }
 
-impl NookVaultManager {
-    async fn finish_event_outbox_provider_flush(
-        &mut self,
-        flush_result: Result<(), NookError>,
-        restore_local: bool,
-    ) -> Result<(), NookError> {
-        let restore_result = if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await
-        } else {
-            Ok(())
+enum PreviousStorage {
+    ThisBrowser,
+    Remote,
+}
+
+/// Keep the restoration decision tied to the manager that switched providers.
+struct ProviderVisit<'a> {
+    manager: &'a mut NookVaultManager,
+    previous: PreviousStorage,
+}
+
+impl<'a> From<&'a mut NookVaultManager> for ProviderVisit<'a> {
+    fn from(manager: &'a mut NookVaultManager) -> Self {
+        let previous = match &manager.storage.provider {
+            PreparedProvider::ThisBrowser => PreviousStorage::ThisBrowser,
+            PreparedProvider::Remote(_) => PreviousStorage::Remote,
         };
-        match (flush_result, restore_result) {
-            (Err(flush_error), _) => Err(flush_error),
-            (Ok(()), Err(restore_error)) => Err(restore_error),
-            (Ok(()), Ok(())) => Ok(()),
-        }
+        Self { manager, previous }
     }
 }
 
-#[cfg(all(test, target_arch = "wasm32"))]
-mod wasm_tests {
-    use nook_core::{
-        AgeArmoredCiphertext, EventPublicationDestination, LocalEventBytes, VaultKeys,
-    };
-    use wasm_bindgen_test::*;
-
-    /// WASM-side contract for file-sync reconnect after offline concurrent creates
-    /// of the same login identity: both records survive; passwords are not merged.
-    /// Full multi-provider scenario coverage lives in
-    /// `nook-core/tests/event_log_file_sync_replication.rs`.
-    #[wasm_bindgen_test]
-    fn concurrent_same_identity_logins_both_survive_after_event_union() -> anyhow::Result<()> {
-        use nook_core::{
-            EncryptedSecretPayload, LoginSecret, SecretId, SecretType, SecretValue,
-            SigningIdentity, StoreId, VaultCrypto, VaultEventSession, VaultOperation,
-        };
-        use std::collections::BTreeSet;
-
-        const TS: &str = "2026-06-28T00:00:00Z";
-
-        fn append_login(
-            mut session: VaultEventSession,
-            crypto: &VaultCrypto,
-            secrets_key: &nook_core::SymmetricKey,
-            secret_id: &str,
-            password: &str,
-        ) -> anyhow::Result<VaultEventSession> {
-            let value = SecretValue::Login(LoginSecret {
-                website_url: "https://login-a-1.example.com".to_owned(),
-                username: "alice".to_owned(),
-                password: password.to_owned(),
-                notes: String::new(),
-            });
-            let identity = value.identity_fingerprint(secrets_key)?;
-            let version = value.fingerprint(secrets_key)?;
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
-            match session.append_operations(nook_core::VaultEventAppend {
-                operations: vec![VaultOperation::SecretCreated {
-                    secret: EncryptedSecretPayload::from_armored(
-                        &SecretId::parse(secret_id)?,
-                        SecretType::Login,
-                        ciphertext.as_str(),
-                        identity,
-                        version,
-                    ),
-                }],
-                created_at: TS,
-                destination: EventPublicationDestination::Provider("local-folder"),
-            }) {
-                Ok(outcome) => {
-                    session = outcome.session;
-                    Ok(outcome.event_id)
-                }
-                Err(rejected) => {
-                    session = rejected.session;
-                    Err(rejected.cause)
-                }
-            }?;
-            Ok(session)
+impl ProviderVisit<'_> {
+    async fn restore(self) -> Result<(), NookError> {
+        match self.previous {
+            PreviousStorage::ThisBrowser => {
+                self.manager
+                    .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
+                    .await
+            }
+            PreviousStorage::Remote => Ok(()),
         }
+    }
 
-        let keys = VaultKeys::generate()?;
-        let store_id = StoreId::generate()?;
-        let (signing, _) = SigningIdentity::generate()?;
-        let crypto = VaultCrypto::new(&keys.secrets_key)?;
-
-        let mut device_a = VaultEventSession::new(store_id.to_string(), signing.clone());
-        match device_a.append_operations(nook_core::VaultEventAppend {
-            operations: vec![VaultOperation::VaultImported {
-                source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
-                secrets: Vec::new(),
-            }],
-            created_at: TS,
-            destination: EventPublicationDestination::Provider("local-folder"),
-        }) {
-            Ok(outcome) => {
-                device_a = outcome.session;
-                Ok(outcome.event_id)
-            }
-            Err(rejected) => {
-                device_a = rejected.session;
-                Err(rejected.cause)
-            }
-        }?;
-
-        let mut device_b = VaultEventSession::new(store_id.to_string(), signing);
-        let genesis_events: Vec<_> = device_a
-            .store
-            .event_ids()
-            .into_iter()
-            .filter_map(|id| match device_a.store.get_bytes(&id) {
-                LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
-                LocalEventBytes::UnknownEvent => None,
-            })
-            .collect();
-        match device_b.union_remote(&genesis_events) {
-            Ok(outcome) => {
-                device_b = outcome;
-                Ok(())
-            }
-            Err(rejected) => {
-                device_b = rejected.session;
-                Err(rejected.cause)
-            }
-        }?;
-
-        let shared_head = device_a.heads[0].clone();
-        // Disconnect: each device appends offline from the same head.
-        device_a.heads = vec![shared_head.clone()];
-        device_a = append_login(
-            device_a,
-            &crypto,
-            &keys.secrets_key,
-            "secret_logina1aaaa",
-            "password-from-device-a",
-        )?;
-        device_b.heads = vec![shared_head];
-        device_b = append_login(
-            device_b,
-            &crypto,
-            &keys.secrets_key,
-            "secret_logina1bbbb",
-            "password-from-device-b",
-        )?;
-
-        // Reconnect via file-sync style set-union.
-        let a_events: Vec<_> = device_a
-            .store
-            .event_ids()
-            .into_iter()
-            .filter_map(|id| match device_a.store.get_bytes(&id) {
-                LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
-                LocalEventBytes::UnknownEvent => None,
-            })
-            .collect();
-        let b_events: Vec<_> = device_b
-            .store
-            .event_ids()
-            .into_iter()
-            .filter_map(|id| match device_b.store.get_bytes(&id) {
-                LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
-                LocalEventBytes::UnknownEvent => None,
-            })
-            .collect();
-        match device_a.union_remote(&b_events) {
-            Ok(outcome) => {
-                device_a = outcome;
-                Ok(())
-            }
-            Err(rejected) => {
-                device_a = rejected.session;
-                Err(rejected.cause)
-            }
-        }?;
-        device_b
-            .union_remote(&a_events)
-            .map_err(|rejected| rejected.cause)?;
-
-        let graph = device_a.store.load_graph(device_a.store_id.as_str())?;
-        let projection = device_a.project()?;
-        let live = projection.live_secrets(&graph);
-        assert_eq!(live.len(), 2);
-        assert!(!projection.has_blocking_conflicts());
-
-        let mut passwords = BTreeSet::new();
-        for record in live.values() {
-            let plaintext =
-                crypto.decrypt_value(&AgeArmoredCiphertext::parse(record.value.as_str())?)?;
-            let value = SecretValue::from_yaml_str(SecretType::Login, plaintext.as_str())?;
-            let SecretValue::Login(mut login) = value else {
-                panic!("expected login");
-            };
-            passwords.insert(std::mem::take(&mut login.password));
-        }
-        assert_eq!(
-            passwords,
-            BTreeSet::from([
-                "password-from-device-a".to_owned(),
-                "password-from-device-b".to_owned(),
-            ])
-        );
-
-        let identities: BTreeSet<_> = projection
-            .secrets
-            .values()
-            .filter(|secret| secret.is_live(&graph))
-            .map(|secret| secret.identity_fingerprint.as_str().to_owned())
-            .collect();
-        assert_eq!(identities.len(), 1, "same login identity on both records");
-        Ok(())
+    async fn finish_flush(self, result: Result<(), NookError>) -> Result<(), NookError> {
+        // Always restore after flushing. A write failure takes precedence.
+        result.and(self.restore().await)
     }
 }
 
@@ -761,7 +585,6 @@ mod projection_tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod outbox_browser_tests {
     use super::*;
-    use crate::manager::PreparedProvider;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -770,18 +593,22 @@ mod outbox_browser_tests {
     async fn flush_event_outbox_propagates_github_403_and_restores_local_storage()
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        manager.storage.provider =
+        let visit = ProviderVisit::from(&mut manager);
+        visit.manager.storage.provider =
             PreparedProvider::github_fixture("TEST-ONLY-token", "owner/repo")?;
         use crate::storage::provider_request::ProviderRequestExt;
         let forbidden =
             nook_core::GitHubRequest::FileWrite.answered(reqwest::StatusCode::FORBIDDEN);
 
-        let result = manager
-            .finish_event_outbox_provider_flush(Err(forbidden), true)
-            .await;
-
-        assert!(result.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        let expected = nook_core::NookFailure::from(&forbidden);
+        let Err(error) = visit.finish_flush(Err(forbidden)).await else {
+            anyhow::bail!("a denied provider write must reject the flush");
+        };
+        assert_eq!(nook_core::NookFailure::from(&error), expected);
+        assert!(matches!(
+            manager.storage.provider,
+            PreparedProvider::ThisBrowser
+        ));
         Ok(())
     }
 }

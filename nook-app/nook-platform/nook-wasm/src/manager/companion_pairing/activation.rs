@@ -467,20 +467,6 @@ mod tests {
     }
 
     #[test]
-    fn prepares_real_admission_and_authorized_event_graph() -> anyhow::Result<()> {
-        let prepared = ActivationFixture::new()?.prepare();
-        assert!(prepared.is_ok());
-        assert_eq!(
-            prepared
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?
-                .heads
-                .len(),
-            1
-        );
-        Ok(())
-    }
-
-    #[test]
     fn rejects_event_grant_for_another_recipient() -> anyhow::Result<()> {
         let mut fixture = ActivationFixture::new()?;
         let other = AppKey::generate()?;

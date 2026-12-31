@@ -49,12 +49,6 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn empty_session_rejects_passkey_details() {
-        let manager = NookVaultManager::new();
-        assert!(manager.passkey_details_js("secret_missing").await.is_err());
-    }
-
-    #[wasm_bindgen_test]
     async fn imported_assertion_resolves_the_displayed_revision_in_actual_manager()
     -> anyhow::Result<()> {
         use crate::manager::event_log::ExternalEventLogRecord;

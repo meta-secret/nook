@@ -12,7 +12,7 @@ use nook_core::{
     VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
 };
 mod extension_import;
-pub(in crate::manager) use extension_import::ExtensionImportTargets;
+pub(in crate::manager) use extension_import::{ExtensionImportRequest, ExtensionImportSource};
 mod provider_io;
 mod provider_sync;
 pub(in crate::manager) use provider_sync::ManifestWrite;

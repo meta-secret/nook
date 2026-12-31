@@ -25,8 +25,8 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::join_request::{KeyringJoinLog, NookKeyringJoinCompletion};
-use crate::manager::CeremonyState;
 use crate::manager::NookVaultManager;
+use crate::manager::RecoveryEnrollment;
 use crate::manager::access_check::NookProviderSource;
 use crate::storage::provider_vault_listing::KeyringEventPut;
 use crate::{NookDatabase, NookError};
@@ -156,7 +156,7 @@ impl NookVaultManager {
         label: String,
         strength: &tsify::Ts<RecoveryStrength>,
     ) -> Result<tsify::Ts<NookRecoveryWords>, crate::NookRejection> {
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.recovery_passphrase = RecoveryEnrollment::Idle;
         let strength = strength.decode()?;
         // Only a member of a replicated keyring can add one.
         let state = self.current_keyring_state().await?;
@@ -174,7 +174,7 @@ impl NookVaultManager {
             words: pending.display().expose_secret().to_owned(),
         };
         let displayed = words.encode()?;
-        self.recovery_passphrase = CeremonyState::Active(pending);
+        self.recovery_passphrase = RecoveryEnrollment::from(pending);
         Ok(displayed)
     }
 
@@ -187,7 +187,7 @@ impl NookVaultManager {
         words: String,
     ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
-        let CeremonyState::Active(pending) = &self.recovery_passphrase else {
+        let RecoveryEnrollment::AwaitingConfirmation(pending) = &self.recovery_passphrase else {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::RecoveryNotPending).into(),
             );
@@ -204,14 +204,14 @@ impl NookVaultManager {
             adder: &app_key,
         })?;
         self.append_keyring_operations(operations).await?;
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.recovery_passphrase = RecoveryEnrollment::Idle;
         Ok(NookRecoveryWordsCheck::Accepted.encode()?)
     }
 
     /// Drop the pending recovery passphrase and its words.
     #[wasm_bindgen]
     pub fn cancel_recovery_passphrase(&mut self) {
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.recovery_passphrase = RecoveryEnrollment::Idle;
     }
 
     /// Remove a recovery passphrase from the keyring. The open vault rotates

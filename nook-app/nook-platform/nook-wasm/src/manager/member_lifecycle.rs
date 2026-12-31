@@ -87,9 +87,7 @@ impl NookVaultManager {
         self.ensure_event_log_ready().await?;
         let live_meta = mem::replace(&mut self.vault.meta, staged_meta);
         if let Err(failure) = self
-            .rotate_security_epoch_classified(VaultOperation::DeviceRevoked {
-                device_id: revoked_device_id,
-            })
+            .rotate_security_epoch_classified(revoked_device_id)
             .await
         {
             let error = match failure {

@@ -249,6 +249,39 @@ impl TryFrom<String> for SecretId {
     }
 }
 
+/// Strict user-secret identity for a displayed replacement decision.
+/// Metadata rows share the on-disk SecretId type but cannot be selected.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UserSecretId(SecretId);
+
+impl TryFrom<&SecretId> for UserSecretId {
+    type Error = ValidationError;
+
+    fn try_from(stored: &SecretId) -> ValidationResult<Self> {
+        Self::try_from(stored.0.as_str())
+    }
+}
+
+impl TryFrom<&str> for UserSecretId {
+    type Error = ValidationError;
+
+    fn try_from(raw: &str) -> ValidationResult<Self> {
+        SecretId::parse(raw).map(Self)
+    }
+}
+
+impl PartialEq<SecretId> for UserSecretId {
+    fn eq(&self, stored: &SecretId) -> bool {
+        self.0 == *stored
+    }
+}
+
+impl From<UserSecretId> for SecretId {
+    fn from(user: UserSecretId) -> Self {
+        user.0
+    }
+}
+
 impl SecretId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         if raw.trim().is_empty() {
@@ -485,7 +518,14 @@ mod tests {
             auth.member_record_key(),
             AppId::sentinel_share_record_key(&app),
         ] {
-            assert_eq!(SecretId::try_from(current.clone())?.as_str(), current);
+            let stored = SecretId::try_from(current.clone())?;
+            assert_eq!(stored.as_str(), current);
+            let user = UserSecretId::try_from(&stored);
+            if stored == secret {
+                assert_eq!(SecretId::from(user?), secret);
+            } else {
+                assert!(user.is_err());
+            }
         }
         assert!(SecretId::parse("").is_err());
         assert!(SecretId::parse(DEVICE_ID).is_err());
