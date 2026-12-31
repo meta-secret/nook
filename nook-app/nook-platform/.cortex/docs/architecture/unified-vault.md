@@ -244,16 +244,8 @@ Device-key multi-device flows use the `auth:`, `joins:`, and `members:` sections
 
 ## 9. Fan-out sync on mutation
 
-After any local vault save (secret CRUD, join approve/deny, device roster change — phased rollout), the web layer pushes to **all connected sync providers**:
-
-- `fanOutSyncToProviders` in `nook-web-shared` uses the [event log](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md).
-  The local projection cache supplies sync metadata. Providers never receive
-  the projection as a snapshot.
-- Background fan-out is **quiet**. The status bar shows `Syncing to {provider}…`.
-
-Background **pull** (sync timer) reconciles every sync provider into the local vault, then `hydrateMultiDeviceState()` reads pending `joins:` from the unlocked session.
-
-Manual **Sync all** in the status bar runs the same sync loop with user-visible toasts.
+[Provider fan-out](../../../nook-event-log/.cortex/docs/architecture/vault-event-log.md#provider-synchronization)
+replicates immutable signed events. The YAML projection remains a local cache.
 
 ### In-memory sync tests
 
