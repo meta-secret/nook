@@ -156,9 +156,13 @@ impl NookVaultManager {
             .await?;
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
-        let rotation =
-            VaultKeyRotation::new(&records_snapshot, old_keys, &self.vault.projected_name)
-                .rotate()?;
+        let rotation = VaultKeyRotation::new(
+            &records_snapshot,
+            old_keys,
+            &self.vault.projected_name,
+            &revoked,
+        )
+        .rotate()?;
         Ok(PreparedEpochRotation {
             revoked,
             frontier: RotationFrontier {

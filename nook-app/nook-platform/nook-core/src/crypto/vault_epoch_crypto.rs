@@ -6,14 +6,16 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use crate::{EncryptedSecretPayload, SecretValue, VaultCryptoError};
+use crate::{AppId, EncryptedSecretPayload, SecretValue, VaultCryptoError};
 use crate::{
     EpochMetadataState, EpochVaultName, ProjectedVaultName, RecordTypeDeclarationV1, VaultEvent,
     VaultOperation, VaultRecordView,
 };
-use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest, VaultMember};
+use nook_auth2::{
+    BuildMembersRecordsRequest, MultiDeviceError, ResolveMemberRosterRequest, VaultMember,
+};
 use nook_event_log::{
-    EpochCheckpointIssue, EpochCheckpointRequirement, EventError, SecurityRotationTrigger,
+    EpochCheckpointIssue, EpochCheckpointRequirement, EventError, VaultOperationV2,
 };
 
 use crate::errors::{VaultEpochError, VaultEpochResult, VaultResult};
@@ -120,6 +122,7 @@ impl<'a> VaultNameEpochReencryption<'a> {
 /// Keys stay private until the signed checkpoint commits to the exact payload
 /// and metadata encrypted for this rotation.
 pub struct RotatedVaultSecrets {
+    revoked: AppId,
     keys: VaultKeys,
     checkpoint: VaultOperation,
 }
@@ -129,7 +132,7 @@ pub struct SignedRotationEvents<'a> {
     pub checkpoint: &'a VaultEvent,
 }
 
-impl From<&RotatedVaultSecrets> for VaultOperation {
+impl From<&RotatedVaultSecrets> for VaultOperationV2 {
     fn from(rotation: &RotatedVaultSecrets) -> Self {
         rotation.checkpoint.clone()
     }
@@ -144,7 +147,10 @@ impl RotatedVaultSecrets {
         let store = &trigger.body.store_id;
         let trigger_id = trigger.validate_envelope(store)?;
         checkpoint.validate_envelope(store)?;
-        if trigger.body.security_rotation_trigger() != SecurityRotationTrigger::DeviceRevoked {
+        if !matches!(
+            trigger.body.operations.as_slice(),
+            [VaultOperation::DeviceRevoked { device_id }] if device_id == &self.revoked
+        ) {
             return Err(EventError::InvalidEpochCheckpointStructure {
                 reason: EpochCheckpointIssue::ParentNotRotation,
             }
@@ -179,6 +185,7 @@ pub struct VaultKeyRotation<'a> {
     records: &'a [StoredSecretRecord],
     old_keys: &'a VaultKeys,
     name: &'a ProjectedVaultName,
+    revoked: &'a AppId,
 }
 
 impl<'a> VaultKeyRotation<'a> {
@@ -187,11 +194,13 @@ impl<'a> VaultKeyRotation<'a> {
         records: &'a [StoredSecretRecord],
         old_keys: &'a VaultKeys,
         name: &'a ProjectedVaultName,
+        revoked: &'a AppId,
     ) -> Self {
         Self {
             records,
             old_keys,
             name,
+            revoked,
         }
     }
 
@@ -200,6 +209,7 @@ impl<'a> VaultKeyRotation<'a> {
             records,
             old_keys,
             name,
+            revoked,
         } = self;
         let users = VaultRecordView::new(records).user_records()?;
         let keys = VaultKeys::generate()?;
@@ -210,12 +220,16 @@ impl<'a> VaultKeyRotation<'a> {
         let vault_name =
             VaultNameEpochReencryption::new(name, &old_keys.secrets_key, &keys.secrets_key)
                 .reencrypt()?;
-        let checkpoint = VaultMetaRecordRewrap::new(records, &old_keys.members_key, &keys)
+        let checkpoint = VaultMetaRecordRewrap::new(records, &old_keys.members_key, &keys, revoked)
             .checkpoint(EpochCheckpointContents {
                 secrets,
                 vault_name,
             })?;
-        Ok(RotatedVaultSecrets { keys, checkpoint })
+        Ok(RotatedVaultSecrets {
+            revoked: revoked.clone(),
+            keys,
+            checkpoint,
+        })
     }
 }
 
@@ -224,11 +238,12 @@ pub(crate) struct EpochCheckpointContents {
     pub(crate) vault_name: EpochVaultName,
 }
 
-/// Build replacement auth + member rows for every active device after epoch rotation.
+/// Issue both new keys only to recipients remaining after the exact revocation.
 pub(crate) struct VaultMetaRecordRewrap<'a> {
     records_snapshot: &'a [StoredSecretRecord],
     old_members_key: &'a SymmetricKey,
     new_keys: &'a VaultKeys,
+    revoked: &'a AppId,
 }
 
 impl<'a> VaultMetaRecordRewrap<'a> {
@@ -237,11 +252,13 @@ impl<'a> VaultMetaRecordRewrap<'a> {
         records_snapshot: &'a [StoredSecretRecord],
         old_members_key: &'a SymmetricKey,
         new_keys: &'a VaultKeys,
+        revoked: &'a AppId,
     ) -> Self {
         Self {
             records_snapshot,
             old_members_key,
             new_keys,
+            revoked,
         }
     }
 
@@ -253,11 +270,19 @@ impl<'a> VaultMetaRecordRewrap<'a> {
             records_snapshot,
             old_members_key,
             new_keys,
+            revoked,
         } = self;
-        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+        let mut roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: records_snapshot,
             members_key: old_members_key,
         })?;
+        // A causal merge can restore an earlier projection containing the
+        // departing app. The validated roster derives each id from its public
+        // key. Keyring-only holders need not have a row in this vault.
+        if matches!(roster.as_slice(), [last] if &last.device_id == revoked) {
+            return Err(MultiDeviceError::CannotRemoveLastAccess.into());
+        }
+        roster.retain(|member| &member.device_id != revoked);
         let mut records = Vec::with_capacity(roster.len().saturating_mul(2));
         for member in &roster {
             records.push(
@@ -302,8 +327,8 @@ mod tests {
     use super::*;
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
-        JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
-        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
+        JoinRequestIssuance, PendingJoinForDeviceRequest, SecretId, SecretValue,
+        VaultMetaOperationApplier, VaultMetaOperationRequest,
     };
 
     #[test]
@@ -381,10 +406,21 @@ mod tests {
         let original = AgeArmoredCiphertext::try_from(&record.value)?;
         let expected = VaultCrypto::new(old_key)?.decrypt_value(&original)?;
         let records = [record];
-        let rotated =
-            VaultKeyRotation::new(&records, &old_keys, &ProjectedVaultName::Unnamed).rotate()?;
-        let other =
-            VaultKeyRotation::new(&records, &old_keys, &ProjectedVaultName::Unnamed).rotate()?;
+        let revoked = AppKey::generate()?;
+        let rotated = VaultKeyRotation::new(
+            &records,
+            &old_keys,
+            &ProjectedVaultName::Unnamed,
+            revoked.app_id(),
+        )
+        .rotate()?;
+        let other = VaultKeyRotation::new(
+            &records,
+            &old_keys,
+            &ProjectedVaultName::Unnamed,
+            revoked.app_id(),
+        )
+        .rotate()?;
         let (signer, _) = SigningIdentity::generate()?;
         let actor = EpochSigner {
             signer,
@@ -393,7 +429,7 @@ mod tests {
         let trigger = actor.sign(
             EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
             VaultOperation::DeviceRevoked {
-                device_id: AppKey::generate()?.app_id().clone(),
+                device_id: revoked.app_id().clone(),
             },
         )?;
         let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotated))?;
@@ -434,12 +470,11 @@ mod tests {
         let VaultOperation::EpochCheckpoint {
             members_checkpoint_hash: digest,
             ..
-        } = VaultMetaRecordRewrap::new(&[], &old.members_key, &new).checkpoint(
-            EpochCheckpointContents {
-                secrets: Vec::new(),
-                vault_name: EpochVaultName::Unnamed,
-            },
-        )?
+        } = VaultMetaRecordRewrap::new(&[], &old.members_key, &new, AppKey::generate()?.app_id())
+            .checkpoint(EpochCheckpointContents {
+            secrets: Vec::new(),
+            vault_name: EpochVaultName::Unnamed,
+        })?
         else {
             anyhow::bail!("missing empty checkpoint");
         };
@@ -483,26 +518,25 @@ mod tests {
                 return Err(io::Error::other("join request must exist").into());
             }
         };
-        let (joiner_auth, join_key, member_records) = JoinRequestApproval::new(
-            &old_keys.secrets_key,
-            &old_keys.members_key,
+        let mut state = VaultMetaState::from_stored_records(&records)?;
+        state.approve_pending_join(JoinRequestApproval {
+            keys: &old_keys,
+            approver: &owner,
             join,
-            &owner,
-            &records,
-        )
-        .approve()?;
-        records.retain(|record| record.key.as_str() != join_key);
-        records.push(joiner_auth);
-        VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-            records: &mut records,
-            member_records,
         })?;
+        records = state.to_stored_records();
 
-        let checkpoint = VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys)
-            .checkpoint(EpochCheckpointContents {
-                secrets: Vec::new(),
-                vault_name: EpochVaultName::Unnamed,
-            })?;
+        let off_roster = AppKey::generate()?;
+        let checkpoint = VaultMetaRecordRewrap::new(
+            &records,
+            &old_keys.members_key,
+            &new_keys,
+            off_roster.app_id(),
+        )
+        .checkpoint(EpochCheckpointContents {
+            secrets: Vec::new(),
+            vault_name: EpochVaultName::Unnamed,
+        })?;
         let VaultOperation::EpochCheckpoint {
             members_checkpoint_hash,
             rotated_meta_records,

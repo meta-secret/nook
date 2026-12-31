@@ -347,7 +347,9 @@ impl VaultEventSession {
                 parents: ObservedHeads::from(self.heads.clone()),
                 key_epoch: &self.key_epoch,
                 created_at: &created_at,
-                operations: vec![VaultOperation::DeviceRevoked { device_id: revoked }],
+                operations: vec![VaultOperation::DeviceRevoked {
+                    device_id: revoked.clone(),
+                }],
             })?;
             let candidate = RotationHistory {
                 session: &self,
@@ -357,8 +359,9 @@ impl VaultEventSession {
             let trigger_id = admitted.event.event_id.clone();
             let surviving = VaultMetaGraphProjection::new(&admitted.history.graph)
                 .rotation_members(old_members_key)?;
-            let checkpoint = VaultMetaRecordRewrap::new(&surviving, old_members_key, keys)
-                .checkpoint(contents)?;
+            let checkpoint =
+                VaultMetaRecordRewrap::new(&surviving, old_members_key, keys, &revoked)
+                    .checkpoint(contents)?;
             let second = AppendEventInput::build(AppendEventInput {
                 store_id: &store_id,
                 signing_identity: &self.signing,

@@ -31,6 +31,7 @@ pub use local::{
 };
 pub use passkey::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use provider::ICloudViolation;
+pub(crate) use provider::RejectedS3Status;
 pub use provider::{
     AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderAnswer,
     ProviderAnswerMismatch, ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request,
