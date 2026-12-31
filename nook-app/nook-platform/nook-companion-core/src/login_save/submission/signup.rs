@@ -141,12 +141,13 @@ impl SignupScope<'_> {
             }
         }
         let (password, confirmation) = match passwords.as_slice() {
-            [password]
-                if self.is_new_password(*password)
-                    || matches!(self.registration_wording(), LoginControlWording::Present) =>
-            {
+            [password] if self.is_new_password(*password) => {
                 (*password, SignupConfirmation::Absent)
             }
+            [password] => match self.registration_wording() {
+                LoginControlWording::Present => (*password, SignupConfirmation::Absent),
+                LoginControlWording::Absent => return SignupSelectionMatch::NotSignup,
+            },
             [password, confirmation]
                 if self.values.same_nonempty_value(*password, *confirmation) =>
             {
@@ -176,20 +177,19 @@ impl SignupScope<'_> {
             LoginControlWording::Absent => {}
         }
         let context = &self.intent.context.ceremony.authentication_context;
-        if [
+        match [
             context.form_identity.as_str(),
             context.destination_identity.as_str(),
         ]
-        .iter()
-        .any(|text| {
+        .into_iter()
+        .find(|text| {
             AuthenticationControlText::new(
                 &AuthenticationControlText::new(text).expand_identity_text(),
             )
             .contains_any_word(&REGISTRATION_WORDS)
         }) {
-            LoginControlWording::Present
-        } else {
-            LoginControlWording::Absent
+            Some(_) => LoginControlWording::Present,
+            None => LoginControlWording::Absent,
         }
     }
 

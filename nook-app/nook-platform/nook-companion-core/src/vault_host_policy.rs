@@ -118,12 +118,13 @@ impl SimpleVaultBaseUrl {
     }
 
     fn simple_url_match(&self, candidate: &Url) -> VaultUrlMatch {
-        if candidate.origin() == self.normalized.origin()
-            && candidate.path().starts_with(self.normalized.path())
-        {
-            VaultUrlMatch::Matched
-        } else {
-            VaultUrlMatch::Unrelated
+        match candidate {
+            url if url.origin() == self.normalized.origin()
+                && url.path().starts_with(self.normalized.path()) =>
+            {
+                VaultUrlMatch::Matched
+            }
+            _ => VaultUrlMatch::Unrelated,
         }
     }
 
@@ -215,14 +216,13 @@ impl SimpleVaultBaseUrl {
     }
 
     fn sentinel_url_match(&self, candidate: &str) -> VaultUrlMatch {
-        if self
+        match self
             .sentinel_patterns()
             .into_iter()
-            .any(|pattern| candidate.starts_with(pattern.trim_end_matches('*')))
+            .find(|pattern| candidate.starts_with(pattern.trim_end_matches('*')))
         {
-            VaultUrlMatch::Matched
-        } else {
-            VaultUrlMatch::Unrelated
+            Some(_) => VaultUrlMatch::Matched,
+            None => VaultUrlMatch::Unrelated,
         }
     }
 }

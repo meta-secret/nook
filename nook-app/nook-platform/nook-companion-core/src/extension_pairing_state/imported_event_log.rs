@@ -73,11 +73,21 @@ impl TryFrom<&ImportedExtensionEventLog> for ImportedExtensionAccess {
     type Error = ImportedExtensionEventLogError;
 
     fn try_from(wire: &ImportedExtensionEventLog) -> Result<Self, Self::Error> {
-        if !wire.access_granted {
-            return Ok(Self::Denied);
+        match wire {
+            ImportedExtensionEventLog {
+                access_granted: false,
+                ..
+            } => Ok(Self::Denied),
+            ImportedExtensionEventLog {
+                access_granted: true,
+                event_count,
+                heads,
+                ..
+            } => {
+                event_count.check_granted_heads(heads.len())?;
+                Ok(Self::Granted)
+            }
         }
-        wire.event_count.check_granted_heads(wire.heads.len())?;
-        Ok(Self::Granted)
     }
 }
 

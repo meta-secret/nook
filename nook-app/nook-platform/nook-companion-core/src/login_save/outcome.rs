@@ -11,6 +11,7 @@ use crate::{
     DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS, MAX_AUTHENTICATION_CONTROL_TEXT_BYTES,
 };
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use tsify::Tsify;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
@@ -66,20 +67,18 @@ impl LoginControlLabel {
         control: &'a crate::AuthenticationAdvanceControlObservation,
     ) -> LoginControlBinding<'a> {
         let Self(label) = self;
-        if &control.label == label {
-            LoginControlBinding::Identified(control)
-        } else {
-            LoginControlBinding::Mismatched
+        match control {
+            observed if &observed.label == label => LoginControlBinding::Identified(observed),
+            _ => LoginControlBinding::Mismatched,
         }
     }
 
     pub(super) fn wording(&self, words: &[&str]) -> LoginControlWording {
         let Self(label) = self;
         let normalized = AuthenticationControlText::new(label).expand_identity_text();
-        if AuthenticationControlText::new(&normalized).contains_any_word(words) {
-            LoginControlWording::Present
-        } else {
-            LoginControlWording::Absent
+        match AuthenticationControlText::new(&normalized) {
+            text if text.contains_any_word(words) => LoginControlWording::Present,
+            _ => LoginControlWording::Absent,
         }
     }
 }
@@ -215,20 +214,33 @@ struct LoginPageEvidence {
 impl From<&AuthenticationOutcomeObservation> for LoginPageEvidence {
     fn from(observation: &AuthenticationOutcomeObservation) -> Self {
         Self {
-            auth_fields: if observation.auth_fields_present {
-                LoginAuthFieldPresence::Present
-            } else {
-                LoginAuthFieldPresence::Absent
+            auth_fields: match observation {
+                AuthenticationOutcomeObservation {
+                    auth_fields_present: true,
+                    ..
+                } => LoginAuthFieldPresence::Present,
+                AuthenticationOutcomeObservation {
+                    auth_fields_present: false,
+                    ..
+                } => LoginAuthFieldPresence::Absent,
             },
-            error: if observation.error_marker_present {
-                LoginObservedError::Present
-            } else {
-                LoginObservedError::Absent
+            error: match observation {
+                AuthenticationOutcomeObservation {
+                    error_marker_present: true,
+                    ..
+                } => LoginObservedError::Present,
+                AuthenticationOutcomeObservation {
+                    error_marker_present: false,
+                    ..
+                } => LoginObservedError::Absent,
             },
-            frame: if observation.in_iframe {
-                LoginFrameContext::Embedded
-            } else {
-                LoginFrameContext::TopLevel
+            frame: match observation {
+                AuthenticationOutcomeObservation {
+                    in_iframe: true, ..
+                } => LoginFrameContext::Embedded,
+                AuthenticationOutcomeObservation {
+                    in_iframe: false, ..
+                } => LoginFrameContext::TopLevel,
             },
         }
     }
@@ -271,8 +283,9 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
             | AuthenticationWorkflowKind::TotpEnrollment
             | AuthenticationWorkflowKind::Manual => return Ok(Self::Rejected),
         }
-        if wire.no_auth_elapsed_ms > elapsed {
-            return Ok(Self::Rejected);
+        match wire.no_auth_elapsed_ms.cmp(&elapsed) {
+            Ordering::Greater => return Ok(Self::Rejected),
+            Ordering::Less | Ordering::Equal => {}
         }
         match wire.origin {
             LoginSubmissionOrigin::ChangedOrigin => return Ok(Self::Rejected),
@@ -298,11 +311,9 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
             LoginAuthFieldPresence::Present => return Ok(Self::Waiting(elapsed)),
             LoginAuthFieldPresence::Absent => {}
         }
-        if !wire
-            .no_auth_elapsed_ms
-            .has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS)
-        {
-            return Ok(Self::Waiting(elapsed));
+        match wire.no_auth_elapsed_ms {
+            stable if stable.has_reached(LoginSaveOutcomeObservation::STABILITY_DELAY_MS) => {}
+            _ => return Ok(Self::Waiting(elapsed)),
         }
         match page.frame {
             LoginFrameContext::Embedded => return Ok(Self::Waiting(elapsed)),
