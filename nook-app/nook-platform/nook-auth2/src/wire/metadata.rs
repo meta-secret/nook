@@ -82,12 +82,24 @@ impl IsoTimestamp {
     }
 }
 
+impl Sha256Hex {
+    /// Compare the exact wire spelling. Trimming or case folding would let a
+    /// different entry identifier select this invitation.
+    fn check_entry(&self, envelope: &crate::EnrollmentCodeEnvelope) -> crate::EnrollmentResult<()> {
+        if self.0 != envelope.entry_id {
+            return Err(crate::EnrollmentError::InvalidCode);
+        }
+        Ok(())
+    }
+}
+
 impl crate::EnrollmentCodeEnvelope {
-    /// A discovery hint is an exact wire comparison, never an access grant.
-    #[must_use]
-    pub fn has_drive_hint(&self, account: crate::EnrollmentEmail<'_>) -> bool {
-        let Sha256Hex(expected) = account.discovery_id(&self.issued_at);
-        self.entry_id == expected
+    /// A discovery hint selects a candidate. Only a decrypted grant authorizes it.
+    pub fn check_drive_hint(
+        &self,
+        account: crate::EnrollmentEmail<'_>,
+    ) -> crate::EnrollmentResult<()> {
+        account.discovery_id(&self.issued_at).check_entry(self)
     }
 }
 

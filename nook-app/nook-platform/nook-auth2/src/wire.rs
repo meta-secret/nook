@@ -329,6 +329,14 @@ impl OpaqueCiphertext {
     }
 }
 
+impl TryFrom<&OpaqueCiphertext> for AgeArmoredCiphertext {
+    type Error = ValidationError;
+
+    fn try_from(OpaqueCiphertext(ciphertext): &OpaqueCiphertext) -> ValidationResult<Self> {
+        Self::parse(ciphertext)
+    }
+}
+
 impl fmt::Display for OpaqueCiphertext {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
