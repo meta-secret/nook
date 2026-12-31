@@ -12,6 +12,7 @@ use super::import_support::archive::{BoundedExport, ExportRoute};
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+pub(super) use passkey_skips::{CountedPasskeyReport, PasskeyReportTemplate};
 pub use passkey_skips::{
     ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
     ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter,

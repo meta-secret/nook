@@ -12,6 +12,7 @@ mod report;
 use crate::{PasskeyRecordField, SecretImportUnsupportedRecordCount};
 use nook_i18n::keys::ImportFeedbackKey;
 pub use report::ProtonPassPasskeySkip;
+pub(in crate::secrets) use report::{CountedPasskeyReport, PasskeyReportTemplate};
 use std::collections::BTreeMap;
 
 /// Why one exported Proton Pass passkey was not imported.
