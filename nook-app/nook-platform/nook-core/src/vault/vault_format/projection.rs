@@ -2,22 +2,52 @@
 
 use super::VaultFormatDocument;
 use super::{StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
+use crate::vault_sync::VaultRevision;
+use crate::{StoreId, StoredSecretRecord, VaultStoreIdentity, VaultSyncError};
 use serde_yaml::{Mapping, Value};
 
 impl VaultFormatDocument<'_> {
     /// Check the storage envelope of every protected field, even when this
     /// device has no key with which to decrypt the projection.
     pub fn validate_for_storage(&self) -> VaultFormatResult<()> {
-        if self
-            .deserialize_yaml()?
+        Self::validate_envelopes(&self.deserialize_yaml()?)
+    }
+
+    fn validate_envelopes(records: &[StoredSecretRecord]) -> VaultFormatResult<()> {
+        match records
             .iter()
-            .any(|record| !record.is_protected_for_storage())
+            .find(|record| !record.is_protected_for_storage())
         {
-            return Err(VaultFormatError::InvalidAuthRecord(
+            Some(_) => Err(VaultFormatError::InvalidAuthRecord(
                 "missing encrypted storage envelope".to_owned(),
-            ));
+            )),
+            None => Ok(()),
         }
-        Ok(())
+    }
+}
+
+impl TryFrom<VaultFormatDocument<'_>> for VaultRevision {
+    type Error = VaultSyncError;
+
+    fn try_from(document: VaultFormatDocument<'_>) -> Result<Self, Self::Error> {
+        // Neither parser diagnostics nor record classification details (which
+        // can include a record key) may cross the sync boundary.
+        let projection = document
+            .read_projection(|_| VaultFormatError::YamlMissingSections)
+            .map_err(|error| match error {
+                VaultFormatError::InvalidAuthRecord(_) => {
+                    VaultFormatError::InvalidAuthRecord("invalid vault record".to_owned())
+                }
+                other => other,
+            })?;
+        let VaultStoreIdentity::Assigned(store_id) = projection.store_id else {
+            return Err(VaultSyncError::MissingStoreId);
+        };
+        VaultFormatDocument::validate_envelopes(&projection.records)?;
+        Ok(Self {
+            store_id: StoreId::try_from(store_id).map_err(VaultFormatError::from)?,
+            version: projection.vault_version.into(),
+        })
     }
 }
 

@@ -3,50 +3,48 @@
 use std::collections::BTreeMap;
 
 use nook_core::{
-    AgeArmoredCiphertext, CommonContentHash, GuardedVaultWrite, MemoryVaultStore,
-    PreparedVaultSync, ProviderId, ProviderSyncAction, RecordTypeDeclarationV1, RemoteVaultStore,
-    RevisionGuardedWrite, RevisionTag, SecretId, SecretType, StoreRevision, StoredRecordPayload,
-    StoredSecretRecord, VaultFormatDocument, VaultFormatError, VaultRecordSet, VaultStoreIdentity,
-    VaultStoreIdentityRef, VaultSyncAction, VaultSyncError, VaultSyncFanOut, VaultSyncPair,
-    VaultVersion, VaultVersionWrite,
+    CommonContentHash, GuardedVaultWrite, MemoryVaultStore, PreparedVaultSync, ProviderId,
+    ProviderSyncAction, RemoteVaultStore, RevisionGuardedWrite, RevisionTag, StoreRevision,
+    VaultNameRef, VaultRecordSet, VaultStoreIdentityRef, VaultSyncAction, VaultSyncBlob,
+    VaultSyncError, VaultSyncFanOut, VaultSyncPair, VaultSyncSnapshot, VaultVersion,
+    VaultVersionWrite,
 };
 
-/// Independent edits to the same record with distinct provider revisions.
+/// Independent label edits at two providers, and a different logical vault.
 #[derive(Clone, Copy)]
 enum Device {
     Alpha,
     Beta,
+    Unrelated,
 }
 
 impl Device {
-    const STORE: VaultStoreIdentityRef<'static> =
-        VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA");
-
-    fn snapshot(self, version: VaultVersion) -> anyhow::Result<MemoryVaultStore> {
-        let ciphertext = AgeArmoredCiphertext::parse(match self {
-            Self::Alpha => {
-                "-----BEGIN AGE ENCRYPTED FILE-----\nalpha\n-----END AGE ENCRYPTED FILE-----"
-            }
-            Self::Beta => {
-                "-----BEGIN AGE ENCRYPTED FILE-----\nbeta\n-----END AGE ENCRYPTED FILE-----"
-            }
-        })?;
-        let record = StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+    fn projection(self, version: VaultVersion) -> anyhow::Result<VaultSyncBlob> {
+        let name = match self {
+            Self::Alpha => VaultNameRef::Named("Alpha"),
+            Self::Beta | Self::Unrelated => VaultNameRef::Named("Beta"),
         };
-        let blob = VaultRecordSet::serialize_yaml_with_store(
-            &[record],
-            Self::STORE,
+        let store = match self {
+            Self::Alpha | Self::Beta => VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA"),
+            Self::Unrelated => VaultStoreIdentityRef::Assigned("store_BBBBBBBBBBB"),
+        };
+        let yaml = VaultRecordSet::serialize_yaml_with_name(
+            &[],
+            store,
+            name,
             VaultVersionWrite::Version(version),
         )?;
+        Ok(VaultSyncBlob::try_from(yaml)?)
+    }
+
+    fn snapshot(self, version: VaultVersion) -> anyhow::Result<MemoryVaultStore> {
         let revision = match self {
             Self::Alpha => RevisionTag::from("rev-2"),
             Self::Beta => RevisionTag::from("rev-9"),
+            Self::Unrelated => RevisionTag::from("rev-8"),
         };
         Ok(MemoryVaultStore {
-            blob: blob.into(),
+            blob: self.projection(version)?.into(),
             revision: StoreRevision::Version(revision),
         })
     }
@@ -102,10 +100,7 @@ fn local_save_pushes_to_stale_and_empty_providers_in_order() -> anyhow::Result<(
         StoreRevision::Version("rev-10".into())
     );
     assert_eq!(beta.store.revision, StoreRevision::Version("rev-1".into()));
-    assert_eq!(
-        VaultFormatDocument::from(&alpha.store.blob).version()?,
-        VaultVersion::from(3)
-    );
+    assert_eq!(alpha.store.blob, Device::Alpha.projection(3.into())?.into());
     Ok(())
 }
 
@@ -121,10 +116,10 @@ fn adopting_a_newer_remote_copies_its_revision_and_converges() -> anyhow::Result
     };
     let next = adopt.commit();
     assert_eq!(next.local.store, remote);
-    assert_eq!(
-        VaultFormatDocument::from(&next.local.store.blob).version()?,
-        VaultVersion::from(4)
-    );
+    let VaultSyncSnapshot::Stored(adopted) = &next.local.store.blob else {
+        anyhow::bail!("expected a stored projection");
+    };
+    assert_eq!(VaultVersion::from(adopted), VaultVersion::from(4));
     let PreparedVaultSync::Unchanged(unchanged) = next.prepare(CommonContentHash::Unknown)? else {
         anyhow::bail!("the copies should now match");
     };
@@ -192,7 +187,7 @@ fn keeping_remote_adopts_the_conflicting_blob_and_revision() -> anyhow::Result<(
 #[test]
 fn matching_revision_writes_the_proposed_bytes_and_advances_once() -> anyhow::Result<()> {
     let remote = RemoteVaultStore::from(Device::Beta.snapshot(2.into())?);
-    let proposed = Device::Alpha.snapshot(3.into())?.blob;
+    let proposed = Device::Alpha.projection(3.into())?;
     let request = RevisionGuardedWrite {
         content: proposed.clone(),
         expected_revision: remote.store.revision.clone(),
@@ -203,7 +198,7 @@ fn matching_revision_writes_the_proposed_bytes_and_advances_once() -> anyhow::Re
         anyhow::bail!("the current revision must allow the write");
     };
     let updated = RemoteVaultStore::from(written);
-    assert_eq!(updated.store.blob, proposed);
+    assert_eq!(updated.store.blob, proposed.into());
     assert_eq!(
         updated.store.revision,
         StoreRevision::Version("rev-10".into())
@@ -215,7 +210,7 @@ fn matching_revision_writes_the_proposed_bytes_and_advances_once() -> anyhow::Re
 fn stale_revision_cannot_overwrite_a_concurrent_edit() -> anyhow::Result<()> {
     let remote = RemoteVaultStore::from(Device::Beta.snapshot(3.into())?);
     let request = RevisionGuardedWrite {
-        content: Device::Alpha.snapshot(3.into())?.blob,
+        content: Device::Alpha.projection(3.into())?,
         expected_revision: StoreRevision::Version("rev-8".into()),
     };
     let Err(rejected) = remote
@@ -233,22 +228,67 @@ fn stale_revision_cannot_overwrite_a_concurrent_edit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn trimmed_retry_precedes_stale_rejection_and_preserves_original_bytes() -> anyhow::Result<()> {
+fn an_idempotent_retry_preserves_an_unversioned_projection() -> anyhow::Result<()> {
+    let proposed = Device::Alpha.projection(2.into())?;
     let remote = RemoteVaultStore::from(MemoryVaultStore {
-        blob: " \tstored ciphertext\n".to_owned().into(),
-        revision: StoreRevision::Version("rev-2".into()),
+        blob: proposed.clone().into(),
+        revision: StoreRevision::Unversioned,
     });
     let request = RevisionGuardedWrite {
-        content: "stored ciphertext  ".to_owned().into(),
+        content: proposed,
         expected_revision: StoreRevision::Version("rev-1".into()),
     };
     let GuardedVaultWrite::AlreadyPresent(existing) = remote
         .clone()
         .write_if_revision_matches_or_same_content(request)?
     else {
-        anyhow::bail!("a trimmed match must not write");
+        anyhow::bail!("an identical projection must not write");
     };
     assert_eq!(RemoteVaultStore::from(existing), remote);
+    Ok(())
+}
+
+#[test]
+fn a_matching_revision_cannot_overwrite_an_unrelated_store() -> anyhow::Result<()> {
+    let remote = RemoteVaultStore::from(Device::Unrelated.snapshot(2.into())?);
+    let proposal = RevisionGuardedWrite {
+        content: Device::Alpha.projection(3.into())?,
+        expected_revision: remote.store.revision.clone(),
+    };
+    let Err(rejected) = remote
+        .clone()
+        .write_if_revision_matches_or_same_content(proposal)
+    else {
+        anyhow::bail!("a different vault must be rejected");
+    };
+    assert!(matches!(
+        rejected.cause,
+        VaultSyncError::StoreIdMismatch { .. }
+    ));
+    assert_eq!(rejected.store, remote);
+    Ok(())
+}
+
+#[test]
+fn bootstrap_adopts_the_only_projection_and_preserves_empty_stores() -> anyhow::Result<()> {
+    let empty = VaultSyncPair {
+        local: MemoryVaultStore::default().into(),
+        remote: MemoryVaultStore::default().into(),
+    };
+    let PreparedVaultSync::Unchanged(unchanged) = empty.prepare(CommonContentHash::Unknown)? else {
+        anyhow::bail!("two empty stores should remain empty");
+    };
+    let remote = Device::Beta.snapshot(3.into())?;
+    let pair = VaultSyncPair {
+        local: unchanged.cancel().local,
+        remote: remote.clone().into(),
+    };
+    let PreparedVaultSync::AdoptRemote(adopt) = pair.prepare(CommonContentHash::Unknown)? else {
+        anyhow::bail!("empty local store must adopt the remote");
+    };
+    let adopted = adopt.commit();
+    assert_eq!(adopted.local.store, remote);
+    assert_eq!(adopted.remote.store, remote);
     Ok(())
 }
 
@@ -301,16 +341,7 @@ fn fan_out_propagates_a_newer_copy_without_overwriting_a_conflict() -> anyhow::R
     let local = completed.stores.local.store;
     assert_eq!(local, newest);
     assert_eq!(stale.store.blob, local.blob);
-    assert_eq!(
-        VaultFormatDocument::from(&stale.store.blob).version()?,
-        VaultVersion::from(5)
-    );
-    let document = VaultFormatDocument::from(&local.blob);
-    assert_eq!(document.version()?, VaultVersion::from(5));
-    assert_eq!(
-        document.store_id()?,
-        VaultStoreIdentity::Assigned("store_AAAAAAAAAAA".to_owned())
-    );
+    assert_eq!(local.blob, Device::Beta.projection(5.into())?.into());
     Ok(())
 }
 
@@ -318,10 +349,7 @@ fn fan_out_propagates_a_newer_copy_without_overwriting_a_conflict() -> anyhow::R
 fn later_failure_returns_prior_effects_the_rejected_store_and_unvisited_providers()
 -> anyhow::Result<()> {
     let local = Device::Alpha.snapshot(3.into())?;
-    let invalid = RemoteVaultStore::from(MemoryVaultStore {
-        blob: "not-a-vault".to_owned().into(),
-        revision: StoreRevision::Version("rev-8".into()),
-    });
+    let invalid = RemoteVaultStore::from(Device::Unrelated.snapshot(6.into())?);
     let pending = RemoteVaultStore::from(Device::Beta.snapshot(6.into())?);
     let first = ProviderId::from("a-first");
     let failing = ProviderId::from("b-invalid");
@@ -339,7 +367,7 @@ fn later_failure_returns_prior_effects_the_rejected_store_and_unvisited_provider
     };
     assert!(matches!(
         rejected.cause,
-        VaultSyncError::VaultFormat(VaultFormatError::UnrecognizedFormat { .. })
+        VaultSyncError::StoreIdMismatch { .. }
     ));
     assert_eq!(rejected.stores.local.store, local);
     let mut remotes = rejected.stores.remotes;

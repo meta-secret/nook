@@ -284,6 +284,15 @@ impl From<VaultVersion> for u64 {
     }
 }
 
+impl From<VaultVersion> for crate::ProviderSyncedVaultVersion {
+    fn from(VaultVersion(counter): VaultVersion) -> Self {
+        match i64::try_from(counter) {
+            Ok(version) if version > 0 => Self::Version(version.into()),
+            Ok(_) | Err(_) => Self::Unknown,
+        }
+    }
+}
+
 impl fmt::Display for VaultVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)

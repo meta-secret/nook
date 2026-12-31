@@ -76,6 +76,7 @@ pub use storage_args::{
     DraftStorageConnection, ProviderLabelLabels, ProviderStorageDetailLabels,
     StagedStorageConnection, StorageConnection,
 };
+pub use sync_metadata::{ProviderSyncMetadata, ProviderSyncTimestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -90,9 +91,9 @@ pub enum ProviderSyncCheckpoint {
     NeverSynced,
     Synced {
         version: ProviderSyncedVaultVersion,
-        synced_at: String,
+        synced_at: ProviderSyncTimestamp,
         revision: ProviderSyncRevision,
-        common_content_hash: String,
+        common_content_hash: crate::StoredCheckpointText,
     },
 }
 

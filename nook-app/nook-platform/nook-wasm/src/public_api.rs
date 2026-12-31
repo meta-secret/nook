@@ -9,8 +9,8 @@ use crate::{BrowserPasskeyClient, BrowserPasskeyCreationOptions, NookTotpCode};
 use crate::{TypedInput, TypedOutput};
 use nook_core::CompactToken;
 use nook_core::SecretId;
-use nook_core::StorageProvider;
 use nook_core::{PasswordGenerationOptions, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
+use nook_core::{ProviderSyncMetadata, VaultSyncSnapshot};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -308,23 +308,20 @@ pub fn provider_storage_detail(
 pub fn update_provider_sync_metadata(
     snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
     provider_id: &str,
-    vault_yaml: &str,
+    vault_yaml: String,
     revision: &NookProviderSyncRevision,
     manager_store_scope: &NookManagerStoreScope,
     synced_at: &str,
 ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
-    let mut snapshot = snapshot.decode()?;
-
-    snapshot.providers = StorageProvider::update_sync_metadata(
-        &snapshot.providers,
-        provider_id,
-        vault_yaml,
-        revision.as_core(),
-        manager_store_scope.as_core(),
-        synced_at,
-    );
-    let result = Ok::<_, crate::NookError>(snapshot)?;
-    Ok(result.encode()?)
+    let snapshot = snapshot.decode()?;
+    let update = ProviderSyncMetadata {
+        provider_id: provider_id.into(),
+        vault: VaultSyncSnapshot::try_from(vault_yaml)?,
+        revision: revision.as_core(),
+        manager_store_id: manager_store_scope.as_core(),
+        synced_at: synced_at.into(),
+    };
+    Ok(snapshot.update_sync_metadata(&update)?.encode()?)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -337,7 +334,7 @@ mod browser_tests {
         ICloudSharedTarget, IsoTimestamp, OAuthAccountIdentity, OAuthFilePreset, OAuthFileProvider,
         ProviderDraft, ProviderKind, ProviderSecretText, ProviderVaultScope, ReplicationSupport,
         ReplicationType, SharedGrantProviderOutcome, SharedStorageTargetSelection,
-        StorageConnection, StoredGithubRepository, StoredProvider,
+        StorageConnection, StorageProvider, StoredGithubRepository, StoredProvider,
     };
     use serde::{Serialize, de::DeserializeOwned};
     use serde_wasm_bindgen::Serializer;
@@ -436,6 +433,31 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
+    fn provider_checkpoint_rejects_another_managers_vault() -> Result<(), crate::NookRejection> {
+        use nook_core::{NookFailure, VaultFailure, VaultSyncErrorKind};
+
+        let snapshot = AuthProvidersSnapshot {
+            providers: vec![ProviderFixture::github_provider()?],
+            ..AuthProvidersSnapshot::default()
+        };
+        let Err(rejection) = super::update_provider_sync_metadata(
+            &ProviderFixture::wire(&snapshot)?,
+            "provider-1",
+            include_str!("../../nook-core/fixtures/nook-projection.example.yaml").to_owned(),
+            &NookProviderSyncRevision::untracked(),
+            &NookManagerStoreScope::scoped("store_AAAAAAAAAAA".to_owned()),
+            "2026-01-01T00:00:00Z",
+        ) else {
+            return Err(NookError::invariant("mismatched provider checkpoint accepted").into());
+        };
+        assert_eq!(
+            rejection.failure(),
+            NookFailure::Vault(VaultFailure::VaultSync(VaultSyncErrorKind::StoreIdMismatch))
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     fn public_helpers_project_password_totp_and_provider_rows() -> Result<(), crate::NookRejection>
     {
         VaultSessionLock::set_vault_session_locked(VaultSessionLock::Locked);
@@ -488,13 +510,21 @@ mod browser_tests {
             super::update_provider_sync_metadata(
                 &ProviderFixture::wire(&empty)?,
                 "provider-1",
-                "not yaml",
+                "not yaml".to_owned(),
                 &revision,
                 &unscoped,
                 "2026-01-01T00:00:00Z",
             )
-            .is_ok()
+            .is_err()
         );
+        super::update_provider_sync_metadata(
+            &ProviderFixture::wire(&empty)?,
+            "provider-1",
+            String::new(),
+            &revision,
+            &unscoped,
+            "2026-01-01T00:00:00Z",
+        )?;
         Ok(())
     }
 
