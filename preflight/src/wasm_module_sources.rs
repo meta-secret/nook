@@ -110,12 +110,12 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> Result<String, ExportResolutionFailure> {
-        let (_, name) = SymbolTraversal::default().namespace(SymbolQuery {
+        let (_, namespace) = SymbolTraversal::default().namespace(SymbolQuery {
             module,
             exported_name,
             source_path,
         });
-        name
+        namespace.map(|path| path.to_string_lossy().into_owned())
     }
 }
 

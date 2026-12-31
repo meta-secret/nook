@@ -116,20 +116,22 @@ impl ModuleInputs {
     }
 
     fn read_resolved(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
-        ParsedModule::read(path).map(Rc::new).map_err(|cause| {
-            let stem = WasmModuleSources::strip_module_extension(path.to_path_buf());
-            if path
-                .extension()
-                .and_then(OsStr::to_str)
-                .is_some_and(WebSourceInventory::is_supported_web_source_extension)
-                && !GENERATED_WASM_PATHS
-                    .iter()
-                    .any(|generated| stem.ends_with(generated))
-            {
-                self.unreadable.get_or_init(|| cause.diagnostic(path));
-            }
-            ExportResolutionFailure::Read(cause)
-        })
+        let cause = match ParsedModule::read(path) {
+            Ok(module) => return Ok(Rc::new(module)),
+            Err(cause) => cause,
+        };
+        let stem = WasmModuleSources::strip_module_extension(path.to_path_buf());
+        if path
+            .extension()
+            .and_then(OsStr::to_str)
+            .is_some_and(WebSourceInventory::is_supported_web_source_extension)
+            && !GENERATED_WASM_PATHS
+                .iter()
+                .any(|generated| stem.ends_with(generated))
+        {
+            self.unreadable.get_or_init(|| cause.diagnostic(path));
+        }
+        Err(ExportResolutionFailure::Read(cause))
     }
 
     pub(crate) fn finish(self) -> io::Result<()> {

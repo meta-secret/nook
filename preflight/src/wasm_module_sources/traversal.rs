@@ -203,7 +203,7 @@ impl SymbolTraversal {
     pub(super) fn namespace(
         mut self,
         query: SymbolQuery<'_>,
-    ) -> (Self, Result<String, ExportResolutionFailure>) {
+    ) -> (Self, Result<PathBuf, ExportResolutionFailure>) {
         let SymbolQuery {
             module,
             exported_name,
@@ -228,11 +228,10 @@ impl SymbolTraversal {
             let found;
             match export {
                 ForwardedExport::Namespace { exported, module } if exported == exported_name => {
-                    let (_, namespace) = ModuleTraversal::default().any(&WasmModuleSources {
+                    (_, found) = ModuleTraversal::default().any(&WasmModuleSources {
                         module: &module,
                         source_path: &next,
                     });
-                    found = namespace.map(|path| path.to_string_lossy().into_owned());
                 }
                 ForwardedExport::Named {
                     exported,
