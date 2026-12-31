@@ -116,28 +116,28 @@ impl IdentityDocumentSecret {
             name_as_printed,
             ..
         } = request;
-        let number = Zeroizing::new(
-            PersonalText::try_from(number)?
-                .require(ValidationError::IdentityDocumentNumberRequired)?,
-        );
+        PersonalText::try_from(number)?.require(ValidationError::IdentityDocumentNumberRequired)?;
         let mut number = match kind {
             IdentityDocumentKind::SocialSecurity => {
-                IdentityDocumentSecret::normalize_social_security_number(&number)?
+                IdentityDocumentSecret::normalize_social_security_number(number.trim())?
             }
             IdentityDocumentKind::Passport
             | IdentityDocumentKind::NationalId
             | IdentityDocumentKind::DriversLicense
             | IdentityDocumentKind::TaxId
-            | IdentityDocumentKind::Membership => number,
+            | IdentityDocumentKind::Membership => Zeroizing::new(number.trim().to_owned()),
         };
         let dates = DocumentDates::try_from(&request)?;
+        PersonalText::try_from(issuer)?;
+        PersonalText::try_from(issuing_country)?;
+        PersonalText::try_from(name_as_printed)?;
         Ok(Self {
             kind,
-            issuer: PersonalText::try_from(issuer)?.into_string(),
-            issuing_country: PersonalText::try_from(issuing_country)?.into_string(),
+            issuer: issuer.trim().to_owned(),
+            issuing_country: issuing_country.trim().to_owned(),
             issue_date: dates.issue.to_owned(),
             expiry_date: dates.expiry.to_owned(),
-            name_as_printed: PersonalText::try_from(name_as_printed)?.into_string(),
+            name_as_printed: name_as_printed.trim().to_owned(),
             number: mem::take(&mut *number),
         })
     }

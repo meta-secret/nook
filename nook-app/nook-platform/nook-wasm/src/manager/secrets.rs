@@ -178,7 +178,7 @@ impl NookVaultManager {
         data: String,
     ) -> Result<(), crate::NookRejection> {
         self.add_secret_inner(SecretAdditionInput {
-            id,
+            id: id.into(),
             secret_type,
             data: data.into(),
         })
@@ -236,9 +236,9 @@ impl NookVaultManager {
         data: String,
     ) -> Result<(), crate::NookRejection> {
         self.replace_secret_with_projection_verification(SecretReplacementInput {
-            old_id,
-            new_id,
+            new_id: new_id.into(),
             content: nook_core::SecretReplacementContent::Ordinary {
+                old_id: old_id.into(),
                 secret_type,
                 data: data.into(),
             },

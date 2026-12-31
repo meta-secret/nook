@@ -15,6 +15,7 @@ use crate::{
     AuthenticatorSecret, BackupCodeApplication, BackupCodeInput, SecretPayloadYaml,
     ValidationError, VaultSecretSession,
 };
+use nook_auth2::SecretMutationId;
 use std::cmp::Ordering;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -57,6 +58,46 @@ impl TryFrom<BackupCodeReview<'_>> for ReviewedBackupAttachment {
     }
 }
 
+/// A successful selection keeps the original user ID and encrypted row together.
+struct ReviewedSource {
+    id: SecretId,
+    ciphertext: StoredRecordPayload,
+}
+
+pub struct SelectedAuthenticator {
+    source: ReviewedSource,
+    authenticator: AuthenticatorSecret,
+}
+
+pub enum BackupSourceSelection {
+    Authenticator(SelectedAuthenticator),
+    Other,
+}
+
+impl ReplacementProjection<'_> {
+    pub fn select_authenticator(self, id: SecretId) -> VaultResult<BackupSourceSelection> {
+        let id = SecretId::try_from(SecretMutationId::from(id))?;
+        let record = VaultSecretSession::new(&self.live.secrets, self.crypto).decrypt(&id)?;
+        let SecretValue::Authenticator(authenticator) = record.data else {
+            return Ok(BackupSourceSelection::Other);
+        };
+        let (_, ciphertext) = self
+            .live
+            .secrets
+            .get(&id)
+            .ok_or_else(|| SessionError::SecretNotFound { id: id.clone() })?;
+        Ok(BackupSourceSelection::Authenticator(
+            SelectedAuthenticator {
+                source: ReviewedSource {
+                    id,
+                    ciphertext: ciphertext.clone(),
+                },
+                authenticator,
+            },
+        ))
+    }
+}
+
 impl ReviewedBackupAttachment {
     /// Bind both sequences and the review policy to one authenticator document.
     ///
@@ -68,8 +109,12 @@ impl ReviewedBackupAttachment {
     /// ```
     pub fn attach(
         self,
-        mut authenticator: AuthenticatorSecret,
+        selected: SelectedAuthenticator,
     ) -> SecretPayloadResult<ReviewedAuthenticatorPayload> {
+        let SelectedAuthenticator {
+            source,
+            mut authenticator,
+        } = selected;
         let attached = BackupCodeApplication {
             existing: &authenticator.backup_codes,
             incoming: &self.codes,
@@ -82,6 +127,7 @@ impl ReviewedBackupAttachment {
         let intended = Zeroizing::new(authenticator.backup_codes.clone());
         let data = SecretValue::Authenticator(authenticator).to_yaml()?;
         Ok(ReviewedAuthenticatorPayload {
+            source,
             data,
             intended,
             review: self,
@@ -91,6 +137,7 @@ impl ReviewedBackupAttachment {
 
 /// A caller cannot supply a different YAML document, intended sequence or policy.
 pub struct ReviewedAuthenticatorPayload {
+    source: ReviewedSource,
     data: SecretPayloadYaml,
     intended: Zeroizing<Vec<String>>,
     review: ReviewedBackupAttachment,
@@ -102,7 +149,20 @@ pub use event::{
     ReplacementProjection, SecretAdditionInput, SecretReplacementContent, SecretReplacementInput,
 };
 
-/// Both IDs have passed strict user-record parsing, in source-first order.
+enum AddressedEdit {
+    Ordinary {
+        secret_type: SecretType,
+        data: SecretPayloadYaml,
+    },
+    Reviewed(ReviewedAuthenticatorPayload),
+}
+
+struct AddressedReplacement {
+    ids: ReplacementIds,
+    edit: AddressedEdit,
+}
+
+/// Both IDs have passed strict user-record parsing.
 struct ReplacementIds {
     source: SecretId,
     destination: SecretId,
@@ -129,14 +189,10 @@ impl<'a> TryFrom<&ReplaceSecretInput<'a>> for OrdinaryEdit<'a> {
     type Error = SessionError;
 
     fn try_from(input: &ReplaceSecretInput<'a>) -> SessionResult<Self> {
-        let ids = ReplacementIds::try_from(input)?;
-        match ids.source.cmp(&ids.destination) {
-            Ordering::Equal => Err(SessionError::ReplacementIdUnchanged),
-            Ordering::Less | Ordering::Greater => Ok(Self {
-                ids,
-                payload: ReplacementPayload::try_from(input)?,
-            }),
-        }
+        ReplacementIds::try_from(input)?.admit_ordinary(ReplacementPayload {
+            declared: input.secret_type,
+            yaml: input.data_yaml,
+        })
     }
 }
 
@@ -145,15 +201,15 @@ struct ReplacementPayload<'a> {
     yaml: &'a SecretPayloadYaml,
 }
 
-impl<'a> TryFrom<&ReplaceSecretInput<'a>> for ReplacementPayload<'a> {
-    type Error = SessionError;
-
-    fn try_from(input: &ReplaceSecretInput<'a>) -> SessionResult<Self> {
-        input.data_yaml.require_content()?;
-        Ok(Self {
-            declared: input.secret_type,
-            yaml: input.data_yaml,
-        })
+impl ReplacementIds {
+    fn admit_ordinary(self, payload: ReplacementPayload<'_>) -> SessionResult<OrdinaryEdit<'_>> {
+        match self.source.cmp(&self.destination) {
+            Ordering::Equal => Err(SessionError::ReplacementIdUnchanged),
+            Ordering::Less | Ordering::Greater => {
+                payload.yaml.require_content()?;
+                Ok(OrdinaryEdit { ids: self, payload })
+            }
+        }
     }
 }
 
@@ -235,7 +291,14 @@ impl<'a> EncryptedSecretSession<'a> {
         self,
         input: &ReplaceSecretInput<'_>,
     ) -> SessionResult<PreparedEncryptedSecretReplacement<'a>> {
-        let OrdinaryEdit { ids, payload } = OrdinaryEdit::try_from(input)?;
+        self.prepare_ordinary(OrdinaryEdit::try_from(input)?)
+    }
+
+    fn prepare_ordinary(
+        self,
+        edit: OrdinaryEdit<'_>,
+    ) -> SessionResult<PreparedEncryptedSecretReplacement<'a>> {
+        let OrdinaryEdit { ids, payload } = edit;
         let slot = self.reserve(ids)?;
         let decoded = DecodedSecretPayload::try_from(payload)?;
         let kind = decoded.value.secret_type();
@@ -251,33 +314,22 @@ impl<'a> EncryptedSecretSession<'a> {
     /// Consume the same document used for fingerprinting and stage it for the durable append.
     fn prepare_replacement(
         self,
-        input: SecretReplacementInput,
+        input: AddressedReplacement,
     ) -> VaultResult<PreparedEncryptedSecretReplacement<'a>> {
-        let SecretReplacementInput {
-            old_id,
-            new_id,
-            content,
-        } = input;
-        match content {
-            SecretReplacementContent::Ordinary { secret_type, data } => {
-                Ok(self.prepare(&ReplaceSecretInput {
-                    old_id: &old_id,
-                    new_id: &new_id,
-                    secret_type,
-                    data_yaml: &data,
-                })?)
+        let AddressedReplacement { ids, edit } = input;
+        match edit {
+            AddressedEdit::Ordinary { secret_type, data } => {
+                let admitted = ids.admit_ordinary(ReplacementPayload {
+                    declared: secret_type,
+                    yaml: &data,
+                })?;
+                Ok(self.prepare_ordinary(admitted)?)
             }
-            SecretReplacementContent::ReviewedAuthenticator(change) => {
-                let ids = ReplacementIds {
-                    source: SecretId::parse(&old_id).map_err(SessionError::from)?,
-                    destination: SecretId::parse(&new_id).map_err(SessionError::from)?,
-                };
-                Ok(self
-                    .reserve(ids)?
-                    .stage_authenticator(&change)?
-                    .verify()?
-                    .into())
-            }
+            AddressedEdit::Reviewed(change) => Ok(self
+                .reserve(ids)?
+                .stage_authenticator(&change)?
+                .verify()?
+                .into()),
         }
     }
 }
@@ -288,6 +340,14 @@ impl<'a> ReplacementSlot<'a> {
         self,
         change: &'review ReviewedAuthenticatorPayload,
     ) -> SessionResult<ProjectedAuthenticator<'a, 'review>> {
+        // Re-check after reservation. A different source, including a replacement
+        // at the same ID while the manager awaited storage, cannot consume this review.
+        match self.session.state.secrets.get(&self.ids.source) {
+            Some((SecretType::Authenticator, encrypted))
+                if self.ids.source == change.source.id
+                    && encrypted == &change.source.ciphertext => {}
+            _ => return Err(ValidationError::AuthenticatorBackupCodesInvalid.into()),
+        }
         change.data.require_content()?;
         let decoded = change.data.decode_as(SecretType::Authenticator)?;
         drop(decoded.value);
@@ -431,8 +491,9 @@ mod tests {
     use crate::{LoginSecret, VaultKeys, VaultSecretSession};
 
     use super::{
-        AdmittedSecretAddition, BackupCodeReview, EncryptedSecretSession, ReplaceSecretInput,
-        ReplacementProjection, ReviewedAuthenticatorPayload, ReviewedBackupAttachment,
+        AddressedReplacement, AdmittedSecretAddition, BackupCodeReview, BackupSourceSelection,
+        EncryptedSecretSession, ReplaceSecretInput, ReplacementProjection,
+        ReviewedAuthenticatorPayload, ReviewedBackupAttachment, ReviewedSource,
         SecretAdditionInput, SecretReplacementContent, SecretReplacementInput,
     };
     use crate::{
@@ -453,9 +514,9 @@ mod tests {
         )?;
         authenticator.backup_codes = vec!["old-code".to_owned()];
         let addition = AdmittedSecretAddition::try_from(SecretAdditionInput {
-            id: "secret_AuThOld0001".to_owned(),
+            id: old_id.clone().into(),
             secret_type: SecretType::Authenticator,
-            data: SecretValue::Authenticator(authenticator.clone()).to_yaml()?,
+            data: SecretValue::Authenticator(authenticator).to_yaml()?,
         })?;
         let original = addition.fingerprint(&keys.secrets_key)?.seal(&crypto)?;
         let mut state = VaultMetaState::default();
@@ -465,17 +526,27 @@ mod tests {
         );
 
         let intended = ["reviewed-code".to_owned()];
-        let review = BackupCodeReview {
-            codes: intended.as_slice().into(),
-            mode: BackupCodeAttachMode::Replace,
-        };
-        let mut change =
-            ReviewedBackupAttachment::try_from(review)?.attach(authenticator.clone())?;
+        let reviewed_change =
+            |live: &VaultMetaState| -> anyhow::Result<ReviewedAuthenticatorPayload> {
+                let review = ReviewedBackupAttachment::try_from(BackupCodeReview {
+                    codes: intended.as_slice().into(),
+                    mode: BackupCodeAttachMode::Replace,
+                })?;
+                let BackupSourceSelection::Authenticator(selected) = (ReplacementProjection {
+                    live,
+                    crypto: &crypto,
+                })
+                .select_authenticator(old_id.clone())?
+                else {
+                    anyhow::bail!("expected the original authenticator")
+                };
+                Ok(review.attach(selected)?)
+            };
+        let mut change = reviewed_change(&state)?;
         // Inject corruption behind the public boundary to exercise the final read-back guard.
         change.review.codes = zeroize::Zeroizing::new(vec!["wrong-code".to_owned()]);
         let replacement = |payload| SecretReplacementInput {
-            old_id: "secret_AuThOld0001".to_owned(),
-            new_id: "secret_AuThNew0001".to_owned(),
+            new_id: new_id.clone().into(),
             content: SecretReplacementContent::ReviewedAuthenticator(payload),
         };
         let before = state.secrets.clone();
@@ -484,18 +555,14 @@ mod tests {
                 state: &mut state,
                 crypto: &crypto
             }
-            .prepare_replacement(replacement(change)),
+            .prepare_replacement(AddressedReplacement::try_from(replacement(change))?),
             Err(VaultError::Session(SessionError::Validation(
                 ValidationError::AuthenticatorBackupCodesInvalid
             )))
         ));
         assert_eq!(state.secrets, before);
 
-        let review = ReviewedBackupAttachment::try_from(BackupCodeReview {
-            codes: intended.as_slice().into(),
-            mode: BackupCodeAttachMode::Replace,
-        })?;
-        let operation = replacement(review.attach(authenticator)?)
+        let operation = replacement(reviewed_change(&state)?)
             .fingerprint(&keys.secrets_key)?
             .stage(ReplacementProjection {
                 live: &state,
@@ -539,14 +606,16 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             let keys = VaultKeys::generate()?;
             let crypto = VaultCrypto::new(&keys.secrets_key)?;
-            let yaml = SecretValue::Login(Self::login()).to_yaml()?;
+            let original = SecretValue::Login(Self::login("original-only")).to_yaml()?;
+            let yaml = SecretValue::Login(Self::login("replacement-only")).to_yaml()?;
             let mut state = VaultMetaState::default();
             for id in [Self::OLD, Self::OTHER] {
                 state.secrets.insert(
                     SecretId::parse(id)?,
                     (
                         SecretType::Login,
-                        yaml.decode_as(SecretType::Login)?
+                        original
+                            .decode_as(SecretType::Login)?
                             .original
                             .encrypt(&crypto)?,
                     ),
@@ -559,23 +628,37 @@ mod tests {
             })
         }
 
-        fn malformed_review() -> SecretReplacementContent {
+        fn malformed_review(&self, source: &str) -> anyhow::Result<AddressedReplacement> {
             // Simulate a damaged internal document to check row-error precedence.
-            SecretReplacementContent::ReviewedAuthenticator(ReviewedAuthenticatorPayload {
-                data: SecretPayloadYaml::from(String::new()),
-                intended: zeroize::Zeroizing::new(Vec::new()),
-                review: ReviewedBackupAttachment {
-                    codes: zeroize::Zeroizing::new(Vec::new()),
-                    mode: BackupCodeAttachMode::Replace,
-                },
-            })
+            let (_, ciphertext) = self
+                .state
+                .secrets
+                .get(&SecretId::parse(Self::OLD)?)
+                .ok_or_else(|| anyhow::anyhow!("source fixture missing"))?;
+            let content =
+                SecretReplacementContent::ReviewedAuthenticator(ReviewedAuthenticatorPayload {
+                    source: ReviewedSource {
+                        id: SecretId::parse(source)?,
+                        ciphertext: ciphertext.clone(),
+                    },
+                    data: SecretPayloadYaml::from(String::new()),
+                    intended: zeroize::Zeroizing::new(Vec::new()),
+                    review: ReviewedBackupAttachment {
+                        codes: zeroize::Zeroizing::new(Vec::new()),
+                        mode: BackupCodeAttachMode::Replace,
+                    },
+                });
+            Ok(AddressedReplacement::try_from(SecretReplacementInput {
+                new_id: SecretId::parse(Self::OLD)?.into(),
+                content,
+            })?)
         }
 
-        fn login() -> LoginSecret {
+        fn login(password: &str) -> LoginSecret {
             LoginSecret {
                 website_url: "https://example.com".into(),
                 username: "alice".into(),
-                password: "fixture-only".into(),
+                password: password.into(),
                 notes: String::new(),
             }
         }
@@ -632,7 +715,7 @@ mod tests {
             .decrypt(&SecretId::parse(ReplacementFixture::NEW)?)?;
         assert_eq!(
             current.data,
-            SecretValue::Login(ReplacementFixture::login())
+            SecretValue::Login(ReplacementFixture::login("replacement-only"))
         );
         assert!(
             !fixture
@@ -668,15 +751,12 @@ mod tests {
     fn reviewed_admission_keeps_duplicate_before_unchanged_id_and_yaml() -> anyhow::Result<()> {
         let mut fixture = ReplacementFixture::new()?;
         let before = fixture.state.secrets.clone();
+        let request = fixture.malformed_review(ReplacementFixture::OLD)?;
         let result = EncryptedSecretSession {
             state: &mut fixture.state,
             crypto: &fixture.crypto,
         }
-        .prepare_replacement(SecretReplacementInput {
-            old_id: ReplacementFixture::OLD.to_owned(),
-            new_id: ReplacementFixture::OLD.to_owned(),
-            content: ReplacementFixture::malformed_review(),
-        });
+        .prepare_replacement(request);
         let Err(VaultError::Session(SessionError::SecretAlreadyExists { id })) = result else {
             anyhow::bail!("reviewed admission must report the existing target first");
         };
@@ -689,20 +769,82 @@ mod tests {
     fn reviewed_admission_keeps_missing_source_before_duplicate_target() -> anyhow::Result<()> {
         let mut fixture = ReplacementFixture::new()?;
         let before = fixture.state.secrets.clone();
+        let request = fixture.malformed_review(ReplacementFixture::NEW)?;
         let result = EncryptedSecretSession {
             state: &mut fixture.state,
             crypto: &fixture.crypto,
         }
-        .prepare_replacement(SecretReplacementInput {
-            old_id: ReplacementFixture::NEW.to_owned(),
-            new_id: ReplacementFixture::OLD.to_owned(),
-            content: ReplacementFixture::malformed_review(),
-        });
+        .prepare_replacement(request);
         let Err(VaultError::Session(SessionError::SecretNotFound { id })) = result else {
             anyhow::bail!("reviewed admission must look up the source first");
         };
         assert_eq!(id, SecretId::parse(ReplacementFixture::NEW)?);
         assert_eq!(fixture.state.secrets, before);
+        Ok(())
+    }
+
+    #[test]
+    fn changed_authenticator_cannot_consume_an_earlier_review() -> anyhow::Result<()> {
+        let mut fixture = ReplacementFixture::new()?;
+        let id = SecretId::parse(ReplacementFixture::OLD)?;
+        let seal = |uri: &str| -> anyhow::Result<_> {
+            let yaml = SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(uri)?)
+                .to_yaml()?;
+            let ciphertext = yaml
+                .decode_as(SecretType::Authenticator)?
+                .original
+                .encrypt(&fixture.crypto)?;
+            Ok((SecretType::Authenticator, ciphertext))
+        };
+        fixture.state.secrets.insert(
+            id.clone(),
+            seal("otpauth://totp/Nook:old?secret=JBSWY3DPEHPK3PXP&issuer=Nook")?,
+        );
+        let BackupSourceSelection::Authenticator(source) = (ReplacementProjection {
+            live: &fixture.state,
+            crypto: &fixture.crypto,
+        })
+        .select_authenticator(id.clone())?
+        else {
+            anyhow::bail!("expected the selected authenticator")
+        };
+        let review = ReviewedBackupAttachment::try_from(BackupCodeReview {
+            codes: ["new-code".to_owned()].as_slice().into(),
+            mode: BackupCodeAttachMode::Replace,
+        })?;
+        let input = AddressedReplacement::try_from(SecretReplacementInput {
+            new_id: SecretId::parse(ReplacementFixture::NEW)?.into(),
+            content: SecretReplacementContent::ReviewedAuthenticator(review.attach(source)?),
+        })?;
+
+        fixture.state.secrets.insert(
+            id,
+            seal("otpauth://totp/Nook:changed?secret=JBSWY3DPEHPK3PXP&issuer=Nook")?,
+        );
+        let before = fixture.state.secrets.clone();
+        assert!(matches!(
+            EncryptedSecretSession {
+                state: &mut fixture.state,
+                crypto: &fixture.crypto
+            }
+            .prepare_replacement(input),
+            Err(VaultError::Session(SessionError::Validation(
+                ValidationError::AuthenticatorBackupCodesInvalid
+            )))
+        ));
+        assert_eq!(fixture.state.secrets, before);
+        Ok(())
+    }
+
+    #[test]
+    fn non_authenticator_projection_cannot_admit_reviewed_replacement() -> anyhow::Result<()> {
+        let fixture = ReplacementFixture::new()?;
+        let source = ReplacementProjection {
+            live: &fixture.state,
+            crypto: &fixture.crypto,
+        }
+        .select_authenticator(SecretId::parse(ReplacementFixture::OLD)?)?;
+        assert!(matches!(source, BackupSourceSelection::Other));
         Ok(())
     }
 

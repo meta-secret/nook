@@ -382,14 +382,18 @@ fn generated_password_can_be_stored_and_reloaded() -> anyhow::Result<()> {
         symbols: nook_core::PasswordCharacterSet::Included,
     })?;
 
-    let mut armored = HashMap::new();
-    armored.insert(sid("generated"), encrypted_api_key(&crypto, &password)?);
-
-    let yaml = save_armored_cache(&armored)?;
+    let expected = SecretValue::ApiKey(password.apply_to_api_key(ApiKeySecret {
+        website_url: "https://example.com".to_owned(),
+        key: String::new(),
+        expires_at: String::new(),
+    }));
+    let mut database = Database::new();
+    database.insert(sid("generated"), expected.clone());
+    let yaml = save_armored_cache(&armored_cache_from_db(&database, &crypto)?)?;
     let (restored, _) = load_vault(&yaml, &crypto)?;
     assert_eq!(
         restored.list().first().map(|item| &item.data),
-        Some(&api_key(&password))
+        Some(&expected)
     );
     Ok(())
 }

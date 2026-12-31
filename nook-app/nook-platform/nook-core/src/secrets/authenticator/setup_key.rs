@@ -93,11 +93,20 @@ mod tests {
     use crate::{AuthenticatorSecret, TotpSecret, ValidationError};
     use zeroize::{Zeroize, Zeroizing};
 
+    impl DecodedSecretKey {
+        fn assert_ten_bytes_and_wipe(mut self) {
+            let Self(bytes) = &mut self;
+            assert_eq!(bytes.len(), 10);
+            bytes.zeroize();
+            assert!(bytes.is_empty());
+        }
+    }
+
     #[test]
     fn normalization_only_removes_ascii_whitespace_hyphens_and_terminal_padding()
     -> anyhow::Result<()> {
         let normalized = TotpSecret::try_from(" jb-sw\tY3dp\nehpk3pxp==== ")?;
-        assert_eq!(normalized.as_str(), "JBSWY3DPEHPK3PXP");
+        assert_eq!(normalized, TotpSecret::try_from("JBSWY3DPEHPK3PXP")?);
         assert_eq!(TotpSecret::try_from("JBSWY3DPEHPK3PXP====")?, normalized);
         assert!(matches!(
             TotpSecret::try_from("JBSWY3DP\u{2003}EHPK3PXP"),
@@ -107,8 +116,7 @@ mod tests {
             TotpSecret::try_from("JBSWY3DP=EHPK3PXP"),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
-        let DecodedSecretKey(decoded) = DecodedSecretKey::try_from(&normalized)?;
-        assert_eq!(decoded.len(), 10);
+        DecodedSecretKey::try_from(&normalized)?.assert_ten_bytes_and_wipe();
         Ok(())
     }
 
@@ -136,12 +144,8 @@ mod tests {
             DecodedSecretKey::try_from(Base32SetupKey(&source)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
-        assert_eq!(source.as_str(), "JBSWY3DPEHPK3PXP!");
-        let DecodedSecretKey(mut decoded) =
-            DecodedSecretKey::try_from(Base32SetupKey("JBSWY3DPEHPK3PXP"))?;
-        assert_eq!(decoded.len(), 10);
-        decoded.zeroize();
-        assert!(decoded.iter().all(|byte| *byte == 0));
+        assert!(source == Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned()));
+        DecodedSecretKey::try_from(Base32SetupKey("JBSWY3DPEHPK3PXP"))?.assert_ten_bytes_and_wipe();
         Ok(())
     }
 

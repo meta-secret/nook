@@ -175,12 +175,12 @@ impl NookVaultManager {
                     "Login update target does not match the planned secret.".to_owned(),
                 ));
             };
-            let new_id = nook_core::SecretId::generate()?.to_string();
+            let new_id = nook_core::SecretId::generate()?;
             self.replace_secret_with_projection_verification(
                 super::secrets::SecretReplacementInput {
-                    old_id: old_id.to_string(),
-                    new_id,
+                    new_id: new_id.into(),
                     content: nook_core::SecretReplacementContent::Ordinary {
+                        old_id: old_id.into(),
                         secret_type,
                         data: yaml,
                     },
@@ -189,9 +189,9 @@ impl NookVaultManager {
             .await
             .map_err(|_| NookError::Database("Failed to replace the website login.".to_owned()))?;
         } else {
-            let id = nook_core::SecretId::generate()?.to_string();
+            let id = nook_core::SecretId::generate()?;
             self.add_secret_inner(super::secrets::SecretAdditionInput {
-                id,
+                id: id.into(),
                 secret_type,
                 data: yaml,
             })

@@ -1,43 +1,33 @@
 //! Shared single-line text normalization for personal-data fields.
 
 use crate::ValidationError;
-use std::mem;
 
-/// Trimmed personal-data text: either absent (empty) or present.
-#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
+/// Admission distinguishes a blank field from a present, single-line value.
+/// Keep the actual text on the original form until the whole payload is accepted.
 pub(super) enum PersonalText {
     Empty,
-    Text(String),
+    Present,
 }
 
 impl TryFrom<&str> for PersonalText {
     type Error = ValidationError;
 
-    /// Trim surrounding whitespace and reject embedded control characters.
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
-        let text = raw.trim();
-        match (text.is_empty(), text.chars().any(char::is_control)) {
-            (_, true) => Err(ValidationError::PersonalDataTextInvalid),
-            (true, false) => Ok(Self::Empty),
-            (false, false) => Ok(Self::Text(text.to_owned())),
+        match raw.trim() {
+            "" => Ok(Self::Empty),
+            text if text.chars().any(char::is_control) => {
+                Err(ValidationError::PersonalDataTextInvalid)
+            }
+            _ => Ok(Self::Present),
         }
     }
 }
 
 impl PersonalText {
-    /// Normalized text, or the empty string for an absent optional field.
-    pub(super) fn into_string(mut self) -> String {
-        match &mut self {
-            Self::Empty => String::new(),
-            Self::Text(text) => mem::take(text),
-        }
-    }
-
-    /// Normalized text for a field that must be present.
-    pub(super) fn require(mut self, missing: ValidationError) -> Result<String, ValidationError> {
-        match &mut self {
+    pub(super) fn require(self, missing: ValidationError) -> Result<(), ValidationError> {
+        match self {
             Self::Empty => Err(missing),
-            Self::Text(text) => Ok(mem::take(text)),
+            Self::Present => Ok(()),
         }
     }
 }

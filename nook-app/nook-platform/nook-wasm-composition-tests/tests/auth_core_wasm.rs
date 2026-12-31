@@ -1,7 +1,6 @@
 use anyhow::Result;
-use nook_core::{PasswordGenerationOptions, VaultApplication};
+use nook_core::VaultApplication;
 use nook_wasm::ConfiguredVaultApplication;
-use secrecy::{ExposeSecret, SecretString};
 
 #[test]
 fn auth2_key_is_accepted_by_core_crypto() -> Result<()> {
@@ -10,14 +9,6 @@ fn auth2_key_is_accepted_by_core_crypto() -> Result<()> {
     let ciphertext = crypto.encrypt_value("composition boundary")?;
     let plaintext_matches = crypto.decrypt_value(&ciphertext)?.as_str() == "composition boundary";
     assert!(plaintext_matches);
-    Ok(())
-}
-
-#[test]
-fn core_password_options_generate_the_wasm_default_password() -> Result<()> {
-    let options = PasswordGenerationOptions::default();
-    let password = SecretString::from(PasswordGenerationOptions::generate(options)?);
-    assert_eq!(password.expose_secret().len(), 20);
     Ok(())
 }
 

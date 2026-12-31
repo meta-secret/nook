@@ -473,6 +473,30 @@ mod tests {
     }
 
     #[test]
+    fn phone_fills_mobile_then_home_then_work() -> anyhow::Result<()> {
+        for (mobile_phone, home_phone, work_phone, expected) in [
+            ("+1 555 0100", "+1 555 0101", "+1 555 0102", "+1 555 0100"),
+            ("", "+1 555 0101", "+1 555 0102", "+1 555 0101"),
+            ("", "", "+1 555 0102", "+1 555 0102"),
+        ] {
+            let mut record = person()?;
+            if let SecretValue::Person(person) = &mut record.data {
+                person.mobile_phone = mobile_phone.to_owned();
+                person.home_phone = home_phone.to_owned();
+                person.work_phone = work_phone.to_owned();
+            }
+            let filled = Reveal {
+                record,
+                group: PersonalFieldGroup::Person,
+                kinds: &[PersonalFieldKind::Phone],
+            }
+            .filled()?;
+            assert_filled(&filled, &[(PersonalFieldKind::Phone, expected)]);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn address_kinds_join_street_lines_and_map_levels_and_country() -> anyhow::Result<()> {
         use PersonalFieldKind::{
             AddressLevel1, AddressLevel2, AddressLine1, AddressLine2, CountryCode, CountryName,

@@ -163,8 +163,8 @@ impl StoredRecordPayload {
 impl TryFrom<&StoredRecordPayload> for crate::AgeArmoredCiphertext {
     type Error = crate::ValidationError;
 
-    fn try_from(payload: &StoredRecordPayload) -> Result<Self, Self::Error> {
-        Self::parse(&payload.0)
+    fn try_from(StoredRecordPayload(armor): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse(armor)
     }
 }
 

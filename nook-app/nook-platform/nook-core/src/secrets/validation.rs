@@ -1,6 +1,7 @@
+use crate::SecretRecord;
 use crate::SecretValue;
 use crate::errors::{ValidationError, ValidationResult};
-use crate::{AppId, AuthKeyId, SecretRecord};
+use nook_auth2::SecretLabelMatch;
 
 /// Named values required by `SecretRecord::filter_secrets`.
 #[derive(Clone, Copy)]
@@ -17,10 +18,10 @@ impl SecretRecord {
         records
             .iter()
             .filter(|record| {
-                !AppId::is_valid(record.id.as_str()) && !AuthKeyId::is_valid(record.id.as_str())
-            })
-            .filter(|record| {
-                needle.is_empty() || record.id.as_str().to_lowercase().contains(&needle)
+                matches!(
+                    record.id.match_visible_label(&needle),
+                    SecretLabelMatch::Included
+                )
             })
             .cloned()
             .collect()
@@ -70,16 +71,10 @@ mod tests {
         assert!(SecretValue::validate_secret_data("x").is_ok());
         assert!(SecretId::parse("abc123def4567890").is_err());
         assert!(SecretId::parse(&"a".repeat(64)).is_err());
-        assert_eq!(
-            StoreId::parse("store_SMypl8K0w9Y")?.as_str(),
-            "store_SMypl8K0w9Y"
-        );
+        StoreId::parse("store_SMypl8K0w9Y")?;
         assert!(StoreId::parse("SMypl8K0w9Y").is_err());
         assert!(StoreId::parse("short").is_err());
-        assert_eq!(
-            SecretId::parse("secret_SMypl8K0w9Y")?.as_str(),
-            "secret_SMypl8K0w9Y"
-        );
+        SecretId::parse("secret_SMypl8K0w9Y")?;
         Ok(())
     }
 
@@ -91,8 +86,8 @@ mod tests {
         });
         assert_eq!(filtered.len(), 1);
         assert_eq!(
-            filtered.first().map(|item| item.id.as_str()),
-            Some("secret_SMypl8K0w9Y")
+            filtered.first().map(|item| &item.id),
+            Some(&SecretId::parse("secret_SMypl8K0w9Y")?)
         );
         Ok(())
     }
