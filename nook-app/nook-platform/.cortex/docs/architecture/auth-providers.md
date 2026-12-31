@@ -50,12 +50,11 @@ how provider transports relate independently to keyrings and vaults.
   - **Value:** `{ providers: StorageProvider[], activeVaultStoreId }`
 
 The persisted object is a structured-clone JS object (not a JSON string) in the
-tagged shape the Rust types serialize. Rust owns the contract: semantic enums
-are used in memory and exported through Tsify/`$app-wasm`, and
-`AuthProvidersSnapshot::from_storage` decodes the stored value. Nothing
-stored yet is an empty snapshot; any other shape is rejected rather than
-guessed at. There is no singleton record, rollback projection, or schema
-marker.
+tagged shape the Rust types serialize. Rust exports its in-memory enums
+through Tsify/`$app-wasm`.
+`AuthProvidersSnapshot::try_from` decodes the stored value. An absent record
+yields an empty snapshot. The decoder rejects unrecognized shapes.
+There is no singleton record, rollback projection, or schema marker.
 
 The web layer **re-exports** the semantic types. It does **not** hand-author
 mirror interfaces.
@@ -198,7 +197,9 @@ wasm; the web shim is adapters + i18n only.
 
 **Core domain and policy**
 
-- **Snapshot model + pure transforms (`from_storage`, `ensure_local_row`, `find_duplicate_sync_provider`)**
+- **Snapshot decoding and provider selection**
+  - `AuthProvidersSnapshot::try_from`, `AuthProvidersSnapshot::ensure_local_row`
+    and `DuplicateProviderSelection::find`
   - **Home:** `nook-app/nook-platform/nook-core/src/sync/sync_provider_store/`
 - **Provider-save policy**
   - **Home:** `nook-app/nook-platform/nook-core/src/sync/sync_provider_store/save.rs`

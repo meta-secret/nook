@@ -28,6 +28,120 @@ overrides generic guidance permitting edge getters.
 - Validate untrusted input with `TryFrom`. Reject unchecked constructors
   and deserializers that bypass validation.
 
+### Use From and TryFrom for conversions
+
+**Mandatory for every authored Rust function in Nook.** Review the body of
+each free function, method and associated function, including private helpers.
+If it only converts one source value into another value, implement the
+standard trait on the destination. Count `self` or `&self` as the source.
+Check struct and enum mappings, typed projections and conversion-only
+constructors regardless of their names.
+
+- Implement `From<Source> for Target` for an infallible conversion.
+  Move owned fields. For a borrowed view, implement
+  `From<&'a Source> for Target<'a>` and tie the view to the source.
+  Never clone, leak storage or extend a lifetime to make the conversion fit.
+- Use `TryFrom<Source> for Target` with a [typed error](#typed-errors-in-rust)
+  when conversion can fail. Preserve validation. Never panic or substitute
+  a default to make a conversion infallible.
+- Remove the old helper, including any forwarding `new`, `from_*`, `to_*`
+  or `into_*` alias. Update every caller, including tests, examples and
+  iterator chains. Call `Target::from` or `Target::try_from` directly.
+  Use `.into()` or `.try_into()` when the context determines the target.
+- Keep named operations for lookups, nontrivial calculations, policy
+  decisions, effects, state transitions and builders with independent inputs.
+  Preserve required trait and FFI signatures at their exact boundaries.
+- Preserve wire formats, stored schemas and cryptographic checks.
+  Reject conversions that broaden authority, expose raw values for
+  convenience or bypass [secret ownership](../../../security/architecture/security-architecture.md#rust-plaintext-ownership).
+
+**Owned value.** These alternative fragments use the
+[vault name types](../../../../../nook-app/nook-platform/nook-core/src/vault/vault_format/model.rs)
+and an owned `name: VaultNameV1`. The prohibited APIs here and below
+violate the design rule even when they compile.
+
+```rust
+// Prohibited
+impl VaultNameV1 {
+    fn into_versioned(self) -> VaultNameVersions {
+        VaultNameVersions::V1(self)
+    }
+}
+let stored = name.into_versioned();
+```
+
+```rust
+// Required
+impl From<VaultNameV1> for VaultNameVersions {
+    fn from(name: VaultNameV1) -> Self {
+        Self::V1(name)
+    }
+}
+let stored = VaultNameVersions::from(name);
+```
+
+**Borrowed view.** Assume an illustrative `pub struct VaultSyncBlob(String);`
+and an owned `source: VaultSyncBlob`. The
+[document](../../../../../nook-app/nook-platform/nook-core/src/vault/vault_format.rs)
+borrows stored text. Its `detect()` operation separately checks the format.
+
+```rust
+// Prohibited
+impl<'a> VaultFormatDocument<'a> {
+    pub fn new(stored: &'a str) -> Self {
+        Self { stored }
+    }
+}
+impl VaultSyncBlob {
+    pub fn document(&self) -> VaultFormatDocument<'_> {
+        let Self(blob) = self;
+        VaultFormatDocument::new(blob)
+    }
+}
+let document = source.document();
+```
+
+```rust
+// Required. The from feature of derive_more supplies From<&'a str>.
+#[derive(derive_more::From)]
+pub struct VaultFormatDocument<'a> {
+    stored: &'a str,
+}
+impl<'a> From<&'a VaultSyncBlob> for VaultFormatDocument<'a> {
+    fn from(VaultSyncBlob(blob): &'a VaultSyncBlob) -> Self {
+        Self::from(String::as_str(blob))
+    }
+}
+let document = VaultFormatDocument::from(&source);
+```
+
+**Fallible conversion.** The
+[provider adapter](../../../../../nook-app/nook-platform/nook-core/src/errors/failure/provider.rs)
+implements `TryFrom<ProviderAnswerWire> for ProviderAnswer`.
+For `rows: Vec<ProviderAnswerWire>`, propagate its `ProviderAnswerMismatch`
+from the enclosing operation.
+
+```rust
+// Prohibited
+impl ProviderAnswerWire {
+    fn into_answer(self) -> Result<ProviderAnswer, ProviderAnswerMismatch> {
+        self.try_into()
+    }
+}
+let answers = rows
+    .into_iter()
+    .map(ProviderAnswerWire::into_answer)
+    .collect::<Result<Vec<_>, _>>()?;
+```
+
+```rust
+// Required
+let answers = rows
+    .into_iter()
+    .map(ProviderAnswer::try_from)
+    .collect::<Result<Vec<_>, ProviderAnswerMismatch>>()?;
+```
+
 ### Seal a key for a device
 
 These alternative Rust fragments take untrusted public recipient text
@@ -323,6 +437,8 @@ Reachable external reexports and inherited methods must pass before staged crate
       signatures unless an external protocol owns the representation.
 - [ ] Review [behavior ownership](#keep-behavior-on-domain-types) before
       accepting any raw representation, including at the JavaScript edge.
+- [ ] Review [single-source conversions](#use-from-and-tryfrom-for-conversions)
+      by body. Confirm every caller uses the trait and no helper alias remains.
 - [ ] Constrained inputs use `TryFrom`. Only infallible conversions use `From`.
 - [ ] Aggregate construction keeps independent field names visible.
 - [ ] Associated constants cover only common values with stable meaning.
