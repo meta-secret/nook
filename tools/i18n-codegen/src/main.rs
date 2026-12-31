@@ -1,6 +1,5 @@
 #[path = "../../../nook-app/nook-platform/nook-i18n/catalogs.rs"]
 pub mod catalogs;
-mod check;
 mod extension;
 mod landing;
 mod publication;
@@ -47,7 +46,7 @@ enum CodegenError {
     #[error(transparent)]
     Extension(#[from] extension::ExtensionError),
     #[error(transparent)]
-    Check(#[from] check::CheckError),
+    Check(#[from] publication::CheckError),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]

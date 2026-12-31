@@ -141,14 +141,15 @@ impl Identifiers {
             writeln!(out, "  {name}: {{")?;
             for field in IMPORT_FIELDS {
                 let key = format!("{prefix}.{field}");
-                if !self.paths.contains(&key) {
-                    return Err(RenderError::MissingImport { name, key });
-                }
+                let key = self
+                    .paths
+                    .get(&key)
+                    .ok_or(RenderError::MissingImport { name, key })?;
                 writeln!(
                     out,
                     "    {}: I18N_KEYS.{},",
                     camel_case(field),
-                    pascal_case(&key)
+                    pascal_case(key)
                 )?;
             }
             out.push_str("  },\n");
@@ -188,29 +189,34 @@ impl Catalogs {
             "{HEADER}\n// The Rust-owned locale catalogs are the source of truth.\nexport const BOOTSTRAP_MESSAGES = {{\n"
         );
         for locale in [Locale::En, Locale::Ru] {
-            let messages = self.compose(Selection {
+            out.push_str(&self.bootstrap_locale(Selection {
                 application,
                 locale,
-            });
-            let code = locale.code();
-            writeln!(out, "  {code}: {{")?;
-            for &(name, key) in BOOTSTRAP {
-                let Lookup::Message(value) = messages.lookup(key) else {
-                    return Err(RenderError::MissingBootstrap {
-                        application,
-                        key,
-                        code,
-                    });
-                };
-                write!(out, "    {name}: ")?;
-                value.write_literal(&mut out);
-                out.push_str(",\n");
-            }
-            out.push_str("  },\n");
+            })?);
         }
         out.push_str(
             "} as const\n\nexport type BootstrapLocale = keyof typeof BOOTSTRAP_MESSAGES\n",
         );
+        Ok(out)
+    }
+
+    fn bootstrap_locale(&self, selection: Selection) -> Result<String, RenderError> {
+        let messages = self.compose(selection);
+        let code = selection.locale.code();
+        let mut out = format!("  {code}: {{\n");
+        for &(name, key) in BOOTSTRAP {
+            let Lookup::Message(value) = messages.lookup(key) else {
+                return Err(RenderError::MissingBootstrap {
+                    application: selection.application,
+                    key,
+                    code,
+                });
+            };
+            write!(out, "    {name}: ")?;
+            value.write_literal(&mut out);
+            out.push_str(",\n");
+        }
+        out.push_str("  },\n");
         Ok(out)
     }
 }
@@ -223,11 +229,11 @@ impl Identifiers {
             let (category, leaf) = key
                 .split_once('.')
                 .ok_or_else(|| RenderError::MissingCategory(key.clone()))?;
-            if !category.starts_with(|c: char| c.is_ascii_lowercase())
-                || !category
+            let valid = category.starts_with(|c: char| c.is_ascii_lowercase())
+                && category
                     .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-            {
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !valid {
                 return Err(RenderError::InvalidCategory(category.to_owned()));
             }
             categories.entry(category).or_default().push(leaf);
@@ -241,54 +247,13 @@ impl Identifiers {
         let mut outputs = Vec::new();
         let directory = root.join(CATEGORY_DIR);
         for (category, leaves) in categories {
-            Self::unique_names(leaves.iter().copied())?;
             let name = format!("{}Key", pascal_case(category));
-            let mut contents = format!(
-                "{HEADER}\nuse std::fmt;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[cfg_attr(test, derive(strum::VariantArray))]\npub enum {name} {{\n"
-            );
-            let mut arms = String::new();
-            for leaf in leaves {
-                let variant = pascal_case(leaf);
-                if !variant.starts_with(|c: char| c.is_ascii_uppercase()) || variant == "Self" {
-                    return Err(RenderError::InvalidVariant {
-                        category: category.to_owned(),
-                        leaf: leaf.to_owned(),
-                    });
-                }
-                writeln!(contents, "    {variant},")?;
-                let path = format!("{category}.{leaf}");
-                let arm = format!("            Self::{variant} => {path:?},");
-                if arm.len() <= 100 {
-                    writeln!(arms, "{arm}")?;
-                } else {
-                    writeln!(
-                        arms,
-                        "            Self::{variant} => {{\n                {path:?}\n            }}"
-                    )?;
-                }
-            }
-            // A large catalog still has a single exhaustive key-to-path mapping.
-            let table_lint = if arms.lines().count() + 2 > 100 {
-                "    #[allow(clippy::too_many_lines)] // Exhaustive generated catalog mapping.\n"
-            } else {
-                ""
+            let source = RustCategory {
+                category,
+                name: &name,
+                leaves,
             };
-            writeln!(
-                contents,
-                "}}\n\nimpl {name} {{\n{table_lint}    #[must_use]\n    pub const fn as_str(self) -> &'static str {{\n        match self {{\n{arms}        }}\n    }}\n}}"
-            )?;
-            writeln!(
-                contents,
-                "\nimpl crate::TranslationKey for {name} {{\n    fn as_str(self) -> &'static str {{\n        self.as_str()\n    }}\n}}"
-            )?;
-            writeln!(
-                contents,
-                "\nimpl fmt::Display for {name} {{\n    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        formatter.write_str(self.as_str())\n    }}\n}}"
-            )?;
-            outputs.push(Output {
-                path: directory.join(format!("{category}.rs")),
-                content: contents,
-            });
+            outputs.push(source.render(&directory)?);
             let module = format!("category_{category}");
             writeln!(index, "#[path = \"keys/{category}.rs\"]\nmod {module};")?;
             writeln!(exports, "pub use {module}::{name};")?;
@@ -300,6 +265,70 @@ impl Identifiers {
             content: index,
         });
         Ok(outputs)
+    }
+}
+
+struct RustCategory<'a> {
+    category: &'a str,
+    name: &'a str,
+    leaves: Vec<&'a str>,
+}
+
+impl RustCategory<'_> {
+    fn render(self, directory: &Path) -> Result<Output, RenderError> {
+        let Self {
+            category,
+            name,
+            leaves,
+        } = self;
+        Identifiers::unique_names(leaves.iter().copied())?;
+        let mut contents = format!(
+            "{HEADER}\nuse std::fmt;\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[cfg_attr(test, derive(strum::VariantArray))]\npub enum {name} {{\n"
+        );
+        let mut arms = String::new();
+        for leaf in leaves {
+            let variant = pascal_case(leaf);
+            let uppercase = variant.starts_with(|c: char| c.is_ascii_uppercase());
+            if !uppercase || variant == "Self" {
+                return Err(RenderError::InvalidVariant {
+                    category: category.to_owned(),
+                    leaf: leaf.to_owned(),
+                });
+            }
+            writeln!(contents, "    {variant},")?;
+            let path = format!("{category}.{leaf}");
+            let arm = format!("            Self::{variant} => {path:?},");
+            if arm.len() <= 100 {
+                writeln!(arms, "{arm}")?;
+            } else {
+                writeln!(
+                    arms,
+                    "            Self::{variant} => {{\n                {path:?}\n            }}"
+                )?;
+            }
+        }
+        // A large catalog still has a single exhaustive key-to-path mapping.
+        let table_lint = if arms.lines().count() + 2 > 100 {
+            "    #[allow(clippy::too_many_lines)] // Exhaustive generated catalog mapping.\n"
+        } else {
+            ""
+        };
+        writeln!(
+            contents,
+            "}}\n\nimpl {name} {{\n{table_lint}    #[must_use]\n    pub const fn as_str(self) -> &'static str {{\n        match self {{\n{arms}        }}\n    }}\n}}"
+        )?;
+        writeln!(
+            contents,
+            "\nimpl crate::TranslationKey for {name} {{\n    fn as_str(self) -> &'static str {{\n        self.as_str()\n    }}\n}}"
+        )?;
+        writeln!(
+            contents,
+            "\nimpl fmt::Display for {name} {{\n    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        formatter.write_str(self.as_str())\n    }}\n}}"
+        )?;
+        Ok(Output {
+            path: directory.join(format!("{category}.rs")),
+            content: contents,
+        })
     }
 }
 

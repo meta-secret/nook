@@ -1,9 +1,12 @@
 //! Only successful synchronization of a complete catalog permits removal of
 //! obsolete categories. Selector generation has no access to that transition.
+#[path = "check.rs"]
+mod check;
+pub(super) use check::CheckError;
+
 use crate::{
     CodegenError,
     catalogs::{Application, Catalogs, Locale, Selection},
-    check,
     extension::ChromeMessages,
     landing::{LandingCatalog, Selector},
     render::{CATEGORY_DIR, CatalogOutputs, Identifiers, Output},
@@ -193,7 +196,7 @@ impl SynchronizedCatalog<'_> {
             }
         }
         if let Action::Check = self.action {
-            check::source_policy(self.root, &self.keys, &self.paths)?;
+            self.check_sources()?;
         }
         Ok(())
     }

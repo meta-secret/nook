@@ -8,6 +8,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+use super::snapshot::SnapshotSource;
 use super::{Comparison, HistoryError, Proposal, Registry, Snapshot, SourcePrefix};
 
 /// A released prefix is only available to a read-only operation.
@@ -74,7 +75,10 @@ impl StoredSnapshot {
             path: path.to_owned(),
             source: e,
         })?;
-        let history = Snapshot::parse(&bytes, path)?;
+        let history = Snapshot::try_from(SnapshotSource {
+            bytes: &bytes,
+            path,
+        })?;
         Ok(Self { bytes, history })
     }
 

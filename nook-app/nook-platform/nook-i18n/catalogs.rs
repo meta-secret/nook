@@ -612,13 +612,18 @@ mod tests {
     use std::io;
     use std::path::Path;
 
-    impl Feature {
-        fn fixture(owner: Owner, en: &str, ru: &str) -> anyhow::Result<Self> {
-            Ok(Self::try_from(SourcePair {
+    struct FixturePair<'a> {
+        english: &'a str,
+        russian: &'a str,
+    }
+
+    impl FixturePair<'_> {
+        fn feature(self, owner: Owner) -> anyhow::Result<Feature> {
+            Ok(Feature::try_from(SourcePair {
                 owner,
                 path: String::new(),
-                english: serde_json::from_str(en)?,
-                russian: serde_json::from_str(ru)?,
+                english: serde_json::from_str(self.english)?,
+                russian: serde_json::from_str(self.russian)?,
             })?)
         }
     }
@@ -629,7 +634,11 @@ mod tests {
         /// # Errors
         /// Rejects malformed or empty fixture data.
         pub fn extension_fixture(input: &str) -> anyhow::Result<Self> {
-            let feature = Feature::fixture(Owner::BrowserExtension, input, input)?;
+            let feature = FixturePair {
+                english: input,
+                russian: input,
+            }
+            .feature(Owner::BrowserExtension)?;
             Ok(Self {
                 contents: Assembly::default().add(feature)?,
             })
@@ -663,18 +672,46 @@ mod tests {
                     application,
                     locale,
                 }))?;
-                let text = |path| document.pointer(path).and_then(serde_json::Value::as_str);
-                assert_eq!(text("/common/back"), Some(back));
+                assert_eq!(
+                    document
+                        .pointer("/common/back")
+                        .and_then(serde_json::Value::as_str),
+                    Some(back)
+                );
                 let vault = application != Application::Extension;
                 let browser = matches!(application, Application::Complete | Application::Extension);
-                assert_eq!(text("/settings/title"), vault.then_some(settings));
                 assert_eq!(
-                    text("/extension/popup/password_fields"),
+                    document
+                        .pointer("/settings/title")
+                        .and_then(serde_json::Value::as_str),
+                    vault.then_some(settings)
+                );
+                assert_eq!(
+                    document
+                        .pointer("/extension/popup/password_fields")
+                        .and_then(serde_json::Value::as_str),
                     browser.then_some(popup)
                 );
-                assert_eq!(text("/extension/widget/open_vault").is_some(), browser);
-                assert_eq!(text("/vault_migration/title").is_some(), vault);
-                assert!(text("/extension/consent/title").is_some());
+                assert_eq!(
+                    document
+                        .pointer("/extension/widget/open_vault")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some(),
+                    browser
+                );
+                assert_eq!(
+                    document
+                        .pointer("/vault_migration/title")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some(),
+                    vault
+                );
+                assert!(
+                    document
+                        .pointer("/extension/consent/title")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some()
+                );
             }
         }
         Ok(())
@@ -684,11 +721,15 @@ mod tests {
     fn owners_can_share_a_group_but_must_not_define_the_same_leaf() -> anyhow::Result<()> {
         let bridge = r#"{"extension":{"consent":"Consent"}}"#;
         let popup = r#"{"extension":{"popup":"Popup"}}"#;
+        let pair = |source| FixturePair {
+            english: source,
+            russian: source,
+        };
         let existing = Assembly::default()
-            .add(Feature::fixture(Owner::ExtensionBridge, bridge, bridge)?)?
-            .add(Feature::fixture(Owner::BrowserExtension, popup, popup)?)?;
+            .add(pair(bridge).feature(Owner::ExtensionBridge)?)?
+            .add(pair(popup).feature(Owner::BrowserExtension)?)?;
         assert!(matches!(
-            existing.add(Feature::fixture(Owner::BrowserExtension,bridge,bridge)?),
+            existing.add(pair(bridge).feature(Owner::BrowserExtension)?),
             Err(CatalogError::DuplicateOwner {path,..}) if path == "extension.consent"
         ));
         Ok(())
@@ -698,7 +739,7 @@ mod tests {
     fn asymmetric_locale_keys_report_the_missing_translation() {
         let english = r#"{"setup":{"title":"Title","next":"Next"}}"#;
         let russian = r#"{"setup":{"title":"Название"}}"#;
-        let Err(error) = Feature::fixture(Owner::Login, english, russian) else {
+        let Err(error) = (FixturePair { english, russian }).feature(Owner::Login) else {
             panic!("missing translation must fail assembly");
         };
         assert!(
@@ -706,7 +747,11 @@ mod tests {
                 .to_string()
                 .contains("setup.next: missing Russian translation")
         );
-        let Err(error) = Feature::fixture(Owner::Login, russian, english) else {
+        let Err(error) = (FixturePair {
+            english: russian,
+            russian: english,
+        })
+        .feature(Owner::Login) else {
             panic!("extra translation must fail assembly");
         };
         assert!(
@@ -728,14 +773,28 @@ mod tests {
                 "{source}"
             );
         }
-        assert!(Feature::fixture(Owner::Login, r#""title""#, r#""Заголовок""#).is_err());
-        assert!(Feature::fixture(Owner::Login, "{}", "{}").is_err());
         assert!(
-            Feature::fixture(
-                Owner::Login,
-                r#"{"id":{"title":"Text"}}"#,
-                r#"{"id":"Текст"}"#
-            )
+            FixturePair {
+                english: r#""title""#,
+                russian: r#""Заголовок""#
+            }
+            .feature(Owner::Login)
+            .is_err()
+        );
+        assert!(
+            FixturePair {
+                english: "{}",
+                russian: "{}"
+            }
+            .feature(Owner::Login)
+            .is_err()
+        );
+        assert!(
+            FixturePair {
+                english: r#"{"id":{"title":"Text"}}"#,
+                russian: r#"{"id":"Текст"}"#
+            }
+            .feature(Owner::Login)
             .is_err()
         );
     }
