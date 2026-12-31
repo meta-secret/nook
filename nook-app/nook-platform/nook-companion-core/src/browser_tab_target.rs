@@ -100,6 +100,8 @@ struct WebTabAddress {
     host: String,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("browser tab has no usable web address")]
 struct NonWebTab;
 
 impl TryFrom<BrowserTabUrl> for WebTabAddress {

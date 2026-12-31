@@ -10,7 +10,7 @@ mod state;
 use serde::Serialize;
 use tsify::Tsify;
 
-use state::{ActiveAuthorization, CleaningAuthorization, CleanupCompletion};
+use state::{ActiveAuthorization, CleaningAuthorization, CleanupCompletion, CleanupRelease};
 pub use state::{CleanupEvidence, CleanupTransitionError};
 
 enum AccountPickerAuthorizationPhase {
@@ -114,7 +114,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// let active = ActiveAuthorization::new("opening".to_owned());
 /// let cleaning = active.begin_cleanup("cleanup".to_owned());
 /// let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
-/// assert!(matches!(completed, Ok(CleanupCompletion::Activated(active))
+/// assert!(matches!(completed, CleanupCompletion::Activated(active)
 ///     if active.is_current("cleanup")));
 /// ```
 ///
@@ -206,9 +206,9 @@ impl AccountPickerAuthorizationLifecycle {
         let next = match self.phase {
             AccountPickerAuthorizationPhase::Cleaning(cleaning) => {
                 match cleaning.complete_cleanup(candidate, evidence) {
-                    Ok(CleanupCompletion::Pending(cleaning)) => CleanupSuccessor::Pending(cleaning),
-                    Ok(CleanupCompletion::Activated(active)) => CleanupSuccessor::Activated(active),
-                    Err(stale) => CleanupSuccessor::StaleEpoch(stale),
+                    CleanupCompletion::Pending(cleaning) => CleanupSuccessor::Pending(cleaning),
+                    CleanupCompletion::Activated(active) => CleanupSuccessor::Activated(active),
+                    CleanupCompletion::StaleEpoch(stale) => CleanupSuccessor::StaleEpoch(stale),
                 }
             }
             AccountPickerAuthorizationPhase::Active(active) => {
@@ -232,8 +232,8 @@ impl AccountPickerAuthorizationLifecycle {
         let next = match self.phase {
             AccountPickerAuthorizationPhase::Cleaning(cleaning) => {
                 match cleaning.release_cleanup(candidate) {
-                    Ok(released) => CleanupSuccessor::Released(released),
-                    Err(stale) => CleanupSuccessor::StaleEpoch(stale),
+                    CleanupRelease::Released(released) => CleanupSuccessor::Released(released),
+                    CleanupRelease::StaleEpoch(stale) => CleanupSuccessor::StaleEpoch(stale),
                 }
             }
             AccountPickerAuthorizationPhase::Active(active) => {
