@@ -43,14 +43,6 @@ pub(crate) enum SecretSearchBucketMutation {
     Delete { bucket: u8 },
 }
 
-impl SecretSearchBucketMutation {
-    fn bucket(&self) -> u8 {
-        match self {
-            Self::Write { bucket, .. } | Self::Delete { bucket } => *bucket,
-        }
-    }
-}
-
 /// Named values required by `NookDatabase::save_secret_search_catalog_buckets`.
 pub(crate) struct SaveSecretSearchCatalogBucketsRequest<'a> {
     pub(crate) store_id: &'a str,
@@ -404,7 +396,8 @@ impl NookDatabase {
             .store("vault")
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         for mutation in writes {
-            let bucket = mutation.bucket();
+            let (SecretSearchBucketMutation::Write { bucket, .. }
+            | SecretSearchBucketMutation::Delete { bucket }) = *mutation;
             if bucket >= nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
                 return Err(NookError::IndexedDb(format!(
                     "Secret search bucket {bucket} is out of range."

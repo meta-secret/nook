@@ -183,8 +183,10 @@ mod tests {
         assert!(!manager.can_retain_projection(&inventory).await?);
         manager.vault.meta = saved;
         let id = inventory
-            .available()
-            .pop_first()
+            .bodies
+            .keys()
+            .next()
+            .cloned()
             .ok_or_else(|| anyhow::anyhow!("missing genesis"))?;
         inventory
             .bodies

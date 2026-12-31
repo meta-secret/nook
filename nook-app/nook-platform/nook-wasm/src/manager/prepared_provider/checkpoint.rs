@@ -186,7 +186,7 @@ impl LocalCoverage<'_> {
                         let inventory = crate::storage::event_db::VaultEventPersistence::from(id)
                             .inventory()
                             .await?;
-                        if !self.ids.is_subset(&inventory.available()) {
+                        if !self.ids.iter().all(|id| inventory.bodies.contains_key(id)) {
                             return Ok(false);
                         }
                         return Err(error);

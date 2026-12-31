@@ -318,10 +318,6 @@ impl DriveEventStore<'_> {
         )
     }
 
-    fn parent_id_for_create(parent: &DriveEventParent) -> &str {
-        parent.folder_id.as_str()
-    }
-
     pub(crate) async fn vault_event_listing(
         &self,
     ) -> Result<listing::DriveVaultEventListing, NookError> {
@@ -751,10 +747,7 @@ mod tests {
             DriveEventStore::parent_query_fragment(&shared),
             "'owner\\'s-folder' in parents"
         );
-        assert_eq!(
-            DriveEventStore::parent_id_for_create(&shared),
-            "owner's-folder"
-        );
+        assert_eq!(shared.folder_id, "owner's-folder");
     }
 
     const FIRST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";

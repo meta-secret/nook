@@ -88,16 +88,12 @@ pub(crate) struct DriveNamespace<'a> {
 }
 
 impl DriveNamespace<'_> {
-    fn parent_id(parent: &DriveEventParent) -> &str {
-        parent.folder_id.as_str()
-    }
-
     fn escape(value: &str) -> String {
         value.replace('\\', "\\\\").replace('\'', "\\'")
     }
 
     fn query(parent: &DriveEventParent, query: &FolderQuery<'_>) -> String {
-        let escaped_parent = Self::escape(Self::parent_id(parent));
+        let escaped_parent = Self::escape(&parent.folder_id);
         let scope = format!(
             "mimeType = '{DRIVE_FOLDER_MIME_TYPE}' and '{escaped_parent}' in parents and trashed = false"
         );
@@ -187,7 +183,7 @@ impl DriveNamespace<'_> {
                     .json(&NamespaceFolderMetadata {
                         name,
                         mime_type: nook_core::DriveMimeType::Folder,
-                        parents: [Self::parent_id(parent)],
+                        parents: [&parent.folder_id],
                     }),
             )
             .await?;

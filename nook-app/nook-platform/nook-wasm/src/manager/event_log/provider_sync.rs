@@ -395,9 +395,8 @@ impl NookVaultManager {
         let inventory = VaultEventPersistence::from(self.vault.store_id.as_str())
             .inventory()
             .await?;
-        let local_ids = inventory.available();
         if StorageMode::from(&self.storage) != StorageMode::Local && remote_ids.is_empty() {
-            if local_ids.is_empty() {
+            if inventory.bodies.is_empty() {
                 return Err(NookError::Precondition(
                     nook_core::EnginePrecondition::CloudHistoryMissing,
                 ));
@@ -409,16 +408,21 @@ impl NookVaultManager {
         }
         let outcome = if StorageMode::from(&self.storage) == StorageMode::Local {
             VaultPull::Ordinary
-        } else if local_ids.is_subset(remote_ids) {
+        } else if inventory.bodies.keys().all(|id| remote_ids.contains(id)) {
             VaultPull::ManifestCurrent
         } else {
             VaultPull::ManifestRepair
         };
-        if &local_ids == remote_ids && self.can_retain_projection(&inventory).await? {
+        if inventory.bodies.keys().eq(remote_ids.iter())
+            && self.can_retain_projection(&inventory).await?
+        {
             return Ok(outcome);
         }
         self.event_log.checkpoint = PullCheckpoint::default();
-        let missing_ids = remote_ids.difference(&local_ids).cloned();
+        let missing_ids = remote_ids
+            .iter()
+            .filter(|id| !inventory.bodies.contains_key(*id))
+            .cloned();
         let fetched = self.fetch_current_provider_events(missing_ids).await?;
         let classification = RemoteEventBatch::from(fetched.as_slice()).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),

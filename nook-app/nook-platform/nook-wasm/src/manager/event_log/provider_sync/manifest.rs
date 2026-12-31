@@ -44,7 +44,7 @@ impl NookVaultManager {
         let inventory = super::VaultEventPersistence::from(self.vault.store_id.as_str())
             .inventory()
             .await?;
-        if !remote.is_subset(&inventory.available()) {
+        if !remote.iter().all(|id| inventory.bodies.contains_key(id)) {
             // Merge and project newly advertised security changes before a
             // local writer can publish into this namespace.
             self.merge_provider_inventory(&remote, PullPurpose::Sync)

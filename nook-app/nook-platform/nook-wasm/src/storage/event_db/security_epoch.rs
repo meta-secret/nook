@@ -856,7 +856,7 @@ mod browser {
         let vault = VaultEventPersistence::from(&fixture.store_id);
         let id = fixture.genesis.event.id()?;
         fixture.seed_index(&[id.as_str().to_owned()]).await?;
-        assert!(vault.inventory().await?.available().is_empty());
+        assert!(vault.inventory().await?.bodies.is_empty());
         let remote = [fixture.genesis.remote()?];
         vault
             .union_remote(RemoteEventUnion { events: &remote })
@@ -900,7 +900,7 @@ mod browser {
                 .await
                 .is_err()
         );
-        assert!(vault.inventory().await?.available().is_empty());
+        assert!(vault.inventory().await?.bodies.is_empty());
         ids.insert(fixture.trigger.event.id()?);
         let (heads, local) = vault
             .union_manifest(RemoteEventUnion { events: &remote }, &ids)
