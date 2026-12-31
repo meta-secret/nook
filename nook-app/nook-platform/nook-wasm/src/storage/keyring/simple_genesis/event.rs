@@ -15,7 +15,7 @@ use crate::{IndexedDbUpdate, NookDatabase};
 use crate::{NookError, storage::indexed_db};
 use indexed_db::{StringUpdateGuard, StringUpdateResult};
 use nook_core::{
-    AgeArmoredCiphertext, AppKey, DeviceSigningPublicKey, EventStorageBytes, EventStorageText,
+    AgeArmoredCiphertext, AppKey, DeviceSigningPublicKey, EventStorageBytes, EventStorageDocument,
     SigningIdentity, SigningSeedHex, VaultEvent, VaultEventBody, VaultOperation,
 };
 
@@ -128,10 +128,8 @@ impl PreparedSimpleGenesisEvent<'_> {
                 }
                 let signed = VaultEvent::sign(self.body, self.signer.signing_key())?;
                 let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
-                let mut event_yaml = String::new();
-                EventStorageText::try_from(&bytes)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?
-                    .write_document(&mut event_yaml);
+                let event_yaml = EventStorageDocument::try_from(&bytes)
+                    .map_err(|error| NookError::Serialization(error.to_string()))?;
                 current.event_state = PendingSimpleGenesisEvent::EventPinned {
                     event_yaml,
                     signing_seed_envelope: self.proposed_signing_seed_envelope,
@@ -150,7 +148,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 .map_err(nook_core::EventError::from)?;
                 let restored =
                     DeviceSigningPublicKey::try_from(&seed).map_err(nook_core::EventError::from)?;
-                let bytes = EventStorageBytes::from(event_yaml.as_bytes().to_vec());
+                let bytes = EventStorageBytes::from(event_yaml);
                 if restored != signing_public_key
                     || VaultEvent::parse_event_storage_bytes(&bytes)?
                         .body
@@ -403,6 +401,9 @@ mod tests {
             fixture.signer.identity().public_key()
         );
         let stored = fixture.marker().await?;
+        let marker: serde_json::Value = serde_json::from_str(&stored)
+            .map_err(|_| NookError::invariant("Malformed genesis marker"))?;
+        assert!(marker["eventState"]["eventYaml"].is_string());
         assert!(stored.contains("signingSeedEnvelope"));
         assert!(!stored.contains("signingSeed\""));
         let mut different = fixture.input();

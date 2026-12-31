@@ -243,6 +243,15 @@ mod browser {
         }
     }
 
+    /// The physical index is a JSON string array even when one legacy row is malformed.
+    #[derive(serde::Serialize)]
+    #[serde(untagged)]
+    enum IndexFixture<'a> {
+        Events(&'a [EventId]),
+        Padded([&'a str; 1]),
+        MissingAndMalformed(&'a EventId, &'static str),
+    }
+
     struct EventFixture {
         store_id: StoreId,
         genesis: StoredEvent,
@@ -358,14 +367,14 @@ mod browser {
             Ok(EventSnapshot { index, heads, rows })
         }
 
-        async fn seed_index(&self, ids: &[String]) -> anyhow::Result<()> {
+        async fn seed_index(&self, ids: IndexFixture<'_>) -> anyhow::Result<()> {
             let transaction = EventTransaction::begin(AppendKind::Single).await?;
             EventString {
                 store: &transaction.events,
                 key: &self.persistence().index_key(),
                 context: "Test index",
             }
-            .put(&serde_json::to_string(ids)?)
+            .put(&serde_json::to_string(&ids)?)
             .await?;
             transaction.complete().await?;
             Ok(())
@@ -678,11 +687,11 @@ mod browser {
             }
             .put(&ordinal.to_string())
             .await?;
-            ids.push(id.into_inner());
+            ids.push(id);
         }
         transaction.complete().await?;
         ids.sort();
-        fixture.seed_index(&ids).await?;
+        fixture.seed_index(IndexFixture::Events(&ids)).await?;
         let inventory = vault.inventory().await?;
         assert!(matches!(inventory.coverage, InventoryCoverage::Complete));
         assert_eq!(inventory.bodies.len(), ids.len());
@@ -694,7 +703,7 @@ mod browser {
             );
         }
         ids.pop();
-        fixture.seed_index(&ids).await?;
+        fixture.seed_index(IndexFixture::Events(&ids)).await?;
         assert!(matches!(
             vault.inventory().await?.coverage,
             InventoryCoverage::Repair
@@ -726,7 +735,7 @@ mod browser {
         .put(document)
         .await?;
         transaction.complete().await?;
-        fixture.seed_index(std::slice::from_ref(&padded)).await?;
+        fixture.seed_index(IndexFixture::Padded([&padded])).await?;
         let before = fixture.snapshot().await?;
         let remote = [fixture.genesis.remote()?];
         assert!(matches!(
@@ -759,7 +768,9 @@ mod browser {
         let fixture = EventFixture::new()?;
         let vault = fixture.persistence();
         let id = fixture.genesis.event.id()?;
-        fixture.seed_index(&[id.as_str().to_owned()]).await?;
+        fixture
+            .seed_index(IndexFixture::Events(slice::from_ref(&id)))
+            .await?;
         assert!(vault.inventory().await?.available().is_empty());
         let remote = [fixture.genesis.remote()?];
         vault
@@ -873,18 +884,21 @@ mod browser {
     )]
     async fn permissive_missing_index_rows_are_retained_by_append_and_contracted_by_union()
     -> anyhow::Result<()> {
+        const MALFORMED: &str = "not-an-event-id";
         let fixture = EventFixture::new()?;
         let missing = fixture.trigger.event.id()?;
-        let mut stale_ids = vec![missing, "not-an-event-id".to_owned()];
-        fixture.seed_index(&stale_ids).await?;
+        fixture
+            .seed_index(IndexFixture::MissingAndMalformed(&missing, MALFORMED))
+            .await?;
         let vault = fixture.persistence();
         vault.append(fixture.genesis.append()).await?;
-        stale_ids.push(fixture.genesis.event.id()?);
-        stale_ids.sort();
+        let mut ids = [missing, fixture.genesis.event.id()?];
+        ids.sort();
+        let [first, second] = ids;
         let before = fixture.snapshot().await?;
         assert_eq!(
             before.index,
-            StoredStringRecord::Stored(serde_json::to_string(&stale_ids)?)
+            StoredStringRecord::Stored(serde_json::to_string(&(MALFORMED, first, second))?)
         );
         assert!(matches!(before.rows[1], StoredStringRecord::MissingKey));
         let (heads, local) = vault.union_remote(RemoteEventUnion { events: &[] }).await?;

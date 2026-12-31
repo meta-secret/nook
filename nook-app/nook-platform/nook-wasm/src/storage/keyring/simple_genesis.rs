@@ -71,7 +71,7 @@ pub(crate) enum PendingSimpleGenesisEvent {
     AwaitingEvent {},
     EventPinned {
         #[serde(rename = "eventYaml")]
-        event_yaml: String,
+        event_yaml: nook_core::EventStorageDocument,
         #[serde(rename = "signingSeedEnvelope")]
         signing_seed_envelope: nook_core::AgeArmoredCiphertext,
     },
@@ -115,7 +115,7 @@ impl PendingSimpleGenesisV1 {
             if !AgeArmoredCiphertext::is_recipient_envelope(signing_seed_envelope.as_str()) {
                 return Err(NookError::invariant("Invalid protected genesis signer"));
             }
-            let event = NookDatabase::checked_vault_event(event_yaml.as_bytes())?;
+            let event = NookDatabase::checked_vault_event(&event_yaml.into())?;
             self.validate_root(&event.body)?;
             event.validate_envelope(&self.store_id)?;
         }

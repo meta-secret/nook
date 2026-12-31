@@ -171,7 +171,7 @@ impl NookDatabase {
     pub(crate) async fn queue_outbox_entry(
         request: EventDbQueueOutboxEntry<'_>,
     ) -> Result<(), NookError> {
-        Self::checked_vault_event(request.bytes)?;
+        Self::checked_vault_event(&request.bytes.to_vec().into())?;
         Self::persist_outbox_entry(request).await
     }
 
