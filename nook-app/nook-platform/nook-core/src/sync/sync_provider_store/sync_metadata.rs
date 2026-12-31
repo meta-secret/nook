@@ -40,11 +40,14 @@ impl AuthProvidersSnapshot {
     ) -> Result<Self, VaultSyncError> {
         if let (VaultSyncSnapshot::Stored(blob), ManagerStoreScopeRef::Store(manager)) =
             (&update.vault, update.manager_store_id)
-            && !manager.trim().is_empty()
         {
-            let store =
-                StoreId::try_from(manager.trim().to_owned()).map_err(VaultFormatError::from)?;
-            blob.require_store(&store)?;
+            match manager.trim() {
+                "" => {}
+                id => {
+                    let store = StoreId::try_from(id.to_owned()).map_err(VaultFormatError::from)?;
+                    blob.require_store(&store)?;
+                }
+            }
         }
         self.providers = self
             .providers
