@@ -405,7 +405,7 @@ mod tests {
             serde_json::from_str(
                 r#"{"ok":false,"error":"private-input","reason":"private-input"}"#,
             )?;
-        let Err(session) = response.into_status() else {
+        let Err(session) = nook_companion_core::ExtensionSessionStatus::try_from(response) else {
             anyhow::bail!("expected an unsuccessful extension session");
         };
         for error in [

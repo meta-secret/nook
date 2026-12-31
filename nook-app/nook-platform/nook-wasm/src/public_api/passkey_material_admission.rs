@@ -68,7 +68,7 @@ impl TryFrom<ExtensionSessionOperationAdmission> for ExtensionSessionDeviceRespo
     fn try_from(
         ExtensionSessionOperationAdmission(response): ExtensionSessionOperationAdmission,
     ) -> Result<Self, Self::Error> {
-        response.into_device()
+        response.try_into()
     }
 }
 
@@ -78,7 +78,7 @@ impl TryFrom<ExtensionSessionOperationAdmission> for ExtensionSessionStatus {
     fn try_from(
         ExtensionSessionOperationAdmission(response): ExtensionSessionOperationAdmission,
     ) -> Result<Self, Self::Error> {
-        response.into_status()
+        response.try_into()
     }
 }
 
