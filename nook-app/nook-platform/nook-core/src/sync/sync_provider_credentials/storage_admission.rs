@@ -54,7 +54,7 @@ impl ProviderCredentials<RecipientEnvelopes> {
     /// Both merge operations select whole credentials from checked snapshots.
     /// Neither operation proves that a key can open the resulting set.
     #[must_use]
-    pub fn replace_active_vault_grants(&self, incoming: &Self) -> Self {
+    pub fn replace_active_vault_grants(self, incoming: &Self) -> Self {
         Self {
             snapshot: self
                 .snapshot
@@ -64,7 +64,7 @@ impl ProviderCredentials<RecipientEnvelopes> {
     }
 
     #[must_use]
-    pub fn replace_keyring_providers(&self, incoming: &Self) -> Self {
+    pub fn replace_keyring_providers(self, incoming: &Self) -> Self {
         Self {
             snapshot: self
                 .snapshot

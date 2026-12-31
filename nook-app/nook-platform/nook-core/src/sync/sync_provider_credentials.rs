@@ -40,7 +40,7 @@ impl ProviderCredentialRejection {
 ///
 /// ```compile_fail,E0308
 /// use nook_core::{OpenedCredentials, ProviderCredentials, RecipientEnvelopes};
-/// let publish = |stored: &ProviderCredentials<RecipientEnvelopes>,
+/// let publish = |stored: ProviderCredentials<RecipientEnvelopes>,
 ///                opened: &ProviderCredentials<OpenedCredentials>| {
 ///     stored.replace_keyring_providers(opened)
 /// };

@@ -60,11 +60,20 @@ impl EnrollmentCredentialChoice {
         }
     }
 
-    /// Whether the invite reads a secret the row saves.
-    const fn reads_row_secret(&self) -> bool {
+    /// A joiner can use a sealed row's location without reading its secrets.
+    fn check_row_credentials(&self, provider: &StoredProvider) -> ValidationResult<()> {
         match self {
-            Self::Inviter | Self::SavedKey { .. } => true,
-            Self::JoinerProvides => false,
+            Self::JoinerProvides => Ok(()),
+            Self::Inviter | Self::SavedKey { .. } => {
+                provider.secrets().into_iter().try_for_each(|secret| {
+                    match ProviderCredentialEncoding::from(secret) {
+                        ProviderCredentialEncoding::Unsealed(_) => Ok(()),
+                        ProviderCredentialEncoding::RecipientEnvelope(_) => {
+                            Err(ValidationError::ProviderCredentialSealed)
+                        }
+                    }
+                })
+            }
         }
     }
 }
@@ -252,18 +261,7 @@ impl CheckedProviderEnrollment<'_> {
         let EnrollmentAudience::Personal(choice) = audience else {
             return Err(ValidationError::EnrollmentCredentialMismatch);
         };
-        // A key left to the joiner reads no saved secret: a sealed row still
-        // names its location.
-        if choice.reads_row_secret()
-            && provider.provider.secrets().into_iter().any(|secret| {
-                matches!(
-                    ProviderCredentialEncoding::from(secret),
-                    ProviderCredentialEncoding::RecipientEnvelope(_)
-                )
-            })
-        {
-            return Err(ValidationError::ProviderCredentialSealed);
-        }
+        choice.check_row_credentials(&provider.provider)?;
         Ok(match (&provider.provider, &choice) {
             (
                 StoredProvider::Local {} | StoredProvider::LocalFolder(_),
@@ -531,25 +529,25 @@ mod tests {
     }
 
     #[test]
-    fn a_sealed_row_never_becomes_a_personal_invite() -> anyhow::Result<()> {
+    fn a_sealed_row_can_provide_only_the_joiners_location() -> anyhow::Result<()> {
         let identity = AppKey::generate()?;
+        let architecture = VaultArchitecture::default();
         for provider in [
             StoredProvider::github_fixture()?,
             StoredProvider::s3_fixture()?,
         ] {
             let sealed = row(provider.transition_secrets(|secret| {
-                ProviderSecretText::try_from(
-                    identity
-                        .public_key()
-                        .seal_bytes(secret.expose().as_bytes())?
-                        .into_inner(),
-                )
-                .map_err(anyhow::Error::from)
+                ProviderSecretText::try_from(secret.seal_for(&identity.public_key())?)
+                    .map_err(anyhow::Error::from)
             })?);
-            assert_eq!(
-                build(&sealed, &VaultArchitecture::default(), inviter()),
-                Err(ValidationError::ProviderCredentialSealed)
-            );
+            for choice in [inviter(), saved_key("missing")] {
+                assert_eq!(
+                    build(&sealed, &architecture, choice),
+                    Err(ValidationError::ProviderCredentialSealed)
+                );
+            }
+            let joiner = EnrollmentAudience::Personal(EnrollmentCredentialChoice::JoinerProvides);
+            build(&sealed, &architecture, joiner)?;
         }
         Ok(())
     }
