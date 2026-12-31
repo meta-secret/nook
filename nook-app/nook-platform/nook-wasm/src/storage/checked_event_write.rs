@@ -88,8 +88,10 @@ pub(crate) enum EventWriteProvider {
 
 impl crate::NookDatabase {
     /// Check the actual serialized bytes before any journal or event row is staged.
-    pub(super) fn checked_vault_event(bytes: &[u8]) -> Result<VaultEvent, NookError> {
-        let event = VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())
+    pub(super) fn checked_vault_event(
+        bytes: &nook_core::EventStorageBytes,
+    ) -> Result<VaultEvent, NookError> {
+        let event = VaultEvent::parse_event_storage_bytes(bytes)
             .map_err(|_| NookError::Serialization("Invalid stored vault event".to_owned()))?;
         event.validate_encrypted_payloads()?;
         Ok(event)

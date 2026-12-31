@@ -660,7 +660,7 @@ impl NookDatabase {
         } = request;
         let value = str::from_utf8(bytes)
             .map_err(|e| NookError::Serialization(format!("Event bytes not UTF-8: {e}")))?;
-        Self::checked_vault_event(bytes)?;
+        Self::checked_vault_event(&bytes.to_vec().into())?;
         let index_key = serde_wasm_bindgen::to_value(&format!("event_index:{store_id}"))
             .map_err(|error| NookError::IndexedDb(format!("Event index key error: {error:?}")))?;
         let index_value = store

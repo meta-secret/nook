@@ -32,7 +32,7 @@ impl<'a> TryFrom<EventAppend<'a>> for CheckedEventAppend<'a> {
     type Error = NookError;
 
     fn try_from(request: EventAppend<'a>) -> Result<Self, Self::Error> {
-        if NookDatabase::checked_vault_event(request.bytes)? != *request.event {
+        if NookDatabase::checked_vault_event(&request.bytes.to_vec().into())? != *request.event {
             return Err(NookError::Serialization(
                 "Stored bytes do not match the admitted event".to_owned(),
             ));

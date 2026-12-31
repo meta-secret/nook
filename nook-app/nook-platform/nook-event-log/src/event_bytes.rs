@@ -4,7 +4,7 @@ use crate::{Ed25519Signature, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use nook_auth2::Sha256Hex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{fmt, str};
 
@@ -107,11 +107,44 @@ impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
     }
 }
 
-impl EventStorageText<'_> {
-    /// Write the document directly into the text part of a storage request.
-    pub fn write_document(self, part: &mut String) {
-        let Self(document) = self;
-        part.push_str(document);
+/// An exact stored document in a text-only persistence record. Deserializing
+/// this field supplies bytes to the normal admission checks on recovery.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EventStorageDocument(String);
+
+impl fmt::Debug for EventStorageDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("EventStorageDocument([REDACTED])")
+    }
+}
+
+impl TryFrom<&EventStorageBytes> for EventStorageDocument {
+    type Error = str::Utf8Error;
+
+    fn try_from(bytes: &EventStorageBytes) -> Result<Self, Self::Error> {
+        let EventStorageText(document) = EventStorageText::try_from(bytes)?;
+        Ok(Self(document.to_owned()))
+    }
+}
+
+impl TryFrom<EventStorageBytes> for EventStorageDocument {
+    type Error = std::string::FromUtf8Error;
+
+    fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
+        String::from_utf8(bytes).map(Self)
+    }
+}
+
+impl From<&EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): &EventStorageDocument) -> Self {
+        Self(document.as_bytes().to_vec())
+    }
+}
+
+impl From<EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): EventStorageDocument) -> Self {
+        Self(document.into_bytes())
     }
 }
 
