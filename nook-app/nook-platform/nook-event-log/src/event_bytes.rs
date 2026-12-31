@@ -107,6 +107,14 @@ impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
     }
 }
 
+impl EventStorageText<'_> {
+    /// Write the document directly into the text part of a storage request.
+    pub fn write_document(self, part: &mut String) {
+        let Self(document) = self;
+        part.push_str(document);
+    }
+}
+
 /// An exact stored document in a text-only persistence record. Deserializing
 /// this field supplies bytes to the normal admission checks on recovery.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
