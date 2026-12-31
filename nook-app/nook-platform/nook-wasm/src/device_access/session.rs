@@ -16,20 +16,20 @@ use nook_core::{
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
-enum ProfileSource {
+enum ProfileSource<'a> {
     Missing,
     Companion(AppId),
-    UnrecognizedCompanion(String),
+    UnrecognizedCompanion(&'a str),
     Local(Box<ProtectedLocalKeyring>),
 }
 
-pub(super) struct SessionAccess {
-    source: ProfileSource,
+pub(super) struct SessionAccess<'a> {
+    source: ProfileSource<'a>,
     keyring_state: DeviceAccessKeyringState,
 }
 
-impl From<BrowserDeviceAccessSnapshotForSessionWithProtected<'_>> for SessionAccess {
-    fn from(request: BrowserDeviceAccessSnapshotForSessionWithProtected<'_>) -> Self {
+impl<'a> From<BrowserDeviceAccessSnapshotForSessionWithProtected<'a>> for SessionAccess<'a> {
+    fn from(request: BrowserDeviceAccessSnapshotForSessionWithProtected<'a>) -> Self {
         let BrowserDeviceAccessSnapshotForSessionWithProtected {
             session_device_id,
             session_unlocked,
@@ -52,28 +52,26 @@ impl From<BrowserDeviceAccessSnapshotForSessionWithProtected<'_>> for SessionAcc
                 ProtectedKeyringLookup::Configured(keyring) => ProfileSource::Local(keyring),
                 ProtectedKeyringLookup::Unconfigured => ProfileSource::Missing,
             },
-            supplied => ProfileSource::requested(supplied, protected),
+            supplied => {
+                // A companion may supply a label even when a local key is selected.
+                let Ok(id) = AppId::parse(supplied) else {
+                    return Self {
+                        keyring_state,
+                        source: ProfileSource::UnrecognizedCompanion(supplied),
+                    };
+                };
+                match protected {
+                    ProtectedKeyringLookup::Configured(keyring) if keyring.app_id == id => {
+                        ProfileSource::Local(keyring)
+                    }
+                    ProtectedKeyringLookup::Configured(_)
+                    | ProtectedKeyringLookup::Unconfigured => ProfileSource::Companion(id),
+                }
+            }
         };
         Self {
             keyring_state,
             source,
-        }
-    }
-}
-
-impl ProfileSource {
-    fn requested(supplied: &str, protected: ProtectedKeyringLookup) -> Self {
-        // The supplied identifier can be a companion value even when a local key is selected.
-        let Ok(id) = AppId::parse(supplied) else {
-            return Self::UnrecognizedCompanion(supplied.to_owned());
-        };
-        match protected {
-            ProtectedKeyringLookup::Configured(keyring) if keyring.app_id == id => {
-                Self::Local(keyring)
-            }
-            ProtectedKeyringLookup::Configured(_) | ProtectedKeyringLookup::Unconfigured => {
-                Self::Companion(id)
-            }
         }
     }
 }
@@ -111,16 +109,6 @@ impl From<StoredCredential<'_>> for CredentialEvidence {
     }
 }
 
-impl From<&CredentialEvidence> for NookDeviceAccessText {
-    fn from(evidence: &CredentialEvidence) -> Self {
-        match evidence {
-            CredentialEvidence::Absent => Self::UNKNOWN,
-            CredentialEvidence::Unrecorded(fingerprint) => fingerprint.clone().into(),
-            CredentialEvidence::Matching(profile) => profile.credential_fingerprint.clone().into(),
-        }
-    }
-}
-
 #[derive(Clone)]
 enum DeviceEvidence {
     Missing,
@@ -142,7 +130,7 @@ impl DeviceEvidence {
     }
 }
 
-impl SessionAccess {
+impl SessionAccess<'_> {
     pub(super) async fn resolve(self) -> Result<NookDeviceAccessSnapshot, NookError> {
         let Self {
             source,
@@ -155,7 +143,7 @@ impl SessionAccess {
                 // Keep the browser's label and existing storage errors. A malformed
                 // identifier can never match a verified vault or a local profile.
                 DeviceAccessProfileKey::companion().load().await?;
-                DeviceEvidence::Companion(label.into())
+                DeviceEvidence::Companion(label.to_owned().into())
             }
             ProfileSource::Companion(app_id) => {
                 profiles.push(LocalAccessProfile {
@@ -247,7 +235,12 @@ impl NookDeviceAccessSnapshot {
 
     #[wasm_bindgen(getter, js_name = credentialId)]
     pub fn credential_id(&self) -> NookDeviceAccessText {
-        self.evidence.credential().into()
+        let label = match self.evidence.credential() {
+            CredentialEvidence::Absent => return NookDeviceAccessText::UNKNOWN,
+            CredentialEvidence::Unrecorded(fingerprint) => fingerprint,
+            CredentialEvidence::Matching(profile) => &profile.credential_fingerprint,
+        };
+        label.clone().into()
     }
 
     #[wasm_bindgen(getter, js_name = userHandleId)]

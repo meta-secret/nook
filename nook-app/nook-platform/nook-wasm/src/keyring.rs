@@ -383,25 +383,18 @@ pub enum NookKeyringDirectorySelectionKind {
     Selected,
 }
 
-/// Only a browser without a live app may reuse the persisted selection.
-enum DirectorySelection<'a> {
-    Live(KeyringSelection),
-    Browser {
-        current: KeyringSelection,
-        persisted: &'a KeyringSelection,
-    },
+/// Without a matching membership only a browser without a live app
+/// may reuse the persisted selection.
+enum UnmatchedSession<'a> {
+    Live,
+    Browser(&'a KeyringSelection),
 }
 
-impl From<DirectorySelection<'_>> for KeyringSelection {
-    fn from(selection: DirectorySelection<'_>) -> Self {
-        match selection {
-            DirectorySelection::Browser {
-                current: Self::Empty,
-                persisted,
-            } => persisted.clone(),
-            DirectorySelection::Live(current) | DirectorySelection::Browser { current, .. } => {
-                current
-            }
+impl<'a> From<UnmatchedSession<'a>> for &'a KeyringSelection {
+    fn from(session: UnmatchedSession<'a>) -> Self {
+        match session {
+            UnmatchedSession::Live => &KeyringSelection::Empty,
+            UnmatchedSession::Browser(persisted) => persisted,
         }
     }
 }
@@ -493,24 +486,6 @@ impl NookKeyringDirectorySnapshot {
             },
         )
         .await?;
-        let current_keyring = match &current_app {
-            CurrentAppId::Unidentified => KeyringSelection::Empty,
-            CurrentAppId::Identified(app_id) => match directory
-                .keyrings()
-                .iter()
-                .find(|record| record.members.iter().any(|member| &member.app_id == app_id))
-            {
-                Some(record) => KeyringSelection::Selected(record.keyring_id.clone()),
-                None => KeyringSelection::Empty,
-            },
-        };
-        let selection = match session_app_id {
-            "" => DirectorySelection::Browser {
-                current: current_keyring,
-                persisted: directory.selection(),
-            },
-            _ => DirectorySelection::Live(current_keyring),
-        };
         let local_app_ids = local_protections
             .iter()
             .map(|entry| entry.app_id.clone())
@@ -537,9 +512,26 @@ impl NookKeyringDirectorySnapshot {
             };
             keyrings.push(request.resolve().await?);
         }
+        let membership = match &current_app {
+            CurrentAppId::Unidentified => None,
+            CurrentAppId::Identified(app_id) => directory
+                .keyrings()
+                .iter()
+                .find(|record| record.members.iter().any(|member| &member.app_id == app_id)),
+        };
+        let selection = match membership {
+            Some(record) => KeyringSelection::Selected(record.keyring_id.clone()),
+            None => {
+                let session = match session_app_id {
+                    "" => UnmatchedSession::Browser(directory.selection()),
+                    _ => UnmatchedSession::Live,
+                };
+                <&KeyringSelection>::from(session).clone()
+            }
+        };
         Ok(NookKeyringDirectorySnapshot {
             keyrings,
-            selection: selection.into(),
+            selection,
             access,
         })
     }
@@ -713,15 +705,11 @@ mod tests {
     fn unmatched_live_session_does_not_select_persisted_keyring() -> anyhow::Result<()> {
         let app_key = AppKey::generate()?;
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let persisted = KeyringSelection::Selected(record.keyring_id.clone());
-
-        let live = DirectorySelection::Live(KeyringSelection::Empty);
-        assert_eq!(KeyringSelection::from(live), KeyringSelection::Empty);
-        let browser = DirectorySelection::Browser {
-            current: KeyringSelection::Empty,
-            persisted: &persisted,
-        };
-        assert_eq!(KeyringSelection::from(browser), persisted);
+        let persisted = KeyringSelection::Selected(record.keyring_id);
+        let live = UnmatchedSession::Live;
+        assert_eq!(<&KeyringSelection>::from(live), &KeyringSelection::Empty);
+        let browser = UnmatchedSession::Browser(&persisted);
+        assert_eq!(<&KeyringSelection>::from(browser), &persisted);
         Ok(())
     }
 }
