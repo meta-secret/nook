@@ -286,16 +286,6 @@ impl AuthenticationOutcomeElapsedMilliseconds {
         self.0 >= timeout.0
     }
 }
-impl crate::AuthenticationWorkflowSnapshot {
-    pub(crate) const fn has_progress(
-        self,
-        progress: crate::AuthenticationWorkflowProgress,
-    ) -> bool {
-        self.current_step.0 == progress.current_step().0
-            && self.total_steps.0 == progress.total_steps().0
-    }
-}
-
 impl AuthenticationWorkflowObservationIndex {
     pub(crate) fn select_facts(
         self,

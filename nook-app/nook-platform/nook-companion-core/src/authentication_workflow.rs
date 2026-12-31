@@ -239,11 +239,10 @@ impl AuthenticationWorkflowSnapshot {
     }
 
     #[must_use]
-    pub const fn saved_login_capability(self) -> AuthenticationSavedLoginCapability {
-        if self.matches_classifier_contract() {
-            self.saved_login_capability
-        } else {
-            AuthenticationSavedLoginCapability::Unavailable
+    pub fn saved_login_capability(self) -> AuthenticationSavedLoginCapability {
+        match self {
+            snapshot if snapshot.matches_classifier_contract() => snapshot.saved_login_capability,
+            _ => AuthenticationSavedLoginCapability::Unavailable,
         }
     }
     #[must_use]
@@ -252,14 +251,14 @@ impl AuthenticationWorkflowSnapshot {
     }
 
     #[must_use]
-    pub const fn pilot_presentation_capability(self) -> AuthenticationPilotPresentationCapability {
-        if !self.matches_classifier_contract()
-            || !matches!(
-                self.approval_requirement,
-                AuthenticationApprovalRequirement::ExplicitUserApproval
-            )
-        {
-            return AuthenticationPilotPresentationCapability::Hidden;
+    pub fn pilot_presentation_capability(self) -> AuthenticationPilotPresentationCapability {
+        match self.approval_requirement {
+            AuthenticationApprovalRequirement::ExplicitUserApproval
+                if self.matches_classifier_contract() => {}
+            AuthenticationApprovalRequirement::ExplicitUserApproval
+            | AuthenticationApprovalRequirement::TakeoverRequired => {
+                return AuthenticationPilotPresentationCapability::Hidden;
+            }
         }
         match self.action {
             AuthenticationWorkflowAction::ContinueWithNook

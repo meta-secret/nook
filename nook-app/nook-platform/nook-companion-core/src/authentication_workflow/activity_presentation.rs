@@ -18,8 +18,8 @@ pub struct AuthenticationDisplayProgress {
 impl From<AuthenticationWorkflowProgress> for AuthenticationDisplayProgress {
     fn from(progress: AuthenticationWorkflowProgress) -> Self {
         Self {
-            current_step: progress.current_step(),
-            total_steps: progress.total_steps(),
+            current_step: progress.into(),
+            total_steps: progress.into(),
         }
     }
 }
@@ -44,10 +44,11 @@ impl AuthenticationWorkflowActivity {
             }
             .into(),
             total_steps: match self {
-                Self::SaveOffer => {
-                    AuthenticationWorkflowProgress::PasswordChangeCredentials.total_steps()
-                }
-                _ => AuthenticationWorkflowProgress::LoginCredentials.total_steps(),
+                Self::SaveOffer => AuthenticationWorkflowProgress::PasswordChangeCredentials.into(),
+                Self::ReadyLogin
+                | Self::FillingLogin
+                | Self::FillingAuthenticator
+                | Self::VerifyingLogin => AuthenticationWorkflowProgress::LoginCredentials.into(),
             },
         }
     }
@@ -142,11 +143,11 @@ mod tests {
                 assert_eq!(presentation.kind, kind);
                 assert_eq!(
                     presentation.generation_progress.current_step,
-                    progress.current_step()
+                    AuthenticationWorkflowCurrentStep::from(progress)
                 );
                 assert_eq!(
                     presentation.generation_progress.total_steps,
-                    progress.total_steps()
+                    AuthenticationWorkflowTotalSteps::from(progress)
                 );
             }
         }

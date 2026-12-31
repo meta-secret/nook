@@ -94,16 +94,12 @@ impl AuthenticationWorkflowSnapshot {
 impl AuthenticationWorkflowSnapshot {
     /// Whether this snapshot is one of the complete tuples emitted by the classifier.
     #[must_use]
-    pub const fn matches_classifier_contract(self) -> bool {
-        if !self.approval_requirement_matches_action()
-            || !self.saved_login_capability_matches_contract()
-            || !self.observation_index.is_within_classifier_batch()
-            || super::AuthenticationWorkflowProgress::admit(self).is_err()
-        {
-            return false;
-        }
-
-        (self).action_matches_workflow_stage()
+    pub fn matches_classifier_contract(self) -> bool {
+        self.approval_requirement_matches_action()
+            && self.saved_login_capability_matches_contract()
+            && self.observation_index.is_within_classifier_batch()
+            && super::AuthenticationWorkflowProgress::try_from(self).is_ok()
+            && self.action_matches_workflow_stage()
     }
 }
 
