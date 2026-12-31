@@ -6,7 +6,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use nook_auth2::Sha256Hex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{fmt, str};
+use std::{fmt, str, string::FromUtf8Error};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -129,7 +129,7 @@ impl TryFrom<&EventStorageBytes> for EventStorageDocument {
 }
 
 impl TryFrom<EventStorageBytes> for EventStorageDocument {
-    type Error = std::string::FromUtf8Error;
+    type Error = FromUtf8Error;
 
     fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
         String::from_utf8(bytes).map(Self)
