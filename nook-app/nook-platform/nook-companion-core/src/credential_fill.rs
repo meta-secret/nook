@@ -56,53 +56,95 @@ pub enum CredentialFillFieldClassificationOutcome {
 pub mod field {
     use serde::{Deserialize, Serialize};
 
+    /// Zero-based document position sent through scalar browser getters and captures.
+    #[derive(
+        Debug,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        PartialOrd,
+        Ord,
+        Hash,
+        Serialize,
+        Deserialize,
+        tsify::Tsify,
+    )]
+    #[serde(transparent)]
+    #[tsify(type = "number")]
+    pub struct CredentialFieldPosition(u32);
+
+    impl CredentialFieldPosition {
+        pub(crate) const fn is_within_scope(self) -> bool {
+            self.0 < crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT
+        }
+    }
+
     /// Host-assigned identity for one field inside the observed scope.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
     pub struct Index {
-        value: u32,
+        value: CredentialFieldPosition,
     }
 
     impl Index {
-        pub const ZERO: Self = Self { value: 0 };
-        pub const ONE: Self = Self { value: 1 };
-        pub const TWO: Self = Self { value: 2 };
-        pub const THREE: Self = Self { value: 3 };
+        pub const ZERO: Self = Self {
+            value: CredentialFieldPosition(0),
+        };
+        pub const ONE: Self = Self {
+            value: CredentialFieldPosition(1),
+        };
+        pub const TWO: Self = Self {
+            value: CredentialFieldPosition(2),
+        };
+        pub const THREE: Self = Self {
+            value: CredentialFieldPosition(3),
+        };
     }
 
     impl From<u32> for Index {
         fn from(value: u32) -> Self {
-            Self { value }
+            Self {
+                value: CredentialFieldPosition(value),
+            }
         }
     }
 
-    impl From<Index> for u32 {
-        fn from(value: Index) -> Self {
-            value.value
+    impl From<Index> for CredentialFieldPosition {
+        fn from(index: Index) -> Self {
+            index.value
         }
     }
+
+    /// Scalar browser representation of the observation count.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
+    #[serde(transparent)]
+    #[tsify(type = "number")]
+    pub struct CredentialFieldCount(u32);
 
     /// Number of fields in an observed authentication scope.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Count {
-        value: u32,
+        value: CredentialFieldCount,
     }
 
     impl Count {
         /// Canonical maximum number of fields accepted in one observed scope.
         pub const MAXIMUM: Self = Self {
-            value: crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+            value: CredentialFieldCount(crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT),
         };
     }
 
     impl From<u32> for Count {
         fn from(value: u32) -> Self {
-            Self { value }
+            Self {
+                value: CredentialFieldCount(value),
+            }
         }
     }
 
-    impl From<Count> for u32 {
-        fn from(value: Count) -> Self {
-            value.value
+    impl From<Count> for CredentialFieldCount {
+        fn from(count: Count) -> Self {
+            count.value
         }
     }
 
@@ -882,6 +924,14 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&field::Index::ZERO)?,
             r#"{"value":0}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&field::CredentialFieldPosition::from(field::Index::TWO))?,
+            "2"
+        );
+        assert_eq!(
+            serde_json::to_string(&field::CredentialFieldCount::from(field::Count::MAXIMUM))?,
+            crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT.to_string()
         );
         let plan = Fixture::plan(&Fixture::login_form())?;
         let serialized = serde_json::to_string(&plan)?;

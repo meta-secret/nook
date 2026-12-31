@@ -409,7 +409,7 @@ mod tests {
                 .plan(),
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::MultipleFocusedFields)
         );
-        let oversized = (0..u32::from(field::Count::MAXIMUM)).fold(
+        let oversized = (0..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT).fold(
             PersonalFillScope::new().with_focused_field(&InputFixture::tokens(&["given-name"])),
             |scope, _| scope.with_field(&InputFixture::tokens(&["family-name"])),
         );
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn maximum_scope_still_plans() {
-        let scope = (1..u32::from(field::Count::MAXIMUM)).fold(
+        let scope = (1..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT).fold(
             PersonalFillScope::new().with_focused_field(&InputFixture::tokens(&["given-name"])),
             |scope, _| scope.with_field(&InputFixture::text("Message")),
         );

@@ -191,16 +191,13 @@ impl CredentialFillFieldIndex {
     }
 
     #[wasm_bindgen(getter)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exposes the typed field index to JavaScript"
-        )
-    )]
-    pub fn value(&self) -> u32 {
-        self.inner.into()
+    pub fn value(
+        &self,
+    ) -> Result<tsify::Ts<field::CredentialFieldPosition>, wasm_bindgen::JsError> {
+        use tsify::Tsify;
+        field::CredentialFieldPosition::from(self.inner)
+            .into_ts()
+            .map_err(Into::into)
     }
 }
 
@@ -219,16 +216,11 @@ impl From<field::Count> for CredentialFillObservationCount {
 #[wasm_bindgen]
 impl CredentialFillObservationCount {
     #[wasm_bindgen(getter)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exposes the typed observation count to JavaScript"
-        )
-    )]
-    pub fn value(&self) -> u32 {
-        self.inner.into()
+    pub fn value(&self) -> Result<tsify::Ts<field::CredentialFieldCount>, wasm_bindgen::JsError> {
+        use tsify::Tsify;
+        field::CredentialFieldCount::from(self.inner)
+            .into_ts()
+            .map_err(Into::into)
     }
 }
 
@@ -588,6 +580,11 @@ mod tests {
             },)
         );
         assert_eq!(field_index.inner, field::Index::TWO);
+        #[cfg(target_arch = "wasm32")]
+        assert_eq!(
+            field_index.value()?.to_rust()?,
+            field::CredentialFieldPosition::from(field::Index::TWO)
+        );
         assert_eq!(
             page_field.as_core().input_type,
             nook_companion_core::PageInputType::Password
@@ -628,6 +625,11 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn wasm_owned_objects_delegate_to_core_policy() -> Result<(), wasm_bindgen::JsError> {
+        #[cfg(target_arch = "wasm32")]
+        assert_eq!(
+            CredentialFillObservations::max_count().value()?.to_rust()?,
+            field::CredentialFieldCount::from(field::Count::MAXIMUM)
+        );
         let fields = CredentialFillObservations::new()
             .add(&CredentialFillObservation::credential(
                 &CredentialFillFieldIndex::zero(),

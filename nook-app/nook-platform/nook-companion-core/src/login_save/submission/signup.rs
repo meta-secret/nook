@@ -75,17 +75,15 @@ impl LoginCapturedValueMatches {
 
     fn same_nonempty_value(&self, left: Index, right: Index) -> bool {
         let group = |index: Index| {
-            usize::try_from(u32::from(index))
-                .ok()
-                .and_then(|position| self.groups.get(position))
-                .copied()
+            self.groups
+                .iter()
+                .zip(0_u32..)
+                .find(|(_, position)| index == Index::from(*position))
+                .map_or(LoginCapturedValueGroup::Empty, |(group, _)| *group)
         };
         matches!(
             (group(left), group(right)),
-            (
-                Some(LoginCapturedValueGroup::Value(left)),
-                Some(LoginCapturedValueGroup::Value(right))
-            ) if left == right
+            (LoginCapturedValueGroup::Value(left), LoginCapturedValueGroup::Value(right)) if left == right
         )
     }
 }
@@ -219,15 +217,16 @@ impl SignupScope<'_> {
         }
         usernames
             .into_iter()
-            .filter(|index| u32::from(*index) < u32::from(password))
-            .max_by_key(|index| u32::from(*index))
+            .filter(|index| *index < password)
+            .max()
     }
 
     fn has_username_token(&self, index: Index) -> bool {
-        usize::try_from(u32::from(index))
-            .ok()
-            .and_then(|position| self.fields.get(position))
-            .is_some_and(|field| {
+        self.fields
+            .iter()
+            .zip(0_u32..)
+            .find(|(_, position)| index == Index::from(*position))
+            .is_some_and(|(field, _)| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,
                     expected: AutocompleteDetail::Username,

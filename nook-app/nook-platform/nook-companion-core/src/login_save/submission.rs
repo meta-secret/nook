@@ -3,7 +3,8 @@ use super::outcome::{LoginControlLabel, LoginObservationError};
 use crate::AuthenticationDetailedAdvanceControlObservation;
 use crate::AuthenticationUsernameEvidence;
 use crate::credential_fill::field::{
-    Classification, Credential, CredentialRole, Editability, Index, Observation, Password,
+    Classification, Credential, CredentialFieldPosition, CredentialRole, Editability, Index,
+    Observation, Password,
 };
 use crate::credential_fill::{CredentialKind, LoginScope, Plan, SubmittedLoginTargets};
 use crate::page_field_classification::{
@@ -135,7 +136,8 @@ pub struct LoginSubmissionIntent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(try_from = "LoginCapturedFieldIndexWire")]
 pub struct LoginCapturedFieldIndex {
-    value: u32,
+    #[tsify(type = "number")]
+    value: CredentialFieldPosition,
 }
 
 #[derive(Deserialize)]
@@ -148,7 +150,9 @@ impl TryFrom<LoginCapturedFieldIndexWire> for LoginCapturedFieldIndex {
     type Error = LoginObservationError;
     fn try_from(wire: LoginCapturedFieldIndexWire) -> Result<Self, Self::Error> {
         match wire.value {
-            value if value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT => Ok(Self { value }),
+            value if value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT => {
+                Ok(Self::from(Index::from(value)))
+            }
             _ => Err(LoginObservationError::InvalidTargetField),
         }
     }
@@ -157,7 +161,7 @@ impl TryFrom<LoginCapturedFieldIndexWire> for LoginCapturedFieldIndex {
 impl From<Index> for LoginCapturedFieldIndex {
     fn from(index: Index) -> Self {
         Self {
-            value: u32::from(index),
+            value: index.into(),
         }
     }
 }
@@ -165,7 +169,7 @@ impl From<Index> for LoginCapturedFieldIndex {
 impl LoginCapturedFieldIndex {
     #[must_use]
     pub(crate) fn is_bounded(self) -> bool {
-        self.value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT
+        self.value.is_within_scope()
     }
 }
 
