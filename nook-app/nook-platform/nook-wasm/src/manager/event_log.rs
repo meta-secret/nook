@@ -24,7 +24,7 @@ mod security_epoch;
 pub(in crate::manager) use records::{
     EventLogStorageRecord, ExtensionEventLogImportStatus, ExternalEventLogRecord,
 };
-pub(in crate::manager) use security_epoch::SecurityEpochRotationFailure;
+pub(in crate::manager) use security_epoch::EpochRevocation;
 
 use super::{NookVaultManager, VaultCryptoState, VaultNameState, VaultSessionState};
 

@@ -1,7 +1,8 @@
 //! Vault member rename and revocation effects for an unlocked manager.
 
 use super::NookVaultManager;
-use super::event_log::SecurityEpochRotationFailure;
+use super::event_log::EpochRevocation;
+use crate::NookError;
 use nook_core::{
     AuthKeyId, MemberLabel, MultiDeviceError, RenameVaultMemberRequest, ResolveMemberRosterRequest,
     RevokeVaultMemberRequest, VaultMember, VaultMetaState, VaultOperation, VaultType,
@@ -57,24 +58,24 @@ impl NookVaultManager {
         let is_self = parsed_auth_id == identity.auth_id();
         let records = self.stored_records_snapshot();
         let members_key = &self.vault.crypto.keys()?.members_key;
-        let revoked_device_id = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+        let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
             members_key,
-        })?
-        .into_iter()
-        .find(|member| member.auth_id == parsed_auth_id)
-        .map(|member| member.device_id)
-        .ok_or_else(|| {
-            MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
         })?;
-        let updated = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
-            records: &records,
-            members_key,
-            auth_id: &parsed_auth_id,
-        })?;
-        let staged_meta = VaultMetaState::from_stored_records(&updated)?;
-
+        let member_count = roster.len();
+        let selected = roster
+            .into_iter()
+            .find(|member| member.auth_id == parsed_auth_id)
+            .ok_or_else(|| {
+                MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
+            })?;
         if is_self {
+            let updated = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
+                records: &records,
+                members_key,
+                auth_id: &parsed_auth_id,
+            })?;
+            let staged_meta = VaultMetaState::from_stored_records(&updated)?;
             let live_meta = mem::replace(&mut self.vault.meta, staged_meta);
             if let Err(error) = self.persist_vault_change(Vec::new()).await {
                 self.vault.meta = live_meta;
@@ -84,22 +85,17 @@ impl NookVaultManager {
             return Ok(());
         }
 
-        self.ensure_event_log_ready().await?;
-        let live_meta = mem::replace(&mut self.vault.meta, staged_meta);
-        if let Err(failure) = self
-            .rotate_security_epoch_classified(revoked_device_id)
-            .await
-        {
-            let error = match failure {
-                SecurityEpochRotationFailure::BeforeCommit(error) => {
-                    self.vault.meta = live_meta;
-                    error
-                }
-                SecurityEpochRotationFailure::AfterCommit(error) => error,
-            };
-            return Err(error.into());
+        // Reject the last member before a multi-head merge can write anything.
+        if member_count <= 1 {
+            return Err(MultiDeviceError::CannotRemoveLastAccess.into());
         }
-
+        let revocation = EpochRevocation::Member(selected);
+        self.ensure_event_log_ready().await?;
+        // Leave live metadata intact. A causal merge can refresh it, so the
+        // removal must be applied to the snapshot behind the signed parent.
+        self.rotate_security_epoch_classified(revocation)
+            .await
+            .map_err(NookError::from)?;
         Ok(())
     }
 }

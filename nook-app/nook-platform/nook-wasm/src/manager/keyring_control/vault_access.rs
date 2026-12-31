@@ -20,7 +20,7 @@ use super::listed_vault::{
 };
 use crate::manager::NookExternalEventLogRecords;
 use crate::manager::NookVaultManager;
-use crate::manager::event_log::ExternalEventLogRecord;
+use crate::manager::event_log::{EpochRevocation, ExternalEventLogRecord};
 use crate::manager::verified_access::OpenKeyringPage;
 use crate::{NookDatabase, NookError, NookSecretPage};
 
@@ -307,7 +307,7 @@ impl NookVaultManager {
         {
             VaultHolderRotation::NotDue => key_epoch,
             VaultHolderRotation::Due { app_id } => {
-                self.rotate_security_epoch_classified(app_id)
+                self.rotate_security_epoch_classified(EpochRevocation::KeyringHolder(app_id))
                     .await
                     .map_err(NookError::from)?;
                 self.ensure_key_epoch().await?

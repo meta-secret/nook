@@ -20,6 +20,39 @@ use nook_core::{
 use nook_core::{EventStorageBytes, EventStorageDocument, VaultEvent};
 use serde::Deserialize;
 
+pub(in crate::manager) enum EpochRevocation {
+    Member(nook_core::VaultMember),
+    // A removed keyring holder can have an epoch grant without a vault roster row.
+    KeyringHolder(AppId),
+}
+
+struct RotationSnapshot {
+    revoked: AppId,
+    records: Vec<nook_core::StoredSecretRecord>,
+}
+
+impl EpochRevocation {
+    fn apply(self, manager: &NookVaultManager) -> Result<RotationSnapshot, NookError> {
+        let records = manager.stored_records_snapshot();
+        match self {
+            Self::Member(member) => {
+                let remaining = nook_core::VaultMember::revoke_vault_member(
+                    nook_core::RevokeVaultMemberRequest {
+                        records: &records,
+                        members_key: &manager.vault.crypto.keys()?.members_key,
+                        auth_id: &member.auth_id,
+                    },
+                )?;
+                Ok(RotationSnapshot {
+                    revoked: member.device_id,
+                    records: remaining,
+                })
+            }
+            Self::KeyringHolder(revoked) => Ok(RotationSnapshot { revoked, records }),
+        }
+    }
+}
+
 enum EpochPublication {
     Unpublished,
     Published(KeyringVaultEventId),
@@ -147,15 +180,20 @@ impl NookVaultManager {
 
     async fn prepare_security_epoch_rotation(
         &mut self,
-        revoked: AppId,
+        revocation: EpochRevocation,
     ) -> Result<PreparedEpochRotation, NookError> {
         self.activate_event_log_mode().await?;
         let previous_key_epoch = self.ensure_key_epoch().await?;
         let previous_checkpoint = self
             .ensure_causal_event_checkpoint(&previous_key_epoch)
             .await?;
+        // A merge above replays the signed pre-revocation roster. Remove the
+        // selected member only after replay, from this same checkpoint's rows.
+        let RotationSnapshot {
+            revoked,
+            records: records_snapshot,
+        } = revocation.apply(self)?;
         let old_keys = self.vault.crypto.keys()?;
-        let records_snapshot = self.stored_records_snapshot();
         let rotation = VaultKeyRotation::new(
             &records_snapshot,
             old_keys,
@@ -450,10 +488,10 @@ impl NookVaultManager {
 
     pub(in crate::manager) async fn rotate_security_epoch_classified(
         &mut self,
-        revoked: AppId,
+        revocation: EpochRevocation,
     ) -> Result<(), SecurityEpochRotationFailure> {
         let prepared = self
-            .prepare_security_epoch_rotation(revoked)
+            .prepare_security_epoch_rotation(revocation)
             .await
             .map_err(SecurityEpochRotationFailure::BeforeCommit)?;
         let persisted = self

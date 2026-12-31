@@ -23,7 +23,7 @@ mod vault_access;
 mod vault_names;
 mod vault_removal;
 
-use crate::{TypedInput, TypedOutput};
+use crate::{NookDatabase, NookError, TypedInput, TypedOutput};
 use creation_site::{CreationSite, SiteObservation};
 use nook_core::{
     AppKey, AppKeyMembership, AuthProvidersSnapshot, IsoTimestamp, KeyringControlSnapshot,
@@ -36,7 +36,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
 use crate::storage::keyring::ReplicatedKeyringDirectoryWrite;
-use crate::{NookDatabase, NookError};
 
 /// Events moved between this installation and one keyring mount.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -205,12 +204,10 @@ mod browser_tests {
     use crate::storage::keyring_log::KeyringLogWrite;
     use crate::test_fixtures::WasmFixture;
     use crate::{NookEnrollmentIssueInput, NookEnrollmentProvider};
-    use nook_core::KeyringEventSigning;
     use nook_core::{
-        ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
-        StorageProvider, StoredProvider,
+        ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, InviteGrant,
+        KeyringEventSigning, MessageKey, SigningIdentity, StorageProvider, StoredProvider,
     };
-    use nook_core::{InviteGrant, MessageKey};
     use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
@@ -703,7 +700,10 @@ mod browser_tests {
         let rotated = state
             .vault(&nook_core::StoreId::parse(&founder.store_id())?)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
-        assert_eq!(rotated.current_key_epoch.as_str(), epoch_after);
+        assert_eq!(
+            crate::storage::event_db::StoredKeyEpoch::Recorded(rotated.current_key_epoch.clone()),
+            epoch_after
+        );
         assert!(matches!(
             rotated.current_dek_for(phone.app.app_id()),
             nook_core::KeyringVaultDekLookup::NotGranted

@@ -254,7 +254,9 @@ impl NookDeviceAccessSnapshot {
         let protected = if session_device_id.is_empty() {
             NookDatabase::load_wrapped_device_identity().await?
         } else {
-            NookDatabase::load_wrapped_device_identity_for_app_id(session_device_id).await?
+            let app_id = AppId::parse(session_device_id)
+                .map_err(|error| NookError::Database(error.to_string()))?;
+            NookDatabase::load_wrapped_device_identity_for_app_id(&app_id).await?
         };
         NookDeviceAccessSnapshot::device_access_snapshot_for_session_with_protected(
             BrowserDeviceAccessSnapshotForSessionWithProtected {

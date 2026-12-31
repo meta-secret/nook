@@ -50,6 +50,41 @@ impl CatalogPairingFixture {
         })
     }
 
+    async fn fork_labels(
+        &self,
+        owner: &mut NookVaultManager,
+        owner_id: &nook_core::AppId,
+    ) -> anyhow::Result<[nook_core::EventId; 2]> {
+        let approval = owner
+            .append_vault_operations(vec![self.approval.clone()])
+            .await?;
+        let epoch = owner.ensure_key_epoch().await?;
+        let incoming = owner
+            .build_vault_operations_event(
+                vec![VaultOperation::MemberRenamed {
+                    device_id: owner_id.clone(),
+                    label: MemberLabel::from("Merged owner".to_owned()),
+                }],
+                vec![approval],
+                epoch,
+            )
+            .await?;
+        let local = owner
+            .append_vault_operations(vec![VaultOperation::MemberRenamed {
+                device_id: self.device.app_id().clone(),
+                label: MemberLabel::from("Other branch".to_owned()),
+            }])
+            .await?;
+        let remote = incoming.event.id()?;
+        let (heads, _) = VaultEventPersistence::new(&owner.vault.store_id)
+            .union_remote(RemoteEventUnion {
+                events: &[(remote.clone(), incoming.bytes.into())],
+            })
+            .await?;
+        assert_eq!(heads.len(), 2);
+        Ok([local, remote])
+    }
+
     fn receipt(&self, source: &ImportFixture) -> anyhow::Result<VaultEvent> {
         let [genesis] = source.records.as_slice() else {
             anyhow::bail!("expected the shared genesis before pairing");
@@ -214,6 +249,99 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     assert_eq!(account.username(), USERNAME);
     // A fresh per-record rebuild would write a newly encrypted ciphertext.
     assert!(NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await? == expected);
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn two_head_revocation_excludes_removed_grants_from_signed_checkpoint() -> anyhow::Result<()>
+{
+    use nook_core::{EventLookup, MemberLabelState, ResolveMemberRosterRequest, VaultMember};
+
+    let mut owner = NookVaultManager::new();
+    WasmFixture::js(owner.delete_local_browser_data().await)?;
+    let identity = AppKey::generate()?;
+    owner.protect_test_identity(&identity).await?;
+    owner.initialize_genesis_vault(&identity)?;
+    WasmFixture::js(owner.initialize_empty().await)?;
+    let pairing = CatalogPairingFixture::new(&owner).await?;
+    let revoked_id = pairing.device.auth_id();
+    let [local, remote] = pairing.fork_labels(&mut owner, identity.app_id()).await?;
+
+    WasmFixture::js(owner.revoke_vault_member(revoked_id.to_string()).await)?;
+    let store = NookDatabase::load_local_event_store_strict(&owner.vault.store_id).await?;
+    let graph = store.load_graph(&owner.vault.store_id)?;
+    let heads = graph.heads();
+    let [head] = heads.as_slice() else {
+        anyhow::bail!("expected one signed checkpoint");
+    };
+    let EventLookup::Recorded(checkpoint) = graph.get(head) else {
+        anyhow::bail!("missing signed checkpoint");
+    };
+    assert_eq!(
+        &checkpoint.validate_envelope(&StoreId::parse(&owner.vault.store_id)?)?,
+        head
+    );
+    let [
+        VaultOperation::EpochCheckpoint {
+            rotated_meta_records,
+            ..
+        },
+    ] = checkpoint.body.operations.as_slice()
+    else {
+        anyhow::bail!("expected checkpoint metadata");
+    };
+    assert_eq!(
+        checkpoint.body.parents.as_slice(),
+        std::slice::from_ref(&checkpoint.body.key_epoch)
+    );
+    let EventLookup::Recorded(trigger) = graph.get(&checkpoint.body.key_epoch) else {
+        anyhow::bail!("missing revocation");
+    };
+    assert!(
+        matches!(trigger.body.operations.as_slice(), [VaultOperation::DeviceRevoked { device_id }] if device_id == pairing.device.app_id())
+    );
+    let [parent] = trigger.body.parents.as_slice() else {
+        anyhow::bail!("expected one merge parent");
+    };
+    let EventLookup::Recorded(merge) = graph.get(parent) else {
+        anyhow::bail!("missing merge");
+    };
+    assert!(merge.body.operations.is_empty());
+    assert_eq!(merge.body.parents.len(), 2);
+    assert!(merge.body.parents.contains(&local) && merge.body.parents.contains(&remote));
+
+    // Projection filters revoked members. Check the exact signed rows before any replay.
+    let records = rotated_meta_records.records();
+    let metadata = VaultMetaState::from_stored_records(records)?;
+    assert_eq!(records.len(), 2);
+    assert!(!metadata.auth.contains_key(&revoked_id));
+    assert!(!metadata.members.contains_key(&revoked_id));
+    let keys = owner.vault.crypto.keys()?;
+    let grant = metadata
+        .auth
+        .get(&identity.auth_id())
+        .ok_or_else(|| anyhow::anyhow!("missing owner grant"))?;
+    assert_eq!(
+        identity.decrypt_envelope(&grant.secrets_key)?,
+        keys.secrets_key
+    );
+    assert_eq!(
+        identity.decrypt_envelope(&grant.members_key)?,
+        keys.members_key
+    );
+    let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+        records,
+        members_key: &keys.members_key,
+    })?;
+    let [retained] = roster.as_slice() else {
+        anyhow::bail!("expected only the retained member");
+    };
+    assert_eq!(&retained.device_id, identity.app_id());
+    assert_eq!(
+        retained.label,
+        MemberLabelState::Named("Merged owner".to_owned())
+    );
+    WasmFixture::js(owner.delete_local_browser_data().await)?;
     Ok(())
 }
 
