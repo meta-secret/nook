@@ -162,17 +162,19 @@ impl TryFrom<DevicePassphraseSetupResponse> for DevicePassphraseDisplay {
     type Error = DevicePassphraseDisplayError;
 
     fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
-        response.words.validate_setup_display(response.ok)
+        let true = response.ok else {
+            return Err(Self::Error::Rejected);
+        };
+        response.words.validate_setup_display()
     }
 }
 
 impl SessionSecretText {
     fn validate_setup_display(
         mut self,
-        session_accepted: bool,
     ) -> Result<DevicePassphraseDisplay, DevicePassphraseDisplayError> {
         let Self(words) = &mut self;
-        let true = (session_accepted && !words.trim().is_empty()) else {
+        let false = words.trim().is_empty() else {
             return Err(DevicePassphraseDisplayError::Rejected);
         };
         DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(mem::take(words))))
