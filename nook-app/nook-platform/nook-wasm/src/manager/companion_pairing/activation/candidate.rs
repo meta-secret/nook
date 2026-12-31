@@ -214,20 +214,23 @@ impl NookCompanionPairingCandidateOutcome {
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn state(&self) -> NookCompanionPairingCandidateOutcomeState {
-        (&self.0).into()
+        let Self(outcome) = self;
+        outcome.into()
     }
 
     pub fn into_stored(
         self,
     ) -> Result<NookStoredCompanionPairingActivationCandidate, NookCompanionPairingCandidateFailure>
     {
-        self.0.try_into()
+        let Self(outcome) = self;
+        outcome.try_into()
     }
 
     pub fn into_failure(
         self,
     ) -> Result<NookCompanionPairingCandidateFailure, NookCompanionPairingCandidateFailure> {
-        self.0.try_into()
+        let Self(outcome) = self;
+        outcome.try_into()
     }
 }
 

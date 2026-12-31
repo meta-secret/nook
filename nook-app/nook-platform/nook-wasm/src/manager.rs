@@ -175,10 +175,7 @@ impl NookVaultManager {
 
     #[wasm_bindgen(getter, js_name = vaultNameState)]
     pub fn vault_name_state(&self) -> NookVaultNameState {
-        match &self.vault.vault_name {
-            VaultNameState::Unnamed => NookVaultNameState::Unnamed,
-            VaultNameState::Named(_) => NookVaultNameState::Named,
-        }
+        (&self.vault.vault_name).into()
     }
 
     #[wasm_bindgen(getter, js_name = vaultName)]
@@ -367,10 +364,7 @@ impl NookVaultManager {
             nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
                 &records,
                 VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
-                match &self.vault.vault_name {
-                    VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                    VaultNameState::Named(name) => VaultNameRef::Named(name),
-                },
+                VaultNameRef::from(&self.vault.vault_name),
                 VaultVersionWrite::Initial,
                 &self.vault.architecture,
             )?
@@ -624,12 +618,22 @@ mod tests {
         let mut manager = NookVaultManager::new();
 
         manager.assign_vault_name("  Personal  ");
+        assert_eq!(manager.vault_name_state(), NookVaultNameState::Named);
+        assert_eq!(
+            VaultNameRef::from(&manager.vault.vault_name),
+            VaultNameRef::Named("Personal")
+        );
         assert!(matches!(
             manager.vault.vault_name,
             VaultNameState::Named(ref name) if name == "Personal"
         ));
 
         manager.assign_vault_name(" \t ");
+        assert_eq!(manager.vault_name_state(), NookVaultNameState::Unnamed);
+        assert_eq!(
+            VaultNameRef::from(&manager.vault.vault_name),
+            VaultNameRef::Unnamed
+        );
         assert!(matches!(manager.vault.vault_name, VaultNameState::Unnamed));
     }
 

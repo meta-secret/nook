@@ -27,8 +27,8 @@ pub struct NookEventLogRecords(Vec<EventLogStorageRecord>);
 impl NookEventLogRecords {
     #[wasm_bindgen]
     pub fn to_array(&self) -> Result<Vec<tsify::Ts<EventLogStorageRecord>>, crate::NookRejection> {
-        Ok(self
-            .0
+        let Self(records) = self;
+        Ok(records
             .iter()
             .map(TypedOutput::encode)
             .collect::<Result<Vec<_>, _>>()?)

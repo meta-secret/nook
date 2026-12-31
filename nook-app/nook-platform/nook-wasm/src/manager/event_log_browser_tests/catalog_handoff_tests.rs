@@ -248,10 +248,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|r| ExternalEventLogRecord {
-            event_id: r.event_id,
-            event: r.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     let pending = fixture.listed_source(&target).await?.encode()?;
     assert!(
@@ -268,10 +265,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
         .export_event_log_records()
         .await?
         .into_iter()
-        .map(|r| ExternalEventLogRecord {
-            event_id: r.event_id,
-            event: r.event,
-        })
+        .map(ExternalEventLogRecord::from)
         .collect();
     pairing.select(&mut fixture);
     let stale = fixture.listed_source(&target).await?.encode()?;
