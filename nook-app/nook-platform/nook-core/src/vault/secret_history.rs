@@ -353,10 +353,6 @@ mod tests {
             SigningKey::from_bytes(&[seed; 32])
         }
 
-        fn public_key(signer: &SigningKey) -> DeviceSigningPublicKey {
-            DeviceSigningPublicKey::from_trusted(hex::encode(signer.verifying_key().as_bytes()))
-        }
-
         fn payload(id: &str) -> EncryptedSecretPayload {
             EncryptedSecretPayload {
                 id: SecretId::from_vault_record(id),
@@ -384,7 +380,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: StoreId::parse("store_testtoken11")?,
                     actor_id: SigningIdentity::actor_id_for_verifying_key(&signer.verifying_key())?,
-                    actor_signing_public_key: HistoryFixture::public_key(signer),
+                    actor_signing_public_key: DeviceSigningPublicKey::from(signer),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::from_trusted(created_at.to_owned()),
                     key_epoch: HistoryFixture::event_id(999),
@@ -485,7 +481,7 @@ mod tests {
             "2026-03-01T00:00:00Z",
             ("secret_version2000", "secret_version3000"),
         )?;
-        let creator_key = HistoryFixture::public_key(&creator);
+        let creator_key = DeviceSigningPublicKey::from(&creator);
 
         let history = fixture.derive(
             &[],
@@ -648,7 +644,7 @@ mod tests {
                 VaultOperation::JoinApproved {
                     device_id: identity.app_id().clone(),
                     encryption_public_key: identity.public_key(),
-                    signing_public_key: HistoryFixture::public_key(signer),
+                    signing_public_key: DeviceSigningPublicKey::from(signer),
                     label: MemberLabel::from("join label".to_owned()),
                     secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted_armored(
                         "armored".to_owned(),
