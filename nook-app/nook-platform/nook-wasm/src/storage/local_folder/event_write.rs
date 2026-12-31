@@ -117,14 +117,13 @@ impl BrowserEventWrite<'_> {
             })
             .await?;
         if let FolderFile::Opened(existing) = existing {
-            let current = FolderObject::new(&existing).read_text().await?;
-            if JsString::from(current.as_str()) != self.content {
-                return Err(NookError::Database(format!(
+            return match FolderObject::new(&existing).read_text().await? {
+                current if self.content == current => Ok(()),
+                _ => Err(NookError::Database(format!(
                     "Backup event {} already exists with different content.",
                     self.id
-                )));
-            }
-            return Ok(());
+                ))),
+            };
         }
         let FolderFile::Opened(file) = name
             .open_at(FileLookup {

@@ -26,12 +26,14 @@ impl NookAuthenticatorBackupAttachResult {
 
     #[wasm_bindgen(getter, js_name = backupCodesVerified)]
     pub fn backup_codes_verified(&self) -> bool {
-        true
+        self.reviewed_input_persisted()
     }
 
+    /// JavaScript requires both flags. Only a verified, durable append
+    /// issues this receipt with the replacement secret's ID.
     #[wasm_bindgen(getter)]
     pub fn reviewed_input_persisted(&self) -> bool {
-        true
+        matches!(self, Self { secret_id: _ })
     }
 }
 

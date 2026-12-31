@@ -3,7 +3,7 @@ use super::{EventDbStoreDelete, NookDatabase, NookError, STORE_EVENTS, STORE_PRO
 use nook_core::StoreId;
 use rexie::TransactionMode;
 
-/// Exact IndexedDB selectors. Approved imports never hand a raw store identifier to cleanup.
+/// Exact `IndexedDB` selectors. Approved imports never hand a raw store identifier to cleanup.
 pub(crate) struct LocalEventRows {
     index_key: String,
     event_prefix: String,
