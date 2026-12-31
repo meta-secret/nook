@@ -161,11 +161,10 @@ pub use enrollment::{
     DriveInvitePassphrase, DriveInviteRecipient, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
     EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef,
-    EnrollmentProviders, EnrollmentState, GithubEnrollmentToken, InviteSigningSeed,
-    OAuthAccountIdentity, OAuthFileEnrollment, PersonalCredentialTransfer,
-    PersonalEnrollmentProvider, PersonalEnrollmentProviderData, S3EnrollmentConnection,
-    S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider, SharedEnrollmentProviderData,
-    SharedProviderGrant, TypedEnrollmentProvider,
+    EnrollmentProviders, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
+    OAuthFileEnrollment, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
+    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
+    SharedEnrollmentProviderData,
 };
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,

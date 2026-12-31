@@ -241,7 +241,7 @@ impl From<&EnrollmentProvider> for OnboardingType {
     }
 }
 
-/// Build only the credential-bearing enrollment typestate. Its return value
+/// Build a personal enrollment provider. Its return value
 /// cannot be wrapped as a shared-provider payload. A row whose credential is
 /// still sealed at rest fails closed before any payload is built.
 impl CheckedProviderEnrollment<'_> {
@@ -308,7 +308,7 @@ impl CheckedProviderEnrollment<'_> {
     }
 }
 
-/// Build only the credential-free shared-provider typestate. Even though the
+/// Build a credential-free shared provider grant. Even though the
 /// saved row contains this browser's credential, this return type has no
 /// credential fields or credential-bearing constructors. The invite carries
 /// the provider's shared target and the authorized account the new device

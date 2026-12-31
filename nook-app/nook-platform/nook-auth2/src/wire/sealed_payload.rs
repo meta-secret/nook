@@ -173,7 +173,7 @@ mod tests {
     use std::str;
 
     #[test]
-    fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
+    fn shared_grant_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
         let provider = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
