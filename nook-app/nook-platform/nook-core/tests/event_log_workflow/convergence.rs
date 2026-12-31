@@ -92,7 +92,8 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
     let new_keys = nook_core::VaultKeys::generate()?;
     let before_events = device.session.store.event_ids();
     let before_outbox = device.session.store.pending_outbox("github");
-    let wrong_old_keys = nook_core::VaultKeys::generate()?;
+    let old_keys = VaultKeys::from(&device);
+    let wrong_old_keys = VaultKeys::generate()?;
     assert!(
         match device
             .session
@@ -101,9 +102,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
                 revoked: revoked.clone(),
                 new_keys: &new_keys,
                 user_records: &user_records,
-                old_secrets_key: &wrong_old_keys.secrets_key,
-                members_records: &[],
-                rotated_meta_records: Vec::new(),
+                old_keys: &wrong_old_keys,
                 created_at: TS,
                 destination: EventPublicationDestination::Provider("github"),
             }) {
@@ -127,9 +126,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             revoked,
             new_keys: &new_keys,
             user_records: &user_records,
-            old_secrets_key: &device.secrets_key,
-            members_records: &[],
-            rotated_meta_records: Vec::new(),
+            old_keys: &old_keys,
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {

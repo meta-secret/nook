@@ -3,8 +3,8 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    AppId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
-    VaultEventSession,
+    AppId, LocalEventStore, ObservedHeads, SigningIdentity, SymmetricKey, VaultCrypto, VaultError,
+    VaultEventSession, VaultKeys,
 };
 
 use std::slice;
@@ -27,6 +27,20 @@ use std::collections::{BTreeSet, HashMap};
 const TS: &str = "2026-06-28T00:00:00Z";
 
 impl EventLogDevice {
+    fn grant_for_rotation(self, member: &nook_core::AppKey) -> VaultResult<Self> {
+        let (signing, _) = SigningIdentity::generate()?;
+        let public_key = member.public_key();
+        let approval = VaultOperation::JoinApproved {
+            device_id: member.app_id().clone(),
+            signing_public_key: signing.public_key(),
+            label: nook_core::MemberLabel::from("Peer".to_owned()),
+            secrets_key_ciphertext: self.secrets_key.seal_for(&public_key)?,
+            members_key_ciphertext: self.members_key.seal_for(&public_key)?,
+            encryption_public_key: public_key,
+        };
+        Ok(self.append_signed(vec![approval])?.device)
+    }
+
     fn expect_quarantine_unchanged(
         &self,
         result: VaultResult<()>,
@@ -105,7 +119,8 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     };
     device.expect_quarantine_unchanged(result.map(|_| ()), &expected_id, &before)?;
 
-    let new_keys = nook_core::VaultKeys::generate()?;
+    let new_keys = VaultKeys::generate()?;
+    let old_keys = VaultKeys::from(&device);
     let result = match device
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
@@ -113,9 +128,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
             revoked,
             new_keys: &new_keys,
             user_records: &[],
-            old_secrets_key: &device.secrets_key,
-            members_records: &[],
-            rotated_meta_records: Vec::new(),
+            old_keys: &old_keys,
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -132,57 +145,189 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn rotation_input<'a>(
-    old_secrets_key: &'a nook_core::SymmetricKey,
-    new_keys: &'a nook_core::VaultKeys,
-) -> VaultResult<VaultSecurityEpochRotationInput<'a>> {
-    Ok(VaultSecurityEpochRotationInput {
-        vault_name: &nook_core::ProjectedVaultName::Unnamed,
-        revoked: AppId::parse("abcd1234ef567890")?,
-        new_keys,
-        user_records: &[],
-        old_secrets_key,
-        members_records: &[],
-        rotated_meta_records: Vec::new(),
-        created_at: TS,
-        destination: EventPublicationDestination::Provider("github"),
-    })
+impl From<&EventLogDevice> for VaultKeys {
+    fn from(device: &EventLogDevice) -> Self {
+        Self {
+            secrets_key: device.secrets_key.clone(),
+            members_key: device.members_key.clone(),
+        }
+    }
+}
+
+struct RotationFixture {
+    old_keys: VaultKeys,
+    revoked: AppId,
+}
+
+impl TryFrom<&EventLogDevice> for RotationFixture {
+    type Error = VaultError;
+
+    fn try_from(device: &EventLogDevice) -> VaultResult<Self> {
+        Ok(Self {
+            old_keys: VaultKeys::from(device),
+            revoked: AppId::parse("abcd1234ef567890")?,
+        })
+    }
+}
+
+impl RotationFixture {
+    fn request<'a>(&'a self, new_keys: &'a VaultKeys) -> VaultSecurityEpochRotationInput<'a> {
+        VaultSecurityEpochRotationInput {
+            vault_name: &nook_core::ProjectedVaultName::Unnamed,
+            revoked: self.revoked.clone(),
+            new_keys,
+            user_records: &[],
+            old_keys: &self.old_keys,
+            created_at: TS,
+            destination: EventPublicationDestination::Provider("github"),
+        }
+    }
+
+    fn assert_rejected(
+        &self,
+        before: &VaultEventSession,
+        secrets_key: &SymmetricKey,
+        members_key: &SymmetricKey,
+    ) {
+        let replacement = VaultKeys {
+            secrets_key: secrets_key.clone(),
+            members_key: members_key.clone(),
+        };
+        let Err(rejection) = before
+            .clone()
+            .rotate_security_epoch(self.request(&replacement))
+        else {
+            panic!("rotation must reject reused key material");
+        };
+        assert!(matches!(
+            rejection.cause,
+            VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+        ));
+        assert_eq!(rejection.session.key_epoch, before.key_epoch);
+        assert_eq!(rejection.session.heads, before.heads);
+        assert_eq!(
+            rejection.session.store.event_ids(),
+            before.store.event_ids()
+        );
+        assert_eq!(
+            rejection.session.store.pending_outbox("github"),
+            before.store.pending_outbox("github")
+        );
+    }
 }
 
 #[test]
 fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
     let device = EventLogDevice::genesis("owner")?;
-    let before = device.session.store.event_ids();
-    let unchanged = nook_core::VaultKeys {
-        secrets_key: device.secrets_key.clone(),
-        members_key: device.members_key,
+    let rotation = RotationFixture::try_from(&device)?;
+    let retiring = &rotation.old_keys;
+    let fresh = VaultKeys::generate()?;
+    rotation.assert_rejected(&device.session, &retiring.secrets_key, &fresh.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &retiring.secrets_key);
+    rotation.assert_rejected(&device.session, &retiring.members_key, &fresh.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &retiring.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &fresh.secrets_key);
+    Ok(())
+}
+
+#[test]
+fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> {
+    let survivor = nook_core::AppKey::generate()?;
+    let revoked = nook_core::AppKey::generate()?;
+    let device = EventLogDevice::genesis("owner")?
+        .grant_for_rotation(&survivor)?
+        .grant_for_rotation(&revoked)?;
+    let rotation = RotationFixture {
+        old_keys: VaultKeys::from(&device),
+        revoked: revoked.app_id().clone(),
     };
-    let Err(reused) = device
+    let fresh = VaultKeys::generate()?;
+    let rotated = device
         .session
-        .rotate_security_epoch(rotation_input(&device.secrets_key, &unchanged)?)
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
+    let graph = rotated
+        .session
+        .store
+        .load_graph(&rotated.session.store_id)?;
+    // Inspect the signed rows themselves. A later projection could hide
+    // an envelope still decryptable by the revoked device.
+    let Some(records) = graph
+        .applicable_events()
+        .into_iter()
+        .flat_map(|event| &event.body.operations)
+        .find_map(|operation| match operation {
+            VaultOperation::EpochCheckpoint {
+                rotated_meta_records,
+                ..
+            } => Some(rotated_meta_records.records()),
+            _ => None,
+        })
     else {
-        panic!("rotation must replace the secrets key");
+        panic!("authorized rotation must publish its grant checkpoint");
+    };
+    let view = nook_core::VaultRecordView::new(records);
+    assert_eq!(view.secrets_key(&survivor)?, fresh.secrets_key);
+    assert_eq!(view.members_key(&survivor)?, fresh.members_key);
+    assert!(matches!(
+        view.auth_envelopes(&revoked),
+        Err(nook_core::MultiDeviceError::AuthEnvelopeNotFound { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn authenticated_rotation_retry_reuses_both_signed_events() -> VaultResult<()> {
+    let device = EventLogDevice::genesis("owner")?;
+    let rotation = RotationFixture::try_from(&device)?;
+    let fresh = VaultKeys::generate()?;
+    let mut retry = device.session.clone();
+    let first = device
+        .session
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .session;
+    // A genuine signature under a different event address cannot satisfy the retry.
+    let heads = first.store.load_graph(&first.store_id)?.heads();
+    let [checkpoint] = heads.as_slice() else {
+        panic!("expected one checkpoint");
+    };
+    let earlier = retry.store.pending_outbox("github");
+    let [(_, genesis)] = earlier.as_slice() else {
+        panic!("expected one import");
+    };
+    retry.store = retry.store.put_event(nook_core::LocalEventWrite {
+        event_id: checkpoint.clone(),
+        bytes: genesis.clone(),
+    });
+    let Err(rejected) = retry
+        .clone()
+        .rotate_security_epoch(rotation.request(&fresh))
+    else {
+        panic!("rotation must reject a misaddressed checkpoint");
     };
     assert!(matches!(
-        reused.cause,
-        VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+        rejected.cause,
+        VaultError::Event(EventError::ParseStoredEvent(_))
     ));
-    let independent = nook_core::VaultKeys::generate()?;
-    let shared = nook_core::VaultKeys {
-        members_key: independent.secrets_key.clone(),
-        secrets_key: independent.secrets_key,
-    };
-    let Err(collision) = reused
-        .session
-        .rotate_security_epoch(rotation_input(&device.secrets_key, &shared)?)
-    else {
-        panic!("the new key roles must be independent");
-    };
-    assert!(matches!(
-        collision.cause,
-        VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
-    ));
-    assert_eq!(collision.session.store.event_ids(), before);
+    assert_eq!(rejected.session.store.pending_outbox("github"), earlier);
+    assert_eq!(rejected.session.key_epoch, retry.key_epoch);
+    assert_eq!(rejected.session.heads, retry.heads);
+
+    // Both events are present and authorized, but the local heads are stale.
+    retry.store.clone_from(&first.store);
+    let replayed = retry
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .session;
+    assert_eq!(first.store.event_ids().len(), 3);
+    assert_eq!(replayed.store.event_ids(), first.store.event_ids());
+    assert_eq!(
+        replayed.store.pending_outbox("github"),
+        first.store.pending_outbox("github")
+    );
+    assert_eq!(replayed.heads, first.heads);
+    assert_eq!(replayed.key_epoch, first.key_epoch);
     Ok(())
 }
 
@@ -234,10 +379,11 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
         applied.session.store.get_bytes(&event_id)
     );
 
-    let new_keys = nook_core::VaultKeys::generate()?;
+    let new_keys = VaultKeys::generate()?;
+    let rotation = RotationFixture::try_from(&pending)?;
     let Err(unresolved) = pending
         .session
-        .rotate_security_epoch(rotation_input(&pending.secrets_key, &new_keys)?)
+        .rotate_security_epoch(rotation.request(&new_keys))
     else {
         panic!("rotation must wait for the missing ancestor");
     };

@@ -514,6 +514,7 @@ mod tests {
             projection.project_member_records(&flat, &keys.members_key)?,
             crate::MemberRecordProjection::Unchanged
         );
+        assert_eq!(projection.rotation_members(&keys.members_key)?.len(), 1);
         let other_signing_public_key = other_signing.public_key();
         assert!(
             !extension_access.has_access(&EventGraphDeviceAccessRequest {
@@ -688,6 +689,11 @@ mod tests {
             EventGraphVaultArchitecture::Sentinel
         );
 
+        assert!(matches!(
+            VaultMetaGraphProjection::new(&history.graph)
+                .rotation_members(&crate::VaultKeys::generate()?.members_key),
+            Err(crate::MultiDeviceError::SentinelCeremonyRequired)
+        ));
         let self_approval = history.self_approval(revocation_id)?;
         let EventGraphInsertion { graph, status } =
             mem::take(&mut history.graph).insert(EventGraphInsert {
