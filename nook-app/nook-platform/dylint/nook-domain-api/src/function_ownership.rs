@@ -1,10 +1,10 @@
-use super::boundary_reason::{Boundary, BoundaryReason};
+use super::boundary_reason::{ExpectationReview, ExpectationSite, LintControl};
 use clippy_utils::{diagnostics::span_lint_and_help, is_test_function};
 use rustc_ast::attr::AttributeExt;
 use rustc_hir::{Attribute, HirId, Item, ItemKind, Node, def::DefKind};
 use rustc_lint::{LateContext, LateLintPass};
 use rustc_session::{declare_lint, declare_lint_pass};
-use rustc_span::{Span, sym};
+use rustc_span::Span;
 
 declare_lint! {
     /// Detects authored free functions, including private and nested definitions.
@@ -40,6 +40,21 @@ struct FunctionOwnershipRequest<'cx, 'tcx> {
 struct SourceScanRequest<'cx, 'tcx> {
     cx: &'cx LateContext<'tcx>,
     span: Span,
+}
+
+struct FunctionCandidate<'cx, 'tcx> {
+    cx: &'cx LateContext<'tcx>,
+    item: &'tcx Item<'tcx>,
+}
+
+enum FunctionSite {
+    Exempt,
+    Authored(AuthoredFunction),
+}
+
+struct AuthoredFunction {
+    hir_id: HirId,
+    name: Span,
 }
 
 impl FunctionOwnership {
@@ -123,27 +138,56 @@ impl FunctionOwnership {
             .iter()
             .any(Self::mentions_lint)
     }
+}
 
-    fn requires_owner(cx: &LateContext<'_>, item: &Item<'_>) -> bool {
+impl From<FunctionCandidate<'_, '_>> for FunctionSite {
+    fn from(FunctionCandidate { cx, item }: FunctionCandidate<'_, '_>) -> Self {
+        let ItemKind::Fn { ident, .. } = item.kind else {
+            return FunctionSite::Exempt;
+        };
         let def_id = item.owner_id.def_id;
         let request = FunctionOwnershipRequest {
             cx,
             item_hir_id: item.hir_id(),
         };
-        if !matches!(item.kind, ItemKind::Fn { .. })
-            || item.span.in_external_macro(cx.tcx.sess.source_map())
-            || cx
+        // Only a module-level function can be a registered test. A nested
+        // helper can shadow the name of a generated test descriptor.
+        match item.span {
+            span if span.in_external_macro(cx.tcx.sess.source_map()) => FunctionSite::Exempt,
+            _ if cx
                 .tcx
                 .entry_fn(())
-                .is_some_and(|(entry, _)| entry == def_id.to_def_id())
-            || (Self::is_test_code(request) && !Self::has_unowned_function_attribute(request))
-        {
-            return false;
+                .is_some_and(|(entry, _)| entry == def_id.to_def_id()) =>
+            {
+                FunctionSite::Exempt
+            }
+            _ if FunctionOwnership::is_test_code(request)
+                && !FunctionOwnership::has_unowned_function_attribute(request) =>
+            {
+                FunctionSite::Exempt
+            }
+            _ if cx.tcx.def_kind(cx.tcx.parent(def_id.to_def_id())) == DefKind::Mod
+                && is_test_function(cx.tcx, def_id) =>
+            {
+                FunctionSite::Exempt
+            }
+            _ => FunctionSite::Authored(AuthoredFunction {
+                hir_id: item.hir_id(),
+                name: ident.span,
+            }),
         }
-        // Clippy finds compiler-generated test descriptors by name. A nested
-        // helper can shadow that name, but is not itself a registered test.
-        !(cx.tcx.def_kind(cx.tcx.parent(def_id.to_def_id())) == DefKind::Mod
-            && is_test_function(cx.tcx, def_id))
+    }
+}
+
+impl FunctionOwnership {
+    fn expectation_site(cx: &LateContext<'_>) -> ExpectationSite {
+        let Node::Item(item) = cx.tcx.hir_node(cx.last_node_with_lint_attrs) else {
+            return ExpectationSite::Blanket;
+        };
+        match FunctionSite::from(FunctionCandidate { cx, item }) {
+            FunctionSite::Authored(_) => ExpectationSite::FreeFunction,
+            FunctionSite::Exempt => ExpectationSite::Blanket,
+        }
     }
 
     fn mentions_lint(attribute: &Attribute) -> bool {
@@ -160,37 +204,40 @@ impl FunctionOwnership {
     }
 }
 
+impl AuthoredFunction {
+    fn diagnose(self, cx: &LateContext<'_>) {
+        // A boundary exception belongs only to the function carrying it.
+        match cx
+            .tcx
+            .lint_level_spec_at_node(UNOWNED_FUNCTION, self.hir_id)
+            .lint_id()
+        {
+            Some(expectation) if expectation.hir_id != self.hir_id => span_lint_and_help(
+                cx,
+                INVALID_UNOWNED_FUNCTION_SUPPRESSION,
+                self.name,
+                "inherited suppression of `unowned_function`",
+                None,
+                "move this function to its owning type or give this required callback its own boundary expectation",
+            ),
+            Some(_) | None => {}
+        }
+        span_lint_and_help(
+            cx,
+            UNOWNED_FUNCTION,
+            self.name,
+            "authored function has no struct, enum, or trait owner",
+            None,
+            "move the operation to its meaningful owning type; required standalone callbacks need a boundary expectation",
+        );
+    }
+}
+
 impl<'tcx> LateLintPass<'tcx> for FunctionOwnership {
     fn check_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
-        if Self::requires_owner(cx, item) {
-            let ItemKind::Fn { ident, .. } = item.kind else {
-                return;
-            };
-            // Rust expectations inherit into nested items. A boundary exception
-            // belongs only to the exact function carrying its attribute.
-            if cx
-                .tcx
-                .lint_level_spec_at_node(UNOWNED_FUNCTION, item.hir_id())
-                .lint_id()
-                .is_some_and(|expectation| expectation.hir_id != item.hir_id())
-            {
-                span_lint_and_help(
-                    cx,
-                    INVALID_UNOWNED_FUNCTION_SUPPRESSION,
-                    ident.span,
-                    "inherited suppression of `unowned_function`",
-                    None,
-                    "move this function to its owning type or give this required callback its own boundary expectation",
-                );
-            }
-            span_lint_and_help(
-                cx,
-                UNOWNED_FUNCTION,
-                ident.span,
-                "authored function has no struct, enum, or trait owner",
-                None,
-                "move the operation to its meaningful owning type; required standalone callbacks need a boundary expectation",
-            );
+        if let FunctionSite::Authored(function) = FunctionSite::from(FunctionCandidate { cx, item })
+        {
+            function.diagnose(cx);
         }
     }
 
@@ -200,21 +247,23 @@ impl<'tcx> LateLintPass<'tcx> for FunctionOwnership {
         {
             return;
         }
-        let problem = if attribute.has_name(sym::allow) {
-            "use `expect`, not `allow`, for a required standalone callback"
-        } else if !attribute.has_name(sym::expect) {
-            return;
-        } else if !matches!(cx.tcx.hir_node(cx.last_node_with_lint_attrs),
-            Node::Item(item) if Self::requires_owner(cx, item))
-        {
-            "expectations must be on an authored free function requiring a boundary exception"
-        } else {
-            match BoundaryReason::from(attribute) {
-                BoundaryReason::Undeclared => "a nonempty boundary reason must be present",
-                BoundaryReason::Declared(Boundary::Ffi | Boundary::Framework) => return,
-                BoundaryReason::Declared(
-                    Boundary::Invalid | Boundary::Serialization | Boundary::Database,
-                ) => "reason must name a concrete `FFI boundary:` or `framework boundary:`",
+        let problem = match LintControl::from(attribute) {
+            LintControl::Enforcement => return,
+            LintControl::Allow => "use `expect`, not `allow`, for a required standalone callback",
+            LintControl::Expect(expectation) => {
+                let site = Self::expectation_site(cx);
+                match expectation.review(site) {
+                    ExpectationReview::Justified => return,
+                    ExpectationReview::Blanket => {
+                        "expectations must be on an authored free function requiring a boundary exception"
+                    }
+                    ExpectationReview::MissingReason => {
+                        "a nonempty boundary reason must be present"
+                    }
+                    ExpectationReview::WrongBoundary => {
+                        "reason must name a concrete `FFI boundary:` or `framework boundary:`"
+                    }
+                }
             }
         };
         span_lint_and_help(

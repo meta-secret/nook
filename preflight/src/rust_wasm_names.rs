@@ -1,269 +1,185 @@
-use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::projects::WebWorkspace;
-pub struct RustWasmNames<'scan> {
-    pub root: &'scan Path,
-}
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use crate::Violation;
 use crate::rust_wasm_attributes::RustWasmAttributes;
-use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases};
-use crate::wasm_dynamic_aliases::{DynamicAliasInventory, DynamicWasmAliases};
-use crate::wasm_inventory::{
-    WasmImplContext, WasmInventory, WasmInventoryCollection, WasmTypeInventory,
-};
-use crate::wasm_local_reexports::LocalWasmReexports;
+use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
+use crate::wasm_inventory::{WasmImplContext, WasmInventory, WasmInventoryCollection};
+use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::projects::{WebProject, WebWorkspace};
 use crate::wasm_svelte_sources::WasmSvelteSources;
 use crate::wasm_web_sources::{NEXT_WASM_PACKAGE, WebSourceInventory};
 
-/// Finds exported Rust functions and methods renamed at the JavaScript boundary.
-///
-/// Callers use authored Rust names; property accessor `js_name` remains valid.
-///
-/// # Errors
-///
-/// Returns an error when an authored Rust source cannot be read or parsed.
+pub struct RustWasmNames<'scan> {
+    pub root: &'scan Path,
+}
+
+/// Only the Rust indexing pass can construct this evidence. Consumers
+/// borrow it from that scan, including its original workspace.
+pub(super) struct IndexedExports {
+    workspace: WebWorkspace,
+    pub(super) inventory: WasmInventory,
+    violations: Vec<Violation>,
+}
+
 impl RustWasmNames<'_> {
+    /// Finds renamed WASM functions and methods in Rust and their web consumers.
+    /// Property accessors may still use `js_name`.
+    ///
     /// # Errors
     ///
-    /// Returns an error when an authored Rust source cannot be read or parsed.
+    /// Returns an error for unreadable authored sources, invalid Rust syntax
+    /// or a missing web syntax tree. Web checks use the grammar's recovery
+    /// nodes for incomplete snippets, including Svelte template expressions.
     pub fn rust_wasm_callable_name_overrides(self) -> io::Result<Vec<Violation>> {
+        self.index_exports()?.check_consumers()
+    }
+
+    fn index_exports(self) -> io::Result<IndexedExports> {
         let workspace = WebWorkspace::at(self.root)?;
         let root = &workspace.root;
-        let source_root = root.join("nook-app");
         let mut files = Vec::new();
-        RustWasmAttributes::collect_rust_files(&source_root, &mut files)?;
+        RustWasmAttributes::collect_rust_files(&root.join("nook-app"), &mut files)?;
 
         let mut violations = Vec::new();
         let mut inventory = WasmInventory::default();
         for path in files {
             let source = fs::read_to_string(&path)?;
             let syntax = syn::parse_file(&source).map_err(io::Error::other)?;
-            let relative_path = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+            let relative_path = path.strip_prefix(root).unwrap_or(&path);
             let attribute_aliases =
                 RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(&syntax.items);
             RustWasmAttributes::collect_item_violations(
                 &syntax.items,
-                &relative_path,
+                relative_path,
                 &attribute_aliases,
                 &mut violations,
             );
-            if relative_path.starts_with("nook-app/nook-platform/nook-wasm/src")
-                || relative_path.starts_with("nook-app/nook-platform/nook-companion-wasm/src")
-            {
-                inventory = inventory.collect(WasmInventoryCollection {
-                    items: &syntax.items,
-                    enclosing_wasm_impl: WasmImplContext::Outside,
-                    inherited_aliases: &HashSet::new(),
-                });
+            match relative_path {
+                path if path.starts_with("nook-app/nook-platform/nook-wasm/src")
+                    || path.starts_with("nook-app/nook-platform/nook-companion-wasm/src") =>
+                {
+                    inventory = inventory.collect(WasmInventoryCollection {
+                        items: &syntax.items,
+                        enclosing_wasm_impl: WasmImplContext::Outside,
+                        inherited_aliases: &HashSet::new(),
+                    });
+                }
+                _ => {}
             }
         }
+        Ok(IndexedExports {
+            workspace,
+            inventory,
+            violations,
+        })
+    }
+}
 
-        let WasmInventory {
-            callable_names,
-            type_names: wasm_type_names,
-            types: wasm_types,
-        } = inventory;
+impl IndexedExports {
+    fn check_consumers(mut self) -> io::Result<Vec<Violation>> {
         let mut web_files = Vec::new();
-        (WebSourceInventory {
-            directory: &workspace.web,
-            next_wasm_package: &root.join(NEXT_WASM_PACKAGE),
+        WebSourceInventory {
+            directory: &self.workspace.web,
+            next_wasm_package: &self.workspace.root.join(NEXT_WASM_PACKAGE),
             files: &mut web_files,
-        })
-        .collect_web_source_files()?;
-        for project in workspace.collect(web_files)? {
-            for path in project.files {
-                let source_path = project.inputs.source(&path);
-                let source = fs::read_to_string(&path)?;
-                let lines = if path
-                    .extension()
-                    .is_some_and(|extension| extension == "svelte")
-                {
-                    (WasmSvelteSources {
-                        source: &source,
-                        source_path: &source_path,
-                        callable_names: &callable_names,
-                        wasm_type_names: &wasm_type_names,
-                        wasm_types: &wasm_types,
-                    })
-                    .svelte_wasm_import_alias_lines()
-                    .map_err(io::Error::other)?
-                } else if path
-                    .extension()
-                    .is_some_and(|extension| matches!(extension.to_str(), Some("jsx" | "tsx")))
-                {
-                    RustWasmNames::tsx_wasm_import_alias_lines(
-                        &source,
-                        &source_path,
-                        1,
-                        &callable_names,
-                        &wasm_type_names,
-                        &wasm_types,
-                    )
-                    .map_err(io::Error::other)?
-                } else {
-                    RustWasmNames::typescript_wasm_import_alias_lines_at_path(
-                        &source,
-                        &source_path,
-                        1,
-                        &callable_names,
-                        &wasm_type_names,
-                        &wasm_types,
-                    )
-                    .map_err(io::Error::other)?
-                };
-                let relative_path = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-                violations.extend(lines.into_iter().map(|line| Violation {
-                    path: relative_path.clone(),
-                    line,
-                }));
-            }
         }
-
-        violations
+        .collect_web_source_files()?;
+        for project in self.workspace.collect(web_files)? {
+            let findings = self.inspect_project(project)?;
+            self.violations.extend(findings);
+        }
+        self.violations
             .sort_by(|left, right| left.path.cmp(&right.path).then(left.line.cmp(&right.line)));
-        violations.dedup();
-        Ok(violations)
+        self.violations.dedup();
+        Ok(self.violations)
+    }
+
+    fn inspect_project(&self, project: WebProject) -> io::Result<Vec<Violation>> {
+        let mut findings = Vec::new();
+        for path in project.files {
+            let inspected = project.inputs.source(&path).inspect(self)?;
+            findings.extend(inspected.locations(&self.workspace.root));
+        }
+        project.inputs.finish()?;
+        Ok(findings)
     }
 }
 
-impl RustWasmNames<'_> {
-    pub(super) fn typescript_wasm_import_alias_lines_at_path(
-        source: &str,
-        source_path: &ModuleSource<'_>,
-        first_line: usize,
-        callable_names: &HashSet<String>,
-        wasm_type_names: &HashSet<String>,
-        wasm_types: &WasmTypeInventory,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        RustWasmNames::script_wasm_import_alias_lines(
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
-            &tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-        )
-    }
+struct InspectedConsumer<'a> {
+    path: &'a Path,
+    lines: Vec<usize>,
 }
 
-impl RustWasmNames<'_> {
-    fn tsx_wasm_import_alias_lines(
-        source: &str,
-        source_path: &ModuleSource<'_>,
-        first_line: usize,
-        callable_names: &HashSet<String>,
-        wasm_type_names: &HashSet<String>,
-        wasm_types: &WasmTypeInventory,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        RustWasmNames::script_wasm_import_alias_lines(
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
-            &tree_sitter_typescript::LANGUAGE_TSX.into(),
-        )
-    }
-}
-
-impl RustWasmNames<'_> {
-    fn script_wasm_import_alias_lines(
-        source: &str,
-        source_path: &ModuleSource<'_>,
-        first_line: usize,
-        callable_names: &HashSet<String>,
-        wasm_type_names: &HashSet<String>,
-        wasm_types: &WasmTypeInventory,
-        language: &tree_sitter::Language,
-    ) -> Result<Vec<usize>, tree_sitter::LanguageError> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(language)?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
+impl<'a> ModuleSource<'a> {
+    fn inspect(self, exports: &IndexedExports) -> io::Result<InspectedConsumer<'a>> {
+        let source = &fs::read_to_string(self.path)?;
+        let source_path = &self;
+        let lines = match self.path.extension().and_then(OsStr::to_str) {
+            Some("svelte") => WasmSvelteSources {
+                source,
+                source_path,
+                exports,
+            }
+            .svelte_wasm_import_alias_lines()?,
+            Some("jsx" | "tsx") => WasmScript {
+                source,
+                source_path,
+                exports,
+                language: ScriptLanguage::Tsx,
+            }
+            .check()?,
+            Some(_) | None => WasmScript {
+                source,
+                source_path,
+                exports,
+                language: ScriptLanguage::TypeScript,
+            }
+            .check()?,
         };
-        let DirectAliasInventory {
-            wasm_namespace_bindings,
-            wasm_class_bindings,
-            imported_callable_bindings,
-            lines,
-        } = (DirectWasmAliases {
-            node: tree.root_node(),
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_namespace_bindings: HashMap::new(),
-            wasm_class_bindings: HashMap::new(),
-            imported_callable_bindings: HashSet::new(),
-            lines: Vec::new(),
-        })
-        .collect_direct_wasm_aliases_and_bindings();
-        let DynamicAliasInventory {
-            imported_callable_bindings,
-            mut lines,
-        } = DynamicWasmAliases::collect_dynamic_wasm_aliases_and_bindings(
-            tree.root_node(),
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
-            &wasm_namespace_bindings,
-            &wasm_class_bindings,
-            &HashMap::new(),
-            imported_callable_bindings,
-            lines,
-        );
-        lines = (LocalWasmReexports {
-            node: tree.root_node(),
-            source,
-            first_line,
-            imported_callable_bindings: &imported_callable_bindings,
+        Ok(InspectedConsumer {
+            path: self.path,
             lines,
         })
-        .collect_local_wasm_reexport_aliases();
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
+    }
+}
+
+impl InspectedConsumer<'_> {
+    fn locations(self, root: &Path) -> impl Iterator<Item = Violation> + use<> {
+        let path = self
+            .path
+            .strip_prefix(root)
+            .unwrap_or(self.path)
+            .to_path_buf();
+        self.lines.into_iter().map(move |line| Violation {
+            path: path.clone(),
+            line,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
-    use super::{ModuleSource, RustWasmNames, WasmTypeInventory};
-    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use super::RustWasmNames;
+    use std::{fs, io};
 
     #[test]
-    fn rejects_direct_typescript_alias() -> anyhow::Result<()> {
-        let source = "import { generate_secret_id as generateSecretId } from \"$app-wasm\";";
-        let names = HashSet::from(["generate_secret_id".to_owned()]);
+    fn rejects_an_unreadable_resolved_bridge_outside_the_web_tree() -> io::Result<()> {
         let checkout = tempfile::tempdir()?;
-        let inputs = ModuleInputs::for_directory(checkout.path())?;
-        let path = checkout.path().canonicalize()?.join("consumer.ts");
-        assert_eq!(
-            RustWasmNames::typescript_wasm_import_alias_lines_at_path(
-                source,
-                &ModuleSource {
-                    path: &path,
-                    inputs: &inputs
-                },
-                1,
-                &names,
-                &HashSet::new(),
-                &WasmTypeInventory::default(),
-            )?,
-            vec![1]
-        );
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&web)?;
+        fs::write(
+            web.join("consumer.ts"),
+            "import * as bridge from '../bridge';",
+        )?;
+        fs::write(root.join("nook-app/bridge.ts"), [0xff])?;
+        let result = RustWasmNames { root }.rust_wasm_callable_name_overrides();
+        assert!(matches!(result, Err(error)
+            if error.kind() == io::ErrorKind::InvalidData && error.to_string().contains("bridge.ts")));
         Ok(())
     }
 }

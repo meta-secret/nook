@@ -1,38 +1,59 @@
-use super::inputs::{ModuleInputs, ModuleSource};
-use super::{ExportResolutionFailure, ForwardedExport, HashSet, Path, PathBuf, WasmModuleSources};
+use super::inputs::ModuleSource;
+use super::{ExportResolutionFailure, ForwardedExport, HashSet, PathBuf, WasmModuleSources};
 
 /// Each recursive branch returns its visited set before the next sibling starts.
-pub(super) struct ModuleTraversal<'scan> {
-    inputs: &'scan ModuleInputs,
+#[derive(Default)]
+pub(super) struct ModuleTraversal {
     modules: HashSet<PathBuf>,
+}
+
+#[derive(Default)]
+pub(super) struct SymbolTraversal {
     symbols: HashSet<(PathBuf, String)>,
 }
-impl<'scan> ModuleTraversal<'scan> {
-    pub(super) fn new(inputs: &'scan ModuleInputs) -> Self {
-        Self {
-            inputs,
-            modules: HashSet::new(),
-            symbols: HashSet::new(),
-        }
-    }
 
-    pub(super) fn any(mut self, module: &str, source_path: &Path) -> (Self, bool) {
-        let Ok(resolved) = self.inputs.source(source_path).resolve(module) else {
-            return (self, false);
+#[derive(Clone, Copy)]
+pub(super) struct SymbolQuery<'a> {
+    pub(super) module: &'a str,
+    pub(super) exported_name: &'a str,
+    pub(super) source_path: &'a ModuleSource<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CallableQuery<'a> {
+    pub(super) symbol: SymbolQuery<'a>,
+    pub(super) callable_names: &'a HashSet<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FactoryQuery<'a> {
+    pub(super) symbol: SymbolQuery<'a>,
+    pub(super) wasm_type_names: &'a HashSet<String>,
+}
+
+impl ModuleTraversal {
+    /// Return the resolved namespace of this import, even when the WASM
+    /// export was reached through another module lower in the graph.
+    pub(super) fn any(
+        mut self,
+        target: &WasmModuleSources<'_>,
+    ) -> (Self, Result<PathBuf, ExportResolutionFailure>) {
+        let resolved = match target.source_path.resolve(target.module) {
+            Ok(path) => path,
+            Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
         if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
             resolved.clone(),
         )) {
-            return (self, true);
+            return (self, Ok(resolved));
         }
         if !self.modules.insert(resolved.clone()) {
-            return (self, false);
+            return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) else {
-            return (self, false);
+        let next = target.source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
+            Ok(exports) => exports,
+            Err(error) => return (self, Err(error)),
         };
         for export in exports {
             let module = match export {
@@ -41,83 +62,40 @@ impl<'scan> ModuleTraversal<'scan> {
                 | ForwardedExport::Namespace { module, .. } => module,
             };
             let found;
-            (self, found) = self.any(&module, &resolved);
-            if found {
-                return (self, true);
+            (self, found) = self.any(&WasmModuleSources {
+                module: &module,
+                source_path: &next,
+            });
+            if found.is_ok() {
+                return (self, Ok(resolved));
             }
         }
-        (self, false)
+        (self, Err(ExportResolutionFailure::NoMatchingExport))
     }
+}
+
+impl SymbolTraversal {
     pub(super) fn symbol(
         mut self,
-        module: &str,
-        exported_name: &str,
-        source_path: &Path,
-    ) -> (Self, bool) {
-        let Ok(resolved) = self.inputs.source(source_path).resolve(module) else {
-            return (self, false);
-        };
-        if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
-            resolved.clone(),
-        )) {
-            return (self, exported_name != "default");
-        }
-        if !self
-            .symbols
-            .insert((resolved.clone(), exported_name.to_owned()))
-        {
-            return (self, false);
-        }
-        let Ok(exports) = WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) else {
-            return (self, false);
-        };
-        let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
-        for export in exports {
-            let found;
-            match export {
-                ForwardedExport::Named {
-                    exported,
-                    imported,
-                    module,
-                } if exported == exported_name => {
-                    (self, found) = self.symbol(&module, &imported, &resolved);
-                }
-                ForwardedExport::All { module } if !explicit => {
-                    (self, found) = self.symbol(&module, exported_name, &resolved);
-                }
-                _ => continue,
-            }
-            if found {
-                return (self, true);
-            }
-        }
-        (self, false)
-    }
-    pub(super) fn callable(
-        mut self,
-        module: &str,
-        exported_name: &str,
-        source_path: &Path,
-        callable_names: &HashSet<String>,
-    ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        query: SymbolQuery<'_>,
+    ) -> (Self, Result<(), ExportResolutionFailure>) {
+        let SymbolQuery {
+            module,
+            exported_name,
+            source_path,
+        } = query;
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
         if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
             resolved.clone(),
         )) {
-            return (
-                self,
-                if callable_names.contains(exported_name) {
-                    Ok(exported_name.to_owned())
-                } else {
-                    Err(ExportResolutionFailure::NoMatchingExport)
-                },
-            );
+            let found = match exported_name {
+                "default" => Err(ExportResolutionFailure::NoMatchingExport),
+                _ => Ok(()),
+            };
+            return (self, found);
         }
         if !self
             .symbols
@@ -125,43 +103,113 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let next = source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
-            Err(failure) => return (self, Err(failure)),
+            Err(error) => return (self, Err(error)),
         };
         let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
-        for export in exports {
-            let found;
-            match export {
+        for export in &exports {
+            let (module, imported): (&str, &str) = match export {
                 ForwardedExport::Named {
                     exported,
                     imported,
                     module,
-                } if exported == exported_name => {
-                    (self, found) = self.callable(&module, &imported, &resolved, callable_names);
-                }
-                ForwardedExport::All { module } if !explicit => {
-                    (self, found) =
-                        self.callable(&module, exported_name, &resolved, callable_names);
-                }
-                _ => continue,
-            }
+                } if exported == exported_name => (module, imported),
+                ForwardedExport::All { module } if !explicit => (module, exported_name),
+                ForwardedExport::Named { .. }
+                | ForwardedExport::All { .. }
+                | ForwardedExport::Namespace { .. } => continue,
+            };
+            let found;
+            (self, found) = self.symbol(SymbolQuery {
+                module,
+                exported_name: imported,
+                source_path: &next,
+            });
             if found.is_ok() {
                 return (self, found);
             }
         }
         (self, Err(ExportResolutionFailure::NoMatchingExport))
     }
+
+    pub(super) fn callable(
+        mut self,
+        query: CallableQuery<'_>,
+    ) -> (Self, Result<String, ExportResolutionFailure>) {
+        let CallableQuery {
+            symbol:
+                SymbolQuery {
+                    module,
+                    exported_name,
+                    source_path,
+                },
+            callable_names,
+        } = query;
+        let resolved = match source_path.resolve(module) {
+            Ok(path) => path,
+            Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
+        };
+        if WasmModuleSources::is_known_wasm_path(&WasmModuleSources::strip_module_extension(
+            resolved.clone(),
+        )) {
+            let result = callable_names
+                .get(exported_name)
+                .cloned()
+                .ok_or(ExportResolutionFailure::NoMatchingExport);
+            return (self, result);
+        }
+        if !self
+            .symbols
+            .insert((resolved.clone(), exported_name.to_owned()))
+        {
+            return (self, Err(ExportResolutionFailure::RepeatedExport));
+        }
+        let next = source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
+            Ok(exports) => exports,
+            Err(failure) => return (self, Err(failure)),
+        };
+        let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
+        for export in &exports {
+            let (module, imported): (&str, &str) = match export {
+                ForwardedExport::Named {
+                    exported,
+                    imported,
+                    module,
+                } if exported == exported_name => (module, imported),
+                ForwardedExport::All { module } if !explicit => (module, exported_name),
+                ForwardedExport::Named { .. }
+                | ForwardedExport::All { .. }
+                | ForwardedExport::Namespace { .. } => continue,
+            };
+            let found;
+            (self, found) = self.callable(CallableQuery {
+                symbol: SymbolQuery {
+                    module,
+                    exported_name: imported,
+                    source_path: &next,
+                },
+                callable_names,
+            });
+            if found.is_ok() {
+                return (self, found);
+            }
+        }
+        (self, Err(ExportResolutionFailure::NoMatchingExport))
+    }
+
     pub(super) fn namespace(
         mut self,
-        module: &str,
-        exported_name: &str,
-        source_path: &Path,
-    ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        query: SymbolQuery<'_>,
+    ) -> (Self, Result<PathBuf, ExportResolutionFailure>) {
+        let SymbolQuery {
+            module,
+            exported_name,
+            source_path,
+        } = query;
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
@@ -171,10 +219,8 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let next = source_path.inputs.source(&resolved);
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
@@ -182,28 +228,30 @@ impl<'scan> ModuleTraversal<'scan> {
             let found;
             match export {
                 ForwardedExport::Namespace { exported, module } if exported == exported_name => {
-                    found = if Self::new(self.inputs).any(&module, &resolved).1 {
-                        Ok({
-                            self.inputs
-                                .source(&resolved)
-                                .resolve(&module)
-                                .map_or(module, |path| path.to_string_lossy().into_owned())
-                        })
-                    } else {
-                        Err(ExportResolutionFailure::NoMatchingExport)
-                    };
+                    (_, found) = ModuleTraversal::default().any(&WasmModuleSources {
+                        module: &module,
+                        source_path: &next,
+                    });
                 }
                 ForwardedExport::Named {
                     exported,
                     imported,
                     module,
                 } if exported == exported_name => {
-                    (self, found) = self.namespace(&module, &imported, &resolved);
+                    (self, found) = self.namespace(SymbolQuery {
+                        module: &module,
+                        exported_name: &imported,
+                        source_path: &next,
+                    });
                 }
                 ForwardedExport::All { module } => {
-                    (self, found) = self.namespace(&module, exported_name, &resolved);
+                    (self, found) = self.namespace(SymbolQuery {
+                        module: &module,
+                        exported_name,
+                        source_path: &next,
+                    });
                 }
-                _ => continue,
+                ForwardedExport::Named { .. } | ForwardedExport::Namespace { .. } => continue,
             }
             if found.is_ok() {
                 return (self, found);
@@ -211,14 +259,21 @@ impl<'scan> ModuleTraversal<'scan> {
         }
         (self, Err(ExportResolutionFailure::NoMatchingExport))
     }
+
     pub(super) fn factory(
         mut self,
-        module: &str,
-        exported_name: &str,
-        source_path: &Path,
-        wasm_type_names: &HashSet<String>,
+        query: FactoryQuery<'_>,
     ) -> (Self, Result<String, ExportResolutionFailure>) {
-        let resolved = match self.inputs.source(source_path).resolve(module) {
+        let FactoryQuery {
+            symbol:
+                SymbolQuery {
+                    module,
+                    exported_name,
+                    source_path,
+                },
+            wasm_type_names,
+        } = query;
+        let resolved = match source_path.resolve(module) {
             Ok(path) => path,
             Err(failure) => return (self, Err(ExportResolutionFailure::Module(failure))),
         };
@@ -228,41 +283,47 @@ impl<'scan> ModuleTraversal<'scan> {
         {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
-        if let Ok(found) = WasmModuleSources::local_factory_return_type(
-            &ModuleSource {
-                path: &resolved,
-                inputs: self.inputs,
-            },
-            exported_name,
-            wasm_type_names,
-        ) {
+        let next = source_path.inputs.source(&resolved);
+        if let Ok(found) =
+            WasmModuleSources::local_factory_return_type(&next, exported_name, wasm_type_names)
+        {
             return (self, Ok(found));
         }
-        let exports = match WasmModuleSources::local_forwarded_exports(&ModuleSource {
-            path: &resolved,
-            inputs: self.inputs,
-        }) {
+        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
         for export in exports {
+            let found;
             match export {
                 ForwardedExport::All { module } => {
-                    let found;
-                    (self, found) =
-                        self.factory(&module, exported_name, &resolved, wasm_type_names);
-                    if found.is_ok() {
-                        return (self, found);
-                    }
+                    (self, found) = self.factory(FactoryQuery {
+                        symbol: SymbolQuery {
+                            module: &module,
+                            exported_name,
+                            source_path: &next,
+                        },
+                        wasm_type_names,
+                    });
                 }
                 ForwardedExport::Named {
                     exported,
                     imported,
                     module,
                 } if exported == exported_name => {
-                    return self.factory(&module, &imported, &resolved, wasm_type_names);
+                    return self.factory(FactoryQuery {
+                        symbol: SymbolQuery {
+                            module: &module,
+                            exported_name: &imported,
+                            source_path: &next,
+                        },
+                        wasm_type_names,
+                    });
                 }
-                _ => {}
+                ForwardedExport::Named { .. } | ForwardedExport::Namespace { .. } => continue,
+            }
+            if found.is_ok() {
+                return (self, found);
             }
         }
         (self, Err(ExportResolutionFailure::NoMatchingExport))

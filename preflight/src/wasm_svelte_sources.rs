@@ -1,30 +1,28 @@
-pub struct WasmSvelteSources<'scan> {
-    pub source: &'scan str,
-    pub source_path: &'scan ModuleSource<'scan>,
-    pub callable_names: &'scan HashSet<String>,
-    pub wasm_type_names: &'scan HashSet<String>,
-    pub wasm_types: &'scan WasmTypeInventory,
-}
+use crate::rust_wasm_names::IndexedExports;
+use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
 use crate::wasm_module_sources::inputs::ModuleSource;
-use std::collections::HashSet;
+use std::io;
 
-use crate::rust_wasm_names::RustWasmNames;
-use crate::wasm_inventory::WasmTypeInventory;
+pub(super) struct WasmSvelteSources<'scan> {
+    pub(super) source: &'scan str,
+    pub(super) source_path: &'scan ModuleSource<'scan>,
+    pub(super) exports: &'scan IndexedExports,
+}
 
 impl WasmSvelteSources<'_> {
-    pub fn svelte_wasm_import_alias_lines(self) -> Result<Vec<usize>, tree_sitter::LanguageError> {
+    pub(super) fn svelte_wasm_import_alias_lines(self) -> io::Result<Vec<usize>> {
         let Self {
             source,
             source_path,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
+            exports,
         } = self;
         let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_svelte_next::LANGUAGE.into())?;
-        let Some(tree) = parser.parse(source, None) else {
-            return Ok(Vec::new());
-        };
+        parser
+            .set_language(&tree_sitter_svelte_next::LANGUAGE.into())
+            .map_err(io::Error::other)?;
+        let tree = parser
+            .parse(source, None)
+            .ok_or(io::ErrorKind::InvalidData)?;
         let blank = source
             .bytes()
             .map(|byte| if byte == b'\n' { byte } else { b' ' })
@@ -41,14 +39,15 @@ impl WasmSvelteSources<'_> {
         }
         let mut lines = Vec::new();
         for composite in [instance, module] {
-            lines.extend(RustWasmNames::typescript_wasm_import_alias_lines_at_path(
-                &String::from_utf8_lossy(&composite),
-                source_path,
-                1,
-                callable_names,
-                wasm_type_names,
-                wasm_types,
-            )?);
+            lines.extend(
+                WasmScript {
+                    source: &String::from_utf8_lossy(&composite),
+                    source_path,
+                    exports,
+                    language: ScriptLanguage::TypeScript,
+                }
+                .check()?,
+            );
         }
         lines.sort_unstable();
         lines.dedup();

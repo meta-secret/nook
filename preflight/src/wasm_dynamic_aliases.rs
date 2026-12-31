@@ -14,11 +14,16 @@ use std::collections::{HashMap, HashSet};
 
 use crate::javascript_literals::JavaScriptLiteral;
 use crate::javascript_scopes::ScopedBinding;
+use crate::rust_wasm_names::IndexedExports;
+use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases};
 use crate::wasm_dynamic_callables::{DynamicWasmCallables, ScopedCallableInventory};
 use crate::wasm_factories::WasmInstanceFactories;
 use crate::wasm_inventory::WasmTypeInventory;
+use crate::wasm_local_reexports::LocalWasmReexports;
 use crate::wasm_member_aliases::{AliasDescent, CallableAliasInventory, WasmMemberAliases};
 use crate::wasm_module_sources::WasmModuleSources;
+use std::io;
+use tree_sitter::{Parser, Tree};
 
 const WASM_MANAGER_ACCESSOR: &str = "requireManager";
 const WASM_RUNTIME_RECEIVER_PROPERTY: &str = "__nookVault";
@@ -83,25 +88,234 @@ impl DynamicWasmAliases<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_lines)]
-#[rustfmt::skip]
-impl DynamicWasmAliases<'_> {
-pub(super) fn collect_dynamic_wasm_aliases_and_bindings(node: tree_sitter::Node<'_>, source: &str, source_path: &ModuleSource<'_>, first_line: usize, callable_names: &HashSet<String>, wasm_type_names: &HashSet<String>, wasm_types: &WasmTypeInventory, wasm_namespace_bindings: &HashMap<String, String>, wasm_class_bindings: &HashMap<String, String>, wasm_instance_bindings: &HashMap<String, String>, imported_callable_bindings: HashSet<String>, lines: Vec<usize>) -> DynamicAliasInventory {
-    let member_alias_receivers = WasmInstanceFactories::collect_member_alias_receiver_names(node, source, callable_names, HashSet::new());
-    let called_bindings = WasmInstanceFactories::collect_factory_calls_for_receivers(node, source, &member_alias_receivers, HashSet::new());
-    let scoped_wasm_factories = (WasmInstanceFactories { node, source, wasm_class_bindings, factories: Vec::new() }).collect_wasm_instance_factories();
-    let imported_wasm_factories = WasmInstanceFactories::collect_imported_wasm_instance_factories(node, source, source_path, wasm_type_names, &called_bindings, HashMap::new());
-    let scoped_wasm_runtime_receivers = DynamicWasmAliases::collect_wasm_runtime_receivers(node, source, Vec::new());
-    let scoped_wasm_instances = WasmInstanceFactories::collect_typed_wasm_instances(node, source, wasm_class_bindings, Vec::new());
-    let scoped_callables = (DynamicWasmCallables { node, source, source_path, callable_names, wasm_namespace_bindings, state: ScopedCallableInventory { lines, ..Default::default() }, first_line }).collect_scoped_dynamic_callable_bindings();
-    let mut scope_inventory = DynamicScopeInventory { namespaces: scoped_callables.scoped_wasm_namespaces, instances: scoped_wasm_instances, callable: CallableAliasInventory { callables: scoped_callables.bindings, imported: imported_callable_bindings, lines: scoped_callables.lines } };
-    let traversal = DynamicAliasTraversal { node, source, source_path, first_line, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, wasm_instance_factories: &imported_wasm_factories, scoped_wasm_factories: &scoped_wasm_factories, scoped_wasm_runtime_receivers: &scoped_wasm_runtime_receivers };
-    scope_inventory = scope_inventory.collect(traversal);
-    scope_inventory.callable = scope_inventory.callable.collect_object_literal_aliases_in_tree(node, source, source_path, first_line, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, &scope_inventory.namespaces, &scope_inventory.instances);
-    scope_inventory = scope_inventory.collect(traversal);
-    DynamicAliasInventory { imported_callable_bindings: scope_inventory.callable.imported, lines: scope_inventory.callable.lines }
+pub(super) enum ScriptLanguage {
+    TypeScript,
+    Tsx,
 }
+
+pub(super) struct WasmScript<'a> {
+    pub(super) source: &'a str,
+    pub(super) source_path: &'a ModuleSource<'a>,
+    pub(super) exports: &'a IndexedExports,
+    pub(super) language: ScriptLanguage,
+}
+
+/// The parsed tree moves through both resolution passes with the text it indexed.
+struct ParsedScript<'a> {
+    source: &'a str,
+    source_path: &'a ModuleSource<'a>,
+    exports: &'a IndexedExports,
+    tree: Tree,
+}
+
+struct ImportedScript<'a> {
+    parsed: ParsedScript<'a>,
+    imports: DirectAliasInventory,
+}
+
+struct ResolvedScript<'a> {
+    source: &'a str,
+    tree: Tree,
+    imported_callable_bindings: HashSet<String>,
+    lines: Vec<usize>,
+}
+
+impl WasmScript<'_> {
+    pub(super) fn check(self) -> io::Result<Vec<usize>> {
+        Ok(ParsedScript::try_from(self)?
+            .imports()
+            .resolve()
+            .check_reexports())
+    }
+}
+
+impl<'a> TryFrom<WasmScript<'a>> for ParsedScript<'a> {
+    type Error = io::Error;
+
+    fn try_from(script: WasmScript<'a>) -> io::Result<Self> {
+        let WasmScript {
+            source,
+            source_path,
+            exports,
+            language,
+        } = script;
+        let language = match language {
+            ScriptLanguage::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+            ScriptLanguage::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
+        };
+        let mut parser = Parser::new();
+        parser.set_language(&language).map_err(io::Error::other)?;
+        let tree = parser
+            .parse(source, None)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok(Self {
+            source,
+            source_path,
+            exports,
+            tree,
+        })
+    }
+}
+
+impl<'a> ParsedScript<'a> {
+    fn imports(self) -> ImportedScript<'a> {
+        let imports = DirectWasmAliases {
+            node: self.tree.root_node(),
+            source: self.source,
+            source_path: self.source_path,
+            first_line: 1,
+            callable_names: &self.exports.inventory.callable_names,
+            wasm_type_names: &self.exports.inventory.type_names,
+            wasm_namespace_bindings: HashMap::new(),
+            wasm_class_bindings: HashMap::new(),
+            imported_callable_bindings: HashSet::new(),
+            lines: Vec::new(),
+        }
+        .collect_direct_wasm_aliases_and_bindings();
+        ImportedScript {
+            parsed: self,
+            imports,
+        }
+    }
+}
+
+impl<'a> ImportedScript<'a> {
+    fn resolve(self) -> ResolvedScript<'a> {
+        let ParsedScript {
+            source,
+            source_path,
+            exports,
+            tree,
+        } = self.parsed;
+        let inventory = &exports.inventory;
+        let DirectAliasInventory {
+            wasm_namespace_bindings,
+            wasm_class_bindings,
+            imported_callable_bindings,
+            lines,
+        } = self.imports;
+        let node = tree.root_node();
+        let member_alias_receivers = WasmInstanceFactories::collect_member_alias_receiver_names(
+            node,
+            source,
+            &inventory.callable_names,
+            HashSet::new(),
+        );
+        let called_bindings = WasmInstanceFactories::collect_factory_calls_for_receivers(
+            node,
+            source,
+            &member_alias_receivers,
+            HashSet::new(),
+        );
+        let scoped_wasm_factories = WasmInstanceFactories {
+            node,
+            source,
+            wasm_class_bindings: &wasm_class_bindings,
+            factories: Vec::new(),
+        }
+        .collect_wasm_instance_factories();
+        let imported_wasm_factories =
+            WasmInstanceFactories::collect_imported_wasm_instance_factories(
+                node,
+                source,
+                source_path,
+                &inventory.type_names,
+                &called_bindings,
+                HashMap::new(),
+            );
+        let scoped_wasm_runtime_receivers =
+            DynamicWasmAliases::collect_wasm_runtime_receivers(node, source, Vec::new());
+        let scoped_wasm_instances = WasmInstanceFactories::collect_typed_wasm_instances(
+            node,
+            source,
+            &wasm_class_bindings,
+            Vec::new(),
+        );
+        let scoped_callables = DynamicWasmCallables {
+            node,
+            source,
+            source_path,
+            callable_names: &inventory.callable_names,
+            wasm_namespace_bindings: &wasm_namespace_bindings,
+            state: ScopedCallableInventory {
+                lines,
+                ..Default::default()
+            },
+            first_line: 1,
+        }
+        .collect_scoped_dynamic_callable_bindings();
+        let scope = DynamicScopeInventory {
+            namespaces: scoped_callables.scoped_wasm_namespaces,
+            instances: scoped_wasm_instances,
+            callable: CallableAliasInventory {
+                callables: scoped_callables.bindings,
+                imported: imported_callable_bindings,
+                lines: scoped_callables.lines,
+            },
+        };
+        let traversal = DynamicAliasTraversal {
+            node,
+            source,
+            source_path,
+            first_line: 1,
+            callable_names: &inventory.callable_names,
+            wasm_type_names: &inventory.type_names,
+            wasm_types: &inventory.types,
+            wasm_namespace_bindings: &wasm_namespace_bindings,
+            wasm_class_bindings: &wasm_class_bindings,
+            wasm_instance_bindings: &HashMap::new(),
+            wasm_instance_factories: &imported_wasm_factories,
+            scoped_wasm_factories: &scoped_wasm_factories,
+            scoped_wasm_runtime_receivers: &scoped_wasm_runtime_receivers,
+        };
+        let resolved = scope
+            .collect(traversal)
+            .resolve_object_aliases(traversal)
+            .collect(traversal);
+        ResolvedScript {
+            source,
+            tree,
+            imported_callable_bindings: resolved.callable.imported,
+            lines: resolved.callable.lines,
+        }
+    }
+}
+
+impl DynamicScopeInventory {
+    #[must_use]
+    fn resolve_object_aliases(mut self, traversal: DynamicAliasTraversal<'_>) -> Self {
+        self.callable = self.callable.collect_object_literal_aliases_in_tree(
+            traversal.node,
+            traversal.source,
+            traversal.source_path,
+            traversal.first_line,
+            traversal.callable_names,
+            traversal.wasm_type_names,
+            traversal.wasm_types,
+            traversal.wasm_namespace_bindings,
+            traversal.wasm_class_bindings,
+            traversal.wasm_instance_bindings,
+            &self.namespaces,
+            &self.instances,
+        );
+        self
+    }
+}
+
+impl ResolvedScript<'_> {
+    fn check_reexports(self) -> Vec<usize> {
+        let mut lines = LocalWasmReexports {
+            node: self.tree.root_node(),
+            source: self.source,
+            first_line: 1,
+            imported_callable_bindings: &self.imported_callable_bindings,
+            lines: self.lines,
+        }
+        .collect_local_wasm_reexport_aliases();
+        lines.sort_unstable();
+        lines.dedup();
+        lines
+    }
 }
 
 #[derive(Default)]
@@ -513,11 +727,6 @@ struct BindingAliasObservation<'a> {
     wasm_instance_factories: &'a HashMap<String, String>,
     scoped_wasm_factories: &'a [ScopedBinding],
     scoped_wasm_runtime_receivers: &'a [ScopedBinding],
-}
-
-pub(super) struct DynamicAliasInventory {
-    pub(super) imported_callable_bindings: HashSet<String>,
-    pub(super) lines: Vec<usize>,
 }
 
 #[derive(Debug)]
