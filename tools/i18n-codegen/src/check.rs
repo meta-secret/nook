@@ -107,7 +107,7 @@ struct SourcePolicy<'a> {
 }
 
 impl SynchronizedCatalog<'_> {
-    const BROWSER_KEYS: &str =
+    const BROWSER_KEYS: &'static str =
         "nook-app/nook-web/nook-web-extension/src/lib/browser-message-keys.ts";
 
     pub(super) fn check_sources(&self) -> Result<(), CheckError> {

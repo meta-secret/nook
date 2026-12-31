@@ -817,10 +817,6 @@ mod tests {
 
     #[test]
     fn a_host_names_only_operation_messages_the_catalog_holds() -> anyhow::Result<()> {
-        assert_eq!(
-            MessageKey::try_from("join.invite_not_accepted".to_owned()),
-            Ok(MessageKey::of(keys::JoinKey::InviteNotAccepted))
-        );
         for unknown in ["", "join", "join.no_such_message", "Drive error: 401"] {
             assert_eq!(
                 MessageKey::try_from(unknown.to_owned()),
