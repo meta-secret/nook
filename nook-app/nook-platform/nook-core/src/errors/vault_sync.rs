@@ -1,6 +1,7 @@
 //! Vault sync and revision comparison errors.
 
 use super::vault_format::VaultFormatError;
+use crate::StoreId;
 use thiserror::Error;
 
 #[derive(Debug, Error, strum::EnumDiscriminants)]
@@ -11,8 +12,8 @@ use thiserror::Error;
 pub enum VaultSyncError {
     #[error("Vault store_id mismatch: local {local_store}, remote {remote_store}")]
     StoreIdMismatch {
-        local_store: String,
-        remote_store: String,
+        local_store: StoreId,
+        remote_store: StoreId,
     },
 
     #[error("Non-empty vault is missing required store_id")]

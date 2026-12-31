@@ -28,7 +28,7 @@ impl StorageProvider {
             },
             Err(_) => ProviderSyncedVaultVersion::Unknown,
         };
-        let content_hash = crate::VaultRevision::content_hash(vault_yaml);
+        let content_hash = crate::TrimmedVaultBlob::from(vault_yaml).content_hash();
         providers
             .iter()
             .cloned()
@@ -58,7 +58,7 @@ impl StorageProvider {
                             ProviderSyncRevisionRef::Unreported
                             | ProviderSyncRevisionRef::Revision(_) => previous_revision,
                         },
-                        common_content_hash: content_hash.clone(),
+                        common_content_hash: content_hash.clone().into(),
                     };
                     if let ManagerStoreScopeRef::Store(store_id) = manager_store_id
                         && !store_id.trim().is_empty()
@@ -111,7 +111,7 @@ mod tests {
                 version: ProviderSyncedVaultVersion::Version(9.into()),
                 synced_at: "2026-07-17T12:00:00Z".to_owned(),
                 revision: ProviderSyncRevision::Revision("old-revision".to_owned()),
-                common_content_hash: crate::VaultRevision::content_hash(""),
+                common_content_hash: crate::TrimmedVaultBlob::from("").content_hash().into(),
             })
         );
         assert_eq!(

@@ -585,12 +585,15 @@ pub use vault_session::{
 };
 pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
-    CommonContentHash, VaultRevision, VaultRevisionStore, VaultSyncAction, VaultSyncComparison,
+    CommonContentHash, LocalVaultBlob, RemoteVaultBlob, TrimmedVaultBlob, VaultContentHash,
+    VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
 };
 pub use vault_sync_store::{
-    CompletedVaultFanOut, GuardedVaultWrite, MemoryVaultStore, PreparedVaultSync,
-    RejectedVaultFanOut, RejectedVaultSync, RejectedVaultWrite, RevisionGuardedWrite,
-    StoreRevision, StoreRevisionRef, SyncedVaultStores, VaultSyncFanOut, VaultSyncPair,
+    AdoptRemote, CompletedVaultFanOut, ExistingVaultStore, GuardedVaultWrite, LocalVaultStore,
+    MemoryVaultStore, PreparedVaultSync, ProviderSyncAction, PushLocal, RejectedVaultFanOut,
+    RejectedVaultSync, RejectedVaultWrite, RemoteVaultStore, RevisionGuardedWrite, RevisionTag,
+    StoreRevision, SyncConflict, Unchanged, VaultSync, VaultSyncFanOut, VaultSyncPair,
+    WrittenVaultStore,
 };
 #[cfg_attr(
     dylint_lib = "nook_domain_api",

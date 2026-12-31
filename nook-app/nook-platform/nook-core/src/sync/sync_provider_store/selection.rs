@@ -1,6 +1,6 @@
 //! Compatible provider selection retains the requested preference as domain policy.
 use crate::{ReplicationSupport, ReplicationType, StorageProvider};
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ProviderId(String);
 impl From<String> for ProviderId {
     fn from(value: String) -> Self {

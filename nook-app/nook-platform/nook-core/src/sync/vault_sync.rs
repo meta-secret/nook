@@ -1,320 +1,386 @@
-//! Version-based reconciliation between local and remote vault copies.
-//!
-//! Each vault YAML carries a monotonic `vault_version` counter incremented on
-//! every save. When syncing across storage providers the higher version wins;
-//! equal version with different content is a conflict that requires explicit
-//! user choice (never auto-merged).
+//! Reconcile whole vault blobs. Compare bytes before admitting revisions, and
+//! prefer a known causal relationship over scalar version ordering.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::errors::VaultSyncError;
-use crate::{VaultFormatDocument, VaultStoreIdentity};
+use std::{cmp::Ordering, fmt};
 
-type VaultSyncResult<T> = Result<T, VaultSyncError>;
+use sha2::{Digest, Sha256};
 
-/// Outcome of comparing a local vault blob against a remote one.
+use crate::{
+    StoreId, VaultFormatDocument, VaultFormatError, VaultStoreIdentity, VaultSyncError,
+    VaultVersion,
+};
+
+/// The four public labels shared by the comparison API and provider reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
 #[strum(serialize_all = "snake_case")]
 pub enum VaultSyncAction {
-    /// Both sides are empty or byte-identical at the same version.
     Unchanged,
-    /// Remote is strictly newer — local should adopt remote content.
     AdoptRemote,
-    /// Local is strictly newer — remote should be overwritten with local.
     PushLocal,
-    /// Same version but different content — user must pick a side.
     Conflict,
 }
 
-/// Causal ancestry known for a provider during vault reconciliation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommonContentHash<'a> {
-    Unknown,
-    Known(&'a str),
-}
-
 impl VaultSyncAction {
-    /// Stable tag returned to the web layer after blob reconciliation.
+    /// Stable label at the JavaScript and tracing boundaries.
     #[must_use]
     pub fn label(self) -> &'static str {
         self.into()
     }
 }
 
-/// Parsed revision metadata from an on-disk vault blob.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VaultRevision {
-    pub version: crate::VaultVersion,
-    /// SHA-256 hex digest of trimmed UTF-8 content (for conflict detection).
-    pub content_hash: String,
-    pub store: VaultRevisionStore,
+/// Opaque bytes supplied by a store, including whitespace and malformed input.
+/// A write copies these bytes verbatim. Only comparison and hashing trim them.
+#[derive(Clone, Default, PartialEq, Eq, derive_more::From)]
+pub struct VaultSyncBlob(String);
+
+impl fmt::Debug for VaultSyncBlob {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("VaultSyncBlob([REDACTED])")
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VaultRevisionStore {
-    EmptyVault,
-    Identified(String),
-}
-
-impl VaultRevision {
-    /// Hash trimmed vault content for provider checkpoints and conflict decisions.
+impl VaultSyncBlob {
     #[must_use]
-    pub fn content_hash(content: &str) -> String {
-        use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(content.trim().as_bytes());
-        hex::encode(digest)
+    pub fn trimmed(&self) -> TrimmedVaultBlob<'_> {
+        let Self(blob) = self;
+        TrimmedVaultBlob::from(blob.as_str())
     }
 
-    /// Read revision metadata without decrypting secret values.
-    pub fn from_stored(stored: &str) -> VaultSyncResult<Self> {
-        let trimmed = stored.trim();
-        if trimmed.is_empty() {
-            return Ok(Self {
-                version: 0.into(),
-                content_hash: Self::content_hash(trimmed),
-                store: VaultRevisionStore::EmptyVault,
-            });
+    #[must_use]
+    pub fn document(&self) -> VaultFormatDocument<'_> {
+        let Self(blob) = self;
+        VaultFormatDocument::new(blob)
+    }
+}
+
+/// A borrowed view for comparing vaults without copying or decrypting them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TrimmedVaultBlob<'a>(&'a str);
+
+impl<'a> From<&'a str> for TrimmedVaultBlob<'a> {
+    fn from(raw: &'a str) -> Self {
+        Self(raw.trim())
+    }
+}
+
+impl TrimmedVaultBlob<'_> {
+    /// SHA-256 over trimmed UTF-8, encoded as lowercase hexadecimal.
+    #[must_use]
+    pub fn content_hash(self) -> VaultContentHash {
+        let Self(text) = self;
+        VaultContentHash(hex::encode(Sha256::digest(text.as_bytes())))
+    }
+}
+
+/// Public content fingerprint used for checkpoint equality, never authorization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VaultContentHash(String);
+
+impl From<VaultContentHash> for String {
+    fn from(VaultContentHash(hash): VaultContentHash) -> Self {
+        hash
+    }
+}
+
+/// A blank checkpoint means no ancestry information. Any nonblank provider
+/// value must match a fingerprint exactly to identify an unchanged side.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CommonContentHash {
+    #[default]
+    Unknown,
+    Known(VaultContentHash),
+}
+
+impl From<&str> for CommonContentHash {
+    fn from(raw: &str) -> Self {
+        match raw.trim() {
+            "" => Self::Unknown,
+            hash => Self::Known(VaultContentHash(hash.to_owned())),
         }
-        let store_id = match VaultFormatDocument::new(trimmed).store_id()? {
-            VaultStoreIdentity::Assigned(store_id) => store_id,
+    }
+}
+
+pub struct LocalVaultBlob<'a>(pub TrimmedVaultBlob<'a>);
+pub struct RemoteVaultBlob<'a>(pub TrimmedVaultBlob<'a>);
+
+/// The local and remote inputs have different roles even when both are present.
+pub struct VaultSyncComparison<'a> {
+    pub local: LocalVaultBlob<'a>,
+    pub remote: RemoteVaultBlob<'a>,
+}
+
+enum ComparedVaults {
+    Identical,
+    LocalEmpty,
+    RemoteEmpty,
+    Identified(SameStoreRevisions),
+}
+
+/// An empty vault has no invented version, identity, or digest.
+struct VaultRevision {
+    store_id: StoreId,
+    version: VaultVersion,
+    content_hash: VaultContentHash,
+}
+
+impl TryFrom<TrimmedVaultBlob<'_>> for VaultRevision {
+    type Error = VaultSyncError;
+
+    fn try_from(blob: TrimmedVaultBlob<'_>) -> Result<Self, Self::Error> {
+        let TrimmedVaultBlob(text) = blob;
+        let document = VaultFormatDocument::new(text);
+        let store_id = match document.store_id()? {
+            VaultStoreIdentity::Assigned(id) => {
+                StoreId::try_from(id).map_err(VaultFormatError::from)?
+            }
             VaultStoreIdentity::Unassigned => return Err(VaultSyncError::MissingStoreId),
         };
         Ok(Self {
-            version: crate::VaultFormatDocument::new(trimmed).version()?,
-            content_hash: Self::content_hash(trimmed),
-            store: VaultRevisionStore::Identified(store_id),
+            store_id,
+            version: document.version()?,
+            content_hash: blob.content_hash(),
         })
     }
 }
 
-/// Borrowed local and remote vault blobs awaiting one synchronization decision.
-pub struct VaultSyncComparison<'a> {
-    local: &'a str,
-    remote: &'a str,
-    last_common_content_hash: CommonContentHash<'a>,
+impl VaultSyncComparison<'_> {
+    /// Equality and bootstrap do not require a parse, even for opaque input.
+    fn compare(self) -> Result<ComparedVaults, VaultSyncError> {
+        let LocalVaultBlob(local) = self.local;
+        let RemoteVaultBlob(remote) = self.remote;
+        match local {
+            _ if local == remote => Ok(ComparedVaults::Identical),
+            TrimmedVaultBlob("") => Ok(ComparedVaults::LocalEmpty),
+            _ if remote == TrimmedVaultBlob("") => Ok(ComparedVaults::RemoteEmpty),
+            _ => {
+                let local = VaultRevision::try_from(local)?;
+                match VaultRevision::try_from(remote)? {
+                    remote if local.store_id == remote.store_id => {
+                        Ok(ComparedVaults::Identified(SameStoreRevisions {
+                            local,
+                            remote,
+                        }))
+                    }
+                    remote => {
+                        tracing::warn!(
+                            scope = "vault-sync",
+                            "refusing to reconcile different vaults"
+                        );
+                        Err(VaultSyncError::StoreIdMismatch {
+                            local_store: local.store_id,
+                            remote_store: remote.store_id,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// Admit the pair before applying ancestry or version precedence.
+    pub fn decide(self, common: CommonContentHash) -> Result<VaultSyncAction, VaultSyncError> {
+        Ok(match self.compare()? {
+            ComparedVaults::Identical => VaultSyncAction::Unchanged,
+            ComparedVaults::LocalEmpty => VaultSyncAction::AdoptRemote,
+            ComparedVaults::RemoteEmpty => VaultSyncAction::PushLocal,
+            ComparedVaults::Identified(revisions) => revisions.decide(common),
+        })
+    }
 }
 
-impl<'a> VaultSyncComparison<'a> {
-    /// Compare local and remote blobs without a remembered common content hash.
-    #[must_use]
-    pub fn new(local: &'a str, remote: &'a str) -> Self {
-        Self::with_common(local, remote, CommonContentHash::Unknown)
+struct SameStoreRevisions {
+    local: VaultRevision,
+    remote: VaultRevision,
+}
+
+/// A version tie matters only when ancestry does not select a branch.
+enum VersionTie {
+    MatchingHashes,
+    DifferentHashes,
+}
+
+enum VaultAncestry {
+    LocalAtBase,
+    RemoteAtBase,
+    Diverged,
+    CompareVersions(VersionTie),
+}
+
+impl SameStoreRevisions {
+    fn ancestry(&self, common: CommonContentHash) -> VaultAncestry {
+        let Self { local, remote } = self;
+        match common {
+            CommonContentHash::Unknown | CommonContentHash::Known(_)
+                if local.content_hash == remote.content_hash =>
+            {
+                VaultAncestry::CompareVersions(VersionTie::MatchingHashes)
+            }
+            CommonContentHash::Unknown => {
+                VaultAncestry::CompareVersions(VersionTie::DifferentHashes)
+            }
+            CommonContentHash::Known(base) if local.content_hash == base => {
+                VaultAncestry::LocalAtBase
+            }
+            CommonContentHash::Known(base) if remote.content_hash == base => {
+                VaultAncestry::RemoteAtBase
+            }
+            CommonContentHash::Known(_) => VaultAncestry::Diverged,
+        }
     }
 
-    /// Compare blobs using the last successfully shared content hash as a causal base.
-    #[must_use]
-    pub fn with_common(
-        local: &'a str,
-        remote: &'a str,
-        last_common_content_hash: CommonContentHash<'a>,
-    ) -> Self {
-        Self {
-            local,
-            remote,
-            last_common_content_hash,
-        }
-    }
-
-    /// Consume the comparison state into a safe synchronization action.
-    ///
-    /// Rules (in order): identical content, empty-side adoption, store identity
-    /// validation, remembered common ancestry, version precedence, then conflict.
-    pub fn decide(self) -> VaultSyncResult<VaultSyncAction> {
-        let local_trim = self.local.trim();
-        let remote_trim = self.remote.trim();
-
-        if local_trim == remote_trim {
-            return Ok(VaultSyncAction::Unchanged);
-        }
-
-        if local_trim.is_empty() && remote_trim.is_empty() {
-            return Ok(VaultSyncAction::Unchanged);
-        }
-        if local_trim.is_empty() {
-            return Ok(VaultSyncAction::AdoptRemote);
-        }
-        if remote_trim.is_empty() {
-            return Ok(VaultSyncAction::PushLocal);
-        }
-
-        let local_rev = VaultRevision::from_stored(local_trim)?;
-        let remote_rev = VaultRevision::from_stored(remote_trim)?;
-
-        if let (
-            VaultRevisionStore::Identified(local_store),
-            VaultRevisionStore::Identified(remote_store),
-        ) = (&local_rev.store, &remote_rev.store)
-            && local_store != remote_store
-        {
-            tracing::warn!(
-                scope = "vault-sync",
-                local_store = local_store.as_str(),
-                remote_store = remote_store.as_str(),
-                "vault store_id mismatch; refusing to reconcile different vaults"
-            );
-            return Err(VaultSyncError::StoreIdMismatch {
-                local_store: local_store.clone(),
-                remote_store: remote_store.clone(),
-            });
-        }
-
-        if let CommonContentHash::Known(base_hash) = self.last_common_content_hash
-            && !base_hash.trim().is_empty()
-            && local_rev.content_hash != remote_rev.content_hash
-        {
-            let base_hash = base_hash.trim();
-            let local_matches_base = local_rev.content_hash == base_hash;
-            let remote_matches_base = remote_rev.content_hash == base_hash;
-            if local_matches_base && !remote_matches_base {
-                return Ok(VaultSyncAction::AdoptRemote);
-            }
-            if remote_matches_base && !local_matches_base {
-                return Ok(VaultSyncAction::PushLocal);
-            }
-            if !local_matches_base && !remote_matches_base {
+    fn decide(&self, common: CommonContentHash) -> VaultSyncAction {
+        let Self { local, remote } = self;
+        match self.ancestry(common) {
+            VaultAncestry::LocalAtBase => VaultSyncAction::AdoptRemote,
+            VaultAncestry::RemoteAtBase => VaultSyncAction::PushLocal,
+            VaultAncestry::Diverged => {
                 tracing::warn!(
                     scope = "vault-sync",
-                    local_version = %local_rev.version,
-                    remote_version = %remote_rev.version,
-                    "vault blobs diverged from last common content hash; refusing scalar-version winner"
+                    local_version = %local.version,
+                    remote_version = %remote.version,
+                    "vault blobs diverged from the last common content hash"
                 );
-                return Ok(VaultSyncAction::Conflict);
+                VaultSyncAction::Conflict
+            }
+            VaultAncestry::CompareVersions(tie) => {
+                let action = match local.version.cmp(&remote.version) {
+                    Ordering::Less => VaultSyncAction::AdoptRemote,
+                    Ordering::Greater => VaultSyncAction::PushLocal,
+                    Ordering::Equal => tie.action(),
+                };
+                tracing::debug!(
+                    scope = "vault-sync",
+                    local_version = %local.version,
+                    remote_version = %remote.version,
+                    action = action.label(),
+                    "reconciled vault versions"
+                );
+                action
             }
         }
+    }
+}
 
-        let action = if local_rev.version < remote_rev.version {
-            VaultSyncAction::AdoptRemote
-        } else if local_rev.version > remote_rev.version {
-            VaultSyncAction::PushLocal
-        } else if local_rev.content_hash != remote_rev.content_hash {
-            VaultSyncAction::Conflict
-        } else {
-            VaultSyncAction::Unchanged
-        };
-
-        tracing::debug!(
-            scope = "vault-sync",
-            local_version = %local_rev.version,
-            remote_version = %remote_rev.version,
-            action = action.label(),
-            "reconciled vault versions"
-        );
-        Ok(action)
+impl VersionTie {
+    fn action(self) -> VaultSyncAction {
+        match self {
+            Self::MatchingHashes => VaultSyncAction::Unchanged,
+            Self::DifferentHashes => VaultSyncAction::Conflict,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::sample_vault_yaml as sample_yaml;
+    use crate::VaultRecordSet;
+    use crate::test_support;
 
     #[test]
-    fn identical_content_is_unchanged() -> anyhow::Result<()> {
-        let yaml = sample_yaml(1, "store_AAAAAAAAAAA", "test")?;
+    fn equality_and_empty_sides_precede_parsing_even_for_opaque_input() -> anyhow::Result<()> {
+        let opaque = TrimmedVaultBlob::from("not a vault");
+        let empty = TrimmedVaultBlob::from("  \n");
+        let identical = VaultSyncComparison {
+            local: LocalVaultBlob(opaque),
+            remote: RemoteVaultBlob("  not a vault\n".into()),
+        };
+        let both_empty = VaultSyncComparison {
+            local: LocalVaultBlob(empty),
+            remote: RemoteVaultBlob("".into()),
+        };
+        let empty_local = VaultSyncComparison {
+            local: LocalVaultBlob(empty),
+            remote: RemoteVaultBlob(opaque),
+        };
+        let empty_remote = VaultSyncComparison {
+            local: LocalVaultBlob(opaque),
+            remote: RemoteVaultBlob(empty),
+        };
         assert_eq!(
-            VaultSyncComparison::new(&yaml, &yaml).decide()?,
+            identical.decide(CommonContentHash::Unknown)?,
             VaultSyncAction::Unchanged
         );
-        Ok(())
-    }
-
-    #[test]
-    fn empty_local_adopts_remote() -> anyhow::Result<()> {
-        let remote = sample_yaml(1, "store_AAAAAAAAAAA", "test")?;
         assert_eq!(
-            VaultSyncComparison::new("", &remote).decide()?,
+            both_empty.decide(CommonContentHash::Unknown)?,
+            VaultSyncAction::Unchanged
+        );
+        assert_eq!(
+            empty_local.decide(CommonContentHash::Unknown)?,
             VaultSyncAction::AdoptRemote
         );
-        Ok(())
-    }
-
-    #[test]
-    fn empty_remote_pushes_local() -> anyhow::Result<()> {
-        let local = sample_yaml(1, "store_AAAAAAAAAAA", "test")?;
         assert_eq!(
-            VaultSyncComparison::new(&local, "").decide()?,
+            empty_remote.decide(CommonContentHash::Unknown)?,
             VaultSyncAction::PushLocal
         );
         Ok(())
     }
 
     #[test]
-    fn higher_remote_version_wins() -> anyhow::Result<()> {
-        let local = sample_yaml(1, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(3, "store_AAAAAAAAAAA", "b")?;
+    fn only_the_side_changed_since_the_checkpoint_wins_even_at_a_lower_version()
+    -> anyhow::Result<()> {
+        let base = VaultSyncBlob::from(test_support::sample_vault_yaml(
+            8,
+            "store_AAAAAAAAAAA",
+            "base",
+        )?);
+        let successor = VaultSyncBlob::from(test_support::sample_vault_yaml(
+            3,
+            "store_AAAAAAAAAAA",
+            "changed",
+        )?);
+        let hash = String::from(base.trimmed().content_hash());
+        let checkpoint = format!("  {hash} \n");
+        let changed_local = VaultSyncComparison {
+            local: LocalVaultBlob(successor.trimmed()),
+            remote: RemoteVaultBlob(base.trimmed()),
+        };
+        let changed_remote = VaultSyncComparison {
+            local: LocalVaultBlob(base.trimmed()),
+            remote: RemoteVaultBlob(successor.trimmed()),
+        };
         assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
+            changed_local.decide(CommonContentHash::from(checkpoint.as_str()))?,
+            VaultSyncAction::PushLocal
+        );
+        assert_eq!(
+            changed_remote.decide(CommonContentHash::Known(base.trimmed().content_hash()))?,
+            VaultSyncAction::AdoptRemote
+        );
+        let no_checkpoint = VaultSyncComparison {
+            local: LocalVaultBlob(successor.trimmed()),
+            remote: RemoteVaultBlob(base.trimmed()),
+        };
+        assert_eq!(
+            no_checkpoint.decide(CommonContentHash::from(" \t"))?,
             VaultSyncAction::AdoptRemote
         );
         Ok(())
     }
 
     #[test]
-    fn higher_local_version_pushes() -> anyhow::Result<()> {
-        let local = sample_yaml(5, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(2, "store_AAAAAAAAAAA", "b")?;
-        assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
-            VaultSyncAction::PushLocal
-        );
+    fn populated_vault_without_store_identity_is_rejected() -> anyhow::Result<()> {
+        let unassigned = VaultSyncBlob::from(VaultRecordSet::serialize_yaml(&[])?);
+        let comparison = VaultSyncComparison {
+            local: LocalVaultBlob(unassigned.trimmed()),
+            remote: RemoteVaultBlob("other".into()),
+        };
+        assert!(matches!(
+            comparison.decide(CommonContentHash::Unknown),
+            Err(VaultSyncError::MissingStoreId)
+        ));
         Ok(())
     }
 
     #[test]
-    fn same_version_different_content_is_conflict() -> anyhow::Result<()> {
-        let local = sample_yaml(2, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(2, "store_AAAAAAAAAAA", "b")?;
+    fn content_hash_is_lowercase_sha256_of_trimmed_utf8() {
         assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
-            VaultSyncAction::Conflict
+            String::from(TrimmedVaultBlob::from(" \tabc\n").content_hash()),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        Ok(())
-    }
-
-    #[test]
-    fn common_hash_allows_single_successor_to_win() -> anyhow::Result<()> {
-        let base = sample_yaml(2, "store_AAAAAAAAAAA", "base")?;
-        let local = sample_yaml(3, "store_AAAAAAAAAAA", "local")?;
-        let remote = base.clone();
-        let base_hash = VaultRevision::content_hash(&base);
-
-        assert_eq!(
-            VaultSyncComparison::with_common(&local, &remote, CommonContentHash::Known(&base_hash))
-                .decide()?,
-            VaultSyncAction::PushLocal
-        );
-        assert_eq!(
-            VaultSyncComparison::with_common(&remote, &local, CommonContentHash::Known(&base_hash))
-                .decide()?,
-            VaultSyncAction::AdoptRemote
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn common_hash_rejects_divergent_scalar_winner() -> anyhow::Result<()> {
-        let base = sample_yaml(2, "store_AAAAAAAAAAA", "base")?;
-        let local = sample_yaml(4, "store_AAAAAAAAAAA", "local")?;
-        let remote = sample_yaml(3, "store_AAAAAAAAAAA", "remote")?;
-        let base_hash = VaultRevision::content_hash(&base);
-
-        assert_eq!(
-            VaultSyncComparison::with_common(&local, &remote, CommonContentHash::Known(&base_hash))
-                .decide()?,
-            VaultSyncAction::Conflict
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn store_id_mismatch_is_error() -> anyhow::Result<()> {
-        let local = sample_yaml(1, "store_AAAAAAAAAAA", "")?;
-        let remote = sample_yaml(1, "store_BBBBBBBBBBB", "")?;
-        assert!(VaultSyncComparison::new(&local, &remote).decide().is_err());
-        Ok(())
     }
 
     #[test]

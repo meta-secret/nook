@@ -26,7 +26,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_content_hash(content: &str) -> String {
-    nook_core::VaultRevision::content_hash(content)
+    nook_core::TrimmedVaultBlob::from(content).content_hash().into()
 }
 
 #[cfg(test)]

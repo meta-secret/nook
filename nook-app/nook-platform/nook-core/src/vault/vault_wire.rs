@@ -24,6 +24,12 @@ pub use nook_auth2::{
 #[serde(try_from = "String")]
 pub struct StoredVaultYaml(String);
 
+impl From<StoredVaultYaml> for crate::VaultSyncBlob {
+    fn from(StoredVaultYaml(blob): StoredVaultYaml) -> Self {
+        Self::from(blob)
+    }
+}
+
 impl StoredVaultYaml {
     #[must_use]
     pub fn as_str(&self) -> &str {

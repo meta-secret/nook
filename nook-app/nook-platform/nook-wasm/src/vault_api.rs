@@ -29,8 +29,8 @@ use nook_core::ProviderCredentialRejection;
 use nook_core::VaultFormatDocument;
 use nook_core::VaultSyncComparison;
 use nook_core::{
-    ActiveProviderLoginSetup, AppId, DevicePublicKey, ProviderSaveOutcome, ProviderSaveSetup,
-    VaultSyncAction,
+    ActiveProviderLoginSetup, AppId, CommonContentHash, DevicePublicKey, LocalVaultBlob,
+    ProviderSaveOutcome, ProviderSaveSetup, RemoteVaultBlob,
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -500,15 +500,11 @@ pub fn ensure_local_provider_row(
 /// `unchanged`, `adopt_remote`, `push_local`, or `conflict`.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn compare_vault_sync(local: &str, remote: &str) -> Result<String, crate::NookRejection> {
-    match VaultSyncComparison::new(local, remote).decide() {
-        Ok(action) => Ok(match action {
-            VaultSyncAction::Unchanged => "unchanged".to_owned(),
-            VaultSyncAction::AdoptRemote => "adopt_remote".to_owned(),
-            VaultSyncAction::PushLocal => "push_local".to_owned(),
-            VaultSyncAction::Conflict => "conflict".to_owned(),
-        }),
-        Err(e) => Err(e.into()),
-    }
+    let comparison = VaultSyncComparison {
+        local: LocalVaultBlob(local.into()),
+        remote: RemoteVaultBlob(remote.into()),
+    };
+    Ok(comparison.decide(CommonContentHash::Unknown)?.label().to_owned())
 }
 
 #[wasm_bindgen]
