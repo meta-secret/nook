@@ -14,14 +14,30 @@ pub enum SubmittedLoginSaveTarget {
     Replace { secret_id: nook_auth2::SecretId },
 }
 
-#[derive(Serialize, Deserialize, Tsify)]
+/// Untrusted, one-shot browser ingress. No success or eligibility is implied
+/// by decoding the credentials, target and observation.
+#[derive(Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SubmittedWebsiteLoginSaveRequest {
-    pub origin: crate::LoginSubmissionPageUrl,
-    pub username: SessionSecretText,
-    pub password: SessionSecretText,
+    #[serde(deserialize_with = "LoginSubmissionPageUrl::deserialize_origin")]
+    #[tsify(type = "LoginSubmissionPageUrl")]
+    pub origin: url::Url,
+    #[serde(deserialize_with = "SubmittedWebsiteLoginSaveRequest::deserialize_protected")]
+    #[tsify(type = "SessionSecretText")]
+    pub username: secrecy::SecretBox<String>,
+    #[serde(deserialize_with = "SubmittedWebsiteLoginSaveRequest::deserialize_protected")]
+    #[tsify(type = "SessionSecretText")]
+    pub password: secrecy::SecretBox<String>,
     pub target: SubmittedLoginSaveTarget,
     pub evidence: crate::LoginSaveOutcomeObservation,
+}
+
+impl SubmittedWebsiteLoginSaveRequest {
+    fn deserialize_protected<'de, D: serde::Deserializer<'de>>(
+        decoder: D,
+    ) -> Result<secrecy::SecretBox<String>, D::Error> {
+        SessionSecretText::deserialize(decoder).map(SessionSecretText::protect)
+    }
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
