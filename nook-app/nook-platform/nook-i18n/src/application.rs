@@ -101,6 +101,19 @@ enum Fallback<'a> {
     ShowKey(&'a str),
 }
 
+impl<'a> MessageLocation<'a> {
+    fn fallback(self, application: CatalogApplication) -> Fallback<'a> {
+        let Self { locale, key } = self;
+        match locale {
+            AppLocale::English => Fallback::ShowKey(key),
+            AppLocale::Russian | AppLocale::Unsupported => Fallback::RetryEnglish {
+                catalog: application.embedded(SupportedAppLocale::English),
+                key,
+            },
+        }
+    }
+}
+
 impl Fallback<'_> {
     fn resolve(self, outcome: Result<ParsedMessage, InvalidCatalog>) -> Template {
         if let Ok(ParsedMessage::Found(template)) = outcome {
@@ -210,22 +223,12 @@ impl CatalogApplication {
 
     fn bundled(self, request: BundledLookupRequest<'_>) -> Template {
         let result = self.embedded(request.locale).lookup(request.key);
-        self.fallback(MessageLocation {
+        MessageLocation {
             locale: request.locale.into(),
             key: request.key,
-        })
-        .resolve(result)
-    }
-
-    fn fallback(self, location: MessageLocation<'_>) -> Fallback<'_> {
-        let MessageLocation { locale, key } = location;
-        match locale {
-            AppLocale::English => Fallback::ShowKey(key),
-            AppLocale::Russian | AppLocale::Unsupported => Fallback::RetryEnglish {
-                catalog: self.embedded(SupportedAppLocale::English),
-                key,
-            },
         }
+        .fallback(self)
+        .resolve(result)
     }
 
     fn plan<'a>(self, request: LookupTranslationRequest<'a, &'a str>) -> LookupPlan<'a> {
@@ -278,10 +281,11 @@ impl CatalogApplication {
         let result = self
             .plan(LookupTranslationRequest { catalog_json, key })
             .execute();
-        self.fallback(MessageLocation {
+        MessageLocation {
             locale: AppLocale::parse_app_locale(locale),
             key,
-        })
+        }
+        .fallback(self)
         .resolve(result)
     }
 
