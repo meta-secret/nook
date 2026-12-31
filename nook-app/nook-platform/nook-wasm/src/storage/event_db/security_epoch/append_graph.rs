@@ -92,7 +92,7 @@ impl VaultAppendGraph<'_> {
         }) {
             nook_core::VaultProjection::from_graph(&graph, store_id)?;
         }
-        Ok((graph, AdmittedEventRows::Single(request.bind())))
+        Ok((graph, AdmittedEventRows::Single(request.into())))
     }
 }
 impl VaultAppendGraph<'_> {
@@ -153,6 +153,6 @@ impl VaultAppendGraph<'_> {
                 "Concurrent security epoch transition detected; recovery is required.".to_owned(),
             ));
         }
-        Ok((graph, request.bind()))
+        Ok((graph, request.into()))
     }
 }
