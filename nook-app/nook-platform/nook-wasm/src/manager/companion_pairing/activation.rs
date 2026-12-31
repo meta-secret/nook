@@ -323,11 +323,10 @@ mod tests {
             let store_id = StoreId::parse(&manager.vault.store_id)?;
             let key_epoch = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
             let vault_keys = VaultKeys::generate()?;
-            let (event, _) = AppendEventInput::build(nook_core::AppendEventInput {
+            let signed = AppendEventInput::build(nook_core::AppendEventInput {
                 store_id: &store_id,
-                actor_id: &website_signing.actor_id()?,
                 signing_identity: &website_signing,
-                parents: Vec::new(),
+                parents: Vec::new().into(),
                 key_epoch: &key_epoch,
                 created_at: &IsoTimestamp::parse("2026-09-08T00:00:00Z")?,
                 operations: vec![
@@ -349,6 +348,7 @@ mod tests {
                     },
                 ],
             })?;
+            let event = nook_core::VaultEvent::from(signed);
             Ok(NookExternalEventLogRecords(vec![ExternalEventLogRecord {
                 event_id: event.id()?.as_str().to_owned(),
                 event,
@@ -412,11 +412,10 @@ mod tests {
                 },
             )?;
             let store_id = StoreId::parse(&self.manager.vault.store_id)?;
-            let (event, _) = AppendEventInput::build(nook_core::AppendEventInput {
+            let signed = AppendEventInput::build(nook_core::AppendEventInput {
                 store_id: &store_id,
-                actor_id: &signing.actor_id()?,
                 signing_identity: signing,
-                parents: vec![trigger_id.clone()],
+                parents: vec![trigger_id.clone()].into(),
                 key_epoch: &trigger_id,
                 created_at: &IsoTimestamp::parse("2026-09-08T00:00:08Z")?,
                 operations: vec![VaultOperation::EpochCheckpoint {
@@ -426,6 +425,7 @@ mod tests {
                     rotated_meta_records: EpochMetadataState::from(shares),
                 }],
             })?;
+            let event = nook_core::VaultEvent::from(signed);
             self.records.0.push(ExternalEventLogRecord {
                 event_id: event.id()?.as_str().to_owned(),
                 event,
@@ -443,15 +443,15 @@ mod tests {
             } = request;
             let store_id = StoreId::parse(&manager.vault.store_id)?;
             let key_epoch = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
-            let (event, _) = AppendEventInput::build(nook_core::AppendEventInput {
+            let signed = AppendEventInput::build(nook_core::AppendEventInput {
                 store_id: &store_id,
-                actor_id: &signer.actor_id()?,
                 signing_identity: signer,
-                parents,
+                parents: parents.into(),
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: vec![operation],
             })?;
+            let event = nook_core::VaultEvent::from(signed);
             Ok(ExternalEventLogRecord {
                 event_id: event.id()?.as_str().to_owned(),
                 event,

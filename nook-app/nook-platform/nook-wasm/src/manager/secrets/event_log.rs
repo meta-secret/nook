@@ -314,18 +314,18 @@ mod wasm_tests {
             nook_auth2::Sha256Hex::from_bytes(b"nook-wasm-event-log-wrapper-test").as_str(),
         )
         .map_err(NookError::from)?;
-        let actor_id = signing_identity.actor_id().map_err(NookError::from)?;
         let created_at = IsoTimestamp::parse("2026-01-01T00:00:00Z").map_err(NookError::from)?;
-        let (event, bytes) = AppendEventInput::build(nook_core::AppendEventInput {
+        let signed = AppendEventInput::build(nook_core::AppendEventInput {
             store_id: &store_id,
-            actor_id: &actor_id,
             signing_identity: &signing_identity,
-            parents: Vec::new(),
+            parents: Vec::new().into(),
             key_epoch: &key_epoch,
             created_at: &created_at,
             operations: vec![VaultOperation::VaultCleared],
         })
         .map_err(NookError::from)?;
+        let bytes = nook_core::EventStorageBytes::try_from(&signed).map_err(NookError::from)?;
+        let event = nook_core::VaultEvent::from(signed);
         let event_id = event.id().map_err(NookError::from)?.to_string();
         let content = String::from_utf8(bytes.into())
             .map_err(|_| NookError::invariant("invalid UTF-8 fixture"))?;

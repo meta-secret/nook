@@ -2,8 +2,9 @@
 //! this DTO. Provider bytes always go through canonical admission instead.
 use super::{
     Arc, BTreeMap, BTreeSet, CloudInventory, CloudInventoryUpdate, EventError, EventId,
-    EventResult, MAX_CHANGES, MAX_PARTITION_ACTORS, ManifestDocument, ManifestPlacement,
-    ManifestPublisher, Observed, Partition, Sha256Hex,
+    EventResult, InventoryState, MAX_CHANGES, MAX_PARTITION_ACTORS, ManifestActorDigest,
+    ManifestDigest, ManifestDocument, ManifestPartition, ManifestPlacement, ManifestPublisher,
+    Observed, Sha256Hex,
 };
 use automerge::{Automerge, ObjId, ROOT, ReadDoc, ScalarValue};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -25,7 +26,7 @@ pub struct CloudInventoryCheckpoint {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PartitionSnapshot {
-    prefix: [u8; 2],
+    prefix: ManifestPartition,
     checksum: Sha256Hex,
     document: String,
 }
@@ -43,10 +44,9 @@ impl CloudInventory {
     }
 
     fn save_with_budget(&self, mut remaining: usize) -> EventResult<CloudInventorySave> {
-        let prior = self
-            .observed
-            .as_ref()
-            .ok_or(EventError::InvalidManifestChange)?;
+        let InventoryState::Admitted(prior) = &self.state else {
+            return Err(EventError::InvalidManifestChange);
+        };
         let mut partitions = Vec::with_capacity(prior.partitions.len());
         for (key, partition) in &prior.partitions {
             let bytes = partition.document.save_nocompress();
@@ -58,7 +58,7 @@ impl CloudInventory {
             };
             remaining = rest;
             partitions.push(PartitionSnapshot {
-                prefix: key.0,
+                prefix: *key,
                 checksum: Sha256Hex::from_bytes(&bytes),
                 document: STANDARD.encode(bytes),
             });
@@ -76,7 +76,7 @@ impl CloudInventory {
         checkpoint: CloudInventoryCheckpoint,
         expected: CloudInventoryUpdate<'_>,
     ) -> EventResult<Self> {
-        let placement = ManifestPlacement::for_namespace(expected.placement);
+        let placement = ManifestPlacement::from(expected.placement);
         if checkpoint.target != *expected.scope
             || checkpoint.placement != placement.0.0
             || checkpoint.partitions.len() > MAX_SHARDS
@@ -94,11 +94,12 @@ impl CloudInventory {
         let mut partitions = BTreeMap::new();
         let mut materialized = BTreeSet::new();
         for snapshot in checkpoint.partitions {
-            let key = Partition(snapshot.prefix);
+            let key = snapshot.prefix;
             if partitions.contains_key(&key) {
                 return Err(EventError::InvalidManifestChange);
             }
-            let partition = ManifestDocument::restore(snapshot, &placement)?;
+            let verified = VerifiedPartition::try_from(snapshot)?;
+            let partition = verified.restore(&placement)?;
             for event in partition.event_keys() {
                 let id = event?;
                 if !expected.ids.contains(&id) || !materialized.insert(id) {
@@ -111,7 +112,7 @@ impl CloudInventory {
             return Err(EventError::IncompleteEventManifest);
         }
         Ok(Self {
-            observed: Some(Arc::new(Observed {
+            state: InventoryState::Admitted(Arc::new(Observed {
                 target: checkpoint.target,
                 placement,
                 partitions,
@@ -121,8 +122,15 @@ impl CloudInventory {
     }
 }
 
-impl ManifestDocument {
-    fn restore(snapshot: PartitionSnapshot, placement: &ManifestPlacement) -> EventResult<Self> {
+/// The decoder accepts only a bounded document with a matching checksum.
+struct VerifiedPartition {
+    key: ManifestPartition,
+    bytes: Vec<u8>,
+}
+
+impl TryFrom<PartitionSnapshot> for VerifiedPartition {
+    type Error = EventError;
+    fn try_from(snapshot: PartitionSnapshot) -> EventResult<Self> {
         if snapshot.document.is_empty() || snapshot.document.len() > MAX_SHARD_BYTES.div_ceil(3) * 4
         {
             return Err(EventError::InvalidManifestChange);
@@ -133,7 +141,17 @@ impl ManifestDocument {
         if bytes.len() > MAX_SHARD_BYTES || Sha256Hex::from_bytes(&bytes) != snapshot.checksum {
             return Err(EventError::InvalidManifestChange);
         }
-        let document = Automerge::load(&bytes).map_err(|_| EventError::InvalidManifestChange)?;
+        Ok(Self {
+            key: snapshot.prefix,
+            bytes,
+        })
+    }
+}
+
+impl VerifiedPartition {
+    fn restore(self, placement: &ManifestPlacement) -> EventResult<ManifestDocument> {
+        let document =
+            Automerge::load(&self.bytes).map_err(|_| EventError::InvalidManifestChange)?;
         let stats = document.stats();
         let count = stats.num_changes;
         if !(1..=MAX_PARTITION_ACTORS).contains(&count)
@@ -166,7 +184,8 @@ impl ManifestDocument {
         let mut actors = BTreeSet::new();
         for entry in document.map_range(ROOT, ..) {
             let event = EventId::parse(&entry.key)?;
-            let publisher = ManifestPublisher::for_event(&event);
+            let ManifestActorDigest { digest, partition } = ManifestActorDigest::try_from(&event)?;
+            let publisher = ManifestPublisher(ManifestDigest(digest));
             let ObjId::Id(1, actor, _) = entry.id() else {
                 return Err(EventError::InvalidManifestChange);
             };
@@ -174,7 +193,7 @@ impl ManifestDocument {
                 || entry.conflict
                 || entry.value != ScalarValue::Boolean(true).into()
                 || actor != publisher.actor(placement)
-                || Partition::for_publisher(&publisher)?.0 != snapshot.prefix
+                || partition != self.key
                 || !tips.contains_key(&actor)
                 || !actors.insert(actor)
             {
@@ -184,7 +203,7 @@ impl ManifestDocument {
         if actors.len() != tips.len() || u64::try_from(actors.len()).ok() != Some(count) {
             return Err(EventError::InvalidManifestChange);
         }
-        Ok(Self {
+        Ok(ManifestDocument {
             document,
             placement: Some(placement.clone()),
             tips,
@@ -290,7 +309,7 @@ mod tests {
         };
         assert!(CloudInventory::restore(saved.clone(), wrong).is_err());
         let mut swapped = saved.clone();
-        swapped.placement = ManifestPlacement::for_namespace(&other).0.0;
+        swapped.placement = ManifestPlacement::from(&other).0.0;
         assert!(CloudInventory::restore(swapped, wrong).is_err());
         assert!(
             CloudInventory::restore(
@@ -323,7 +342,7 @@ mod tests {
             .partitions
             .first_mut()
             .ok_or(EventError::InvalidManifestChange)?
-            .prefix = [0, 0];
+            .prefix = serde_json::from_str("[0,0]")?;
         assert!(CloudInventory::restore(misplaced, fixture.update()).is_err());
         Ok(())
     }
@@ -337,8 +356,8 @@ mod tests {
             .ids
             .first()
             .ok_or(EventError::InvalidManifestChange)?;
-        let actor = ManifestPublisher::for_event(key)
-            .actor(&ManifestPlacement::for_namespace(&fixture.placement));
+        let actor = ManifestPublisher(ManifestDigest(ManifestActorDigest::try_from(key)?.digest))
+            .actor(&ManifestPlacement::from(&fixture.placement));
         let mut document = Automerge::new().with_actor(actor.clone());
         for marker in [false, true] {
             let mut transaction = document.transaction();

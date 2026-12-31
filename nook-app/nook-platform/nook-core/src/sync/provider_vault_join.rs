@@ -39,11 +39,10 @@ impl ProviderVaultAccessRequest<'_> {
         else {
             return Err(EventError::MissingGenesisBytes.into());
         };
-        Ok(AppendEventInput {
+        let signed = AppendEventInput {
             store_id: self.store_id,
-            actor_id: &self.signing.actor_id()?,
             signing_identity: self.signing,
-            parents: graph.heads(),
+            parents: graph.heads().into(),
             key_epoch: &key_epoch,
             created_at: self.created_at,
             operations: vec![VaultOperation::JoinRequested {
@@ -53,7 +52,9 @@ impl ProviderVaultAccessRequest<'_> {
                 label: MemberLabel::from_trusted(String::new()),
             }],
         }
-        .build()?)
+        .build()?;
+        let bytes = EventStorageBytes::try_from(&signed)?;
+        Ok((signed.into(), bytes))
     }
 }
 

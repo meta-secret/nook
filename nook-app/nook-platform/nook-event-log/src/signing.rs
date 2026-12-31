@@ -84,16 +84,8 @@ impl SigningIdentity {
     }
 
     #[must_use]
-    pub fn sign_bytes(&self, body_bytes: &CanonicalEventBodyBytes) -> String {
-        Ed25519Signature::sign(body_bytes, &self.signing_key).into_inner()
-    }
-
-    pub fn verify_bytes(
-        body_bytes: &CanonicalEventBodyBytes,
-        signature: &str,
-        verifying_key: &VerifyingKey,
-    ) -> EventResult<()> {
-        Ed25519Signature::parse(signature)?.verify(body_bytes, verifying_key)
+    pub fn sign_bytes(&self, body_bytes: &CanonicalEventBodyBytes) -> Ed25519Signature {
+        Ed25519Signature::sign(body_bytes, &self.signing_key)
     }
 }
 
@@ -122,7 +114,7 @@ mod tests {
         assert_eq!(identity.actor_id()?, restored.actor_id()?);
         let body = b"event-body".to_vec().into();
         let sig = identity.sign_bytes(&body);
-        SigningIdentity::verify_bytes(&body, &sig, &restored.verifying_key())?;
+        sig.verify(&body, &restored.verifying_key())?;
         Ok(())
     }
 }

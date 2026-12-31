@@ -87,16 +87,17 @@ mod fixture {
         }
 
         fn event_at(&self, input: EventInput, at: &str) -> Result<SignedEvent, NookError> {
-            let (event, bytes) = AppendEventInput {
+            let signed = AppendEventInput {
                 store_id: &self.store_id,
-                actor_id: &self.signer.actor_id()?,
                 signing_identity: &self.signer,
-                parents: input.parents,
+                parents: input.parents.into(),
                 created_at: &IsoTimestamp::try_from(at.to_owned())?,
                 key_epoch: &input.key_epoch,
                 operations: input.operations,
             }
             .build()?;
+            let bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+            let event = nook_core::VaultEvent::from(signed);
             Ok(SignedEvent { event, bytes })
         }
 

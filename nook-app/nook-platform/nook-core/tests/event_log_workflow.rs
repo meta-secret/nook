@@ -76,15 +76,15 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         device_id: AppId::parse("abcd1234ef567890")?,
     };
     let store_id = StoreId::parse(device.store_id())?;
-    let (event, _) = nook_core::AppendEventInput::build(AppendEventInput {
+    let signed = nook_core::AppendEventInput::build(AppendEventInput {
         store_id: &store_id,
-        actor_id: &device.actor_id()?,
         signing_identity: &device.session.signing,
-        parents: ObservedHeads::parse(&device.session.heads)?.as_parents(),
-        key_epoch: &EventId::parse(&device.session.key_epoch)?,
+        parents: ObservedHeads::from(device.session.heads.clone()),
+        key_epoch: &device.session.key_epoch,
         created_at: &IsoTimestamp::parse(TS)?,
         operations: vec![trigger.clone()],
     })?;
+    let event = nook_core::VaultEvent::from(signed);
     let expected_id = event.validate_envelope(&store_id)?;
     let result = match device
         .session
@@ -144,7 +144,7 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     let outcome = applied.append_signed(vec![operation.clone()])?;
     applied = outcome.device;
     let event_id = outcome.event_id;
-    assert_eq!(applied.session.heads, vec![event_id.as_str().to_owned()]);
+    assert_eq!(applied.session.heads, vec![event_id.clone()]);
     assert_eq!(applied.session.key_epoch, epoch);
     let graph = applied.session.store.load_graph(applied.store_id())?;
     assert_eq!(graph.applicable_events().len(), 2);
@@ -280,27 +280,23 @@ fn child_event_with_genesis(
     secret_id: &str,
     ciphertext: &str,
 ) -> VaultResult<(EventId, Vec<u8>, EventId, Vec<u8>)> {
-    let genesis_head = EventId::parse(
-        device
-            .session
-            .heads
-            .first()
-            .unwrap_or_else(|| panic!("genesis head must exist")),
-    )?;
+    let genesis_head = device
+        .session
+        .heads
+        .first()
+        .cloned()
+        .ok_or(EventError::MissingGenesisBytes)?;
     let genesis_bytes = match device.session.store.get_bytes(&genesis_head) {
         LocalEventBytes::Stored(bytes) => bytes.into(),
         LocalEventBytes::UnknownEvent => return Err(EventError::MissingGenesisBytes.into()),
     };
     let store_id = StoreId::parse(device.store_id())?;
-    let actor_id = device.actor_id()?;
-    let key_epoch = EventId::parse(&device.session.key_epoch)?;
     let created_at = IsoTimestamp::from_trusted(TS.to_owned());
-    let (event, child_bytes) = AppendEventInput::build(AppendEventInput {
+    let signed = AppendEventInput::build(AppendEventInput {
         store_id: &store_id,
-        actor_id: &actor_id,
         signing_identity: &device.session.signing,
-        parents: vec![genesis_head.clone()],
-        key_epoch: &key_epoch,
+        parents: vec![genesis_head.clone()].into(),
+        key_epoch: &device.session.key_epoch,
         created_at: &created_at,
         operations: vec![VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload {
@@ -312,6 +308,8 @@ fn child_event_with_genesis(
             },
         }],
     })?;
+    let child_bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+    let event = nook_core::VaultEvent::from(signed);
     Ok((genesis_head, genesis_bytes, event.id()?, child_bytes.into()))
 }
 

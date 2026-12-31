@@ -38,8 +38,8 @@ impl KeyringControlLog {
     #[must_use]
     pub fn invite_claimant(&self, invite_id: &KeyringInviteId) -> Option<&AppId> {
         self.causal
-            .applicable_ids()
-            .into_iter()
+            .applicable_history()
+            .ids()
             .filter_map(|id| self.events.get(id)?.invite_join())
             .find_map(|(joined, member, _)| (joined == invite_id).then_some(&member.app_id))
     }

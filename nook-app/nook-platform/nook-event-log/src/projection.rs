@@ -10,7 +10,6 @@ mod operation_application;
 mod replacements;
 mod security_conflicts;
 
-use crate::EventLookup;
 use crate::SecretFingerprint;
 use crate::canonical::EventId;
 use crate::epoch::{EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch};
@@ -159,25 +158,20 @@ impl VaultProjection {
 
     /// Project the signed history for an already-validated store identity.
     pub fn for_store(graph: &EventGraph, expected_store: &StoreId) -> EventResult<Self> {
-        let order = graph.topological_order()?;
+        let history = graph.authorized_history()?.replay()?;
         let mut projection = Self {
             store_id: expected_store.clone(),
             ..Self::default()
         };
 
-        let mut epoch_events: BTreeMap<EventId, EpochRotationReason> = BTreeMap::new();
         let mut security_events: BTreeMap<EventId, EpochRotationReason> = BTreeMap::new();
         let mut replacements = replacements::ReplacementHistory::default();
 
-        for event_id in order {
-            let event = match graph.get(&event_id) {
-                EventLookup::Recorded(event) => event,
-                EventLookup::UnknownEvent => {
-                    return Err(EventError::MissingEvent {
-                        event_id: event_id.as_str().to_owned(),
-                    });
-                }
-            };
+        for entry in history {
+            let crate::graph::AuthorizedEvent {
+                id: event_id,
+                event,
+            } = entry?;
             if &event.body.store_id != expected_store {
                 return Err(EventError::ProjectionStoreMismatch);
             }
@@ -186,11 +180,10 @@ impl VaultProjection {
                 continue;
             }
 
+            let mut transition = EpochTransition::Unchanged;
             for operation in &event.body.operations {
-                if let EpochTransition::Rotated(reason) =
-                    VaultOperation::operation_starts_epoch(operation)
-                {
-                    epoch_events.insert(event_id.clone(), reason);
+                if let EpochTransition::Rotated(reason) = EpochTransition::from(operation) {
+                    transition = EpochTransition::Rotated(reason);
                     security_events.insert(event_id.clone(), reason);
                 }
                 if matches!(operation, crate::VaultOperation::JoinApproved { .. }) {
@@ -216,7 +209,7 @@ impl VaultProjection {
                 ProjectionEpoch::BeforeGenesis | ProjectionEpoch::Current(_) => {}
             }
             projection.epoch = ProjectionEpoch::Current(epoch.clone());
-            let Some(reason) = epoch_events.get(&event_id).copied() else {
+            let EpochTransition::Rotated(reason) = transition else {
                 continue;
             };
             projection.epoch_history.push(EpochRecord {
@@ -229,18 +222,6 @@ impl VaultProjection {
         projection.security_conflicts = Self::detect_security_conflicts(graph, &security_events);
         replacements.project(graph, &mut projection)?;
         Ok(projection)
-    }
-
-    /// Verify projection invariance under event permutation (property-style check).
-    pub fn assert_replay_invariant(graph: &EventGraph, store_id: &str) -> EventResult<()> {
-        let baseline = Self::from_graph(graph, store_id)?;
-        for _ in 0..3 {
-            let again = Self::from_graph(graph, store_id)?;
-            if again != baseline {
-                return Err(EventError::ProjectionReplayMismatch);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -256,15 +237,11 @@ impl EventGraph {
     /// Concurrent access-neutral heads must not replace this causal checkpoint.
     pub fn current_epoch_checkpoint(&self) -> EventResult<EpochCheckpoint> {
         let mut checkpoints = Vec::new();
-        for event_id in self.topological_order()? {
-            let event = match self.get(&event_id) {
-                EventLookup::Recorded(event) => event,
-                EventLookup::UnknownEvent => {
-                    return Err(EventError::MissingEvent {
-                        event_id: event_id.as_str().to_owned(),
-                    });
-                }
-            };
+        for entry in self.authorized_history()?.replay()? {
+            let crate::graph::AuthorizedEvent {
+                id: event_id,
+                event,
+            } = entry?;
             if !event
                 .body
                 .operations
@@ -452,69 +429,6 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_secret_additions_both_survive() -> anyhow::Result<()> {
-        let signing_key = key();
-        let mut graph = EventGraph::new();
-        let genesis_id = {
-            let prepared = ProjectionFixtures::genesis(graph, &signing_key)?;
-            graph = prepared.graph;
-            prepared.event_id
-        };
-
-        let a = ProjectionFixtures::secret_created(
-            vec![genesis_id.clone()],
-            "secret_aaaaaaaaaaa",
-            &signing_key,
-        )?;
-        let b = ProjectionFixtures::secret_created(
-            vec![genesis_id],
-            "secret_bbbbbbbbbbb",
-            &signing_key,
-        )?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: a })?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: b })?;
-
-        let projection = VaultProjection::from_graph(&graph, STORE)?;
-        assert_eq!(projection.live_secrets(&graph).len(), 2);
-        assert!(!projection.has_blocking_conflicts());
-        Ok(())
-    }
-
-    #[test]
-    fn concurrent_replacements_create_conflict_group() -> anyhow::Result<()> {
-        let signing_key = key();
-        let mut graph = EventGraph::new();
-        let genesis_id = {
-            let prepared = ProjectionFixtures::genesis(graph, &signing_key)?;
-            graph = prepared.graph;
-            prepared.event_id
-        };
-        let base = ProjectionFixtures::secret_created(
-            vec![genesis_id.clone()],
-            "secret_original100",
-            &signing_key,
-        )?;
-        let base_id = base.id()?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: base })?;
-
-        let r1 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newaaaaaaa0")?;
-        let r2 =
-            ProjectionFixtures::replacement_event(&signing_key, &base_id, "secret_newbbbbbbb0")?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r1 })?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r2 })?;
-
-        let projection = VaultProjection::from_graph(&graph, STORE)?;
-        assert_eq!(projection.live_secrets(&graph).len(), 2);
-        assert!(
-            projection
-                .replacement_conflicts
-                .contains_key(&ProjectionFixtures::sid("secret_original100"))
-        );
-        Ok(())
-    }
-
-    #[test]
     fn causally_ordered_replacements_do_not_create_a_conflict() -> EventResult<()> {
         let signing_key = key();
         let prepared = ProjectionFixtures::genesis(EventGraph::new(), &signing_key)?;
@@ -593,35 +507,6 @@ mod tests {
     }
 
     #[test]
-    fn projection_is_replay_invariant() -> anyhow::Result<()> {
-        let signing_key = key();
-        let mut graph = EventGraph::new();
-        let genesis_id = {
-            let prepared = ProjectionFixtures::genesis(graph, &signing_key)?;
-            graph = prepared.graph;
-            prepared.event_id
-        };
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert {
-            graph,
-            event: ProjectionFixtures::secret_created(
-                vec![genesis_id.clone()],
-                "secret_aaaaaaaaaaa",
-                &signing_key,
-            )?,
-        })?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert {
-            graph,
-            event: ProjectionFixtures::secret_created(
-                vec![genesis_id],
-                "secret_bbbbbbbbbbb",
-                &signing_key,
-            )?,
-        })?;
-        VaultProjection::assert_replay_invariant(&graph, STORE)?;
-        Ok(())
-    }
-
-    #[test]
     fn secret_conflict_resolved_picks_winner() -> EventResult<()> {
         let signing_key = key();
         let mut graph = EventGraph::new();
@@ -645,6 +530,13 @@ mod tests {
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r1 })?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: r2 })?;
 
+        let conflict = VaultProjection::from_graph(&graph, STORE)?;
+        assert_eq!(conflict.live_secrets(&graph).len(), 2);
+        assert!(
+            conflict
+                .replacement_conflicts
+                .contains_key(&ProjectionFixtures::sid("secret_original100"))
+        );
         let resolve_body = VaultEventBody {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: store()?,
@@ -709,7 +601,10 @@ mod tests {
         };
 
         let d1 = VaultEvent::sign(delete_body(vec![created_id.clone()])?, &signing_key)?;
-        let d2 = VaultEvent::sign(delete_body(vec![created_id])?, &signing_key)?;
+        let mut later = delete_body(vec![created_id])?;
+        later.created_at = ProjectionFixtures::ts("2026-06-28T00:00:01Z");
+        let d2 = VaultEvent::sign(later, &signing_key)?;
+        assert_ne!(d1.id()?, d2.id()?);
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: d1 })?;
         graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: d2 })?;
 
@@ -783,13 +678,25 @@ mod tests {
             "secret_forkcccccc0",
             &signing_key,
         )?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: a })?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: b })?;
-        graph = ProjectionFixtures::insert(ProjectionGraphInsert { graph, event: c })?;
-
-        VaultProjection::assert_replay_invariant(&graph, STORE)?;
+        let reverse = graph
+            .clone()
+            .insert_fixture_event(c.clone())?
+            .graph
+            .insert_fixture_event(b.clone())?
+            .graph
+            .insert_fixture_event(a.clone())?
+            .graph;
+        graph = graph
+            .insert_fixture_event(a)?
+            .graph
+            .insert_fixture_event(b)?
+            .graph
+            .insert_fixture_event(c)?
+            .graph;
         let projection = VaultProjection::from_graph(&graph, STORE)?;
         assert_eq!(projection.live_secrets(&graph).len(), 3);
+        assert!(!projection.has_blocking_conflicts());
+        assert_eq!(projection, VaultProjection::from_graph(&reverse, STORE)?);
         Ok(())
     }
 }

@@ -10,6 +10,8 @@ use nook_auth2::{
     AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, SymmetricKey,
     VaultKeys,
 };
+use std::collections::BTreeSet;
+use std::iter;
 
 use super::graph::KeyringControlLog;
 use super::projection::{KeyringControlState, KeyringMemberKind};
@@ -72,13 +74,57 @@ pub struct KeyringVaultRegistration<'a> {
     pub dek: OpenedVaultDek<'a>,
 }
 
-impl KeyringEventV2 {
-    fn signed(
-        keyring_id: &KeyringId,
-        parents: Vec<EventId>,
+/// A founder has no parents. An extension always commits to at least
+/// one complete, authorized head selected from this keyring.
+enum KeyringAppend<'a> {
+    Founder {
+        id: &'a KeyringId,
+        founder: KeyringMemberKeys,
+    },
+    Extension {
+        id: &'a KeyringId,
+        first: EventId,
+        others: Vec<EventId>,
         operations: Vec<KeyringControlOperation>,
-        signing: &KeyringEventSigning<'_>,
-    ) -> EventResult<Self> {
+    },
+}
+
+/// Resolve the two append shapes before constructing the signed wire body.
+struct KeyringSigningPayload<'a> {
+    keyring_id: &'a KeyringId,
+    parents: Vec<EventId>,
+    operations: Vec<KeyringControlOperation>,
+}
+
+impl<'a> From<KeyringAppend<'a>> for KeyringSigningPayload<'a> {
+    fn from(append: KeyringAppend<'a>) -> Self {
+        match append {
+            KeyringAppend::Founder { id, founder } => Self {
+                keyring_id: id,
+                parents: Vec::new(),
+                operations: vec![KeyringControlOperation::KeyringCreated { founder }],
+            },
+            KeyringAppend::Extension {
+                id,
+                first,
+                others,
+                operations,
+            } => Self {
+                keyring_id: id,
+                parents: iter::once(first).chain(others).collect(),
+                operations,
+            },
+        }
+    }
+}
+
+impl KeyringAppend<'_> {
+    fn sign(self, signing: &KeyringEventSigning<'_>) -> EventResult<KeyringEvent> {
+        let KeyringSigningPayload {
+            keyring_id,
+            parents,
+            operations,
+        } = self.into();
         let verifying_key = signing.signing_key.verifying_key();
         let body = KeyringEventBody {
             schema_version: KeyringEventSchemaVersion::CURRENT,
@@ -91,22 +137,18 @@ impl KeyringEventV2 {
             created_at: signing.created_at.clone(),
             operations,
         };
-        Self::sign(body, signing.signing_key)
+        KeyringEvent::sign(body, signing.signing_key)
     }
+}
 
+impl KeyringEventV2 {
     /// Create the founder-signed genesis event.
     pub fn genesis(request: KeyringGenesisRequest<'_>) -> EventResult<Self> {
-        let KeyringGenesisRequest {
-            keyring_id,
-            founder,
-            signing,
-        } = request;
-        Self::signed(
-            keyring_id,
-            Vec::new(),
-            vec![KeyringControlOperation::KeyringCreated { founder }],
-            &signing,
-        )
+        KeyringAppend::Founder {
+            id: request.keyring_id,
+            founder: request.founder,
+        }
+        .sign(&request.signing)
     }
 }
 
@@ -117,13 +159,19 @@ impl KeyringControlLog {
         operations: Vec<KeyringControlOperation>,
         signing: &KeyringEventSigning<'_>,
     ) -> EventResult<KeyringEvent> {
-        let heads = self.applicable_heads();
-        if heads.is_empty() {
-            return Err(EventError::KeyringControlInvalid(
+        let mut heads = self.applicable_heads().into_iter();
+        let first = heads.next().ok_or_else(|| {
+            EventError::KeyringControlInvalid(
                 "keyring log has no applicable genesis to extend".to_owned(),
-            ));
+            )
+        })?;
+        KeyringAppend::Extension {
+            id: self.keyring_id(),
+            first,
+            others: heads.collect(),
+            operations,
         }
-        KeyringEvent::signed(self.keyring_id(), heads, operations, signing)
+        .sign(signing)
     }
 }
 
@@ -141,7 +189,7 @@ impl KeyringMemberKeys {
     }
 
     /// Each opened vault's DEK pair wrapped to this member.
-    pub(super) fn vault_dek_grants(
+    fn vault_dek_grants(
         &self,
         vaults: &[OpenedVaultDek<'_>],
     ) -> EventResult<Vec<KeyringVaultDekGrant>> {
@@ -210,6 +258,41 @@ impl KeyringInviteJoin<'_> {
     }
 }
 
+/// Only coverage checked against the current keyring can authorize an
+/// approval or recovery grant. The same borrowed keys are used for wrapping.
+pub(super) struct CurrentVaults<'a>(&'a [OpenedVaultDek<'a>]);
+
+pub(super) struct ApprovedApp<'a> {
+    pub(super) member: &'a KeyringMemberKeys,
+    pub(super) device: MemberDevice,
+}
+
+impl CurrentVaults<'_> {
+    pub(super) fn approve(self, app: ApprovedApp<'_>) -> EventResult<KeyringControlOperation> {
+        Ok(KeyringControlOperation::MemberApproved {
+            member: app.member.clone(),
+            vault_deks: app.member.vault_dek_grants(self.0)?,
+            device: app.device,
+        })
+    }
+
+    pub(super) fn recovery_grants(
+        self,
+        member: &KeyringMemberKeys,
+    ) -> EventResult<Vec<KeyringControlOperation>> {
+        self.0
+            .iter()
+            .map(|opened| {
+                Ok(KeyringControlOperation::VaultDekGranted {
+                    store_id: opened.store_id.clone(),
+                    key_epoch: opened.key_epoch.clone(),
+                    recipients: vec![member.wrap_vault_keys(opened.keys)?],
+                })
+            })
+            .collect()
+    }
+}
+
 impl KeyringControlState {
     /// Approve a pending join and wrap every owned vault's DEK to the joiner.
     pub fn approval_operation(
@@ -222,11 +305,8 @@ impl KeyringControlState {
                 request.app_id
             ))
         })?;
-        self.require_every_vault(request.vaults)?;
-        // A join request comes through a provider, from a device of its own.
-        Ok(KeyringControlOperation::MemberApproved {
-            member: join.member.clone(),
-            vault_deks: join.member.vault_dek_grants(request.vaults)?,
+        self.current_vaults(request.vaults)?.approve(ApprovedApp {
+            member: &join.member,
             device: MemberDevice::Own,
         })
     }
@@ -254,27 +334,37 @@ impl KeyringControlState {
                 request.member.app_id
             )));
         }
-        self.require_every_vault(request.vaults)?;
-        Ok(KeyringControlOperation::MemberApproved {
-            member: request.member.clone(),
-            vault_deks: request.member.vault_dek_grants(request.vaults)?,
+        self.current_vaults(request.vaults)?.approve(ApprovedApp {
+            member: request.member,
             device: request.device.clone(),
         })
     }
 
     /// A new member must receive every vault the keyring owns, each at its
     /// current key epoch.
-    pub(super) fn require_every_vault(&self, vaults: &[OpenedVaultDek<'_>]) -> EventResult<()> {
+    pub(super) fn current_vaults<'a>(
+        &self,
+        vaults: &'a [OpenedVaultDek<'a>],
+    ) -> EventResult<CurrentVaults<'a>> {
+        // Check for missing current epochs before rejecting surplus grants.
+        // Every position in the original slice must correspond to one vault.
+        let mut opened = vaults
+            .iter()
+            .map(|vault| (vault.store_id, vault.key_epoch))
+            .collect::<BTreeSet<_>>();
         for vault in &self.vaults {
-            if !vaults.iter().any(|opened| {
-                opened.store_id == &vault.store_id && opened.key_epoch == &vault.current_key_epoch
-            }) {
-                return Err(EventError::KeyringApprovalIncomplete {
-                    store_id: vault.store_id.as_str().to_owned(),
-                });
-            }
+            opened
+                .take(&(&vault.store_id, &vault.current_key_epoch))
+                .ok_or_else(|| EventError::KeyringApprovalIncomplete {
+                    store_id: vault.store_id.clone(),
+                })?;
         }
-        Ok(())
+        match vaults.len() {
+            count if count == self.vaults.len() => Ok(CurrentVaults(vaults)),
+            _ => Err(EventError::KeyringControlInvalid(
+                "a grant must cover each current vault exactly once".to_owned(),
+            )),
+        }
     }
 
     /// Deny a pending join.
@@ -497,7 +587,7 @@ mod tests {
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second
         ));
 
         let approval = state.approval_operation(&KeyringApprovalRequest {
@@ -583,7 +673,7 @@ mod tests {
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second
         ));
 
         let addition = state.addition_operation(&KeyringMemberAddition {

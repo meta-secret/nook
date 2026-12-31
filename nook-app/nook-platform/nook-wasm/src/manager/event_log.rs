@@ -342,18 +342,18 @@ impl NookVaultManager {
         key_epoch: EventId,
     ) -> Result<BuiltVaultEvent, NookError> {
         let signing = self.ensure_signing_identity().await?;
-        let actor_id = signing.actor_id()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         let created_at = IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
-        let (event, bytes) = AppendEventInput::build(AppendEventInput {
+        let signed = AppendEventInput::build(AppendEventInput {
             store_id: &store_id,
-            actor_id: &actor_id,
             signing_identity: &signing,
-            parents,
+            parents: parents.into(),
             key_epoch: &key_epoch,
             created_at: &created_at,
             operations,
         })?;
+        let bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+        let event = nook_core::VaultEvent::from(signed);
         Ok(BuiltVaultEvent {
             event,
             bytes: bytes.into(),

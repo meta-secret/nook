@@ -246,7 +246,7 @@ mod tests {
         );
         NookDatabase::clear_local_event_store(store_id.as_str()).await?;
         let mut edited = fixture.event;
-        edited.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
+        edited.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&edited)?;
         assert_eq!(edited.id()?, fixture.event_id);
         let stub = FetchStub::install(vec![FetchRoute::ok(

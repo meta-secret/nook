@@ -13,7 +13,7 @@
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use nook_auth2::{KeyringVaultEventId, ValidationError};
+use nook_auth2::{KeyringVaultEventId, Sha256Hex, ValidationError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -29,6 +29,34 @@ const SHA256_BYTES_LEN: usize = 32;
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct EventId(String);
+
+/// The checkpoint partition and the publisher always derive from the
+/// same textual event address, independent of provider arrival order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct ManifestPartition([u8; 2]);
+
+pub(crate) struct ManifestActorDigest {
+    pub(crate) digest: Sha256Hex,
+    pub(crate) partition: ManifestPartition,
+}
+
+impl TryFrom<&EventId> for ManifestActorDigest {
+    type Error = EventError;
+
+    fn try_from(EventId(address): &EventId) -> EventResult<Self> {
+        let encoded = hex::encode(Sha256::digest(address.as_bytes()));
+        let prefix = encoded
+            .as_bytes()
+            .first_chunk()
+            .copied()
+            .ok_or(EventError::InvalidManifestChange)?;
+        Ok(Self {
+            digest: Sha256Hex::try_from(encoded)?,
+            partition: ManifestPartition(prefix),
+        })
+    }
+}
 
 impl TryFrom<&EventId> for KeyringVaultEventId {
     type Error = ValidationError;
@@ -73,11 +101,6 @@ impl EventId {
     #[must_use]
     pub fn into_inner(self) -> String {
         self.0
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
     }
 
     pub fn from_sha256_hex(hex_digest: &str) -> EventResult<Self> {
@@ -130,36 +153,54 @@ impl TryFrom<String> for EventId {
 }
 
 /// Ed25519 signature string (`ed25519:{hex}`).
-#[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
-)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify)]
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
-pub struct Ed25519Signature(String);
+pub struct Ed25519Signature {
+    // The original spelling is part of the stored envelope. Validation
+    // decodes once, without rewriting previously accepted upper-case hex.
+    encoded: String,
+    bytes: [u8; 64],
+}
 
-impl Ed25519Signature {
-    pub fn parse(raw: &str) -> EventResult<Self> {
+impl Serialize for Ed25519Signature {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.encoded)
+    }
+}
+
+impl TryFrom<String> for Ed25519Signature {
+    type Error = EventError;
+
+    fn try_from(encoded: String) -> EventResult<Self> {
         let hex =
-            raw.strip_prefix("ed25519:")
+            encoded
+                .strip_prefix("ed25519:")
                 .ok_or_else(|| EventError::SignatureMissingPrefix {
-                    raw: raw.to_owned(),
+                    raw: encoded.clone(),
                 })?;
-        let bytes = hex::decode(hex).map_err(EventError::from)?;
-        let _: [u8; 64] = bytes
+        let bytes = hex::decode(hex)
+            .map_err(EventError::from)?
             .try_into()
             .map_err(|_| EventError::SignatureWrongLength)?;
-        let trimmed = raw.trim();
-        Ok(Self(trimmed.to_owned()))
+        Ok(Self { encoded, bytes })
     }
+}
 
-    #[must_use]
-    pub fn from_signature(signature: &Signature) -> Self {
-        Self(format!("ed25519:{}", hex::encode(signature.to_bytes())))
+impl From<Signature> for Ed25519Signature {
+    fn from(signature: Signature) -> Self {
+        let bytes = signature.to_bytes();
+        Self {
+            encoded: format!("ed25519:{}", hex::encode(bytes)),
+            bytes,
+        }
     }
+}
 
+impl Ed25519Signature {
     #[must_use]
     pub fn sign(body_bytes: &CanonicalEventBodyBytes, signing_key: &SigningKey) -> Self {
-        Self::from_signature(&signing_key.sign(body_bytes.as_ref()))
+        signing_key.sign(body_bytes.as_ref()).into()
     }
 
     pub fn verify(
@@ -167,53 +208,9 @@ impl Ed25519Signature {
         body_bytes: &CanonicalEventBodyBytes,
         verifying_key: &VerifyingKey,
     ) -> EventResult<()> {
-        let hex = self.as_str().strip_prefix("ed25519:").ok_or_else(|| {
-            EventError::SignatureMissingPrefix {
-                raw: self.as_str().to_owned(),
-            }
-        })?;
-        let bytes = hex::decode(hex).map_err(EventError::from)?;
-        let array: [u8; 64] = bytes
-            .try_into()
-            .map_err(|_| EventError::SignatureWrongLength)?;
         verifying_key
-            .verify(body_bytes.as_ref(), &Signature::from_bytes(&array))
-            .map_err(|_| EventError::SignatureVerificationFailed)?;
-        Ok(())
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn into_inner(self) -> String {
-        self.0
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl fmt::Display for Ed25519Signature {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl AsRef<str> for Ed25519Signature {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for Ed25519Signature {
-    type Error = EventError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
+            .verify(body_bytes.as_ref(), &Signature::from_bytes(&self.bytes))
+            .map_err(|_| EventError::SignatureVerificationFailed)
     }
 }
 
@@ -232,22 +229,10 @@ mod tests {
     }
 
     #[test]
-    fn event_id_is_stable_for_same_body() {
+    fn event_id_is_stable_for_same_body() -> EventResult<()> {
         let body = br#"{"schema_version":1}"#.to_vec().into();
-        let a = EventId::from_body_bytes(&body);
-        let b = EventId::from_body_bytes(&body);
-        assert_eq!(a, b);
-        assert!(a.as_str().starts_with("sha256u:"));
-        assert_eq!(a.encoded_digest().len(), 43);
-    }
-
-    #[test]
-    fn ed25519_sign_verify_roundtrip() -> anyhow::Result<()> {
-        let signing_key = signing_key();
-        let verifying_key = signing_key.verifying_key();
-        let body = b"canonical-body".to_vec().into();
-        let sig = Ed25519Signature::sign(&body, &signing_key);
-        sig.verify(&body, &verifying_key)?;
+        let expected = EventId::parse("sha256u:qdX20ALZVrivV4egXgygANRcA5d_-lTuj77XGf7V_SM")?;
+        assert_eq!(EventId::from_body_bytes(&body), expected);
         Ok(())
     }
 
@@ -258,10 +243,11 @@ mod tests {
         assert_eq!(roundtripped, id);
 
         let signing_key = signing_key();
-        let sig = Ed25519Signature::sign(&b"body".to_vec().into(), &signing_key);
+        let body = b"body".to_vec().into();
+        let sig = Ed25519Signature::sign(&body, &signing_key);
         let sig_back: Ed25519Signature = serde_json::from_str(&serde_json::to_string(&sig)?)?;
         assert_eq!(sig_back, sig);
-        assert!(Ed25519Signature::parse("bad-signature").is_err());
+        sig_back.verify(&body, &signing_key.verifying_key())?;
         Ok(())
     }
 
@@ -282,32 +268,25 @@ mod tests {
             Err(EventError::EventIdInvalidDigest { .. })
         ));
 
-        let trusted =
-            EventId::from_trusted("sha256u:zMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMw".to_owned());
-        assert_eq!(trusted.as_ref(), trusted.as_str());
-        assert_eq!(trusted.to_string(), trusted.as_str());
-        assert_eq!(trusted.clone().into_inner(), trusted.as_str());
+        assert!(EventId::try_from("x".repeat(4097)).is_err());
     }
 
     #[test]
     fn signature_typed_boundary_rejects_malformed_and_unverified_values() -> anyhow::Result<()> {
         assert!(serde_json::from_str::<Ed25519Signature>("\"bad-signature\"").is_err());
-        assert!(Ed25519Signature::parse("ed25519:not-hex").is_err());
+        assert!(Ed25519Signature::try_from("ed25519:not-hex".to_owned()).is_err());
         assert!(matches!(
-            Ed25519Signature::parse("ed25519:00"),
+            Ed25519Signature::try_from("ed25519:00".to_owned()),
             Err(EventError::SignatureWrongLength)
         ));
 
         let signing_key = signing_key();
         let body = CanonicalEventBodyBytes::from_json(&json!({"value": 1}))?;
-        let invalid = Ed25519Signature::from_trusted(format!("ed25519:{}", "00".repeat(64)));
+        let invalid = Ed25519Signature::try_from(format!("ed25519:{}", "00".repeat(64)))?;
         assert!(matches!(
             invalid.verify(&body, &signing_key.verifying_key()),
             Err(EventError::SignatureVerificationFailed)
         ));
-        assert_eq!(invalid.as_ref(), invalid.as_str());
-        assert_eq!(invalid.to_string(), invalid.as_str());
-        assert_eq!(invalid.clone().into_inner(), invalid.as_str());
         Ok(())
     }
 }

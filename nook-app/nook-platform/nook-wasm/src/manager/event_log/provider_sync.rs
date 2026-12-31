@@ -206,10 +206,7 @@ impl NookVaultManager {
             {
                 events.push((event_id, bytes));
             } else {
-                return Err(EventError::MissingEvent {
-                    event_id: event_id.into_inner(),
-                }
-                .into());
+                return Err(EventError::MissingEvent { event_id }.into());
             }
         }
         Ok(events)
@@ -418,12 +415,15 @@ impl NookVaultManager {
         Self::guard_remote_event_log_classification(&classification)?;
         // Classification already verified every envelope and ruled out mixed stores.
         // Retain the exact local ID check even though classification trims its input.
-        if let RemoteEventLogClassification::SameStore { store_id } = classification
-            && store_id != self.vault.store_id
-        {
-            return Err(NookError::Refusal(
-                nook_core::Refusal::VaultFolderHoldsAnotherVault,
-            ));
+        match classification {
+            RemoteEventLogClassification::SameStore { store_id }
+                if StoreId::parse(&self.vault.store_id).as_ref() != Ok(&store_id) =>
+            {
+                return Err(NookError::Refusal(
+                    nook_core::Refusal::VaultFolderHoldsAnotherVault,
+                ));
+            }
+            _ => {}
         }
         let admission = if self.storage.mode() == StorageMode::Local {
             Admission::Ordinary

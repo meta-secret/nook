@@ -8,7 +8,7 @@
 #[path = "event_log_harness.rs"]
 mod harness;
 
-use nook_core::{LocalEventStore, SecretFingerprint};
+use nook_core::{EventId, LocalEventStore, SecretFingerprint};
 
 use harness::{
     EventLogDevice, ProviderBuckets, approve_join, live_secret_ids, missing_provider_bucket,
@@ -62,7 +62,7 @@ fn enrolled_pair_with_file_providers()
 }
 
 fn disconnected_pair_with_shared_head()
--> VaultResult<(EventLogDevice, EventLogDevice, ProviderBuckets, String)> {
+-> VaultResult<(EventLogDevice, EventLogDevice, ProviderBuckets, EventId)> {
     let (device_a, device_b, mut providers) = enrolled_pair_with_file_providers()?;
     let shared_head = device_a
         .session

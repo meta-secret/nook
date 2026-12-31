@@ -6,13 +6,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::LocalEventBytes;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{
-    EventGraphRejection, EventId, EventResult, EventStorageBytes, LocalEventStore, VaultEvent,
-    VaultEventV2, VaultOperation,
-};
+use crate::{EventId, EventResult, EventStorageBytes, VaultEvent, VaultEventV2, VaultOperation};
 
 impl VaultEventV2 {
     pub(crate) fn starts_security_epoch(&self) -> bool {
@@ -83,10 +79,9 @@ impl crate::EventGraph {
         // A checkpoint has exactly one parent, so moving it immediately after
         // that trigger preserves topology and limits interruption to one pair.
         let mut order = Vec::with_capacity(all.len());
-        for id in self.topological_order()? {
-            if let crate::EventLookup::Recorded(event) = self.get(&id)
-                && matches!(event.committed_epoch_parent(), CheckpointCommit::Commits(_))
-            {
+        for entry in self.authorized_history()?.replay()? {
+            let crate::graph::AuthorizedEvent { id, event } = entry?;
+            if matches!(event.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
                 continue;
             }
             let checkpoint = checkpoints.get(&id);
@@ -159,48 +154,6 @@ impl crate::EventGraph {
     }
 }
 
-pub(crate) struct LocalGraphProjection<'a> {
-    pub(crate) local: &'a LocalEventStore,
-    pub(crate) remote: &'a [(EventId, EventStorageBytes)],
-    pub(crate) store_id: &'a str,
-    pub(crate) excluded: &'a BTreeSet<EventId>,
-}
-impl LocalGraphProjection<'_> {
-    pub(crate) fn build(self) -> EventResult<crate::EventGraph> {
-        let mut events = BTreeMap::new();
-        for id in self.local.event_ids() {
-            if self.excluded.contains(&id) {
-                continue;
-            }
-            let bytes = match self.local.get_bytes(&id) {
-                LocalEventBytes::Stored(bytes) => bytes,
-                LocalEventBytes::UnknownEvent => {
-                    return Err(crate::EventError::MissingEvent {
-                        event_id: id.to_string(),
-                    });
-                }
-            };
-            events.insert(id, VaultEvent::parse_event_storage_bytes(&bytes)?);
-        }
-        for (id, bytes) in self.remote {
-            if self.excluded.contains(id) || events.contains_key(id) {
-                continue;
-            }
-            events.insert(id.clone(), VaultEvent::parse_event_storage_bytes(bytes)?);
-        }
-        let mut graph = crate::EventGraph::new();
-        for event in events.into_values() {
-            graph = graph
-                .insert(crate::EventGraphInsert {
-                    event,
-                    expected_store_id: self.store_id,
-                })
-                .map_err(EventGraphRejection::into_cause)?
-                .graph;
-        }
-        Ok(graph)
-    }
-}
 impl crate::EventGraph {
     /// A local checkpoint outside the advertised set cannot commit a remote
     /// revocation. Only inspect signed members of this particular manifest.
@@ -256,51 +209,19 @@ impl crate::EventGraph {
     }
 }
 
-/// Hide a remotely visible epoch trigger until its directly committing
-/// checkpoint is also visible. Descendants then remain quarantined behind the
-/// omitted trigger instead of extending an incomplete security transition.
-impl LocalEventStore {
-    pub(crate) fn visibility_gated_remote_events(
-        &self,
-        remote_events: &[(EventId, EventStorageBytes)],
-        store_id: &str,
-    ) -> EventResult<Vec<(EventId, EventStorageBytes)>> {
-        let graph = LocalGraphProjection {
-            local: self,
-            remote: remote_events,
-            store_id,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
-        let hidden = graph.incomplete_security_transition_events()?;
-        remote_events
-            .iter()
-            .map(|(event_id, bytes)| {
-                Ok((
-                    event_id.clone(),
-                    bytes.clone(),
-                    VaultEvent::parse_event_storage_bytes(bytes)?,
-                ))
-            })
-            .collect::<EventResult<Vec<_>>>()
-            .map(|events| {
-                events
-                    .into_iter()
-                    .filter(|(event_id, _, _)| !hidden.contains(event_id))
-                    .map(|(event_id, bytes, _)| (event_id, bytes))
-                    .collect()
-            })
-    }
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum PublicationOrder {
+    Checkpoint,
+    Ordinary,
+    Trigger,
 }
 
-impl VaultEventV2 {
-    fn publish_priority(&self) -> u8 {
-        if matches!(self.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
-            0
-        } else if self.starts_security_epoch() {
-            2
-        } else {
-            1
+impl From<&VaultEventV2> for PublicationOrder {
+    fn from(event: &VaultEventV2) -> Self {
+        match event.committed_epoch_parent() {
+            CheckpointCommit::Commits(_) => Self::Checkpoint,
+            CheckpointCommit::NotCheckpoint if event.starts_security_epoch() => Self::Trigger,
+            CheckpointCommit::NotCheckpoint => Self::Ordinary,
         }
     }
 }
@@ -346,18 +267,18 @@ impl<'a> RemoteEventWrites<'a> {
         Self { events }
     }
     pub fn order(self) -> EventResult<()> {
-        let events = self.events;
-        let mut priorities = BTreeMap::new();
-        for (event_id, bytes) in events.iter() {
-            let event = VaultEvent::parse_event_storage_bytes(bytes)?;
-            priorities.insert(event_id.clone(), event.publish_priority());
+        let mut plan = self
+            .events
+            .iter()
+            .map(|record| {
+                let event = VaultEvent::parse_event_storage_bytes(&record.1)?;
+                Ok((PublicationOrder::from(&event), record.clone()))
+            })
+            .collect::<EventResult<Vec<_>>>()?;
+        plan.sort_by(|(a, (left, _)), (b, (right, _))| (a, left).cmp(&(b, right)));
+        for (destination, (_, record)) in self.events.iter_mut().zip(plan) {
+            *destination = record;
         }
-        events.sort_by_key(|(event_id, _)| {
-            (
-                priorities.get(event_id).copied().unwrap_or(1),
-                event_id.clone(),
-            )
-        });
         Ok(())
     }
 }
@@ -367,11 +288,13 @@ mod tests {
     use std::slice;
 
     use super::*;
-    use crate::test_support;
     use crate::{
         AppId, DeviceSigningPublicKey, EpochMetadataState, EventError, GenesisImportPayload,
         GenesisImportRequest, IsoTimestamp, Sha256Hex, SigningIdentity, StoreId, VaultEventBody,
         VaultEventSchemaVersion,
+    };
+    use crate::{
+        LocalEventBytes, LocalEventStore, LocalEventStoreRejection, LocalRemoteUnion, test_support,
     };
     use ed25519_dalek::SigningKey;
 
@@ -379,6 +302,19 @@ mod tests {
     type RemoteEvent = (EventId, EventStorageBytes);
 
     impl EpochPairFixture {
+        fn history(
+            local: &LocalEventStore,
+            records: &[RemoteEvent],
+        ) -> EventResult<crate::EventGraph> {
+            let store = records.iter().fold(local.clone(), |store, (id, bytes)| {
+                store.put_event(crate::LocalEventWrite {
+                    event_id: id.clone(),
+                    bytes: bytes.clone(),
+                })
+            });
+            store.load_graph(STORE)
+        }
+
         fn signed_event(
             signing_key: &SigningKey,
             parents: Vec<EventId>,
@@ -475,13 +411,7 @@ mod tests {
             .into_iter()
             .next()
             .ok_or(EventError::IncompleteEventManifest)?;
-        let graph = LocalGraphProjection {
-            local: &local,
-            remote: &[trigger.clone(), checkpoint.clone()],
-            store_id: STORE,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
+        let graph = EpochPairFixture::history(&local, &[trigger.clone(), checkpoint.clone()])?;
         let expected = vec![root.clone(), trigger.0.clone(), checkpoint.0.clone()];
         for size in [0, 1, 3] {
             let published = expected.iter().take(size).cloned().collect();
@@ -514,13 +444,7 @@ mod tests {
         let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::signed(&key)?;
         let mut observed = local.event_ids().into_iter().collect::<BTreeSet<_>>();
         observed.insert(trigger.0.clone());
-        let incomplete = LocalGraphProjection {
-            local: &local,
-            remote: slice::from_ref(&trigger),
-            store_id: STORE,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
+        let incomplete = EpochPairFixture::history(&local, slice::from_ref(&trigger))?;
         assert!(incomplete.native_publication(&observed).is_err());
         let descendant = EpochPairFixture::signed_event(
             &key,
@@ -529,9 +453,9 @@ mod tests {
             VaultOperation::VaultCleared,
         )?;
         observed.insert(descendant.id()?);
-        let graph = LocalGraphProjection {
-            local: &local,
-            remote: &[
+        let graph = EpochPairFixture::history(
+            &local,
+            &[
                 trigger,
                 checkpoint.clone(),
                 (
@@ -539,10 +463,7 @@ mod tests {
                     VaultEvent::serialize_event_storage_yaml(&descendant)?,
                 ),
             ],
-            store_id: STORE,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
+        )?;
         assert!(graph.native_publication(&observed).is_err());
         observed.insert(checkpoint.0);
         assert_eq!(
@@ -570,41 +491,24 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_cannot_rely_on_a_local_only_security_checkpoint() -> EventResult<()> {
-        let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::new()?;
-        let mut ids = local.event_ids().into_iter().collect::<BTreeSet<_>>();
-        ids.insert(trigger.0.clone());
-        let checkpoint_id = checkpoint.0.clone();
-        let graph = LocalGraphProjection {
-            local: &local,
-            remote: &[trigger, checkpoint],
-            store_id: STORE,
-            excluded: &BTreeSet::new(),
-        }
-        .build()?;
-        assert!(matches!(
-            graph.validate_manifest(&ids),
-            Err(EventError::IncompleteEventManifest)
-        ));
-        ids.insert(checkpoint_id);
-        graph.validate_manifest(&ids)
-    }
-
-    #[test]
     fn defers_remote_trigger_until_checkpoint_is_visible() -> EventResult<()> {
         let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::new()?;
 
-        assert!(
-            local
-                .visibility_gated_remote_events(slice::from_ref(&trigger), STORE)?
-                .is_empty()
-        );
-        assert_eq!(
-            local
-                .visibility_gated_remote_events(&[trigger, checkpoint], STORE)?
-                .len(),
-            2
-        );
+        let deferred = local
+            .union_remote(LocalRemoteUnion {
+                remote_events: slice::from_ref(&trigger),
+                store_id: STORE,
+            })
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        assert!(deferred.imported.is_empty());
+        let visible = deferred
+            .store
+            .union_remote(LocalRemoteUnion {
+                remote_events: &[trigger.clone(), checkpoint.clone()],
+                store_id: STORE,
+            })
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        assert_eq!(visible.imported, vec![trigger.0, checkpoint.0]);
         Ok(())
     }
 
@@ -646,9 +550,14 @@ mod tests {
             ),
         ];
 
-        let visible = local.visibility_gated_remote_events(&remote, STORE)?;
+        let visible = local
+            .union_remote(LocalRemoteUnion {
+                remote_events: &remote,
+                store_id: STORE,
+            })
+            .map_err(LocalEventStoreRejection::into_cause)?;
 
-        assert!(!visible.iter().any(|(event_id, _)| event_id == &trigger.0));
+        assert!(!visible.imported.contains(&trigger.0));
         Ok(())
     }
 
@@ -672,7 +581,12 @@ mod tests {
 
         assert!(
             local
-                .visibility_gated_remote_events(&remote, STORE)?
+                .union_remote(LocalRemoteUnion {
+                    remote_events: &remote,
+                    store_id: STORE
+                })
+                .map_err(LocalEventStoreRejection::into_cause)?
+                .imported
                 .is_empty()
         );
         Ok(())

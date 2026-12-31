@@ -61,12 +61,6 @@ libraries = [
 [profile.dev.package."*"]
 opt-level = 3
 
-[profile.dev.package.insta]
-opt-level = 3
-
-[profile.dev.package.similar]
-opt-level = 3
-
 # Keep the browser vault within its download budget.
 [profile.release.package.nook-wasm]
 opt-level = "s"

@@ -357,8 +357,8 @@ mod tests {
             }
         }
 
-        fn event_id(index: usize) -> EventId {
-            EventId::from_trusted(format!("sha256u:event{index:038}"))
+        fn event_id(index: usize) -> Result<EventId, crate::EventError> {
+            EventId::from_sha256_hex(&format!("{index:064x}"))
         }
 
         /// Record one event and return its id.
@@ -368,7 +368,7 @@ mod tests {
             created_at: &str,
             operation: VaultOperation,
         ) -> anyhow::Result<EventId> {
-            let id = HistoryFixture::event_id(self.events.len());
+            let id = HistoryFixture::event_id(self.events.len())?;
             let event = VaultEvent::sign(
                 VaultEventBody {
                     schema_version: VaultEventSchemaVersion::CURRENT,
@@ -377,7 +377,7 @@ mod tests {
                     actor_signing_public_key: HistoryFixture::public_key(signer),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::from_trusted(created_at.to_owned()),
-                    key_epoch: HistoryFixture::event_id(999),
+                    key_epoch: HistoryFixture::event_id(999)?,
                     operations: vec![operation],
                 },
                 signer,
@@ -734,7 +734,7 @@ mod tests {
 
         fixture.version(
             "secret_orphan01000",
-            HistoryFixture::event_id(500),
+            HistoryFixture::event_id(500)?,
             ProjectedSecretOrigin::Replacement {
                 from: SecretId::from_vault_record("secret_gone0001000"),
             },
@@ -750,7 +750,7 @@ mod tests {
 
         fixture.version(
             "secret_noevent1000",
-            HistoryFixture::event_id(501),
+            HistoryFixture::event_id(501)?,
             ProjectedSecretOrigin::Created,
         );
         assert_eq!(

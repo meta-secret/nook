@@ -696,7 +696,7 @@ mod tests {
             refused,
             Err(VaultError::Event(
                 EventError::KeyringApprovalIncomplete { store_id: refused }
-            )) if refused == store_id.as_str()
+            )) if refused == store_id
         ));
         Ok(())
     }

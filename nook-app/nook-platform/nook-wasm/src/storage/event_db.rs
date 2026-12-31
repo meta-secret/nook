@@ -902,13 +902,11 @@ mod tests {
         let store_id = nook_core::StoreId::generate()?;
         let indexed_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
         let (signing, _) = SigningIdentity::generate()?;
-        let actor_id = signing.actor_id()?;
         let key_epoch = EventId::parse(indexed_id)?;
-        let (_, event_bytes) = nook_core::AppendEventInput::build(nook_core::AppendEventInput {
+        let signed = nook_core::AppendEventInput::build(nook_core::AppendEventInput {
             store_id: &store_id,
-            actor_id: &actor_id,
             signing_identity: &signing,
-            parents: Vec::new(),
+            parents: Vec::new().into(),
             key_epoch: &key_epoch,
             created_at: &IsoTimestamp::from_trusted("2026-08-15T00:00:00Z".to_owned()),
             operations: vec![VaultOperation::VaultImported {
@@ -916,6 +914,7 @@ mod tests {
                 secrets: Vec::new(),
             }],
         })?;
+        let event_bytes = nook_core::EventStorageBytes::try_from(&signed)?;
         let index_key = format!("event_index:{store_id}");
         let row_key = NookDatabase::event_key(EventDbEventKey {
             store_id: store_id.as_str(),

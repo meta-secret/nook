@@ -51,11 +51,14 @@ fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
 fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow::Result<()> {
     for classification in [
         RemoteEventLogClassification::DifferentStore {
-            local_store_id: "store_local12345".to_owned(),
-            remote_store_id: "store_remote1234".to_owned(),
+            local_store_id: StoreId::parse("store_local123450")?,
+            remote_store_id: StoreId::parse("store_remote12340")?,
         },
         RemoteEventLogClassification::MultipleStores {
-            store_ids: vec!["store_first1234".to_owned(), "store_second12".to_owned()],
+            store_ids: vec![
+                StoreId::parse("store_first123400")?,
+                StoreId::parse("store_second12000")?,
+            ],
         },
     ] {
         let Err(error) = NookVaultManager::guard_remote_event_log_classification(&classification)
@@ -84,7 +87,7 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
 )]
 fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Result<()> {
     let (id, bytes, _) = event_fixture()?;
-    let active = RemoteStoreIdentity::Identified("store_local12345");
+    let active = RemoteStoreIdentity::Identified("store_local123450");
     let signed = [(id, bytes.clone())];
     let classification = RemoteEventBatch::new(&signed).classify(active)?;
     assert!(matches!(
@@ -106,7 +109,7 @@ fn empty_and_same_store_classifications_sync_on() -> anyhow::Result<()> {
     for classification in [
         RemoteEventLogClassification::Empty,
         RemoteEventLogClassification::SameStore {
-            store_id: "store_same12345".to_owned(),
+            store_id: StoreId::parse("store_same1234500")?,
         },
     ] {
         NookVaultManager::guard_remote_event_log_classification(&classification)?;

@@ -22,7 +22,7 @@
 
 use nook_auth2::{KeyringId, StoreId};
 
-use crate::{EventError, EventId, EventResult};
+use crate::{EventError, EventId, EventResult, Sha256Hex};
 
 /// The root every provider target keeps its keyrings and vaults under.
 pub const PROVIDER_ROOT_DIR: &str = "meta-secret-nook";
@@ -63,6 +63,12 @@ impl EventLogLocation {
 pub struct PlacedNamespace {
     keyring: KeyringId,
     location: EventLogLocation,
+}
+
+impl From<&PlacedNamespace> for Sha256Hex {
+    fn from(namespace: &PlacedNamespace) -> Self {
+        Self::from_bytes(namespace.root().as_bytes())
+    }
 }
 
 impl PlacedNamespace {
