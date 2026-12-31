@@ -106,9 +106,11 @@ impl SentinelGenesisSession {
             label.clone_into(&mut participant.label);
         }
         open.participants.push(participant);
-        let participants = match available == self.request.policy.participant_count {
-            true => Roster::Full(FullRoster(open.participants)),
-            false => Roster::Collecting(OpenRoster {
+        let participants = match available {
+            count if count == self.request.policy.participant_count => {
+                Roster::Full(FullRoster(open.participants))
+            }
+            available => Roster::Collecting(OpenRoster {
                 available,
                 participants: open.participants,
             }),

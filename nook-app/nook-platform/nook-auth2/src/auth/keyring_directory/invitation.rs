@@ -15,6 +15,7 @@
 use super::{AppKeyMembership, KeyringDirectory, KeyringDirectoryV1};
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{AppKey, Keyring, KeyringId, KeyringVaultEventId};
+use std::cmp::Ordering;
 
 /// Whether the local keyring already has a replicated control log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,11 +120,11 @@ impl Keyring {
 
 impl<'a> ProvisionalKeyring<'a> {
     pub fn applicant(self, app: &crate::AppId) -> MultiDeviceResult<JoinApplicant> {
-        match self.member == app {
-            true => Ok(JoinApplicant {
+        match self.member.cmp(app) {
+            Ordering::Equal => Ok(JoinApplicant {
                 record: self.record.clone(),
             }),
-            false => Err(MultiDeviceError::KeyringEnrollmentRequired),
+            Ordering::Less | Ordering::Greater => Err(MultiDeviceError::KeyringEnrollmentRequired),
         }
     }
 
@@ -141,11 +142,13 @@ impl JoinApplicant {
     /// Keep this key available to complete an outstanding join.
     #[must_use]
     pub fn reserve_join(mut self, event: KeyringVaultEventId) -> Self {
-        match self.record.reserved_joins.contains(&event) {
-            true => {}
-            false => self.record.reserved_joins.push(event),
+        match self.record.reserved_joins.as_slice() {
+            existing if existing.contains(&event) => self,
+            _ => {
+                self.record.reserved_joins.push(event);
+                self
+            }
         }
-        self
     }
 
     /// An earlier denial cannot release a later request.
