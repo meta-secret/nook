@@ -141,9 +141,7 @@ impl KeyringAppend<'_> {
             schema_version: KeyringEventSchemaVersion::CURRENT,
             keyring_id: keyring_id.clone(),
             actor_id: SigningIdentity::actor_id_for_verifying_key(&verifying_key)?,
-            actor_signing_public_key: DeviceSigningPublicKey::from_trusted(hex::encode(
-                verifying_key.as_bytes(),
-            )),
+            actor_signing_public_key: DeviceSigningPublicKey::from(&verifying_key),
             parents,
             created_at: signing.created_at.clone(),
             operations,

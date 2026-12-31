@@ -453,7 +453,7 @@ struct RotationCheckpoint {
     vault_name: crate::EpochVaultName,
 }
 
-impl From<RotationCheckpoint> for VaultOperation {
+impl From<RotationCheckpoint> for nook_event_log::VaultOperationV2 {
     fn from(checkpoint: RotationCheckpoint) -> Self {
         Self::EpochCheckpoint {
             secrets: checkpoint.secrets,
