@@ -27,52 +27,8 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize, Serialize)]
-#[serde(try_from = "u32", into = "u32")]
-#[tsify(type = "0 | 1")]
-pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("device mode is not supported")]
-pub struct UnsupportedPasskeyDeviceMode;
-
-impl TryFrom<u32> for PasskeyDeviceModeWire {
-    type Error = UnsupportedPasskeyDeviceMode;
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the extension passkey setup mode from its 0 or 1 tag"
-        )
-    )]
-    fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self(
-                nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard,
-            )),
-            1 => Ok(Self(
-                nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker,
-            )),
-            _ => Err(UnsupportedPasskeyDeviceMode),
-        }
-    }
-}
-
-impl From<PasskeyDeviceModeWire> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the extension passkey setup mode as 0 or 1"
-        )
-    )]
-    fn from(value: PasskeyDeviceModeWire) -> Self {
-        match value.0 {
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0,
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1,
-        }
-    }
-}
+mod passkey_device_mode;
+pub use passkey_device_mode::*;
 
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
