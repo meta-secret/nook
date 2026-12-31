@@ -12,8 +12,8 @@ use crate::storage::keyring::{
 };
 use nook_core::VaultEvent;
 use nook_core::{
-    EventId, KeyringVaultEventId, ProjectionEpoch, RotatedVaultSecrets, SignedRotationEvents,
-    StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection,
+    AppId, EventId, KeyringVaultEventId, ProjectionEpoch, RotatedVaultSecrets,
+    SignedRotationEvents, StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection,
 };
 use serde::Deserialize;
 
@@ -128,12 +128,17 @@ impl NookVaultManager {
         &self,
         previous_key_epoch: EventId,
         previous_checkpoint: EventId,
+        revoked: &AppId,
     ) -> Result<PreparedEpochRotation, NookError> {
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
-        let rotation =
-            VaultKeyRotation::new(&records_snapshot, old_keys, &self.vault.projected_name)
-                .rotate()?;
+        let rotation = VaultKeyRotation::new(
+            &records_snapshot,
+            old_keys,
+            &self.vault.projected_name,
+            revoked,
+        )
+        .rotate()?;
         Ok(PreparedEpochRotation {
             previous_key_epoch,
             previous_checkpoint,
@@ -382,7 +387,7 @@ impl NookVaultManager {
 
     pub(in crate::manager) async fn rotate_security_epoch_classified(
         &mut self,
-        trigger: VaultOperation,
+        revoked: AppId,
     ) -> Result<(), SecurityEpochRotationFailure> {
         self.activate_event_log_mode()
             .await
@@ -398,10 +403,13 @@ impl NookVaultManager {
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
         let prepared = self
-            .prepare_security_epoch_rotation(previous_key_epoch, previous_checkpoint)
+            .prepare_security_epoch_rotation(previous_key_epoch, previous_checkpoint, &revoked)
             .map_err(SecurityEpochRotationFailure::before)?;
         let persisted = self
-            .persist_security_epoch_recovery_plan(prepared, trigger)
+            .persist_security_epoch_recovery_plan(
+                prepared,
+                VaultOperation::DeviceRevoked { device_id: revoked },
+            )
             .await
             .map_err(SecurityEpochRotationFailure::before)?;
         self.execute_security_epoch_recovery_plan(
@@ -494,6 +502,7 @@ mod tests {
                 &[],
                 &nook_core::VaultKeys::generate()?,
                 &nook_core::ProjectedVaultName::Unnamed,
+                nook_core::AppKey::generate()?.app_id(),
             )
             .rotate()?,
         };

@@ -8,6 +8,7 @@ mod vault_format;
 mod vault_sync;
 
 pub use database::{DatabaseError, DatabaseErrorKind, DatabaseResult};
+pub(crate) use failure::RejectedS3Status;
 pub use failure::{
     AnswerDefect, AppProtectionFailure, BrowserFailure, CryptoFailure, DriveRequest, EngineFailure,
     EnginePrecondition, FailureReport, FailureReportRequest, FlowFailure, ForeignErrorClass,

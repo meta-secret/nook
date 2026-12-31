@@ -200,9 +200,9 @@ pub struct ProviderAnswer {
 #[error("S3 request failed with status {}", .0.as_u16())]
 pub(crate) struct RejectedS3Status(StatusCode);
 
-impl ProviderAnswer {
-    pub(crate) fn s3_failure(self) -> RejectedS3Status {
-        RejectedS3Status(self.status)
+impl From<&ProviderAnswer> for RejectedS3Status {
+    fn from(answer: &ProviderAnswer) -> Self {
+        Self(answer.status)
     }
 }
 

@@ -12,7 +12,7 @@ use nook_core::{
     KeyringNameStatus, KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach,
     KeyringVaultRegistration, MultiDeviceError, OpenedVaultDek, ProjectionEpoch, ProviderRows,
     SecretTypeFilter, StorageConnection, StorageProvider, StoreId, VaultHolderRotation,
-    VaultOperation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
+    VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -308,14 +308,12 @@ impl NookVaultManager {
         {
             VaultHolderRotation::NotDue => key_epoch,
             VaultHolderRotation::Due { app_id } => {
-                self.rotate_security_epoch_classified(VaultOperation::DeviceRevoked {
-                    device_id: app_id,
-                })
-                .await
-                .map_err(|failure| match failure {
-                    SecurityEpochRotationFailure::BeforeCommit(error)
-                    | SecurityEpochRotationFailure::AfterCommit(error) => error,
-                })?;
+                self.rotate_security_epoch_classified(app_id)
+                    .await
+                    .map_err(|failure| match failure {
+                        SecurityEpochRotationFailure::BeforeCommit(error)
+                        | SecurityEpochRotationFailure::AfterCommit(error) => error,
+                    })?;
                 EventId::parse(&self.ensure_key_epoch().await?)?
             }
         };
