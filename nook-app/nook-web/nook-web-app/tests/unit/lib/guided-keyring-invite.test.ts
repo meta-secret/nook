@@ -18,10 +18,17 @@ import {
   DeviceProtectionActions,
 } from '$lib/vault/device-protection.svelte'
 import { WorkspaceLocation } from '$lib/app/workspace-route'
-import { GuidedKeyringInviteActions } from '$lib/vault/guided-keyring-invite'
+import { scopedProviderVault } from '$lib/auth/providers'
+import {
+  GuidedKeyringInviteActions,
+  GuidedKeyringInvitePhase,
+} from '$lib/vault/guided-keyring-invite'
 import { saveCurrentKeyringCloud } from '$lib/vault/guided-keyring-cloud'
 import { KeyringActionOutcome } from '$lib/vault/keyring-control.svelte'
-import { ProviderRowFixture } from '../provider-fixtures'
+import {
+  ProviderRowFixture,
+  type ProviderRowRequest,
+} from '../provider-fixtures'
 import { S3ConnectionFixture } from '../s3-connection-fixture'
 import { VaultStateTestFixture } from '../vault-state-test-fixture'
 
@@ -132,8 +139,17 @@ test.each([
   },
 )
 
-test('selecting a configured cloud keeps its ID, every sibling row, and the local vault selection', async () => {
-  const { vault, persist, read } = keyring()
+test('selecting a configured cloud preserves a browser row with its ID and the active vault', async () => {
+  const local: ProviderRowRequest = {
+    id: savedCloud.id,
+    storeId: scopedProviderVault('original-store'),
+  }
+  const rows: StorageProvider[] = [
+    ProviderRowFixture.local(local),
+    savedCloud,
+    sibling,
+  ]
+  const { vault, persist, read } = keyring(rows)
   const configuration = S3ConnectionFixture.configuration()
   const selected: Parameters<typeof saveCurrentKeyringCloud>[0] = {
     vault,
@@ -149,6 +165,24 @@ test('selecting a configured cloud keeps its ID, every sibling row, and the loca
   expect(read()).toEqual(before)
   expect(persist).toHaveBeenCalledOnce()
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'original-store' })
+})
+
+test('a second mount with the selected cloud ID blocks the invite before saving or publishing', async () => {
+  const folder = ProviderRowFixture.localFolder(
+    ProviderRowFixture.unscoped(savedCloud.id),
+  )
+  const rows: StorageProvider[] = [folder, savedCloud, sibling]
+  const { actions, vault, persist, publish, read } = keyring(rows)
+  const before = read()
+  await actions.begin(selectedMember())
+  expect(vault.guidedKeyringInvite).toHaveProperty(
+    'phase',
+    GuidedKeyringInvitePhase.Failed,
+  )
+  expect(persist).not.toHaveBeenCalled()
+  expect(publish).not.toHaveBeenCalled()
+  expect(read()).toEqual(before)
+  expect(vault.providers).toEqual(rows)
 })
 
 test('leaving Step 02 during the native read discards the selected cloud and the delayed transition', async () => {

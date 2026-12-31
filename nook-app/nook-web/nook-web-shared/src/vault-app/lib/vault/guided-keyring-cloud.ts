@@ -6,7 +6,6 @@ import {
   find_duplicate_sync_provider,
   NookProviderSaveOutcomeState,
   type ProviderSaveRequest,
-  type AuthProvidersSnapshot,
   existing_google_drive_vault_folder_id,
   type NookRemoteSource,
   type ProviderDraft,
@@ -120,40 +119,24 @@ export async function saveCurrentKeyringCloud({
       const saved = await vault.updateStoredProviders(({ snapshot }) => {
         if (!current()) return err(changed());
         const existing = find_duplicate_sync_provider(snapshot, row);
-        if (existing.state === "duplicate") {
-          mountId = existing.provider.id;
-          // Let Rust merge a refreshed OAuth authorization into the saved row;
-          // service-owned keys, siblings, and the selected vault remain intact.
-          const merge: ProviderSaveRequest = {
-            ...request,
-            snapshot: {
-              providers: [existing.provider],
-              activeVaultStoreId: unselectedVaultScope(),
-            },
-            duplicates: "keepExisting",
-          };
-          const merged = apply_provider_save_policy(merge);
-          try {
-            const updated = merged.snapshot.providers.find(
-              (provider) => provider.id === mountId,
-            );
-            if (!updated) return err(changed());
-            const updatedSnapshot: AuthProvidersSnapshot = {
-              ...snapshot,
-              providers: snapshot.providers.map((provider) =>
-                provider.id === mountId ? updated : provider,
-              ),
-            };
-            return ok(updatedSnapshot);
-          } finally {
-            merged.free();
-          }
+        switch (existing.state) {
+          case "unique":
+            break;
+          case "duplicate":
+            mountId = existing.provider.id;
+            break;
         }
-        const addedSnapshot: AuthProvidersSnapshot = {
-          ...snapshot,
-          providers: [...snapshot.providers, row],
+        const merge: ProviderSaveRequest = {
+          ...request,
+          snapshot,
+          duplicates: "keepExisting",
         };
-        return ok(addedSnapshot);
+        const merged = apply_provider_save_policy(merge);
+        try {
+          return ok(merged.snapshot_for_invite(mountId));
+        } finally {
+          merged.free();
+        }
       });
       return saved.map(() => mountId);
     } finally {
