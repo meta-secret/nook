@@ -1,10 +1,12 @@
 use super::local_resolution::ModuleResolver;
 #[cfg(test)]
 use super::projects::{WebSurface, WebWorkspace};
-use super::{ExportResolutionFailure, ForwardedExport, WasmModuleSources};
+use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, WasmModuleSources};
+use crate::wasm_web_sources::WebSourceInventory;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
-#[cfg(test)]
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,6 +15,9 @@ use std::rc::Rc;
 pub(crate) struct ModuleInputs {
     pub(super) modules: Rc<HashMap<PathBuf, Rc<ParsedModule>>>,
     pub(super) resolver: ModuleResolver,
+    // Probes may continue through other exports. Never publish findings when
+    // a resolved authored dependency was unreadable, even outside the web tree.
+    pub(super) unreadable: OnceCell<io::Error>,
 }
 
 pub(crate) struct ModuleSource<'scan> {
@@ -27,9 +32,29 @@ pub(super) struct ParsedModule {
     pub(super) exports: Vec<ForwardedExport>,
 }
 
+#[derive(Debug)]
+pub(crate) enum ModuleReadFailure {
+    SourceRead(io::Error),
+    Language(tree_sitter::LanguageError),
+    ParseUnavailable,
+}
+
+impl ModuleReadFailure {
+    fn diagnostic(&self, path: &Path) -> io::Error {
+        let (kind, detail) = match self {
+            Self::SourceRead(error) => (error.kind(), error.to_string()),
+            Self::Language(error) => (io::ErrorKind::Other, error.to_string()),
+            Self::ParseUnavailable => {
+                (io::ErrorKind::InvalidData, "missing syntax tree".to_owned())
+            }
+        };
+        io::Error::new(kind, format!("cannot inspect {}: {detail}", path.display()))
+    }
+}
+
 impl ParsedModule {
-    pub(super) fn read(path: &Path) -> Result<Self, ExportResolutionFailure> {
-        let source = fs::read_to_string(path).map_err(ExportResolutionFailure::SourceRead)?;
+    fn read(path: &Path) -> Result<Self, ModuleReadFailure> {
+        let source = fs::read_to_string(path).map_err(ModuleReadFailure::SourceRead)?;
         let language = match path.extension().and_then(|extension| extension.to_str()) {
             Some("tsx" | "jsx") => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Some(_) | None => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -37,10 +62,10 @@ impl ParsedModule {
         let mut parser = tree_sitter::Parser::new();
         parser
             .set_language(&language)
-            .map_err(ExportResolutionFailure::Language)?;
+            .map_err(ModuleReadFailure::Language)?;
         let tree = parser
             .parse(&source, None)
-            .ok_or(ExportResolutionFailure::ParseUnavailable)?;
+            .ok_or(ModuleReadFailure::ParseUnavailable)?;
         let imports =
             WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
         let exports = WasmModuleSources::collect_forwarded_exports(
@@ -66,6 +91,7 @@ impl ModuleInputs {
     pub(crate) fn for_directory(root: &Path) -> io::Result<Self> {
         Ok(Self {
             modules: Rc::default(),
+            unreadable: OnceCell::new(),
             resolver: WebWorkspace::at(root)?.resolver(WebSurface::Standalone)?,
         })
     }
@@ -85,7 +111,31 @@ impl ModuleInputs {
     pub(super) fn module(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
         match self.modules.get(path) {
             Some(module) => Ok(Rc::clone(module)),
-            None => ParsedModule::read(path).map(Rc::new),
+            None => self.read_resolved(path),
+        }
+    }
+
+    fn read_resolved(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
+        ParsedModule::read(path).map(Rc::new).map_err(|cause| {
+            let stem = WasmModuleSources::strip_module_extension(path.to_path_buf());
+            if path
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(WebSourceInventory::is_supported_web_source_extension)
+                && !GENERATED_WASM_PATHS
+                    .iter()
+                    .any(|generated| stem.ends_with(generated))
+            {
+                self.unreadable.get_or_init(|| cause.diagnostic(path));
+            }
+            ExportResolutionFailure::Read(cause)
+        })
+    }
+
+    pub(crate) fn finish(self) -> io::Result<()> {
+        match self.unreadable.into_inner() {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 }
@@ -95,6 +145,7 @@ mod tests {
     use super::{ModuleInputs, ModuleSource, WebSurface, WebWorkspace};
     use crate::wasm_module_sources::WasmModuleSources;
     use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
+    use std::cell::OnceCell;
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
@@ -133,6 +184,7 @@ mod tests {
             };
             Ok(ModuleInputs {
                 modules: Rc::new(ModuleInputs::parse(files.iter().cloned())),
+                unreadable: OnceCell::new(),
                 resolver: WebWorkspace::at(self.directory.path())?.resolver(surface)?,
             })
         }

@@ -14,10 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::javascript_literals::JavaScriptLiteral;
 use crate::javascript_scopes::ScopedBinding;
+use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases};
 use crate::wasm_dynamic_callables::{DynamicWasmCallables, ScopedCallableInventory};
 use crate::wasm_factories::WasmInstanceFactories;
-use crate::wasm_inventory::{WasmInventory, WasmTypeInventory};
+use crate::wasm_inventory::WasmTypeInventory;
 use crate::wasm_local_reexports::LocalWasmReexports;
 use crate::wasm_member_aliases::{AliasDescent, CallableAliasInventory, WasmMemberAliases};
 use crate::wasm_module_sources::WasmModuleSources;
@@ -95,7 +96,7 @@ pub(super) enum ScriptLanguage {
 pub(super) struct WasmScript<'a> {
     pub(super) source: &'a str,
     pub(super) source_path: &'a ModuleSource<'a>,
-    pub(super) inventory: &'a WasmInventory,
+    pub(super) exports: &'a IndexedExports,
     pub(super) language: ScriptLanguage,
 }
 
@@ -103,7 +104,7 @@ pub(super) struct WasmScript<'a> {
 struct ParsedScript<'a> {
     source: &'a str,
     source_path: &'a ModuleSource<'a>,
-    inventory: &'a WasmInventory,
+    exports: &'a IndexedExports,
     tree: Tree,
 }
 
@@ -135,7 +136,7 @@ impl<'a> TryFrom<WasmScript<'a>> for ParsedScript<'a> {
         let WasmScript {
             source,
             source_path,
-            inventory,
+            exports,
             language,
         } = script;
         let language = match language {
@@ -150,7 +151,7 @@ impl<'a> TryFrom<WasmScript<'a>> for ParsedScript<'a> {
         Ok(Self {
             source,
             source_path,
-            inventory,
+            exports,
             tree,
         })
     }
@@ -163,8 +164,8 @@ impl<'a> ParsedScript<'a> {
             source: self.source,
             source_path: self.source_path,
             first_line: 1,
-            callable_names: &self.inventory.callable_names,
-            wasm_type_names: &self.inventory.type_names,
+            callable_names: &self.exports.inventory.callable_names,
+            wasm_type_names: &self.exports.inventory.type_names,
             wasm_namespace_bindings: HashMap::new(),
             wasm_class_bindings: HashMap::new(),
             imported_callable_bindings: HashSet::new(),
@@ -183,9 +184,10 @@ impl<'a> ImportedScript<'a> {
         let ParsedScript {
             source,
             source_path,
-            inventory,
+            exports,
             tree,
         } = self.parsed;
+        let inventory = &exports.inventory;
         let DirectAliasInventory {
             wasm_namespace_bindings,
             wasm_class_bindings,

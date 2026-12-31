@@ -1,12 +1,12 @@
+use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
-use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::io;
 
 pub(super) struct WasmSvelteSources<'scan> {
     pub(super) source: &'scan str,
     pub(super) source_path: &'scan ModuleSource<'scan>,
-    pub(super) inventory: &'scan WasmInventory,
+    pub(super) exports: &'scan IndexedExports,
 }
 
 impl WasmSvelteSources<'_> {
@@ -14,7 +14,7 @@ impl WasmSvelteSources<'_> {
         let Self {
             source,
             source_path,
-            inventory,
+            exports,
         } = self;
         let mut parser = tree_sitter::Parser::new();
         parser
@@ -43,7 +43,7 @@ impl WasmSvelteSources<'_> {
                 WasmScript {
                     source: &String::from_utf8_lossy(&composite),
                     source_path,
-                    inventory,
+                    exports,
                     language: ScriptLanguage::TypeScript,
                 }
                 .check()?,

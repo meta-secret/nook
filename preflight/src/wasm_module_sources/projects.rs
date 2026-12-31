@@ -1,4 +1,5 @@
 use super::inputs::ModuleInputs;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,7 @@ impl WebWorkspace {
                     files,
                     inputs: ModuleInputs {
                         modules: Rc::clone(&parsed),
+                        unreadable: OnceCell::new(),
                         resolver,
                     },
                 })

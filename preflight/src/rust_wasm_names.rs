@@ -9,7 +9,7 @@ use crate::rust_wasm_attributes::RustWasmAttributes;
 use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
 use crate::wasm_inventory::{WasmImplContext, WasmInventory, WasmInventoryCollection};
 use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::projects::WebWorkspace;
+use crate::wasm_module_sources::projects::{WebProject, WebWorkspace};
 use crate::wasm_svelte_sources::WasmSvelteSources;
 use crate::wasm_web_sources::{NEXT_WASM_PACKAGE, WebSourceInventory};
 
@@ -17,11 +17,11 @@ pub struct RustWasmNames<'scan> {
     pub root: &'scan Path,
 }
 
-/// Only a complete Rust scan can supply the names for a consumer check.
-/// Attribute diagnostics and the inventory belong to the same checkout.
-struct IndexedExports {
+/// Only the Rust indexing pass can construct this evidence. Consumers
+/// borrow it from that scan, including its original workspace.
+pub(super) struct IndexedExports {
     workspace: WebWorkspace,
-    inventory: WasmInventory,
+    pub(super) inventory: WasmInventory,
     violations: Vec<Violation>,
 }
 
@@ -31,7 +31,9 @@ impl RustWasmNames<'_> {
     ///
     /// # Errors
     ///
-    /// Returns an error when an authored source cannot be read or parsed.
+    /// Returns an error for unreadable authored sources, invalid Rust syntax
+    /// or a missing web syntax tree. Web checks use the grammar's recovery
+    /// nodes for incomplete snippets, including Svelte template expressions.
     pub fn rust_wasm_callable_name_overrides(self) -> io::Result<Vec<Violation>> {
         self.index_exports()?.check_consumers()
     }
@@ -78,29 +80,32 @@ impl RustWasmNames<'_> {
 }
 
 impl IndexedExports {
-    fn check_consumers(self) -> io::Result<Vec<Violation>> {
-        let Self {
-            workspace,
-            inventory,
-            mut violations,
-        } = self;
+    fn check_consumers(mut self) -> io::Result<Vec<Violation>> {
         let mut web_files = Vec::new();
         WebSourceInventory {
-            directory: &workspace.web,
-            next_wasm_package: &workspace.root.join(NEXT_WASM_PACKAGE),
+            directory: &self.workspace.web,
+            next_wasm_package: &self.workspace.root.join(NEXT_WASM_PACKAGE),
             files: &mut web_files,
         }
         .collect_web_source_files()?;
-        for project in workspace.collect(web_files)? {
-            for path in project.files {
-                let inspected = project.inputs.source(&path).inspect(&inventory)?;
-                violations.extend(inspected.locations(&workspace.root));
-            }
+        for project in self.workspace.collect(web_files)? {
+            let findings = self.inspect_project(project)?;
+            self.violations.extend(findings);
         }
-        violations
+        self.violations
             .sort_by(|left, right| left.path.cmp(&right.path).then(left.line.cmp(&right.line)));
-        violations.dedup();
-        Ok(violations)
+        self.violations.dedup();
+        Ok(self.violations)
+    }
+
+    fn inspect_project(&self, project: WebProject) -> io::Result<Vec<Violation>> {
+        let mut findings = Vec::new();
+        for path in project.files {
+            let inspected = project.inputs.source(&path).inspect(self)?;
+            findings.extend(inspected.locations(&self.workspace.root));
+        }
+        project.inputs.finish()?;
+        Ok(findings)
     }
 }
 
@@ -110,27 +115,27 @@ struct InspectedConsumer<'a> {
 }
 
 impl<'a> ModuleSource<'a> {
-    fn inspect(self, inventory: &WasmInventory) -> io::Result<InspectedConsumer<'a>> {
+    fn inspect(self, exports: &IndexedExports) -> io::Result<InspectedConsumer<'a>> {
         let source = &fs::read_to_string(self.path)?;
         let source_path = &self;
         let lines = match self.path.extension().and_then(OsStr::to_str) {
             Some("svelte") => WasmSvelteSources {
                 source,
                 source_path,
-                inventory,
+                exports,
             }
             .svelte_wasm_import_alias_lines()?,
             Some("jsx" | "tsx") => WasmScript {
                 source,
                 source_path,
-                inventory,
+                exports,
                 language: ScriptLanguage::Tsx,
             }
             .check()?,
             Some(_) | None => WasmScript {
                 source,
                 source_path,
-                inventory,
+                exports,
                 language: ScriptLanguage::TypeScript,
             }
             .check()?,
@@ -153,5 +158,28 @@ impl InspectedConsumer<'_> {
             path: path.clone(),
             line,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RustWasmNames;
+    use std::{fs, io};
+
+    #[test]
+    fn rejects_an_unreadable_resolved_bridge_outside_the_web_tree() -> io::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&web)?;
+        fs::write(
+            web.join("consumer.ts"),
+            "import * as bridge from '../bridge';",
+        )?;
+        fs::write(root.join("nook-app/bridge.ts"), [0xff])?;
+        let result = RustWasmNames { root }.rust_wasm_callable_name_overrides();
+        assert!(matches!(result, Err(error)
+            if error.kind() == io::ErrorKind::InvalidData && error.to_string().contains("bridge.ts")));
+        Ok(())
     }
 }
