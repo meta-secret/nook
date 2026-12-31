@@ -7,6 +7,7 @@ use super::{
 };
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
@@ -112,7 +113,7 @@ impl NookVaultManager {
         let publisher = self.unlocked_app_key()?;
         let signing_key = self.ensure_signing_identity().await?.public_key();
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
-        if !matches!((&projection.epoch, &self.event_log.key_epoch), (ProjectionEpoch::Current(KeyEpoch(epoch)), crate::storage::event_db::StoredKeyEpoch::Recorded(current)) if epoch == current)
+        if !matches!((&projection.epoch, &self.event_log.key_epoch), (ProjectionEpoch::Current(KeyEpoch(epoch)), StoredKeyEpoch::Recorded(current)) if epoch == current)
             || graph
                 .authorized_roster()?
                 .revoked
@@ -332,7 +333,7 @@ mod tests {
             .merge_provider_inventory(&listed, PullPurpose::Sync)
             .await?;
         assert!(matches!(outcome, VaultPull::ManifestRepair));
-        manager.event_log.key_epoch = crate::storage::event_db::StoredKeyEpoch::NotRecorded;
+        manager.event_log.key_epoch = StoredKeyEpoch::NotRecorded;
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());
         manager.clear_vault_keys();
         assert!(matches!(
