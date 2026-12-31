@@ -21,6 +21,11 @@ enum Replacement {
     Projection(StoredVaultYaml),
 }
 
+struct StoreIsolationRequest {
+    store: Store,
+    candidate: VaultGenerationChange,
+}
+
 // Dispatch on wire type only. The owning decoder checks the actual version,
 // duplicate fields, payload shape and protection parameters on the original.
 #[derive(Deserialize)]
@@ -60,15 +65,24 @@ impl VaultGenerationChange {
 
 impl Image {
     pub(super) fn isolate_baseline(&self) -> Result<VaultGenerationChange, Error> {
-        let vault = self.isolate_store(Store::Vault, VaultGenerationChange::Preserved)?;
-        self.isolate_store(Store::Events, vault)
+        let vault = self.isolate_store(StoreIsolationRequest {
+            store: Store::Vault,
+            candidate: VaultGenerationChange::Preserved,
+        })?;
+        self.isolate_store(StoreIsolationRequest {
+            store: Store::Events,
+            candidate: vault,
+        })
     }
 
     fn isolate_store(
         &self,
-        store: Store,
-        mut candidate: VaultGenerationChange,
+        request: StoreIsolationRequest,
     ) -> Result<VaultGenerationChange, Error> {
+        let StoreIsolationRequest {
+            store,
+            mut candidate,
+        } = request;
         for (key, value) in self.rows(store) {
             let Row::Replace(replacement) = value.isolate_row(store, key)? else {
                 continue;
