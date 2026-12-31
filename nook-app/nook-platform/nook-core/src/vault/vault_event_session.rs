@@ -450,9 +450,21 @@ impl AdmittedRotationEvent<'_> {
             .iter()
             .find(|id| **id == trigger.event_id)
             .ok_or(EventError::IncompleteEventManifest)?;
-        Ok(PreparedSessionPublication {
-            events: vec![trigger, self.event],
-        })
+        // Retrying the same trigger can produce different ciphertext. The
+        // signed checkpoint must be the unique current commit before we write.
+        match self.history.graph.current_epoch_checkpoint()? {
+            crate::EpochCheckpoint::Committed(current) if current == self.event.event_id => {
+                Ok(PreparedSessionPublication {
+                    events: vec![trigger, self.event],
+                })
+            }
+            crate::EpochCheckpoint::Unrotated | crate::EpochCheckpoint::Committed(_) => {
+                Err(EventError::InvalidEpochCheckpointStructure {
+                    reason: nook_event_log::EpochCheckpointIssue::UncommittedEpoch,
+                }
+                .into())
+            }
+        }
     }
 }
 

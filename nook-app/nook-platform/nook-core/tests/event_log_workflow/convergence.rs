@@ -1,6 +1,5 @@
 //! Projection, epoch, and delivery integration scenarios.
 use super::*;
-use nook_core::EventPublicationDestination;
 
 #[test]
 fn causal_join_observes_all_heads_and_collapses_branch_vector() -> VaultResult<()> {
@@ -88,59 +87,63 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
         .into_values()
         .collect();
 
-    let revoked = AppId::parse("abcd1234ef567890")?;
-    let new_keys = nook_core::VaultKeys::generate()?;
-    let before_events = device.session.store.event_ids();
-    let before_outbox = device.session.store.pending_outbox("github");
-    let old_keys = VaultKeys::from(&device);
+    let rotation = RotationFixture::try_from(&device)?;
+    let new_keys = VaultKeys::generate()?;
     let wrong_old_keys = VaultKeys::generate()?;
-    assert!(
-        match device
-            .session
-            .rotate_security_epoch(VaultSecurityEpochRotationInput {
-                vault_name: &nook_core::ProjectedVaultName::Unnamed,
-                revoked: revoked.clone(),
-                new_keys: &new_keys,
-                user_records: &user_records,
-                old_keys: &wrong_old_keys,
-                created_at: TS,
-                destination: EventPublicationDestination::Provider("github"),
-            }) {
-            Ok(outcome) => {
-                device.session = outcome.session;
-                Ok(outcome.keys)
-            }
-            Err(rejected) => {
-                device.session = rejected.session;
-                Err(rejected.cause)
-            }
-        }
-        .is_err()
-    );
-    assert_eq!(device.session.store.event_ids(), before_events);
-    assert_eq!(device.session.store.pending_outbox("github"), before_outbox);
-    let rotated_keys = match device
+    let mut retry = device.session.clone();
+    let Err(wrong_key) = device
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
-            vault_name: &nook_core::ProjectedVaultName::Unnamed,
-            revoked,
-            new_keys: &new_keys,
             user_records: &user_records,
-            old_keys: &old_keys,
-            created_at: TS,
-            destination: EventPublicationDestination::Provider("github"),
-        }) {
-        Ok(outcome) => {
-            device.session = outcome.session;
-            Ok(outcome.keys)
-        }
-        Err(rejected) => {
-            device.session = rejected.session;
-            Err(rejected.cause)
-        }
-    }?;
-    assert_ne!(rotated_keys.secrets_key, device.secrets_key);
-    assert_eq!(rotated_keys, &new_keys);
+            old_keys: &wrong_old_keys,
+            ..rotation.request(&new_keys)
+        })
+    else {
+        panic!("a wrong old key must fail before publication");
+    };
+    assert_eq!(wrong_key.session.store.event_ids(), retry.store.event_ids());
+    assert_eq!(
+        wrong_key.session.store.pending_outbox("github"),
+        retry.store.pending_outbox("github")
+    );
+
+    let rotated = wrong_key
+        .session
+        .rotate_security_epoch(VaultSecurityEpochRotationInput {
+            user_records: &user_records,
+            ..rotation.request(&new_keys)
+        })
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
+    assert_ne!(rotated.keys.secrets_key, device.secrets_key);
+    assert_eq!(rotated.keys, &new_keys);
+    device.session = rotated.session;
+
+    // The same trigger with stale heads re-encrypts the live secret using
+    // fresh randomness. A second checkpoint would fork the committed epoch.
+    retry.store.clone_from(&device.session.store);
+    let Err(conflict) = retry
+        .clone()
+        .rotate_security_epoch(VaultSecurityEpochRotationInput {
+            user_records: &user_records,
+            ..rotation.request(&new_keys)
+        })
+    else {
+        panic!("a divergent checkpoint must not be published");
+    };
+    assert!(matches!(
+        conflict.cause,
+        VaultError::Event(EventError::InvalidEpochCheckpointStructure {
+            reason: nook_event_log::EpochCheckpointIssue::ConcurrentCheckpoints,
+        })
+    ));
+    assert_eq!(conflict.session.heads, retry.heads);
+    assert_eq!(conflict.session.key_epoch, retry.key_epoch);
+    assert_eq!(conflict.session.store.event_ids(), retry.store.event_ids());
+    assert_eq!(
+        conflict.session.store.pending_outbox("github"),
+        retry.store.pending_outbox("github")
+    );
+
     device.secrets_key = new_keys.secrets_key;
     device.crypto = VaultCrypto::new(&device.secrets_key)?;
     device.crypto.encrypt_value("post-epoch")?;
