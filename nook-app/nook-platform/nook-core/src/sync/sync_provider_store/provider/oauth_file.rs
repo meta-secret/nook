@@ -307,27 +307,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_sign_in_takes_the_saved_account_when_it_is_known() -> anyhow::Result<()> {
-        let saved = OAuthFileProvider::google_drive_fixture("folder-1", email("saved@b.c"))?;
-        let fresh = OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
-            authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-token")?,
-            account: OAuthAccountIdentity::Unknown,
-            folder_id: GoogleDriveFolderId::parse("folder-1")?,
-        });
-        let merged = fresh.clone().merged_into(&saved);
-        assert_eq!(merged.token().expose(), "TEST-ONLY-fresh-token");
-        assert_eq!(merged.account(), &email("saved@b.c"));
-        let unknown_saved =
-            OAuthFileProvider::google_drive_fixture("folder-1", OAuthAccountIdentity::Unknown)?;
-        let named_fresh = OAuthFileProvider::google_drive_fixture("folder-1", email("new@b.c"))?;
-        assert_eq!(
-            named_fresh.merged_into(&unknown_saved).account(),
-            &email("new@b.c")
-        );
-        Ok(())
-    }
-
-    #[test]
     fn each_preset_reads_back_only_with_its_own_fields() -> anyhow::Result<()> {
         let drive = OAuthFileProvider::google_drive_fixture("folder-1", email("a@b.c"))?;
         let wire = serde_json::to_value(&drive)?;

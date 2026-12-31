@@ -110,9 +110,10 @@ impl AuthProvidersSnapshot {
 impl ActiveVaultProviderRows<'_> {
     #[must_use]
     pub fn sync(self) -> Vec<StorageProvider> {
-        self.active()
-            .into_iter()
-            .filter(|provider| !matches!(provider.provider, StoredProvider::Local {}))
+        self.providers
+            .iter()
+            .filter(|row| matches!(row.in_vault(self.active_store_id), VaultRow::Mount))
+            .cloned()
             .collect()
     }
 }

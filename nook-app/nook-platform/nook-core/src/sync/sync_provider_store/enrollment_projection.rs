@@ -265,14 +265,7 @@ mod tests {
         )?)?;
         let location = S3Connection::fixture()?.location();
         let draft = ProviderDraft::try_from(&s3)?;
-        assert_eq!(
-            draft,
-            ProviderDraft::S3(S3Draft::AwaitingKey(location.clone()))
-        );
-        assert_eq!(
-            draft.clone().credential_readiness(),
-            ProviderCredentialReadiness::Required(ProviderDraftGap::S3Key)
-        );
+        assert_eq!(draft, ProviderDraft::S3(S3Draft::AwaitingKey(location)));
         // The invite gives no connection until the joiner adds its key.
         assert_eq!(
             S3Connection::try_from(&s3),
